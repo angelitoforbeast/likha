@@ -133,25 +133,26 @@ class NoProceedWithoutAddressTest extends LiveRowTestCase
     }
 
     /**
-     * NA-3 E / amendment 312-2: ang barangay/city/province lang ng row ay ayon sa setting ng site: "allow" (default) = gaya ng
-     * dati (PROCEED), "fix" = gaya ng ibang hindi address (kinukuha sa chat, kung wala ay TO FIX).
+     * NA-3 E / amendments 312-2 at 312-3: ang barangay/city/province lang ng row ay ayon sa setting ng site: "fix" (default) =
+     * gaya ng ibang hindi address (kinukuha sa chat, kung wala ay R7 → TO FIX → Astra), "allow" = gaya ng dati (PROCEED).
      */
     #[DataProvider('placeOnly')]
     public function test_S_312_NA3_E_an_address_of_only_the_places_follows_the_site_setting(string $line): void
     {
         $this->answers($line);
-        $allowed = $this->liveOrder(self::BLANK_ADDRESS, [], self::PSID);
-        $this->assertSame($line, MacroOutput::find($allowed->macro_output_id)->ADDRESS);
-        $this->assertSame('PROCEED', MacroOutput::find($allowed->macro_output_id)->STATUS, 'allow is the default');
-
-        \App\Models\AppSetting::set(\App\Services\AddressLine::SETTING_LOCATION_ONLY, 'fix');
-        $this->answers($line);
-        $fixed = $this->liveOrder(self::BLANK_ADDRESS, [], self::PSID + 1);
+        $fixed = $this->liveOrder(self::BLANK_ADDRESS, [], self::PSID);
         $row = MacroOutput::find($fixed->macro_output_id);
         $this->assertSame('PLACEHOLDER', $this->step($fixed, 'address_line1')['status'] ?? null);
         $this->assertSame('', (string) $row->ADDRESS);
-        $this->assertNull($row->STATUS);
+        $this->assertNull($row->STATUS, 'fix is the default');
         $this->assertSame('TO FIX', $row->{'APP SCRIPT CHECKER'});
+        $this->assertSame('R7', $fixed->outputs['hold']['rule'] ?? null);
+
+        \App\Models\AppSetting::set(\App\Services\AddressLine::SETTING_LOCATION_ONLY, 'allow');
+        $this->answers($line);
+        $allowed = $this->liveOrder(self::BLANK_ADDRESS, [], self::PSID + 1);
+        $this->assertSame($line, MacroOutput::find($allowed->macro_output_id)->ADDRESS);
+        $this->assertSame('PROCEED', MacroOutput::find($allowed->macro_output_id)->STATUS);
     }
 
     public static function placeOnly(): array
@@ -160,15 +161,49 @@ class NoProceedWithoutAddressTest extends LiveRowTestCase
             'city and province' => ['Quezon City, Metro Manila']];
     }
 
-    public function test_S_312_A2_the_location_only_setting_is_read_from_app_settings_and_defaults_to_allow(): void
+    public function test_S_312_A3_the_location_only_setting_is_read_from_app_settings_and_defaults_to_fix(): void
     {
-        $this->assertSame('allow', \App\Services\AddressLine::locationOnlyMode());
-        \App\Models\AppSetting::set(\App\Services\AddressLine::SETTING_LOCATION_ONLY, 'FIX');
-        $this->assertSame('fix', \App\Services\AddressLine::locationOnlyMode());
-        $this->assertFalse(\App\Services\AddressLine::isReal('Bungad', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'));
-        $this->assertTrue(\App\Services\AddressLine::isReal('Purok 3', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'));
-        \App\Models\AppSetting::set(\App\Services\AddressLine::SETTING_LOCATION_ONLY, 'something else');
-        $this->assertSame('allow', \App\Services\AddressLine::locationOnlyMode());
+        $line = \App\Services\AddressLine::class;
+        $this->assertSame('fix', $line::locationOnlyMode());
+        $this->assertFalse($line::isReal('Bungad', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'));
+        \App\Models\AppSetting::set($line::SETTING_LOCATION_ONLY, 'ALLOW');
+        $this->assertSame('allow', $line::locationOnlyMode());
+        $this->assertTrue($line::isReal('Bungad', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'));
+        $this->assertTrue($line::isReal('Purok 3', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'));
+        $this->assertFalse($line::isReal('n/a', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'), 'allow changes only location_only');
+        \App\Models\AppSetting::set($line::SETTING_LOCATION_ONLY, 'something else');
+        $this->assertSame('fix', $line::locationOnlyMode());
+    }
+
+    /** Amendment 312-3: ang listahan ng junk ay data (app_settings), hindi code: ang bagong value ay junk nang walang deploy. */
+    public function test_S_312_A3_the_junk_list_is_a_site_setting(): void
+    {
+        $line = \App\Services\AddressLine::class;
+        $this->assertSame($line::DEFAULT_JUNK, $line::junk(), 'no row = the seeded list');
+        $this->assertTrue($line::isReal('Sample Lang Po', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'));
+
+        \App\Models\AppSetting::set($line::SETTING_JUNK, json_encode(['filler' => array_merge($line::DEFAULT_JUNK['filler'], ['Sample Lang Po']), 'prefix' => ['bawal ']]));
+
+        $this->assertSame('sample lang po', $line::junk()['filler'][count($line::DEFAULT_JUNK['filler'])]);
+        $this->assertSame($line::DEFAULT_JUNK['label'], $line::junk()['label'], 'a key that is not in the row keeps its default');
+        $this->assertFalse($line::isReal('sample  lang po', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'));
+        $this->assertFalse($line::isReal('Bawal ilagay', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'));
+        $this->assertTrue($line::isReal('not found inc details plus Purok 3', 'BUNGAD', 'QUEZON-CITY', 'METRO-MANILA'), 'the prefix list was replaced');
+
+        \App\Models\AppSetting::set($line::SETTING_JUNK, '{not json');
+        $this->assertSame($line::DEFAULT_JUNK, $line::junk(), 'a broken row = the seeded list');
+    }
+
+    /** Amendment 312-3: ang hold na R7 ay hindi R5: ang row na walang STATUS ay ipinapasa sa spot Astra. */
+    public function test_S_312_A3_an_r7_hold_queues_spot_astra(): void
+    {
+        $this->answers('not found inc details');
+
+        $o = $this->liveOrder(self::BLANK_ADDRESS);
+
+        $this->assertSame('R7', $o->outputs['hold']['rule'] ?? null);
+        $this->assertNull($this->row()->STATUS);
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\RunSpotAstra::class);
     }
 
     public function test_S_312_NA3_an_open_row_that_keeps_a_staff_label_does_not_proceed(): void

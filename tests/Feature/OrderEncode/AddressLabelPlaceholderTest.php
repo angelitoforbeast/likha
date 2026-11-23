@@ -94,9 +94,18 @@ class AddressLabelPlaceholderTest extends TestCase
     {
         $table = [
             'label' => ['Address:', 'address line 1:', 'Address Line 1:', 'address line 1: -', 'Address: .', 'Street', 'Purok', 'House No.:',
-                'Address: N/A', '  ADDRESS : ', 'Address: Address:'],
+                'Address: N/A', '  ADDRESS : ', 'Address: Address:',
+                // amendment 312-3: ang listahan ng live na data
+                'landmark:', 'address: landmark', 'house number, purok/sitio, landmark', 'house number: purok/sitio: address: landmark:', 'house number',
+                'Landmark', 'LANDMARK:', 'No address line found'],
             'filler' => ['n/a', 'N/A', 'wala', 'none', '[n/a]', 'Lahug, wala', 'Lahug na Lahug', 'same', 'test', 'null', 'Wala po', '[not provided]',
-                'no address line provided.', 'na'],
+                'no address line provided.', 'na',
+                // amendment 312-3: ang listahan ng live na data, ang mga prefix at ang tala sa bracket
+                '(wala po)', '(not provided)', '[missing]', '[kulang]', '[please provide]', 'hindi pa ibinigay', '[hindi pa ibinigay]', '[hindi ibinigay]',
+                '[walang ibinigay]', '[walang nakalagay]', '(walang nakalagay)', '[walang na-mention]', '[walang namention]', '(walang namention)',
+                'wala pong namention', '(wala pong namention)', 'wala pong nabanggit', '(walang nabanggit)', '[walang nabanggit]', 'not found inc details',
+                'Not found in details', 'not found sa chat', 'no address line 1 or landmark provided.', 'no address provided by customer',
+                'cannot proceed', 'CANNOT PROCEED', '[kulang na detalye]', '(customer di nagbigay)'],
             'punctuation' => ['-', '?', '*', '---', '#', '.', '...', '. . .', '😊', '🏠📍', '/', '***'],
             'fragment' => ['ab Lahug', 'Lahug-ab', 'a&b', 'x', 'q Cebu City', 'xy'],
             'label_plus_location' => ['address line 1: 9, Lahug', 'Address: Lahug', 'address line 1: 9', 'Address: Cebu City, Cebu'],
