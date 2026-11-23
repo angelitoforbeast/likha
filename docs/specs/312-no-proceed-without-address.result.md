@@ -15,8 +15,9 @@
 
 ## What shipped
 Branch `fix/312-no-proceed-without-address` (base 3c187bb5). Commits: 5cc854cc (spec + skeleton), 0da7e844 (plan),
-c44909df (code + tests, amendments 1–2), 96a2fa7a (code + tests, amendments 3–4), then this result. The tests were
-written before the code of each step and run red/green in the worktree; they are committed with their code.
+c44909df (code + tests, amendments 1–2), 96a2fa7a (code + tests, amendments 3–4), then this result. The first test
+files were written before the code; the amendment tests were written alongside their code. Tests are committed with
+their code (no separate red commit).
 
 | Where | Change |
 |---|---|
