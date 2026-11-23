@@ -134,15 +134,17 @@ class NoProceedWithoutAddressGateTest extends NightAstraTestCase
             'label and number' => ['address line 1: 9, Holy Spirit']];
     }
 
-    /** NA-3 E / amendment 312-2: ang lugar lang ng row ay PROCEED sa "allow" (default) at TO FIX sa "fix". */
+    /** NA-3 E / amendments 312-2 at 312-3: ang lugar lang ng row ay TO FIX sa "fix" (default) at PROCEED sa "allow". */
     public function test_S_312_NA3_E_an_address_of_only_the_places_follows_the_site_setting_in_the_classic_check(): void
     {
-        $allowed = $this->classic('Holy Spirit, Quezon City', '');
-        \App\Models\AppSetting::set(\App\Services\AddressLine::SETTING_LOCATION_ONLY, 'fix');
         $fixed = $this->classic('Brgy. Holy Spirit', '');
+        \App\Models\AppSetting::set(\App\Services\AddressLine::SETTING_LOCATION_ONLY, 'allow');
+        MacroOutput::whereKey($fixed['row']->id)->delete(); // walang "duplicate phone" sa parehong petsa
+        $allowed = $this->classic('Holy Spirit, Quezon City', '');
 
-        $this->assertSame('PROCEED', $allowed['row']->STATUS);
         $this->assertSame([null, 'TO FIX'], [$fixed['row']->STATUS, $fixed['row']->{'APP SCRIPT CHECKER'}]);
+        $this->assertContains('GATE: TO FIX — no address line', $fixed['result']['log']['evidence']);
+        $this->assertSame('PROCEED', $allowed['row']->STATUS);
     }
 
     /** Ang pasya ni Astra (pure): ang form ni Astra ay walang address, ang row ay may $address; pasado ang ibang gate. */
@@ -215,12 +217,12 @@ class NoProceedWithoutAddressGateTest extends NightAstraTestCase
         $fromForm = $this->astra('', ['address' => 'n/a, wala']);
         $this->assertArrayNotHasKey('ADDRESS', $fromForm['updates'], 'a junk form address is not written');
 
-        $this->assertTrue($this->astra('Holy Spirit, Quezon City')['proceed'], 'allow is the default');
-        \App\Models\AppSetting::set(\App\Services\AddressLine::SETTING_LOCATION_ONLY, 'fix');
         foreach (['Holy Spirit, Quezon City', 'Quezon City, Metro Manila'] as $address) {
             $d = $this->astra($address);
-            $this->assertSame([false, 'TO FIX'], [$d['proceed'], $d['code']], $address);
+            $this->assertSame([false, 'TO FIX'], [$d['proceed'], $d['code']], $address . ' (fix is the default)');
         }
+        \App\Models\AppSetting::set(\App\Services\AddressLine::SETTING_LOCATION_ONLY, 'allow');
+        $this->assertTrue($this->astra('Holy Spirit, Quezon City')['proceed']);
     }
 
     public function test_S_312_NA3_the_shared_gate_names_a_label_address(): void
