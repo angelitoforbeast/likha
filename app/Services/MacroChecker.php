@@ -342,11 +342,14 @@ class MacroChecker
         // ── 4. NAMEADDR (extract FULL NAME + ADDRESS Line 1 + PHONE) ─────
         $nameCur = trim((string) $row->{'FULL NAME'});
         $addrCur = trim((string) $row->ADDRESS);
-        $nameAddr = $this->extractNameAddr($chat, $nameCur, $addrCur, $effectiveProv, $effectiveCity, $effectiveBrgy, $apiKey);
+        // Ang hindi tunay na address line ("Address:", "n/a", ".", ang lugar lang kapag "fix" ang setting) ay walang address (spec 312): kinukuha
+        // sa chat gaya ng blangko, at ang sagot ng AI na hindi tunay na address line ay hindi isinusulat.
+        $addrEmpty = !AddressLine::isReal($addrCur, $effectiveBrgy, $effectiveCity, $effectiveProv);
+        $nameAddr = $this->extractNameAddr($chat, $nameCur, $addrEmpty ? '' : $addrCur, $effectiveProv, $effectiveCity, $effectiveBrgy, $apiKey);
         if (!empty($nameAddr['full_name']) && strtolower($nameAddr['full_name']) !== 'unknown' && $nameCur === '') {
             $updates['FULL NAME'] = $nameAddr['full_name'];
         }
-        if (!empty($nameAddr['address_line1']) && strtolower($nameAddr['address_line1']) !== 'unknown' && $addrCur === '') {
+        if ($addrEmpty && AddressLine::isReal($nameAddr['address_line1'], $effectiveBrgy, $effectiveCity, $effectiveProv)) {
             $updates['ADDRESS'] = $nameAddr['address_line1'];
         }
         $this->sleepMs();
@@ -416,19 +419,26 @@ class MacroChecker
         $finalName   = $updates['FULL NAME']    ?? $row->{'FULL NAME'};
         $finalPhone  = $updates['PHONE NUMBER'] ?? $row->{'PHONE NUMBER'};
         $finalAddr   = $updates['ADDRESS']      ?? $row->ADDRESS;
+        $addrReal    = AddressLine::isReal((string) $finalAddr, (string) $finalBrgy, (string) $finalCity, (string) $finalProv);
 
         $allFilled = trim((string)$finalProv)  !== ''
                   && trim((string)$finalCity)  !== ''
                   && trim((string)$finalBrgy)  !== ''
                   && trim((string)$finalName)  !== ''
                   && trim((string)$finalPhone) !== ''
-                  && trim((string)$finalAddr)  !== '';
+                  && $addrReal;
 
         // ── VALIDATION GATE — PAREHONG rules ng Validate button ─────────
         // hard bagsak → TO FIX · soft (shop details) bagsak → TO FIX - SHOP DETAILS
         // · pasado → PROCEED. Ang address code (✅) ay nananatili sa pasado lang.
         $gate = ['hard' => [], 'soft' => []];
-        if ($statusCode === '✅' && $allFilled) {
+        if ($statusCode === '✅' && !$addrReal) {
+            // Spec 312: walang tunay na address line (blangko, label, placeholder, simbolo; lugar lang kapag "fix" ang setting) kahit sa chat →
+            // TO FIX, hindi PROCEED: walang kalye, purok o landmark ang J&T.
+            $gate['hard'][] = AddressLandmark::NO_ADDRESS_LINE;
+            $updates['APP SCRIPT CHECKER'] = 'TO FIX';
+            $this->evidence[] = 'GATE: TO FIX — ' . AddressLandmark::NO_ADDRESS_LINE;
+        } elseif ($statusCode === '✅' && $allFilled) {
             $gate = $this->validateRow($row, [
                 'PROVINCE'     => (string) $finalProv,  'CITY'         => (string) $finalCity,
                 'BARANGAY'     => (string) $finalBrgy,  'FULL NAME'    => (string) $finalName,
@@ -477,7 +487,7 @@ class MacroChecker
             'final_code' => $updates['APP SCRIPT CHECKER'] ?? $statusCode,
             'all_filled' => $allFilled,
             'gate'       => $gate,
-            'message'    => ($statusCode === '✅' && !$allFilled)
+            'message'    => ($statusCode === '✅' && !$allFilled && empty($gate['hard']))
                 ? 'Address verified but may blank na required field (di pa PROCEED)'
                 : (($statusCode === '✅' && !$proceed) ? 'Address ✅ pero bagsak sa validation: ' . $gateMsg : null),
         ];
@@ -1120,6 +1130,7 @@ class MacroChecker
         // ADDRESS
         $addr = trim($final['ADDRESS']);
         if ($addr === '') $hard[] = 'ADDRESS blangko';
+        elseif (!AddressLine::isReal($addr, (string) $final['BARANGAY'], (string) $final['CITY'], (string) $final['PROVINCE'])) $hard[] = 'ADDRESS: ' . AddressLandmark::NO_ADDRESS_LINE; // label, filler, bantas o piraso; lugar lang kapag "fix" ang setting (spec 312)
         else { $al = mb_strtolower($addr); foreach ($refs['addrkw'] as $akw) { if ($akw !== '' && str_contains($al, $akw)) { $hard[] = 'ADDRESS keyword blacklisted: ' . $akw; break; } } }
 
         // SOFT — SHOP DETAILS mismatch (same as Validate)

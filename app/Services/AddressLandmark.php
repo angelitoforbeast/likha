@@ -51,9 +51,20 @@ final class AddressLandmark
     private const EMPTY_WORD = '/\b(not|no(?![\.\s]*\d)|none|wala|walang|wla|hindi|missing|unknown|n\/a|didn\'t|wasn\'t|isn\'t)\b/u';
 
     /**
+     * Ang label ng field ng address na walang laman (spec 312): "Address:", "Address Line 1:", "Addr:", "Street:", "Purok:",
+     * "House No.:", "Sitio", "Landmark:"… Ang "1" ay sa "Address (Line) 1" lang, para ang "Zone 1" at "Lot 1" ay address pa rin.
+     */
+    private const FIELD_LABEL = '(?:(?:complete|full|exact|home|delivery|shipping)\s+)?(?:addr(?:ess)?(?:\s+line)?(?:\s*(?:1|one))?|street(?:\s+name)?|st|purok(?:\s*\/\s*sitio)?|sitio|house(?:\s*\/\s*lot)?(?:\s*(?:number|num|no|#))?|lot|blk|block|zone|landmark|subdivision|subd|village)\.?';
+
+    /** Ang dahilan sa log kapag walang PROCEED dahil walang tunay na address line (spec 312). */
+    public const NO_ADDRESS_LINE = 'no address line';
+
+    /**
      * Ang iisang panuntunan ng placeholder sa ADDRESS ng encode: blangko, ang mga placeholder ng landmark at ang
      * ADDRESS_PLACEHOLDERS. Ang buong value sa ( ) o [ ] ay placeholder lang kapag ang laman nito ay placeholder o nagsasabing
-     * wala ("(Purok 7)" at "(P7) Pido St." ay tunay na address).
+     * wala ("(Purok 7)" at "(P7) Pido St." ay tunay na address). Ang label ng field ("Address:", "Street") ay placeholder, at
+     * ang label na may ":" ay placeholder kapag ang kasunod ay wala o placeholder ("Address: N/A"); "Address: Purok 3" ay
+     * address, at ang label na may kasunod na walang ":" ("Purok 3", "Lot 5") ay address din.
      */
     public static function isPlaceholderAddress(?string $address): bool
     {
@@ -62,6 +73,9 @@ final class AddressLandmark
             $inner = rtrim(trim($m[1]), '.! ');
 
             return preg_match(self::EMPTY_WORD, $inner) === 1 || self::isPlaceholderAddress($inner);
+        }
+        if (preg_match('/^' . self::FIELD_LABEL . '\s*(?:[:\-=]\s*(.*))?$/su', $check, $m)) {
+            return !isset($m[1]) || self::isPlaceholderAddress($m[1]);
         }
         foreach (self::PLACEHOLDERS as $re) {
             if (preg_match($re, $check)) return true;

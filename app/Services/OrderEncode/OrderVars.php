@@ -18,7 +18,7 @@ class OrderVars
     /** Mas mahaba sa timeout ng encode (600 s) at ni Astra (540 s), kasama ang pila ng express lane. */
     public const STALE_MINUTES = 30;
     /** Ang mga hold ng panuntunan na tungkol sa address (gaya ng FlowEncode::holdReason). */
-    private const ADDRESS_RULES = ['R2', 'R4', 'R6'];
+    private const ADDRESS_RULES = ['R2', 'R4', 'R6', Rules::NO_ADDRESS];
 
     /** @return array<string, string> lahat ng NAMES; blangko (at state "none") kapag walang row */
     public static function read(string $page, string $psid): array

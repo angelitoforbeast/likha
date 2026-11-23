@@ -2,7 +2,7 @@
 
 namespace App\Services\OrderEncode;
 
-use App\Services\AddressLandmark;
+use App\Services\AddressLine;
 use RuntimeException;
 use Throwable;
 
@@ -559,8 +559,9 @@ final class Checker
             $nameOld = $this->get('B');
             $addrOld = $this->get('D');
             $nameFilled = $nameOld !== '' && Text::lower($nameOld) !== 'unknown';
-            // Ang placeholder ("n/a", "no address line provided.") ay hindi address (spec 311), kaya kinukuha pa rin sa usapan.
-            $addrFilled = !AddressLandmark::isPlaceholderAddress($addrOld);
+            // Ang placeholder ("n/a", "no address line provided.") ay hindi address (spec 311), pati ang label, simbolo, filler o
+            // lugar lang ng row kapag "fix" ang setting ("Address:", ".", "s B"; spec 312), kaya kinukuha pa rin sa usapan.
+            $addrFilled = AddressLine::isReal($addrOld, $this->get('G'), $this->get('F'), $this->get('E'));
             if ($nameFilled && $addrFilled) {
                 $this->steps->add('name_addr', 'SKIP:ALREADY_FILLED');
 
@@ -621,7 +622,7 @@ final class Checker
                 $this->put('B', $newName);
                 $wrote = true;
             }
-            if (!$addrFilled && !AddressLandmark::isPlaceholderAddress($newAddr) && $newAddr !== $addrOld) {
+            if (!$addrFilled && AddressLine::isReal($newAddr, $brgy, $city, $prov) && $newAddr !== $addrOld) {
                 $this->put('D', $newAddr);
                 $wrote = true;
             }

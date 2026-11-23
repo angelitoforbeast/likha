@@ -6,6 +6,7 @@ use App\Jobs\EncodeOrder;
 use App\Jobs\RunEncodeAstra;
 use App\Models\MacroOutput;
 use App\Models\OrderEncode;
+use App\Services\AddressLine;
 use App\Services\AiCheckerRowRunner;
 use App\Services\BotcakeCustomerMatcher;
 use App\Services\Chatbot\FlowRun;
@@ -25,7 +26,7 @@ class FlowEncode
     public const STATUS = 'encoding';
     public const NO_ROW = 'No order row to encode';
     /** Ang mga hold ng panuntunan na tungkol sa address (R5 = doble). */
-    private const ADDRESS_RULES = ['R2', 'R4', 'R6'];
+    private const ADDRESS_RULES = ['R2', 'R4', 'R6', Rules::NO_ADDRESS];
 
     public function __construct(private Settings $settings, private LocationList $list, private LiveOrder $live)
     {
@@ -174,7 +175,8 @@ class FlowEncode
         $rule = $outputs['hold']['rule'] ?? null;
         $astraRan = $astra !== null && in_array($astra['status'] ?? '', ['fixed', 'partial'], true);
         $addressOk = $astraRan ? ($astra['final_code'] ?? '') === '✅' : ($outputs['final'] ?? '') === '✅' && !in_array($rule, self::ADDRESS_RULES, true);
-        $blank = collect(['PROVINCE', 'CITY', 'BARANGAY', 'ADDRESS'])->contains(fn ($c) => trim((string) ($row[$c] ?? '')) === '');
+        // Ang ADDRESS na hindi tunay na address line ay parang blangko (spec 312).
+        $blank = collect(['PROVINCE', 'CITY', 'BARANGAY'])->contains(fn ($c) => trim((string) ($row[$c] ?? '')) === '') || !AddressLine::isReal((string) ($row['ADDRESS'] ?? ''), (string) ($row['BARANGAY'] ?? ''), (string) ($row['CITY'] ?? ''), (string) ($row['PROVINCE'] ?? ''));
 
         return match (true) {
             !$addressOk || $blank => 'address',

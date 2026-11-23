@@ -14,10 +14,13 @@ use App\Models\AddressNote;
  *  R3 mas mabuting unang candidate (Macro)
  *  R4 eksaktong J&T label sa output; PROCEED lang kung ang kombinasyon ay nasa J&T file
  *  R5 doble sa parehong araw (Duplicates, sa Runner)
+ *  R7 walang tunay na address line (blangko, label o placeholder) = hold, sa sheet mode din (spec 312, sa Encoder)
  */
 class Rules
 {
     public const NAME = 'improved';
+    /** Ang hold ng order na walang tunay na address line (spec 312). */
+    public const NO_ADDRESS = 'R7';
 
     /** @var array{province: string, city: string, barangay: string} */
     public array $written = ['province' => '', 'city' => '', 'barangay' => ''];
