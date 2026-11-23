@@ -3,6 +3,7 @@
 namespace App\Services\OrderEncode;
 
 use App\Services\AddressLandmark;
+use App\Services\AddressLine;
 use Throwable;
 
 /**
@@ -48,11 +49,12 @@ final class Encoder
             } elseif ($raw === '' || !$this->gpt->hasKey()) {
                 $this->steps->add('address_line1', 'SKIP:' . ($raw === '' ? 'H_EMPTY' : 'NO_KEY'));
             } else {
-                $prompt = "Extract Address Line 1 including landmark. Remove name, phone number, barangay, city, province, zip code, and instructions. Do not explain. Return only the address line.\n\nInput:\n" . $raw;
+                $prompt = "Extract Address Line 1 including landmark. Remove name, phone number, barangay, city, province, zip code, and instructions. Do not explain. Return only the address line. If there is no address line (for example the Address field is blank), return an empty string, never a field label such as \"Address:\".\n\nInput:\n" . $raw;
                 try {
                     $cell['L'] = $this->gpt->extract('You are a helpful assistant that extracts Address Line 1 including the landmark only.', $prompt);
-                    // Ang placeholder ("n/a", "no address line provided.") ay walang address: blangko, para subukan pa ng fill_missing at ng checker.
-                    if ($cell['L'] !== '' && AddressLandmark::isPlaceholderAddress($cell['L'])) {
+                    // Ang hindi tunay na address line ("n/a", "Address:", ".", ang lugar lang kapag "fix" ang setting; spec 311 at 312) ay blangko, para
+                    // subukan pa ng fill_missing at ng checker.
+                    if ($cell['L'] !== '' && !AddressLine::isReal($cell['L'], $cell['O'], $cell['N'], $cell['M'])) {
                         $this->steps->add('address_line1', 'PLACEHOLDER', $this->gpt->meta() + ['raw' => $cell['L']]);
                         $cell['L'] = '';
                     } else {
@@ -106,8 +108,9 @@ final class Encoder
             $error ??= $this->steps->redact($e->getMessage());
         }
         $db = $checker->cells;
-        // Walang placeholder sa ADDRESS kailanman: hinaharangan nito ang checker at umaabot ito sa J&T label (spec 311).
-        if (Text::jsTrim($db['D']) !== '' && AddressLandmark::isPlaceholderAddress($db['D'])) {
+        // Walang placeholder sa ADDRESS kailanman: hinaharangan nito ang checker at umaabot ito sa J&T label (spec 311). Pati
+        // ang label, filler, bantas, piraso, o lugar lang kapag "fix" ang setting (spec 312): hindi tunay na address line, kaya blangko.
+        if (Text::jsTrim($db['D']) !== '' && !AddressLine::isReal($db['D'], $db['G'], $db['F'], $db['E'])) {
             $this->steps->add('address_placeholder', 'CLEARED', ['raw' => $db['D']]);
             $db['D'] = '';
         }
@@ -148,6 +151,13 @@ final class Encoder
             }
             $outputs += ['rules' => Rules::NAME, 'hold' => $hold, 'note_hit' => $this->rules->noteHit];
         }
+        // R7 (spec 312): walang PROCEED kapag walang tunay na address line, kahit ✅ ang lugar: walang kalye, purok o landmark
+        // ang J&T. Sa sheet mode din. Ang hold ay "TO FIX" na may dahilan sa LiveOrder.
+        if ($outputs['proceed'] && !AddressLine::isReal($db['D'], $db['G'], $db['F'], $db['E'])) {
+            $outputs['proceed'] = false;
+            $outputs['hold'] = ['rule' => Rules::NO_ADDRESS, 'reason' => AddressLandmark::NO_ADDRESS_LINE];
+            $this->steps->add('rule_hold', 'HOLD:' . Rules::NO_ADDRESS, $outputs['hold']);
+        }
 
         return ['outputs' => $outputs, 'db' => $db, 'error' => $error];
     }
@@ -182,8 +192,8 @@ PHONE NUMBER: " . $in->get('phone') . "
             $prompt = "\"{$conversation}\"\n\nExtract only the {$label}. Answer with the exact {$label} only. No explanation.";
             try {
                 $out = $this->gpt->extract('You are a helpful assistant that extracts missing shipping details only.', $prompt);
-                // Ang placeholder na address line ay blangko (spec 311), para ang checker ang kumuha nito sa usapan.
-                $placeholder = $c === 'L' && $out !== '' && AddressLandmark::isPlaceholderAddress($out);
+                // Ang hindi tunay na address line ay blangko (spec 311 at 312), para ang checker ang kumuha nito sa usapan.
+                $placeholder = $c === 'L' && $out !== '' && !AddressLine::isReal($out, $cell['O'], $cell['N'], $cell['M']);
                 $cell[$c] = $placeholder ? '' : $out;
                 $this->steps->add('fill_' . strtolower(str_replace(' ', '_', $label)), $placeholder ? 'PLACEHOLDER' : ($out !== '' ? 'WROTE_' . strtoupper(str_replace(' ', '_', $label)) : 'EMPTY_RESPONSE'),
                     $this->gpt->meta() + ['raw' => $out !== '' ? $out : ($this->gpt->last['raw'] ?? '')]);

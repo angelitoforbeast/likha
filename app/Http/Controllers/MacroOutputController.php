@@ -806,6 +806,10 @@ class MacroOutputController extends Controller
         $addressInvalid = false;
         if ($addressVal === '') {
             $addressInvalid = true;
+        } elseif (!\App\Services\AddressLine::isReal($addressVal, (string) ($r->BARANGAY ?? ''), (string) ($r->CITY ?? ''), (string) ($r->PROVINCE ?? ''), $locationOnly ??= \App\Services\AddressLine::locationOnlyMode())) {
+            // Spec 312: ang label, filler, bantas o piraso ("Address:", "n/a", ".", "s B") ay walang address line, gaya ng
+            // blangko; ang lugar lang ng row ay ayon sa setting ng site.
+            $addressInvalid = true;
         } else {
             $addrLower = mb_strtolower($addressVal);
             foreach ($addressKeywordBlacklist as $akw) {

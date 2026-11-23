@@ -4,6 +4,8 @@ namespace App\Services\OrderEncode;
 
 use App\Models\MacroOutput;
 use App\Models\OrderEncode;
+use App\Services\AddressLandmark;
+use App\Services\AddressLine;
 use App\Services\BotcakeCustomerMatcher;
 use App\Services\OrderIdentity;
 use App\Services\PlaceholderName;
@@ -141,7 +143,7 @@ class LiveOrder
             $changes[$col] = $new;
         }
         // PROCEED lang kapag ang lugar na nasa row ay ang mismong sinuri ng encode.
-        if ($v['_proceed'] && !$keptPlace) $changes['STATUS'] = 'PROCEED';
+        if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes);
 
         return $this->writeAndSend($row, $changes, $o);
     }
@@ -180,9 +182,26 @@ class LiveOrder
             }
             $changes[$col] = $value;
         }
-        if ($v['_proceed'] && !$keptPlace) $changes['STATUS'] = 'PROCEED';
+        if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes);
 
         return $this->writeAndSend($row, $changes, $o);
+    }
+
+    /**
+     * PROCEED kapag may tunay na address line ang ADDRESS na matitira sa row (spec 312, AddressLine::isReal). Ang hindi tunay
+     * na iniwan ng staff (edited_address) ay hindi pinapalitan ng encode, kaya ang row ay hold R7 ("TO FIX"), gaya ng encode
+     * na walang address.
+     */
+    private function proceed(MacroOutput $row, array &$changes): void
+    {
+        $at = fn (string $col) => (string) ($changes[$col] ?? $row->{$col});
+        if (AddressLine::isReal($at('ADDRESS'), $at('BARANGAY'), $at('CITY'), $at('PROVINCE'))) {
+            $changes['STATUS'] = 'PROCEED';
+
+            return;
+        }
+        $changes['APP SCRIPT CHECKER'] = 'TO FIX';
+        $changes['AI ANALYZE'] = 'HOLD ' . Rules::NO_ADDRESS . ': ' . AddressLandmark::NO_ADDRESS_LINE;
     }
 
     /** Ang write, saka ang padala sa Forbeast kapag may nabago sa row (ang walang pagbabago ay walang bagong ipapadala). */

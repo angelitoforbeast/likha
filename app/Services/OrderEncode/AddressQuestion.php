@@ -5,19 +5,20 @@ namespace App\Services\OrderEncode;
 use App\Jobs\RunSpotAstra;
 use App\Models\MacroOutput;
 use App\Models\OrderEncode;
+use App\Services\AddressLine;
 use App\Services\Chatbot\ChatbotSequences;
 use Throwable;
 
 /**
  * Pagkatapos ng live na encode na hindi PROCEED: ang Astra on the spot (kung naka-on), saka ang tanong sa address. Kapag ang
- * row ay hold dahil sa address (R2, R4, R6, ang checker ng address na hindi ✅, o blangkong lugar/address) at hindi R5, ang
+ * row ay hold dahil sa address (R2, R4, R6, R7, ang checker ng address na hindi ✅, o blangkong lugar/address) at hindi R5, ang
  * customer ay isinasama nang isang beses kada row sa sequence ng setting. Hindi kailanman nagpapabagsak ng encode.
  */
 class AddressQuestion
 {
     public const VIA = 'order-encode';
     /** Ang mga hold ng panuntunan na tungkol sa address (R5 = doble, hindi tinatanong). */
-    private const ADDRESS_RULES = ['R2', 'R4', 'R6'];
+    private const ADDRESS_RULES = ['R2', 'R4', 'R6', Rules::NO_ADDRESS];
 
     public function __construct(private Settings $settings, private ChatbotSequences $sequences)
     {
@@ -87,7 +88,8 @@ class AddressQuestion
         $out = (array) $o->outputs;
         $rule = $out['hold']['rule'] ?? null;
         if ($rule === 'R5') return false;
-        $blank = collect(['PROVINCE', 'CITY', 'BARANGAY', 'ADDRESS'])->contains(fn ($c) => trim((string) $row->{$c}) === '');
+        // Ang ADDRESS na hindi tunay na address line ay parang blangko (spec 312).
+        $blank = collect(['PROVINCE', 'CITY', 'BARANGAY'])->contains(fn ($c) => trim((string) $row->{$c}) === '') || !AddressLine::isReal((string) $row->ADDRESS, (string) $row->BARANGAY, (string) $row->CITY, (string) $row->PROVINCE);
         if ($astra !== null && in_array($astra['status'] ?? '', ['fixed', 'partial'], true)) return ($astra['final_code'] ?? '') !== '✅' || $blank;
 
         return in_array($rule, self::ADDRESS_RULES, true) || ($out['final'] ?? '') !== '✅' || $blank;

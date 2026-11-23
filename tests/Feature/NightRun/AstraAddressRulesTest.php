@@ -1029,7 +1029,10 @@ class AstraAddressRulesTest extends NightAstraTestCase
             }
         }
 
-        $this->assertSame($this->pinned('S-33.4'), $seen);
+        // Spec 312: walang form = walang ADDRESS, kaya ang ✅ na walang address line ay TO FIX na (dati ✅ na walang PROCEED).
+        $expected = $this->pinned('S-33.4');
+        foreach (['null: form', 'a string: form', 'a list: form'] as $noAddress) $expected[$noAddress]['final_code'] = 'TO FIX';
+        $this->assertSame($expected, $seen);
     }
 
     // ═════════════════════════════════════════════════════════════════════

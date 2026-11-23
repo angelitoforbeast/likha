@@ -163,6 +163,8 @@ class AstraAddressRules
         if ($phoneOk && $phone !== $row['PHONE NUMBER']) $updates['PHONE NUMBER'] = $phone;
 
         $addr = self::composeAddress($form);
+        // Ang hindi tunay na address line mula sa form ("Address:", ".", ang lugar lang kapag "fix" ang setting) ay hindi isinusulat (spec 312).
+        if ($addr !== '' && !AddressLine::isReal($addr, (string) ($form['brgy'] ?? ''), (string) ($form['city'] ?? ''), (string) ($form['province'] ?? ''))) $addr = '';
         if ($addr !== '' && $addr !== $row['ADDRESS']) $updates['ADDRESS'] = $addr;
 
         foreach (['PROVINCE' => $prov, 'CITY' => $city, 'BARANGAY' => $brgy] as $col => $val) {
@@ -222,11 +224,15 @@ class AstraAddressRules
         $gateResult = ['hard' => [], 'soft' => []];
         $proceed = false;
         $code = $intentCode ?? $statusCode;
-        if ($statusCode === '✅' && $allFilled && ($intentCode === null || $rules === 'new')) {
+        // Spec 312: walang PROCEED kapag walang tunay na address line (blangko, label, simbolo; lugar lang kapag "fix" ang setting): TO FIX na may
+        // dahilan, kahit ✅ ang lugar, at walang gate na tinatawag.
+        $addrReal = AddressLine::isReal($final['ADDRESS'], $final['BARANGAY'], $final['CITY'], $final['PROVINCE']);
+        if ($statusCode === '✅' && ($allFilled || !$addrReal) && ($intentCode === null || $rules === 'new')) {
             // Bagong rules: hindi tinatanong ang kaparehong phone sa parehong petsa (ang Validate ang huhuli nito).
-            $gateResult = $gate($final, $rules !== 'new');
+            $gateResult = $addrReal ? $gate($final, $rules !== 'new') : ['hard' => [AddressLandmark::NO_ADDRESS_LINE], 'soft' => []];
             $fail = null;
-            if ($needsHuman)                       $fail = ['TO FIX', 'Astra: ' . ($ai['human_reason'] ?: 'kailangan ng tao')];
+            if (!$addrReal)                        $fail = ['TO FIX', AddressLandmark::NO_ADDRESS_LINE];
+            elseif ($needsHuman)                   $fail = ['TO FIX', 'Astra: ' . ($ai['human_reason'] ?: 'kailangan ng tao')];
             elseif (!empty($gateResult['hard']))   $fail = ['TO FIX', implode('; ', $gateResult['hard'])];
             elseif (!empty($gateResult['soft']))   $fail = ['TO FIX - SHOP DETAILS', implode('; ', $gateResult['soft'])];
             elseif ($webHold) {
