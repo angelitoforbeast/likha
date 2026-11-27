@@ -36,7 +36,10 @@ final class Encoder
             'city' => $parts['city'], 'barangay' => $parts['barangay']]);
         // Ang mga bahagi ng address ng form (spec 311): ang ADDRESS mula sa code kapag may tunay na bahagi; '' = ang AI, gaya ng dati.
         $form = FormAddress::read($cxd);
-        $fromForm = $form['shape'] === 'parts' ? FormAddress::compose($form) : '';
+        $explained = FormAddress::composeExplained($form);
+        $fromForm = $form['shape'] === 'parts' ? $explained['address'] : '';
+        // Spec 313: ang anyo, ang mga linyang nabasa at ang bahaging tinanggal (at bakit) ay nasa step, walang text ng customer.
+        $addrInfo = array_filter(['shape' => $form['shape'], 'read' => $explained['read'], 'dropped' => $explained['dropped'], 'trimmed' => $explained['trimmed']], fn ($v) => $v !== []);
 
         $error = null;
         try {
@@ -45,23 +48,25 @@ final class Encoder
             if ($fromForm !== '') {
                 // Spec 311: ang form ay may House Number / Purok/Sitio, kaya binubuo sa code gaya ng Astra; ang AI ay tinatanggal ang purok.
                 $cell['L'] = $fromForm;
-                $this->steps->add('address_line1', 'FORM_PARTS', ['shape' => $form['shape']]);
+                $this->steps->add('address_line1', 'FORM_PARTS', $addrInfo);
             } elseif ($raw === '' || !$this->gpt->hasKey()) {
-                $this->steps->add('address_line1', 'SKIP:' . ($raw === '' ? 'H_EMPTY' : 'NO_KEY'));
+                $this->steps->add('address_line1', 'SKIP:' . ($raw === '' ? 'H_EMPTY' : 'NO_KEY'), $addrInfo);
             } else {
-                $prompt = "Extract Address Line 1 including landmark. Remove name, phone number, barangay, city, province, zip code, and instructions. Do not explain. Return only the address line. If there is no address line (for example the Address field is blank), return an empty string, never a field label such as \"Address:\".\n\nInput:\n" . $raw;
+                // Spec 313: pinangalanan ang mga bahaging dapat manatili (gaya ng name_addr ng checker); ang purok ay idinudugtong pa
+                // rin sa code pagkatapos, anuman ang isagot ng model.
+                $prompt = "Extract Address Line 1 including landmark. Keep every address part the customer gave, as written: purok/sitio/zone, house/lot/block number, street, subdivision/village, building and landmark. Remove name, phone number, barangay, city, province, zip code, and instructions. Do not explain. Return only the address line. If there is no address line (for example the Address field is blank), return an empty string, never a field label such as \"Address:\".\n\nInput:\n" . $raw;
                 try {
                     $cell['L'] = $this->gpt->extract('You are a helpful assistant that extracts Address Line 1 including the landmark only.', $prompt);
                     // Ang hindi tunay na address line ("n/a", "Address:", ".", ang lugar lang kapag "fix" ang setting; spec 311 at 312) ay blangko, para
                     // subukan pa ng fill_missing at ng checker.
                     if ($cell['L'] !== '' && !AddressLine::isReal($cell['L'], $cell['O'], $cell['N'], $cell['M'])) {
-                        $this->steps->add('address_line1', 'PLACEHOLDER', $this->gpt->meta() + ['raw' => $cell['L']]);
+                        $this->steps->add('address_line1', 'PLACEHOLDER', $this->gpt->meta() + $addrInfo + ['raw' => $cell['L']]);
                         $cell['L'] = '';
                     } else {
-                        $this->steps->add('address_line1', $cell['L'] !== '' ? 'WROTE_ADDRESS_LINE1' : 'EMPTY_RESPONSE', $this->gpt->meta() + $this->rawIfEmpty($cell['L']));
+                        $this->steps->add('address_line1', $cell['L'] !== '' ? 'WROTE_ADDRESS_LINE1' : 'EMPTY_RESPONSE', $this->gpt->meta() + $addrInfo + $this->rawIfEmpty($cell['L']));
                     }
                 } catch (Throwable $e) {
-                    $this->steps->add('address_line1', 'ERR_ADDRESS_LINE1:' . $e->getMessage(), $this->gpt->meta());
+                    $this->steps->add('address_line1', 'ERR_ADDRESS_LINE1:' . $e->getMessage(), $this->gpt->meta() + $addrInfo);
                 }
             }
 
@@ -115,11 +120,11 @@ final class Encoder
             $db['D'] = '';
         }
         $composed = $fromForm !== '' && Text::jsTrim($db['D']) === Text::sheetValue($fromForm);
-        // Ang address line ng AI: ang tunay na Purok/Sitio ng form na wala rito ay idinudugtong sa code.
-        if (!$composed) $this->purok($db, $form);
+        // Ang purok/sitio/zone ng customer na wala sa address line ay idinudugtong sa code (spec 311 at 313), anuman ang anyo.
+        $this->purok($db, $form, $cxd, $input, $composed);
         // Ang landmark ng form ay idinudugtong sa address line ng AI ayon sa panuntunan (hindi iniaasa sa prompt). Pagkatapos ng
         // checker, para ang lugar na sinuri nito ay ang dati pa rin.
-        $this->landmark($db, $cxd, $composed ? $form : null);
+        $this->landmark($db, $cxd, $input, $form, $composed);
 
         $w = Text::jsTrim($db['W']);
         $s = Text::jsTrim($db['S']);
@@ -190,6 +195,8 @@ PHONE NUMBER: " . $in->get('phone') . "
         foreach ($missing as $c) {
             $label = $labels[$c];
             $prompt = "\"{$conversation}\"\n\nExtract only the {$label}. Answer with the exact {$label} only. No explanation.";
+            // Spec 313: ang address line ay buo, kasama ang purok (gaya ng STEP 3).
+            if ($c === 'L') $prompt .= ' Keep every address part the customer gave: purok/sitio/zone, house/lot/block number, street, subdivision/village, building and landmark.';
             try {
                 $out = $this->gpt->extract('You are a helpful assistant that extracts missing shipping details only.', $prompt);
                 // Ang hindi tunay na address line ay blangko (spec 311 at 312), para ang checker ang kumuha nito sa usapan.
@@ -204,42 +211,71 @@ PHONE NUMBER: " . $in->get('phone') . "
     }
 
     /**
-     * Ang "Landmark:" ng extracted details sa address line (D): landmark_added, landmark_kept (nasa address na),
-     * landmark_no_room (halos nasa limit na ang address line), no_landmark (wala o placeholder), o no_address (walang address
-     * line: hindi ginagawang landmark lang ang address). $form: ang address ay binuo mula sa mga bahagi ng form, kaya ang
-     * landmark ay idinadagdag gaya ng Astra (AddressLandmark::compose ng mga bahagi at ng landmark).
+     * Ang landmark sa address line (D): landmark_added, landmark_kept (nasa address na), landmark_no_room (halos nasa limit na
+     * ang address line: buo ito at walang landmark), no_landmark (wala o placeholder), o no_address (walang address line:
+     * hindi ginagawang landmark lang ang address). Ang landmark ay ang "Landmark:" ng extracted details (source form), o,
+     * kapag wala o placeholder iyon, ang iisang landmark na sinabi ng customer sa chat (source chat, spec 313). $composed:
+     * ang address ay binuo mula sa mga bahagi ng form, kaya ang landmark ay idinadagdag gaya ng Astra (compose ng mga bahagi
+     * at ng landmark, kasama ang no_room nito).
      */
-    private function landmark(array &$db, string $cxd, ?array $form = null): void
+    private function landmark(array &$db, string $cxd, string $chat, array $form, bool $composed): void
     {
         $landmark = Parse::landmark($cxd);
+        $source = 'form';
         if (AddressLandmark::clean($landmark) === '') {
-            $this->steps->add('landmark', 'no_landmark');
+            $c = FormAddress::chatLandmark($form, $chat, [$db['G'], $db['F'], $db['E']]);
+            if ($c['landmark'] === '') {
+                $this->steps->add('landmark', 'no_landmark', $c['dropped'] !== null ? ['chat' => $c['dropped']] : []);
 
-            return;
+                return;
+            }
+            [$landmark, $source] = [$c['landmark'], 'chat'];
         }
         $address = Text::jsTrim($db['D']);
         // Ang placeholder ("unknown", "n/a"…) ay walang address line, gaya ng finalize ng checker.
         if (AddressLandmark::isPlaceholderAddress($address)) {
-            $this->steps->add('landmark', 'no_address', ['landmark' => $landmark]);
+            $this->steps->add('landmark', 'no_address', ['landmark' => $landmark, 'source' => $source]);
 
             return;
         }
-        $r = AddressLandmark::apply($address, $landmark);
-        if ($r['result'] === 'added') $db['D'] = Text::sheetValue($form !== null ? FormAddress::compose($form, $landmark) : $r['address']);
-        $this->steps->add('landmark', 'landmark_' . $r['result'], ['landmark' => $landmark]);
+        $r = $composed ? FormAddress::composeExplained($form, $landmark) : AddressLandmark::apply($address, $landmark);
+        if ($r['result'] === 'added') $db['D'] = Text::sheetValue($r['address']);
+        $this->steps->add('landmark', 'landmark_' . $r['result'], ['landmark' => $landmark, 'source' => $source]);
     }
 
     /**
-     * Ang tunay na Purok/Sitio ng form sa address line ng AI (D): purok_added, purok_kept (nasa line na), purok_none (walang
-     * address line). Walang step kapag walang tunay na Purok/Sitio ang form, kaya ang ibang order ay gaya ng dati.
+     * Ang purok/sitio/zone ng customer sa address line (D), spec 311 at 313: purok_added, purok_kept (nasa line na),
+     * purok_none (walang address line, o may nakita pero hindi kinuha: dropped). source: form_purok (ang Purok/Sitio ng
+     * form), details (ang ibang linya ng extracted details), chat (ang mga mensahe ng customer). Sa address na binuo mula
+     * sa form, ang nakitang purok ay nagiging Purok/Sitio ng form at binubuo ulit ang line (kaya ang landmark ay gaya ng
+     * dati). Walang step kapag walang purok kahit saan, kaya ang ibang order ay gaya ng dati.
      */
-    private function purok(array &$db, array $form): void
+    private function purok(array &$db, array &$form, string $cxd, string $chat, bool $composed): void
     {
-        $purok = FormAddress::purok($form);
-        if ($purok === '') return;
-        $r = FormAddress::keepPurok($db['D'], $purok);
-        if ($r['result'] === 'added') $db['D'] = Text::sheetValue($r['address']);
-        $this->steps->add('purok', 'purok_' . $r['result']);
+        $found = FormAddress::findPurok($form, $cxd, $chat, [$db['G'], $db['F'], $db['E']]);
+        $extra = ['source' => $found['source']] + ($found['dropped'] !== [] ? ['dropped' => $found['dropped']] : []);
+        if ($found['purok'] === []) {
+            if ($found['dropped'] !== []) $this->steps->add('purok', 'purok_none', $extra);
+
+            return;
+        }
+        // Ang Purok/Sitio ng form ay nasa binuong address na (o nasa ibang bahagi nito).
+        if ($composed && $found['source'] === 'form_purok') return;
+        $line = Text::jsTrim($db['D']);
+        $missing = array_values(array_filter($found['purok'], fn ($p) => !FormAddress::hasPurok($line, $p)));
+        if ($line === '' || $missing === []) {
+            $this->steps->add('purok', 'purok_' . ($line === '' ? 'none' : 'kept'), $extra);
+
+            return;
+        }
+        if ($composed) {
+            $form['purok_sitio'] = implode(', ', $missing);
+            $db['D'] = Text::sheetValue(FormAddress::compose($form));
+        } else {
+            foreach ($missing as $p) $line = FormAddress::keepPurok($line, $p)['address'];
+            $db['D'] = Text::sheetValue($line);
+        }
+        $this->steps->add('purok', 'purok_added', $extra);
     }
 
     /** @return array<string, string> ang sagot ng OpenAI kapag walang nakuhang text (para makita kung bakit). */

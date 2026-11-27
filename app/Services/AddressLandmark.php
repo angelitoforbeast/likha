@@ -94,7 +94,42 @@ final class AddressLandmark
      */
     public static function compose(array $parts, ?string $landmark, int $max = self::MAX): string
     {
-        return self::join($parts, self::clean($landmark), $max);
+        return self::composeResult($parts, $landmark, $max)['address'];
+    }
+
+    /**
+     * Ang compose na may talaan (spec 313). result: added, kept (nasa bahagi na ang landmark), none (walang landmark), no_room
+     * (gaya ng apply: ang mga bahagi ay halos nasa limit na, o walang salita ng landmark na kasya; ang line ay buo at walang
+     * landmark). dropped: index ng bahagi => duplicate (nasa loob ng ibang bahagi), inside_landmark (nasa loob ng landmark),
+     * cap (wala na sa line dahil sa limit), cut (naputol ng limit).
+     * @param array<int, mixed> $parts
+     * @return array{address: string, result: string, dropped: array<int, string>}
+     */
+    public static function composeResult(array $parts, ?string $landmark, int $max = self::MAX): array
+    {
+        $lm = self::clean($landmark);
+        $line = self::join($parts, '', $max);
+        $plain = ['address' => $line['address'], 'dropped' => $line['dropped']];
+        if ($lm === '') return $plain + ['result' => 'none'];
+        $with = self::join($parts, $lm, $max);
+        if ($with['landmark'] === 'kept') return $plain + ['result' => 'kept'];
+        // Gaya ng apply: kapag halos nasa limit na ang mga bahagi, o kinain ng limit ang buong landmark, ang line ay buo at
+        // walang landmark (hindi pinuputol ang line para magkasya ang landmark, at walang "near" na kalahati lang).
+        if (mb_strlen($line['raw']) + mb_strlen(', near ') >= $max || !$with['landmark_fits']) return $plain + ['result' => 'no_room'];
+
+        return ['address' => $with['address'], 'dropped' => $with['dropped'], 'result' => 'added'];
+    }
+
+    /**
+     * Nasa loob ba ng $hay ang $needle bilang buong salita (spec 313): "5" ay wala sa "15 Rizal St", "Rizal St" ay nasa
+     * "15 Rizal St". Walang pakialam sa malaki o maliit na titik at sa dami ng espasyo.
+     */
+    public static function contains(string $hay, string $needle): bool
+    {
+        $n = self::norm($needle);
+        if ($n === '') return true;
+
+        return preg_match('/(?<![\p{L}\p{N}])' . preg_quote($n, '/') . '(?![\p{L}\p{N}])/u', self::norm($hay)) === 1;
     }
 
     /**
@@ -106,22 +141,29 @@ final class AddressLandmark
     {
         $lm = self::clean($landmark);
         if ($lm === '') return ['address' => $address, 'result' => 'none'];
-        if (str_contains(self::norm($address), self::norm($lm))) return ['address' => $address, 'result' => 'kept'];
+        if (self::contains($address, $lm)) return ['address' => $address, 'result' => 'kept'];
         // Walang ",," kapag nagtatapos sa kuwit ang address line ("Pk. 17, Zone 7,").
         $line = rtrim($address, ' ,');
-        $out = mb_strlen($line) + mb_strlen(', near ') < $max ? self::join([$line], $lm, $max) : '';
+        $out = mb_strlen($line) + mb_strlen(', near ') < $max ? self::join([$line], $lm, $max)['address'] : '';
         if ($out === '' || $out === $line) return ['address' => $address, 'result' => 'no_room'];
 
         return ['address' => $out, 'result' => 'added'];
     }
 
-    /** @param array<int, mixed> $parts */
-    private static function join(array $parts, string $lm, int $max): string
+    /**
+     * Ang mga bahagi at ang landmark, pinagdugtong at may cap. Ang "nasa loob" ay buong salita lang (spec 313: ang "5" ay
+     * hindi nawawala sa "15 Rizal St"). raw: ang line bago ang cap; landmark: kept / added / none; landmark_fits: may salita
+     * pa ng landmark pagkatapos ng cap; dropped: index ng bahagi => duplicate / inside_landmark / cap / cut.
+     * @param array<int, mixed> $parts
+     * @return array{address: string, raw: string, landmark: string, landmark_fits: bool, dropped: array<int, string>}
+     */
+    private static function join(array $parts, string $lm, int $max): array
     {
         $raw = [];
-        foreach ($parts as $v) {
+        $dropped = [];
+        foreach ($parts as $i => $v) {
             $v = trim((string) $v);
-            if ($v !== '' && $v !== '-') $raw[] = $v;
+            if ($v !== '' && $v !== '-') $raw[$i] = $v;
         }
         // Tanggalin ang bahaging NASA LOOB na ng ibang bahagi ("8543" at "OB Junction" ay nasa "8543 OB Junction")
         $kept = [];
@@ -131,23 +173,40 @@ final class AddressLandmark
                 if ($i === $j) continue;
                 $nq = self::norm($q);
                 if ($nq === $np) { if ($j < $i) { $drop = true; break; } continue; }   // eksaktong kapareho → una lang ang iiwan
-                if (str_contains($nq, $np)) { $drop = true; break; }                    // nasa loob ng mas mahaba
+                if (self::contains($nq, $np)) { $drop = true; break; }                  // nasa loob ng mas mahaba, buong salita
             }
-            if (!$drop) $kept[] = $p;
+            if ($drop) $dropped[$i] = 'duplicate';
+            else $kept[$i] = $p;
         }
+        $status = 'none';
+        $tail = '';
         if ($lm !== '') {
-            $nl = self::norm($lm); $inside = false;
-            foreach ($kept as $p) if (str_contains(self::norm($p), $nl)) { $inside = true; break; }
+            $inside = false;
+            foreach ($kept as $p) if (self::contains($p, $lm)) { $inside = true; break; }
+            $status = $inside ? 'kept' : 'added';
             if (!$inside) {
-                // Bahaging nasa loob na ng landmark → alisin (iwas "Naic Public Market, near Jekep's, Naic Public Market")
-                $kept = array_values(array_filter($kept, fn ($p) => !str_contains($nl, self::norm($p))));
-                $kept[] = 'near ' . $lm;
+                // Bahaging nasa loob na ng landmark → alisin (iwas "Naic Public Market, near Jekep's, Naic Public Market"). Ang
+                // numero lang ("5", "12-A") ay hindi: nagkataon lang na nasa landmark ang numero ("5" at "Purok 5 court").
+                foreach ($kept as $i => $p) {
+                    if (preg_match('/\p{L}{3}/u', $p) && self::contains($lm, $p)) { unset($kept[$i]); $dropped[$i] = 'inside_landmark'; }
+                }
+                $tail = 'near ' . $lm;
             }
         }
-        $addr = implode(', ', $kept);
-        $addr = preg_replace('/\s+/u', ' ', $addr) ?? $addr;
+        $addr = implode(', ', $tail !== '' ? [...array_values($kept), $tail] : array_values($kept));
+        $addr = trim(preg_replace('/\s+/u', ' ', $addr) ?? $addr, ' ,');
+        $out = self::cap($addr, $max);
+        // Ang bahaging wala na sa line dahil sa cap (cap), o naputol (cut).
+        foreach ($kept as $i => $p) {
+            if (str_contains(self::norm($out), self::norm($p))) continue;
+            $at = mb_strpos(self::norm($addr), self::norm($p));
+            $dropped[$i] = $at !== false && $at >= mb_strlen($out) ? 'cap' : 'cut';
+        }
+        ksort($dropped);
+        $tail = trim(preg_replace('/\s+/u', ' ', $tail) ?? $tail);
+        $fits = $tail !== '' && mb_strlen($out) > mb_strlen($addr) - mb_strlen($tail) + mb_strlen('near');
 
-        return self::cap(trim($addr, ' ,'), $max);
+        return ['address' => $out, 'raw' => $addr, 'landmark' => $status, 'landmark_fits' => $fits, 'dropped' => $dropped];
     }
 
     /** Hanggang $max character; kapag tatama sa gitna ng salita, sa huling espasyo o kuwit (kung hindi masyadong maikli). */
