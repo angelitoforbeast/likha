@@ -179,6 +179,7 @@ class AddressJoinCapTest extends TestCase
             'a placeholder'     => ['malapit sa N/A', '', 'no_place'],
             'a long clause'     => ['malapit sa bahay ng tita ko na may tindahan sa kanto', '', 'too_long'],
             'nearby is no key'  => ['nearby lang', '', null],
+            'a time, not a place' => ['malapit sa pasko po', '', 'no_place'],
         ];
     }
 

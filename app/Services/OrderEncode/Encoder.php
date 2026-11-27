@@ -39,7 +39,9 @@ final class Encoder
         $explained = FormAddress::composeExplained($form);
         $fromForm = $form['shape'] === 'parts' ? $explained['address'] : '';
         // Spec 313: ang anyo, ang mga linyang nabasa at ang bahaging tinanggal (at bakit) ay nasa step, walang text ng customer.
-        $addrInfo = array_filter(['shape' => $form['shape'], 'read' => $explained['read'], 'dropped' => $explained['dropped'], 'trimmed' => $explained['trimmed']], fn ($v) => $v !== []);
+        // Ang dropped at trimmed ay sa anyong parts lang: sa one_line at none ay ang AI ang gumagawa ng line.
+        $addrInfo = array_filter(['shape' => $form['shape'], 'read' => $explained['read']]
+            + ($form['shape'] === 'parts' ? ['dropped' => $explained['dropped'], 'trimmed' => $explained['trimmed']] : []), fn ($v) => $v !== []);
 
         $error = null;
         try {

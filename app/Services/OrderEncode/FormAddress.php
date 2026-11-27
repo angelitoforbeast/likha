@@ -48,7 +48,8 @@ final class FormAddress
 
     /** Hindi lugar kapag ito lang ang sinabi pagkatapos ng salita ng landmark ("malapit sa amin", "near here"). */
     private const NOT_A_PLACE = ['amin', 'atin', 'inyo', 'kanila', 'bahay', 'bahay namin', 'here', 'there', 'us', 'me', 'you', 'it', 'dito', 'diyan', 'doon',
-        'dun', 'jan', 'lang', 'po', 'kami', 'location', 'lugar', 'address', 'area'];
+        'dun', 'jan', 'lang', 'po', 'kami', 'location', 'lugar', 'address', 'area', 'pasko', 'christmas', 'bagong taon', 'new year', 'sahod',
+        'payday', 'katapusan', 'kinsenas', 'birthday', 'future', 'akin', 'kanya', 'inyo po', 'amin po'];
 
     /** Ang tumatapos sa lugar ng landmark sa chat ("tapat ng Mercury Drug po", "malapit sa school lang"). */
     private const PLACE_STOP = ['po', 'pong', 'poh', 'lang', 'lng', 'kami', 'kmi', 'namin', 'tayo', 'kayo', 'please', 'pls', 'thanks', 'thank', 'salamat',
