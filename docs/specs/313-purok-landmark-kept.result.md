@@ -227,3 +227,58 @@ ORDER BY orders DESC;
   The JSON paths read the step list as stored in `order_encodes.steps`; group further by hand from the raw `steps` of a
   few rows when a bucket is large. Expected: most remaining rows show `purok_none` with `conflict` / `landmark` /
   `place`, `no_landmark` with `chat = conflict / no_place`, or an empty line (R7), each a deliberate "not added".
+
+## Fix after release
+**Bug (found by a read-only dry run after 895c2295 went live on Likha):** `FormAddress::findPurok`'s `details` scan
+read the form line "Purok/Sitio: <value>" as free text. When that value had been dropped as a place (it equals the
+barangay) it returned "Sitio:" (the label word, the colon, and the value stripped as a place); with "NA" it returned
+"Sitio: NA". On the AI path `keepPurok` put it in front ("Sitio:, W, W W"); on the parts path `compose` dropped it,
+but the step still said `purok_added`. Reproduced in tests before the fix: the new tests below gave 17 errors and 8
+failures on 895c2295, including the H case (ADDRESS "Sitio:, Rizal St, near chapel").
+
+**Fix** (commit 286ecf56, `FormAddress` and `Encoder::purok`):
+1. The details scan never reads a form label as text. For a line with a label that `read` knows (House Number,
+   Purok/Sitio, Address), only the value after the colon is scanned. The last Purok/Sitio line is skipped: it is the
+   form's own value, which `explain` already used or dropped (place, placeholder). The Name, Phone, Brgy, City,
+   Province and Landmark lines stay skipped. A keyword at the end of one line is no longer joined to the next line
+   ("House Number: Purok" + "Address: Rizal St" is not "Purok Rizal").
+   Ruling: the scan does not skip these lines entirely, because two cases from the first release depend on their
+   values. The one-line form's purok is in its `Address:` value (PK-1 H, "Prk 5 Rizal St"), and an earlier real
+   `Purok/Sitio: Purok 5` matters when the last one is N/A (fixture d).
+2. A label that `read` does not know ("Sitio/Purok: San Jose", "Zone: NA") is read as label plus value. The value
+   counts only when it is not a placeholder and not the row's place; the colon is not written ("Purok No.: 5" →
+   "Purok No. 5"; fixture j changed from "3, Purok No.: 5, Rizal St" to "3, Purok No. 5, Rizal St").
+3. New `FormAddress::isPurokValue()`: a value that starts with purok/prk/pk/sitio/so/zone/p must have a number or a
+   name after the word, the optional "/Sitio", "No." and ":" (so "Sitio:", "Purok/Sitio:", "Purok No.:", "Purok -",
+   "Sitio: NA", "Zone: -" and "Prk." are refused). It is checked at three points: `findPurok` (form_purok and every
+   candidate), `keepPurok` (returns none), and `Encoder::purok`. On both paths `purok_added` is logged only when the
+   purok is in the new line; otherwise the line stays unchanged and the step says `purok_none`.
+
+**Evidence**
+| Case | Test |
+|---|---|
+| H the form's Purok/Sitio is the barangay (dropped as a place), AI line "Rizal St" → "Rizal St, near chapel", no "Sitio:", no purok_added | `PurokLandmarkKeptTest::test_S_313_FIX_H_a_purok_field_that_is_the_barangay_adds_no_label_on_the_ai_path` |
+| H the parts path with the same field → "12, Rizal St", no purok_added | `…FIX_H_the_parts_path_never_logs_purok_added_for_a_label` |
+| N placeholder Purok/Sitio on the AI path (N/A, NA, n.a., none, wala, -, (Wala pong na-mention), Not provided, empty) → "Rizal St" | `…FIX_N_a_placeholder_purok_field_on_the_ai_path_adds_no_label` (9) |
+| N an unknown label whose value is the barangay → nothing | `…FIX_N_an_unknown_label_with_a_place_value_adds_nothing` |
+| N "Purok/Sitio:" empty, purok on the next line → the value is kept, not the label (parts path and AI path) | `…FIX_N_an_empty_purok_label_keeps_the_value_on_the_next_line_not_the_label`, `…FIX_N_the_ai_path_with_the_purok_on_the_next_line` |
+| findPurok never returns a bare label; keepPurok refuses one | `AddressJoinCapTest::test_S_313_FIX_find_purok_never_returns_a_bare_label` (12), `…FIX_keep_purok_refuses_a_bare_label` (13) |
+| E no output of any encode test matches `(^\|, )(Sitio\|Purok\|Zone): *(,\|$)` | `EncodeRunTestCase::tearDown` (new): after every test that extends it (LiveRowTestCase, FinalTestCase and the rest, 18 classes in tests/Feature/OrderEncode), it asserts that no `order_encodes.outputs.address_line` and no `macro_output.ADDRESS` matches the regex. It caught the H case before the fix (that test was reported twice). |
+
+Runs on 286ecf56: `tests/Feature/OrderEncode` + `AstraAddressRulesTest` + `NoProceedWithoutAddressGateTest` +
+`AstraLandmarkNoRoomTest`: 1283 tests, OK (the tearDown assertions included).
+
+| Full suite | Tests | Errors | Failures | Skipped |
+|---|---|---|---|---|
+| Base b93234ec | 6508 | 0 | 3 | 15 |
+| Tip 286ecf56 | 6644 | 0 | 3 | 15 |
+
+- +136 against the base: 97 from the first release and 39 from this fix (14 encode tests, 25 pure). No new failures.
+- The same 3 known failures as the base: ExampleTest, ItemTableFitScriptTest, SharedPagesBasePinTest (/owner/private).
+
+**Merge danger update:** the same files as before (`FormAddress.php`, `Encoder.php`), plus
+`tests/Feature/OrderEncode/EncodeRunTestCase.php` (the tearDown guard). Revert: `git revert 286ecf56` returns to the
+released behaviour, bug included, so reverting the whole spec is `git revert 286ecf56 44a5b8e1 c7ce6493`. Orders
+already written with a bare label are not changed (no backfill). The coordinator's regex finds them read-only:
+`JSON_UNQUOTE(JSON_EXTRACT(outputs, '$.address_line')) REGEXP '(^|, )(Sitio|Purok|Zone): *(,|$)'` on `order_encodes`
+since 21:26, or the same regex on `macro_output.ADDRESS`. The live count at the time of the report was 1 of 19.
