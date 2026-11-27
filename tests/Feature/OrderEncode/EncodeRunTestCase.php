@@ -66,6 +66,28 @@ abstract class EncodeRunTestCase extends OrderEncodeTestCase
     /** @var array<string, string> */
     protected array $prompts = [];
 
+    /** Spec 313, ayos pagkatapos ng release: ang address line na may label lang ng purok ("Sitio:, Rizal St"). */
+    public const BARE_LABEL = '/(^|, )(Sitio|Purok|Zone): *(,|$)/i';
+
+    /**
+     * Sa bawat test ng encode: walang ADDRESS (order_encodes at macro_output) na may label lang ng purok/sitio/zone, anuman
+     * ang fixture (spec 313, ayos pagkatapos ng release).
+     */
+    protected function tearDown(): void
+    {
+        if (\Illuminate\Support\Facades\Schema::hasTable('order_encodes')) {
+            foreach (OrderEncode::all() as $o) {
+                $this->assertDoesNotMatchRegularExpression(self::BARE_LABEL, (string) ($o->outputs['address_line'] ?? ''), 'order_encodes ' . $o->id);
+            }
+        }
+        if (\Illuminate\Support\Facades\Schema::hasTable('macro_output')) {
+            foreach (\Illuminate\Support\Facades\DB::table('macro_output')->pluck('ADDRESS') as $a) {
+                $this->assertDoesNotMatchRegularExpression(self::BARE_LABEL, (string) $a, 'macro_output ADDRESS');
+            }
+        }
+        parent::tearDown();
+    }
+
     /** Ang row ng order (A..H) na ang G ay ang extracted details. */
     protected function withCxd(string $cxd, array $over = []): array
     {

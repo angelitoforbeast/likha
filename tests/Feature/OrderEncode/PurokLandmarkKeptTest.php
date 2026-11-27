@@ -271,7 +271,7 @@ class PurokLandmarkKeptTest extends LiveRowTestCase
             'g a Purok/Sitio/Zone label'             => [$f(['- House Number: 3', '- Purok/Sitio/Zone: Purok 5', '- Address: Rizal St']), null, '3, Purok 5, Rizal St'],
             'h a bullet'                             => [$f(['- House Number: 3', '• Purok/Sitio: Purok 5', '- Address: Rizal St']), null, '3, Purok 5, Rizal St'],
             'i bold markdown'                        => [$f(['- House Number: 3', '- **Purok/Sitio:** Purok 5', '- Address: Rizal St']), null, '3, Purok 5, Rizal St'],
-            'j a Purok No. label'                    => [$f(['- House Number: 3', '- Purok No.: 5', '- Address: Rizal St']), null, '3, Purok No.: 5, Rizal St'],
+            'j a Purok No. label'                    => [$f(['- House Number: 3', '- Purok No.: 5', '- Address: Rizal St']), null, '3, Purok No. 5, Rizal St'],
             // before: "Rizal St, near Purok 5 court" (ang "5" ay nasa loob ng landmark)
             'u house 5 inside the landmark'          => [$f(['- House Number: 5', '- Purok/Sitio: Purok 6', '- Address: Rizal St']), 'Purok 5 court', '5, Purok 6, Rizal St, near Purok 5 court'],
         ];
@@ -337,6 +337,81 @@ class PurokLandmarkKeptTest extends LiveRowTestCase
         $this->liveOrder($this->details(), [4 => "tapat ng Mercury Drug\nnear mercury drug po"]);
 
         $this->assertSame('Blk 5 Lot 3, near Mercury Drug', $this->address());
+    }
+
+    // ── Fix after release: no bare "Sitio:" / "Purok:" label ───────────────────────────────────────────────────────────
+
+    public function test_S_313_FIX_H_a_purok_field_that_is_the_barangay_adds_no_label_on_the_ai_path(): void
+    {
+        $this->writeList([...self::bungadRows(), ['METRO-MANILA', 'QUEZON-CITY', 'SAN JOSE']]);
+        $this->answers('Rizal St');
+
+        $o = $this->liveOrder(self::form('-', 'San Jose', '-', 'malapit sa chapel', 'San Jose'));
+
+        $this->assertSame('Rizal St, near chapel', $this->address());
+        $this->assertDoesNotMatchRegularExpression(self::BARE_LABEL, $o->outputs['address_line']);
+        $this->assertNotSame('purok_added', $this->step($o, 'purok')['status'] ?? null);
+    }
+
+    public function test_S_313_FIX_H_the_parts_path_never_logs_purok_added_for_a_label(): void
+    {
+        $this->writeList([...self::bungadRows(), ['METRO-MANILA', 'QUEZON-CITY', 'SAN JOSE']]);
+        $this->answers('Rizal St');
+
+        $o = $this->liveOrder(self::form('12', 'San Jose', 'Rizal St', null, 'San Jose'));
+
+        $this->assertSame('12, Rizal St', $this->address());
+        $this->assertNotSame('purok_added', $this->step($o, 'purok')['status'] ?? null);
+    }
+
+    #[DataProvider('placeholderLabels')]
+    public function test_S_313_FIX_N_a_placeholder_purok_field_on_the_ai_path_adds_no_label(string $purok): void
+    {
+        $this->answers('Rizal St');
+
+        $o = $this->liveOrder(self::form('-', $purok, '-'));
+
+        $this->assertSame('Rizal St', $this->address());
+        $this->assertNotSame('purok_added', $this->step($o, 'purok')['status'] ?? null);
+    }
+
+    public static function placeholderLabels(): array
+    {
+        $list = ['N/A', 'NA', 'n.a.', 'none', 'wala', '-', '(Wala pong na-mention)', 'Not provided', ''];
+
+        return array_combine(array_map(fn ($p) => $p === '' ? 'empty' : $p, $list), array_map(fn ($p) => [$p], $list));
+    }
+
+    public function test_S_313_FIX_N_an_unknown_label_with_a_place_value_adds_nothing(): void
+    {
+        $this->writeList([...self::bungadRows(), ['METRO-MANILA', 'QUEZON-CITY', 'SAN JOSE']]);
+        $this->answers('Rizal St');
+        $cxd = implode("\n", ['- Name: Ana Cruz', '- Phone Number: 09171234567', '- Sitio/Purok: San Jose', '- Address: Rizal St', '- Brgy: San Jose', '- City: Quezon City', '- Province: Metro Manila']);
+
+        $this->liveOrder($cxd);
+
+        $this->assertSame('Rizal St', $this->address());
+    }
+
+    public function test_S_313_FIX_N_an_empty_purok_label_keeps_the_value_on_the_next_line_not_the_label(): void
+    {
+        $this->answers('Rizal St');
+        $cxd = implode("\n", ['- Name: Ana Cruz', '- Phone Number: 09171234567', '- Purok/Sitio:', 'Purok 5', '- Address: Rizal St', '- Brgy: Bungad', '- City: Quezon City', '- Province: Metro Manila']);
+
+        $o = $this->liveOrder($cxd);
+
+        $this->assertSame('Purok 5, Rizal St', $this->address());
+        $this->assertSame(['status' => 'purok_added', 'source' => 'details'], array_intersect_key($this->step($o, 'purok'), ['status' => 1, 'source' => 1]));
+    }
+
+    public function test_S_313_FIX_N_the_ai_path_with_the_purok_on_the_next_line(): void
+    {
+        $this->answers('Rizal St');
+        $cxd = implode("\n", ['- Name: Ana Cruz', '- Phone Number: 09171234567', '- House Number: N/A', '- Purok/Sitio:', 'Purok 5', '- Brgy: Bungad', '- City: Quezon City', '- Province: Metro Manila']);
+
+        $this->liveOrder($cxd);
+
+        $this->assertSame('Purok 5, Rizal St', $this->address());
     }
 
     // ── PK-5 (encode) ──────────────────────────────────────────────────────────────────────────────────────────────────

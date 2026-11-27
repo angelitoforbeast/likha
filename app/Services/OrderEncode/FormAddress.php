@@ -160,10 +160,26 @@ final class FormAddress
     public static function keepPurok(string $line, string $purok): array
     {
         $line = Text::jsTrim($line);
-        if ($purok === '' || $line === '') return ['address' => $line, 'result' => 'none'];
+        // Ang label lang ("Sitio:", "Purok -", "Sitio: NA") ay hindi purok (spec 313, ayos pagkatapos ng release).
+        if (!self::isPurokValue($purok) || $line === '') return ['address' => $line, 'result' => 'none'];
         if (self::hasPurok($line, $purok)) return ['address' => $line, 'result' => 'kept'];
 
         return ['address' => AddressLandmark::compose([$purok, rtrim($line, ' ,')], null), 'result' => 'added'];
+    }
+
+    /**
+     * Tunay na purok ba ang value (spec 313, ayos pagkatapos ng release): hindi placeholder, at kapag nagsisimula sa salitang
+     * purok/sitio/zone ay may numero o pangalan pagkatapos nito. Ang label lang ("Sitio:", "Purok/Sitio:", "Purok No.:",
+     * "Purok -", "Sitio: NA") ay hindi.
+     */
+    public static function isPurokValue(string $value): bool
+    {
+        $v = Text::jsTrim(Text::collapse($value));
+        if ($v === '' || AddressLandmark::isPlaceholderAddress($v)) return false;
+        if (!preg_match('/^\W*(?:purok|prk|pk|sitio|so|zone|p)\.?(?:\s*\/\s*(?:purok|sitio|zone))*\s*(?:(?:no|num|number)\.?|#)?\s*[:\-=]?\s*(.*)$/iu', $v, $m)) return true;
+        $rest = Text::jsTrim($m[1]);
+
+        return $rest !== '' && preg_match('/[\p{L}\p{N}]/u', $rest) === 1 && !AddressLandmark::isPlaceholderAddress($rest);
     }
 
     /**
@@ -181,11 +197,23 @@ final class FormAddress
     public static function findPurok(array $form, string $cxd, string $chat, array $rowPlaces = []): array
     {
         $own = self::purok($form);
-        if ($own !== '') return ['purok' => [$own], 'source' => 'form_purok', 'dropped' => []];
+        if ($own !== '' && self::isPurokValue($own)) return ['purok' => [$own], 'source' => 'form_purok', 'dropped' => []];
         $places = self::rowPlaces($form, $rowPlaces);
+        // Ang mga linya ng form na may kilalang label (House Number, Purok/Sitio, Address) ay ang value lang ang binabasa, hindi
+        // ang label (ang "Sitio" ng "Purok/Sitio:" ay hindi purok); ang huling Purok/Sitio ay ang sariling value ng form, na
+        // tinanggal na ng explain() (lugar o placeholder), kaya hindi na binabasa (spec 313, ayos pagkatapos ng release).
+        $lines = preg_split('/\r\n|\n|\r/', $cxd);
+        $label = fn (string $key) => '/^-?\s*' . self::LABELS[$key] . '\s*:(.*)$/iu';
+        $lastPurok = null;
+        foreach ($lines as $i => $line) if (preg_match($label('purok_sitio'), Text::jsTrim($line))) $lastPurok = $i;
         $details = [];
-        foreach (preg_split('/\r\n|\n|\r/', $cxd) as $line) {
-            if (preg_match('/^-?\s*(name|phone(\s*number)?|brgy\.?|barangay|city(\s*\/\s*municipality)?|municipality|province|landmark)\s*:/iu', Text::jsTrim($line))) continue;
+        foreach ($lines as $i => $line) {
+            $line = Text::jsTrim($line);
+            if (preg_match('/^-?\s*(name|phone(\s*number)?|brgy\.?|barangay|city(\s*\/\s*municipality)?|municipality|province|landmark)\s*:/iu', $line)) continue;
+            if ($i === $lastPurok) continue;
+            foreach (['house_number', 'purok_sitio', 'address'] as $key) {
+                if (preg_match($label($key), $line, $m)) { $line = Text::jsTrim(end($m)); break; }
+            }
             $details[] = $line;
         }
         $dropped = [];
@@ -254,7 +282,8 @@ final class FormAddress
             if (!$isForm && ($isP || ($hit[3][0] ?? '') !== '')) continue;
             $rest = substr($text, $at + strlen($key));
             // "Purok No. 5", "Purok #5", "Purok: 5", "P-5"
-            $lead = preg_match('/^\s*(?:(?:no|num|number)\.?\s*|#\s*)?[:\-]?\s*/iu', $rest, $lm) ? $lm[0] : '';
+            // Sa iisang linya lang: ang "Purok" sa dulo ng isang linya ay hindi purok ng kasunod na linya.
+            $lead = preg_match('/^[ \t]*(?:(?:no|num|number)\.?[ \t]*|#[ \t]*)?[:\-]?[ \t]*/iu', $rest, $lm) ? $lm[0] : '';
             $after = substr($rest, strlen($lead));
             $id = '';
             if (preg_match('/^(\d{1,3}[a-z]?|[ivx]{1,5})(?![\p{L}\p{N}])/iu', $after, $nm)) {
@@ -275,9 +304,17 @@ final class FormAddress
                 $dropped['landmark'] = ($dropped['landmark'] ?? 0) + 1;
                 continue;
             }
-            $phrase = Text::jsTrim(Text::collapse($key . $lead . $id));
+            // "Purok: 5", "Sitio: San Jose" (label na hindi kilala ng read): ang value ang sa customer, kaya ang lugar o placeholder
+            // ay hindi purok, at ang ":" ay hindi isinusulat.
+            if (preg_match('/[:=]/', $lead) && (AddressLandmark::isPlaceholderAddress($id) || self::isPlace(self::flat($id), $places))) {
+                $dropped['place'] = ($dropped['place'] ?? 0) + 1;
+                continue;
+            }
+            if (AddressLandmark::isPlaceholderAddress($id)) continue;
+            $phrase = Text::jsTrim(Text::collapse($key . ' ' . ($isP ? $lead : preg_replace('/[:=\-]/', ' ', $lead)) . $id));
+            if ($isP) $phrase = str_replace(' ', '', $phrase);
             $phrase = Text::jsTrim(rtrim(self::stripPlaces($phrase, $places), ' ,;-'));
-            if ($phrase === '' || preg_match(self::KEYWORD_ONLY, $phrase) || self::isPlace(self::flat($phrase), $places)) {
+            if (!self::isPurokValue($phrase) || self::isPlace(self::flat($phrase), $places)) {
                 $dropped['place'] = ($dropped['place'] ?? 0) + 1;
                 continue;
             }

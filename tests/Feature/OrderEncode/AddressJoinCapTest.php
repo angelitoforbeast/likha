@@ -142,6 +142,49 @@ class AddressJoinCapTest extends TestCase
         ];
     }
 
+    #[DataProvider('labels')]
+    public function test_S_313_FIX_find_purok_never_returns_a_bare_label(string $cxd, array $purok): void
+    {
+        $r = FormAddress::findPurok(FormAddress::read($cxd), $cxd, '', ['SAN JOSE', 'BATANGAS-CITY', 'BATANGAS']);
+
+        $this->assertSame($purok, $r['purok']);
+        foreach ($r['purok'] as $p) $this->assertTrue(FormAddress::isPurokValue($p), $p);
+    }
+
+    public static function labels(): array
+    {
+        $f = fn (array $lines) => implode("\n", ['- Name: Ana Cruz', ...$lines, '- Brgy: San Jose', '- City: Batangas City', '- Province: Batangas']);
+
+        return [
+            'Purok/Sitio is the barangay'      => [$f(['- Purok/Sitio: San Jose', '- Address: Rizal St']), []],
+            'Purok/Sitio NA'                   => [$f(['- Purok/Sitio: NA', '- Address: Rizal St']), []],
+            'Purok/Sitio N/A'                  => [$f(['- Purok/Sitio: N/A', '- Address: Rizal St']), []],
+            'Purok/Sitio empty'                => [$f(['- Purok/Sitio:', '- Address: Rizal St']), []],
+            'House Number label'               => [$f(['- House Number: Purok', '- Address: Rizal St']), []],
+            'unknown label, place value'       => [$f(['- Sitio/Purok: San Jose', '- Address: Rizal St']), []],
+            'unknown label, NA value'          => [$f(['- Zone: NA', '- Address: Rizal St']), []],
+            'unknown label, real value'        => [$f(['- Sitio/Purok: Purok 5', '- Address: Rizal St']), ['Purok 5']],
+            'Purok label with a number'        => [$f(['- Purok No.: 5', '- Address: Rizal St']), ['Purok No. 5']],
+            'next line value'                  => [$f(['- Purok/Sitio:', 'Purok 5', '- Address: Rizal St']), ['Purok 5']],
+            'one-line Address keeps its purok' => [$f(['- Address: Prk 5 Rizal St']), ['Prk 5']],
+            'earlier block real, last N/A'     => [$f(['- Purok/Sitio: Purok 5', '- Purok/Sitio: N/A']), ['Purok 5']],
+        ];
+    }
+
+    #[DataProvider('bareLabels')]
+    public function test_S_313_FIX_keep_purok_refuses_a_bare_label(string $label): void
+    {
+        $this->assertFalse(FormAddress::isPurokValue($label));
+        $this->assertSame(['address' => 'Rizal St', 'result' => 'none'], FormAddress::keepPurok('Rizal St', $label));
+    }
+
+    public static function bareLabels(): array
+    {
+        $list = ['Sitio:', 'Purok:', 'Zone:', 'Sitio', 'Purok', 'Purok/Sitio:', 'Purok No.:', 'Sitio: ', 'Purok -', 'Sitio: NA', 'Purok: N/A', 'Prk.', 'Zone: -'];
+
+        return array_combine($list, array_map(fn ($p) => [$p], $list));
+    }
+
     public function test_S_313_PK1_a_zone_equal_to_the_barangay_is_a_place(): void
     {
         $cxd = "- Name: Ana\n- Brgy: Zone 1\n- City: Cebu City\n- Address: Rizal St";

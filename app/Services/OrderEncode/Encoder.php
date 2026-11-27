@@ -264,19 +264,30 @@ PHONE NUMBER: " . $in->get('phone') . "
         // Ang Purok/Sitio ng form ay nasa binuong address na (o nasa ibang bahagi nito).
         if ($composed && $found['source'] === 'form_purok') return;
         $line = Text::jsTrim($db['D']);
-        $missing = array_values(array_filter($found['purok'], fn ($p) => !FormAddress::hasPurok($line, $p)));
-        if ($line === '' || $missing === []) {
-            $this->steps->add('purok', 'purok_' . ($line === '' ? 'none' : 'kept'), $extra);
+        // Ang label lang ("Sitio:") ay hindi purok kailanman (spec 313, ayos pagkatapos ng release).
+        $real = array_values(array_filter($found['purok'], fn ($p) => FormAddress::isPurokValue($p)));
+        $missing = array_values(array_filter($real, fn ($p) => !FormAddress::hasPurok($line, $p)));
+        if ($line === '' || $real === [] || $missing === []) {
+            $this->steps->add('purok', 'purok_' . ($line === '' || $real === [] ? 'none' : 'kept'), $extra);
 
             return;
         }
         if ($composed) {
-            $form['purok_sitio'] = implode(', ', $missing);
-            $db['D'] = Text::sheetValue(FormAddress::compose($form));
+            $with = $form;
+            $with['purok_sitio'] = implode(', ', $missing);
+            $new = FormAddress::compose($with);
         } else {
-            foreach ($missing as $p) $line = FormAddress::keepPurok($line, $p)['address'];
-            $db['D'] = Text::sheetValue($line);
+            $new = $line;
+            foreach ($missing as $p) $new = FormAddress::keepPurok($new, $p)['address'];
         }
+        // purok_added lang kapag nasa bagong line talaga ang purok.
+        if (array_filter($missing, fn ($p) => FormAddress::hasPurok($new, $p)) === []) {
+            $this->steps->add('purok', 'purok_none', $extra);
+
+            return;
+        }
+        if ($composed) $form = $with;
+        $db['D'] = Text::sheetValue($new);
         $this->steps->add('purok', 'purok_added', $extra);
     }
 
