@@ -162,7 +162,10 @@ class AstraAddressRules
         $phoneOk  = $phone !== null && preg_match('/^9\d{9}$/', $phone) === 1;
         if ($phoneOk && $phone !== $row['PHONE NUMBER']) $updates['PHONE NUMBER'] = $phone;
 
-        $addr = self::composeAddress($form);
+        $composed = self::composeAddressResult($form);
+        $addr = $composed['address'];
+        // Spec 313: ang landmark na walang puwang ay hindi idinudugtong at buo ang address line; nakatala kung bakit wala.
+        if ($composed['result'] === 'no_room') $evidence[] = 'ADDRESS: landmark no_room — buo ang address line, walang landmark';
         // Ang hindi tunay na address line mula sa form ("Address:", ".", ang lugar lang kapag "fix" ang setting) ay hindi isinusulat (spec 312).
         if ($addr !== '' && !AddressLine::isReal($addr, (string) ($form['brgy'] ?? ''), (string) ($form['city'] ?? ''), (string) ($form['province'] ?? ''))) $addr = '';
         if ($addr !== '' && $addr !== $row['ADDRESS']) $updates['ADDRESS'] = $addr;
@@ -643,6 +646,15 @@ class AstraAddressRules
     /** Ang address ng form: ang iisang panuntunan ng landmark (AddressLandmark), pareho sa encode order. */
     public static function composeAddress(array $form): string
     {
-        return AddressLandmark::compose([$form['house_number'] ?? '', $form['purok_sitio'] ?? '', $form['address'] ?? ''], (string) ($form['landmark'] ?? ''));
+        return self::composeAddressResult($form)['address'];
+    }
+
+    /**
+     * Ang composeAddress na may talaan (spec 313): result = added / kept / none / no_room, dropped = ang bahaging tinanggal.
+     * @return array{address: string, result: string, dropped: array<int, string>}
+     */
+    public static function composeAddressResult(array $form): array
+    {
+        return AddressLandmark::composeResult([$form['house_number'] ?? '', $form['purok_sitio'] ?? '', $form['address'] ?? ''], (string) ($form['landmark'] ?? ''));
     }
 }

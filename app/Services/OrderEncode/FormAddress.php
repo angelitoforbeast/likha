@@ -27,6 +27,33 @@ final class FormAddress
     /** Mga salitang hindi pangalan ng purok o sitio ("Purok No. 5", "Sitio St."). */
     private const NOT_A_NAME = '(?!(?:no|num|number|st|street|blk|block|lot|zone|sitio|purok|prk|pk)\b)';
 
+    /** Ang salitang purok/sitio/zone lang, walang numero o pangalan ("Sitio", "Purok No."). */
+    private const KEYWORD_ONLY = '/^(purok|prk|pk|sitio|so|zone)\.?(\s*(no\.?|#))?$/iu';
+
+    /**
+     * Ang simula ng purok/sitio/zone sa text (spec 313): Purok/Prk/Pk, Sitio, "So." (may tuldok lang, para hindi ang "so" ng
+     * usapan), Zone, at ang "P" na may numero ("P5", "P-5"; sa form lang, dahil sa chat ay presyo ang "P500").
+     */
+    private const PUROK_KEY = '/(?<![\p{L}\p{N}])(?:(purok|prk|pk)\.?|(sitio)|(so)\.|(zone)|(p)(?=-?\d{1,2}(?![\p{L}\p{N}])))/iu';
+
+    /** Ang mga salitang tumatapos sa pangalan ng purok/sitio, o hindi ito pangalan ("purok 3 lang po kami", "Purok: wala"). */
+    private const NAME_STOP = ['po', 'pong', 'poh', 'lang', 'lng', 'kami', 'kmi', 'namin', 'amin', 'natin', 'tayo', 'ako', 'ko', 'mo', 'sa', 'ng', 'na',
+        'nga', 'at', 'ay', 'and', 'the', 'or', 'of', 'near', 'malapit', 'tapat', 'likod', 'katabi', 'beside', 'harap', 'tabi', 'brgy', 'bgy', 'barangay',
+        'city', 'municipality', 'province', 'street', 'st', 'road', 'rd', 'blk', 'block', 'lot', 'zone', 'purok', 'prk', 'pk', 'sitio', 'phase', 'no',
+        'num', 'number', 'wala', 'walang', 'wla', 'none', 'na', 'yung', 'ang', 'kasi', 'dito', 'diyan', 'dyan', 'doon', 'dun', 'pala', 'din', 'rin', 'ba',
+        'house', 'address', 'landmark', 'is', 'unknown', 'null', 'not', 'provided', 'nabanggit', 'namention', 'tbd', 'tba', 'same', 'ok', 'okay'];
+
+    /** Ang mga salita ng landmark sa chat (spec 313, PK-4), at ang kasunod ay ang lugar. */
+    private const LANDMARK_KEY = '/(?<![\p{L}\p{N}])(?:near|malapit\s+sa|tapat\s+ng|likod\s+ng|katabi\s+ng|beside|in\s+front\s+of)\s+([^,.;!?\r\n]+)/iu';
+
+    /** Hindi lugar kapag ito lang ang sinabi pagkatapos ng salita ng landmark ("malapit sa amin", "near here"). */
+    private const NOT_A_PLACE = ['amin', 'atin', 'inyo', 'kanila', 'bahay', 'bahay namin', 'here', 'there', 'us', 'me', 'you', 'it', 'dito', 'diyan', 'doon',
+        'dun', 'jan', 'lang', 'po', 'kami', 'location', 'lugar', 'address', 'area'];
+
+    /** Ang tumatapos sa lugar ng landmark sa chat ("tapat ng Mercury Drug po", "malapit sa school lang"). */
+    private const PLACE_STOP = ['po', 'pong', 'poh', 'lang', 'lng', 'kami', 'kmi', 'namin', 'tayo', 'kayo', 'please', 'pls', 'thanks', 'thank', 'salamat',
+        'and', 'tapos', 'then', 'kasi', 'din', 'rin', 'ba', 'naman', 'yan', 'yun', 'ito'];
+
     /**
      * Ang huling linya ng bawat label (gaya ng Parse), hilaw, at ang anyo ng form.
      * @return array{shape: string, house_number: string, purok_sitio: string, address: string, brgy: string, city: string, province: string}
@@ -47,7 +74,7 @@ final class FormAddress
         }
         $shape = isset($seen['house_number']) || isset($seen['purok_sitio']) ? 'parts' : (isset($seen['address']) ? 'one_line' : 'none');
 
-        return ['shape' => $shape] + $form;
+        return ['shape' => $shape] + $form + ['lines' => array_keys($seen)];
     }
 
     /**
@@ -56,27 +83,67 @@ final class FormAddress
      */
     public static function parts(array $form): array
     {
+        return array_values(self::explain($form)['parts']);
+    }
+
+    /**
+     * Ang mga bahagi ng form at kung bakit natanggal ang iba (spec 313, walang text ng customer): read = ang mga linyang
+     * nabasa, dropped = bahagi => placeholder / place (lugar lang ng row) / duplicate (nasa ibang bahagi na), trimmed = ang
+     * bahaging tinanggalan ng lugar sa dulo.
+     * @return array{parts: array<string, string>, read: array<int, string>, dropped: array<string, string>, trimmed: array<int, string>}
+     */
+    public static function explain(array $form): array
+    {
         $places = self::places($form);
-        $parts = [];
+        $parts = $dropped = [];
+        $trimmed = [];
         foreach (['house_number', 'purok_sitio', 'address'] as $key) {
-            $v = self::value((string) ($form[$key] ?? ''), $places);
-            if ($v !== '') $parts[$key] = $v;
+            $raw = Text::jsTrim(Text::collapse((string) ($form[$key] ?? '')));
+            if ($raw === '') {
+                if (in_array($key, $form['lines'] ?? [], true)) $dropped[$key] = 'placeholder';
+                continue;
+            }
+            if (AddressLandmark::isPlaceholderAddress($raw)) { $dropped[$key] = 'placeholder'; continue; }
+            $v = self::value($raw, $places);
+            if ($v === '') { $dropped[$key] = 'place'; continue; }
+            if ($v !== $raw) $trimmed[] = $key;
+            $parts[$key] = $v;
         }
         // Ang purok na nasa ibang bahagi na ("Prk. 5, Rizal St" at "Purok 5") ay isang beses lang.
         if (isset($parts['purok_sitio'])) {
             $others = implode(', ', array_diff_key($parts, ['purok_sitio' => 1]));
-            if ($others !== '' && self::hasPurok($others, $parts['purok_sitio'])) unset($parts['purok_sitio']);
+            if ($others !== '' && self::hasPurok($others, $parts['purok_sitio'])) {
+                unset($parts['purok_sitio']);
+                $dropped['purok_sitio'] = 'duplicate';
+            }
         }
 
-        return array_values($parts);
+        return ['parts' => $parts, 'read' => array_values(array_intersect(['house_number', 'purok_sitio', 'address', 'brgy', 'city', 'province'], $form['lines'] ?? [])),
+            'dropped' => $dropped, 'trimmed' => $trimmed];
     }
 
     /** Ang ADDRESS mula sa mga bahagi ng form at ang landmark (ang paraan ni Astra); '' kapag walang tunay na bahagi. */
     public static function compose(array $form, ?string $landmark = null): string
     {
-        $parts = self::parts($form);
+        return self::composeExplained($form, $landmark)['address'];
+    }
 
-        return $parts === [] ? '' : AddressLandmark::compose($parts, $landmark);
+    /**
+     * Ang compose na may talaan para sa step log (spec 313): result = added / kept / none / no_room ng landmark, at ang
+     * dropped ng explain() kasama ang tinanggal ng AddressLandmark (duplicate, inside_landmark, cap) at landmark => no_room.
+     * @return array{address: string, result: string, read: array<int, string>, dropped: array<string, string>, trimmed: array<int, string>}
+     */
+    public static function composeExplained(array $form, ?string $landmark = null): array
+    {
+        $e = self::explain($form);
+        $out = ['address' => '', 'result' => 'none', 'read' => $e['read'], 'dropped' => $e['dropped'], 'trimmed' => $e['trimmed']];
+        if ($e['parts'] === []) return $out;
+        $keys = array_keys($e['parts']);
+        $r = AddressLandmark::composeResult(array_values($e['parts']), $landmark);
+        foreach ($r['dropped'] as $i => $why) $out['dropped'][$keys[$i]] = $why;
+        if ($r['result'] === 'no_room') $out['dropped']['landmark'] = 'no_room';
+
+        return ['address' => $r['address'], 'result' => $r['result']] + $out;
     }
 
     /** Ang tunay na Purok/Sitio ng form, o '' kapag wala o placeholder. */
@@ -96,6 +163,163 @@ final class FormAddress
         if (self::hasPurok($line, $purok)) return ['address' => $line, 'result' => 'kept'];
 
         return ['address' => AddressLandmark::compose([$purok, rtrim($line, ' ,')], null), 'result' => 'added'];
+    }
+
+    /**
+     * Ang purok/sitio/zone ng customer para sa address line (spec 313, PK-1), mula sa unang pinagmulang mayroon:
+     * - form_purok: ang tunay na Purok/Sitio ng form (spec 311);
+     * - details: ang ibang linya ng extracted details (hindi Name, Phone, Brgy, City, Province, Landmark), kasama ang
+     *   one-line na "Address:", ang naunang "Purok/Sitio:" at ang linyang walang label;
+     * - chat: ang sariling mga mensahe ng customer.
+     * Hindi kinukuha ang placeholder ("Purok: wala"), ang lugar ng row ("Zone 1" sa barangay Zone 1), ang purok pagkatapos
+     * ng salita ng landmark ("malapit sa Purok 5 chapel": ibang purok iyon), at ang dalawang magkaibang purok (o sitio, o
+     * zone) sa iisang pinagmulan (conflict). dropped: dahilan => ilan, walang text ng customer.
+     * @param array<int, string> $rowPlaces ang barangay, city at province ng row (J&T)
+     * @return array{purok: array<int, string>, source: string, dropped: array<string, int>}
+     */
+    public static function findPurok(array $form, string $cxd, string $chat, array $rowPlaces = []): array
+    {
+        $own = self::purok($form);
+        if ($own !== '') return ['purok' => [$own], 'source' => 'form_purok', 'dropped' => []];
+        $places = self::rowPlaces($form, $rowPlaces);
+        $details = [];
+        foreach (preg_split('/\r\n|\n|\r/', $cxd) as $line) {
+            if (preg_match('/^-?\s*(name|phone(\s*number)?|brgy\.?|barangay|city(\s*\/\s*municipality)?|municipality|province|landmark)\s*:/iu', Text::jsTrim($line))) continue;
+            $details[] = $line;
+        }
+        $dropped = [];
+        foreach (['details' => [implode("\n", $details), true], 'chat' => [$chat, false]] as $source => [$text, $isForm]) {
+            $r = self::puroksIn($text, $isForm, $places);
+            foreach ($r['dropped'] as $why => $n) $dropped[$why] = ($dropped[$why] ?? 0) + $n;
+            if ($r['purok'] !== [] || isset($r['dropped']['conflict'])) return ['purok' => $r['purok'], 'source' => $source, 'dropped' => $dropped];
+        }
+
+        return ['purok' => [], 'source' => '', 'dropped' => $dropped];
+    }
+
+    /**
+     * Ang iisang landmark na sinabi ng customer sa chat (spec 313, PK-4): near / malapit sa / tapat ng / likod ng / katabi ng
+     * / beside / in front of + ang lugar. Walang landmark kapag wala, kapag walang lugar ("malapit lang po", "malapit sa
+     * amin"), kapag lugar ng row ("malapit sa Bungad"), o kapag dalawa o higit pang magkaibang lugar (conflict): mas mabuting
+     * walang landmark kaysa maling landmark. dropped: ang dahilan kapag may nakita pero hindi kinuha.
+     * @param array<int, string> $rowPlaces
+     * @return array{landmark: string, dropped: ?string}
+     */
+    public static function chatLandmark(array $form, string $chat, array $rowPlaces = []): array
+    {
+        $places = self::rowPlaces($form, $rowPlaces);
+        $found = [];
+        $why = null;
+        preg_match_all(self::LANDMARK_KEY, $chat, $m);
+        foreach ($m[1] as $raw) {
+            $words = preg_split('/\s+/u', Text::jsTrim($raw)) ?: [];
+            // Ang "po", "the", "yung", "may"… sa unahan ay hindi bahagi ng lugar.
+            while ($words !== [] && in_array(Text::lower($words[0]), ['po', 'lang', 'lng', 'the', 'ang', 'yung', 'may', 'mga', 'sa', 'ng'], true)) array_shift($words);
+            $place = [];
+            foreach ($words as $w) {
+                if (in_array(Text::lower(trim($w, "'\"")), self::PLACE_STOP, true)) break;
+                $place[] = $w;
+            }
+            $place = Text::jsTrim(implode(' ', $place));
+            $flat = self::flat($place);
+            if ($flat === '' || !preg_match('/\p{L}{3}/u', $flat) || in_array($flat, self::NOT_A_PLACE, true) || AddressLandmark::clean($place) === '') {
+                $why ??= 'no_place';
+                continue;
+            }
+            // Mahabang sugnay: hindi malinaw kung saan nagtatapos ang lugar.
+            if (count(explode(' ', $flat)) > 6) { $why ??= 'too_long'; continue; }
+            if (self::isPlace($flat, $places)) { $why = 'place'; continue; }
+            $found[$flat] ??= $place;
+        }
+        if (count($found) > 1) return ['landmark' => '', 'dropped' => 'conflict'];
+
+        return $found === [] ? ['landmark' => '', 'dropped' => $why] : ['landmark' => reset($found), 'dropped' => null];
+    }
+
+    /**
+     * Ang mga purok/sitio/zone sa text, isa kada uri; ang dalawang magkaiba sa iisang uri ay conflict (walang kinukuha sa
+     * uring iyon). $isForm: ang "So." at ang "P5" ay sa form lang binabasa.
+     * @return array{purok: array<int, string>, dropped: array<string, int>}
+     */
+    private static function puroksIn(string $text, bool $isForm, array $places): array
+    {
+        $byKind = [];
+        $dropped = [];
+        if (!preg_match_all(self::PUROK_KEY, $text, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) return ['purok' => [], 'dropped' => []];
+        foreach ($m as $hit) {
+            [$key, $at] = $hit[0];
+            $kind = ($hit[2][0] ?? '') !== '' || ($hit[3][0] ?? '') !== '' ? 'sitio' : (($hit[4][0] ?? '') !== '' ? 'zone' : 'purok');
+            $isP = ($hit[5][0] ?? '') !== '';
+            if (!$isForm && ($isP || ($hit[3][0] ?? '') !== '')) continue;
+            $rest = substr($text, $at + strlen($key));
+            // "Purok No. 5", "Purok #5", "Purok: 5", "P-5"
+            $lead = preg_match('/^\s*(?:(?:no|num|number)\.?\s*|#\s*)?[:\-]?\s*/iu', $rest, $lm) ? $lm[0] : '';
+            $after = substr($rest, strlen($lead));
+            $id = '';
+            if (preg_match('/^(\d{1,3}[a-z]?|[ivx]{1,5})(?![\p{L}\p{N}])/iu', $after, $nm)) {
+                $id = $nm[1];
+            } elseif (!$isP && $kind !== 'zone' && ($isForm || !preg_match('/^(prk|pk)/i', $key)) && preg_match('/^[\p{L}][\p{L}\'\-]*(?:[ \t]+[\p{L}][\p{L}\'\-]*){0,2}/u', $after, $nm)) {
+                $name = [];
+                foreach (preg_split('/[ \t]+/u', $nm[0]) as $w) {
+                    if (in_array(Text::lower($w), self::NAME_STOP, true)) break;
+                    $name[] = $w;
+                }
+                $id = implode(' ', $name);
+                if (mb_strlen($id) < 2) $id = '';
+            }
+            if ($id === '') continue; // walang numero o pangalan: placeholder o salita lang ("Purok/Sitio: N/A")
+            // Pagkatapos ng salita ng landmark sa iisang sugnay: ibang lugar iyon, hindi ang purok ng customer.
+            $clause = preg_split('/[,;.!?\r\n]/u', substr($text, 0, $at)) ?: [''];
+            if (preg_match('/(?<![\p{L}])(near|malapit|tapat|likod|katabi|beside|in\s+front|harap|tabi)(?![\p{L}])/iu', (string) end($clause))) {
+                $dropped['landmark'] = ($dropped['landmark'] ?? 0) + 1;
+                continue;
+            }
+            $phrase = Text::jsTrim(Text::collapse($key . $lead . $id));
+            $phrase = Text::jsTrim(rtrim(self::stripPlaces($phrase, $places), ' ,;-'));
+            if ($phrase === '' || preg_match(self::KEYWORD_ONLY, $phrase) || self::isPlace(self::flat($phrase), $places)) {
+                $dropped['place'] = ($dropped['place'] ?? 0) + 1;
+                continue;
+            }
+            $norm = $kind === 'purok' ? (self::purokIds(self::flat($phrase))[0] ?? self::flat($id)) : self::num(self::flat($id));
+            $byKind[$kind][$norm] ??= mb_strtoupper(mb_substr($phrase, 0, 1)) . mb_substr($phrase, 1);
+        }
+        $out = [];
+        foreach ($byKind as $list) {
+            if (count($list) > 1) { $dropped['conflict'] = ($dropped['conflict'] ?? 0) + 1; continue; }
+            $out[] = reset($list);
+        }
+
+        return ['purok' => $out, 'dropped' => $dropped];
+    }
+
+    /**
+     * Ang mga lugar ng form at ng row (J&T: "QUEZON-CITY") para sa stripPlaces at isPlace.
+     * @param array<int, string> $rowPlaces
+     * @return array{strong: array<int, string>, weak: array<int, string>}
+     */
+    private static function rowPlaces(array $form, array $rowPlaces): array
+    {
+        $own = self::places($form);
+        $row = self::places(['brgy' => $rowPlaces[0] ?? '', 'city' => $rowPlaces[1] ?? '', 'province' => $rowPlaces[2] ?? '']);
+        $out = [];
+        foreach (['strong', 'weak'] as $k) {
+            $out[$k] = array_values(array_unique([...$own[$k], ...$row[$k]]));
+            usort($out[$k], fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+        }
+
+        return $out;
+    }
+
+    /** Ang flat na text ay ang barangay, city o province mismo ("zone 1" = "zone i"; "brgy"/"city" ay hindi binibilang). */
+    private static function isPlace(string $flat, array $places): bool
+    {
+        $n = fn (string $s) => implode(' ', array_map(fn ($w) => self::num($w), explode(' ', Text::jsTrim(preg_replace('/^(brgy|barangay|city of|municipality of|province of)\s+|\s+(city|province)$/u', '', $s) ?? $s))));
+        $f = $n($flat);
+        foreach ([...$places['strong'], ...$places['weak']] as $p) {
+            if ($f !== '' && $f === $n($p)) return true;
+        }
+
+        return false;
     }
 
     /**
@@ -210,6 +434,9 @@ final class FormAddress
         do {
             $before = $part;
             $part = Text::jsTrim(rtrim(preg_replace($re, '', $part) ?? $part, ' ,;-'));
+            // Spec 313: ang purok/sitio/zone na kapangalan ng lugar ("Sitio San Jose" sa barangay San Jose) ay buo: tunay na
+            // bahagi ito ng address, hindi ang lugar. Ang value na lugar lang ("San Jose") ay tinatanggal pa rin.
+            if ($part !== $before && preg_match(self::KEYWORD_ONLY, $part)) return $before;
         } while ($part !== $before && $part !== '');
 
         return $part;
