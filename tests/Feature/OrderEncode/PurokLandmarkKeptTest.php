@@ -61,6 +61,7 @@ class PurokLandmarkKeptTest extends LiveRowTestCase
         $this->assertSame('Prk 5, Rizal St, near chapel', $this->address());
         $this->assertSame(['status' => 'purok_added', 'source' => 'details'], array_intersect_key($this->step($o, 'purok'), ['status' => 1, 'source' => 1]));
         $this->assertSame('one_line', $this->step($o, 'address_line1')['shape'] ?? null);
+        $this->assertArrayNotHasKey('dropped', $this->step($o, 'address_line1'), 'the AI makes the line of a one-line form');
         $this->assertSame(['address', 'brgy', 'city', 'province'], $this->step($o, 'address_line1')['read'] ?? null, 'the lines read are named, not their text');
         $this->assertTrue($o->outputs['proceed']);
     }
