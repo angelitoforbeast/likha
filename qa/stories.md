@@ -4926,3 +4926,35 @@ Threat model: uploaded files are untrusted (a video cell is a non-negative count
 |------|------|---------------------|------|----------|
 | S-314.4.1 | happy | `/chatblast/page-settings`: `telesms.order_calls` set on/off per page, validated like other keys, change logged (who, when) | `TelesmsPageTest::test_s_314_4_1_the_grid_sets_telesms_order_calls_on_or_off_per_page_validated_and_logged` | 2026-11-28 pass (full suite, 555fa8f8) |
 | S-314.4.2 | happy | An admin sees per day how many were sent, skipped (by reason), failed and gave up, and resends a failed or gave-up order, on a page like `/order-encode/forbeast` (English UI) | `TelesmsPageTest::test_s_314_4_2_*` (4) | 2026-11-28 pass (full suite, 555fa8f8) |
+
+## Slice 315 – The flow knows exactly what is missing in the address, and can wait for the encode
+
+### S-315.1 order_missing says exactly what the address lacks (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-315.1.1 | happy | City and province valid, barangay blank, not under that city, not in the list, R6 or checker "Barangay" → `barangay` | `OrderMissingTest::test_S_315_1_order_missing_names_the_part_of_the_address_that_is_missing` (data sets "H: … barangay …"), `test_S_315_1_a_real_encode_held_for_the_barangay_says_barangay` | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.1.2 | happy | City not under that province, city blank, checker "City and Barangay" → `city` | same test, data sets "H: … city …" | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.1.3 | happy | Province blank or not in the list with a valid city/barangay pair, or R2 → `province` | same test, data sets "H: … province …" | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.1.4 | happy | Valid place, ADDRESS "N/A", only the barangay name, or blank → `address_line` | same test, data sets "H: place valid, …" | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.1.5 | happy | No place at all, or province missing with another part → `full_address` | same test, data sets "H: no place at all", "H: province and …", "H: province missing and …" | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.1.6 | negative | PROCEED or waybill row; hold reason phone, duplicate, price or name; not encoded yet; no row → blank | `test_S_315_1_order_missing_is_blank_when_the_row_is_final_or_the_hold_is_not_about_the_address`, `test_S_315_1_order_missing_is_blank_before_the_row_is_encoded_and_without_a_row` | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.1.7 | edge | Astra fixed the place but ADDRESS is still not real → `address_line`; Astra left the barangay → `barangay`; Astra TO FIX on a complete address → blank; Astra failed → the encode decides | same test, data sets "E: …" | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.1.8 | edge | A row without a flow encode reads its checker and fields; the picker lists `order_missing` with help; a flow naming only `order_missing` reads the row | `test_S_315_1_a_row_without_a_flow_encode_gets_order_missing_from_its_checker_and_fields`, `test_S_315_1_order_missing_is_named_so_a_flow_that_uses_only_it_reads_the_row`, `EncodeWaitBuilderTest::test_S_315_1_the_variable_picker_lists_order_missing_with_help` | 2026-11-28 pass (full suite, 3d972062) |
+
+### S-315.2 Encode order can wait for the result (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-315.2.1 | happy | Main flow Upload → Encode order (wait) → Condition: the run stops at the step, resumes after the encode, the Condition sees PROCEED / `order_missing` with no delay step | `EncodeWaitTest::test_S_315_2_main_flow_waits_and_the_condition_sees_the_final_result_without_a_delay_step`, `test_S_315_2_main_flow_wait_on_a_held_order_reads_order_missing` | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.2.2 | happy | The same inside a sequence step: the step waits (not moved on, not taken by the tick), resumes inside the step, then moves on | `test_S_315_2_a_sequence_step_waits_and_resumes_inside_the_step` | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.2.3 | happy | Astra runs (held) → resumes only after Astra; Astra on but not needed → after the encode | `test_S_315_2_astra_runs_so_the_run_resumes_only_after_astra`, `test_S_315_2_astra_on_but_not_needed_resumes_after_the_encode` | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.2.4 | negative | Past the max wait → timeout (or next when not wired), the note says so; the row is still encoded later; in a sequence step too | `test_S_315_2_past_the_max_wait_the_run_goes_to_timeout_and_the_row_is_still_encoded_later` (2 data sets), `test_S_315_2_a_sequence_step_past_the_max_wait_goes_to_timeout` | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.2.5 | negative | Wait off → next at once (143), no ticket; old configs load unchanged | `test_S_315_2_wait_off_goes_on_at_once_as_in_143`, `EncodeWaitBuilderTest::test_S_315_3_the_wait_config_is_cleaned`, the S-143 tests | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.2.6 | edge | A customer message while waiting is held like after an AI step and runs after the resume; a row already being encoded is waited for without a second encode | `test_S_315_2_a_customer_message_during_the_wait_waits_like_after_an_ai_step_and_nothing_is_encoded_twice`, `test_S_315_2_a_row_already_being_encoded_is_waited_for_without_a_second_encode` | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.2.7 | edge | The Test tab queues nothing and does not wait; no running AI pool → no wait (note) | `test_S_315_2_the_test_tab_queues_nothing_and_does_not_wait`, `test_S_315_2_without_a_running_ai_pool_the_step_does_not_wait` | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.2.8 | edge | A failed encode job resumes through timeout at once; a lost job through the sweep at the deadline; never stuck; a customer who left the sequence is not continued | `test_S_315_2_a_failed_encode_job_resumes_through_timeout_at_once`, `test_S_315_2_a_lost_encode_job_resumes_through_timeout_by_the_sweep`, `test_S_315_2_a_sequence_step_whose_customer_left_the_sequence_while_waiting_is_not_continued` | 2026-11-28 pass (full suite, 3d972062) |
+| S-315.2.9 | edge | Amendment 315-1: max wait 30–180 s, default 180; a saved 600 is 180 on save and on run | `EncodeWaitBuilderTest::test_S_315_3_the_wait_config_is_cleaned`, `EncodeWaitTest::test_S_315_2_a_saved_max_wait_above_180_waits_180_on_run_amendment_315_1` | 2026-11-28 pass (full suite, 3d972062) |
+
+### S-315.3 Everything is shown and editable (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-315.3.1 | happy | The form has the checkbox and the max wait; the summary shows "waits up to N s"; the help explains wait vs background and the order_missing values; the timeout port only when on; the wait saves and reloads with its timeout wire | `EncodeWaitBuilderTest::test_S_315_3_*` (4) | 2026-11-28 pass (full suite, 3d972062) |

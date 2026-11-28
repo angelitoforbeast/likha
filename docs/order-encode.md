@@ -246,6 +246,37 @@ step). The result is read later with the `order_*` variables (below).
   ignored when it runs) and the `encode_*` variables. A wait ticket left from before the deploy is still finished by the sweep; the run
   then just goes on with next.
 
+**Wait for the result (spec 315, amendment 315-1).** The step has a checkbox "Wait for the result (and Astra)" (`wait_result`, default
+off) and "Max wait (seconds, 30 to 180)" (`max_wait`, default 180; a saved value outside 30..180 is clamped on save and on run). Both keys
+are saved only when the box is on, so a flow that does not use it is saved and runs exactly as in 143. When on, the step has a third port,
+**timeout**.
+- It waits only when an encode for the row is queued or running (the one it just queued, or the one another run queued: no second encode),
+  and only where the run can be continued: a main-flow run, or a sequence step that holds its subscription, with `chatbot:ai-pool` alive
+  (its sweep is the backstop). Otherwise it goes on at once as above; the run notes "not waiting: <reason>" (event `encode_wait`).
+- Waiting is the 137 ticket again (`EncodeWait`): a `chatbot_ai_requests` row, model `order-encode`, status `encoding`, deadline = max wait,
+  and the customer's `__ai` mark; the run stops at the step ("waiting for the encode").
+- The ticket ends (`EncodeWait::settle`) as soon as the encode is finished: right after the encode job (Runner), after Astra
+  (`FlowEncode::afterAstra`) and after a failed encode (`Runner::fail`), with the AI pool's sweep every 5 s as the backstop. Answered `done`
+  or `failed` when the encode (and Astra, when it was queued) is finished; failed "The encode did not finish in time." past the deadline.
+- Then `ResumeChatbotAi` continues the run at the same step: `done` → **next** (the order_* variables, `order_missing` included, show the
+  result); the encode failed or no result in time → **timeout** when it has a wire, else next. The background work goes on either way.
+- In a sequence step the resume (`ChatbotSequences::resumeEncode`) continues the step's flow from this step and then moves the subscription
+  on (or hands off its next send), like after a send. While it waits the step is not moved on and the tick leaves it alone. A customer who
+  left the sequence (exit on reply) while it waited is not continued.
+- New messages of the customer during the wait wait too (the `__ai` mark), as after an AI step; they run after the resume.
+- The Test tab never waits.
+
+**`order_missing`** (spec 315): what the address lacks, only when `order_hold_reason` is `address` (blank otherwise, and blank for a final
+or not yet encoded row). From the same basis as `order_hold_reason`, no AI call, the first that applies:
+1. no province, city and barangay → `full_address`;
+2. PROVINCE not a J&T province (blank included) → `province` when the row's city and barangay are a J&T pair of another province, else `full_address`;
+3. CITY not in the province's J&T list (`Text::cityInList`) → `city`;
+4. BARANGAY not in the city's J&T list (`Text::brgyInList`) → `barangay`;
+5. a valid J&T place: Astra's final code when Astra ran, else the encode's hold (R2 → `province`; R4, R6 → `barangay`) or the checker's
+   word: Barangay → `barangay`; City, City and Barangay → `city`; Province → `province`; Province and City, Province and Barangay, Full Address → `full_address`;
+6. ADDRESS not a real address line (`AddressLine::isReal`, spec 312) → `address_line`;
+7. else blank (every part checks out; the hold is about something else, e.g. Astra's TO FIX for a person).
+
 **`order_*` variables** (`OrderVars`, spec 143): every flow (main and sequence) can read them in a Condition and in `{{...}}` templates
 and AI prompts. They come from the customer's newest `macro_output` row on this page (PAGE = the page name, `botcake_psid` = the
 customer's PSID, `ts_date` within the last 7 days; the newest row of the last 24 hours is that same row whenever there is one), read once
@@ -256,6 +287,7 @@ per run and again after Upload to macro or Encode order. With no row they are bl
 | `order_row_id` | the row id |
 | `order_status` | STATUS (PROCEED, CANNOT PROCEED or blank) |
 | `order_checker` | APP SCRIPT CHECKER |
+| `order_missing` | what the address lacks when `order_hold_reason` is `address` (spec 315, rule above): `barangay`, `city`, `province`, `address_line`, `full_address`; blank otherwise |
 | `order_hold_reason` | blank when the row is final or not encoded yet; else the first of `address`, `duplicate`, `name`, `phone`, `price`, `other`: from the row's last encode (and its Astra) by the 137 rule, or, for a row without one, from "HOLD Rn" in AI ANALYZE and APP SCRIPT CHECKER |
 | `order_province`, `order_city`, `order_barangay`, `order_address`, `order_name`, `order_phone` | PROVINCE, CITY, BARANGAY, ADDRESS, FULL NAME, PHONE NUMBER |
 | `order_encode_state` | from the row's latest live `order_encodes` row: `none` (none, or an upload not encoded yet), `queued`, `running` (the encode job started, or its Astra is queued or running), `done`, `failed` |

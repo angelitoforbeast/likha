@@ -113,7 +113,7 @@ class FlowEngine
 
         // Ang dahilan: ang huminto, ang naghihintay, ang End, ang pumalyang step na walang kasunod, o walang kasunod.
         $lastStep = $run->path ? end($run->path) : null;
-        $reason = $run->stopped ?? ($suspended ? ($run->aiPending ? ($run->encodeWait !== null ? 'waiting for the encode' : 'waiting for the AI answer') :($run->sendPending ? 'sending' : 'waiting for a reply')) : ($lastType === 'end' ? 'end'
+        $reason = $run->stopped ?? ($suspended ? ($run->aiPending ? ($run->encodeWait !== null ? 'waiting for the encode' : 'waiting for the AI answer') : ($run->sendPending ? 'sending' : 'waiting for a reply')) : ($lastType === 'end' ? 'end'
             : (($lastStep['port'] ?? null) === 'failed' ? (string) ($lastStep['note'] ?? 'a step failed') : 'no next step')));
         $run->ended($reason);
 
