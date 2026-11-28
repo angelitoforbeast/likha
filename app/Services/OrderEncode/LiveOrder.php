@@ -56,6 +56,7 @@ class LiveOrder
         ]);
         $o->update(['macro_output_id' => $row->id]);
         $this->toForbeast($o, $row, ForbeastOrders::ENCODED);
+        app(TelesmsOrders::class)->queue($row); // bagong order: ang confirmation call (spec 314), pagkatapos ng commit
         $this->afterImport($v['_timestamp']);
 
         return $row;

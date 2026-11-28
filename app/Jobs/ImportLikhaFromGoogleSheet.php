@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\MacroOutput;
 use App\Services\OrderIdentity;
+use App\Services\OrderEncode\TelesmsOrders;
 use App\Services\PlaceholderName;
 use App\Services\OrderPhone;
 use App\Models\LikhaOrderSetting;
@@ -456,6 +457,9 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
             // Nakikita ng staff sa AI ANALYZE: walang pangalan at walang phone, kaya hindi ito maiuugnay sa customer.
             // Isinusulat lang kapag may flag, para hindi magalaw ang column sa ibang order.
             + (PlaceholderName::is($fbName) && $namePhone === '' ? ['AI ANALYZE' => OrderIdentity::NO_NAME_NO_PHONE] : []));
+
+        // Bagong order lang (hindi ang update sa itaas): ang confirmation call ng TeleSMS (spec 314), pagkatapos ng commit.
+        app(TelesmsOrders::class)->queue($made);
 
         // Shadow encode ng bagong order (dispatch lang; hindi kailanman nagpapabagsak ng import).
         $this->shadow ??= app(\App\Services\OrderEncode\ImportShadow::class);
