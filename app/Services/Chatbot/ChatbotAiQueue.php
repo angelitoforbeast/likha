@@ -3,6 +3,7 @@
 namespace App\Services\Chatbot;
 
 use App\Jobs\ResumeChatbotAi;
+use App\Services\OrderEncode\EncodeWait;
 use App\Services\OrderEncode\FlowEncode;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -238,18 +239,9 @@ class ChatbotAiQueue
             }
         }
 
-        // Ang Encode order na lampas na sa "Wait up to": ang resulta ng encode kapag naitabi na (si Astra ang hindi natapos), kung wala ay failed.
-        $late = $limit->cap(self::on(self::STATUS_INDEX)->where('status', FlowEncode::STATUS)->where('deadline_at', '<=', now())->orderBy('id')->limit(500))->get();
-        foreach ($late as $row) {
-            $encoded = $row->answer !== null;
-            $ok = DB::table(self::TABLE)->where('id', $row->id)->where('status', FlowEncode::STATUS)->update([
-                'status' => $encoded ? 'answered' : 'failed', 'error' => $encoded ? null : 'The encode did not finish in time.', 'answered_at' => now(), 'updated_at' => now(),
-            ]);
-            if ($ok === 1) {
-                ResumeChatbotAi::dispatch(self::ticket($row));
-                $out['failed']++;
-            }
-        }
+        // Ang Encode order na naghihintay ng resulta (EncodeWait, spec 315): tapos na ang encode (at si Astra), o lampas na sa
+        // max wait, kahit nawala ang job. Ang naiwang ticket ng 137 ay sa deadline lang, gaya ng dati.
+        $out['failed'] += EncodeWait::settleRows($limit->cap(self::on(self::STATUS_INDEX)->where('status', FlowEncode::STATUS)->orderBy('id')->limit(500))->get());
 
         $stuck = $limit->cap(self::on(self::STATUS_INDEX)->whereIn('status', ['answered', 'failed'])->where('updated_at', '<=', now()->subSeconds(self::REDISPATCH_SECONDS))
             ->orderBy('id')->limit(500))->get();

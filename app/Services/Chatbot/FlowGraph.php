@@ -14,6 +14,10 @@ class FlowGraph
 
     /** Ang mga cell A..H ng Encode order (ang I ay status, laging blangko): ang pangalan sa config. */
     public const ENCODE_FIELDS = ['date', 'page', 'name', 'phone', 'input', 'shop', 'extracted', 'price'];
+    /** Ang "Max wait" ng Encode order na naghihintay ng resulta (spec 315, amendment 315-1: hanggang 3 minuto). */
+    public const ENCODE_WAIT = 180;
+    public const ENCODE_WAIT_MIN = 30;
+    public const ENCODE_WAIT_MAX = 180;
 
     public const RULES = [
         'is' => 'is', 'is_not' => 'is not', 'contains' => 'contains', 'contains_any' => 'contains any of',
@@ -54,7 +58,8 @@ class FlowGraph
             'condition' => array_merge(array_map(fn ($i) => 'row_' . ($i + 1), array_keys(array_values((array) ($config['rows'] ?? [])))), ['no']),
             'send' => !empty($config['wait']) ? array_merge(['reply'], array_keys(self::tapPorts((array) ($config['items'] ?? []))), self::skipMinutes($config) ? ['skipped'] : []) : ['continue'],
             'ai' => ['success', 'failed'],
-            'sheet', 'encode_order', 'upload_macro', 'encode_macro' => ['next', 'failed'],
+            'sheet', 'encode_order', 'upload_macro' => ['next', 'failed'],
+            'encode_macro' => !empty($config['wait_result']) ? ['next', 'timeout', 'failed'] : ['next', 'failed'],
             default => [],
         };
     }
@@ -186,10 +191,11 @@ class FlowGraph
                 'mode' => ($c['mode'] ?? '') === 'update' ? 'update' : 'insert',
                 'if_not_found' => ($c['if_not_found'] ?? '') === 'skip' ? 'skip' : 'insert',
             ] + (array_key_exists('ad_id', $c) ? ['ad_id' => $text($c['ad_id'])] : []), // walang key = {{ad_id}} (ang lumang step)
-            // Encode order: si Astra kapag hindi PROCEED (naka-on kapag walang key). Walang hintay: ang "wait" ng lumang config ay hindi na itinatabi.
+            // Encode order: si Astra kapag hindi PROCEED (naka-on kapag walang key). Ang "wait" ng lumang config (137) ay hindi na
+            // itinatabi. Ang paghihintay ng resulta (spec 315) ay naka-save lang kapag naka-on, kaya ang lumang config ay gaya ng dati.
             'encode_macro' => [
                 'astra' => !array_key_exists('astra', $c) || !empty($c['astra']),
-            ],
+            ] + (!empty($c['wait_result']) ? ['wait_result' => true, 'max_wait' => \App\Services\OrderEncode\EncodeWait::seconds($c)] : []),
             // sequence_id 0 = lahat (unsubscribe lang)
             'sequence' => [
                 'action' => ($c['action'] ?? '') === 'unsubscribe' ? 'unsubscribe' : 'subscribe',

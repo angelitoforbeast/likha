@@ -4,6 +4,7 @@ namespace App\Services\Chatbot;
 
 use App\Models\BotcakeChat;
 use App\Models\ChatbotReply;
+use App\Services\OrderEncode\EncodeWait;
 use App\Services\OrderEncode\FlowEncode;
 use App\Services\OrderEncode\FlowHook;
 use App\Services\OrderEncode\Upload;
@@ -112,7 +113,7 @@ class FlowEngine
 
         // Ang dahilan: ang huminto, ang naghihintay, ang End, ang pumalyang step na walang kasunod, o walang kasunod.
         $lastStep = $run->path ? end($run->path) : null;
-        $reason = $run->stopped ?? ($suspended ? ($run->aiPending ? 'waiting for the AI answer' : ($run->sendPending ? 'sending' : 'waiting for a reply')) : ($lastType === 'end' ? 'end'
+        $reason = $run->stopped ?? ($suspended ? ($run->aiPending ? ($run->encodeWait !== null ? 'waiting for the encode' : 'waiting for the AI answer') :($run->sendPending ? 'sending' : 'waiting for a reply')) : ($lastType === 'end' ? 'end'
             : (($lastStep['port'] ?? null) === 'failed' ? (string) ($lastStep['note'] ?? 'a step failed') : 'no next step')));
         $run->ended($reason);
 
@@ -780,17 +781,22 @@ class FlowEngine
 
     /**
      * Encode order: ine-queue ang encode ng row ng order (FlowEncode) at tuloy agad sa next; ang resulta ay nasa mga order_*
-     * variable kapag tapos na. Ang Test tab ay walang ine-queue.
+     * variable kapag tapos na. Kapag naka-on ang "Wait for the result" (spec 315): humihinto rito hanggang tapos ang encode (at
+     * si Astra) o lampas sa max wait (EncodeWait), saka next o timeout. Ang Test tab ay walang ine-queue at hindi naghihintay.
      */
     private function encodeMacro(array $node, array $c, FlowRun $run): array
     {
         $id = $node['id'];
-        // Ang ticket ng lumang paghihintay (naiwan bago ang pagbabago): naka-queue na noon ang encode, kaya tuloy lang.
         if ($run->aiAnswer !== null && $run->aiAnswer['node'] === $id) {
             if ($stop = $this->mismatch($run, $id)) return $stop;
+            $answer = $run->aiAnswer;
             $run->aiAnswer = null;
+            // Ang ticket ng lumang paghihintay (137, walang max wait): naka-queue na noon ang encode, kaya tuloy lang.
+            if (!isset($answer['wait'])) return ['port' => 'next', 'note' => 'The encode runs in the background'];
+            $wired = in_array('timeout', FlowGraph::ports($node), true)
+                && collect((array) ($run->graph['edges'] ?? []))->contains(fn ($e) => ($e['from'] ?? null) === $id && ($e['port'] ?? null) === 'timeout');
 
-            return ['port' => 'next', 'note' => 'The encode runs in the background'];
+            return EncodeWait::resumed($run, $id, $answer, $wired);
         }
         if ($run->test) {
             $run->event('encode_macro', $id, ['result' => 'test']);
@@ -805,6 +811,10 @@ class FlowEngine
         $run->runId ??= bin2hex(random_bytes(4));
         $r = app(FlowEncode::class)->start($run, $id, $c);
         $run->orderVars = null; // ang order_* ay binabasa ulit (naka-queue na ang encode)
+        $encode = $r['encode'] ?? null;
+        unset($r['encode']);
+        // Naghihintay lang kapag may encode na naka-queue o tumatakbo para sa row (ang final na row ay alam na ang resulta).
+        if (!empty($c['wait_result']) && $encode !== null) return EncodeWait::begin($run, $id, $encode, EncodeWait::seconds($c), $r);
 
         return $r;
     }

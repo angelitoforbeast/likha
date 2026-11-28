@@ -33,8 +33,9 @@ class FlowEncode
     }
 
     /**
-     * Ang step sa takbo (live): ang resulta para sa FlowEngine (port at note). Hindi naghihintay.
-     * @return array{port: string, note: string}
+     * Ang step sa takbo (live): ang resulta para sa FlowEngine (port at note). Hindi naghihintay; ang "encode" ay ang
+     * order_encodes row na naka-queue o tumatakbo para sa row (ang kai-queue lang, o ang nauna pa), para sa EncodeWait.
+     * @return array{port: string, note: string, encode?: OrderEncode}
      */
     public function start(FlowRun $run, string $nodeId, array $c): array
     {
@@ -46,13 +47,15 @@ class FlowEncode
         if (self::final($row) || ($up && $up->status !== 'uploaded')) {
             $run->event('encode_macro', $nodeId, ['result' => self::final($row) ? 'final' : 'already', 'row' => (string) $row->id]);
 
-            return ['port' => 'next', 'note' => self::final($row) ? 'Row ' . $row->id . ' is final: not encoded' : 'Already encoded in this run: row ' . $row->id];
+            $busy = self::final($row) ? null : self::inFlight((int) $row->id);
+
+            return ['port' => 'next', 'note' => self::final($row) ? 'Row ' . $row->id . ' is final: not encoded' : 'Already encoded in this run: row ' . $row->id] + ($busy ? ['encode' => $busy] : []);
         }
         // Isang encode lang kada row habang naka-queue o tumatakbo pa (kasama si Astra).
-        if (self::busy((int) $row->id)) {
+        if ($busy = self::inFlight((int) $row->id)) {
             $run->event('encode_macro', $nodeId, ['result' => 'already', 'row' => (string) $row->id]);
 
-            return ['port' => 'next', 'note' => 'Row ' . $row->id . ' is already being encoded'];
+            return ['port' => 'next', 'note' => 'Row ' . $row->id . ' is already being encoded', 'encode' => $busy];
         }
         if ($this->settings->key() === '' || !$this->list->has()) return $this->failNow($run, $nodeId, 'The encode is not ready (no OpenAI key or address file)');
 
@@ -69,7 +72,7 @@ class FlowEncode
         }
         $run->event('encode_macro', $nodeId, ['result' => 'queued', 'row' => (string) $row->id]);
 
-        return ['port' => 'next', 'note' => 'Encode of row ' . $row->id . ' queued'];
+        return ['port' => 'next', 'note' => 'Encode of row ' . $row->id . ' queued', 'encode' => $o];
     }
 
     /**
@@ -96,8 +99,14 @@ class FlowEncode
     /** May encode ng row na naka-queue o tumatakbo pa (pati si Astra pagkatapos nito). */
     public static function busy(int $rowId): bool
     {
+        return self::inFlight($rowId) !== null;
+    }
+
+    /** Ang encode ng row na naka-queue o tumatakbo pa (pati si Astra pagkatapos nito), o null. */
+    public static function inFlight(int $rowId): ?OrderEncode
+    {
         return OrderEncode::where('macro_output_id', $rowId)->where('mode', 'live')->whereIn('status', ['queued', 'done'])->orderByDesc('id')->limit(5)->get()
-            ->contains(fn (OrderEncode $o) => in_array(OrderVars::state($o), ['queued', 'running'], true));
+            ->first(fn (OrderEncode $o) => in_array(OrderVars::state($o), ['queued', 'running'], true));
     }
 
     /** Ang job ng encode ay nagsimula na (order_encode_state = running). */
@@ -137,6 +146,7 @@ class FlowEncode
         $o->refresh();
         $notes = array_merge((array) ($o->input['live_notes'] ?? []), ['Astra: ' . $astra['status'] . (!empty($astra['final_code']) ? ' ' . $astra['final_code'] : '')]);
         $o->update(['input' => array_merge((array) $o->input, ['astra' => $astra + ['at' => now()->toDateTimeString()], 'live_notes' => $notes])]);
+        EncodeWait::wake((int) $o->macro_output_id); // ang takbong naghihintay ng resulta (spec 315): tuloy na
     }
 
     /** Si Astra sa row (ang parehong run-one-row ng RunSpotAstra at ng night run); hindi naghihintay kapag hawak ng iba ang row. */

@@ -3,6 +3,7 @@
 namespace App\Services\Chatbot;
 
 use App\Models\BotcakeChat;
+use App\Services\OrderEncode\EncodeWait;
 use App\Services\OrderEncode\FlowEncode;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -191,13 +192,15 @@ class ChatbotRunner
     public function resumeAi(array $ticket): string
     {
         // Ang ticket ng Encode order ay sa Encode order step lang, at ang sagot ng AI ay sa AI step lang (hal. nagbago ang flow at ang id).
-        $encode = DB::table(ChatbotAiQueue::TABLE)->where('request_id', (string) ($ticket['request_id'] ?? ''))->value('model') === FlowEncode::MODEL;
+        $found = DB::table(ChatbotAiQueue::TABLE)->where('request_id', (string) ($ticket['request_id'] ?? ''))->first(['model', 'context']);
+        $encode = $found?->model === FlowEncode::MODEL;
+        // Ang Encode order na naghihintay sa isang sequence step (spec 315): ang step ang itinutuloy, hindi ang main flow.
+        if ($encode && !empty(json_decode((string) $found->context, true)['sequence'])) return app(ChatbotSequences::class)->resumeEncode($ticket);
 
         return $this->resume(ChatbotAiQueue::TABLE, ['answered', 'failed'], '', [$encode ? 'encode_macro' : 'ai'], 'ai_dropped', $ticket, function (FlowRun $run, object $row) {
-            $run->aiAnswer = ['node' => (string) $row->node_id, 'ok' => $row->status === 'answered', 'text' => (string) $row->answer,
-                'error' => $row->error ?? 'OpenAI did not answer.'];
-            // Ang ticket ng Encode order: ang row ng order, para sa variable kahit pumalya.
-            if ($row->model === FlowEncode::MODEL) $run->aiAnswer += ['encode' => true, 'row' => json_decode((string) $row->context, true)['row_id'] ?? null];
+            // Ang ticket ng Encode order: ang resulta ng encode at ang row ng order (EncodeWait::answer).
+            $run->aiAnswer = $row->model === FlowEncode::MODEL ? EncodeWait::answer($row) : ['node' => (string) $row->node_id, 'ok' => $row->status === 'answered',
+                'text' => (string) $row->answer, 'error' => $row->error ?? 'OpenAI did not answer.'];
         });
     }
 

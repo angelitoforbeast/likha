@@ -8,6 +8,7 @@ use App\Models\BotcakeChat;
 use App\Models\ChatbotSequence;
 use App\Models\ChatbotSequenceStep;
 use App\Models\ChatbotSequenceSubscription;
+use App\Services\OrderEncode\EncodeWait;
 use App\Services\PageSettings;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -495,6 +496,11 @@ class ChatbotSequences
                 ChatbotEvents::store($run, $sub->page_id, $sub->psid);
                 return $failed;
             }
+            // Naghihintay ang Encode order ng resulta (spec 315): ang resumeEncode ang tatapos at uusad sa step.
+            if ($run->encodeWait !== null && empty($run->sequenceTicket['error'])) {
+                ChatbotEvents::store($run, $sub->page_id, $sub->psid);
+                return $this->waitEncode($sub, $run, null);
+            }
             if (!$run->sendPending && empty($run->sequenceTicket['error'])) $run->event('sequence', null, ['op' => 'ran'] + $detail);
             ChatbotEvents::store($run, $sub->page_id, $sub->psid);
             // Ipinasa ang padala: ang resume (o ang tick) ang uusad kapag alam na ang resulta.
@@ -876,7 +882,7 @@ class ChatbotSequences
         $run->ticket = ['request_id' => (string) $row->request_id, 'page_id' => $pageId, 'psid' => $psid, 'chat_id' => null, 'flow_id' => (int) $row->flow_id, 'node_id' => (string) $row->node_id];
         try {
             $this->engine->run($run, $this->outbox);
-            if (!$run->sendPending && empty($run->sequenceTicket['moved']) && empty($run->sequenceTicket['released'])) {
+            if (!$run->sendPending && $run->encodeWait === null && empty($run->sequenceTicket['moved']) && empty($run->sequenceTicket['released'])) {
                 $run->event('sequence', null, ['op' => 'ran'] + $detail);
                 $run->events[array_key_last($run->events)]['at'] = $ranAt();
             }
@@ -890,9 +896,125 @@ class ChatbotSequences
         }
         ChatbotEvents::store($run, $pageId, $psid);
         if ($run->sendPending) return 'sending';
+        if ($run->encodeWait !== null) return $this->waitEncode($sub, $run, (string) $row->request_id);
 
         return $this->advance($sub, $seq, $step, true, (string) $row->request_id);
     }
+
+    // ---- Ang Encode order na naghihintay ng resulta (spec 315) ----
+
+    /**
+     * Ang step na naghihintay ng encode (EncodeWait): hindi umuusad. Ang bagong step (walang padalang nasa himpapawid) ay
+     * hindi kinukuha ng tick hanggang lampas sa max wait; ang itinuloy pagkatapos ng padala ay nananatiling nakatali sa ticket
+     * nito (bagong dispatched_at, kaya hindi ito tinatapos ng backstop habang naghihintay).
+     */
+    private function waitEncode(ChatbotSequenceSubscription $sub, FlowRun $run, ?string $ticket): string
+    {
+        $q = ChatbotSequenceSubscription::whereKey($sub->id)->where('status', 'active')->where('current_step', (int) $sub->current_step);
+        if ($ticket !== null) {
+            $q->where('send_request_id', $ticket)->update(['dispatched_at' => now(), 'updated_at' => now()]);
+        } else {
+            $q->when(self::hasInFlight(), fn ($w) => $w->whereNull('send_request_id'))
+                ->update(['dispatched_at' => null, 'next_send_at' => now()->addSeconds((int) $run->encodeWait + 60), 'updated_at' => now()]);
+        }
+
+        return 'waiting';
+    }
+
+    /**
+     * Ang resulta ng encode para sa step na naghihintay (ResumeChatbotAi, ticket na may step), sa lock ng customer, isang
+     * beses lang (answered/failed → resumed). Itinutuloy ang step mula sa Encode order node (ang mga naunang node ay hindi
+     * inuulit), saka umuusad o ipinapasa ang susunod na padala, gaya ng continueStep. Ang hindi na hawak ng subscription
+     * (sumagot ang customer, inalis, ibang step na) ay hindi itinutuloy.
+     * @return string 'ran' | 'sending' | 'waiting' | 'skipped' | 'dropped' | 'locked' | 'gone'
+     */
+    public function resumeEncode(array $ticket): string
+    {
+        $row = DB::table(ChatbotAiQueue::TABLE)->where('request_id', (string) ($ticket['request_id'] ?? ''))->first();
+        if (!$row || !in_array($row->status, ['answered', 'failed'], true)) return 'gone';
+
+        $lock = Cache::lock('chatbot-run:' . $row->page_id . ':' . $row->psid, ChatbotRunner::LOCK_SECONDS);
+        if (!$lock->get()) return 'locked';
+
+        try {
+            if (DB::table(ChatbotAiQueue::TABLE)->where('id', $row->id)->whereIn('status', ['answered', 'failed'])
+                ->update(['status' => 'resumed', 'resumed_at' => now(), 'updated_at' => now()]) !== 1) return 'gone';
+
+            $pageId = (int) $row->page_id;
+            $psid = (int) $row->psid;
+            $fields = new CustomerFields($pageId, $psid);
+            $ctx = (array) json_decode((string) $row->context, true);
+            $s = (array) ($ctx['sequence'] ?? []);
+            $detail = ['name' => (string) ($s['name'] ?? ''), 'step' => (int) ($s['step'] ?? 0), 'sequence_id' => (int) ($s['sequence_id'] ?? 0), 'due' => $s['due'] ?? null];
+            $drop = function (string $why) use ($pageId, $psid, $row) {
+                ChatbotEvents::write($pageId, $psid, 'ai_dropped', ['reason' => $why, 'request' => substr((string) $row->request_id, 0, 8)], (int) $row->flow_id, (string) $row->node_id);
+
+                return 'dropped';
+            };
+            if ($fields->get(CustomerFields::AI) !== $row->request_id) return $drop('the run moved on');
+            $fields->clear(CustomerFields::AI);
+
+            $send = isset($s['request_id']) ? (string) $s['request_id'] : null; // ang padala ng step bago ang Encode order (continueStep)
+            $sub = isset($s['subscription_id']) ? ChatbotSequenceSubscription::find((int) $s['subscription_id']) : null;
+            $holder = $sub && $sub->status === 'active' && (int) $sub->current_step === (int) ($s['current_step'] ?? -1)
+                && (!self::hasInFlight() || $sub->send_request_id === $send);
+            if (!$holder) return $drop('the customer left the sequence step');
+            $seq = BotConfigCache::sequence((int) $sub->sequence_id);
+            if (!$seq) {
+                ChatbotSequenceSubscription::whereKey($sub->id)->update(['status' => 'error', 'exit_reason' => 'sequence deleted', 'next_send_at' => null, 'dispatched_at' => null, 'updated_at' => now()] + self::unlink());
+                $this->event($pageId, $psid, ['op' => 'failed', 'error' => 'the sequence was deleted'] + $detail);
+                return 'gone';
+            }
+            $step = $seq->steps->firstWhere('position', (int) $s['step']) ?? new ChatbotSequenceStep(['position' => (int) $s['step']]);
+            $first = $s['first_sent_at'] ?? null;
+            $flow = BotConfigCache::flow((int) $row->flow_id);
+            $node = collect(is_array($flow?->graph) ? $flow->graph['nodes'] ?? [] : [])->firstWhere('id', $row->node_id);
+            if (!$flow || $flow->published_at === null || ($node['type'] ?? '') !== 'encode_macro') {
+                $this->event($pageId, $psid, ['op' => 'failed', 'error' => 'the flow changed'] + $detail, $flow?->id);
+                return $this->advance($sub, $seq, $step, $first !== null, $send);
+            }
+            // Naka-pause ang bot habang naghihintay: walang padala, at ang step ay tapos (hindi inuulit mula sa Start).
+            if ($fields->get(CustomerFields::BOT_PAUSED) === '1') {
+                $this->event($pageId, $psid, ['op' => 'skipped', 'reason' => 'bot paused'] + $detail);
+                return $this->advance($sub, $seq, $step, $first !== null, $send);
+            }
+
+            $page = (string) $row->page_name;
+            $group = is_int($ctx['ad_group'] ?? null) ? $ctx['ad_group'] : null;
+            $run = new FlowRun($flow->id, $flow->graph, $page, (string) $pageId, $this->page->botfields($page, $group), $fields, null,
+                (string) ($ctx['input'] ?? ''), (string) ($ctx['full_name'] ?? ''), (string) ($ctx['received_at'] ?? ''));
+            $run->adGroup = $group;
+            $run->runId = $row->run_id ?: null;
+            $run->aiCalls = (int) ($ctx['ai_calls'] ?? 0);
+            $run->steps = (int) ($ctx['steps'] ?? 0);
+            $run->startedBy = 'sequence ' . $seq->name . ' step ' . $s['step'];
+            [$run->sequenceId, $run->sequenceStep] = [(int) $seq->id, (int) $s['step']];
+            $run->sequenceTicket = ['stamp' => null] + $s;
+            $run->aiAnswer = EncodeWait::answer($row);
+            $run->ticket = ChatbotAiQueue::ticket($row);
+            try {
+                $this->engine->run($run, $this->outbox);
+                if (!$run->sendPending && $run->encodeWait === null && empty($run->sequenceTicket['moved']) && empty($run->sequenceTicket['released'])) {
+                    $run->event('sequence', null, ['op' => 'ran'] + $detail);
+                }
+            } catch (Throwable $e) {
+                report($e);
+                if (!$run->sendPending) $run->event('sequence', null, ['op' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 150)] + $detail);
+            }
+            if ($failed = $this->handOffFailed($run, $sub, $seq, $step, $send, $detail)) {
+                ChatbotEvents::store($run, $pageId, $psid);
+                return $failed;
+            }
+            ChatbotEvents::store($run, $pageId, $psid);
+            if ($run->sendPending) return 'sending';
+            if ($run->encodeWait !== null) return $this->waitEncode($sub, $run, $send);
+
+            return $this->advance($sub, $seq, $step, true, $send);
+        } finally {
+            $lock->release();
+        }
+    }
+
 
     /** Ang unang "held" event ng step na ito sa sunod-sunod na hold dahil sa $reason (sa huling 2 araw), o null. */
     private function heldSince(ChatbotSequenceSubscription $sub, array $detail, string $reason): ?Carbon

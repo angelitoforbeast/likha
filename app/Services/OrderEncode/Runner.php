@@ -103,6 +103,7 @@ class Runner
         RowLock::hold($id, (int) config('order_encode.row_lock_wait', 180), fn () => ($row = MacroOutput::find($id)) && $this->live->encodeRow($row, $o));
         $o->update(['status' => 'done']);
         app(FlowEncode::class)->afterEncode($o->fresh());
+        EncodeWait::wake($id); // ang takbong naghihintay ng resulta (spec 315): tuloy na, maliban kung si Astra pa ang tumatakbo
     }
 
     /** Ang final na row ng customer ngayong araw: walang ginagalaw; ang order ay may tala at chat event. */
@@ -166,6 +167,7 @@ class Runner
         // Encode order: ang row ay naiwang hold para sa staff (order_encode_state = failed).
         if (!empty($o->input['upload'])) {
             $o->update(['status' => 'failed', 'error' => mb_substr($why . ' Row ' . $o->macro_output_id . ' was left for staff.', 0, 500)]);
+            EncodeWait::wake((int) $o->macro_output_id); // ang takbong naghihintay (spec 315): tuloy sa timeout
 
             return;
         }

@@ -38,6 +38,8 @@ class FlowRun
     public ?array $ticket = null;
     /** Huminto ang takbo para hintayin ang sagot ng AI. */
     public bool $aiPending = false;
+    /** Huminto ang takbo sa Encode order para hintayin ang resulta (spec 315): ang max wait, sa segundo (aiPending din). */
+    public ?int $encodeWait = null;
     /** Ang mga order_* variable (OrderVars), isang basa kada takbo; null = basahin ulit (pagkatapos ng Upload o Encode order). */
     public ?array $orderVars = null;
     private ?bool $usesOrder = null;

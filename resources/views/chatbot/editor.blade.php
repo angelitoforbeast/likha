@@ -182,7 +182,7 @@
     const W = 220, NS = 'http://www.w3.org/2000/svg';
     const OPEN = String.fromCharCode(123, 123), CLOSE = String.fromCharCode(125, 125); // hindi isinusulat nang buo: may sariling echo ang Blade
     const LABEL = {start: 'Start', condition: 'Condition', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', sequence: 'Sequence', end: 'End'};
-    const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', no: 'no match', success: 'success', failed: 'failed'};
+    const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)'};
     let graph = {nodes: [], edges: []}, variables = [], variableGroups = [], rules = {}, sequences = [];
     let view = {x: 40, y: 40, z: 1}, selWire = null, saveTimer = null, lastField = null;
     // Ang draft: version (para sa check ng dalawang nag-e-edit), kalagayan, at kung may lokal na pagbabagong hindi pa naise-save.
@@ -210,7 +210,8 @@
             case 'condition': return [...(c.rows || []).map((_, i) => 'row_' + (i + 1)), 'no'];
             case 'send': return c.wait ? ['reply', ...ChatbotButtons.tapPorts(c.items).map(t => t.port), ...(skipMinutes(c) ? ['skipped'] : [])] : ['continue'];
             case 'ai': return ['success', 'failed'];
-            case 'sheet': case 'encode_order': case 'upload_macro': case 'encode_macro': return ['next', 'failed'];
+            case 'sheet': case 'encode_order': case 'upload_macro': return ['next', 'failed'];
+            case 'encode_macro': return ['next', ...(c.wait_result ? ['timeout'] : []), 'failed'];
             default: return [];
         }
     }
@@ -235,7 +236,8 @@
             case 'sheet': return (c.tab || 'Sheet1') + ': ' + (c.columns || []).length + ' column(s)';
             case 'encode_order': return 'Encodes the order in Likha' + (c.also_sheet ? ' + writes the sheet' : '') + '\nOn failure: ' + (c.on_failure === 'continue' ? 'continue without saving' : 'write to the sheet');
             case 'upload_macro': return c.mode === 'update' ? 'Updates the open row of the customer\nNo open row: ' + (c.if_not_found === 'skip' ? 'skip' : 'insert') : 'Inserts a new order row';
-            case 'encode_macro': return 'Encodes the order row in the background' + (c.astra === false ? '' : '\nAstra when it does not PROCEED');
+            case 'encode_macro': return (c.wait_result ? 'Encodes the order row and waits for the result' : 'Encodes the order row in the background') + (c.astra === false ? '' : '\nAstra when it does not PROCEED')
+                + (c.wait_result ? '\n⏳ waits up to ' + (c.max_wait || 180) + ' s' : '');
             case 'sequence': {
                 const s = sequences.find(x => x.id === c.sequence_id);
                 const name = c.sequence_id ? (s ? s.name : 'a deleted sequence') : (c.action === 'unsubscribe' ? 'all sequences' : 'Pick a sequence');
@@ -912,11 +914,23 @@
         body.append(el('div', {class: 'grid gap-2 sm:grid-cols-2'}, ENCODE_FIELDS.map(([k, t]) => label(t, bind(grow(input({tag: 'textarea', rows: 2, maxlength: 2000}, c[k])), v => c[k] = v))).concat([ad])));
         body.append(el('p', {class: 'text-xs text-slate-500', text: 'Ad ID: the ad that brought the customer (' + OPEN + 'ad_id' + CLOSE + '). Saved only when it is digits; on Update only when the row has none. Leave it empty to save no ad id.'}));
     }
-    // ---- Encode order: ine-queue ang encode ng order row sa background; ang resulta ay binabasa sa order_* variables ----
+    // ---- Encode order: ine-queue ang encode ng order row sa background; ang resulta ay binabasa sa order_* variables. Kapag
+    // naka-on ang "Wait for the result" (spec 315), naghihintay ang takbo rito hanggang sa max wait (30 hanggang 180 s) ----
     function encodeMacroForm(c, body) {
-        body.append(el('p', {class: 'rounded-md bg-cyan-50 px-2 py-1 text-xs text-cyan-900', text: 'Runs in the background: encodes the row Upload to macro saved in this run (or else the customer\'s open order row) and the flow goes on with next at once. Failed only when there is no order row.'}));
+        body.append(el('p', {class: 'rounded-md bg-cyan-50 px-2 py-1 text-xs text-cyan-900', text: 'Encodes the row Upload to macro saved in this run (or else the customer\'s open order row). Failed only when there is no order row.'}));
         body.append(el('label', {class: 'flex items-center gap-2 text-sm'}, [bind(el('input', {type: 'checkbox', checked: c.astra !== false}), v => c.astra = v, true), 'Run Astra when the encode does not PROCEED']));
-        body.append(el('p', {class: 'text-xs text-slate-500', text: 'Read the result later with the order_* variables, e.g. a Condition in a sequence step after a delay: order_status (PROCEED, CANNOT PROCEED or blank), order_hold_reason (address, duplicate, name, phone, price, other), order_encode_state (none, queued, running, done, failed), order_province, order_city, order_barangay, order_address, order_name, order_phone, order_checker, order_row_id.'}));
+        const waitBox = el('div', {class: 'space-y-1'});
+        const clamp = v => Math.max(30, Math.min(180, parseInt(v, 10) || 180));
+        const drawWait = () => waitBox.replaceChildren(...(c.wait_result ? [label('Max wait (seconds, 30 to 180)',
+            bind(input({type: 'number', min: 30, max: 180, step: 1}, c.max_wait || 180), v => c.max_wait = clamp(v)))] : []));
+        body.append(el('label', {class: 'flex items-center gap-2 text-sm'}, [bind(el('input', {type: 'checkbox', checked: !!c.wait_result}), v => {
+            c.wait_result = v;
+            if (v) c.max_wait = clamp(c.max_wait); else delete c.max_wait;
+            drawWait();
+        }, true), 'Wait for the result (and Astra)']), waitBox);
+        drawWait();
+        body.append(el('p', {class: 'text-xs text-slate-500', text: 'Off: runs in the background and goes on with next at once. On: the run waits here until the encode (and Astra, when it runs) is finished, then goes on with next, so the next steps see the result; after the max wait it goes on with timeout (or next when timeout has no wire) and the encode goes on in the background. While it waits, new messages of the customer wait too, as after an AI step. Works in a main flow and in a sequence step.'}));
+        body.append(el('p', {class: 'text-xs text-slate-500', text: 'Read the result with the order_* variables (after the wait, or later, e.g. a Condition in a sequence step after a delay): order_status (PROCEED, CANNOT PROCEED or blank), order_hold_reason (address, duplicate, name, phone, price, other), order_missing (barangay, city, province, address_line, full_address or blank), order_encode_state (none, queued, running, done, failed), order_province, order_city, order_barangay, order_address, order_name, order_phone, order_checker, order_row_id.'}));
     }
     function bind(control, set, checkbox = false) {
         const fire = () => set(checkbox ? control.checked : control.value);
