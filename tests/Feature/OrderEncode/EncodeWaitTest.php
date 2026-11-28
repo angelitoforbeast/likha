@@ -33,6 +33,8 @@ use Illuminate\Support\Facades\Queue;
  */
 class EncodeWaitTest extends UploadEncodeTestCase
 {
+    use AddressLineFakes;
+
     /** @var array<int, int> ang mga job na napatakbo na */
     private array $ran = [];
 
@@ -430,5 +432,38 @@ class EncodeWaitTest extends UploadEncodeTestCase
 
         $this->assertSame('timeout:queued', $this->fields()->get('seen'));
         $this->assertSame(2, (int) $sub->fresh()->current_step);
+    }
+
+    /** Spec 322 S-322.3.8: ang paghihintay ng resulta ay nakikita ang bagong code at ang order_missing, walang delay step. */
+    public function test_S_322_3_8_a_wait_for_result_encode_sees_the_address_line_code_and_order_missing_without_a_delay_step(): void
+    {
+        $this->lineModel('live');
+        $this->strong([self::line('', false, 'purok/kalye o landmark')]);
+        $this->flowWith(['astra' => false]);
+
+        $this->says('order po');
+        $this->encodeJobs();
+        $this->assertSame(1, $this->resumes());
+
+        $this->assertSame('held:address_line', $this->fields()->get('seen'));
+        $this->assertSame('Address Line', MacroOutput::sole()->{'APP SCRIPT CHECKER'});
+    }
+
+    /** Spec 322 S-322.4.1: ang code na "Address Line" lang: walang Astra, at tuloy agad ang naghihintay na takbo. */
+    public function test_S_322_4_1_only_the_address_line_wrong_queues_no_astra_and_the_wait_resumes_after_the_encode(): void
+    {
+        $this->lineModel('live');
+        $this->strong([self::line('', false)]);
+        $this->flowWith(['astra' => true]);
+
+        $this->says('order po');
+        $this->encodeJobs(astra: false);
+
+        Queue::assertNotPushed(RunEncodeAstra::class);
+        $this->assertSame(1, $this->resumes());
+        $this->assertSame('held:address_line', $this->fields()->get('seen'));
+        $o = OrderEncode::where('status', 'done')->sole();
+        $this->assertContains('Astra: skipped (only the address line is wrong: Astra fixes places, not the street line)', $o->input['live_notes'] ?? []);
+        $this->assertArrayNotHasKey('astra_queued', $o->input['encode']);
     }
 }
