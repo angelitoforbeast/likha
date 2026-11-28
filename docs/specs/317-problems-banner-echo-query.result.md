@@ -125,7 +125,7 @@ where page_id = ? and psid in (?, … up to 200)
   `SharedPagesBasePinTest::test_S_42_4_…` ("/owner/private"). Not touched by 317.
 - Branch at e35b7c71: 6764 tests (+7 new), the same 3 failures, plus 3 errors in `ChatEchoTest` (S-183.3, S-183.3b, S-183.4:
   they read /chatbot/health's echoes without a run before). Fixed by warming before the page (test only); 12/12 pass.
-- Final code: FINAL_SUITE_PLACEHOLDER
+- Final code 0724e027: 6764 tests, the same 3 failures as the base and nothing else (no new failure, no error), 15 skipped.
 
 **Style.** `vendor/bin/pint --test` fails on these files and on the base version of `ProblemsPanel.php` alike (the repo
 is not pint-formatted); the new code follows the files' own style.
