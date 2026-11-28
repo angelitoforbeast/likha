@@ -93,7 +93,7 @@ and the stories.
 ## Evidence per done-when item
 
 **1. A test for every case, named after its case ID; full suite vs 0c9c0cce.**
-- `--filter S_322`: 132 tests, 724 assertions, all pass (after the stripPhone fix, `HEADSHA`; 129 / 706 at e3a86b40). Every case S-322.1.1 … S-322.7.2 has at least one test whose name starts with its case ID
+- `--filter S_322`: 132 tests, 724 assertions, all pass (after the stripPhone fix, `a3f41df3`; 129 / 706 at e3a86b40). Every case S-322.1.1 … S-322.7.2 has at least one test whose name starts with its case ID
   (S-322.5.1–5.5 share `test_S_322_5_1_to_5_*` with data sets named after each case).
 - Full suite, base 0c9c0cce (run in a scratch copy of the base, same vendor): **6835 tests, 3 failures, 15 skipped**. Red at the base:
   - `ExampleTest::test_the_application_returns_a_successful_response`
@@ -195,7 +195,7 @@ Checked and left alone:
   - Red first (`36718497` on `e3a86b40`): `test_S_322_1_3_…` data set "a label and a +63 phone with spaces" → `Failed asserting that two strings are
     identical.` (`-''` `+'contact: +'`). The data set "a line, then a +63 phone" was red too (`+'Prk 2, near school, +'`).
   - "cp: +639171234567" was already held at e3a86b40, because `isReal` rejects "cp: +".
-  - Commit `HEADSHA`.
+  - Commit `a3f41df3`.
 - Ruling: `AddressLineCode::with()` turns a non-place code (TO FIX, blank) plus a missing line into `Address Line`, and the Astra intent codes
   (CANCEL?, INQUIRY?) keep their own code — S-322.2.5 "the Address Line code wins" — no cost.
 - Ruling: shadow's would-be code: the place code with Address Line when the line is not accepted; TO FIX when another (non-R7) hold exists; else
