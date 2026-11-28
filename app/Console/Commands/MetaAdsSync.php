@@ -11,7 +11,8 @@ use Throwable;
 
 /**
  * Ang Ads Manager report mula sa Meta API → ads_manager_reports (day + ad_id). Gumagana lang kapag naka-on ang write
- * mode. --scheduled: tinatawag kada minuto ng scheduler; tumatakbo lang sa oras ng schedule (Manila).
+ * mode. --scheduled: tinatawag kada minuto ng scheduler; tumatakbo lang sa oras ng schedule (Manila), o, kapag may
+ * interval (spec 323), isang interval pagkatapos ng simula ng huling sync.
  */
 class MetaAdsSync extends Command
 {
@@ -29,7 +30,11 @@ class MetaAdsSync extends Command
             if (!$this->option('scheduled')) $this->warn(Sync::NO_ACCOUNTS . ' (meta-ads:accounts --set=ID,ID): nothing written.');
             return self::SUCCESS;
         }
-        if ($this->option('scheduled') && !in_array(Carbon::now('Asia/Manila')->format('H:i'), Sync::schedule(), true)) {
+        // Spec 323: with an interval set, one interval after the last sync's start (manual or scheduled) replaces the
+        // schedule times; a failed or rate-limited run waits the interval too, so Meta is not asked every minute.
+        if ($this->option('scheduled') && !(Sync::interval() !== null
+            ? Sync::intervalDue()
+            : in_array(Carbon::now('Asia/Manila')->format('H:i'), Sync::schedule(), true))) {
             return self::SUCCESS;
         }
 

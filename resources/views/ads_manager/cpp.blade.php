@@ -231,7 +231,8 @@
     const srvEnd    = @json($end ?? null);
     // Ad-based na page => [{label, kind, cells: {date: cell}}]: ang mga row kada ad group (gaya ng cell ng rawData).
     const adGroupRows = @json($adGroupRows ?? []);
-    // Page => date => {ads, order}: last write of the spend rows and the newest order, Manila time 'Y-m-d H:i'.
+    // Page => date => {ads, order[, sync, failed]}: last write of the spend rows (or the last sync that read them, spec
+    // 323) and the newest order, Manila time 'Y-m-d H:i'.
     const freshness = @json($freshness ?? []);
     // Ang sort ng bawat table (page, date, single) sa pagbisitang ito; inilalapat ulit sa bawat re-render, hindi sine-save.
     const cppSorts = {};
@@ -271,9 +272,10 @@
       const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(s || '');
       return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000 : null;
     }
-    // Latest ads and order stamps of the pages (null = all) over the dates (null = all dates in the data).
+    // Latest ads and order stamps of the pages (null = all) over the dates (null = all dates in the data), and (spec
+    // 323) the latest sync that read them and a newer failed sync.
     function cppFreshLatest(pages, dates) {
-      let ads = null, order = null;
+      let ads = null, order = null, sync = null, failed = null;
       (pages || Object.keys(freshness)).forEach(page => {
         const byDate = freshness[page] || {};
         (dates || Object.keys(byDate)).forEach(date => {
@@ -281,14 +283,24 @@
           if (!f) return;
           if (f.ads && (ads === null || f.ads > ads)) ads = f.ads;
           if (f.order && (order === null || f.order > order)) order = f.order;
+          if (f.sync && (sync === null || f.sync > sync)) sync = f.sync;
+          if (f.failed && (failed === null || f.failed > failed)) failed = f.failed;
         });
       });
-      return {ads, order};
+      return {ads, order, sync, failed};
+    }
+    // Spec 323: " (last sync)" when the ads time is the sync's (it may have changed no row), and " (last sync failed
+    // HH:MM)" when a sync after it failed, so staff know the spend may be older than the orders suggest.
+    function cppFreshSyncNote(l) {
+      const hm = /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})/.exec(l.failed || '');
+      return (l.ads && l.sync === l.ads ? ' (last sync)' : '')
+        + (hm && (!l.sync || l.failed > l.sync) ? ` (last sync failed ${hm[1]})` : '');
     }
     // The line above the table: {text, warn}. warn when the last order is more than 60 minutes after the ads time.
     function cppFreshLine(pages, dates) {
-      const {ads, order} = cppFreshLatest(pages, dates);
-      let text = (ads ? `Ads spend as of ${cppFreshStamp(ads)}` : 'Ads spend: none for this range')
+      const latest = cppFreshLatest(pages, dates);
+      const {ads, order} = latest;
+      let text = (ads ? `Ads spend as of ${cppFreshStamp(ads)}${cppFreshSyncNote(latest)}` : 'Ads spend: none for this range')
         + ' · ' + (order ? `Last order ${cppFreshStamp(order)}` : 'Last order: none');
       const lag = ads && order ? cppFreshMinutes(order) - cppFreshMinutes(ads) : 0;
       const warn = lag > CPP_FRESH_LAG_MIN;
@@ -297,8 +309,9 @@
     }
     // The tooltip of a page's Amount Spent and Orders cells (dates: the row's dates; one date in the per-date table).
     function cppFreshTip(page, dates) {
-      const {ads, order} = cppFreshLatest([page], dates);
-      return `Ads spend updated ${ads ? cppFreshStamp(ads) : 'none'} · Last order ${order ? cppFreshStamp(order) : 'none'}`;
+      const latest = cppFreshLatest([page], dates);
+      const {ads, order} = latest;
+      return `Ads spend updated ${ads ? cppFreshStamp(ads) + cppFreshSyncNote(latest) : 'none'} · Last order ${order ? cppFreshStamp(order) : 'none'}`;
     }
     // cpp-freshness:end
 

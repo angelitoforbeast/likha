@@ -316,10 +316,13 @@ Schedule::command('order-encode:notes-build --days=3')
 
 // Meta Ads API → ads_manager_reports: tumatakbo lang kapag naka-on ang write mode (when), at ang command mismo ay sumusulat
 // lang kapag naka-on pa rin ito at oras na ng schedule (default 10:00, 15:00, 18:45 Manila; nasa /ads_manager/report, CEO).
+// Spec 323: kapag may interval (meta_ads.interval_minutes), isang interval pagkatapos ng simula ng huling sync (Sync now
+// o scheduled) ang pumapalit sa mga oras. Ang withoutOverlapping ay Sync::OVERLAP_MINUTES (120): ang sync na hindi
+// natapos at mas matanda roon ay hindi na humaharang sa susunod.
 Schedule::command('meta-ads:sync --scheduled')
     ->everyMinute()
     ->when(fn () => \App\Services\MetaAds\Sync::writeMode())
-    ->withoutOverlapping(120)
+    ->withoutOverlapping(\App\Services\MetaAds\Sync::OVERLAP_MINUTES)
     ->runInBackground();
 
 // Spec 288: spend per page per hour (Meta hourly breakdown) for the hourly CPP timeline, every hour at :10 Manila, only
