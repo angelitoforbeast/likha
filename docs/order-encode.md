@@ -263,3 +263,20 @@ per run and again after Upload to macro or Encode order. With no row they are bl
 The builder's variable picker lists them under "Order". Their values are never logged.
 
 No migration. The setting `order_encode_address_sequence` (the 136 address question) is used by the legacy step only.
+
+## Address Line 1 by the strong model (spec 322)
+
+One app setting, `order_encode_address_line_model` = `off` (default) | `shadow` | `live`, the same on every site.
+
+- **off**: as before (the weak model writes ADDRESS, or code composes it from the form).
+- **shadow**: the strong model runs on every encode; its line, complete flag and would-be code are in `order_encodes.outputs.line_shadow`;
+  macro_output is as in off.
+- **live**: the strong model (Astra's model and key, `AddressLineWriter`, the tested prompt) writes ADDRESS for every order, after the
+  place is set. No weak-model address-line call, no form compose, no purok or landmark append. The phone is stripped, the line is checked
+  with `AddressLine::isReal` and cut at 250. A failed call is retried once. No complete line (or a second failure) means a blank ADDRESS
+  and an Address Line code, never PROCEED: `Address Line` when the place is right, else the place code plus ` and Address Line`
+  (`AddressLineCode`). A staff ADDRESS (edited_address or a staff line in HISTORICAL LOGS) is kept and judged, with no call.
+  The classic AI Checker, Astra and Validate 1 write the same codes. Astra, the night run and the AI Checker / Astra buttons skip rows coded
+  exactly `Address Line`. Checker 1 paints ADDRESS red for these codes. compare-final counts them as their own group.
+
+Backtest before shadow (read-only, paid calls): `php artisan order-encode:address-line-backtest --limit=300 --from=YYYY-MM-DD --to=YYYY-MM-DD`.

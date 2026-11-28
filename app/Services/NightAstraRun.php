@@ -58,6 +58,19 @@ class NightAstraRun
         });
     }
 
+    /**
+     * Ang row na ang code ay eksaktong "Address Line" ay hindi kay Astra (spec 322): tama na ang lugar, at ang kalye ng customer
+     * ay hindi kayang hanapin ni Astra, kaya walang bayad na tawag. Ang "Barangay and Address Line" at iba pa ay kay Astra pa rin.
+     */
+    public static function whereNotOnlyAddressLine($query)
+    {
+        $checker = DB::getQueryGrammar()->wrap('APP SCRIPT CHECKER');
+
+        return $query->where(function ($q) use ($checker) {
+            $q->whereNull('APP SCRIPT CHECKER')->orWhereRaw("TRIM({$checker}) <> ?", [AddressLineCode::TOKEN]);
+        });
+    }
+
     /** Kapareho ng whereStatusBlank() para sa value na nabasa na (space lang ang tinatanggal, gaya ng SQL TRIM). */
     public static function isStatusBlank($status): bool
     {
@@ -72,11 +85,11 @@ class NightAstraRun
 
     /**
      * Mga order ng petsang ito (ts_date) na blangko ang STATUS — anuman ang laman ng anim na field at
-     * kahit nasubukan na ng AI — pinakaluma muna (TIMESTAMP, tapos id).
+     * kahit nasubukan na ng AI — pinakaluma muna (TIMESTAMP, tapos id). Hindi kasama ang code na "Address Line" lang (spec 322).
      */
     public function selection(string $ordersDate): Builder
     {
-        return self::whereStatusBlank(MacroOutput::query()->where('ts_date', $ordersDate))
+        return self::whereNotOnlyAddressLine(self::whereStatusBlank(MacroOutput::query()->where('ts_date', $ordersDate)))
             ->orderBy('TIMESTAMP')
             ->orderBy('id');
     }

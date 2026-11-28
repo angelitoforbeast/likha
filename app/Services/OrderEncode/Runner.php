@@ -147,7 +147,11 @@ class Runner
 
         $steps->add('input', 'OK', ['blank' => array_values(array_filter(Input::FIELDS, fn ($f) => trim($in->get($f)) === ''))]);
         $rules = $improved ? new Rules($locations, new Notes()) : null;
-        $res = (new Encoder($macro, $locations, $gpt, $steps, $rules))->run($in);
+        // Spec 322: ang malakas na model ng Address Line 1 (shadow o live); ang ADDRESS na inayos ng staff ay hindi tinatawagan.
+        $lineMode = $this->settings->addressLineModel();
+        $encoder = new Encoder($macro, $locations, $gpt, $steps, $rules, $lineMode !== 'off' ? app(AddressLineWriter::class) : null, $lineMode);
+        if ($lineMode !== 'off' && $o->macro_output_id) $encoder->keepLine(LiveOrder::keptAddress(MacroOutput::find($o->macro_output_id)));
+        $res = $encoder->run($in);
         if ($rules) $res['outputs'] = $this->duplicates($o, $in, $res['outputs'], $steps);
 
         $o->update([

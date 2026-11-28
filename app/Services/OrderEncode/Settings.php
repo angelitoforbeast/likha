@@ -33,6 +33,14 @@ class Settings
     /** id ng chatbot sequence na nagtatanong ng address; blangko = walang tanong (CEO lang). */
     public const ADDRESS_SEQUENCE = 'order_encode_address_sequence';
 
+    /**
+     * Spec 322: sino ang sumusulat at sumusuri ng Address Line 1. off (default) = gaya ng dati; shadow = ang malakas na model
+     * ay tumatakbo at ang sagot ay nasa order_encodes lang; live = ang malakas na model ang sumusulat, at ang address line ay
+     * isa sa mga code ng checker. Iisang setting at mga value sa bawat site.
+     */
+    public const ADDRESS_LINE_MODEL = 'order_encode_address_line_model';
+    public const LINE_MODES = ['off', 'shadow', 'live'];
+
     public function __construct(private PageSettings $pages)
     {
     }
@@ -79,6 +87,20 @@ class Settings
     public function spotAstra(): bool
     {
         return strtolower($this->app(self::SPOT_ASTRA, 'on')) !== 'off';
+    }
+
+    /** off / shadow / live; anumang iba o walang setting = off. */
+    public function addressLineModel(): string
+    {
+        $v = strtolower($this->app(self::ADDRESS_LINE_MODEL, 'off'));
+
+        return in_array($v, self::LINE_MODES, true) ? $v : 'off';
+    }
+
+    /** Ang address line ay code ng checker (live): para sa mga sumusulat ng APP SCRIPT CHECKER. */
+    public function addressLineLive(): bool
+    {
+        return $this->addressLineModel() === 'live';
     }
 
     /** Ang sequence ng tanong sa address, o null. */

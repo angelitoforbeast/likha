@@ -104,6 +104,9 @@ class MacroCheckerController extends Controller
         $q->where(function ($s) use ($STATUS) {
             $s->whereNull('STATUS')->orWhereRaw("TRIM({$STATUS}) = ''");
         });
+        // Spec 322: ang code na "Address Line" lang ay hindi pinapatakbo ng mga button: tama na ang lugar, at ang kalye ng customer
+        // ay hindi kayang hanapin ng AI (ang bot ang nagtatanong). Ang per-row AI Fix ay hindi dumadaan dito.
+        \App\Services\NightAstraRun::whereNotOnlyAddressLine($q);
 
         // scope=blank → LAHAT ng walang STATUS (kasama ang kumpleto na pero hindi pa PROCEED); default = incomplete lang
         if ($request->input('scope') === 'blank') return $q;
