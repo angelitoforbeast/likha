@@ -5239,3 +5239,36 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 |------|------|---------------------|------|----------|
 | S-322.7.1 | happy | Classic AI Checker, no address line, `live` → the new code (off: TO FIX as before) | `AddressLineWritersTest::test_S_322_7_1_classic_ai_checker_on_a_row_with_no_line_writes_the_new_code_when_live` | 2026-11-29 pass (full suite, e3a86b40) |
 | S-322.7.2 | negative | A real TO FIX (gate, phone, shop details) with a good line stays TO FIX in classic, Astra and Validate 1 | `test_S_322_7_2_a_real_to_fix_with_a_good_line_stays_to_fix` | 2026-11-29 pass (full suite, e3a86b40) |
+
+## Slice 323 – Ads sync every hour from the last sync, CPP shows the last sync
+
+### S-323.1 The automatic sync runs one interval after the last sync, manual or automatic (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-323.1.1 | happy | Interval 60, last sync started 05:05: the 06:04 tick starts nothing, the 06:05 tick starts one | `MetaAdsSyncIntervalTest::test_S_323_1_1_the_sync_starts_one_interval_after_the_last_start_not_a_minute_before` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.1.2 | happy | Interval 60, scheduled 05:05 and Sync now 05:40: next automatic sync 06:40, not 06:05 | `test_S_323_1_2_a_sync_now_moves_the_next_automatic_sync` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.1.3 | happy | Interval 60, no sync row: the first tick starts one | `test_S_323_1_3_without_any_sync_row_the_first_tick_starts_one` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.1.4 | negative | A run still queued or processing and younger than the 120-min overlap window blocks a second one; older than that it no longer blocks | `test_S_323_1_4_a_sync_still_running_inside_the_overlap_window_blocks_a_second_one` (2 data sets) | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.1.5 | negative | Last sync failed or rate limited (partial): the next one still waits the interval from its start | `test_S_323_1_5_a_failed_or_rate_limited_sync_still_waits_the_interval_from_its_start` (2 data sets) | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.1.6 | negative | Write mode off, or no ad account checked: nothing runs | `test_S_323_1_6_write_mode_off_or_no_account_checked_runs_nothing` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.1.7 | edge | Interval empty or 0: the exact-time schedule as today; the S-154.7 schedule tests unchanged | `test_S_323_1_7_interval_empty_or_zero_keeps_the_exact_time_schedule` (2 data sets), `test_S_323_1_7_an_empty_or_zero_setting_reads_as_off`, `MetaAdsSyncTest::test_S_154_7_*` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.1.8 | edge | Text, decimal, negative, under 15 or over 1440 is refused with a message and nothing of the form is saved; 15–1440 saved, empty or 0 = off; a form without the field keeps it; CEO only | `test_S_323_1_8_an_invalid_interval_is_refused_with_a_message_and_the_old_value_kept` (5 data sets), `test_S_323_1_8_a_valid_interval_is_saved_and_empty_or_zero_turns_it_off` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.1.9 | edge | A 3-minute sync started at 05:05:12: the next starts on the 06:05 tick (from its start, whole minutes) | `test_S_323_1_9_a_long_sync_is_counted_from_its_start_so_the_gap_between_starts_is_the_interval` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.1.10 | edge | The spec 284 account read follows each interval sync | `test_S_323_1_10_the_account_read_still_follows_each_interval_sync` | 2026-11-29 pass (full suite, f9a821de) |
+
+### S-323.2 /ads_manager/report shows the interval (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-323.2.1 | happy | Interval 60, last sync 05:40: "Every 60 min from the last sync" and "next ~06:40" (CEO with the field, others the line); no interval: the times line as today | `test_S_323_2_1_the_report_page_shows_the_interval_and_the_next_automatic_time`, `test_S_323_2_1_without_an_interval_the_page_shows_the_times_as_today` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.2.2 | happy | The "Last sync" box says "scheduled" or the name of who pressed Sync now (wording unchanged) | `test_S_323_2_2_the_last_sync_box_says_scheduled_or_who_pressed_sync_now` | 2026-11-29 pass (full suite, f9a821de) |
+
+### S-323.3 The CPP page shows when the ads were last synced (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-323.3.1 | happy | A 06:05 sync that changed no rows (updated_at 05:05): "Ads spend as of Nov 29, 6:05 AM (last sync)"; an upload after the sync shows the upload time without the note | `CppLastSyncTest::test_S_323_3_1_a_sync_that_changed_no_rows_still_moves_the_ads_time`, `test_S_323_3_1_an_upload_after_the_sync_shows_the_upload_time_without_the_sync_note` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.3.2 | happy | A page whose account is not checked, not on a connection, or without a creative row keeps MAX(updated_at) and the two keys of spec 250 | `test_S_323_3_2_a_page_whose_account_is_not_synced_keeps_its_rows_time` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.3.3 | negative | Last sync failed: the last good sync time and "(last sync failed HH:MM)"; a partial run that skipped the page's account counts as failed for it, one that skipped another account does not | `test_S_323_3_3_a_failed_last_sync_keeps_the_last_good_time_and_says_it_failed`, `test_S_323_3_3_a_partial_run_that_skipped_the_pages_account_counts_as_failed_for_it` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.3.4 | edge | Dates before the sync's from date keep MAX(updated_at) | `test_S_323_3_4_a_sync_does_not_apply_to_dates_before_its_from_date` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.3.5 | edge | The Amount Spent tooltip (cppFreshTip) has the same time and note as the line | `test_S_323_3_5_the_amount_spent_tooltip_uses_the_same_time_as_the_line` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.3.6 | edge | The "behind orders" warning measures against the sync time | `test_S_323_3_6_the_behind_orders_warning_measures_against_the_sync_time` | 2026-11-29 pass (full suite, f9a821de) |
+| S-323.3.7 | edge | The sync time is the stored Manila wall clock; the line is the same under other viewer time zones | `test_S_323_3_7_the_sync_time_is_the_manila_wall_clock_whatever_the_viewer_zone` | 2026-11-29 pass (full suite, f9a821de) |
