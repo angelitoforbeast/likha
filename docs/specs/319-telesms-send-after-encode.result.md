@@ -1,6 +1,6 @@
 # Result: spec 319 Send the order to TeleSMS after the encode result, not at row creation
 
-**Status:** in progress (full suite running; nothing deployed)
+**Status:** done (pending the reviewer's check; nothing deployed)
 **Date:** 2026-11-29
 **Branch / PR:** `feat/319-telesms-send-after-encode` (cut from 15236184, pushed) / PR: not opened (the spec asks for none)
 **Preview or run link:** none (nothing is deployed; TeleSMS is faked in every test)
@@ -25,7 +25,7 @@ It releases the row unless `OrderVars::state` says the encode or Astra is still 
 - Tests (red): done, 5929b1ec. The red lines are under Tests.
 - Fix: done, 704f1f82.
 - Revert-proof: done (S-319.1 red with the fix reverted, green again after restoring it).
-- Stories and result: written. Full suite base vs branch: running. result updated: fix and tests.
+- Stories and result: written, bc83c5ae. Full suite base vs branch: done, no new failures (counts under Tests). result updated: done.
 
 ## What changed
 
@@ -86,7 +86,15 @@ It releases the row unless `OrderVars::state` says the encode or Astra is still 
 
 **Full suite, base 15236184 vs branch:** see below.
 
-SUITE_PLACEHOLDER
+| Run | Tests | Assertions | Failures | Skipped | Time |
+|-----|-------|------------|----------|---------|------|
+| Base 15236184 (separate worktree, the same vendor) | 6785 | 110416 | 3 | 15 | 23:13 |
+| Branch 704f1f82 | 6806 (+21, the new `TelesmsAfterEncodeTest`) | 110549 | 3 | 15 | 23:13 |
+
+The same 3 known failures on both, no new ones:
+- `ExampleTest::test_the_application_returns_a_successful_response`
+- `ItemTableFitScriptTest::test_every_catalog_column_id_has_a_minimum_width_and_a_place_in_the_drop_order`
+- `SharedPagesBasePinTest::test_S_42_4_… with data set "/owner/private"`
 
 ## Merge danger
 

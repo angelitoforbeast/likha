@@ -5013,44 +5013,44 @@ An order made by the encode flow (Upload to macro, Encode order) is `waiting` in
 ### S-319.1 Posted only once the encode result is final (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-319.1.1 | bug | Given an Upload to macro row with no PROVINCE, when a worker takes its job at once and Encode order then writes the place, then the one POST carries `province` METRO-MANILA, `city`, `barangay`, `address` and the encoded phone (exact body) | `TelesmsAfterEncodeTest::test_s_319_1_an_uploaded_row_is_posted_after_encode_order_with_the_province_the_encode_wrote` | 2026-11-29 pass (704f1f82) |
-| S-319.1.2 | bug | A held row with Astra on: nothing is posted after the encode; after Astra writes PROVINCE RIZAL, CITY and BARANGAY, the POST carries them | `TelesmsAfterEncodeTest::test_s_319_1_a_held_row_waits_for_astra_and_is_posted_with_the_province_astra_wrote` | 2026-11-29 pass (704f1f82) |
-| S-319.1.3 | bug | The older Encode order run (row made after the encode) with Astra on the spot: posted only after `RunSpotAstra`, with Astra's PROVINCE | `TelesmsAfterEncodeTest::test_s_319_1_the_encode_order_run_with_astra_on_the_spot_is_posted_after_astra` | 2026-11-29 pass (704f1f82) |
-| S-319.1.4 | happy | An Encode order run that proceeds (no Astra) is posted at once with the encoded place | `TelesmsAfterEncodeTest::test_s_319_1_the_encode_order_run_that_proceeds_is_posted_at_once_with_the_encoded_place` | 2026-11-29 pass (704f1f82) |
+| S-319.1.1 | bug | Given an Upload to macro row with no PROVINCE, when a worker takes its job at once and Encode order then writes the place, then the one POST carries `province` METRO-MANILA, `city`, `barangay`, `address` and the encoded phone (exact body) | `TelesmsAfterEncodeTest::test_s_319_1_an_uploaded_row_is_posted_after_encode_order_with_the_province_the_encode_wrote` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.1.2 | bug | A held row with Astra on: nothing is posted after the encode; after Astra writes PROVINCE RIZAL, CITY and BARANGAY, the POST carries them | `TelesmsAfterEncodeTest::test_s_319_1_a_held_row_waits_for_astra_and_is_posted_with_the_province_astra_wrote` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.1.3 | bug | The older Encode order run (row made after the encode) with Astra on the spot: posted only after `RunSpotAstra`, with Astra's PROVINCE | `TelesmsAfterEncodeTest::test_s_319_1_the_encode_order_run_with_astra_on_the_spot_is_posted_after_astra` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.1.4 | happy | An Encode order run that proceeds (no Astra) is posted at once with the encoded place | `TelesmsAfterEncodeTest::test_s_319_1_the_encode_order_run_that_proceeds_is_posted_at_once_with_the_encoded_place` | 2026-11-29 pass (full suite, 704f1f82) |
 
 ### S-319.2 Backstop (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-319.2.1 | edge | An upload that is never encoded: nothing at 299 s; one POST at 300 s with what the row holds (no place) | `TelesmsAfterEncodeTest::test_s_319_2_an_upload_that_is_never_encoded_is_posted_once_at_the_backstop_with_what_the_row_holds` | 2026-11-29 pass (704f1f82) |
-| S-319.2.2 | edge | The delay is one setting (default 300 s); the backstop job is pushed delayed by it | `TelesmsAfterEncodeTest::test_s_319_2_the_backstop_is_one_setting_of_about_five_minutes_from_the_row` | 2026-11-29 pass (704f1f82) |
-| S-319.2.3 | edge | Astra's job is lost: the backstop posts the encode's place | `TelesmsAfterEncodeTest::test_s_319_2_astra_that_never_answers_is_covered_by_the_backstop` | 2026-11-29 pass (704f1f82) |
-| S-319.2.4 | edge | The backstop job itself is lost: `telesms:orders-resume` releases the order once it is 2 minutes past the backstop, not before | `TelesmsAfterEncodeTest::test_s_319_2_a_lost_backstop_job_is_released_by_the_five_minute_sweep` | 2026-11-29 pass (704f1f82) |
+| S-319.2.1 | edge | An upload that is never encoded: nothing at 299 s; one POST at 300 s with what the row holds (no place) | `TelesmsAfterEncodeTest::test_s_319_2_an_upload_that_is_never_encoded_is_posted_once_at_the_backstop_with_what_the_row_holds` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.2.2 | edge | The delay is one setting (default 300 s); the backstop job is pushed delayed by it | `TelesmsAfterEncodeTest::test_s_319_2_the_backstop_is_one_setting_of_about_five_minutes_from_the_row` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.2.3 | edge | Astra's job is lost: the backstop posts the encode's place | `TelesmsAfterEncodeTest::test_s_319_2_astra_that_never_answers_is_covered_by_the_backstop` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.2.4 | edge | The backstop job itself is lost: `telesms:orders-resume` releases the order once it is 2 minutes past the backstop, not before | `TelesmsAfterEncodeTest::test_s_319_2_a_lost_backstop_job_is_released_by_the_five_minute_sweep` | 2026-11-29 pass (full suite, 704f1f82) |
 
 ### S-319.3 Exactly once
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-319.3.1 | edge | The result hook, then the backstop and the sweep: one POST | `TelesmsAfterEncodeTest::test_s_319_3_the_result_hook_then_the_backstop_make_one_post` | 2026-11-29 pass (704f1f82) |
-| S-319.3.2 | edge | The backstop, then a late Astra and another release: one POST | `TelesmsAfterEncodeTest::test_s_319_3_the_backstop_then_a_late_result_hook_make_one_post` | 2026-11-29 pass (704f1f82) |
-| S-319.3.3 | edge | A 503 on the released send: its own retry is the only resend; the backstop adds no second chain | `TelesmsAfterEncodeTest::test_s_319_3_a_retry_after_an_outage_is_the_only_resend_and_the_backstop_adds_none` | 2026-11-29 pass (704f1f82) |
+| S-319.3.1 | edge | The result hook, then the backstop and the sweep: one POST | `TelesmsAfterEncodeTest::test_s_319_3_the_result_hook_then_the_backstop_make_one_post` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.3.2 | edge | The backstop, then a late Astra and another release: one POST | `TelesmsAfterEncodeTest::test_s_319_3_the_backstop_then_a_late_result_hook_make_one_post` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.3.3 | edge | A 503 on the released send: its own retry is the only resend; the backstop adds no second chain | `TelesmsAfterEncodeTest::test_s_319_3_a_retry_after_an_outage_is_the_only_resend_and_the_backstop_adds_none` | 2026-11-29 pass (full suite, 704f1f82) |
 
 ### S-319.4 The open-row update path
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-319.4.1 | happy | An order merged into the customer's open row (Upload Update) waits for its Encode order and is posted once with that place (exact body) | `TelesmsAfterEncodeTest::test_s_319_4_an_order_merged_into_the_open_row_waits_for_its_encode_and_is_posted_with_its_place` | 2026-11-29 pass (704f1f82) |
-| S-319.4.2 | edge | A merged order that is never encoded goes at the open row's backstop | `TelesmsAfterEncodeTest::test_s_319_4_a_merged_order_that_is_never_encoded_goes_at_the_backstop_of_the_open_row` | 2026-11-29 pass (704f1f82) |
+| S-319.4.1 | happy | An order merged into the customer's open row (Upload Update) waits for its Encode order and is posted once with that place (exact body) | `TelesmsAfterEncodeTest::test_s_319_4_an_order_merged_into_the_open_row_waits_for_its_encode_and_is_posted_with_its_place` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.4.2 | edge | A merged order that is never encoded goes at the open row's backstop | `TelesmsAfterEncodeTest::test_s_319_4_a_merged_order_that_is_never_encoded_goes_at_the_backstop_of_the_open_row` | 2026-11-29 pass (full suite, 704f1f82) |
 
 ### S-319.5 Unchanged
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-319.5.1 | negative | Page off: nothing, no state; switched off while waiting: `skipped:page_off` | `TelesmsAfterEncodeTest::test_s_319_5_a_page_that_is_off_sends_nothing_and_one_switched_off_while_waiting_is_finished_page_off` | 2026-11-29 pass (704f1f82) |
-| S-319.5.2 | negative | CANNOT PROCEED, invalid phone and no name at the final result are finished as in 314 | `TelesmsAfterEncodeTest::test_s_319_5_cannot_proceed_invalid_phone_and_no_name_are_finished_when_the_result_is_final` | 2026-11-29 pass (704f1f82) |
-| S-319.5.3 | edge | A phone invalid at upload that the encode corrects is sent with the encoded phone | `TelesmsAfterEncodeTest::test_s_319_5_a_phone_that_is_invalid_at_upload_but_fixed_by_the_encode_is_sent_with_the_encoded_phone` | 2026-11-29 pass (704f1f82) |
-| S-319.5.4 | happy | Rows made outside the encode flow (both sheet imports, `queue()`) are still queued and sent at once | `TelesmsAfterEncodeTest::test_s_319_5_rows_made_outside_the_encode_flow_are_still_queued_at_once`, `TelesmsImportsTest` | 2026-11-29 pass (704f1f82) |
-| S-319.5.5 | edge | `TELESMS_ORDER_FEED_SINCE` still gates; the retry window is still 6 h from the row | `TelesmsAfterEncodeTest::test_s_319_5_the_go_live_and_the_retry_window_are_kept` | 2026-11-29 pass (704f1f82) |
-| S-319.5.6 | edge | A released order during a 401 pause is paused and resumes | `TelesmsAfterEncodeTest::test_s_319_5_a_released_order_during_a_pause_is_paused_and_resumes` | 2026-11-29 pass (704f1f82) |
-| S-319.5.7 | edge | /order-encode/telesms counts a waiting row under "waiting", never lists it as stuck before the backstop; one waiting for hours shows as stuck and Resend releases it | `TelesmsAfterEncodeTest::test_s_319_5_a_waiting_row_shows_as_waiting_on_the_page_and_never_as_stuck_before_the_backstop` | 2026-11-29 pass (704f1f82) |
+| S-319.5.1 | negative | Page off: nothing, no state; switched off while waiting: `skipped:page_off` | `TelesmsAfterEncodeTest::test_s_319_5_a_page_that_is_off_sends_nothing_and_one_switched_off_while_waiting_is_finished_page_off` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.5.2 | negative | CANNOT PROCEED, invalid phone and no name at the final result are finished as in 314 | `TelesmsAfterEncodeTest::test_s_319_5_cannot_proceed_invalid_phone_and_no_name_are_finished_when_the_result_is_final` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.5.3 | edge | A phone invalid at upload that the encode corrects is sent with the encoded phone | `TelesmsAfterEncodeTest::test_s_319_5_a_phone_that_is_invalid_at_upload_but_fixed_by_the_encode_is_sent_with_the_encoded_phone` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.5.4 | happy | Rows made outside the encode flow (both sheet imports, `queue()`) are still queued and sent at once | `TelesmsAfterEncodeTest::test_s_319_5_rows_made_outside_the_encode_flow_are_still_queued_at_once`, `TelesmsImportsTest` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.5.5 | edge | `TELESMS_ORDER_FEED_SINCE` still gates; the retry window is still 6 h from the row | `TelesmsAfterEncodeTest::test_s_319_5_the_go_live_and_the_retry_window_are_kept` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.5.6 | edge | A released order during a 401 pause is paused and resumes | `TelesmsAfterEncodeTest::test_s_319_5_a_released_order_during_a_pause_is_paused_and_resumes` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.5.7 | edge | /order-encode/telesms counts a waiting row under "waiting", never lists it as stuck before the backstop; one waiting for hours shows as stuck and Resend releases it | `TelesmsAfterEncodeTest::test_s_319_5_a_waiting_row_shows_as_waiting_on_the_page_and_never_as_stuck_before_the_backstop` | 2026-11-29 pass (full suite, 704f1f82) |
 
 ### S-319.6 `ordered_at` and `external_id` do not change
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-319.6.1 | edge | Posted 3 minutes after the order: `external_id` likha-mo-&lt;id&gt;, `ordered_at` 2026-10-23T10:15:00+08:00 | `TelesmsAfterEncodeTest::test_s_319_6_a_post_minutes_after_the_order_keeps_its_ordered_at_and_external_id` | 2026-11-29 pass (704f1f82) |
+| S-319.6.1 | edge | Posted 3 minutes after the order: `external_id` likha-mo-&lt;id&gt;, `ordered_at` 2026-10-23T10:15:00+08:00 | `TelesmsAfterEncodeTest::test_s_319_6_a_post_minutes_after_the_order_keeps_its_ordered_at_and_external_id` | 2026-11-29 pass (full suite, 704f1f82) |
