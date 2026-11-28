@@ -34,6 +34,7 @@ class PageSettingsGrid
         'botcake.token_status'     => 'Token status',
         'forbeast.token'           => 'Forbeast token',
         'forbeast.token_status'    => 'Forbeast status', // system: ang Test ng Forbeast token (ForbeastPageSetup)
+        'telesms.order_calls'      => 'TeleSMS order calls', // spec 314: on/off ang confirmation call ng bagong order; walang laman = off
     ];
 
     /** Ang resulta ng setup check at ng delivered check: nasa Check column (mula sa cells ng row), hindi sariling column. */

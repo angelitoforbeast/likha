@@ -132,6 +132,12 @@ class PageSettings
             if ($key !== 'mode' && Chatbot\FlowGraph::spreadsheetId($value) === null) return ['value' => 'order_encode.' . $key . ' takes a Google Sheets link or ID.'];
         }
 
+        // Spec 314: ang confirmation call ng TeleSMS kada page; iisang key, on o off (walang setting = off).
+        if ($provider === OrderEncode\TelesmsOrders::PROVIDER) {
+            if ($key !== OrderEncode\TelesmsOrders::KEY) return ['key' => 'telesms takes only: ' . OrderEncode\TelesmsOrders::KEY . '.'];
+            if (!in_array(strtolower($value), ['on', 'off'], true)) return ['value' => 'telesms.order_calls is on or off.'];
+        }
+
         $digits = $full === 'botcake.page_id'
             || preg_match('/^botcake\.(flow|field)\.[a-z0-9_]+$/', $full);
 

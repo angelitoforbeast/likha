@@ -6,6 +6,7 @@
     <a href="{{ route('order-encode.final') }}" class="rounded border px-3 py-1 text-gray-700">All pages (vs final order)</a>
     <a href="{{ route('order-encode.notes') }}" class="rounded border px-3 py-1 text-gray-700">Address notes</a>
     <a href="{{ route('order-encode.forbeast') }}" class="rounded bg-blue-500 px-3 py-1 text-white">Forbeast sends</a>
+    <a href="{{ route('order-encode.telesms') }}" class="rounded border px-3 py-1 text-gray-700">TeleSMS calls</a>
   </div>
 
   @if (session('status'))<div class="mb-3 rounded bg-green-100 px-3 py-2 text-sm text-green-800">{{ session('status') }}</div>@endif
