@@ -44,6 +44,7 @@ class ChatbotFlowController extends Controller
     private const ORDER_VAR_INFO = [
         'order_row_id' => 'the id of the customer\'s latest order row on this page (last 7 days)', 'order_status' => 'STATUS of the row: PROCEED, CANNOT PROCEED or blank',
         'order_checker' => 'APP SCRIPT CHECKER of the row', 'order_hold_reason' => 'why it did not PROCEED: address, duplicate, name, phone, price or other; blank when PROCEED or not encoded yet',
+        'order_missing' => 'what the address lacks when order_hold_reason is address: barangay, city, province, address_line or full_address; blank otherwise',
         'order_province' => 'PROVINCE of the row', 'order_city' => 'CITY of the row', 'order_barangay' => 'BARANGAY of the row', 'order_address' => 'ADDRESS of the row',
         'order_name' => 'FULL NAME of the row', 'order_phone' => 'PHONE NUMBER of the row', 'order_encode_state' => 'the background encode: none, queued, running, done or failed',
     ];

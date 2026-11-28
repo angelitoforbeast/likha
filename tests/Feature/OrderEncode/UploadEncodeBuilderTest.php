@@ -93,7 +93,7 @@ class UploadEncodeBuilderTest extends UploadEncodeTestCase
 
         $groups = collect($this->getJson("/chatbot/flows/{$flow->id}/graph")->assertOk()->json('variable_groups'))->where('group', 'order');
 
-        $this->assertSame(['order_row_id', 'order_status', 'order_checker', 'order_hold_reason', 'order_province', 'order_city', 'order_barangay',
+        $this->assertSame(['order_row_id', 'order_status', 'order_checker', 'order_hold_reason', 'order_missing', 'order_province', 'order_city', 'order_barangay',
             'order_address', 'order_name', 'order_phone', 'order_encode_state'], $groups->pluck('name')->values()->all());
         $this->assertStringContainsString('PROCEED, CANNOT PROCEED or blank', $groups->firstWhere('name', 'order_status')['tip']);
         $this->get("/chatbot/flows/{$flow->id}")->assertOk()->assertSee("['order', 'Order", false);

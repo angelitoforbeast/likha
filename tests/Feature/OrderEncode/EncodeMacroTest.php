@@ -374,7 +374,7 @@ class EncodeMacroTest extends UploadEncodeTestCase
 
         $vars = $this->vars();
 
-        $this->assertSame(['order_address', 'order_barangay', 'order_checker', 'order_city', 'order_encode_state', 'order_hold_reason', 'order_name',
+        $this->assertSame(['order_address', 'order_barangay', 'order_checker', 'order_city', 'order_encode_state', 'order_hold_reason', 'order_missing', 'order_name',
             'order_phone', 'order_province', 'order_row_id', 'order_status'], array_keys($vars));
         $this->assertSame(['none'], array_values(array_unique(array_filter($vars))));
     }
@@ -412,7 +412,7 @@ class EncodeMacroTest extends UploadEncodeTestCase
 
         $this->assertSame([
             'order_address' => 'Blk 5', 'order_barangay' => 'BUNGAD', 'order_checker' => '✅', 'order_city' => 'QUEZON-CITY', 'order_encode_state' => 'none',
-            'order_hold_reason' => '', 'order_name' => 'Ana Cruz', 'order_phone' => '09171234567', 'order_province' => 'METRO-MANILA',
+            'order_hold_reason' => '', 'order_missing' => '', 'order_name' => 'Ana Cruz', 'order_phone' => '09171234567', 'order_province' => 'METRO-MANILA',
             'order_row_id' => (string) $row->id, 'order_status' => 'PROCEED',
         ], $this->vars());
     }

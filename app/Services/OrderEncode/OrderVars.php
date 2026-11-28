@@ -12,7 +12,7 @@ use App\Models\OrderEncode;
  */
 class OrderVars
 {
-    public const NAMES = ['order_row_id', 'order_status', 'order_checker', 'order_hold_reason', 'order_province', 'order_city', 'order_barangay',
+    public const NAMES = ['order_row_id', 'order_status', 'order_checker', 'order_hold_reason', 'order_missing', 'order_province', 'order_city', 'order_barangay',
         'order_address', 'order_name', 'order_phone', 'order_encode_state'];
     public const DAYS = 7;
     /** Mas mahaba sa timeout ng encode (600 s) at ni Astra (540 s), kasama ang pila ng express lane. */
@@ -34,10 +34,14 @@ class OrderVars
         $values = [];
         foreach (['PROVINCE', 'CITY', 'BARANGAY', 'ADDRESS', 'FULL NAME', 'PHONE NUMBER'] as $c) $values[$c] = (string) $row->{$c};
         $latest = OrderEncode::where('macro_output_id', $row->id)->where('mode', 'live')->orderByDesc('id')->first();
+        $basis = self::basis($row);
+        $reason = $basis ? FlowEncode::holdReason($basis['outputs'], $values, $basis['astra']) : '';
 
         return [
             'order_row_id' => (string) $row->id, 'order_status' => trim((string) $row->STATUS), 'order_checker' => trim((string) $row->{'APP SCRIPT CHECKER'}),
-            'order_hold_reason' => self::holdReason($row, $values),
+            'order_hold_reason' => $reason,
+            // Ang eksaktong kulang sa address (spec 315), mula sa parehong basehan ng hold reason; blangko kapag hindi address.
+            'order_missing' => $reason === 'address' ? OrderMissing::of($values, $basis['outputs'], $basis['astra'], app(LocationList::class)->exactLocations()) : '',
             'order_province' => $values['PROVINCE'], 'order_city' => $values['CITY'], 'order_barangay' => $values['BARANGAY'], 'order_address' => $values['ADDRESS'],
             'order_name' => $values['FULL NAME'], 'order_phone' => $values['PHONE NUMBER'],
             'order_encode_state' => $latest ? self::state($latest) : 'none',
@@ -67,29 +71,28 @@ class OrderVars
     /** Binabanggit ba ng teksto (ang graph at botfields ng flow) ang isang order_* variable: kung hindi, walang binabasa. */
     public static function named(string $text): bool
     {
-        return (bool) preg_match('/order[\s_]+(row[\s_]+id|status|checker|hold[\s_]+reason|province|city|barangay|address|name|phone|encode[\s_]+state)/i', $text);
+        return (bool) preg_match('/order[\s_]+(row[\s_]+id|status|checker|hold[\s_]+reason|missing|province|city|barangay|address|name|phone|encode[\s_]+state)/i', $text);
     }
 
     /**
-     * Bakit hindi PROCEED (FlowEncode::holdReason): blangko kapag final ang row o hindi pa na-encode. Ang resulta ng huling
+     * Ang basehan ng hold reason at ng order_missing: null kapag final ang row o hindi pa na-encode. Ang resulta ng huling
      * encode (at ni Astra) kapag mayroon; kung wala (hal. row ng import o ng night run), ang HOLD sa AI ANALYZE at ang
      * APP SCRIPT CHECKER ng row.
+     * @return array{outputs: array<string, mixed>, astra: ?array}|null
      */
-    private static function holdReason(MacroOutput $row, array $values): string
+    private static function basis(MacroOutput $row): ?array
     {
-        if (FlowEncode::final($row)) return '';
+        if (FlowEncode::final($row)) return null;
         $encoded = OrderEncode::where('macro_output_id', $row->id)->where('mode', 'live')->where('status', 'done')->whereNotNull('outputs')->orderByDesc('id')->first();
         if ($encoded && (array) $encoded->outputs) {
-            $astra = is_array($encoded->input['astra'] ?? null) ? $encoded->input['astra'] : null;
-
-            return FlowEncode::holdReason((array) $encoded->outputs, $values, $astra);
+            return ['outputs' => (array) $encoded->outputs, 'astra' => is_array($encoded->input['astra'] ?? null) ? $encoded->input['astra'] : null];
         }
         $checker = trim((string) $row->{'APP SCRIPT CHECKER'});
         $rule = preg_match('/^\s*HOLD\s+(R\d+)/i', (string) $row->{'AI ANALYZE'}, $m) ? strtoupper($m[1]) : null;
-        if ($checker === '' && $rule === null) return '';
+        if ($checker === '' && $rule === null) return null;
         // Ang hold ng panuntunan ay may "TO FIX" sa checker: ang R5 (doble) ay hindi tungkol sa address.
         $final = $rule !== null && !in_array($rule, self::ADDRESS_RULES, true) ? '✅' : $checker;
 
-        return FlowEncode::holdReason(['hold' => $rule ? ['rule' => $rule] : null, 'final' => $final], $values, null);
+        return ['outputs' => ['hold' => $rule ? ['rule' => $rule] : null, 'final' => $final], 'astra' => null];
     }
 }
