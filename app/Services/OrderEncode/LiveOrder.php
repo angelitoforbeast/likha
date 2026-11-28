@@ -6,6 +6,7 @@ use App\Models\MacroOutput;
 use App\Models\OrderEncode;
 use App\Services\AddressLandmark;
 use App\Services\AddressLine;
+use App\Services\AddressLineCode;
 use App\Services\BotcakeCustomerMatcher;
 use App\Services\OrderIdentity;
 use App\Services\PlaceholderName;
@@ -137,8 +138,8 @@ class LiveOrder
         foreach (self::UPDATABLE as $col => $flag) {
             $new = $v[$col];
             $old = $row->{$col};
-            // Ang blangkong sagot (hal. GPT timeout) ay hindi nagbubura ng may lamang column.
-            if ((string) $new === (string) $old || (trim((string) $new) === '' && trim((string) $old) !== '')) continue;
+            // Ang blangkong sagot (hal. GPT timeout) ay hindi nagbubura ng may lamang column, maliban sa ADDRESS na walang buong line.
+            if ((string) $new === (string) $old || (trim((string) $new) === '' && trim((string) $old) !== '' && !self::clearsAddress($col, $o))) continue;
             if (($flag && !empty($row->{$flag})) || in_array($col, $staff, true)) {
                 if (in_array($col, self::PLACES, true)) $keptPlace = true;
                 continue;
@@ -146,9 +147,30 @@ class LiveOrder
             $changes[$col] = $new;
         }
         // PROCEED lang kapag ang lugar na nasa row ay ang mismong sinuri ng encode.
-        if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes);
+        if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes, $o);
 
         return $this->writeAndSend($row, $changes, $o);
+    }
+
+    /**
+     * Spec 322 live: walang fallback sa lumang ADDRESS. Kapag walang buong line ang malakas na model, ang ADDRESS ng row ay
+     * binubura (ang inayos ng staff ay hindi, gaya ng ibang column), para walang lumang line na mukhang tunay sa row na hold.
+     */
+    private static function clearsAddress(string $col, OrderEncode $o): bool
+    {
+        return $col === 'ADDRESS' && !empty(((array) ($o->outputs ?? []))['line_missing']);
+    }
+
+    /**
+     * Ang ADDRESS ng row na inayos ng staff (edited_address o linya ng tao sa HISTORICAL LOGS), o null: ito ang line ng encode
+     * at walang tawag sa malakas na model (spec 322).
+     */
+    public static function keptAddress(?MacroOutput $row): ?string
+    {
+        if (!$row) return null;
+        $kept = !empty($row->edited_address) || in_array('ADDRESS', self::staffFields((string) $row->{'HISTORICAL LOGS'}), true);
+
+        return $kept ? (string) $row->ADDRESS : null;
     }
 
     /**
@@ -176,7 +198,7 @@ class LiveOrder
         $keptPlace = false;
         foreach ($new as $col => $value) {
             $old = $row->{$col};
-            if ((string) $value === (string) $old || (trim((string) $value) === '' && trim((string) $old) !== '')) continue;
+            if ((string) $value === (string) $old || (trim((string) $value) === '' && trim((string) $old) !== '' && !self::clearsAddress($col, $o))) continue;
             // Iisang numero sa ibang anyo (09… at 9…) ay hindi pagbabago.
             if ($col === 'PHONE NUMBER' && OrderPhone::website((string) $old) === $value) continue;
             if ((!empty($flags[$col]) && !empty($row->{$flags[$col]})) || in_array($col, $staff, true)) {
@@ -185,7 +207,7 @@ class LiveOrder
             }
             $changes[$col] = $value;
         }
-        if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes);
+        if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes, $o);
 
         return $this->writeAndSend($row, $changes, $o);
     }
@@ -195,7 +217,7 @@ class LiveOrder
      * na iniwan ng staff (edited_address) ay hindi pinapalitan ng encode, kaya ang row ay hold R7 ("TO FIX"), gaya ng encode
      * na walang address.
      */
-    private function proceed(MacroOutput $row, array &$changes): void
+    private function proceed(MacroOutput $row, array &$changes, OrderEncode $o): void
     {
         $at = fn (string $col) => (string) ($changes[$col] ?? $row->{$col});
         if (AddressLine::isReal($at('ADDRESS'), $at('BARANGAY'), $at('CITY'), $at('PROVINCE'))) {
@@ -203,7 +225,8 @@ class LiveOrder
 
             return;
         }
-        $changes['APP SCRIPT CHECKER'] = 'TO FIX';
+        // Spec 322 live: ang tamang lugar na walang tunay na line ay "Address Line" (ang bot ang nagtatanong), hindi TO FIX.
+        $changes['APP SCRIPT CHECKER'] = array_key_exists('line_missing', (array) ($o->outputs ?? [])) ? AddressLineCode::with('✅', true) : 'TO FIX';
         $changes['AI ANALYZE'] = 'HOLD ' . Rules::NO_ADDRESS . ': ' . AddressLandmark::NO_ADDRESS_LINE;
     }
 
@@ -333,6 +356,9 @@ class LiveOrder
             $final = 'TO FIX';
             $remark = mb_substr('HOLD ' . ($hold['rule'] ?? '') . ': ' . ($hold['reason'] ?? ''), 0, 250);
         }
+        // Spec 322 live: ang code ng address line (ang lugar + "Address Line") ang nananalo sa TO FIX ng hold, dahil ito ang
+        // naitatanong ng bot; ang dahilan ng hold ay nananatili sa AI ANALYZE.
+        if (!empty($out['line_missing'])) $final = (string) ($out['final'] ?? '');
 
         return [
             '_timestamp' => $timestamp, '_page' => $in->get('page'), '_fb_name' => $fbName, '_shop' => $in->get('shop'),

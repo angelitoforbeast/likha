@@ -7,6 +7,7 @@ use App\Jobs\RunEncodeAstra;
 use App\Models\MacroOutput;
 use App\Models\OrderEncode;
 use App\Services\AddressLine;
+use App\Services\AddressLineCode;
 use App\Services\AiCheckerRowRunner;
 use App\Services\BotcakeCustomerMatcher;
 use App\Services\Chatbot\FlowRun;
@@ -124,6 +125,7 @@ class FlowEncode
         $row = MacroOutput::find($o->macro_output_id);
         if (!$row || self::final($row) || empty($o->input['encode']['astra']) || !$this->settings->spotAstra()) return;
         if ((((array) $o->outputs)['hold']['rule'] ?? null) === 'R5') return; // ang R5 lang ang hold (doble): walang maaayos si Astra
+        if (self::onlyAddressLine($o)) return;
 
         $o->update(['input' => array_merge((array) $o->input, ['encode' => array_merge((array) $o->input['encode'], ['astra_queued' => now()->toDateTimeString()])])]);
         try {
@@ -132,6 +134,21 @@ class FlowEncode
             report($e);
             $this->afterAstra($o, ['status' => 'not_queued']);
         }
+    }
+
+    /** Ang tala kapag nilaktawan si Astra dahil ang address line lang ang mali (spec 322). */
+    public const ONLY_LINE_NOTE = 'Astra: skipped (only the address line is wrong: Astra fixes places, not the street line)';
+
+    /**
+     * Ang code ng encode ay eksaktong "Address Line" (spec 322): tama ang lugar at ang kalye ng customer ang kulang, na hindi
+     * kayang hanapin ni Astra, kaya walang bayad na tawag; ang tala ay nasa order. Ginagamit din ng AddressQuestion.
+     */
+    public static function onlyAddressLine(OrderEncode $o): bool
+    {
+        if (!AddressLineCode::only((string) (((array) $o->outputs)['final'] ?? ''))) return false;
+        $o->update(['input' => array_merge((array) $o->input, ['live_notes' => array_merge((array) ($o->input['live_notes'] ?? []), [self::ONLY_LINE_NOTE])])]);
+
+        return true;
     }
 
     /** Ang RunEncodeAstra job: si Astra sa row. */

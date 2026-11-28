@@ -72,7 +72,7 @@ class AddressLineAstraTest extends AddressLineTestCase
         $this->strong([self::line('', false)], ['verify' => ['province_ok' => true, 'city_ok' => true, 'barangay_ok' => false]]);
         $graph = $this->graph(['n2' => ['upload_macro', $this->uploadConfig()], 'n5' => ['encode_macro', ['astra' => true]], 'n3' => ['end']],
             [['n1', 'next', 'n2'], ['n2', 'next', 'n5'], ['n5', 'next', 'n3']]);
-        $this->fields()->set('CXD', $this->details('Nowhere'));
+        $this->fields(self::PSID + 5)->set('CXD', $this->details('Nowhere'));
         $this->go($graph, 'order po', '2026-10-23 10:15', null, false, self::PSID + 5);
         foreach (Queue::pushed(EncodeOrder::class) as $job) if (OrderEncode::find($job->orderEncodeId)?->status === 'queued') $job->handle(app(Runner::class));
         $this->assertSame('Barangay and Address Line', MacroOutput::sole()->{'APP SCRIPT CHECKER'});

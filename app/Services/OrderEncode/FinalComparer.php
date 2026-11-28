@@ -4,10 +4,12 @@ namespace App\Services\OrderEncode;
 
 use App\Models\MacroOutput;
 use App\Models\OrderEncode;
+use App\Services\AddressLineCode;
 
 /**
  * Ang paghahambing ng encode ng Likha sa FINAL na order sa macro_output (ang naging resulta ng mga sheet at ng staff).
- * Bawat field ay same | different | final_blank | likha_blank. Ang PROCEED ay ang final O ng Likha (✅) laban sa STATUS = PROCEED.
+ * Bawat field ay same | different | final_blank | likha_blank (at address_line para sa checker, spec 322). Ang PROCEED ay ang
+ * final O ng Likha (✅) laban sa STATUS = PROCEED.
  */
 class FinalComparer
 {
@@ -40,6 +42,8 @@ class FinalComparer
         foreach (self::FIELDS as $field => [$key, $column, $type]) {
             $theirs = (string) $m->getAttribute($column);
             $fields[$field] = self::one(self::norm((string) ($out[$key] ?? ''), $type), self::norm($theirs, $type));
+            // Spec 322: ang bagong code ng address line ay sariling grupo, hindi drift (wala ito sa sheet).
+            if ($field === 'checker' && $fields[$field] !== 'same' && (AddressLineCode::has((string) ($out[$key] ?? '')) || AddressLineCode::has($theirs))) $fields[$field] = 'address_line';
             $final[$field] = trim($theirs);
         }
         $status = trim((string) $m->getAttribute('STATUS'));

@@ -38,6 +38,9 @@ class AstraAddressRules
      *   web_proceed     '0' | 'official' | 'several' | 'single' — ang pinakamahinang basehan ng barangay na galing sa web
      *                   na pwedeng mag-PROCEED
      *   web_forced      napilit ba ang web search sa unang round (para sa log lang)
+     *   line_code       (spec 322 live) ang address line ay code ng checker: walang tunay na line = ang lugar + "Address Line",
+     *                   hindi TO FIX
+     *   line_by_model   (spec 322 live) ang line ng row ay galing sa malakas na model ng encode: hindi ito pinapalitan ng form ni Astra
      * $gate: fn (array $final, bool $checkDuplicatePhone): ['hard' => [...], 'soft' => [...]]
      */
     public static function decide(array $in, callable $gate): array
@@ -51,6 +54,8 @@ class AstraAddressRules
         $history = (string) $in['history'];
         $customerBlocks = (string) $in['customer_blocks'];
         $evidence = [];
+        $lineCode    = !empty($in['line_code']);
+        $lineByModel = $lineCode && !empty($in['line_by_model']);
         // Web search muna (mode `2` ng switch): bagong rules lang. Ang dalawang salita ng sagot ay nakapirmi; anumang iba = `none`.
         $webFirst   = $rules === 'new' && !empty($in['web_first']);
         $brgySource = ($webFirst && in_array($ai['brgy_source'] ?? null, ['customer', 'web', 'none'], true)) ? $ai['brgy_source'] : 'none';
@@ -168,7 +173,8 @@ class AstraAddressRules
         if ($composed['result'] === 'no_room') $evidence[] = 'ADDRESS: landmark no_room — buo ang address line, walang landmark';
         // Ang hindi tunay na address line mula sa form ("Address:", ".", ang lugar lang kapag "fix" ang setting) ay hindi isinusulat (spec 312).
         if ($addr !== '' && !AddressLine::isReal($addr, (string) ($form['brgy'] ?? ''), (string) ($form['city'] ?? ''), (string) ($form['province'] ?? ''))) $addr = '';
-        if ($addr !== '' && $addr !== $row['ADDRESS']) $updates['ADDRESS'] = $addr;
+        // Spec 322: ang line ng malakas na model ay nananatili (si Astra ay para sa lugar, hindi sa kalye ng customer).
+        if ($addr !== '' && $addr !== $row['ADDRESS'] && !$lineByModel) $updates['ADDRESS'] = $addr;
 
         foreach (['PROVINCE' => $prov, 'CITY' => $city, 'BARANGAY' => $brgy] as $col => $val) {
             if ($val !== null && $val !== $row[$col]) $updates[$col] = $val;
@@ -234,7 +240,7 @@ class AstraAddressRules
             // Bagong rules: hindi tinatanong ang kaparehong phone sa parehong petsa (ang Validate ang huhuli nito).
             $gateResult = $addrReal ? $gate($final, $rules !== 'new') : ['hard' => [AddressLandmark::NO_ADDRESS_LINE], 'soft' => []];
             $fail = null;
-            if (!$addrReal)                        $fail = ['TO FIX', AddressLandmark::NO_ADDRESS_LINE];
+            if (!$addrReal)                        $fail = [$lineCode ? AddressLineCode::with($statusCode, true) : 'TO FIX', AddressLandmark::NO_ADDRESS_LINE];
             elseif ($needsHuman)                   $fail = ['TO FIX', 'Astra: ' . ($ai['human_reason'] ?: 'kailangan ng tao')];
             elseif (!empty($gateResult['hard']))   $fail = ['TO FIX', implode('; ', $gateResult['hard'])];
             elseif (!empty($gateResult['soft']))   $fail = ['TO FIX - SHOP DETAILS', implode('; ', $gateResult['soft'])];
@@ -252,6 +258,8 @@ class AstraAddressRules
         } elseif ($intentCode === null && $needsHuman && $ai['human_reason'] !== '') {
             $evidence[] = 'HUMAN: ' . $ai['human_reason'];
         }
+        // Spec 322: ang maling lugar na wala ring tunay na line ay ang lugar + "Address Line" (ang cancel at inquiry ay may sariling code).
+        if ($lineCode && !$addrReal && !$proceed && $intentCode === null) $code = AddressLineCode::with($statusCode, true);
         $updates['APP SCRIPT CHECKER'] = mb_substr($code, 0, 60);
 
         // Isang linya para sa checker_1 (AI ANALYZE — existing column)

@@ -66,7 +66,7 @@ class EncodeWaitBuilderTest extends UploadEncodeTestCase
             ->assertSee("'\\n⏳ waits up to ' + (c.max_wait || 180) + ' s'", false)
             ->assertSee("timeout: 'timeout (no result in time)'", false)
             ->assertSee("case 'encode_macro': return ['next', ...(c.wait_result ? ['timeout'] : []), 'failed'];", false)
-            ->assertSee('order_missing (barangay, city, province, address_line, full_address or blank)')
+            ->assertSee('order_missing (barangay, city, province, address_line, full_address, barangay_address_line, city_address_line, province_address_line, full_address_address_line or blank)')
             ->assertSee('Off: runs in the background and goes on with next at once.');
     }
 
@@ -78,7 +78,9 @@ class EncodeWaitBuilderTest extends UploadEncodeTestCase
         $groups = collect($this->getJson("/chatbot/flows/{$flow->id}/graph")->assertOk()->json('variable_groups'))->where('group', 'order');
 
         $this->assertContains('order_missing', $groups->pluck('name')->all());
-        $this->assertSame('Order: what the address lacks when order_hold_reason is address: barangay, city, province, address_line or full_address; blank otherwise',
+        // Spec 322 S-322.3.9: ang help ay may mga value din ng lugar at address line na magkasama.
+        $this->assertSame('Order: what the address lacks when order_hold_reason is address: barangay, city, province, address_line, full_address, or a place and the address line '
+            . 'together (barangay_address_line, city_address_line, province_address_line, full_address_address_line: ask both in one message); blank otherwise',
             $groups->firstWhere('name', 'order_missing')['tip']);
     }
 }

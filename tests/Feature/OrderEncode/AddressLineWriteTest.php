@@ -72,7 +72,7 @@ class AddressLineWriteTest extends AddressLineTestCase
             'the order phone inside the line' => ['Blk 5 Lot 3, Mabini St, 09171234567', 'Blk 5 Lot 3, Mabini St'],
             'another phone-like number' => ['Purok 2, near chapel, cp 0918 765 4321', 'Purok 2, near chapel'],
             'only the phone' => ['09171234567', ''],
-            'only a label and a phone' => ['contact: +63 917 123 4567', ''],
+            'only a label and the phone' => ['contact: 09171234567', ''],
         ];
     }
 

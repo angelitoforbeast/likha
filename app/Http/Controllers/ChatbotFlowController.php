@@ -43,8 +43,12 @@ class ChatbotFlowController extends Controller
     /** Ang mga order_* variable (OrderVars): ang huling order row ng customer sa page, binabasa tuwing kailangan. */
     private const ORDER_VAR_INFO = [
         'order_row_id' => 'the id of the customer\'s latest order row on this page (last 7 days)', 'order_status' => 'STATUS of the row: PROCEED, CANNOT PROCEED or blank',
-        'order_checker' => 'APP SCRIPT CHECKER of the row', 'order_hold_reason' => 'why it did not PROCEED: address, duplicate, name, phone, price or other; blank when PROCEED or not encoded yet',
-        'order_missing' => 'what the address lacks when order_hold_reason is address: barangay, city, province, address_line or full_address; blank otherwise',
+        'order_checker' => 'APP SCRIPT CHECKER of the row: ✅, a place code (Barangay, City, Province, City and Barangay, Province and City, Province and Barangay, Full Address), '
+            . 'an address line code (Address Line, Province and Address Line, City and Address Line, Barangay and Address Line, Province and City and Address Line, '
+            . 'Province and Barangay and Address Line, City and Barangay and Address Line, Full Address and Address Line), TO FIX or TO FIX - SHOP DETAILS',
+        'order_hold_reason' => 'why it did not PROCEED: address, duplicate, name, phone, price or other; blank when PROCEED or not encoded yet',
+        'order_missing' => 'what the address lacks when order_hold_reason is address: barangay, city, province, address_line, full_address, or a place and the address line '
+            . 'together (barangay_address_line, city_address_line, province_address_line, full_address_address_line: ask both in one message); blank otherwise',
         'order_province' => 'PROVINCE of the row', 'order_city' => 'CITY of the row', 'order_barangay' => 'BARANGAY of the row', 'order_address' => 'ADDRESS of the row',
         'order_name' => 'FULL NAME of the row', 'order_phone' => 'PHONE NUMBER of the row', 'order_encode_state' => 'the background encode: none, queued, running, done or failed',
     ];

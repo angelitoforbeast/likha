@@ -4,6 +4,7 @@ namespace App\Services\OrderEncode;
 
 use App\Services\AddressLandmark;
 use App\Services\AddressLine;
+use App\Services\AddressLineCode;
 use Throwable;
 
 /**
@@ -12,8 +13,24 @@ use Throwable;
  */
 final class Encoder
 {
-    public function __construct(private Macro $macro, private Locations $loc, private Gpt $gpt, private Steps $steps, private ?Rules $rules = null)
+    /** Ang ADDRESS na iniwan ng staff (spec 322): ito ang line, walang tawag sa malakas na model. */
+    private ?string $keptLine = null;
+
+    /**
+     * $writer at $lineMode (spec 322): ang malakas na model ng Address Line 1. off = gaya ng dati; shadow = tumatakbo rin ito at
+     * ang sagot ay nasa outputs.line_shadow lang; live = ito ang sumusulat ng ADDRESS at ang address line ay code ng checker.
+     */
+    public function __construct(private Macro $macro, private Locations $loc, private Gpt $gpt, private Steps $steps, private ?Rules $rules = null,
+        private ?AddressLineWriter $writer = null, private string $lineMode = 'off')
     {
+    }
+
+    /** Ang ADDRESS ng row na inayos ng staff (edited_address o linya ng tao sa HISTORICAL LOGS); null = wala. */
+    public function keepLine(?string $line): static
+    {
+        $this->keptLine = $line;
+
+        return $this;
     }
 
     /**
@@ -43,11 +60,16 @@ final class Encoder
         $addrInfo = array_filter(['shape' => $form['shape'], 'read' => $explained['read']]
             + ($form['shape'] === 'parts' ? ['dropped' => $explained['dropped'], 'trimmed' => $explained['trimmed']] : []), fn ($v) => $v !== []);
 
+        // Spec 322 live: ang malakas na model ang sumusulat ng address line, kaya walang tawag ng mahinang model para rito at walang
+        // binubuo mula sa form; ang lalawigan, lungsod, barangay, pangalan at phone ay gaya ng dati.
+        $strong = $this->lineMode === 'live' && $this->writer !== null;
         $error = null;
         try {
             // STEP 3: extractAddressLine1WithLandmark
             $raw = Text::jsTrim($cxd);
-            if ($fromForm !== '') {
+            if ($strong) {
+                $this->steps->add('address_line1', 'SKIP:STRONG_MODEL', $addrInfo);
+            } elseif ($fromForm !== '') {
                 // Spec 311: ang form ay may House Number / Purok/Sitio, kaya binubuo sa code gaya ng Astra; ang AI ay tinatanggal ang purok.
                 $cell['L'] = $fromForm;
                 $this->steps->add('address_line1', 'FORM_PARTS', $addrInfo);
@@ -79,7 +101,7 @@ final class Encoder
             $this->steps->add('item_price', 'OK', ['item' => $ip['item'], 'price' => $ip['price']]);
 
             // STEP 5: checkMissingFieldsAndAutoFill
-            $this->fillMissing($cell, Text::jsTrim($name) . ' ' . Text::jsTrim($phone) . ' ' . Text::jsTrim($input));
+            $this->fillMissing($cell, Text::jsTrim($name) . ' ' . Text::jsTrim($phone) . ' ' . Text::jsTrim($input), $strong);
 
             // STEP 6: Macro
             $this->rules?->begin($parts);
@@ -108,7 +130,7 @@ final class Encoder
         foreach ($write as $col => $v) $db[$col] = Text::sheetValue($v);
 
         // 1.0 OUTPUT
-        $checker = new Checker($db, $this->loc, $this->gpt, $this->steps, $this->rules);
+        $checker = new Checker($db, $this->loc, $this->gpt, $this->steps, $this->rules, $strong);
         try {
             $checker->run();
         } catch (Throwable $e) {
@@ -121,12 +143,15 @@ final class Encoder
             $this->steps->add('address_placeholder', 'CLEARED', ['raw' => $db['D']]);
             $db['D'] = '';
         }
-        $composed = $fromForm !== '' && Text::jsTrim($db['D']) === Text::sheetValue($fromForm);
-        // Ang purok/sitio/zone ng customer na wala sa address line ay idinudugtong sa code (spec 311 at 313), anuman ang anyo.
-        $this->purok($db, $form, $cxd, $input, $composed);
-        // Ang landmark ng form ay idinudugtong sa address line ng AI ayon sa panuntunan (hindi iniaasa sa prompt). Pagkatapos ng
-        // checker, para ang lugar na sinuri nito ay ang dati pa rin.
-        $this->landmark($db, $cxd, $input, $form, $composed);
+        // Ang line ng malakas na model ay ang sinubukang line (spec 322): walang purok o landmark na idinudugtong sa code.
+        if (!$strong) {
+            $composed = $fromForm !== '' && Text::jsTrim($db['D']) === Text::sheetValue($fromForm);
+            // Ang purok/sitio/zone ng customer na wala sa address line ay idinudugtong sa code (spec 311 at 313), anuman ang anyo.
+            $this->purok($db, $form, $cxd, $input, $composed);
+            // Ang landmark ng form ay idinudugtong sa address line ng AI ayon sa panuntunan (hindi iniaasa sa prompt). Pagkatapos ng
+            // checker, para ang lugar na sinuri nito ay ang dati pa rin.
+            $this->landmark($db, $cxd, $input, $form, $composed);
+        }
 
         $w = Text::jsTrim($db['W']);
         $s = Text::jsTrim($db['S']);
@@ -158,6 +183,12 @@ final class Encoder
             }
             $outputs += ['rules' => Rules::NAME, 'hold' => $hold, 'note_hit' => $this->rules->noteHit];
         }
+        // Spec 322: ang Address Line 1 ng malakas na model, pagkatapos ng lugar (ang "PLACE ALREADY SET" ng prompt ay ang final na lugar).
+        $line = $this->lineMode !== 'off' && $this->writer !== null ? $this->strongLine($db, $in) : null;
+        if ($strong) {
+            // Walang fallback: ang hindi tinanggap na line ay blangkong ADDRESS, at ang code ang nagsasabi sa bot kung ano ang itatanong.
+            $db['D'] = $outputs['address_line'] = $line['accepted'] ? Text::sheetValue($line['line']) : '';
+        }
         // R7 (spec 312): walang PROCEED kapag walang tunay na address line, kahit ✅ ang lugar: walang kalye, purok o landmark
         // ang J&T. Sa sheet mode din. Ang hold ay "TO FIX" na may dahilan sa LiveOrder.
         if ($outputs['proceed'] && !AddressLine::isReal($db['D'], $db['G'], $db['F'], $db['E'])) {
@@ -165,8 +196,43 @@ final class Encoder
             $outputs['hold'] = ['rule' => Rules::NO_ADDRESS, 'reason' => AddressLandmark::NO_ADDRESS_LINE];
             $this->steps->add('rule_hold', 'HOLD:' . Rules::NO_ADDRESS, $outputs['hold']);
         }
+        if ($strong) {
+            // Ang code ng checker ay ang salita ng lugar + "Address Line" (spec 322); ang dahilan ng hold ay nananatili sa AI ANALYZE.
+            $outputs['line_missing'] = !$line['accepted'];
+            if ($outputs['line_missing']) $outputs['final'] = AddressLineCode::with(AddressLineCode::forHold($outputs['hold']['rule'] ?? null, $final), true);
+        } elseif ($line !== null) {
+            // Shadow: ang sagot at ang code na sana ay isinulat, sa order_encodes lang; ang macro_output ay gaya ng dati.
+            $rule = $outputs['hold']['rule'] ?? null;
+            $wouldBe = $line['accepted'] ? ($rule !== null && $rule !== Rules::NO_ADDRESS ? 'TO FIX' : $final) : AddressLineCode::with(AddressLineCode::forHold($rule, $final), true);
+            $outputs['line_shadow'] = ['line' => $line['line'], 'complete' => $line['complete'], 'accepted' => $line['accepted'], 'code' => $wouldBe,
+                'missing' => $line['missing'], 'ok' => $line['ok']];
+        }
 
         return ['outputs' => $outputs, 'db' => $db, 'error' => $error];
+    }
+
+    /**
+     * Ang Address Line 1 ng malakas na model para sa order (spec 322): ang ADDRESS ng staff kapag mayroon (walang tawag), kung
+     * hindi ang writer, na may isang step na "address_line_model" (WROTE, NOT_COMPLETE, FAILED o KEPT_STAFF).
+     * @return array{ok: bool, accepted: bool, line: string, complete: bool, missing: string}
+     */
+    private function strongLine(array $db, Input $in): array
+    {
+        $mode = ['mode' => $this->lineMode];
+        if ($this->keptLine !== null) {
+            $kept = Text::jsTrim($this->keptLine);
+            $real = AddressLine::isReal($kept, $db['G'], $db['F'], $db['E']);
+            $this->steps->add('address_line_model', 'KEPT_STAFF', $mode + ['real' => $real]);
+
+            return ['ok' => true, 'accepted' => $real, 'line' => $kept, 'complete' => $real, 'missing' => ''];
+        }
+        $r = $this->writer->write($db['K'], $in->get('cxd'), $db['E'], $db['F'], $db['G'], [$db['C'], $in->get('phone')]);
+        $status = !$r['ok'] ? 'FAILED' : ($r['accepted'] ? 'WROTE' : 'NOT_COMPLETE');
+        $meta = $r['requests'] > 0 ? ['model' => $r['model'], 'requests' => $r['requests'], 'tokens_in' => $r['tokens_in'], 'tokens_out' => $r['tokens_out'], 'ms' => $r['ms'], 'cost' => $r['cost']] : [];
+        $this->steps->add('address_line_model', $status, $meta + $mode + ['line' => $r['line'], 'complete' => $r['complete'], 'missing' => $r['missing'],
+            'phone_stripped' => $r['phone_stripped']] + ($r['error'] !== null ? ['error' => $r['error']] : []) + ($r['raw'] !== $r['line'] ? ['raw' => $r['raw']] : []));
+
+        return $r;
     }
 
     /** Ang K ng DATABASE (VALL_USER_INPUT ng storeAndTransferEncoderValues): ang buong usapan na binabasa ng GPT. */
@@ -179,7 +245,7 @@ PHONE NUMBER: " . $in->get('phone') . "
     }
 
     /** checkMissingFieldsAndAutoFill: ang blangkong J..O ay itinatanong sa GPT, isa-isa, at isinusulat kahit blangko ang sagot. */
-    private function fillMissing(array &$cell, string $conversation): void
+    private function fillMissing(array &$cell, string $conversation, bool $strong = false): void
     {
         // Ang script ay tinitingnan kung walang laman ang pinagsamang text; ang tatlong blangko ay "  " pa rin, kaya hindi ito nilalaktawan.
         if ($conversation === '' || !$this->gpt->hasKey()) {
@@ -188,6 +254,8 @@ PHONE NUMBER: " . $in->get('phone') . "
             return;
         }
         $labels = ['J' => 'Name', 'K' => 'Phone Number', 'L' => 'Address Line 1', 'M' => 'Province', 'N' => 'City', 'O' => 'Barangay'];
+        // Spec 322 live: ang address line ay sa malakas na model lang.
+        if ($strong) unset($labels['L']);
         $missing = array_keys(array_filter($labels, fn ($l, $c) => Text::jsTrim($cell[$c]) === '', ARRAY_FILTER_USE_BOTH));
         if (!$missing) {
             $this->steps->add('fill_missing', 'ALL_FILLED');

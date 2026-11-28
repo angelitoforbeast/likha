@@ -579,18 +579,9 @@
       <tbody>
         @foreach($records as $record)
           @php
-            $checker = strtolower($record['APP SCRIPT CHECKER'] ?? '');
-            $shouldHighlight = function($field) use ($checker) {
-              if (str_contains($checker, 'full address')) {
-                return in_array($field, ['PROVINCE', 'CITY', 'BARANGAY']);
-              }
-              return match($field) {
-                'PROVINCE' => str_contains($checker, 'province'),
-                'CITY' => str_contains($checker, 'city'),
-                'BARANGAY' => str_contains($checker, 'barangay'),
-                default => false,
-              };
-            };
+            // Ang mga pulang cell ay mula sa code (spec 322: ang ADDRESS ay pula sa code na may "Address Line").
+            $redCells = \App\Services\AddressLineCode::red($record['APP SCRIPT CHECKER'] ?? '');
+            $shouldHighlight = fn ($field) => in_array($field, $redCells, true);
             $rowClass = ($record->STATUS === 'CANNOT PROCEED') ? 'bg-red-500' : '';
           @endphp
 
