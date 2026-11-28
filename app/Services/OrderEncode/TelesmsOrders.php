@@ -234,6 +234,18 @@ class TelesmsOrders
         return true;
     }
 
+    /**
+     * Ang "Resend" ng stuck (queued na walang job, hal. nawala sa queue): bagong job lang, walang sulat sa estado (queued na).
+     * Ang dobleng job ay ligtas: ang ikalawa ay walang ginagawa kapag hindi na queued, at ang TeleSMS ay "duplicate".
+     */
+    public function redispatch(int $rowId): bool
+    {
+        if (!self::configured() || MacroOutput::query()->whereKey($rowId)->value('telesms_state') !== self::QUEUED) return false;
+        self::dispatch($rowId, self::until(now()));
+
+        return true;
+    }
+
     public static function resendable(?string $state): bool
     {
         return $state === self::GAVE_UP || str_starts_with((string) $state, self::FAILED . ':');
