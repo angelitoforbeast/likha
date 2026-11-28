@@ -5164,3 +5164,77 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 | S-317.2.1 | happy | A CBB echo 6 days, or exactly 7 days, before the window: the customer is old (leftover), as before | `test_S_317_2_1_an_older_cbb_echo_within_7_days_still_marks_the_customer_old` | 2026-11-28 pass (full suite, 0724e027) |
 | S-317.2.2 | edge | Amendment 317-1: a CBB echo more than 7 days before the window (one second beyond, or months) no longer marks the customer old: new again (documented edge) | `test_S_317_2_2_an_older_cbb_echo_beyond_7_days_no_longer_marks_the_customer_old` | 2026-11-28 pass (full suite, 0724e027) |
 | S-317.2.3 | edge | 450 new customers: 3 queries of 200 psids, one page each, created_at between the window start − 30 s − 7 days and the window start − 30 s, on the (page_id, psid, created_at) index (EXPLAIN) | `test_S_317_2_3_the_older_echo_query_is_per_page_bounded_chunked_and_uses_the_page_psid_created_at_index` | 2026-11-28 pass (full suite, 0724e027) |
+## Slice 322 – Address Line 1 written and checked by the strong model
+
+### S-322.1 The strong model writes Address Line 1, the weak model keeps the rest (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-322.1.1 | happy | A chat with a street, purok and landmark: ADDRESS is the strong model's line (the tested prompt, Responses API, strict schema, effort medium, store false); PROVINCE, CITY, BARANGAY, FULL NAME, PHONE from the existing path; no weak address-line call | `AddressLineWriteTest::test_S_322_1_1_the_strong_model_writes_the_address_line_and_the_weak_path_keeps_the_rest` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.1.2 | happy | A bot form with address parts (311): the strong model still writes the line, the form is its "BOT FORM" | `AddressLineWriteTest::test_S_322_1_2_a_form_with_address_parts_still_goes_to_the_strong_model` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.1.3 | negative | The order phone or another phone-like number in the line is stripped; nothing real left → `Address Line`, not PROCEED | `AddressLineWriteTest::test_S_322_1_3_a_phone_in_the_line_is_stripped_and_nothing_real_left_is_an_address_line_code` (4 data sets) | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.1.4 | negative | Blank, "N/A", a place name only or complete=false → `Address Line`; no fallback to the old or weak-model ADDRESS (a re-encode clears the old one) | `AddressLineWriteTest::test_S_322_1_4_no_real_line_from_the_model_is_an_address_line_code_with_no_fallback` (4 data sets) | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.1.5 | negative | HTTP error, timeout, invalid JSON or wrong shape: one retry, then `Address Line`; never PROCEED, never stuck; a good retry writes the line | `test_S_322_1_5_a_failed_call_is_retried_once_then_the_order_gets_the_address_line_code` (4 data sets), `test_S_322_1_5_a_failure_then_a_good_answer_writes_the_line` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.1.6 | edge | "Blk 5 Lot 3, Purok Maligaya, tapat ng simbahan, Peñafrancia" survives | `test_S_322_1_6_filipino_and_non_ascii_text_survives` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.1.7 | edge | Empty chat: the code, no error; very long chat and a line over 250: no error, cut at 250 on a word | `test_S_322_1_7_an_empty_chat_gives_the_code_without_an_error`, `test_S_322_1_7_a_very_long_chat_and_a_line_over_the_limit_are_cut_as_today` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.1.8 | edge | An encode in flight: one paid call; edited_address or a staff line in HISTORICAL LOGS: no call, the staff ADDRESS is kept and judged | `test_S_322_1_8_an_encode_already_in_flight_makes_no_second_paid_call`, `test_S_322_1_8_an_address_kept_by_staff_gets_no_paid_call_and_is_not_overwritten`, `test_S_322_1_8_a_staff_line_in_the_history_is_kept_too` | 2026-11-29 pass (full suite, e3a86b40) |
+
+### S-322.2 Address Line 1 is a checker code: 16 cases (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-322.2.1 | happy | Only the line wrong → exactly `Address Line`, STATUS blank, untruncated | `AddressLineCodeTest::test_S_322_2_1_only_the_address_line_wrong_is_exactly_address_line_with_a_blank_status` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.2.2 | happy | All four right → ✅ and PROCEED | `AddressLineCodeTest::test_S_322_2_2_all_four_right_is_a_check_and_proceed` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.2.3 | happy | The 16 combinations give the exact spelling; the token is exactly "Address Line" ("Full Address" never reads as it) | `AddressLineCodeTest::test_S_322_2_3_each_of_the_sixteen_combinations_is_the_exact_code` (16 data sets), `test_S_322_2_3_the_lists_and_the_token` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.2.4 | negative | Wrong place, good line → the old place word; wrong place, no line → place and Address Line | `test_S_322_2_4_a_wrong_place_and_a_good_line_keeps_the_old_place_word`, `test_S_322_2_4_a_wrong_place_and_no_line_is_the_place_and_address_line` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.2.5 | negative | No line plus phone, name, duplicate or blacklist → the Address Line code wins (Validate 1, Astra); the other reason stays in AI ANALYZE | `AddressLineWritersTest::test_S_322_2_5_a_missing_line_plus_another_problem_is_the_address_line_code_in_validate_1` (4 data sets), `test_S_322_2_5_a_missing_line_plus_a_gate_problem_is_the_address_line_code_from_astra_and_the_reason_stays` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.2.6 | edge | R2, R4, R6 hold plus no line → place word and Address Line, not TO FIX; R6 with a good line stays TO FIX | `AddressLineCodeTest::test_S_322_2_6_*` (3, one with 4 data sets) | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.2.7 | edge | The same facts → the same string from Encoder/LiveOrder, classic MacroChecker, AstraAddressRules and Validate 1 (no more TO FIX for a ✅ row with no real address) | `AddressLineWritersTest::test_S_322_2_7_every_writer_gives_address_line_for_a_good_place_and_no_line`, `test_S_322_2_7_every_writer_gives_the_place_and_address_line_for_a_wrong_barangay_and_no_line`, the S-322.1 and S-322.2.1 encode tests | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.2.8 | edge | The longest code (38 characters, `Province and Barangay and Address Line`; the spec's 29 is `Full Address and Address Line`) survives Astra's 60 cut, the column and ai_checker_logs.final_code | `test_S_322_2_8_the_longest_code_survives_the_cut_the_column_and_the_log`, `AddressLineWritersTest::test_S_322_2_8_astra_keeps_the_longest_code_whole` | 2026-11-29 pass (full suite, e3a86b40) |
+
+### S-322.3 Without a complete Address Line 1 the order is not proceeded, and the flow knows what to ask (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-322.3.1 | happy | `Address Line` → order_checker `Address Line`, order_missing `address_line` | `AddressLineMissingTest::test_S_322_3_1_the_address_line_code_is_the_checker_and_order_missing_is_address_line` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.3.2 | happy | Each of the 8 new codes → its order_missing value, from an encode and from a row without one; an R5 note does not hide it | `test_S_322_3_2_each_new_code_gives_its_order_missing` (8), `test_S_322_3_2_each_new_code_on_a_row_without_a_flow_encode_gives_its_order_missing` (8), `test_S_322_3_2_a_new_code_with_a_duplicate_phone_hold_still_asks_for_the_address_line` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.3.3 | happy | The 7 place codes keep their values (and the S-315 OrderMissingTest stays green) | `test_S_322_3_3_the_seven_place_codes_keep_their_order_missing` (7), `OrderMissingTest` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.3.4 | negative | TO FIX / TO FIX - SHOP DETAILS for phone, name, duplicate, shop details → blank | `test_S_322_3_4_a_to_fix_for_another_reason_has_a_blank_order_missing` (4) | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.3.5 | negative | PROCEED or waybill row → blank | `test_S_322_3_5_a_proceed_or_final_row_has_a_blank_order_missing` (2) | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.3.6 | edge | The customer's street line and a re-encode → ✅ and PROCEED, no old code | `test_S_322_3_6_a_street_line_from_the_customer_and_a_re_encode_moves_the_row_to_proceed` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.3.7 | edge | A pre-322 row (TO FIX, "HOLD R7: no address line") → `address_line` | `test_S_322_3_7_a_row_from_before_this_change_still_asks_for_the_address_line` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.3.8 | edge | Encode order with wait: the Condition sees the code and order_missing, no delay step | `EncodeWaitTest::test_S_322_3_8_a_wait_for_result_encode_sees_the_address_line_code_and_order_missing_without_a_delay_step` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.3.9 | edge | The variable help (picker, editor) lists the new codes and order_missing values | `test_S_322_3_9_the_flow_variable_help_lists_the_new_codes_and_order_missing_values`, `EncodeWaitBuilderTest::test_S_315_1_the_variable_picker_lists_order_missing_with_help` (text updated) | 2026-11-29 pass (full suite, e3a86b40) |
+
+### S-322.4 Astra and the night run skip rows where only Address Line 1 is wrong (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-322.4.1 | happy | Encode result `Address Line`: no RunEncodeAstra (Encode order step) and no RunSpotAstra (live order), a note says why; a waiting run resumes after the encode | `AddressLineAstraTest::test_S_322_4_1_*` (2), `EncodeWaitTest::test_S_322_4_1_only_the_address_line_wrong_queues_no_astra_and_the_wait_resumes_after_the_encode` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.4.2 | happy | The night run does not select rows coded exactly `Address Line`; the start still counts the rest | `AddressLineWritersTest::test_S_322_4_2_the_night_run_does_not_select_rows_coded_exactly_address_line` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.4.3 | happy | `Barangay and Address Line` → Astra still runs (spot and encode step) | `AddressLineAstraTest::test_S_322_4_3_a_barangay_and_address_line_row_still_gets_astra_for_the_barangay` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.4.4 | negative | Astra fixes the place of a "… and Address Line" row: never PROCEED, code `Address Line`, the strong line kept; off is as today | `AddressLineWritersTest::test_S_322_4_4_*` (3) | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.4.5 | negative | The manual buttons (all, scope=blank): count and start skip rows coded exactly `Address Line` | `test_S_322_4_5_the_manual_astra_buttons_do_not_select_rows_coded_exactly_address_line` (2) | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.4.6 | edge | Kill switch off: the same code and question, no Astra | `AddressLineAstraTest::test_S_322_4_6_with_the_kill_switch_off_nothing_else_changes_for_these_rows` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.4.7 | edge | Staff fix ADDRESS on an `Address Line` row: the code stays; Validate 1 does not pick it | `AddressLineWritersTest::test_S_322_4_7_a_staff_fix_on_an_address_line_row_keeps_the_code_and_validate_1_does_not_pick_it` | 2026-11-29 pass (full suite, e3a86b40) |
+
+### S-322.5 Checker 1 shows the new codes (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-322.5.1 | happy | `Address Line` → only ADDRESS red | `AddressLineWritersTest::test_S_322_5_1_to_5_checker_1_paints_the_wrong_parts_red` (data set "S-322.5.1"), `test_S_322_5_1_to_5_the_page_paints_the_cells_from_the_code` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.5.2 | happy | `Barangay and Address Line` → BARANGAY and ADDRESS red | same tests (data set "S-322.5.2") | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.5.3 | happy | `Full Address and Address Line` → PROVINCE, CITY, BARANGAY and ADDRESS red | same tests (data set "S-322.5.3") | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.5.4 | negative | Old `Full Address` → ADDRESS not red | same tests (data set "S-322.5.4") | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.5.5 | negative | ✅ or blank → no red cell | same tests (data sets "S-322.5.5") | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.5.6 | edge | The To Fix filter lists every new code, not ✅ | `test_S_322_5_6_the_to_fix_filter_has_every_new_code_and_not_the_check` | 2026-11-29 pass (full suite, e3a86b40) |
+
+### S-322.6 Off, shadow, live (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-322.6.1 | happy | `order_encode_address_line_model` ships `off` (any other value is off): exactly as before, no new code, no strong call | `AddressLineWriteTest::test_S_322_6_1_off_is_exactly_as_before`, `test_S_322_6_1_the_setting_is_read_like_the_other_order_encode_settings` (5), the existing suite | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.6.2 | happy | `shadow`: the strong line, complete flag and would-be code in `order_encodes.outputs.line_shadow`; macro_output as before | `test_S_322_6_2_shadow_saves_the_strong_line_on_the_encode_and_leaves_macro_output_untouched`, `test_S_322_6_2_shadow_records_the_would_be_code_of_a_missing_line` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.6.3 | happy | `live`: S-322.1 to S-322.5 apply | `test_S_322_6_3_live_writes_the_row`, slices 1–5 | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.6.4 | happy | `order-encode:address-line-backtest {--limit=} {--from=} {--to=}` prints old ADDRESS, new line, complete, would-be code, counts and cost; writes nothing | `AddressLineAstraTest::test_S_322_6_4_*` (2) | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.6.5 | edge | compare-final: the new codes are their own group (`address_line`), not drift; the page counts them | `AddressLineCompareTest::test_S_322_6_5_the_new_codes_are_their_own_group_in_compare_final` | 2026-11-29 pass (full suite, e3a86b40) |
+
+### S-322.7 Classic paths agree (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-322.7.1 | happy | Classic AI Checker, no address line, `live` → the new code (off: TO FIX as before) | `AddressLineWritersTest::test_S_322_7_1_classic_ai_checker_on_a_row_with_no_line_writes_the_new_code_when_live` | 2026-11-29 pass (full suite, e3a86b40) |
+| S-322.7.2 | negative | A real TO FIX (gate, phone, shop details) with a good line stays TO FIX in classic, Astra and Validate 1 | `test_S_322_7_2_a_real_to_fix_with_a_good_line_stays_to_fix` | 2026-11-29 pass (full suite, e3a86b40) |
