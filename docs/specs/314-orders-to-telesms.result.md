@@ -12,7 +12,9 @@ Plan written: `docs/plans/314-orders-to-telesms.md`. No code yet.
 ## Progress
 
 - Stage 0 (spec and result committed): done, 80a6ba98.
-- Stage 0b (plan): done; waiting for the reviewer's go.
+- Stage 0b (plan): done, b335bcd9. The reviewer answered "go": all 14 rulings accepted; production is MySQL 8.0 on both sites; keep `ALGORITHM=INSTANT` with no fallback (the migration fails if the server refuses); A1 one test that `failed()` / `retryUntil` still give `gave_up` after a worker restart mid-backoff; A2 the `updateField`/`bulkUpdate` proposed task names the two columns.
+- Stage 1 (config, migration, stories): done, e93f0192. Red: `test_migration_adds_and_drops_the_two_nullable_columns` — `FileNotFoundException` (no migration yet). Green: 2 passed (8 assertions).
+- Stage 2 (service, job, Upload to macro path): done. Red, watched with `TelesmsOrders` not present and the hook not wired: `test_s_314_1_1_an_upload_insert_queues_one_job_after_commit_and_a_2xx_marks_the_row_sent_with_the_time` — "Failed asserting that 0 is identical to 1." (no job pushed); the other 11 — `BindingResolutionException` (no service). Green: 12 passed (79 assertions). Note: the service was drafted before these tests were written; the red was watched before the hook and the service were in the tree.
 
 ## Case table
 (one row per case: case ID | test name | pass/fail with the output line)
@@ -61,6 +63,6 @@ There is no `CLAUDE.md` in the repo root of this worktree.
 
 ## Proposed tasks
 
-- Whitelist the columns that `MacroOutputController::updateField` and `bulkUpdate` may write (today any column name from the request is written, now including `telesms_state` / `telesms_sent_at`). Pre-existing; not part of 314.
+- Whitelist the columns that `MacroOutputController::updateField` (`:1536-1600`, `field` validated only as `required|string`) and `bulkUpdate` (`:1694-1703`, `update($fields)` straight from the request) may write. Today any column name from the request is written, which now includes the two new columns `telesms_state` and `telesms_sent_at`: a checker user could reset a sent order's state (and a later Resend would call the customer again) or fake a `sent`. Pre-existing; not built in 314.
 
 ## Suggested next steps

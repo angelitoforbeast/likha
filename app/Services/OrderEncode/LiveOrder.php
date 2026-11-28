@@ -262,6 +262,7 @@ class LiveOrder
         ] + ($adId !== null ? ['botcake_ad_id' => $adId] : []));
         $o->update(['macro_output_id' => $row->id]);
         $this->toForbeast($o, $row, ForbeastOrders::UPLOADED);
+        app(TelesmsOrders::class)->queue($row); // bagong order: ang confirmation call (spec 314), pagkatapos ng commit
         DB::afterCommit(fn () => $this->afterImport($timestamp));
 
         return $row;
