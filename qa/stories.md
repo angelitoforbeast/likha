@@ -5045,7 +5045,7 @@ An order made by the encode flow (Upload to macro, Encode order) is `waiting` in
 | S-319.5.1 | negative | Page off: nothing, no state; switched off while waiting: `skipped:page_off` | `TelesmsAfterEncodeTest::test_s_319_5_a_page_that_is_off_sends_nothing_and_one_switched_off_while_waiting_is_finished_page_off` | 2026-11-29 pass (full suite, 704f1f82) |
 | S-319.5.2 | negative | CANNOT PROCEED, invalid phone and no name at the final result are finished as in 314 | `TelesmsAfterEncodeTest::test_s_319_5_cannot_proceed_invalid_phone_and_no_name_are_finished_when_the_result_is_final` | 2026-11-29 pass (full suite, 704f1f82) |
 | S-319.5.3 | edge | A phone invalid at upload that the encode corrects is sent with the encoded phone | `TelesmsAfterEncodeTest::test_s_319_5_a_phone_that_is_invalid_at_upload_but_fixed_by_the_encode_is_sent_with_the_encoded_phone` | 2026-11-29 pass (full suite, 704f1f82) |
-| S-319.5.4 | happy | Rows made outside the encode flow (both sheet imports, `queue()`) are still queued and sent at once | `TelesmsAfterEncodeTest::test_s_319_5_rows_made_outside_the_encode_flow_are_still_queued_at_once`, `TelesmsImportsTest` | 2026-11-29 pass (full suite, 704f1f82) |
+| S-319.5.4 | happy | Rows made outside the encode flow (`queue()`) are still queued and sent at once (the sheet imports: superseded by S-320.1, they wait 90 s) | `TelesmsAfterEncodeTest::test_s_319_5_rows_made_outside_the_encode_flow_are_still_queued_at_once`, `TelesmsImportsTest` | 2026-11-29 pass (full suite, 704f1f82) |
 | S-319.5.5 | edge | `TELESMS_ORDER_FEED_SINCE` still gates; the retry window is still 6 h from the row | `TelesmsAfterEncodeTest::test_s_319_5_the_go_live_and_the_retry_window_are_kept` | 2026-11-29 pass (full suite, 704f1f82) |
 | S-319.5.6 | edge | A released order during a 401 pause is paused and resumes | `TelesmsAfterEncodeTest::test_s_319_5_a_released_order_during_a_pause_is_paused_and_resumes` | 2026-11-29 pass (full suite, 704f1f82) |
 | S-319.5.7 | edge | /order-encode/telesms counts a waiting row under "waiting", never lists it as stuck before the backstop; one waiting for hours shows as stuck and Resend releases it | `TelesmsAfterEncodeTest::test_s_319_5_a_waiting_row_shows_as_waiting_on_the_page_and_never_as_stuck_before_the_backstop` | 2026-11-29 pass (full suite, 704f1f82) |
@@ -5054,3 +5054,47 @@ An order made by the encode flow (Upload to macro, Encode order) is `waiting` in
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-319.6.1 | edge | Posted 3 minutes after the order: `external_id` likha-mo-&lt;id&gt;, `ordered_at` 2026-10-23T10:15:00+08:00 | `TelesmsAfterEncodeTest::test_s_319_6_a_post_minutes_after_the_order_keeps_its_ordered_at_and_external_id` | 2026-11-29 pass (full suite, 704f1f82) |
+
+## Slice 320 – imported orders wait before TeleSMS; the page-restriction write retries on a deadlock
+
+A row written by either sheet import (`ImportLikhaFromGoogleSheet`, `ImportMacroFromGoogleSheet`) is `waiting` in `macro_output_telesms` and released by the 319 `release()` `telesms.order_feed.import_wait_seconds` (90) after the insert, so its phone is judged when it is sent. This supersedes S-319.5.4 for the sheet imports. `telesms:orders-recheck-skipped` puts `skipped:invalid_phone` orders whose phone is valid now back on the normal send. `PageRestriction::restrict()` retries its write on a deadlock (SQLSTATE 40001) and skips a write that would not change the mark.
+
+### S-320.1 An imported row waits and its phone is judged at send time (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-320.1.1 | bug | A Likha import row with a blank phone, filled by the next import pass 30 s later: `waiting` at the insert, nothing posted, then one POST at 90 s with `customer_phone` 9171234567 | `TelesmsImportWaitTest::test_s_320_1_1_a_likha_row_imported_with_a_blank_phone_and_filled_by_a_reimport_before_the_release_is_posted_with_that_phone` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.1.1 | bug | A Macro import row with phone `12345`, fixed by staff 20 s later: posted once at 90 s with the fixed phone | `TelesmsImportWaitTest::test_s_320_1_1_a_macro_row_imported_with_an_invalid_phone_and_fixed_before_the_release_is_posted_with_the_fixed_phone` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.1.2 | negative | A phone still invalid at send time, from either import: `skipped:invalid_phone`, no POST | `TelesmsImportWaitTest::test_s_320_1_2_a_phone_still_invalid_at_send_time_is_skipped_invalid_phone_from_either_import` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.1.3 | edge | The wait is one setting (default 90, floor 30, at most the backstop); the release job of each import is delayed by it; nothing at 89 s, posted at 90 s; the retry window is still 6 h from the row | `TelesmsImportWaitTest::test_s_320_1_3_the_wait_is_one_setting_of_about_ninety_seconds_and_the_release_job_is_delayed_by_it` | 2026-11-29 pass (full suite, 662faa66) |
+
+### S-320.2 Exactly once
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-320.2.1 | edge | The delayed release, the same release job delivered again, the sweep, both imports re-reading the same rows and the recheck command: one POST per order | `TelesmsImportWaitTest::test_s_320_2_1_the_release_a_duplicate_release_the_sweep_a_reimport_and_the_recheck_make_one_post` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.2.2 | edge | The release job is lost: `telesms:orders-resume` releases the row once, 2 minutes past the backstop, not before | `TelesmsImportWaitTest::test_s_320_2_2_a_lost_release_job_is_released_once_by_the_sweep` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.2.3 | edge | A 503 on the send: its own retry is the only resend; the sweep and a re-import add none | `TelesmsImportWaitTest::test_s_320_2_3_a_retry_after_an_outage_is_the_only_resend_and_the_sweep_and_a_reimport_add_none` | 2026-11-29 pass (full suite, 662faa66) |
+
+### S-320.3 `telesms:orders-recheck-skipped`
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-320.3.1 | happy | Without `--apply`: a dry run, counts printed, no state changed, no job | `TelesmsRecheckSkippedTest::test_s_320_3_1_it_is_a_dry_run_by_default_and_changes_nothing` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.3.2 | happy | `--apply`: the fresh order whose phone is valid now goes `skipped:invalid_phone → queued`, one normal send job (retry window 6 h from now), posted with the valid phone; the still-invalid one stays | `TelesmsRecheckSkippedTest::test_s_320_3_2_apply_requeues_a_fresh_order_whose_phone_is_valid_now_and_sends_it_with_that_phone` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.3.3 | negative | Ten other states are untouched; an order past 24 h, a page that is off, a row before the go-live and one outside `--hours` are not re-queued | `TelesmsRecheckSkippedTest::test_s_320_3_3_it_never_touches_any_other_state_or_an_order_that_is_not_fresh` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.3.4 | edge | A second `--apply` re-queues nothing | `TelesmsRecheckSkippedTest::test_s_320_3_4_a_second_run_requeues_nothing` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.3.5 | edge | The output is counts only: no name, phone, page or ref | `TelesmsRecheckSkippedTest::test_s_320_3_5_it_prints_counts_only` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.3.6 | negative | `--apply` without the TeleSMS URL or key: exit 1, nothing re-queued | `TelesmsRecheckSkippedTest::test_s_320_3_6_apply_without_the_telesms_url_or_key_requeues_nothing` | 2026-11-29 pass (full suite, 662faa66) |
+
+### S-320.4 The restriction mark survives a deadlock
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-320.4.1 | bug | A 40001 deadlock on the first write: the dated mark (and a probe mark) is stored, nothing reported | `PageRestrictionDeadlockTest::test_s_320_4_1_a_deadlock_on_the_first_attempt_still_stores_the_mark_and_reports_nothing`, `…test_s_320_4_1_a_deadlock_on_a_probe_mark_still_stores_it` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.4.2 | edge | The other worker stored the same mark, then this one deadlocked: the retry re-reads it and writes nothing; one active row per key | `PageRestrictionDeadlockTest::test_s_320_4_2_the_worker_that_lost_the_race_rereads_the_mark_the_winner_stored_and_writes_nothing` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.4.3 | edge | The same date or a probe while held: no write; a new date writes only `restricted_until` | `PageRestrictionDeadlockTest::test_s_320_4_3_a_mark_that_would_not_change_is_not_written` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.4.4 | negative | A deadlock on every try: 3 tries, reported once; another error is not retried | `PageRestrictionDeadlockTest::test_s_320_4_4_a_deadlock_on_every_attempt_gives_up_after_a_few_tries_and_is_reported_once`, `…test_s_320_4_4_another_error_is_not_retried` | 2026-11-29 pass (full suite, 662faa66) |
+
+### S-320.5 Unchanged
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-320.5.1 | edge | An encode-flow row keeps the 300 s backstop; all S-319 tests green | `TelesmsImportWaitTest::test_s_320_5_1_an_encode_flow_row_keeps_the_five_minute_backstop`, `TelesmsAfterEncodeTest` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.5.2 | negative | Page off: nothing from either import, no state; switched off while waiting: `skipped:page_off` | `TelesmsImportWaitTest::test_s_320_5_2_a_page_that_is_off_sends_nothing_from_either_import_and_one_switched_off_while_waiting_is_page_off` | 2026-11-29 pass (full suite, 662faa66) |
+| S-320.5.3 | edge | /order-encode/telesms counts imported waiting rows under "waiting", none listed as stuck | `TelesmsImportWaitTest::test_s_320_5_3_an_imported_row_shows_as_waiting_on_the_page_and_never_as_stuck` | 2026-11-29 pass (full suite, 662faa66) |
