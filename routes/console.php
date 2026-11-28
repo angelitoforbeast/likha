@@ -293,6 +293,12 @@ Schedule::command('order-encode:forbeast-resume')
     ->everyFiveMinutes()
     ->withoutOverlapping(10);
 
+// Spec 314: ang mga padala ng order sa TeleSMS na naka-pause (401/403 ng key): isang probe kada 5 minuto, saka ang lahat kapag
+// tinanggap na; ang naka-pause na lampas sa 6 oras ay gave_up. Walang gagawin kung walang naka-pause.
+Schedule::command('telesms:orders-resume')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(10);
+
 // Order encode: ang natutunang address (address_notes) mula sa mga itinamang at na-deliver na order ng nakaraang 3 araw, 05:30 Manila.
 // Ligtas ulitin: bawat order ay isang beses lang nabibilang. Ang buong 60 araw ay manu-mano: order-encode:notes-build --days=60.
 Schedule::command('order-encode:notes-build --days=3')
