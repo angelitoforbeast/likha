@@ -11,7 +11,8 @@ To be filled in.
 
 ## Progress
 
-- Stage 0 (spec and result committed): in progress.
+- Stage 0 (spec and result committed): done, e8954af3.
+- Stage 0b (plan): `docs/plans/316-order-details-to-telesms.md`, sent to the reviewer; waiting for "go".
 
 ## Case table
 
