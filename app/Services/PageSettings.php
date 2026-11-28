@@ -206,6 +206,9 @@ class PageSettings
 
             return ['status' => $status, 'setting' => $setting];
         });
+        // Spec 316: ang cache ng pangalang ibinigay ay binubura rin, at pati sa "unchanged" (walang sulat, walang saved event):
+        // ang model ay ang naitalang baybay lang ang binubura, at ang ulit na set ay laging nagpapagaling ng lumang cache.
+        self::forget($page);
         // Pagkatapos ng commit: ang Ready ng page (ChatblastReady) ay kinukuwenta ulit sa susunod na tanong.
         if ($res['status'] !== 'unchanged' && ChatblastReady::watches($provider, $key)) ChatblastReady::forget($this->pageKey($page));
 
@@ -267,20 +270,37 @@ class PageSettings
     /** Ilang segundo naka-cache ang settings ng isang page, at ilang segundo ang memo sa loob ng isang proseso. */
     public const CACHE_TTL = 600;
     public const MEMO_TTL = 2;
+    /** Ang buhay ng generation ng page (spec 316): mas mahaba nang malayo sa CACHE_TTL. */
+    public const GEN_TTL = 86400;
 
     /** @var array<string, array{0: float, 1: array<string, array{0: ?string, 1: bool, 2: int}>}> page key => [nabasa noong, map] */
     private array $memo = [];
 
+    /**
+     * Ang cache ng page: {g: generation, m: map}. v3 (spec 316): may generation na ang laman; ang v2 (map lang) ay hindi na
+     * binabasa.
+     */
     public static function cacheKey(string $page): string
     {
-        // v2: may row id na ang bawat setting; ang lumang cache (walang id) ay hindi na binabasa.
-        return 'page-settings:v2:' . sha1((new self)->pageKey($page));
+        return 'page-settings:v3:' . sha1((new self)->pageKey($page));
+    }
+
+    /**
+     * Ang generation ng page (spec 316): tumataas sa bawat sulat, pagkatapos ng commit. Ang map na binasa bago ang sulat ay
+     * may lumang generation, kaya hindi na ito tinatanggap kahit mailagay pa sa cache pagkatapos ng forget() (ang sabay na
+     * pagbasa at sulat: ang "Supply Corner" na null pagkatapos ng set).
+     */
+    public static function genKey(string $page): string
+    {
+        return 'page-settings:gen:' . sha1((new self)->pageKey($page));
     }
 
     /**
      * Ang mga active na setting ng page: provider.key => [value gaya ng nasa table (ang secret ay naka-encrypt pa rin, at
-     * sa memory lang binubuksan), is_secret, row id], ayon sa id. Mula sa memo (hanggang MEMO_TTL), saka sa cache, saka sa
-     * isang query.
+     * sa memory lang binubuksan), is_secret, row id], ayon sa id. Mula sa memo (hanggang MEMO_TTL), saka sa cache (ang map at
+     * ang generation sa iisang Cache::many), saka sa isang query. Ang cache ay tinatanggap lang kapag pareho ang generation;
+     * ang bagong map ay inilalagay sa generation na nabasa BAGO ang query, at hindi kailanman mula sa loob ng bukas na
+     * transaction (ang snapshot nito ay maaaring mas luma sa commit ng ibang sulat): memo lang doon.
      * @return array<string, array{0: ?string, 1: bool, 2: int}>
      */
     private function map(string $page): array
@@ -289,37 +309,53 @@ class PageSettings
         $hit = $this->memo[$pk] ?? null;
         if ($hit !== null && microtime(true) - $hit[0] < self::MEMO_TTL) return $hit[1];
 
-        $map = Cache::remember(self::cacheKey($page), self::CACHE_TTL, function () use ($page) {
-            $out = [];
+        $key = self::cacheKey($page);
+        $got = Cache::many([$key, self::genKey($page)]);
+        $gen = (int) ($got[self::genKey($page)] ?? 0);
+        $map = self::entry($got[$key] ?? null, $gen);
+        if ($map === null) {
+            $map = [];
             foreach ($this->pageQuery($page)->where('active', true)->orderBy('id')->get(['id', 'provider', 'key', 'value', 'is_secret']) as $s) {
-                $out[strtolower($s->provider) . '.' . strtolower($s->key)] = [$s->getRawOriginal('value'), (bool) $s->is_secret, (int) $s->id];
+                $map[strtolower($s->provider) . '.' . strtolower($s->key)] = [$s->getRawOriginal('value'), (bool) $s->is_secret, (int) $s->id];
             }
-
-            return $out;
-        });
+            if (DB::transactionLevel() === 0) Cache::put($key, ['g' => $gen, 'm' => $map], self::CACHE_TTL);
+        }
         $this->memo[$pk] = [microtime(true), $map];
 
         return $map;
     }
 
+    /** Ang map ng naka-cache na laman, o null kapag wala o iba ang generation. */
+    private static function entry(mixed $cached, int $gen): ?array
+    {
+        return is_array($cached) && ($cached['g'] ?? null) === $gen && is_array($cached['m'] ?? null) ? $cached['m'] : null;
+    }
+
     /**
      * Ang settings ng maraming page nang sabay, para sa listahan na nagbabasa ng get() kada page (hal. /chatbot/data):
-     * isang basa sa cache para sa lahat, at isang query para sa mga wala pa roon, sa parehong laman ng map(). Ang page na
-     * walang nakitang row sa iisang query ay iniiwan sa map() (ang sariling query nito), para walang page na mukhang walang
-     * settings dahil lang sa ibang pagkakasulat ng pangalan. Ang nabasa sa query ay sa memo lang (ang request na ito), hindi
-     * sa cache: ang set() na pumasok habang binabasa ang lahat ng page ay hindi dapat matakpan ng lumang map nang 10 minuto.
+     * isang basa sa cache para sa lahat (ang map at ang generation ng bawat page), at isang query para sa mga wala pa roon,
+     * sa parehong laman ng map(). Ang page na walang nakitang row sa iisang query ay iniiwan sa map() (ang sariling query
+     * nito), para walang page na mukhang walang settings dahil lang sa ibang pagkakasulat ng pangalan. Ang nabasa sa query ay
+     * sa memo lang (ang request na ito), hindi sa cache: ang set() na pumasok habang binabasa ang lahat ng page ay hindi dapat
+     * matakpan ng lumang map nang 10 minuto.
      * @param array<int, string> $pages
      */
     public function preload(array $pages): void
     {
         $byKey = [];
-        foreach ($pages as $p) $byKey[self::cacheKey($p)] = $this->pageKey($p);
+        $gens = [];
+        foreach ($pages as $p) {
+            $byKey[self::cacheKey($p)] = $this->pageKey($p);
+            $gens[self::cacheKey($p)] = self::genKey($p);
+        }
         if (!$byKey) return;
         $now = microtime(true);
         $missing = [];
-        foreach (Cache::many(array_keys($byKey)) as $ck => $map) {
-            if (is_array($map)) $this->memo[$byKey[$ck]] = [$now, $map];
-            else $missing[$byKey[$ck]] = $ck;
+        $got = Cache::many(array_merge(array_keys($byKey), array_values($gens)));
+        foreach ($byKey as $ck => $pk) {
+            $map = self::entry($got[$ck] ?? null, (int) ($got[$gens[$ck]] ?? 0));
+            if ($map !== null) $this->memo[$pk] = [$now, $map];
+            else $missing[$pk] = $ck;
         }
         if (!$missing) return;
 
@@ -347,12 +383,22 @@ class PageSettings
         return $s->plainValue();
     }
 
-    /** Burahin ang naka-cache na settings ng page (ngayon at pagkatapos ng commit, para hindi maibalik ang luma). */
+    /**
+     * Burahin ang naka-cache na settings ng page: ang generation ay tumataas (ngayon at pagkatapos ng commit) at ang map ay
+     * binubura, kaya ang map na binasa bago ang sulat ay hindi na tinatanggap kahit mailagay pa ito pagkatapos nito.
+     */
     public static function forget(string $page): void
     {
         $key = self::cacheKey($page);
-        Cache::forget($key);
-        DB::afterCommit(fn () => Cache::forget($key));
+        $gen = self::genKey($page);
+        $bump = function () use ($key, $gen) {
+            // add muna: ang increment ng database store ay walang ginagawa sa wala pang key.
+            Cache::add($gen, 0, self::GEN_TTL);
+            Cache::increment($gen);
+            Cache::forget($key);
+        };
+        $bump();
+        DB::afterCommit($bump);
         if (app()->resolved(self::class)) unset(app(self::class)->memo[(new self)->pageKey($page)]);
     }
 
