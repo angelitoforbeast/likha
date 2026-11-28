@@ -54,6 +54,69 @@ class SupplyCornerReadBackTest extends BotcakeApiTestCase
         $this->assertSame('on', $this->settings()->get(self::PAGE, 'telesms', 'order_calls'));
     }
 
+    /**
+     * Ang hiniling ng reviewer: ang 2 s na memo sa parehong proseso, at ang saved event. Ang get() sa parehong proseso
+     * kaagad pagkatapos ng set() ay "on" (binubura ng forget() ang memo at ang cache), at ang sulat ay laging dumadaan sa
+     * model (walang query-builder na sulat sa page_settings sa app/), kaya laging may forget.
+     */
+    public function test_S_316_4_1_the_same_process_memo_and_the_saved_event_are_not_the_cause(): void
+    {
+        Cache::flush();
+        $s = $this->settings();
+        $this->assertNull($s->get(self::PAGE, 'telesms', 'order_calls'), 'memo and cache warm, no telesms');
+        $this->assertTrue(Cache::has(PageSettings::cacheKey(self::PAGE)));
+
+        $s->set(self::PAGE, 'telesms', 'order_calls', 'on', source: 'office');
+        $this->assertFalse(Cache::has(PageSettings::cacheKey(self::PAGE)), 'the saved event cleared the cache key the reader uses');
+        $this->assertSame('on', $s->get(self::PAGE, 'telesms', 'order_calls'), 'same instance, within the 2 s memo');
+    }
+
+    /**
+     * Ang sanhi (Phase 1, pagkatapos ng datos ng reviewer: iisang baybay, "Supply Corner"): isang sabay na pagbasa ng page
+     * (hal. ng bot o ng Upload to macro) na nag-query BAGO ang commit ng set() at nag-cache PAGKATAPOS ng forget() nito. Ang
+     * Cache::remember ng map() ay: miss → query → put. Kapag ang set() ay nag-commit at nag-forget sa pagitan ng query at ng
+     * put, ang put ay ang lumang map (walang telesms.order_calls), at walang susunod na forget: 600 s itong binabasa. Ang
+     * ikalawang set() ay "unchanged" at walang isinusulat, kaya hindi rin ito nabubura.
+     *
+     * Dito ang pagkakasunod ay ginagawa sa iisang proseso: pagkatapos tumakbo ang SELECT ng mambabasa (DB::listen, kapag
+     * nakuha na ang mga row nito), saka tumatakbo ang set() ng office; saka lang naglalagay sa cache ang mambabasa.
+     */
+    public function test_S_316_4_1_repro_a_read_that_queried_before_the_set_committed_caches_the_old_map_after_the_forget(): void
+    {
+        PageSetting::create(['page_name' => self::PAGE, 'provider' => 'botcake', 'key' => 'page_id', 'value' => '7001', 'is_secret' => false, 'active' => true]);
+        Cache::flush();
+        $this->nextRequest();
+
+        $armed = true;
+        DB::listen(function ($q) use (&$armed) {
+            if (!$armed || !str_contains($q->sql, 'from "page_settings"') || !str_contains($q->sql, '"is_secret"')) return;
+            $armed = false;
+            // Ang office, sa ibang proseso, sa sandaling ito: ang set() ay nag-commit at nag-forget.
+            $res = (new PageSettings)->set(self::PAGE, 'telesms', 'order_calls', 'on', source: 'office');
+            fwrite(STDERR, "\nS-316.4.1 race: the office's set() between the reader's query and its cache put = " . $res['status'] . "\n");
+        });
+
+        // Ang mambabasa (bot): miss → ang SELECT nito (lumang estado) → [set ng office] → put ng lumang map.
+        $this->assertNull($this->settings()->get(self::PAGE, 'telesms', 'order_calls'));
+        $this->assertFalse($armed, 'the office set ran inside the window');
+        $this->assertSame(1, PageSetting::where('provider', 'telesms')->where('key', 'order_calls')->where('active', true)->count(), 'the row exists, active');
+
+        $this->nextRequest();
+        $again = $this->settings()->set(self::PAGE, 'telesms', 'order_calls', 'on', source: 'office');
+        $this->assertSame('unchanged', $again['status']);
+
+        $this->nextRequest();
+        $read = $this->settings()->get(self::PAGE, 'telesms', 'order_calls');
+        fwrite(STDERR, "S-316.4.1 race: get() in the next request, after the unchanged set = " . var_export($read, true) . "\n");
+        $this->assertNull($read, 'the bug: the old map stays cached; the unchanged set clears nothing');
+
+        $this->travel(PageSettings::CACHE_TTL + 1)->seconds();
+        $this->nextRequest();
+        $late = $this->settings()->get(self::PAGE, 'telesms', 'order_calls');
+        fwrite(STDERR, 'S-316.4.1 race: the same get() ' . (PageSettings::CACHE_TTL + 1) . ' s later = ' . var_export($late, true) . "\n");
+        $this->assertSame('on', $late, 'it expires on its own within the TTL, as seen on incepxion');
+    }
+
     public function test_S_316_4_1_no_key_rule_or_page_rule_touches_telesms_order_calls_or_supply_corner(): void
     {
         $this->assertFalse(PageSettings::isSystemKey('telesms.order_calls'));
