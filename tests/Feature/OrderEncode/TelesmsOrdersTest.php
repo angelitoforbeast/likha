@@ -17,99 +17,9 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * Spec 314: ang bagong order ay ipinapadala sa TeleSMS (POST /api/v1/voice-notices/orders) sa sariling job. Fake na TeleSMS
- * (Http::fake, walang totoong tawag), tunay na FlowEngine para sa Upload to macro, at ang job ay pinapatakbo ng test.
- */
-class TelesmsOrdersTest extends UploadEncodeTestCase
+/** Spec 314: ang padala sa TeleSMS mula sa Upload to macro at Encode order, ang body, ang mga bantay at ang mga pagpalya. */
+class TelesmsOrdersTest extends TelesmsTestCase
 {
-    protected const URL = 'https://telesms.example.test';
-    protected const KEY = 'tsk_test_order_feed_key_0000';
-    protected const POST_URL = 'https://telesms.example.test/api/v1/voice-notices/orders';
-
-    /** @var array<int, array{0: int, 1: array}> ang mga sagot ng fake na TeleSMS, sunod-sunod; ang huli ay inuulit; 0 = timeout */
-    protected array $answers = [];
-    /** @var array<int, Request> */
-    protected array $seen = [];
-    /** @var array<int, int> */
-    private array $ran = [];
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        foreach (['ITEM_NAME' => 'string', 'COD' => 'string'] as $c => $type) {
-            if (!Schema::hasColumn('macro_output', $c)) Schema::table('macro_output', fn (Blueprint $t) => $t->string($c)->nullable());
-        }
-        Artisan::call('migrate', ['--path' => ['database/migrations/2026_11_28_100000_add_telesms_to_macro_output.php']]);
-        Carbon::setTestNow(Carbon::parse('2026-10-23 10:20:00', 'Asia/Manila'));
-        Queue::fake([\App\Jobs\EncodeOrder::class, \App\Jobs\ResumeChatbotAi::class, \App\Jobs\RunSpotAstra::class, \App\Jobs\RunEncodeAstra::class, SendOrderToTelesms::class]);
-        config([
-            'app.url' => 'https://likha.example.test',
-            'services.telesms.url' => self::URL, 'services.telesms.order_feed_key' => self::KEY,
-            'telesms.order_feed.since' => '2026-01-01T00:00:00+08:00',
-        ]);
-        $this->turn(self::PAGE, 'on');
-        $this->fields()->set('PHONE', '0918 111 2222');
-        $this->fields()->set('CXD', $this->details());
-        $this->answers = [[202, ['status' => 'accepted', 'id' => 55]]];
-        Cache::flush();
-        Http::fake(['telesms.example.test/*' => fn (Request $r) => $this->answer($r)]);
-    }
-
-    protected function tearDown(): void
-    {
-        Carbon::setTestNow();
-        parent::tearDown();
-    }
-
-    protected function turn(string $page, string $value): void
-    {
-        app(PageSettings::class)->set($page, 'telesms', 'order_calls', $value);
-    }
-
-    private function answer(Request $r)
-    {
-        $this->seen[] = $r;
-        $a = count($this->answers) > 1 ? array_shift($this->answers) : $this->answers[0];
-        if ($a[0] === 0) throw new ConnectionException('timed out');
-
-        return Http::response($a[1], $a[0]);
-    }
-
-    /** Pinapatakbo ang mga naka-queue na job na hindi pa napapatakbo. @return array<int, SendOrderToTelesms> ang mga ibinalik (retry) */
-    protected function sendJobs(): array
-    {
-        $released = [];
-        foreach (Queue::pushed(SendOrderToTelesms::class) as $job) {
-            if (in_array(spl_object_id($job), $this->ran, true)) continue;
-            $this->ran[] = spl_object_id($job);
-            $job->withFakeQueueInteractions()->handle(app(TelesmsOrders::class));
-            if ($job->job->isReleased()) $released[] = $job;
-        }
-
-        return $released;
-    }
-
-    /** @return array<int, Request> ang mga POST sa TeleSMS */
-    protected function posts(): array
-    {
-        return array_values(array_filter($this->seen, fn (Request $r) => $r->method() === 'POST'));
-    }
-
-    /** Isang bagong row ng order (gaya ng gawa ng isang daan), saka ang queue ng TeleSMS. */
-    protected function newOrder(array $over = []): MacroOutput
-    {
-        $row = MacroOutput::create($over + ['TIMESTAMP' => '10:15 23-10-2026', 'ts_date' => '2026-10-23', 'PAGE' => self::PAGE, 'fb_name' => 'Ana FB',
-            'FULL NAME' => 'Ana Cruz', 'PHONE NUMBER' => '9171234567', 'ITEM_NAME' => 'Slim Tea', 'COD' => '998', 'STATUS' => null]);
-        app(TelesmsOrders::class)->queue($row);
-
-        return $row;
-    }
-
-    protected function state(MacroOutput $row): ?string
-    {
-        return DB::table('macro_output')->where('id', $row->id)->value('telesms_state');
-    }
 
     public function test_s_314_1_1_an_upload_insert_queues_one_job_after_commit_and_a_2xx_marks_the_row_sent_with_the_time(): void
     {
@@ -305,5 +215,93 @@ class TelesmsOrdersTest extends UploadEncodeTestCase
         $this->assertSame('sent', $after->telesms_state);
         $this->assertSame($before, $after->updated_at);
         $this->assertSame('2026-10-23 11:20:00', Carbon::parse($after->telesms_sent_at)->format('Y-m-d H:i:s'));
+    }
+
+    public function test_s_314_1_1_an_encode_order_run_sends_the_new_row(): void
+    {
+        $o = $this->liveOrder($this->details());
+        $row = MacroOutput::findOrFail($o->macro_output_id);
+        Queue::assertPushed(SendOrderToTelesms::class, 1);
+        $this->sendJobs();
+        $this->assertSame('likha-mo-' . $row->id, $this->posts()[0]->data()['external_id']);
+        $this->assertSame('9171234567', $this->posts()[0]->data()['customer_phone']);
+        $this->assertSame('sent', $this->state($row));
+    }
+
+    public function test_s_314_1_4_an_upload_update_or_the_encode_of_an_uploaded_row_is_not_a_new_order_and_sends_nothing_more(): void
+    {
+        $this->go($this->uploadGraph(), "hello\nBlk 5 Bungad QC", '2026-10-23 10:15');
+        $this->sendJobs();
+        $this->travel(2)->seconds();
+        $this->go($this->uploadGraph(['mode' => 'update']), "hello\nBlk 5 Bungad QC\nsa may simbahan po", '2026-10-23 10:16');
+
+        // Ang encode ng row na isinulat ng upload: isinusulat sa parehong row (LiveOrder::encodeRow), hindi bagong row.
+        $o = \App\Models\OrderEncode::orderBy('id')->first();
+        $o->update(['status' => 'queued', 'input' => array_merge((array) $o->input, ['encode' => ['node' => 'n5', 'astra' => false]])]);
+        app(\App\Services\OrderEncode\Runner::class)->run($o->fresh());
+
+        $this->assertSame(1, MacroOutput::count());
+        Queue::assertPushed(SendOrderToTelesms::class, 1);
+        $this->sendJobs();
+        $this->assertCount(1, $this->posts());
+        $this->assertSame('sent', $this->state(MacroOutput::sole()));
+    }
+
+    public function test_s_314_2_3_an_old_order_is_not_sent_from_the_upload_or_the_encode_path(): void
+    {
+        $this->go($this->uploadGraph(), 'order po', '2026-10-22 10:19');
+        $old = $this->liveOrder($this->details(), [0 => '10:19 22-10-2026'], self::PSID + 5);
+        config(['telesms.order_feed.since' => '2026-10-23T10:20:01+08:00']);
+        $this->go($this->uploadGraph(), 'order po', '2026-10-23 10:15', null, false, self::PSID + 6);
+
+        $this->assertSame(3, MacroOutput::count());
+        $this->assertNotNull($old->macro_output_id);
+        Queue::assertNotPushed(SendOrderToTelesms::class);
+        $this->assertSame(0, DB::table('macro_output')->whereNotNull('telesms_state')->count());
+    }
+
+    public function test_s_314_2_6_a_flow_test_run_creates_no_order_and_sends_nothing(): void
+    {
+        $run = $this->go($this->uploadGraph(), 'order po', '2026-10-23 10:15', null, true);
+
+        $this->assertSame('next', $this->step($run, 'n2')['port']);
+        $this->assertSame(0, MacroOutput::count());
+        Queue::assertNotPushed(SendOrderToTelesms::class);
+        $this->assertSame([], $this->posts());
+    }
+
+    public function test_s_314_3_4_telesms_down_or_a_broken_queue_never_slows_or_fails_the_order(): void
+    {
+        // TeleSMS down: ang order ay nagawa nang walang tawag; ang job ang naghihintay at umuulit.
+        $this->answers = [[0, []]];
+        $run = $this->go($this->uploadGraph(), 'order po');
+        $this->assertSame('next', $this->step($run, 'n2')['port']);
+        $this->assertSame([], $this->posts());
+        $this->assertCount(1, $this->sendJobs()); // released (retry), hindi error
+        $this->assertSame('queued', $this->state(MacroOutput::sole()));
+
+        // Ang push ng job na pumapalya (hal. walang jobs table): ang order ay nagawa pa rin, naiwang queued (makikita bilang stuck).
+        $dispatcher = \Mockery::mock(\Illuminate\Contracts\Bus\Dispatcher::class);
+        $dispatcher->shouldReceive('dispatch')->andReturnUsing(function ($job) {
+            if ($job instanceof SendOrderToTelesms) throw new \RuntimeException('queue down');
+
+            return null;
+        });
+        $this->app->instance(\Illuminate\Contracts\Bus\Dispatcher::class, $dispatcher);
+        $run = $this->go($this->uploadGraph(), 'order po', '2026-10-23 10:16', null, false, self::PSID + 1);
+        $this->assertSame('next', $this->step($run, 'n2')['port']);
+        $this->assertSame(2, MacroOutput::count());
+        $this->app->forgetInstance(\Illuminate\Contracts\Bus\Dispatcher::class);
+
+        // Ang setting na hindi mabasa (hal. database error sa page_settings): walang padala, ang order ay nagawa pa rin.
+        $this->app->instance(\App\Services\PageSettings::class, new class extends \App\Services\PageSettings {
+            public function get(string $page, string $provider, string $key): ?string
+            {
+                throw new \RuntimeException('page_settings down');
+            }
+        });
+        $row = MacroOutput::create(['TIMESTAMP' => '10:15 23-10-2026', 'PAGE' => self::PAGE, 'FULL NAME' => 'Cara Lim', 'PHONE NUMBER' => '9171234567']);
+        $this->assertFalse(app(TelesmsOrders::class)->queue($row));
+        $this->assertNull($this->state($row));
     }
 }

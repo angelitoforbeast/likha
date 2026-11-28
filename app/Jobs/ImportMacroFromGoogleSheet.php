@@ -8,6 +8,7 @@ use App\Models\MacroOutput;
 use App\Models\MacroImportRun;
 use App\Models\MacroImportRunItem;
 use App\Services\OrderIdentity;
+use App\Services\OrderEncode\TelesmsOrders;
 use App\Services\PlaceholderName;
 use App\Services\OrderPhone;
 use Google_Client;
@@ -66,13 +67,7 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
 
         $settings = MacroGsheetSetting::all()->keyBy('id');
 
-        $client = new Google_Client();
-        $client->setApplicationName('Laravel GSheet');
-        $client->setScopes([Sheets::SPREADSHEETS]);
-        $client->setAuthConfig(storage_path('app/credentials.json'));
-        $client->setAccessType('offline');
-
-        $service = new Sheets($client);
+        $service = $this->sheets();
 
         $items = MacroImportRunItem::where('run_id', $run->id)->orderBy('id')->get();
 
@@ -265,7 +260,9 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
                         }
 
                         if (!$existing) {
-                            MacroOutput::create($data);
+                            $made = MacroOutput::create($data);
+                            // Bagong order lang (hindi ang update sa ibaba): ang confirmation call ng TeleSMS (spec 314), pagkatapos ng commit.
+                            app(TelesmsOrders::class)->queue($made);
                             $inserted++;
                         } else {
                             $protectedFields = [
@@ -392,6 +389,18 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
         // Bagong orders sa macro → invalidate /owner/private cache so next
         // reload fetches fresh per-page summary. Cheap sentinel bump.
         \App\Http\Controllers\OwnerPrivateController::bumpCacheVersion();
+    }
+
+    /** Ang Google Sheets client ng import (ang credentials ng app); hiwalay para ang test ay makapagbigay ng fake na sheet. */
+    protected function sheets(): Sheets
+    {
+        $client = new Google_Client();
+        $client->setApplicationName('Laravel GSheet');
+        $client->setScopes([Sheets::SPREADSHEETS]);
+        $client->setAuthConfig(storage_path('app/credentials.json'));
+        $client->setAccessType('offline');
+
+        return new Sheets($client);
     }
 
     private function updateRunTotals(MacroImportRun $run, int $processedSettings, int $processed, int $inserted, int $updated, int $skipped): void
