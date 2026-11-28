@@ -54,13 +54,13 @@ class SetupProblemsBannerTest extends ChatblastTestCase
 
         $this->actingAs($this->user());
         foreach (['/chatbot/inbox', '/chatblast/page-settings'] as $url) {
-            $html = $this->get($url)->assertOk()->getContent();
+            $html = $this->warmProblems()->get($url)->assertOk()->getContent();
             $this->assertSame('⚠ 1 page with problems (1 urgent) Page Uno 🟠 No shipping status setup: 2 flows named UPDATE SHIPPING STATUS 2026 Page settings', $this->banner($html), $url);
             $this->assertMatchesRegularExpression('#data-alert="problems".*?href="/chatblast/page-settings\?q=Page\+Uno"#s', $html, 'the page opens filtered');
         }
         $this->check('Page Dos', ['ok' => false, 'x' => ['2 flows named <b>X</b>']]);
         $this->travel(61)->seconds();
-        $html = $this->get('/chatbot/inbox')->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->getContent();
         $this->assertStringContainsString('&lt;b&gt;X&lt;/b&gt;', $html, 'Botcake text is escaped');
         $this->assertStringNotContainsString('<b>X</b>', $html);
     }
@@ -69,27 +69,27 @@ class SetupProblemsBannerTest extends ChatblastTestCase
     {
         $this->check('Page Uno', ['error' => 'Botcake: no answer']);
         $this->actingAs($this->user());
-        $this->assertNull($this->banner($this->get('/chatbot/inbox')->getContent()), 'Check failed only: no banner');
+        $this->assertNull($this->banner($this->warmProblems()->get('/chatbot/inbox')->getContent()), 'Check failed only: no banner');
 
         $this->check('Page Dos', ['error' => 'token invalid']);
         $this->check('Page Tres', []);
         app(PageSettings::class)->set('Page Tres', 'botcake', ChatblastSetupCheck::DELIVERY_KEY, json_encode(['flow_id' => '5501', 'status' => 'not_delivered', 'sent' => 3]), false, null, true);
         $this->travel(61)->seconds(); // naka-cache hanggang isang minuto
         $this->assertSame('⚠ 2 pages with problems (2 urgent) Page Dos 🟠 Setup: token invalid Page settings Page Tres 🟠 Setup: Sent 3, none delivered (Botcake) Page settings',
-            $this->banner($this->get('/chatbot/inbox')->getContent()));
+            $this->banner($this->warmProblems()->get('/chatbot/inbox')->getContent()));
     }
 
     /** Spec 184: lahat ng page ay nasa listahan (wala nang "+N more"). */
     public function test_S_171_4_every_page_is_listed_and_no_problems_means_no_banner(): void
     {
         $this->actingAs($this->user());
-        $this->assertNull($this->banner($this->get('/chatblast/page-settings')->getContent()), 'no check: no banner');
+        $this->assertNull($this->banner($this->warmProblems()->get('/chatblast/page-settings')->getContent()), 'no check: no banner');
         foreach (['Page Uno', 'Page Dos', 'Page Tres', 'Page Kwatro', 'Page Singko'] as $p) $this->check($p, []);
-        $this->assertNull($this->banner($this->get('/chatblast/page-settings')->getContent()), 'all passing: no banner');
+        $this->assertNull($this->banner($this->warmProblems()->get('/chatblast/page-settings')->getContent()), 'all passing: no banner');
 
         foreach (['Page Uno', 'Page Dos', 'Page Tres', 'Page Kwatro'] as $p) $this->check($p, ['ok' => false, 'x' => ['No custom field named message in Botcake']]);
         $this->travel(61)->seconds();
-        $banner = (string) $this->banner($this->get('/chatblast/page-settings')->getContent());
+        $banner = (string) $this->banner($this->warmProblems()->get('/chatblast/page-settings')->getContent());
         $this->assertSame(4, substr_count($banner, 'No custom field named message in Botcake'));
         $this->assertStringStartsWith('⚠ 4 pages with problems (4 urgent)', $banner);
     }
@@ -105,7 +105,7 @@ class SetupProblemsBannerTest extends ChatblastTestCase
         DB::table('nav_link_role_visibility')->insert(['nav_link_id' => $id, 'role' => 'Marketing', 'is_visible' => true, 'created_at' => now(), 'updated_at' => now()]);
 
         $this->actingAs($this->user('Marketing', 'mkt@example.test'));
-        $this->assertNull($this->banner($this->get('/chatblast/page-settings')->assertOk()->getContent()));
+        $this->assertNull($this->banner($this->warmProblems()->get('/chatblast/page-settings')->assertOk()->getContent()));
     }
 
     public function test_S_171_6_both_banners_show_the_failing_pages_one_first(): void
@@ -120,7 +120,7 @@ class SetupProblemsBannerTest extends ChatblastTestCase
         $this->check('Page Uno', ['ok' => false, 'x' => ['2 flows named UPDATE SHIPPING STATUS 2026']]);
 
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/inbox')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->assertOk()->getContent();
         // Spec 184: iisang banner; ang pulang page ang nauuna.
         $this->assertSame('⚠ 2 pages with problems (2 urgent) Page Dos 🔴 Page restricted by Facebook: 3 of 10 sends failed since 11:20 Health Inbox '
             . 'Page Uno 🟠 No shipping status setup: 2 flows named UPDATE SHIPPING STATUS 2026 Page settings', $this->banner($html));

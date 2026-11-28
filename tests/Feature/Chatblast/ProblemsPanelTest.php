@@ -59,8 +59,9 @@ class ProblemsPanelTest extends ChatblastTestCase
     }
 
     /** Ang mga page sa listahan, bawat isa: pangalan, kulay at ang mga linya (kulay, text, mga link). */
-    private function panel(string $url = '/chatbot/inbox'): ?array
+    private function panel(string $url = '/chatbot/inbox', bool $warm = true): ?array
     {
+        if ($warm) $this->warmProblems(); // spec 317: the scheduler's chatbot:problems-warm, just before the page
         $html = $this->get($url)->assertOk()->getContent();
         if (!preg_match('#<div[^>]*data-alert="problems"[^>]*>(.*?)</ol>#s', $html, $m)) return null;
         $clean = fn ($s) => trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($s))));
@@ -102,7 +103,7 @@ class ProblemsPanelTest extends ChatblastTestCase
         // Sarado muna, at ang pagbukas ay naaalala ng browser (localStorage, sa loob ng try/catch).
         $this->assertStringContainsString('aria-expanded="false"', $p['button']);
         $this->assertMatchesRegularExpression('#<ol id="cb-problems-list"[^>]*hidden#', $p['html']);
-        $html = $this->get('/chatbot/inbox')->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->getContent();
         $this->assertMatchesRegularExpression('#try \{[^}]*localStorage#', $html);
         $this->assertStringNotContainsString('data-alert="page-problems"', $html, 'the old banners are replaced');
         $this->assertStringNotContainsString('data-alert="setup-problems"', $html);
@@ -198,15 +199,16 @@ class ProblemsPanelTest extends ChatblastTestCase
             'links' => ['/chatbot/inbox?page_id=1001', '/chatbot/speed?page_id=1001']]], $p['pages'][0]['lines']);
     }
 
-    public function test_S_184_6_no_problems_means_no_banner_and_it_is_cached_up_to_a_minute(): void
+    public function test_S_184_6_no_problems_means_no_banner_and_a_new_problem_shows_after_the_next_background_run(): void
     {
         $this->reply('1001', '7001', '2026-10-27 11:30:00');
         $this->actingAs($this->user());
         $this->assertNull($this->panel());
         $this->assertNull($this->panel('/chatblast/page-settings'));
 
+        // Spec 317: the page shows what the last run stored; the next run (every minute) brings the new problem.
         $this->check('Page Uno', ['No flow named X']);
-        $this->assertNull($this->panel(), 'cached');
+        $this->assertNull($this->panel('/chatbot/inbox', false), 'stored by the last run');
         $this->travel(61)->seconds();
         $this->assertSame('⚠ 1 page with problems (1 urgent)', $this->panel()['line']);
     }
@@ -238,7 +240,7 @@ class ProblemsPanelTest extends ChatblastTestCase
     /** Ang kind at level ng unang linya ng isang page sa banner. */
     private function firstKind(string $page): array
     {
-        $html = $this->get('/chatbot/inbox')->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->getContent();
         preg_match('#data-status="ack" data-page="' . preg_quote($page, '#') . '" data-kind="([0-9a-f]{12})" data-level="(\w+)"#', $html, $m);
 
         return [$m[1] ?? null, $m[2] ?? null];
@@ -268,7 +270,7 @@ class ProblemsPanelTest extends ChatblastTestCase
         // Pagkalipas ng 1 araw (walang piniling petsa): bumabalik, may tanda kung sino ang nag-ack.
         $this->travel(25)->hours();
         Cache::flush();
-        $back = $this->get('/chatbot/inbox')->getContent();
+        $back = $this->warmProblems()->get('/chatbot/inbox')->getContent();
         $this->assertStringContainsString('the acknowledgement ended', $back);
 
         // Undo: tinatanggal ang ack.
@@ -293,7 +295,7 @@ class ProblemsPanelTest extends ChatblastTestCase
         $this->travelTo('2026-10-27 13:10:00');
         foreach (['12:50:00', '13:00:00', '13:05:00'] as $t) $this->reply('1001', '7001', '2026-10-27 ' . $t, 'failed', self::RESTRICTED);
         Cache::flush();
-        $html = $this->get('/chatbot/inbox')->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->getContent();
         $this->assertStringContainsString('new since it was marked done', $html);
         $this->assertStringContainsString('"ads paused"', $html);
     }
@@ -307,7 +309,7 @@ class ProblemsPanelTest extends ChatblastTestCase
         $this->assertSame('⚠ 0 pages with problems (0 urgent)', $this->panel()['line']);
         $this->travel(31)->minutes();
         Cache::flush();
-        $this->assertStringContainsString('still happening after it was marked done', $this->get('/chatbot/inbox')->getContent());
+        $this->assertStringContainsString('still happening after it was marked done', $this->warmProblems()->get('/chatbot/inbox')->getContent());
     }
 
     public function test_acknowledge_for_a_minute_comes_back_after_it_and_a_date_keeps_its_time(): void
@@ -316,7 +318,7 @@ class ProblemsPanelTest extends ChatblastTestCase
         $this->check('Page Dos', ['2 flows named UPDATE SHIPPING STATUS 2026']);
         [$kind, $level] = $this->firstKind('Page Dos');
 
-        $html = $this->get('/chatbot/inbox')->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->getContent();
         $this->assertStringContainsString('<option value="1">1 minute</option><option value="15">15 minutes</option><option value="60">1 hour</option><option value="1440" selected>1 day</option>', $html);
         $this->assertStringContainsString('id="cb-ack-date" type="datetime-local"', $html);
 
@@ -325,7 +327,7 @@ class ProblemsPanelTest extends ChatblastTestCase
         $this->assertSame('⚠ 0 pages with problems (0 urgent)', $this->panel()['line']);
         $this->travel(61)->seconds();
         Cache::flush();
-        $this->assertStringContainsString('the acknowledgement ended', $this->get('/chatbot/inbox')->getContent());
+        $this->assertStringContainsString('the acknowledgement ended', $this->warmProblems()->get('/chatbot/inbox')->getContent());
 
         // A date and time: hidden until that exact minute, not the end of the day.
         $at = now()->addHours(2)->format('Y-m-d H:i');
@@ -358,7 +360,7 @@ class ProblemsPanelTest extends ChatblastTestCase
         $this->check('Page Dos', ['2 flows named UPDATE SHIPPING STATUS 2026']);
         foreach (['11:20:00', '11:30:00', '11:40:00'] as $t) $this->reply('1001', '7001', '2026-10-27 ' . $t, 'failed', self::RESTRICTED);
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/inbox')->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->getContent();
         $this->assertStringContainsString('Acknowledge all</button>', $html);
         $this->assertStringContainsString('Done all</button>', $html);
         $this->assertStringContainsString('id="cb-ack-form"', $html, 'one form with the note and how long');

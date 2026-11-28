@@ -3,7 +3,6 @@
 namespace Tests\Feature\Chatblast;
 
 use App\Services\Chatbot\ChatEchoes;
-use App\Services\Chatbot\ProblemsPanel;
 use App\Services\PageSettings;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -74,14 +73,14 @@ class DoubleReplyUrgentTest extends ChatblastTestCase
     {
         Cache::forget(ChatEchoes::HEALTH_CACHE);
 
-        return collect(app(ChatEchoes::class)->health()['pages'])->firstWhere('page_id', '1001');
+        return collect(app(ChatEchoes::class)->warm()['pages'])->firstWhere('page_id', '1001');
     }
 
     /** Ang mga linya ng Page Uno sa panel (kulay, text, mga link). */
     private function lines(): array
     {
         Cache::forget(ChatEchoes::HEALTH_CACHE);
-        $page = collect(app(ProblemsPanel::class)->panel()['pages'] ?? [])->firstWhere('page', 'Page Uno');
+        $page = collect($this->warmedPanel()['pages'] ?? [])->firstWhere('page', 'Page Uno');
 
         return $page['lines'] ?? [];
     }
@@ -103,9 +102,9 @@ class DoubleReplyUrgentTest extends ChatblastTestCase
             ['Example 1', '/chatbot/inbox?page_id=1001&psid=7004'], ['Example 2', '/chatbot/inbox?page_id=1001&psid=7003'], ['Example 3', '/chatbot/inbox?page_id=1001&psid=7002'],
             ['Health', '/chatbot/health?page_id=1001#who-answered'],
         ], $lines[0]['links'], 'up to 3 examples, latest first; links only, no names or text');
-        $this->assertSame(1, app(ProblemsPanel::class)->panel()['urgent']);
+        $this->assertSame(1, $this->warmedPanel()['urgent']);
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/inbox')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->assertOk()->getContent();
         $this->assertStringContainsString('href="/chatbot/inbox?page_id=1001&amp;psid=7004"', $html);
         $this->assertMatchesRegularExpression('#data-help="doubles">[^<]*A customer already known to Chatbot Builder but new to Likha counts as new#', $html);
 
@@ -152,7 +151,7 @@ class DoubleReplyUrgentTest extends ChatblastTestCase
         $this->assertSame(['white'], array_column($lines, 'level'));
         $this->assertSame('3 leftover CBB replies to old customers (sequence/loop) in the last 60 min (new customers: 0, answered by CBB: 0)', $lines[0]['text']);
         $this->assertSame([['Inbox', '/chatbot/inbox?page_id=1001&psid=7203'], ['Health', '/chatbot/health?page_id=1001#who-answered']], $lines[0]['links']);
-        $this->assertSame(0, app(ProblemsPanel::class)->panel()['urgent'], 'not urgent');
+        $this->assertSame(0, $this->warmedPanel()['urgent'], 'not urgent');
 
         DB::table('chatbot_events')->where('psid', '!=', 7201)->delete();
         DB::table('botcake_chats')->where('psid', '!=', '7201')->delete();
@@ -168,7 +167,7 @@ class DoubleReplyUrgentTest extends ChatblastTestCase
         $this->echo('7303', 'forbeast', '2026-10-27 11:40:04');
 
         $this->actingAs($this->user());
-        $res = $this->get('/chatbot/health')->assertOk();
+        $res = $this->warmProblems()->get('/chatbot/health')->assertOk();
         $row = collect($res->viewData('echoes')['pages'])->firstWhere('page_id', '1001');
         $this->assertSame([1, 1, 2, 2, 1], [$row['main_doubles'], $row['leftovers'], $row['doubles'], $row['new_customers'], $row['cbb_new']]);
         $html = $res->getContent();
@@ -202,7 +201,7 @@ class DoubleReplyUrgentTest extends ChatblastTestCase
         $lines = $this->doubleLines();
         $this->assertSame(['white'], array_column($lines, 'level'));
         $this->assertSame('6 leftover CBB replies to old customers (sequence/loop) in the last 60 min (new customers: 10, answered by CBB: 0)', $lines[0]['text']);
-        $this->assertSame(0, app(ProblemsPanel::class)->panel()['urgent']);
+        $this->assertSame(0, $this->warmedPanel()['urgent']);
     }
 
     public function test_S_202_5a_the_build_query_count_does_not_grow_with_pairs_or_customers(): void
@@ -212,11 +211,11 @@ class DoubleReplyUrgentTest extends ChatblastTestCase
         $this->doubled('7502', '11:12');
         $count = function () {
             Cache::forget(ChatEchoes::HEALTH_CACHE);
-            app(ChatEchoes::class)->health(); // ang cache ng settings ay mainit na
+            app(ChatEchoes::class)->warm(); // ang cache ng settings ay mainit na
             Cache::forget(ChatEchoes::HEALTH_CACHE);
             DB::flushQueryLog();
             DB::enableQueryLog();
-            app(ChatEchoes::class)->health();
+            app(ChatEchoes::class)->warm();
             DB::disableQueryLog();
 
             return count(DB::getQueryLog());

@@ -81,7 +81,7 @@ class AiProblemsTest extends ChatblastTestCase
     /** Ang mga linya ng banner, bawat isa: page, kulay, text, mga link. */
     private function lines(string $url = '/chatbot/inbox'): array
     {
-        $html = $this->get($url)->assertOk()->getContent();
+        $html = $this->warmProblems()->get($url)->assertOk()->getContent();
         if (!preg_match('#<div[^>]*data-alert="problems"[^>]*>(.*?)</ol>#s', $html, $m)) return [];
         $clean = fn ($s) => trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($s))));
         $body = (string) preg_replace('#<span data-ack-(controls|back)[^>]*>.*?</span>#s', '', $m[1]);
@@ -106,7 +106,7 @@ class AiProblemsTest extends ChatblastTestCase
 
     private function kindOf(string $page): array
     {
-        $html = $this->get('/chatbot/inbox')->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->getContent();
         preg_match('#data-status="ack" data-page="' . preg_quote($page, '#') . '" data-kind="([0-9a-f]{12})" data-level="(\w+)"#', $html, $m);
 
         return [$m[1] ?? null, $m[2] ?? null];
@@ -297,7 +297,7 @@ class AiProblemsTest extends ChatblastTestCase
         foreach (['12:50:00', '12:55:00', '13:00:00'] as $t) $this->ai('1001', '2026-10-27 ' . $t, self::EMPTY);
         Cache::flush();
         $this->assertCount(1, $this->aiLines());
-        $this->assertStringContainsString('the acknowledgement ended', $this->get('/chatbot/inbox')->getContent());
+        $this->assertStringContainsString('the acknowledgement ended', $this->warmProblems()->get('/chatbot/inbox')->getContent());
     }
 
     public function test_S_231_5_2_done_hides_the_ai_line_until_a_new_failure(): void
@@ -318,7 +318,7 @@ class AiProblemsTest extends ChatblastTestCase
         foreach (['12:10:00', '12:12:00', '12:15:00'] as $t) $this->ai('1001', '2026-10-27 ' . $t, self::EMPTY);
         Cache::flush();
         $this->assertCount(1, $this->aiLines());
-        $this->assertStringContainsString('new since it was marked done', $this->get('/chatbot/inbox')->getContent());
+        $this->assertStringContainsString('new since it was marked done', $this->warmProblems()->get('/chatbot/inbox')->getContent());
     }
 
     public function test_S_231_5_3_a_database_error_in_the_ai_check_leaves_the_rest_of_the_banner(): void
@@ -337,7 +337,7 @@ class AiProblemsTest extends ChatblastTestCase
     {
         $this->actingAs($this->user());
         foreach (['11:50:00', '11:52:00', '11:54:00'] as $t) $this->ai('1001', '2026-10-27 ' . $t, self::EMPTY);
-        $html = $this->get('/chatbot/inbox')->getContent();
+        $html = $this->warmProblems()->get('/chatbot/inbox')->getContent();
         $this->assertMatchesRegularExpression('#<ol id="cb-problems-list" class="[^"]*\bbreak-words\b[^"]*"#', $html, 'long words break instead of scrolling sideways');
         preg_match('#<li data-level="red"[^>]*>[^<]*AI not answering[^<]*#', $html, $m);
         $this->assertNotEmpty($m, 'the AI line is in the list');

@@ -91,7 +91,7 @@ class UnknownMetaCodeTest extends ChatblastTestCase
     private function metaLines(): array
     {
         $out = [];
-        foreach (app(ProblemsPanel::class)->panel()['pages'] ?? [] as $p) {
+        foreach ($this->warmedPanel()['pages'] ?? [] as $p) {
             foreach ($p['lines'] as $l) if (str_contains($l['text'], 'Meta error')) $out[] = [$p['page'], $l['level'], $l['text']];
         }
 

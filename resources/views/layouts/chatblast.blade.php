@@ -118,11 +118,14 @@
         <a href="{{ route('system.monitor.storage') }}" class="ml-2 underline">View storage</a>
     </div>
 @endif
-@if($cbProblems)
+@if($cbProblems && !empty($cbProblems['checking']))
+    {{-- Spec 317: wala pang naimbak ng chatbot:problems-warm (bagong release, o hindi tumatakbo ang scheduler): walang kuwenta rito. --}}
+    <div class="shrink-0 border-b border-slate-200 bg-slate-50 px-4 py-1 text-xs text-slate-500 sm:px-6" data-alert="problems-checking">Checking for problems…</div>
+@elseif($cbProblems)
     {{-- Isang linya muna; ang pag-click ay nagbubukas ng listahan dito rin (walang lipat ng page). --}}
     <div class="shrink-0 border-b {{ $cbProblems['urgent'] ? 'border-red-300 bg-red-600 text-white' : 'border-slate-300 bg-slate-100 text-slate-800' }} text-sm" role="alert" data-alert="problems">
         <button type="button" id="cb-problems-toggle" aria-expanded="false" aria-controls="cb-problems-list"
-                class="block w-full truncate px-4 py-1.5 text-left font-semibold sm:px-6">⚠ {{ count($cbProblems['pages']) }} {{ count($cbProblems['pages']) === 1 ? 'page' : 'pages' }} with problems ({{ $cbProblems['urgent'] }} urgent) <span aria-hidden="true">▾</span></button>
+                class="block w-full truncate px-4 py-1.5 text-left font-semibold sm:px-6">⚠ {{ count($cbProblems['pages']) }} {{ count($cbProblems['pages']) === 1 ? 'page' : 'pages' }} with problems ({{ $cbProblems['urgent'] }} urgent)@if(!empty($cbProblems['stale'])) <span class="font-normal" data-problems-age>· as of {{ now()->setTimestamp($cbProblems['at'])->timezone('Asia/Manila')->format('H:i') }}</span>@endif <span aria-hidden="true">▾</span></button>
         {{-- Spec 245: tabs per level over the one list below. The tabs only hide lines of the other levels (and pages
              left without a line), so every link, button and data attribute stays the same element in every tab. The
              open tab is applied here already; the script below does the same when another tab is picked. --}}

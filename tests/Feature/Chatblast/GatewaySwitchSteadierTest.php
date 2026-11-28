@@ -9,7 +9,6 @@ use App\Services\Chatbot\CpuSteal;
 use App\Services\Chatbot\ForbeastPageSetup;
 use App\Services\Chatbot\ForbeastWatch;
 use App\Services\Chatbot\GatewayProvider;
-use App\Services\Chatbot\ProblemsPanel;
 use App\Services\PageSettings;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -456,7 +455,7 @@ class GatewaySwitchSteadierTest extends ChatblastTestCase
         $this->assertNotNull($line);
         $this->assertSame('yellow', $line['level']);
         $this->assertSame("Server CPU steal 8.0% in the last hour (the hosting provider's machine is overloaded; replies and sends may slow down)", $line['text']);
-        $this->assertSame(0, app(ProblemsPanel::class)->panel()['urgent'], 'a yellow line is not urgent');
+        $this->assertSame(0, $this->warmedPanel()['urgent'], 'a yellow line is not urgent');
 
         // A low sample brings the hour's average to 5%: not above the threshold, no line.
         $this->travel(5)->minutes();
@@ -496,7 +495,7 @@ class GatewaySwitchSteadierTest extends ChatblastTestCase
 
     private function stealLine(): ?array
     {
-        foreach (app(ProblemsPanel::class)->panel()['pages'] ?? [] as $p) {
+        foreach ($this->warmedPanel()['pages'] ?? [] as $p) {
             foreach ($p['lines'] as $l) {
                 if (str_starts_with($l['text'], 'Server CPU steal')) {
                     return $l;

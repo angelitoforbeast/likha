@@ -92,10 +92,10 @@ class PageProblemsTest extends ChatblastTestCase
 
         $this->actingAs($this->user());
         foreach (['/chatbot/inbox', '/chatbot/health', '/chatblast/page-settings'] as $url) {
-            $banner = $this->banner($this->get($url)->assertOk()->getContent());
+            $banner = $this->banner($this->warmProblems()->get($url)->assertOk()->getContent());
             $this->assertSame('⚠ 1 page with problems (1 urgent) Patricia Manalo 🔴 Page restricted by Facebook: 5 of 10 sends failed since 11:17 Health Inbox', $banner, $url);
         }
-        $this->assertStringContainsString('href="/chatbot/health?page_id=1001#page-problems"', $this->get('/chatbot/inbox')->getContent());
+        $this->assertStringContainsString('href="/chatbot/health?page_id=1001#page-problems"', $this->warmProblems()->get('/chatbot/inbox')->getContent());
     }
 
     /** Ang mga bagong dahilan: restricted (text o subcode 1893063) at permission (#2022, #200, code 10); ang (#10) na window ay window pa rin. */
@@ -150,7 +150,7 @@ class PageProblemsTest extends ChatblastTestCase
 
         $this->assertSame([], $this->problems());
         $this->actingAs($this->user());
-        $this->assertNull($this->banner($this->get('/chatbot/inbox')->getContent()));
+        $this->assertNull($this->banner($this->warmProblems()->get('/chatbot/inbox')->getContent()));
     }
 
     public function test_S_169_4_no_problems_means_no_banner_and_an_empty_table(): void
@@ -164,7 +164,7 @@ class PageProblemsTest extends ChatblastTestCase
 
         $this->assertSame([], $this->problems());
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/health')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/health')->assertOk()->getContent();
         $this->assertNull($this->banner($html));
         $this->assertStringContainsString('No page problems in the last hour', $html);
     }
@@ -184,7 +184,7 @@ class PageProblemsTest extends ChatblastTestCase
         $this->assertSame('2026-10-27 11:30:05', $p['failures'][19]['at']);
 
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/health')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/health')->assertOk()->getContent();
         $this->assertMatchesRegularExpression('#<button[^>]*aria-controls="pp-failures-1002"#', $html);
         preg_match('#<tr[^>]*id="pp-failures-1002"[^>]*>(.*?)</tr>\s*(<tr[^>]*data-problem|</tbody>)#s', $html, $m);
         $this->assertNotEmpty($m);
@@ -199,10 +199,10 @@ class PageProblemsTest extends ChatblastTestCase
         $this->navLink('chatblast', '/chatblast', ['Marketing - OIC']);
 
         $this->actingAs($this->user('Marketing', 'mkt@example.test'));
-        $this->assertNull($this->banner($this->get('/chatblast/page-settings')->assertOk()->getContent()));
+        $this->assertNull($this->banner($this->warmProblems()->get('/chatblast/page-settings')->assertOk()->getContent()));
 
         $this->actingAs($this->user('Marketing - OIC', 'oic@example.test'));
-        $this->assertStringContainsString('Patricia Manalo 🟠', (string) $this->banner($this->get('/chatblast/page-settings')->assertOk()->getContent()));
+        $this->assertStringContainsString('Patricia Manalo 🟠', (string) $this->banner($this->warmProblems()->get('/chatblast/page-settings')->assertOk()->getContent()));
     }
 
     /** Spec 184: ang banner ng mga problema ay naglilista ng lahat ng page (wala nang "+N more"). */
@@ -212,14 +212,14 @@ class PageProblemsTest extends ChatblastTestCase
             foreach (['11:20:00', '11:30:00', '11:40:00'] as $t) $this->send($page, '2026-10-27 ' . $t, 'failed', self::RESTRICTED, 200);
         }
         $this->actingAs($this->user());
-        $banner = $this->banner($this->get('/chatbot')->getContent());
+        $banner = $this->banner($this->warmProblems()->get('/chatbot')->getContent());
         $this->assertSame(4, substr_count($banner, 'Page restricted by Facebook'));
         $this->assertStringStartsWith('⚠ 4 pages with problems (4 urgent)', $banner);
 
         foreach (['11:50:00', '11:51:00', '11:52:00'] as $t) $this->send('1005', '2026-10-27 ' . $t, 'failed', self::RESTRICTED, 200);
-        $this->assertStringStartsWith('⚠ 4 pages', $this->banner($this->get('/chatbot')->getContent())); // naka-cache pa
+        $this->assertStringStartsWith('⚠ 4 pages', $this->banner($this->get('/chatbot')->getContent())); // spec 317: ang naimbak pa, hanggang sa susunod na takbo
         $this->travel(61)->seconds();
-        $this->assertStringStartsWith('⚠ 5 pages', $this->banner($this->get('/chatbot')->getContent()));
+        $this->assertStringStartsWith('⚠ 5 pages', $this->banner($this->warmProblems()->get('/chatbot')->getContent()));
     }
 
     /** $n na padala ng page sa huling oras, isa kada 10 segundo mula 11:05; ang unang $blocked ay restricted. */
@@ -241,7 +241,7 @@ class PageProblemsTest extends ChatblastTestCase
         $this->assertSame(['amber', 3, 303, 'Page restricted by Facebook'], [$p['send_light'], $p['blocked'], $p['sends'], $p['reason']]);
 
         $this->actingAs($this->user());
-        $this->assertStringContainsString('Patricia Manalo 🟠 Page restricted by Facebook: 3 of 303 sends failed since 11:05', (string) $this->banner($this->get('/chatbot')->getContent()));
+        $this->assertStringContainsString('Patricia Manalo 🟠 Page restricted by Facebook: 3 of 303 sends failed since 11:05', (string) $this->banner($this->warmProblems()->get('/chatbot')->getContent()));
     }
 
     public function test_S_238_1_2_ten_of_303_restricted_is_red_by_count(): void
@@ -273,7 +273,7 @@ class PageProblemsTest extends ChatblastTestCase
         $this->assertSame('red', $this->problems()['1001']['send_light']);
 
         $this->actingAs($this->user());
-        $html = $this->get('/chatbot/health')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/health')->assertOk()->getContent();
         $this->assertMatchesRegularExpression('#<tr data-rule="page_blocked_pct">.*?restricted or permission failures, % of sends.*?name="t\[page_blocked_pct\]\[red\]" value="5"#s', $html);
         $this->post('/chatbot/health/thresholds', ['t' => ['page_blocked_pct' => ['amber' => 0, 'red' => 10]]])->assertRedirect();
         $this->assertSame(['amber' => 0, 'red' => 10], BotHealth::thresholds()['page_blocked_pct']);
@@ -284,9 +284,9 @@ class PageProblemsTest extends ChatblastTestCase
     {
         $this->restricted('1001', 100, 6);
         $this->actingAs($this->user());
-        $this->assertStringStartsWith('⚠ 1 page with problems (1 urgent) Patricia Manalo 🔴', (string) $this->banner($this->get('/chatbot')->getContent()));
+        $this->assertStringStartsWith('⚠ 1 page with problems (1 urgent) Patricia Manalo 🔴', (string) $this->banner($this->warmProblems()->get('/chatbot')->getContent()));
 
         $this->post('/chatbot/health/thresholds', ['t' => ['page_blocked_pct' => ['amber' => 0, 'red' => 10]]])->assertRedirect();
-        $this->assertStringStartsWith('⚠ 1 page with problems (1 urgent) Patricia Manalo 🟠', (string) $this->banner($this->get('/chatbot')->getContent()));
+        $this->assertStringStartsWith('⚠ 1 page with problems (1 urgent) Patricia Manalo 🟠', (string) $this->banner($this->warmProblems()->get('/chatbot')->getContent()));
     }
 }

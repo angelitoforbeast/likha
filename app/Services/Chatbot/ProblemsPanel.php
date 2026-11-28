@@ -13,6 +13,7 @@ use App\Services\OrderEncode\FlowEncode;
 use App\Services\PageSettings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
 
@@ -20,12 +21,25 @@ use Throwable;
  * Ang banner ng mga problema sa itaas ng bawat screen ng Chatbot at Chatblast: kada page, lahat ng mali ngayon, bawat isa
  * may kulay at link kung saan ito inaayos o tinitingnan. Galing sa mga dati nang sukat (mga pumalyang padala, ang hindi
  * nasagot at dobleng sagot ng echo, ang setup check, ang mga lipat ng ForbeastWatch) at sa dalawang bago: mabagal at walang
- * chat. Ang bawat pinagmulan ay naka-cache nang hanggang 60 segundo; ang pumalyang isa ay hindi nagtatago ng iba.
+ * chat. Spec 317: ang lahat ng pinagmulan ay kinukuwenta sa background (warm, ang chatbot:problems-warm kada minuto) at
+ * iniimbak; ang screen ay nagbabasa lang ng naimbak (panel) at ng mga ack, kaya ang mabagal na query ay hindi nagpapahintay
+ * ng page. Ang pumalyang pinagmulan ay hindi nagtatago ng iba, at ang huling mabuti nito ay nananatili (may oras).
  */
 class ProblemsPanel
 {
-    public const CACHE = 'chatbot:problems-panel';
-    public const CACHE_SECONDS = 60;
+    /** Ang naimbak ng warm: ang mga linya kada pinagmulan, bawat isa may oras ng pagkuwenta. */
+    public const STORE = 'chatbot:problems-panel:store:v1';
+    /**
+     * Mas mahaba sa pagitan ng takbo (kada minuto): ang ilang pumalyang takbo ay hindi nag-aalis ng banner. Ang pinagmulang
+     * mas luma rito ay hindi na ipinapakita (mas mabuting wala kaysa lumang problema).
+     */
+    public const STORE_SECONDS = 900;
+    /** Ang naimbak na mas luma rito (lampas dalawang hindi natuloy na takbo) ay may "as of HH:MM" sa banner. */
+    public const STALE_SECONDS = 180;
+    /** Isang warning kada STORE_SECONDS kapag walang naimbak (hal. hindi tumatakbo ang scheduler). */
+    public const MISSING_WARNED = 'chatbot:problems-panel:missing-warned';
+    /** Ang mga pinagmulan, sa pagkakasunod ng mga linya (ang ayos sa loob ng isang kulay ay ito, gaya ng dati). */
+    public const PARTS = ['sends', 'meta', 'echoes', 'events', 'slow', 'quiet', 'ai', 'setup', 'same_ids', 'steal'];
     /** Ang karaniwan ng page sa oras na ito (huling USUAL_DAYS araw): hindi gaanong gumagalaw, kaya mas matagal ang cache. */
     public const USUAL_CACHE_SECONDS = 900;
     public const USUAL_DAYS = 7;
@@ -48,7 +62,9 @@ class ProblemsPanel
 
     /**
      * Ang mga page na may problema (pinaka-urgent muna) at ilan ang urgent; null kapag wala.
-     * @return array{pages: array<int, array{page: string, level: string, lines: array<int, array{level: string, text: string, links: array<int, array{0: string, 1: string}>}>}>, urgent: int, doubles: bool}|null
+     * Spec 317: galing lang sa naimbak ng warm (walang kuwenta rito). Wala pang naimbak: checking (walang page), at isang
+     * warning kada STORE_SECONDS. at: ang oras ng pinakalumang pinagmulan; stale: lampas STALE_SECONDS na.
+     * @return array{pages: array<int, array{page: string, level: string, lines: array<int, array{level: string, text: string, links: array<int, array{0: string, 1: string}>}>}>, urgent: int, doubles: bool, checking: bool, at: ?int, stale: bool}|null
      */
     public function panel(): ?array
     {
@@ -56,31 +72,82 @@ class ProblemsPanel
         return $this->safely(fn () => $this->build(), null);
     }
 
+    /**
+     * Spec 317: kinukuwenta ang bawat pinagmulan ng banner at iniimbak (STORE). Ang Bot Health ng echo (ChatEchoes) at ang
+     * mga pumapalyang padala (BotHealth) ay binubuo muna rito, para pareho ang numero ng banner at ng /chatbot/health. Ang
+     * pumalyang pinagmulan ay ang huling mabuti nito (hanggang STORE_SECONDS ang tanda); ang echo na hindi nabuo ay
+     * pumalya rin ang echoes, para hindi lumabas na bago ang lumang sukat.
+     * @return array{failed: array<string, string>, secs: array<string, float>}
+     */
+    public function warm(): array
+    {
+        $now = now()->getTimestamp();
+        $stored = Cache::get(self::STORE);
+        $previous = is_array($stored) ? (array) ($stored['parts'] ?? []) : [];
+        $failed = $secs = $parts = [];
+        $run = function (string $name, callable $fn) use (&$failed, &$secs): mixed {
+            $t = microtime(true);
+            try {
+                return $fn();
+            } catch (Throwable $e) {
+                $failed[$name] = mb_substr($e->getMessage(), 0, 200);
+                return null;
+            } finally {
+                $secs[$name] = round(microtime(true) - $t, 2);
+            }
+        };
+        $part = function (string $name, callable $fn) use ($run, &$parts, &$failed, $previous, $now): void {
+            $lines = isset($failed[$name]) ? null : $run($name, $fn);
+            if (!isset($failed[$name])) {
+                $parts[$name] = ['lines' => (array) $lines, 'at' => $now];
+            } elseif (isset($previous[$name]['at']) && $now - (int) $previous[$name]['at'] <= self::STORE_SECONDS) {
+                $parts[$name] = $previous[$name];
+            }
+        };
+
+        // Ang echo muna: ang sends (BotHealth::problems) at ang echoes ay parehong bumabasa ng naimbak nito.
+        $run('echo_health', fn () => app(ChatEchoes::class)->warm());
+        if (isset($failed['echo_health'])) $failed['echoes'] = $failed['echo_health'];
+        Cache::forget(BotHealth::PROBLEM_CACHE);
+        // Ang mga sukat na gamit ng setup lang (hindi linya): ang dating fallback kapag hindi nabasa.
+        $sending = $run('sending', fn () => array_map(fn ($p) => $this->settings->pageKey($p), app(Chatblast::class)->sendingPages())) ?? [];
+        $selling = $run('selling', fn () => $this->selling());
+        $advertising = $run('advertising', fn () => $this->advertising());
+
+        $sources = [
+            'sends' => fn () => $this->sends(),
+            'meta' => fn () => $this->metaCodes(),
+            'echoes' => fn () => $this->echoes(),
+            'events' => fn () => $this->events(),
+            'slow' => fn () => $this->slow(),
+            'quiet' => fn () => $this->quiet(),
+            'ai' => fn () => $this->ai(),
+            'setup' => fn () => $this->setup($sending, $selling, $advertising),
+            'same_ids' => fn () => $this->sameIds(),
+            'steal' => fn () => $this->steal(),
+        ];
+        foreach (self::PARTS as $name) $part($name, $sources[$name]);
+        // Lahat ng pinagmulan ay pumalya at walang nauna: walang isinusulat (checking pa rin, hindi "walang problema").
+        if ($parts) Cache::put(self::STORE, ['parts' => $parts, 'at' => $now], self::STORE_SECONDS);
+
+        return ['failed' => $failed, 'secs' => $secs];
+    }
+
     private function build(): ?array
     {
-        $own = Cache::remember(self::CACHE, self::CACHE_SECONDS, fn () => [
-            'events' => $this->safely(fn () => $this->events(), []),
-            'slow' => $this->safely(fn () => $this->slow(), []),
-            'quiet' => $this->safely(fn () => $this->quiet(), []),
-            'sending' => $this->safely(fn () => array_map(fn ($p) => $this->settings->pageKey($p), app(Chatblast::class)->sendingPages()), []),
-            // Ang mga row na may parehong page ID: dalawang query, kaya naka-cache rin gaya ng iba (ang banner ay sa bawat screen).
-            'same_ids' => $this->safely(fn () => $this->sameIds(), []),
-            // Ang mga page na may order sa huling ORDER_DAYS araw (isang naka-group na query); null kapag hindi nabasa.
-            'selling' => $this->safely(fn () => $this->selling(), null),
-            // Ang mga page na may ad spend sa huling AD_DAYS araw (isang naka-group na query); null kapag hindi nabasa.
-            'advertising' => $this->safely(fn () => $this->advertising(), null),
-            'ai' => $this->safely(fn () => $this->ai(), []),
-        ]);
-        $echoes = $this->safely(fn () => $this->echoes(), []);
-        $lines = array_merge(
-            $this->safely(fn () => $this->sends(), []),
-            $this->safely(fn () => $this->metaCodes(), []),
-            $echoes,
-            $own['events'], $own['slow'], $own['quiet'], $own['ai'] ?? [],
-            $this->safely(fn () => $this->setup($own['sending'], $own['selling'] ?? null, $own['advertising'] ?? null), []),
-            $own['same_ids'] ?? [],
-            $this->safely(fn () => $this->steal(), []),
-        );
+        $stored = Cache::get(self::STORE);
+        if (!is_array($stored) || !is_array($stored['parts'] ?? null)) {
+            if (Cache::add(self::MISSING_WARNED, 1, self::STORE_SECONDS)) {
+                Log::warning('Problems banner: nothing stored yet; chatbot:problems-warm has not run (is the scheduler running?)');
+            }
+
+            return ['pages' => [], 'urgent' => 0, 'doubles' => false, 'acked' => [], 'checking' => true, 'at' => null, 'stale' => false];
+        }
+        $parts = array_intersect_key($stored['parts'], array_flip(self::PARTS));
+        $lines = array_merge(...array_map(fn ($name) => (array) ($parts[$name]['lines'] ?? []), self::PARTS));
+        $echoes = (array) ($parts['echoes']['lines'] ?? []);
+        $at = $parts ? min(array_map(fn ($p) => (int) ($p['at'] ?? 0), $parts)) : null;
+        $stale = $at !== null && now()->getTimestamp() - $at > self::STALE_SECONDS;
         if (!$lines) return null;
 
         $rank = array_flip(array_keys(self::LEVELS));
@@ -114,7 +181,8 @@ class ProblemsPanel
         // doubles: may linya ng dobleng sagot (ang hindi pula sa echo), para lumabas lang ang paliwanag ng "bago" kapag kailangan.
         // Yellow (spec 273) is a warning about the server, not something to act on now: not urgent, like white.
         return ['pages' => $pages, 'urgent' => count(array_filter($pages, fn ($p) => !in_array($p['level'], ['white', 'yellow'], true))),
-            'doubles' => (bool) array_filter($echoes, fn ($l) => $l['level'] !== 'red'), 'acked' => array_values($acked)];
+            'doubles' => (bool) array_filter($echoes, fn ($l) => $l['level'] !== 'red'), 'acked' => array_values($acked),
+            'checking' => false, 'at' => $at, 'stale' => $stale];
     }
 
     /**

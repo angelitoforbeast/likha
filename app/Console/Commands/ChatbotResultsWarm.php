@@ -51,7 +51,7 @@ class ChatbotResultsWarm extends Command
         }
     }
 
-    private static function unguard(array $guard): void
+    public static function unguard(array $guard): void
     {
         try {
             DB::statement("SET SESSION {$guard[0]} = " . (is_numeric($guard[1]) ? $guard[1] : 0));

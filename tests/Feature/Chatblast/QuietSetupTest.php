@@ -44,8 +44,9 @@ class QuietSetupTest extends ChatblastTestCase
     }
 
     /** Ang buod na linya at ang mga linya ng setup kada page (kulay at text). */
-    private function banner(): ?array
+    private function banner(bool $warm = true): ?array
     {
+        if ($warm) $this->warmProblems(); // spec 317: the scheduler run before the page
         $html = $this->get('/chatbot/inbox')->assertOk()->getContent();
         if (!preg_match('#<div[^>]*data-alert="problems"[^>]*>(.*?)</ol>#s', $html, $m)) return null;
         // Ang mga button ng Acknowledge/Done ay hindi bahagi ng text ng linya.
@@ -94,7 +95,7 @@ class QuietSetupTest extends ChatblastTestCase
         $this->assertSame('white', $this->banner()['pages']['Page Uno']['level']);
 
         $this->sale('Page Uno', 0);
-        $this->travel(ProblemsPanel::CACHE_SECONDS + 1)->seconds();
+        $this->travel(61)->seconds(); // spec 317: the next chatbot:problems-warm run (every minute)
         $b = $this->banner();
         $this->assertSame('⚠ 1 page with problems (1 urgent)', $b['line']);
         $this->assertSame('orange', $b['pages']['Page Uno']['level']);
@@ -134,7 +135,7 @@ class QuietSetupTest extends ChatblastTestCase
         $this->assertSame('orange', $b['pages']['Page 2']['level']);
         $this->assertSame('white', $b['pages']['Page 3']['level']);
 
-        $this->banner();
-        $this->assertCount(1, $orderQueries, 'the next build within 60 s reads the cache');
+        $this->banner(false);
+        $this->assertCount(1, $orderQueries, 'spec 317: a page only reads what the background run stored');
     }
 }
