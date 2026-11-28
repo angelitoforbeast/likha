@@ -1,5 +1,10 @@
 # Plan: spec 314 New orders are sent to TeleSMS
 
+> Superseded in part by amendment 314-1: the send state is in a new table `macro_output_telesms` (primary key
+> `macro_output_id`, `state`, `sent_at`, `ts_date`, timestamps), not in two columns on `macro_output`; the guard against a
+> second job is the insert on that primary key; there is no DDL on `macro_output`. The rest of this plan stands. See the
+> result's Rulings for what changed.
+
 Branch `feat/314-orders-to-telesms` off `origin/main` 90250bd9. Mirrors the Forbeast order sender (`ForbeastOrders`,
 `SendOrderToForbeast`, `order-encode:forbeast-resume`, `/order-encode/forbeast`), but the state lives on the
 `macro_output` row instead of `order_encodes`, because two of the four paths (sheet imports) have no `order_encodes` row.

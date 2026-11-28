@@ -4896,33 +4896,33 @@ Threat model: uploaded files are untrusted (a video cell is a non-negative count
 ### S-314.1 A new order reaches TeleSMS (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-314.1.1 | happy | Given the site is configured and page P is on, when an order for P is created by any of the four paths, then one job is queued after the transaction commits and POSTs the contract body; on 202 `accepted` or 200 `duplicate` the send state becomes `sent` with the time | | |
-| S-314.1.2 | happy | The body: `external_id` `<site>-mo-<id>`, `source` the site, `shop_name` `PAGE`, `customer_name` `FULL NAME` (or `fb_name`), `customer_phone` 10 digits, `item` `ITEM_NAME`, `cod_amount` a number when numeric (omitted otherwise), `ordered_at` `TIMESTAMP` in Asia/Manila, ISO 8601 with offset | | |
-| S-314.1.3 | edge | The macro sheet import does not normalise phones; the sent phone is still normalised and the stored row is not changed | | |
-| S-314.1.4 | edge | A sheet import that re-reads rows already in the table sends only the newly inserted rows, never an updated one | | |
-| S-314.1.5 | edge | The same row queued twice (retry, double dispatch): TeleSMS's `duplicate` counts as sent; no second call | | |
+| S-314.1.1 | happy | Given the site is configured and page P is on, when an order for P is created by any of the four paths, then one job is queued after the transaction commits and POSTs the contract body; on 202 `accepted` or 200 `duplicate` the send state becomes `sent` with the time | `TelesmsOrdersTest::test_s_314_1_1_*` (3), `TelesmsImportsTest::test_s_314_1_1_*` (2) | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.1.2 | happy | The body: `external_id` `<site>-mo-<id>`, `source` the site, `shop_name` `PAGE`, `customer_name` `FULL NAME` (or `fb_name`), `customer_phone` 10 digits, `item` `ITEM_NAME`, `cod_amount` a number when numeric (omitted otherwise), `ordered_at` `TIMESTAMP` in Asia/Manila, ISO 8601 with offset | `TelesmsOrdersTest::test_s_314_1_2_*` (3) | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.1.3 | edge | The macro sheet import does not normalise phones; the sent phone is still normalised and the stored row is not changed | `TelesmsImportsTest::test_s_314_1_3_the_macro_import_phone_is_normalised_when_sent_and_the_stored_row_is_not_changed` | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.1.4 | edge | A sheet import that re-reads rows already in the table sends only the newly inserted rows, never an updated one | `TelesmsImportsTest::test_s_314_1_4_*` (2), `TelesmsOrdersTest::test_s_314_1_4_an_upload_update_or_the_encode_of_an_uploaded_row_is_not_a_new_order_and_sends_nothing_more` | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.1.5 | edge | The same row queued twice (retry, double dispatch): TeleSMS's `duplicate` counts as sent; no second call | `TelesmsOrdersTest::test_s_314_1_5_the_same_row_queued_twice_gives_one_job_and_a_duplicate_answer_counts_as_sent` | 2026-11-28 pass (full suite, 555fa8f8) |
 
 ### S-314.2 Only what should be sent is sent (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-314.2.1 | negative | No `telesms.order_calls` setting, or off (the default): nothing sent, no state written (no `macro_output_telesms` row) | | |
-| S-314.2.2 | negative | `TELESMS_URL` or `TELESMS_ORDER_FEED_KEY` empty: nothing sent, nothing errors | | |
-| S-314.2.3 | negative | Created before the go-live (`telesms.order_feed.since`, empty = off) or `TIMESTAMP` more than 24 h old: not sent (no backlog), at every path | | |
-| S-314.2.4 | negative | Phone not a valid `9XXXXXXXXX` after normalising: not sent; state `skipped:invalid_phone` | | |
-| S-314.2.5 | negative | `STATUS` is `CANNOT PROCEED` when the job runs: not sent; state `skipped:cannot_proceed` | | |
-| S-314.2.6 | edge | A flow test run: no order exists and nothing is sent | | |
+| S-314.2.1 | negative | No `telesms.order_calls` setting, or off (the default): nothing sent, no state written (no `macro_output_telesms` row) | `TelesmsOrdersTest::test_s_314_2_1_*`, `TelesmsImportsTest::test_s_314_2_1_*` | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.2.2 | negative | `TELESMS_URL` or `TELESMS_ORDER_FEED_KEY` empty: nothing sent, nothing errors | `TelesmsOrdersTest::test_s_314_2_2_an_empty_url_or_key_sends_nothing_and_nothing_errors` | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.2.3 | negative | Created before the go-live (`telesms.order_feed.since`, empty = off) or `TIMESTAMP` more than 24 h old: not sent (no backlog), at every path | `TelesmsOrdersTest::test_s_314_2_3_*` (2), `TelesmsImportsTest::test_s_314_2_3_*` (all four paths) | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.2.4 | negative | Phone not a valid `9XXXXXXXXX` after normalising: not sent; state `skipped:invalid_phone` | `TelesmsOrdersTest::test_s_314_2_4_a_phone_that_is_not_ten_digits_after_normalising_is_not_sent_and_is_marked` | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.2.5 | negative | `STATUS` is `CANNOT PROCEED` when the job runs: not sent; state `skipped:cannot_proceed` | `TelesmsOrdersTest::test_s_314_2_5_cannot_proceed_when_the_job_runs_is_not_sent` | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.2.6 | edge | A flow test run: no order exists and nothing is sent | `TelesmsOrdersTest::test_s_314_2_6_a_flow_test_run_creates_no_order_and_sends_nothing` | 2026-11-28 pass (full suite, 555fa8f8) |
 
 ### S-314.3 Failures are handled without hurting orders (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-314.3.1 | negative | 408, 429, 5xx or timeout: retried with backoff (30 s … 30 min) until 6 h after the order, then `gave_up` (also when the worker restarts mid-backoff) | | |
-| S-314.3.2 | negative | 401 or 403: sending pauses for the site and resumes after a successful probe; queued orders wait, none dropped within the 6 h | | |
-| S-314.3.3 | negative | 422: no retry; state `failed:422` with the field list from the answer | | |
-| S-314.3.4 | edge | TeleSMS down: creating orders is never slowed or failed; the send is a queued job after commit and its errors never reach the order path | | |
-| S-314.3.5 | edge | The send state lives in `macro_output_telesms` (amendment 314-1); `macro_output` is never written, so its `updated_at` never changes | | |
+| S-314.3.1 | negative | 408, 429, 5xx or timeout: retried with backoff (30 s … 30 min) until 6 h after the order, then `gave_up` (also when the worker restarts mid-backoff) | `TelesmsFailuresTest::test_s_314_3_1_*` (3, one with 6 data sets; A1 worker restart) | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.3.2 | negative | 401 or 403: sending pauses for the site and resumes after a successful probe; queued orders wait, none dropped within the 6 h | `TelesmsFailuresTest::test_s_314_3_2_*` (4) | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.3.3 | negative | 422: no retry; state `failed:422` with the field list from the answer | `TelesmsFailuresTest::test_s_314_3_3_a_refusal_is_not_retried_and_keeps_the_status_and_field_list` (7 data sets) | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.3.4 | edge | TeleSMS down: creating orders is never slowed or failed; the send is a queued job after commit and its errors never reach the order path | `TelesmsOrdersTest::test_s_314_3_4_telesms_down_or_a_broken_queue_never_slows_or_fails_the_order` | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.3.5 | edge | The send state lives in `macro_output_telesms` (amendment 314-1); `macro_output` is never written, so its `updated_at` never changes | `TelesmsOrdersTest::test_s_314_3_5_writing_the_state_never_changes_updated_at` | 2026-11-28 pass (full suite, 555fa8f8) |
 
 ### S-314.4 The owner can switch it per page and see what happened (P2)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-314.4.1 | happy | `/chatblast/page-settings`: `telesms.order_calls` set on/off per page, validated like other keys, change logged (who, when) | | |
-| S-314.4.2 | happy | An admin sees per day how many were sent, skipped (by reason), failed and gave up, and resends a failed or gave-up order, on a page like `/order-encode/forbeast` (English UI) | | |
+| S-314.4.1 | happy | `/chatblast/page-settings`: `telesms.order_calls` set on/off per page, validated like other keys, change logged (who, when) | `TelesmsPageTest::test_s_314_4_1_the_grid_sets_telesms_order_calls_on_or_off_per_page_validated_and_logged` | 2026-11-28 pass (full suite, 555fa8f8) |
+| S-314.4.2 | happy | An admin sees per day how many were sent, skipped (by reason), failed and gave up, and resends a failed or gave-up order, on a page like `/order-encode/forbeast` (English UI) | `TelesmsPageTest::test_s_314_4_2_*` (4) | 2026-11-28 pass (full suite, 555fa8f8) |
