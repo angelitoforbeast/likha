@@ -94,6 +94,9 @@ class MetaAdsController extends Controller
             'mine'       => $connections->get((int) Auth::id()) !== null,
             'write_mode' => Sync::writeMode(),
             'schedule'   => Sync::schedule(),
+            // Spec 323: minutes from the last sync (null = the schedule times) and the next automatic sync, Manila H:i.
+            'interval'   => Sync::interval(),
+            'next_run'   => Sync::nextRun()?->format('H:i'),
             'is_ceo'     => $isCeo,
             // Ang Meta app ng site (spec 281), CEO lang. Walang secret dito: Set / Not set lang.
             'app'        => $isCeo ? [
@@ -309,14 +312,25 @@ class MetaAdsController extends Controller
     {
         $this->checkAccess();
         if ($this->getNormalizedRole() !== 'CEO') abort(403);
+        // Spec 323: the interval is typed on the page, so it is taken only as whole minutes, 0 (off) or 15 to 1440. A
+        // refused value refuses the whole form: nothing is saved and the old values stay.
+        $intervalError = 'Interval: whole minutes from ' . Sync::INTERVAL_MIN . ' to ' . Sync::INTERVAL_MAX . ' (empty or 0 = use the schedule times).';
         $data = $request->validate([
-            'write_mode' => 'required|in:on,off',
-            'schedule'   => ['nullable', 'string', 'max:200', 'regex:/^\s*([01]\d|2[0-3]):[0-5]\d(\s*,\s*([01]\d|2[0-3]):[0-5]\d)*\s*$/'],
-        ]);
+            'write_mode'       => 'required|in:on,off',
+            'schedule'         => ['nullable', 'string', 'max:200', 'regex:/^\s*([01]\d|2[0-3]):[0-5]\d(\s*,\s*([01]\d|2[0-3]):[0-5]\d)*\s*$/'],
+            'interval_minutes' => ['nullable', 'regex:/^\d{1,5}$/', function ($attr, $value, $fail) use ($intervalError) {
+                $min = (int) $value;
+                if ($min !== 0 && ($min < Sync::INTERVAL_MIN || $min > Sync::INTERVAL_MAX)) $fail($intervalError);
+            }],
+        ], ['interval_minutes.*' => $intervalError]);
 
         Sync::setWriteMode($data['write_mode'] === 'on');
         if (!empty($data['schedule'])) Sync::setSchedule($data['schedule']);
-        Connections::event('write mode ' . $data['write_mode'] . ' (' . implode(', ', Sync::schedule()) . ')', Auth::id());
+        // A form without the field (a page opened before spec 323) leaves the interval as it is.
+        if ($request->has('interval_minutes')) Sync::setInterval(($data['interval_minutes'] ?? null) === null ? null : (int) $data['interval_minutes']);
+        $interval = Sync::interval();
+        Connections::event('write mode ' . $data['write_mode'] . ' (' . implode(', ', Sync::schedule()) . ')'
+            . ($interval ? " every {$interval} min from the last sync" : ''), Auth::id());
 
         return $this->back()->with('status', 'Meta Ads write mode: ' . $data['write_mode']);
     }

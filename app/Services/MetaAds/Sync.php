@@ -20,6 +20,11 @@ class Sync
 {
     public const WRITE_MODE = 'meta_ads.write_mode';
     public const SCHEDULE = 'meta_ads.schedule';
+    public const INTERVAL = 'meta_ads.interval_minutes';
+    public const INTERVAL_MIN = 15;
+    public const INTERVAL_MAX = 1440;
+    /** The withoutOverlapping window of the meta-ads:sync entry in routes/console.php. */
+    public const OVERLAP_MINUTES = 120;
     /**
      * Ang mga ad account na binabasa: JSON {selected: [ID…], seen: [ID…]} (CEO, Marketing at Marketing - OIC ang pumipili).
      * Ang account na wala pa sa seen (bago) ay naka-check; ang inalisan ng check ay nananatiling wala. Walang naka-save =
@@ -62,6 +67,71 @@ class Sync
     public static function setSchedule(string $times): void
     {
         AppSetting::set(self::SCHEDULE, implode(',', array_map('trim', explode(',', $times))));
+    }
+
+    /**
+     * Spec 323: minutes between automatic syncs, counted from the last sync's start (manual or automatic). When set it
+     * replaces the schedule times. Off (null): empty, 0, or anything that is not a whole number from 15 to 1440, so a
+     * bad stored value falls back to the few schedule times instead of hitting Meta more often.
+     */
+    public static function interval(): ?int
+    {
+        $raw = trim((string) self::setting(self::INTERVAL));
+        if (!preg_match('/^\d+$/', $raw)) return null;
+        $min = (int) $raw;
+
+        return $min >= self::INTERVAL_MIN && $min <= self::INTERVAL_MAX ? $min : null;
+    }
+
+    /** null or 0 = off (the schedule times are used). */
+    public static function setInterval(?int $minutes): void
+    {
+        AppSetting::set(self::INTERVAL, $minutes ? (string) $minutes : '');
+    }
+
+    /** The last sync: the newest ads_manager_api row by its start (created_at), whatever started it and however it ended. */
+    public static function lastRun(): ?UploadLog
+    {
+        return UploadLog::where('type', self::LOG_TYPE)->orderByDesc('created_at')->orderByDesc('id')->first();
+    }
+
+    /**
+     * When the next interval sync is due: the minute of the last start plus the interval (whole minutes, so a start a
+     * few seconds into 05:05 still makes 06:05 due on the 06:05 tick). No sync yet = due now. null = interval off.
+     */
+    public static function nextDue(): ?Carbon
+    {
+        $interval = self::interval();
+        if ($interval === null) return null;
+        $last = self::lastRun();
+
+        return $last ? $last->created_at->copy()->timezone('Asia/Manila')->startOfMinute()->addMinutes($interval)
+            : Carbon::now('Asia/Manila')->startOfMinute();
+    }
+
+    /**
+     * Whether the scheduler tick at now starts an interval sync: the interval is due and no sync is still queued or
+     * running. A run unfinished for longer than the scheduler's overlap window (routes/console.php, 120 min) is taken
+     * as dead, so it does not block the syncs for good.
+     */
+    public static function intervalDue(): bool
+    {
+        $due = self::nextDue();
+        $now = Carbon::now('Asia/Manila');
+        if ($due === null || $now->copy()->startOfMinute()->lt($due)) return false;
+
+        return !UploadLog::where('type', self::LOG_TYPE)->whereIn('status', ['queued', 'processing'])->whereNull('finished_at')
+            ->where('created_at', '>', $now->copy()->subMinutes(self::OVERLAP_MINUTES))->exists();
+    }
+
+    /** The next automatic sync for the page, Manila: the due time, or the next tick when it is already due. */
+    public static function nextRun(): ?Carbon
+    {
+        $due = self::nextDue();
+        if ($due === null) return null;
+        $tick = Carbon::now('Asia/Manila')->startOfMinute()->addMinute();
+
+        return $due->lt($tick) ? $tick : $due;
     }
 
     /**
