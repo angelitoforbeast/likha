@@ -382,6 +382,13 @@ return [
         'secret' => env('FORBEAST_SITE_SECRET'),
     ],
 
+    // Spec 314: ang TeleSMS (SMS at telemarketing ng may-ari) na tumatanggap ng bagong order para sa confirmation call.
+    // Iisang key kada site; walang laman ang alinman = walang ipinapadala. Hindi kailanman naka-log o nasa database.
+    'telesms' => [
+        'url' => env('TELESMS_URL'),
+        'order_feed_key' => env('TELESMS_ORDER_FEED_KEY'),
+    ],
+
     // Read-only RTS check feed (/api/owner/rts-check); walang laman = 401 sa lahat.
     'rts_check' => [
         'key' => env('RTS_CHECK_KEY'),
