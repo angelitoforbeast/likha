@@ -13,41 +13,47 @@ To be filled in.
 
 - Stage 0 (spec and result committed): done, e8954af3.
 - Stage 0b (plan): done, 7503683e. The reviewer answered "go" with the five rulings below (the message to the reviewer was held; the reviewer read the plan from git).
-- Part B Phase 1 (Supply Corner, investigate): done, 17360761, cause below. result updated: Supply Corner cause. Waiting for the OK before any fix. (The message to the reviewer was held and expired; the cause is in git.)
+- Part B Phase 1 (Supply Corner, investigate): first report 17360761 (a second spelling), ruled out by the reviewer's incepxion data (one spelling, `get()` now `on`). Second report: the read/write race below. result updated: Supply Corner cause (race). Waiting for the OK before any fix.
 - Part A (body): done, 4da049a2 and 8e3724a0. Red, watched before the code: `TelesmsDetailsTest` on 2ed68f27 code — 12 tests, 1 error (`Call to undefined method App\Services\OrderEncode\TelesmsOrders::details()`), 9 failures, each "Failed asserting that two arrays are identical" with the missing `province` / `city` / `barangay` / `address` / `details` lines in the diff. Two tests were green before the code, as expected: `test_s_316_2_3_no_details_key_when_there_is_no_whitelisted_line` (the 314 body is unchanged when there is nothing to add) and `test_s_316_3_2_...` (314's `fields()` already keeps `details.quantity` and `province`). The four path tests (S-316.3.3) were watched red with `TelesmsOrders.php` set back to 2ed68f27: 4 failures, the place and `details` keys missing; then green. Green: `TelesmsDetailsTest` 12 passed (206 assertions); every TeleSMS test (`--filter Telesms`) 62 passed (577 assertions).
 - result updated: Part A body.
 
 ## Supply Corner: the cause (Phase 1)
 
-**Cause, from the code:** `PageSettings` finds a page's rows in SQL but caches them under a PHP key, and the two compare names differently. When the page's first recorded `page_name` is spelled differently from the name passed to `get()` in a way SQL ignores but the PHP key keeps, a write clears the cache under the wrong key. The reader then gets the old cached map without `telesms.order_calls` for up to 10 minutes (`CACHE_TTL` 600 s) after each write.
+**Data from incepxion (the reviewer, read-only, well over 10 minutes after the set at 13:26:15 UTC):** there is one spelling only, `Supply Corner` (hex `537570706C7920436F726E6572`). The page's first rows are ids 33130–33149, created 2026-11-10. The telesms row 339773 is active (source office). `get('Supply Corner','telesms','order_calls')` now returns `'on'`. So the first hypothesis below (a second spelling) is **ruled out for this incident**, and the null was a stale cached map that expired on its own within `CACHE_TTL` (600 s).
 
-- `pageQuery($page)` (`app/Services/PageSettings.php:93`) matches `LOWER(TRIM(page_name)) = pageKey($page)`. On MySQL this runs in the column's collation (`utf8mb4_unicode_ci`, `config/database.php:55`): case- and accent-insensitive, trailing spaces ignored (PAD SPACE), NBSP the same as a space, zero-width characters ignored.
-- The cache key is `'page-settings:v2:' . sha1(pageKey($page))` (`:274`). `pageKey` is PHP: `trim` first, then every `\s+` (Unicode) to one space, then `mb_strtolower` (`:83-91`). `trim` does not remove an NBSP, so `"Supply Corner\u{00A0}"` becomes `"supply corner "` (with a trailing space), and its key differs from that of `"Supply Corner"`.
-- `set()` finds the current rows with `pageQuery` (SQL), so `set('Supply Corner', …)` matches the rows of the other spelling. If the value is the same, it answers `unchanged`. A new row is written under the first recorded spelling (`:181`, `pageQuery(...)->orderBy('id')->value('page_name')`), not the given name.
-- The only cache clear is the model's `saved`/`deleted` event, `PageSettings::forget($row->page_name)` (`app/Models/PageSetting.php:41-42`). That clears the recorded spelling's key, never the key `get('Supply Corner')` reads. A busy page has that other key warm, because every bot read fills it.
+**Cause, from the code: a read that runs at the same moment as the write caches the old map after the write has cleared it.**
+- `map()` (`app/Services/PageSettings.php`, `Cache::remember(cacheKey, 600, query)`) works in three steps: cache miss, then the `page_settings` query, then a cache put.
+- `set()` clears the cache only through the model's `saved` event, `PageSettings::forget()`. It runs once inside the transaction and once more in `DB::afterCommit`.
+- Suppose another process reads the page (the bot, Upload to macro, any job; Supply Corner is a busy page). Its query runs **before** the set commits, so it sees no `telesms.order_calls`. If its put lands **after** the set's forgets, nothing clears the cache again. The old map is then served for 600 s to every reader on the site, whatever its process.
+- A second `set()` with the same value returns `unchanged` and writes nothing (`:172-174`), so there is no `saved` event and no forget. Retrying the set cannot heal it. That is exactly the reported state: `unchanged`, the row active, `get()` null, then `on` after the TTL.
+- The window is short (one query plus building the map), so it hits rarely and only on pages being read while they are written. That is why only one of the pages turned on reads back null.
+- A reader inside a database transaction (InnoDB REPEATABLE READ) can widen the window: its snapshot can be older than the write's commit while its cache put comes after it.
 
-**Evidence:** `tests/Feature/PageSettings/SupplyCornerReadBackTest.php`, 3 passed (22 assertions):
-- `test_S_316_4_1_supply_corner_on_a_fresh_db_reads_back_on_after_set_and_again_after_unchanged`: with one plain spelling, the name itself is not the cause. Warm cache, `set` gives `created` and then `on`; a second `set` gives `unchanged` and then `on`.
-- `test_S_316_4_1_no_key_rule_or_page_rule_touches_telesms_order_calls_or_supply_corner`: `isSystemKey`, `isDetailKey` and `keyLike` are false; `validate` passes; `pageKey('Supply Corner')` = `supply corner`. A grep of `app/` finds no rule matching `Supply` or `Corner` in a page name. A grep finds no write to `page_settings` that skips the model (query-builder `update`/`insert`/`delete`), so the "cache never cleared by a bypassing write" hypothesis is out.
-- `test_S_316_4_1_repro_a_first_spelling_that_sql_matches_but_the_cache_key_does_not_reads_back_null`: the test seeds an older row with `page_name` `"Supply Corner\u{00A0}"`. SQLite compares bytes, so this test swaps SQLite's `LOWER` for one that treats NBSP and trailing spaces as MySQL's collation does. The page is then read, as a bot would read it. `set('Supply Corner','telesms','order_calls','on', source: 'office')` gives `created` under `"Supply Corner\u{00A0}"`, with two different cache keys. The second `set` gives `unchanged`, and there is one active row. Output:
+**Evidence:** `tests/Feature/PageSettings/SupplyCornerReadBackTest.php`, 5 passed (32 assertions):
+- `test_S_316_4_1_repro_a_read_that_queried_before_the_set_committed_caches_the_old_map_after_the_forget`: plain `Supply Corner` on a fresh DB. The test runs the steps in a fixed order in one process: the reader's `SELECT` runs (`DB::listen`, rows already fetched); then the office's `set()` runs and commits; then the reader's put. Output:
   ```
-  S-316.4.1 repro: get('Supply Corner', telesms, order_calls) right after the set = NULL
-  S-316.4.1 repro: the same get() 601 s later = 'on'
+  S-316.4.1 race: the office's set() between the reader's query and its cache put = created
+  S-316.4.1 race: get() in the next request, after the unchanged set = NULL
+  S-316.4.1 race: the same get() 601 s later = 'on'
   ```
-  This is exactly the reported state: `unchanged`, an active row, `get()` null.
+- `test_S_316_4_1_the_same_process_memo_and_the_saved_event_are_not_the_cause` (the reviewer's first two leads):
+  - In one process with the memo and the cache warm, `set()` clears the reader's cache key (`saved` fires), and `get()` right after it reads `on`.
+  - A grep of `app/` finds no write to `page_settings` that skips the model, so `saved` always fires. The only exception is `BotcakeStressPage`'s delete of a stress page.
+- `test_S_316_4_1_supply_corner_on_a_fresh_db_reads_back_on_after_set_and_again_after_unchanged`: without a concurrent reader, the name reads back `on`, including after an `unchanged` set.
+- `test_S_316_4_1_no_key_rule_or_page_rule_touches_telesms_order_calls_or_supply_corner`: no system-key, detail-key, key-like or page rule applies. A grep of `app/` finds no rule matching `Supply` or `Corner`.
+- `test_S_316_4_1_repro_a_first_spelling_that_sql_matches_but_the_cache_key_does_not_reads_back_null`: the first hypothesis. Not this incident (the data rules it out), but a real, latent rule. The SQL match (MySQL `utf8mb4_unicode_ci`) is looser than the PHP cache key (`pageKey`). A page whose first recorded `page_name` differs only by a trailing NBSP, a zero-width character or an accent is written under that spelling and cleared under its key, never the reader's. Kept as a test and fixed with the same change.
 
-**Not proven yet:** that the real incepxion row has such a spelling. The reviewer's read-only `HEX(page_name)` settles it. If `get()` now (more than 10 minutes after the last write) reads `on`, that matches this cause. If it still reads null, the cause is something else, and I go back to Phase 1.
+**Other page names that can hit the rule:** the race is not about the name. Any page whose settings are read while they are written can hit it, and busy pages are the most likely. The latent spelling rule can hit only a page whose recorded `page_name` has a non-ASCII space, a zero-width character or an accent. Read-only list: `SELECT DISTINCT page_name, HEX(page_name) FROM page_settings WHERE CHAR_LENGTH(page_name) <> LENGTH(page_name)`.
 
-**Other page names that can hit the same rule:** any page whose recorded `page_name` (first row by id) and the spelling the code reads with (Botcake page map, `macro_output.PAGE`, a typed name) differ only by something MySQL's collation ignores but `pageKey` keeps:
-- a leading or trailing NBSP or other Unicode space (U+00A0, U+2000–U+200A, U+202F, U+205F, U+3000), which `trim` leaves and the collapse turns into an edge space;
-- a zero-width character (U+200B–U+200D, U+2060, U+FEFF);
-- an accent or a compatibility form (`é` vs `e`, full-width letters).
-Pure-ASCII names cannot hit it: for them `pageKey` and the SQL compare agree. Read-only query to list candidates on each site: `SELECT DISTINCT page_name, HEX(page_name) FROM page_settings WHERE CHAR_LENGTH(page_name) <> LENGTH(page_name)` (any non-ASCII name), and the same on `macro_output.PAGE`.
-
-**Fix options for Phase 2 (after the OK):**
-- A, recommended as the smallest: `set()` and `deactivate()` also clear the cache key of the name they were given and of every recorded spelling that `pageQuery` matches, after commit. This is a few lines inside `PageSettings`, and no key changes for any page. It covers the office case (writer and reader use the same name) and readers that use any recorded spelling. A reader with a third, never-recorded spelling is still stale for up to 10 minutes.
-- B: `normPage` collapses Unicode whitespace before `trim` and drops zero-width characters, so these spellings share one cache key. It covers the whitespace and zero-width cases fully, but not accents. It changes `pageKey` (197 call sites), though only for names with such characters.
-
+**Fix options for Phase 2 (after the OK), all inside `PageSettings`:**
+- **A, recommended.** It closes the race and the latent rule:
+  - A generation number per page, kept in the cache and bumped by every write after it commits (in `forget()`), is part of the cache key.
+  - A reader reads the generation before its query and puts its map under that generation. A put from before a write then lands under the old generation, and no reader looks there again.
+  - An `unchanged` set also bumps it, so a retry always heals.
+  - No cache put from inside an open database transaction (memo only).
+  - `set()` also clears the given name's key as well as the recorded spelling's key.
+  - Cost: one more cache read on each memo miss (`Cache::many` of the generation and the map), and `preload()` reads the generations too. About 20 lines.
+- **B, smaller, not race-free.** An `unchanged` set also clears the cache, so the office's retry would have healed it; and `CACHE_TTL` goes from 600 s to 60 s. This bounds a stale read to 1 minute, but the race stays.
 ## Case table
 
 | Case | Test | Result |
