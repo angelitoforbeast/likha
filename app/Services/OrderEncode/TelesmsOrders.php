@@ -55,7 +55,22 @@ class TelesmsOrders
     private const READY_KEY = 'telesms-orders:ready';
 
     private const STATE_LENGTH = 191;
-    private const COLUMNS = ['id', 'PAGE', 'FULL NAME', 'fb_name', 'PHONE NUMBER', 'ITEM_NAME', 'COD', 'TIMESTAMP', 'STATUS', 'created_at'];
+    private const COLUMNS = ['id', 'PAGE', 'FULL NAME', 'fb_name', 'PHONE NUMBER', 'ITEM_NAME', 'COD', 'TIMESTAMP', 'STATUS', 'created_at',
+        'PROVINCE', 'CITY', 'BARANGAY', 'ADDRESS', 'SHOP DETAILS', 'shop_details'];
+
+    /** Spec 316: ang lugar ng order (field ng kontrata => [column, haba]); ang blangko ay hindi ipinapadala. */
+    private const PLACES = ['province' => ['PROVINCE', 120], 'city' => ['CITY', 120], 'barangay' => ['BARANGAY', 120], 'address' => ['ADDRESS', 255]];
+
+    /**
+     * Spec 316: ang mga linya ng SHOP DETAILS na ipinapadala bilang details (ang pinili ng customer: ang pangalan ng item sa
+     * JNT dashboard, ang presyo at ang dami). Ang ibang linya (PAGE, at anumang tina-type) ay hindi kailanman ipinapadala, at
+     * walang ibang column ng macro_output ang napupunta sa details (usapan, AI, PSID, ad, log, status).
+     */
+    public const DETAIL_LINES = ['ITEM', 'PRICE', 'QUANTITY'];
+    /** Ang kontrata ng details (TeleSMS 077). */
+    private const DETAILS_MAX = 40;
+    private const DETAIL_KEY_LENGTH = 40;
+    private const DETAIL_VALUE_LENGTH = 500;
 
     public function __construct(private PageSettings $settings)
     {
@@ -329,9 +344,55 @@ class TelesmsOrders
         if ($item !== '') $body['item'] = $item;
         $cod = self::amount((string) $row->COD);
         if ($cod !== null) $body['cod_amount'] = $cod;
+        foreach (self::PLACES as $field => [$column, $length]) {
+            $place = self::clean((string) $row->{$column}, $length);
+            if ($place !== '') $body[$field] = $place;
+        }
+        $shop = trim((string) $row->{'SHOP DETAILS'}) !== '' ? (string) $row->{'SHOP DETAILS'} : (string) $row->shop_details;
+        $details = self::details($shop);
+        if ($details) $body['details'] = $details;
         $body['ordered_at'] = $at->setTimezone('Asia/Manila')->format('Y-m-d\TH:i:sP');
 
         return $body;
+    }
+
+    /**
+     * Spec 316: ang details mula sa mga linyang "LABEL: value" ng $shop, ang mga label sa $labels lang (hindi pinapansin ang
+     * laki ng titik), sa ayos ng $labels. Ang key ay ang label sa mga character ng kontrata ([A-Za-z0-9 _.-], ang iba ay
+     * espasyo, hanggang 40); ang value ay valid na UTF-8, trim, hanggang 500. Ang blangko ay wala (walang null); ang unang
+     * linya ang masusunod sa parehong label; hanggang 40.
+     * @param array<int, string> $labels
+     * @return array<string, string>
+     */
+    public static function details(string $shop, array $labels = self::DETAIL_LINES): array
+    {
+        $want = [];
+        foreach ($labels as $label) $want[mb_strtoupper(trim($label), 'UTF-8')] ??= $label;
+        $found = [];
+        foreach (preg_split('/\R/u', self::clean($shop, PHP_INT_MAX)) ?: [] as $line) {
+            if (!preg_match('/^\s*([^:]+?)\s*:(.*)$/u', $line, $m)) continue;
+            $label = mb_strtoupper($m[1], 'UTF-8');
+            if (!isset($want[$label]) || isset($found[$label])) continue;
+            $value = self::clean($m[2], self::DETAIL_VALUE_LENGTH);
+            if ($value !== '') $found[$label] = $value;
+        }
+
+        $out = [];
+        foreach ($want as $label => $original) {
+            if (!isset($found[$label]) || count($out) >= self::DETAILS_MAX) continue;
+            // Pagkatapos palitan ang ibang character, ASCII na lang ang key: substr ay ligtas.
+            $key = trim((string) preg_replace('/ {2,}/', ' ', (string) preg_replace('/[^A-Za-z0-9 _.-]+/', ' ', $original)));
+            $key = rtrim(substr($key, 0, self::DETAIL_KEY_LENGTH));
+            if ($key !== '' && !isset($out[$key])) $out[$key] = $found[$label];
+        }
+
+        return $out;
+    }
+
+    /** Valid na UTF-8, trim, hanggang $length na character, trim ulit (ang putol ay hindi nag-iiwan ng espasyo sa dulo). */
+    private static function clean(string $value, int $length): string
+    {
+        return trim(self::cut(trim($value), $length));
     }
 
     /** Ang source ng kontrata (likha o incepxion): ang site ng ref kapag isa sa dalawa, kung hindi ay ayon sa app.url. */
