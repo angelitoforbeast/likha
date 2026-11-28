@@ -34,8 +34,8 @@ class PageRestrictionDeadlockTest extends BotcakeApiTestCase
             public function set(string $page, string $provider, string $key, string $value, bool $secret = false, ?int $userId = null, bool $system = false, ?string $source = null): array
             {
                 $this->calls++;
-                if (isset($this->before[$this->calls])) ($this->before[$this->calls])($this);
                 $this->wrote[] = $key;
+                if (isset($this->before[$this->calls])) ($this->before[$this->calls])($this);
 
                 return parent::set($page, $provider, $key, $value, $secret, $userId, $system, $source);
             }

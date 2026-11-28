@@ -422,7 +422,7 @@ class TelesmsAfterEncodeTest extends TelesmsTestCase
 
     public function test_s_319_5_rows_made_outside_the_encode_flow_are_still_queued_at_once(): void
     {
-        $row = $this->newOrder(); // the generic queue(), as both sheet imports call it
+        $row = $this->newOrder(); // the generic queue() (since spec 320 the sheet imports wait too: TelesmsImportWaitTest)
         $this->assertSame(TelesmsOrders::QUEUED, $this->state($row));
         $job = Queue::pushed(SendOrderToTelesms::class)->sole();
         $this->assertFalse($job->backstop);

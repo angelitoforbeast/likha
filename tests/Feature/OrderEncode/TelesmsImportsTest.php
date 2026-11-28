@@ -118,7 +118,8 @@ class TelesmsImportsTest extends TelesmsTestCase
         $this->assertSame('updated', $this->likha($this->likhaRow(), 12));
         $this->assertSame('updated', $this->likha($this->likhaRow(), 12));
 
-        Queue::assertPushed(SendOrderToTelesms::class, 1);
+        // Spec 320: the insert's delayed release and the one send it released; the re-reads push nothing.
+        Queue::assertPushed(SendOrderToTelesms::class, 2);
         $this->sendJobs();
         $this->assertCount(1, $this->posts());
     }
