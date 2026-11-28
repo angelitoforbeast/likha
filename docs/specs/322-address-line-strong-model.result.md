@@ -52,7 +52,7 @@ and the stories.
   - `app/Services/OrderEncode/AddressLineWriter.php`: the strong model. `SYSTEM` is the dry run's `$SYS` byte for byte (checked with a
     script: identical, 2308 bytes), `SCHEMA`, `input()` (the three blocks of `$mk`), `request()` (Responses API, strict json_schema
     `address_line`, effort medium, store false), `write()` (Astra's model `engineSettings()['model']` and key `resolveApiKey()`, 2 tries,
-    120 s each, schema check, `stripPhone` = the dry run's `$stripPhone`, `AddressLine::isReal`, the 250 cut through
+    120 s each, schema check, `stripPhone` = the dry run's `$stripPhone` plus the reviewer's fix (a leftover "+" or contact label is dropped), `AddressLine::isReal`, the 250 cut through
     `AddressLandmark::compose`), `cost()` (the `ai_checker_prices`, like Astra and the dry run). No batching, metrics or fallback.
   - `app/Console/Commands/OrderEncodeAddressLineBacktest.php`: `order-encode:address-line-backtest {--limit=50} {--from=} {--to=}`.
 - **Changed:**
@@ -93,7 +93,7 @@ and the stories.
 ## Evidence per done-when item
 
 **1. A test for every case, named after its case ID; full suite vs 0c9c0cce.**
-- `--filter S_322`: 129 tests, 706 assertions, all pass. Every case S-322.1.1 … S-322.7.2 has at least one test whose name starts with its case ID
+- `--filter S_322`: 132 tests, 724 assertions, all pass (after the stripPhone fix, `HEADSHA`; 129 / 706 at e3a86b40). Every case S-322.1.1 … S-322.7.2 has at least one test whose name starts with its case ID
   (S-322.5.1–5.5 share `test_S_322_5_1_to_5_*` with data sets named after each case).
 - Full suite, base 0c9c0cce (run in a scratch copy of the base, same vendor): **6835 tests, 3 failures, 15 skipped**. Red at the base:
   - `ExampleTest::test_the_application_returns_a_successful_response`
@@ -155,7 +155,8 @@ Checked and left alone:
 
 ## Story changes
 - The slice is added as written in the spec. Two notes in the rows: S-322.2.8 states the longest code is 38 characters (the spec's 29 is
-  `Full Address and Address Line`); S-322.1.3 uses "contact: 09171234567" for the label-and-phone data set (see the stripPhone ruling).
+  `Full Address and Address Line`); S-322.1.3 has the data sets "contact: 09171234567", and, from the reviewer's ruling on the stripPhone gap, "contact: +63 917 123 4567",
+  "cp: +639171234567" (both an Address Line code) and "Prk 2, near school, +63 917 123 4567" ("Prk 2, near school").
 - Existing tests changed: `EncodeWaitBuilderTest::test_S_315_1_the_variable_picker_lists_order_missing_with_help` and
   `test_S_315_3_the_form_summary_port_label_and_help_explain_the_wait_and_order_missing` assert the old help text; updated to the new text
   (S-322.3.9). `EncodeWaitTest` uses the new fake trait for its two S-322 tests; its S-315 tests are unchanged.
@@ -188,9 +189,13 @@ Checked and left alone:
 - Ruling: in live, Astra keeps ADDRESS only on a row whose line the strong model decided (the code has Address Line, or the row's last done encode
   has `line_missing`); other rows (imports, rows from before) keep today's Astra ADDRESS logic, with the new code when no real line — S-322.4.4 and
   "do not change the Astra place logic" — cost if wrong: an imported row in live may still get Astra's form line.
-- Ruling: `$stripPhone` is copied exactly. **Gap, not built (question):** "contact: +63 917 123 4567" leaves "contact: +" (the `+` is not in the trim
-  set), and that passes `isReal`, so such a line would be written. A one-character fix (add `+` to the trim) would change the tested function; asking
-  before building. The S-322.1.3 data set uses "contact: 09171234567" instead.
+- Ruling: `$stripPhone` is copied exactly except for one fix. **Fixed (the reviewer's ruling):** "contact: +63 917 123 4567" used to leave "contact: +",
+  which passed `isReal`. Now `+` is in the trim set, and a contact label left dangling by the strip (cp, cel, cell, cellphone, contact, phone,
+  mobile, tel, gcash, at the end of the line, up to 3 in a row) is dropped. The rest of the function is unchanged.
+  - Red first (`36718497` on `e3a86b40`): `test_S_322_1_3_…` data set "a label and a +63 phone with spaces" → `Failed asserting that two strings are
+    identical.` (`-''` `+'contact: +'`). The data set "a line, then a +63 phone" was red too (`+'Prk 2, near school, +'`).
+  - "cp: +639171234567" was already held at e3a86b40, because `isReal` rejects "cp: +".
+  - Commit `HEADSHA`.
 - Ruling: `AddressLineCode::with()` turns a non-place code (TO FIX, blank) plus a missing line into `Address Line`, and the Astra intent codes
   (CANCEL?, INQUIRY?) keep their own code — S-322.2.5 "the Address Line code wins" — no cost.
 - Ruling: shadow's would-be code: the place code with Address Line when the line is not accepted; TO FIX when another (non-R7) hold exists; else

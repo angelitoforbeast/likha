@@ -153,8 +153,8 @@ class AddressLineWriter
 
     /**
      * Ang $stripPhone ng dry run: inaalis ang phone ng order (sa anumang anyo: 09…, 9…, 639…, may espasyo) at ang anumang
-     * mukhang phone (7+ na digit, 09XX XXX XXXX, may label na cp/contact/phone…). @return array{0: string, 1: bool} ang line, at
-     * kung may inalis
+     * mukhang phone (7+ na digit, 09XX XXX XXXX, may label na cp/contact/phone…). Dagdag sa dry run: ang "+" at ang nakabitin na
+     * label ng contact na naiwan ng strip ay tinatanggal din. @return array{0: string, 1: bool} ang line, at kung may inalis
      */
     public static function stripPhone(string $line, string $phone): array
     {
@@ -198,7 +198,14 @@ class AddressLineWriter
         $line = preg_replace('/\s+/u', ' ', $line);
         $line = preg_replace('/\s*,\s*/u', ', ', $line);
         $line = preg_replace('/(,\s*){2,}/u', ', ', $line);
-        $line = trim($line, " \t,;:-./");
+        // Ang "+" ng +63 at ang label ng contact na naiwan ng strip ("contact: +", "cp +", "+") ay hindi address line: tinatanggal
+        // ang "+" sa dulo, saka ang nakabitin na label (paulit-ulit, dahil ang pagtanggal ng isa ay maaaring maglantad ng isa pa).
+        $line = trim($line, " \t,;:-./+");
+        for ($g = 0; $g < 3; $g++) {
+            $next = trim(preg_replace('/(^|,\s*)\b(?:cp|cel|cell|cellphone|contact|phone|mobile|tel|gcash)\b\.?\s*[:#\-]?\s*$/iu', '', $line) ?? $line, " \t,;:-./+");
+            if ($next === $line) break;
+            $line = $next;
+        }
         $line = preg_replace('/\s+/u', ' ', $line);
         $stripped = mb_strlen($line) < mb_strlen(trim($orig)) && preg_match('/\d/', $orig)
             && (preg_match('/\d(?:[\s.\-]?\d){6}/', $orig) || (strlen($pd) >= 7 && str_contains(preg_replace('/\D/', '', $orig), ltrim($pd, '0'))));
