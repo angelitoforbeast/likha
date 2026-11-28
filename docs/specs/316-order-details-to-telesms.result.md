@@ -13,8 +13,9 @@ To be filled in.
 
 - Stage 0 (spec and result committed): done, e8954af3.
 - Stage 0b (plan): done, 7503683e. The reviewer answered "go" with the five rulings below (the message to the reviewer was held; the reviewer read the plan from git).
-
-- Part B Phase 1 (Supply Corner, investigate): done, cause below. result updated: Supply Corner cause. Waiting for the OK before any fix.
+- Part B Phase 1 (Supply Corner, investigate): done, 17360761, cause below. result updated: Supply Corner cause. Waiting for the OK before any fix. (The message to the reviewer was held and expired; the cause is in git.)
+- Part A (body): done, 4da049a2 and 8e3724a0. Red, watched before the code: `TelesmsDetailsTest` on 2ed68f27 code — 12 tests, 1 error (`Call to undefined method App\Services\OrderEncode\TelesmsOrders::details()`), 9 failures, each "Failed asserting that two arrays are identical" with the missing `province` / `city` / `barangay` / `address` / `details` lines in the diff. Two tests were green before the code, as expected: `test_s_316_2_3_no_details_key_when_there_is_no_whitelisted_line` (the 314 body is unchanged when there is nothing to add) and `test_s_316_3_2_...` (314's `fields()` already keeps `details.quantity` and `province`). The four path tests (S-316.3.3) were watched red with `TelesmsOrders.php` set back to 2ed68f27: 4 failures, the place and `details` keys missing; then green. Green: `TelesmsDetailsTest` 12 passed (206 assertions); every TeleSMS test (`--filter Telesms`) 62 passed (577 assertions).
+- result updated: Part A body.
 
 ## Supply Corner: the cause (Phase 1)
 
