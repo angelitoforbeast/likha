@@ -2,7 +2,7 @@
 
 **Status:** done (pending the reviewer's check; nothing deployed)
 **Date:** 2026-11-28
-**Branch / PR:** `feat/314-orders-to-telesms` / PR_LINK
+**Branch / PR:** `feat/314-orders-to-telesms` (pushed) / PR not opened: `gh` is not installed on this machine and installing it would be a download. Compare link to open it: https://github.com/angelitoforbeast/likha/compare/main...feat/314-orders-to-telesms . Title and body are ready in the shared notes folder as `314-pr-body.md`
 **Preview or run link:** none (nothing is deployed in this job; TeleSMS is faked in every test)
 
 ## Summary
