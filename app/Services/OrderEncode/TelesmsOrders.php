@@ -4,6 +4,7 @@ namespace App\Services\OrderEncode;
 
 use App\Jobs\SendOrderToTelesms;
 use App\Models\MacroOutput;
+use App\Models\OrderEncode;
 use App\Services\Chatbot\ForbeastSite;
 use App\Services\OrderPhone;
 use App\Services\PageSettings;
@@ -30,6 +31,11 @@ use Throwable;
  * Mga bantay laban sa pagtawag sa lumang order: walang go-live = walang ipinapadala; ang row na nagawa bago ang go-live, o
  * may TIMESTAMP na lampas 24 oras, sa hinaharap, o hindi mabasa, ay hindi ipinapadala at walang estado.
  * Ang sagot ng TeleSMS ay untrusted: ang status, ang reason at ang pangalan ng mga field lang ang binabasa, nililinis.
+ *
+ * Spec 319: ang row na gawa ng encode flow (Upload to macro, Encode order) ay "waiting" hanggang final ang resulta ng encode
+ * (ang encode, saka si Astra kapag tumakbo): ang row ay nagagawa bago maisulat ng encode ang address, at ang TeleSMS ay ang unang
+ * kopya lang ang tinatanggap. Ang release() (waiting → queued, isang kondisyonal na UPDATE) ang nagpapadala, isang beses lang:
+ * mula sa resulta ng encode (encoded()), sa backstop job ilang minuto pagkatapos ng row, o sa sweep ng telesms:orders-resume.
  */
 class TelesmsOrders
 {
@@ -38,6 +44,8 @@ class TelesmsOrders
     public const KEY = 'order_calls';
 
     public const QUEUED = 'queued';
+    /** Spec 319: naghihintay ng final na resulta ng encode (o ng backstop) bago ipadala. */
+    public const WAITING = 'waiting';
     public const SENT = 'sent';
     public const PAUSED = 'paused';
     public const GAVE_UP = 'gave_up';
@@ -103,6 +111,19 @@ class TelesmsOrders
         return max(1, (int) config('telesms.order_feed.pause_minutes', 15));
     }
 
+    /**
+     * Spec 319: ang backstop, segundo mula sa pagkagawa ng row: ang order na hindi nagka-final na resulta ng encode (Astra busy,
+     * pumalya, nawalang job) ay ipinapadala pa rin, kung ano ang laman ng row noon. Ang tawag ay manu-mano (Held) sa TeleSMS, kaya
+     * ang ilang minuto ay walang gastos; ang encode at si Astra ay karaniwang tapos sa loob ng 1 minuto.
+     */
+    public static function backstopSeconds(): int
+    {
+        return max(30, (int) config('telesms.order_feed.backstop_seconds', 300));
+    }
+
+    /** Ang sweep ay naghihintay pa nang ganito pagkatapos ng backstop, para ang buhay na backstop job ang mauna. */
+    private const SWEEP_GRACE_SECONDS = 120;
+
     private static function resumeBatch(): int
     {
         return max(1, (int) config('telesms.order_feed.resume_batch', 500));
@@ -161,28 +182,76 @@ class TelesmsOrders
         DB::afterCommit(fn () => $this->queueNow($row));
     }
 
-    /** @return bool true = naka-queue (may job) */
-    public function queueNow(MacroOutput $row): bool
+    /**
+     * Spec 319: ang row ng encode flow (LiveOrder): parehong mga bantay at parehong INSERT, pero "waiting" hanggang final ang
+     * resulta ng encode, at ang job lang ay ang backstop. Ang phone ay hinuhusgahan sa padala (maaari pa itong ayusin ng encode).
+     */
+    public function queueAfterEncode(MacroOutput $row): void
+    {
+        DB::afterCommit(fn () => $this->queueNow($row, true));
+    }
+
+    /** @return bool true = naka-queue (may job; ang waiting ay ang backstop job) */
+    public function queueNow(MacroOutput $row, bool $afterEncode = false): bool
     {
         try {
             if (!self::configured() || !$row->exists || !self::fresh($row) || !$this->on((string) $row->PAGE) || !self::ready()) return false;
-            $valid = OrderPhone::website((string) $row->{'PHONE NUMBER'}) !== '';
+            $valid = $afterEncode || OrderPhone::website((string) $row->{'PHONE NUMBER'}) !== '';
             // Ang INSERT sa primary key ang bantay sa dobleng dispatch: ang row na may estado na ay walang ikalawang job.
             $made = DB::table(self::TABLE)->insertOrIgnore([
                 'macro_output_id' => (int) $row->id,
-                'state' => $valid ? self::QUEUED : self::INVALID_PHONE,
+                'state' => $afterEncode ? self::WAITING : ($valid ? self::QUEUED : self::INVALID_PHONE),
                 'ts_date' => self::orderedAt($row->TIMESTAMP)?->toDateString(),
                 'created_at' => $row->created_at,
                 'updated_at' => now(),
             ]);
             if ($made !== 1 || !$valid) return false;
-            self::dispatch((int) $row->id, self::until($row->created_at));
+            if ($afterEncode) self::dispatch((int) $row->id, self::until($row->created_at), false, self::backstopSeconds());
+            else self::dispatch((int) $row->id, self::until($row->created_at));
 
             return true;
         } catch (Throwable $e) {
             report($e);
 
             return false;
+        }
+    }
+
+    /**
+     * Spec 319: ang order na waiting ay ipapadala na (waiting → queued, saka ang job, parehong 6 oras mula sa pagkagawa ng row).
+     * Ang kondisyonal na UPDATE ang bantay: isa lang ang nananalo sa resulta ng encode, sa backstop at sa sweep; ang iba ay
+     * walang ginagawa. @return bool true = ito ang nagpadala
+     */
+    public function release(int $rowId): bool
+    {
+        try {
+            if (!self::ready()) return false;
+            $createdAt = DB::table(self::TABLE)->where('macro_output_id', $rowId)->where('state', self::WAITING)->value('created_at');
+            if ($createdAt === null || !$this->write($rowId, ['state' => self::QUEUED], self::WAITING)) return false;
+            self::dispatch($rowId, self::until(Carbon::parse($createdAt)));
+
+            return true;
+        } catch (Throwable $e) {
+            report($e);
+
+            return false;
+        }
+    }
+
+    /**
+     * Spec 319: tapos ang isang encode ng row (Runner, si Astra ng Encode order, Astra on the spot). Ang order ay ipinapadala
+     * kapag final na ang resulta: hindi na naka-queue o tumatakbo ang encode at si Astra. Hindi kailanman nagpapabagsak ng encode.
+     */
+    public function encoded(OrderEncode $o): void
+    {
+        try {
+            if (!$o->macro_output_id || $o->mode !== 'live') return;
+            if (in_array(OrderVars::state($o), ['queued', 'running'], true)) return;
+            // Astra on the spot (AddressQuestion) na naka-queue pa: ang RunSpotAstra ang tatawag ulit dito pagkatapos.
+            if ((((array) ($o->input['astra'] ?? []))['status'] ?? null) === 'queued') return;
+            $this->release((int) $o->macro_output_id);
+        } catch (Throwable $e) {
+            report($e);
         }
     }
 
@@ -290,6 +359,9 @@ class TelesmsOrders
     public function redispatch(int $rowId): bool
     {
         if (!self::configured()) return false;
+        // Spec 319: ang waiting na walang nag-release nang ganito katagal (patay pati ang scheduler): ipinapadala na, gaya ng backstop.
+        $waiting = DB::table(self::TABLE)->where('macro_output_id', $rowId)->where('state', self::WAITING)->where('updated_at', '<', self::stuckBefore())->exists();
+        if ($waiting) return $this->release($rowId);
         $n = DB::table(self::TABLE)->where('macro_output_id', $rowId)->where('state', self::QUEUED)->where('updated_at', '<', self::stuckBefore())
             ->update(['updated_at' => now()]);
         if ($n !== 1) return false;
@@ -312,12 +384,16 @@ class TelesmsOrders
     /**
      * Ang bantay ng pause (telesms:orders-resume, kada 5 minuto): ang naka-pause na lampas na sa oras ng retry ay gave_up;
      * kapag lipas na ang pause, ang pinakaluma ay ipinapadala bilang probe (ang tinanggap ay nagpapadala ng mga iba).
-     * @return array{probes: int, gave_up: int}
+     * @return array{probes: int, gave_up: int, released: int}
      */
     public function probe(): array
     {
-        $out = ['probes' => 0, 'gave_up' => 0];
+        $out = ['probes' => 0, 'gave_up' => 0, 'released' => 0];
         if (!self::ready()) return $out;
+        // Spec 319: ang waiting na lampas na sa backstop (nawala o hindi naipush ang backstop job, crash): ipinapadala na.
+        $late = DB::table(self::TABLE)->where('state', self::WAITING)->where('updated_at', '<', now()->subSeconds(self::backstopSeconds() + self::SWEEP_GRACE_SECONDS))
+            ->orderBy('macro_output_id')->limit(self::resumeBatch())->pluck('macro_output_id');
+        foreach ($late as $id) $out['released'] += $this->release((int) $id) ? 1 : 0;
         $out['gave_up'] = self::paused()->where('created_at', '<', now()->subHours(self::retryHours()))->update(['state' => self::GAVE_UP, 'updated_at' => now()]);
         if (!self::configured() || Cache::has(self::PAUSE_KEY)) return $out;
         $first = self::paused()->orderBy('macro_output_id')->first(['macro_output_id', 'created_at']);
@@ -425,7 +501,7 @@ class TelesmsOrders
     {
         $rows = DB::table(self::TABLE)->where('ts_date', '>=', now()->subDays(max(1, $days) - 1)->toDateString())
             ->where(fn ($q) => $q->where('state', 'like', self::FAILED . ':%')->orWhere('state', self::GAVE_UP)
-                ->orWhere(fn ($s) => $s->where('state', self::QUEUED)->where('updated_at', '<', self::stuckBefore())))
+                ->orWhere(fn ($s) => $s->whereIn('state', [self::QUEUED, self::WAITING])->where('updated_at', '<', self::stuckBefore())))
             ->orderByDesc('macro_output_id')->limit($limit)->get(['macro_output_id', 'state']);
         $orders = MacroOutput::query()->whereKey($rows->pluck('macro_output_id')->all())->get(['id', 'PAGE', 'FULL NAME', 'fb_name', 'TIMESTAMP'])->keyBy('id');
 
@@ -433,7 +509,7 @@ class TelesmsOrders
             $o = $orders[(int) $r->macro_output_id] ?? null;
 
             return [
-                'id' => (int) $r->macro_output_id, 'state' => (string) $r->state, 'stuck' => $r->state === self::QUEUED,
+                'id' => (int) $r->macro_output_id, 'state' => (string) $r->state, 'stuck' => in_array($r->state, [self::QUEUED, self::WAITING], true),
                 'page' => (string) $o?->PAGE, 'name' => trim((string) $o?->{'FULL NAME'}) !== '' ? (string) $o->{'FULL NAME'} : (string) $o?->fb_name,
                 'ordered' => (string) $o?->TIMESTAMP,
             ];
@@ -493,12 +569,16 @@ class TelesmsOrders
         return DB::table(self::TABLE)->where('macro_output_id', $rowId)->where('state', $from)->update($values + ['updated_at' => now()]) === 1;
     }
 
-    /** Ang job, pagkatapos ng commit; ang pumalyang push ay hindi nagpapabagsak ng order (naiiwang queued, makikita bilang stuck). */
-    private static function dispatch(int $rowId, int $until, bool $probe = false): void
+    /**
+     * Ang job, pagkatapos ng commit; ang pumalyang push ay hindi nagpapabagsak ng order (naiiwang queued, makikita bilang stuck).
+     * $backstop: segundo bago ang backstop job ng waiting na order (spec 319); null = ang padala mismo, ngayon.
+     */
+    private static function dispatch(int $rowId, int $until, bool $probe = false, ?int $backstop = null): void
     {
-        DB::afterCommit(function () use ($rowId, $until, $probe) {
+        DB::afterCommit(function () use ($rowId, $until, $probe, $backstop) {
             try {
-                SendOrderToTelesms::dispatch($rowId, $until, $probe);
+                if ($backstop !== null) SendOrderToTelesms::dispatch($rowId, $until, false, true)->delay(now()->addSeconds($backstop));
+                else SendOrderToTelesms::dispatch($rowId, $until, $probe);
             } catch (Throwable $e) {
                 report($e);
             }

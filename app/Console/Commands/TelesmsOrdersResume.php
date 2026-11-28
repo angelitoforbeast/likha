@@ -18,7 +18,7 @@ class TelesmsOrdersResume extends Command
     public function handle(TelesmsOrders $orders): int
     {
         $r = $orders->probe();
-        if ($r['probes'] > 0 || $r['gave_up'] > 0) $this->info($r['probes'] . ' probe(s) sent, ' . $r['gave_up'] . ' paused send(s) gave up.');
+        if ($r['probes'] > 0 || $r['gave_up'] > 0 || $r['released'] > 0) $this->info($r['probes'] . ' probe(s) sent, ' . $r['gave_up'] . ' paused send(s) gave up, ' . $r['released'] . ' waiting order(s) past the backstop sent.');
 
         return self::SUCCESS;
     }

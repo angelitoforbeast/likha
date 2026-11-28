@@ -8,6 +8,7 @@ use App\Services\AiCheckerRowRunner;
 use App\Services\OrderEncode\AddressQuestion;
 use App\Services\OrderEncode\LiveOrder;
 use App\Services\OrderEncode\RowLock;
+use App\Services\OrderEncode\TelesmsOrders;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -91,6 +92,7 @@ class RunSpotAstra implements ShouldQueue
         $notes = array_merge((array) ($o->input['live_notes'] ?? []), ['Astra on the spot: ' . $astra['status'] . (!empty($astra['final_code']) ? ' ' . $astra['final_code'] : '')]);
         $o->update(['input' => array_merge((array) $o->input, ['astra' => $astra + ['at' => now()->toDateTimeString()], 'live_notes' => $notes])]);
         app(AddressQuestion::class)->ask($o, in_array($astra['status'], ['fixed', 'partial'], true) ? $astra : null);
+        app(TelesmsOrders::class)->encoded($o->fresh()); // tapos si Astra on the spot: ipapadala na sa TeleSMS (spec 319)
     }
 
     /** Gaya ng night run: timeout/connection, 5xx at 429 na hindi credit ay maaaring ulitin. */

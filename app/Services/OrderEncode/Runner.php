@@ -83,6 +83,7 @@ class Runner
         }
         $o->update(['status' => 'done']);
         app(AddressQuestion::class)->afterEncode($o->fresh()); // hindi PROCEED: Astra on the spot, saka ang tanong sa address
+        app(TelesmsOrders::class)->encoded($o->fresh()); // ang padala sa TeleSMS kapag final ang resulta (spec 319): ngayon, o pagkatapos ni Astra
     }
 
     /**
@@ -103,6 +104,7 @@ class Runner
         RowLock::hold($id, (int) config('order_encode.row_lock_wait', 180), fn () => ($row = MacroOutput::find($id)) && $this->live->encodeRow($row, $o));
         $o->update(['status' => 'done']);
         app(FlowEncode::class)->afterEncode($o->fresh());
+        app(TelesmsOrders::class)->encoded($o->fresh()); // ang padala sa TeleSMS (spec 319): ngayon, maliban kung si Astra pa ang tumatakbo
     }
 
     /** Ang final na row ng customer ngayong araw: walang ginagalaw; ang order ay may tala at chat event. */

@@ -15,6 +15,9 @@ return [
         'pause_minutes' => (int) env('TELESMS_ORDER_FEED_PAUSE_MINUTES', 15),
         // Ang database queue ng padala ("default", gaya ng padala sa Forbeast), hindi ang mga queue ng chatbot.
         'queue' => env('TELESMS_ORDER_FEED_QUEUE', 'default'),
+        // Spec 319: segundo mula sa pagkagawa ng row bago ipadala ang order ng encode flow na walang final na resulta ng encode
+        // (Astra busy o pumalya, nawalang job). Karaniwang tapos ang encode at si Astra sa loob ng 1 minuto.
+        'backstop_seconds' => (int) env('TELESMS_ORDER_FEED_BACKSTOP_SECONDS', 300),
         // Ilang naka-pause ang ipinapadala ulit sa bawat tinanggap na padala pagkatapos ng pause (hanggang maubos).
         'resume_batch' => (int) env('TELESMS_ORDER_FEED_RESUME_BATCH', 500),
         // Segundo ng isang tawag (ang kontrata: 10).
