@@ -246,8 +246,7 @@
             }
             case 'webhook': {
                 const d = webhooks.find(x => x.id === c.destination);
-                return c.destination ? (d ? 'Posts the order to ' + d.name + '
-' + d.format : 'Posts to a deleted destination') : 'Pick a destination';
+                return c.destination ? (d ? 'Posts the order to ' + d.name + ' (' + d.format + ')' : 'Posts to a deleted destination') : 'Pick a destination';
             }
             case 'condition': return (c.rows || []).length ? '' : 'Add rows to check';
             default: return '';

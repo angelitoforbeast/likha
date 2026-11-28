@@ -98,6 +98,32 @@ class FlowWebhookBuilderTest extends UploadEncodeTestCase
             ->assertSee('.t-webhook .nd-h', false);
     }
 
+    /** The rendered editor's inline scripts parse (node --check); without node on the machine: skipped, which is not a pass. */
+    public function test_s_321_2_6_the_rendered_editor_script_is_valid_javascript(): void
+    {
+        try {
+            $probe = new \Symfony\Component\Process\Process(['node', '--version']);
+            $probe->run();
+            $hasNode = $probe->isSuccessful();
+        } catch (\Throwable) {
+            $hasNode = false;
+        }
+        if (!$hasNode) $this->markTestSkipped('skipped: node not found');
+
+        $this->actingAs($this->user());
+        $flow = ChatbotFlow::create(['name' => 'Main', 'graph' => FlowGraph::blank()]);
+        preg_match_all('#<script>(.*?)</script>#s', $this->get("/chatbot/flows/{$flow->id}")->assertOk()->getContent(), $m);
+        $this->assertNotEmpty($m[1]);
+        foreach ($m[1] as $i => $js) {
+            $file = tempnam(sys_get_temp_dir(), 'ed321') . '.js';
+            file_put_contents($file, $js);
+            $check = new \Symfony\Component\Process\Process(['node', '--check', $file]);
+            $check->run();
+            @unlink($file);
+            $this->assertTrue($check->isSuccessful(), 'script ' . $i . ': ' . trim($check->getErrorOutput()));
+        }
+    }
+
     public function test_s_321_6_2_existing_types_keep_their_ports_and_config(): void
     {
         $this->assertSame(['next', 'failed'], FlowGraph::ports(['type' => 'upload_macro', 'config' => []]));
