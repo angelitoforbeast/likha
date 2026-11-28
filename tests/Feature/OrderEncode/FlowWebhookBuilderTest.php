@@ -90,7 +90,7 @@ class FlowWebhookBuilderTest extends UploadEncodeTestCase
         $this->get("/chatbot/flows/{$flow->id}")->assertOk()
             ->assertSee('data-add="webhook"', false)
             ->assertSee("webhook: 'Webhook'", false)
-            ->assertSee("case 'sheet': case 'encode_order': case 'upload_macro': case 'webhook': return ['next', 'failed'];", false)
+            ->assertSee("case 'sheet': case 'encode_order': case 'upload_macro': case 'encode_macro': case 'webhook': return ['next', 'failed'];", false)
             ->assertSee('webhook: {destination: \'\'}', false)
             ->assertSee("if (n.type === 'webhook') webhookForm(c, body);", false)
             ->assertSee("Posts this run's order row (the row Upload to macro saved, or else the customer's open order row) to the destination.", false)
@@ -128,7 +128,6 @@ class FlowWebhookBuilderTest extends UploadEncodeTestCase
     {
         $this->assertSame(['next', 'failed'], FlowGraph::ports(['type' => 'upload_macro', 'config' => []]));
         $this->assertSame(['next', 'failed'], FlowGraph::ports(['type' => 'encode_macro', 'config' => ['astra' => true]]));
-        $this->assertSame(['next', 'timeout', 'failed'], FlowGraph::ports(['type' => 'encode_macro', 'config' => ['wait_result' => true]]));
         $this->assertSame(['next'], FlowGraph::ports(['type' => 'sequence', 'config' => []]));
         $this->assertSame(['astra' => true], FlowGraph::cleanConfig('encode_macro', []));
         $this->assertSame(['action' => 'subscribe', 'sequence_id' => 3], FlowGraph::cleanConfig('sequence', ['sequence_id' => 3]));

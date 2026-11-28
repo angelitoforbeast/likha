@@ -93,8 +93,9 @@ class FlowWebhookTest extends TelesmsTestCase
         $edges = [['n6', 'next', 'n3'], ['n6', 'failed', 'n4']];
         $first = 'n6';
         if ($encode) {
-            $nodes = ['n5' => ['encode_macro', ['astra' => false, 'wait_result' => true, 'max_wait' => 180]]] + $nodes;
-            $edges = array_merge([['n5', 'next', 'n6'], ['n5', 'timeout', 'n6'], ['n5', 'failed', 'n4']], $edges);
+            // Incepxion has no "wait for the result" (spec 315): Encode order runs in the background.
+            $nodes = ['n5' => ['encode_macro', ['astra' => false]]] + $nodes;
+            $edges = array_merge([['n5', 'next', 'n6'], ['n5', 'failed', 'n4']], $edges);
             $first = 'n5';
         }
         if ($upload) {
@@ -221,29 +222,26 @@ class FlowWebhookTest extends TelesmsTestCase
         $this->assertSame('sent', $this->state($row));
     }
 
-    public function test_s_321_3_2_the_step_after_encode_order_waits_for_its_result_posts_once_with_the_encoded_place(): void
+    public function test_s_321_3_2_the_step_after_encode_order_in_the_background_posts_once_and_the_encode_result_adds_none(): void
     {
-        // The owner's placement: Upload to macro → Encode order (wait for the result) → Webhook TeleSMS, on the real runner.
+        // Incepxion: Upload to macro → Encode order (in the background, no wait) → Webhook TeleSMS, on the real runner. The
+        // step posts the row as it is then; the encode result's release afterwards finds nothing waiting.
         $flow = \App\Models\ChatbotFlow::create(['name' => 'Orders', 'graph' => $this->webhookGraph('telesms', encode: true)]);
         DB::table('chatbot_flows')->where('id', $flow->id)->update(['published_at' => now()]);
         app(\App\Services\Chatbot\ChatbotPage::class)->link(self::PAGE, $flow->fresh());
-        Cache::put(\App\Services\Chatbot\ChatbotAiPool::BEAT, ['at' => now()->getTimestamp(), 'owner' => 'test-pool'], 3600);
         $chat = \App\Models\BotcakeChat::create(['page_id' => self::PAGE_ID, 'page_name' => self::PAGE, 'psid' => (string) self::PSID, 'name' => 'Ana Cruz',
             'message' => 'order po', 'payload' => [], 'received_at' => now()]);
 
         app(\App\Services\Chatbot\ChatbotRunner::class)->handle($chat->id);
         $row = MacroOutput::sole();
-        $this->assertSame(TelesmsOrders::WAITING, $this->state($row));
-        $this->assertSame([], $this->posts());
+        $this->assertCount(1, $this->posts());
+        $this->assertSame('sent', $this->state($row));
 
-        // The encode result: encoded() releases the order to a send job; the resumed run reaches the step.
         foreach (Queue::pushed(\App\Jobs\EncodeOrder::class) as $job) $job->handle(app(\App\Services\OrderEncode\Runner::class));
-        foreach (Queue::pushed(\App\Jobs\ResumeChatbotAi::class) as $job) $job->handle(app(\App\Services\Chatbot\ChatbotRunner::class));
         $this->travel(TelesmsOrders::backstopSeconds() + 1)->seconds();
         $this->sendJobs();
 
         $this->assertCount(1, $this->posts());
-        $this->assertSame('METRO-MANILA', $this->posts()[0]->data()['province']);
         $this->assertSame('sent', $this->state($row));
     }
 
