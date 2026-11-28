@@ -3,6 +3,7 @@
 namespace App\Services\OrderEncode;
 
 use App\Services\AddressLine;
+use App\Services\AddressLineCode;
 
 /**
  * Ang order_missing (spec 315): ang eksaktong kulang sa address ng row na hold dahil sa address, para maitanong ng flow
@@ -16,10 +17,17 @@ use App\Services\AddressLine;
  *     province; R4, R6 → barangay) o ang final na salita ng checker (Barangay, City, …);
  *  6. ang ADDRESS ay hindi tunay na address line (AddressLine::isReal, spec 312) → address_line;
  *  7. wala sa mga ito → blangko: buo ang address ayon sa mga check, kaya ang hold ay tungkol sa iba (hal. TO FIX ni Astra).
+ * Spec 322: kapag ang code (si Astra, o ang encode, o ang row) ay may "Address Line", ang kulang na lugar ay may dugtong na
+ * "_address_line" (barangay_address_line, city_address_line, province_address_line, full_address_address_line), o
+ * address_line lang kapag tama ang lugar: iisang tanong ng bot para sa dalawa.
  */
 final class OrderMissing
 {
-    public const VALUES = ['barangay', 'city', 'province', 'address_line', 'full_address'];
+    public const VALUES = ['barangay', 'city', 'province', 'address_line', 'full_address',
+        'barangay_address_line', 'city_address_line', 'province_address_line', 'full_address_address_line'];
+
+    /** Spec 322: ang dugtong ng kulang na lugar kapag wala ring buong address line (iisang tanong ng bot para sa dalawa). */
+    private const AND_LINE = '_address_line';
 
     /** Ang salita ng checker (Checker::computeW) at ni Astra (MacroChecker::computeStatusCode) → ang kulang. */
     private const WORDS = [
@@ -34,7 +42,20 @@ final class OrderMissing
      */
     public static function of(array $row, array $outputs, ?array $astra, ?Locations $loc): string
     {
-        [$p, $c, $b, $a] = array_map(fn ($k) => Text::jsTrim((string) ($row[$k] ?? '')), ['PROVINCE', 'CITY', 'BARANGAY', 'ADDRESS']);
+        $astraRan = $astra !== null && in_array($astra['status'] ?? '', ['fixed', 'partial'], true);
+        // Spec 322: ang code na may "Address Line" (ang huling salita: si Astra kapag tumakbo, kung hindi ang encode o ang row) ay
+        // walang buong address line, kaya ang kulang na lugar ay may dugtong na "_address_line".
+        $lineMissing = AddressLineCode::has((string) ($astraRan ? ($astra['final_code'] ?? '') : ($outputs['final'] ?? '')));
+        $place = self::place($row, $outputs, $astraRan ? $astra : null, $loc);
+        if ($lineMissing) return ($place ?? '') === '' ? 'address_line' : $place . self::AND_LINE;
+
+        return $place ?? (AddressLine::isReal(Text::jsTrim((string) ($row['ADDRESS'] ?? '')), (string) ($row['BARANGAY'] ?? ''), (string) ($row['CITY'] ?? ''), (string) ($row['PROVINCE'] ?? '')) ? '' : 'address_line');
+    }
+
+    /** Ang kulang na lugar (hakbang 1 hanggang 5): barangay, city, province, full_address, o null kapag tama ang lugar. */
+    private static function place(array $row, array $outputs, ?array $astra, ?Locations $loc): ?string
+    {
+        [$p, $c, $b] = array_map(fn ($k) => Text::jsTrim((string) ($row[$k] ?? '')), ['PROVINCE', 'CITY', 'BARANGAY']);
         if ($p === '' && $c === '' && $b === '') return 'full_address';
 
         if ($loc && !$loc->isEmpty()) {
@@ -49,15 +70,11 @@ final class OrderMissing
             if ($b === '') return 'barangay';
         }
 
-        $astraRan = $astra !== null && in_array($astra['status'] ?? '', ['fixed', 'partial'], true);
-        $word = $astraRan ? self::word((string) ($astra['final_code'] ?? '')) : match ($outputs['hold']['rule'] ?? null) {
+        return $astra !== null ? self::word(AddressLineCode::place((string) ($astra['final_code'] ?? ''))) : match ($outputs['hold']['rule'] ?? null) {
             'R2' => 'province',
             'R4', 'R6' => 'barangay',
-            default => self::word((string) ($outputs['final'] ?? '')),
+            default => self::word(AddressLineCode::place((string) ($outputs['final'] ?? ''))),
         };
-        if ($word !== null) return $word;
-
-        return AddressLine::isReal($a, $b, $c, $p) ? '' : 'address_line';
     }
 
     /** Ang city at barangay ng row ay magkasama sa J&T list ng isang province (kaya ang province lang ang kulang). */

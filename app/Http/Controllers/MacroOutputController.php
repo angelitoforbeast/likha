@@ -739,6 +739,10 @@ class MacroOutputController extends Controller
     $idsToFixHard = [];
     $idsToFixSoft = [];
     $idsOk        = [];
+    // Spec 322 live: ang walang tunay na address line ay code (ang lugar + "Address Line"), hindi TO FIX, kahit may ibang mali
+    // (phone, pangalan, doble, blacklist): ang address line ang naitatanong ng bot. code => ids
+    $lineCode     = app(\App\Services\OrderEncode\Settings::class)->addressLineLive();
+    $idsLine      = [];
 
     foreach ($candidates as $r) {
         $prov  = strtolower(trim((string)($r->PROVINCE ?? '')));
@@ -804,12 +808,13 @@ class MacroOutputController extends Controller
         // ✅ ADDRESS (Line 1) check — blangko = invalid, O may blacklisted keyword
         $addressVal = trim((string)($r->ADDRESS ?? ''));
         $addressInvalid = false;
+        $lineMissing = false;
         if ($addressVal === '') {
-            $addressInvalid = true;
+            $addressInvalid = $lineMissing = true;
         } elseif (!\App\Services\AddressLine::isReal($addressVal, (string) ($r->BARANGAY ?? ''), (string) ($r->CITY ?? ''), (string) ($r->PROVINCE ?? ''), $locationOnly ??= \App\Services\AddressLine::locationOnlyMode())) {
             // Spec 312: ang label, filler, bantas o piraso ("Address:", "n/a", ".", "s B") ay walang address line, gaya ng
             // blangko; ang lugar lang ng row ay ayon sa setting ng site.
-            $addressInvalid = true;
+            $addressInvalid = $lineMissing = true;
         } else {
             $addrLower = mb_strtolower($addressVal);
             foreach ($addressKeywordBlacklist as $akw) {
@@ -844,7 +849,12 @@ class MacroOutputController extends Controller
 
         $softIssue = ($shopItemMismatch || $shopCodMismatch);
 
-        if ($hardIssue) {
+        if ($lineCode && $lineMissing) {
+            // Ang lugar ayon sa hierarchy ng Validate: ang maling province ay hindi nakakapagpasya sa city at barangay (Full
+            // Address), ang maling city ay hindi sa barangay (City and Barangay), gaya ng OrderMissing.
+            $place = $provInvalid ? 'Full Address' : ($cityInvalid ? 'City and Barangay' : ($brgyInvalid ? 'Barangay' : '✅'));
+            $idsLine[\App\Services\AddressLineCode::with($place, true)][] = (int)$r->id;
+        } elseif ($hardIssue) {
             $idsToFixHard[] = (int)$r->id;
         } elseif ($softIssue) {
             $idsToFixSoft[] = (int)$r->id;
@@ -864,6 +874,21 @@ class MacroOutputController extends Controller
             })
             ->update([
                 'APP SCRIPT CHECKER' => 'TO FIX',
+                'validate_2'         => 0,
+                'item_checker'       => 0,
+            ]);
+    }
+
+    // Spec 322: ang code ng address line, kasama ang flags ng hard TO FIX (hindi pa validated).
+    foreach ($idsLine as $code => $ids) {
+        $updatedToFixHard += MacroOutput::whereIn('id', $ids)
+            ->where(function ($q) use ($CHECKER) {
+                $q->whereNull('APP SCRIPT CHECKER')
+                  ->orWhereRaw("TRIM({$CHECKER}) = ''")
+                  ->orWhereRaw("TRIM({$CHECKER}) = ?", ['✅']);
+            })
+            ->update([
+                'APP SCRIPT CHECKER' => (string) $code,
                 'validate_2'         => 0,
                 'item_checker'       => 0,
             ]);

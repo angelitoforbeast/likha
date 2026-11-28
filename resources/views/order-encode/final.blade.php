@@ -109,6 +109,7 @@
   <div class="mb-4 rounded bg-white p-3 text-sm shadow">
     <span class="font-semibold">Learned notes and rules in this range:</span>
     NOTE_HIT <b>{{ $tiles['note_hits'] }}</b>
+    · Address Line codes (spec 322, not drift) <b>{{ $tiles['address_line_codes'] }}</b>
     @forelse ($ruleHolds as $rule => $n) · held by {{ $rule }} <b>{{ $n }}</b> @empty · held by a rule <b>0</b> @endforelse
     <a href="{{ route('order-encode.notes') }}" class="ml-3 text-blue-600 underline">Address notes</a>
   </div>

@@ -56,7 +56,7 @@ class OrderEncodeFinalController extends Controller
         $base = $scope()->where('created_at', '>=', $from->copy()->startOfDay())->where('created_at', '<=', $to->copy()->endOfDay())
             ->when($page !== '', fn ($q) => $q->where('page', $page));
 
-        $t = ['orders' => 0, 'compared' => 0, 'waiting' => 0, 'never' => 0, 'failed' => 0, 'location' => 0, 'address' => 0, 'item_cod' => 0, 'cost' => 0.0, 'note_hits' => 0];
+        $t = ['orders' => 0, 'compared' => 0, 'waiting' => 0, 'never' => 0, 'failed' => 0, 'location' => 0, 'address' => 0, 'item_cod' => 0, 'cost' => 0.0, 'note_hits' => 0, 'address_line_codes' => 0];
         $matrix = ['untouched' => ['proceed' => 0, 'hold' => 0], 'edited' => ['proceed' => 0, 'hold' => 0], 'not' => ['proceed' => 0, 'hold' => 0]];
         $perPage = [];
         $disagree = [];
@@ -88,6 +88,8 @@ class OrderEncodeFinalController extends Controller
                 $p['location'] += $location ? 1 : 0;
                 $t['address'] += $r['address_line'] === 'same' ? 1 : 0;
                 $t['item_cod'] += $r['item'] === 'same' && $r['cod'] === 'same' ? 1 : 0;
+                // Spec 322: ang code ng address line na wala sa sheet ay sariling grupo, hindi drift.
+                $t['address_line_codes'] += ($r['checker'] ?? '') === 'address_line' ? 1 : 0;
                 $p['agree'] += $f['likha_proceed'] === $f['final_proceed'] ? 1 : 0;
                 $row = !$f['final_proceed'] ? 'not' : ($f['edited'] ? 'edited' : 'untouched');
                 $matrix[$row][$f['likha_proceed'] ? 'proceed' : 'hold']++;
@@ -101,7 +103,8 @@ class OrderEncodeFinalController extends Controller
         usort($pageRows, fn ($a, $b) => ($dir === 'desc' ? -1 : 1) * ($sort === 'page' ? strcasecmp((string) $a['page'], (string) $b['page']) : ($a[$sort] ?? -1) <=> ($b[$sort] ?? -1)));
 
         $tiles = ['orders' => $t['orders'], 'compared' => $t['compared'], 'waiting' => $t['waiting'], 'never' => $t['never'], 'failed' => $t['failed'],
-            'location_pct' => $pct($t['location'], $t['compared']), 'address_pct' => $pct($t['address'], $t['compared']), 'item_cod_pct' => $pct($t['item_cod'], $t['compared']), 'note_hits' => $t['note_hits']];
+            'location_pct' => $pct($t['location'], $t['compared']), 'address_pct' => $pct($t['address'], $t['compared']), 'item_cod_pct' => $pct($t['item_cod'], $t['compared']), 'note_hits' => $t['note_hits'],
+            'address_line_codes' => $t['address_line_codes']];
         ksort($ruleHolds);
 
         rsort($disagree);

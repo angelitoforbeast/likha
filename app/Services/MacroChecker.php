@@ -432,12 +432,17 @@ class MacroChecker
         // hard bagsak → TO FIX · soft (shop details) bagsak → TO FIX - SHOP DETAILS
         // · pasado → PROCEED. Ang address code (✅) ay nananatili sa pasado lang.
         $gate = ['hard' => [], 'soft' => []];
+        // Spec 322 live: ang address line ay code ng checker (ang lugar + "Address Line"), hindi TO FIX, para alam ng bot ang itatanong.
+        $lineCode = app(\App\Services\OrderEncode\Settings::class)->addressLineLive();
         if ($statusCode === '✅' && !$addrReal) {
             // Spec 312: walang tunay na address line (blangko, label, placeholder, simbolo; lugar lang kapag "fix" ang setting) kahit sa chat →
             // TO FIX, hindi PROCEED: walang kalye, purok o landmark ang J&T.
             $gate['hard'][] = AddressLandmark::NO_ADDRESS_LINE;
-            $updates['APP SCRIPT CHECKER'] = 'TO FIX';
-            $this->evidence[] = 'GATE: TO FIX — ' . AddressLandmark::NO_ADDRESS_LINE;
+            $updates['APP SCRIPT CHECKER'] = $lineCode ? AddressLineCode::with($statusCode, true) : 'TO FIX';
+            $this->evidence[] = 'GATE: ' . $updates['APP SCRIPT CHECKER'] . ' — ' . AddressLandmark::NO_ADDRESS_LINE;
+        } elseif ($lineCode && !$addrReal) {
+            $updates['APP SCRIPT CHECKER'] = AddressLineCode::with($statusCode, true);
+            $this->evidence[] = 'GATE: ' . $updates['APP SCRIPT CHECKER'] . ' — ' . AddressLandmark::NO_ADDRESS_LINE;
         } elseif ($statusCode === '✅' && $allFilled) {
             $gate = $this->validateRow($row, [
                 'PROVINCE'     => (string) $finalProv,  'CITY'         => (string) $finalCity,

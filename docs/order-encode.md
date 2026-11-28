@@ -277,6 +277,10 @@ or not yet encoded row). From the same basis as `order_hold_reason`, no AI call,
 6. ADDRESS not a real address line (`AddressLine::isReal`, spec 312) → `address_line`;
 7. else blank (every part checks out; the hold is about something else, e.g. Astra's TO FIX for a person).
 
+Spec 322: when the code (Astra's when it ran, else the encode's or the row's) is one of the eight Address Line codes, the place part from
+steps 1–5 gets `_address_line` (`barangay_address_line`, `city_address_line`, `province_address_line`, `full_address_address_line`), or it is
+`address_line` when the place is right, so the bot asks both in one message.
+
 **`order_*` variables** (`OrderVars`, spec 143): every flow (main and sequence) can read them in a Condition and in `{{...}}` templates
 and AI prompts. They come from the customer's newest `macro_output` row on this page (PAGE = the page name, `botcake_psid` = the
 customer's PSID, `ts_date` within the last 7 days; the newest row of the last 24 hours is that same row whenever there is one), read once
@@ -287,7 +291,7 @@ per run and again after Upload to macro or Encode order. With no row they are bl
 | `order_row_id` | the row id |
 | `order_status` | STATUS (PROCEED, CANNOT PROCEED or blank) |
 | `order_checker` | APP SCRIPT CHECKER |
-| `order_missing` | what the address lacks when `order_hold_reason` is `address` (spec 315, rule above): `barangay`, `city`, `province`, `address_line`, `full_address`; blank otherwise |
+| `order_missing` | what the address lacks when `order_hold_reason` is `address` (spec 315, rule above): `barangay`, `city`, `province`, `address_line`, `full_address`, and with spec 322 `barangay_address_line`, `city_address_line`, `province_address_line`, `full_address_address_line`; blank otherwise |
 | `order_hold_reason` | blank when the row is final or not encoded yet; else the first of `address`, `duplicate`, `name`, `phone`, `price`, `other`: from the row's last encode (and its Astra) by the 137 rule, or, for a row without one, from "HOLD Rn" in AI ANALYZE and APP SCRIPT CHECKER |
 | `order_province`, `order_city`, `order_barangay`, `order_address`, `order_name`, `order_phone` | PROVINCE, CITY, BARANGAY, ADDRESS, FULL NAME, PHONE NUMBER |
 | `order_encode_state` | from the row's latest live `order_encodes` row: `none` (none, or an upload not encoded yet), `queued`, `running` (the encode job started, or its Astra is queued or running), `done`, `failed` |
@@ -295,3 +299,20 @@ per run and again after Upload to macro or Encode order. With no row they are bl
 The builder's variable picker lists them under "Order". Their values are never logged.
 
 No migration. The setting `order_encode_address_sequence` (the 136 address question) is used by the legacy step only.
+
+## Address Line 1 by the strong model (spec 322)
+
+One app setting, `order_encode_address_line_model` = `off` (default) | `shadow` | `live`, the same on every site.
+
+- **off**: as before (the weak model writes ADDRESS, or code composes it from the form).
+- **shadow**: the strong model runs on every encode; its line, complete flag and would-be code are in `order_encodes.outputs.line_shadow`;
+  macro_output is as in off.
+- **live**: the strong model (Astra's model and key, `AddressLineWriter`, the tested prompt) writes ADDRESS for every order, after the
+  place is set. No weak-model address-line call, no form compose, no purok or landmark append. The phone is stripped, the line is checked
+  with `AddressLine::isReal` and cut at 250. A failed call is retried once. No complete line (or a second failure) means a blank ADDRESS
+  and an Address Line code, never PROCEED: `Address Line` when the place is right, else the place code plus ` and Address Line`
+  (`AddressLineCode`). A staff ADDRESS (edited_address or a staff line in HISTORICAL LOGS) is kept and judged, with no call.
+  The classic AI Checker, Astra and Validate 1 write the same codes. Astra, the night run and the AI Checker / Astra buttons skip rows coded
+  exactly `Address Line`. Checker 1 paints ADDRESS red for these codes. compare-final counts them as their own group.
+
+Backtest before shadow (read-only, paid calls): `php artisan order-encode:address-line-backtest --limit=300 --from=YYYY-MM-DD --to=YYYY-MM-DD`.

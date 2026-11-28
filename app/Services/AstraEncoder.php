@@ -409,13 +409,34 @@ class AstraEncoder
             'customer_blocks' => AstraAddressRules::customerBlocks((string) $row->CXD),
             'maps'            => $maps,
             'list_crc'        => self::listCrc(),
-        ] + ($webFirst ? ['web_first' => true, 'web_proceed' => $webProceed, 'web_forced' => $this->webForced === true] : []), function (array $final, bool $checkDuplicatePhone) use ($row, $maps): array {
+        ] + ($webFirst ? ['web_first' => true, 'web_proceed' => $webProceed, 'web_forced' => $this->webForced === true] : []) + self::lineInput($row), function (array $final, bool $checkDuplicatePhone) use ($row, $maps): array {
             $mc = new MacroChecker();
             $mc->setHost($this->host);
             return $mc->validateRow($row, $final, $maps, $checkDuplicatePhone);
         });
 
         return [$ai, $form, $before, $d];
+    }
+
+    /**
+     * Spec 322 live: ang address line ay code ng checker (line_code), at ang row na ang line ay galing sa malakas na model ng
+     * encode (ang code ay may "Address Line", o ang huling live na encode ng row ay sinulatan nito) ay hindi pinapalitan ni
+     * Astra ang ADDRESS (line_by_model). Off: walang dagdag (gaya ng dati).
+     */
+    private static function lineInput(MacroOutput $row): array
+    {
+        if (!app(\App\Services\OrderEncode\Settings::class)->addressLineLive()) return [];
+        $byModel = AddressLineCode::has((string) $row->{'APP SCRIPT CHECKER'});
+        if (!$byModel) {
+            try {
+                $last = \App\Models\OrderEncode::where('macro_output_id', $row->id)->where('status', 'done')->whereNotNull('outputs')->orderByDesc('id')->first();
+                $byModel = $last !== null && array_key_exists('line_missing', (array) $last->outputs);
+            } catch (\Throwable) {
+                $byModel = false; // walang order_encodes table (hal. sa test ng night run)
+            }
+        }
+
+        return ['line_code' => true, 'line_by_model' => $byModel];
     }
 
     /**

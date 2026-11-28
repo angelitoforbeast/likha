@@ -31,7 +31,8 @@ class AddressQuestion
             $row = $o->macro_output_id ? MacroOutput::find($o->macro_output_id) : null;
             if (!$row || trim((string) $row->STATUS) !== '') return;
             // Ang R5 lang ang hold (doble): walang maaayos si Astra.
-            if ($this->settings->spotAstra() && (((array) $o->outputs)['hold']['rule'] ?? null) !== 'R5') {
+            // Ang "Address Line" lang (spec 322): walang Astra (ang kalye ng customer ay hindi kayang hanapin), tuloy sa tanong.
+            if ($this->settings->spotAstra() && (((array) $o->outputs)['hold']['rule'] ?? null) !== 'R5' && !FlowEncode::onlyAddressLine($o)) {
                 $o->update(['input' => array_merge((array) $o->input, ['astra' => ['status' => 'queued']])]);
                 try {
                     RunSpotAstra::dispatch($o->id);

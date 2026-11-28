@@ -204,7 +204,7 @@ class AddressLineMissingTest extends AddressLineTestCase
         $checker = $groups->firstWhere('name', 'order_checker')['tip'];
 
         foreach (['barangay', 'city', 'province', 'address_line', 'full_address', 'barangay_address_line', 'city_address_line', 'province_address_line', 'full_address_address_line'] as $v) {
-            $this->assertMatchesRegularExpression('/(^|[\s:,])' . $v . '([\s,;]|$)/', $missing, $v);
+            $this->assertMatchesRegularExpression('/(^|[\s:,(])' . $v . '([\s,;:)]|$)/', $missing, $v);
         }
         foreach (\App\Services\AddressLineCode::CODES as $code) $this->assertStringContainsString($code, $checker);
 

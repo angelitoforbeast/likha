@@ -4,6 +4,7 @@ namespace Tests\Feature\NightRun;
 
 use App\Models\AppSetting;
 use App\Models\MacroOutput;
+use App\Models\User;
 use App\Services\AddressLineCode;
 use App\Services\AstraAddressRules;
 use App\Services\MacroChecker;
@@ -94,8 +95,14 @@ class AddressLineWritersTest extends NightAstraTestCase
 
     private function validate1(): void
     {
-        $this->actingAs($this->user());
+        $this->actingAs($this->ceo());
         $this->postJson('/macro_output/validate1', ['date' => self::ORDERS])->assertOk();
+    }
+
+    /** Iisang CEO sa buong test (ang email ay unique). */
+    private function ceo(): User
+    {
+        return User::where('email', 'ceo@example.test')->first() ?? $this->user();
     }
 
     private function base(array $extra = []): array
@@ -235,7 +242,7 @@ class AddressLineWritersTest extends NightAstraTestCase
     /** @dataProvider scopes */
     public function test_S_322_4_5_the_manual_astra_buttons_do_not_select_rows_coded_exactly_address_line(string $scope): void
     {
-        $this->actingAs($this->user());
+        $this->actingAs($this->ceo());
         $only = $this->order(['APP SCRIPT CHECKER' => 'Address Line', 'PHONE NUMBER' => '']);
         $both = $this->order(['APP SCRIPT CHECKER' => 'Barangay and Address Line', 'PHONE NUMBER' => '']);
         $plain = $this->order(['PHONE NUMBER' => '']);
@@ -252,7 +259,7 @@ class AddressLineWritersTest extends NightAstraTestCase
     {
         $this->live();
         $row = $this->order($this->base(['APP SCRIPT CHECKER' => 'Address Line', 'ADDRESS' => '']));
-        $this->actingAs($this->user());
+        $this->actingAs($this->ceo());
         $this->postJson('/encoder/checker_1/update-field', ['id' => $row->id, 'field' => 'ADDRESS', 'value' => '12 Sampaguita St'])->assertOk();
         $this->assertSame('12 Sampaguita St', $row->fresh()->ADDRESS);
 
@@ -308,7 +315,7 @@ class AddressLineWritersTest extends NightAstraTestCase
         $old = $this->order(['APP SCRIPT CHECKER' => 'Full Address'] + self::PLACE);
         $ok = $this->order(['APP SCRIPT CHECKER' => '✅'] + self::PLACE);
 
-        $page = $this->actingAs($this->user())->get('/encoder/checker_1?date=' . self::ORDERS)->assertOk();
+        $page = $this->actingAs($this->ceo())->get('/encoder/checker_1?date=' . self::ORDERS)->assertOk();
 
         $this->assertSame(['ADDRESS'], $this->redOnPage($page, $only->id));
         $this->assertSame(['ADDRESS', 'BARANGAY'], $this->redOnPage($page, $brgy->id));
@@ -329,7 +336,7 @@ class AddressLineWritersTest extends NightAstraTestCase
         foreach (AddressLineCode::CODES as $code) $ids[] = $this->order(['APP SCRIPT CHECKER' => $code])->id;
         $ok = $this->order(['APP SCRIPT CHECKER' => '✅']);
 
-        $page = $this->actingAs($this->user())->get('/encoder/checker_1?date=' . self::ORDERS . '&checker=__TO_FIX__')->assertOk();
+        $page = $this->actingAs($this->ceo())->get('/encoder/checker_1?date=' . self::ORDERS . '&checker=__TO_FIX__')->assertOk();
         preg_match_all('/<tr class="[^"]*" data-id="(\d+)">/', $page->getContent(), $m);
 
         $this->assertEqualsCanonicalizing($ids, array_map('intval', $m[1]));

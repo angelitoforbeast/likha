@@ -90,8 +90,9 @@ class OrderVars
         $checker = trim((string) $row->{'APP SCRIPT CHECKER'});
         $rule = preg_match('/^\s*HOLD\s+(R\d+)/i', (string) $row->{'AI ANALYZE'}, $m) ? strtoupper($m[1]) : null;
         if ($checker === '' && $rule === null) return null;
-        // Ang hold ng panuntunan ay may "TO FIX" sa checker: ang R5 (doble) ay hindi tungkol sa address.
-        $final = $rule !== null && !in_array($rule, self::ADDRESS_RULES, true) ? '✅' : $checker;
+        // Ang hold ng panuntunan ay may "TO FIX" sa checker: ang R5 (doble) ay hindi tungkol sa address. Ang code na may "Address
+        // Line" (spec 322) ay laging ang basehan: ang address line ang naitatanong ng bot, kahit may ibang hold.
+        $final = $rule !== null && !in_array($rule, self::ADDRESS_RULES, true) && !\App\Services\AddressLineCode::has($checker) ? '✅' : $checker;
 
         return ['outputs' => ['hold' => $rule ? ['rule' => $rule] : null, 'final' => $final], 'astra' => null];
     }

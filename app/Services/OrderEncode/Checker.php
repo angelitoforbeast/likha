@@ -16,8 +16,11 @@ final class Checker
 {
     public bool $phoneOk = true;
 
-    /** @param array<string, string> $cells A..N galing sa encoder; ang iba ay blangko */
-    public function __construct(public array $cells, private Locations $loc, private Gpt $gpt, private Steps $steps, private ?Rules $rules = null)
+    /**
+     * @param array<string, string> $cells A..N galing sa encoder; ang iba ay blangko
+     * @param bool $lineByModel ang address line ay sa malakas na model (spec 322 live): ang name_addr ay pangalan lang
+     */
+    public function __construct(public array $cells, private Locations $loc, private Gpt $gpt, private Steps $steps, private ?Rules $rules = null, private bool $lineByModel = false)
     {
     }
 
@@ -561,7 +564,9 @@ final class Checker
             $nameFilled = $nameOld !== '' && Text::lower($nameOld) !== 'unknown';
             // Ang placeholder ("n/a", "no address line provided.") ay hindi address (spec 311), pati ang label, simbolo, filler o
             // lugar lang ng row kapag "fix" ang setting ("Address:", ".", "s B"; spec 312), kaya kinukuha pa rin sa usapan.
-            $addrFilled = AddressLine::isReal($addrOld, $this->get('G'), $this->get('F'), $this->get('E'));
+            // Spec 322 live: ang address line ay hindi kinukuha rito (ang malakas na model ang sumusulat nito), kaya ang tawag ay para
+            // lang sa pangalang kulang, at ang address_line1 ng sagot ay hindi ginagamit.
+            $addrFilled = $this->lineByModel || AddressLine::isReal($addrOld, $this->get('G'), $this->get('F'), $this->get('E'));
             if ($nameFilled && $addrFilled) {
                 $this->steps->add('name_addr', 'SKIP:ALREADY_FILLED');
 
