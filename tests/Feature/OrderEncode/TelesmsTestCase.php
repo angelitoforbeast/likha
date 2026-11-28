@@ -53,7 +53,19 @@ abstract class TelesmsTestCase extends UploadEncodeTestCase
         $this->fields()->set('CXD', $this->details());
         $this->answers = [[202, ['status' => 'accepted', 'id' => 55]]];
         Cache::flush();
+        $this->fakeTelesms();
+    }
+
+    private function fakeTelesms(): void
+    {
         Http::fake(['telesms.example.test/*' => fn (Request $r) => $this->answer($r)]);
+    }
+
+    /** A new fake OpenAI swaps the whole HTTP factory: the fake TeleSMS is put back on it. */
+    protected function gpt(array $answers = []): void
+    {
+        parent::gpt($answers);
+        $this->fakeTelesms();
     }
 
     protected function tearDown(): void
@@ -79,13 +91,18 @@ abstract class TelesmsTestCase extends UploadEncodeTestCase
     /** Pinapatakbo ang mga naka-queue na job na hindi pa napapatakbo. @return array<int, SendOrderToTelesms> ang mga ibinalik (retry) */
     protected function sendJobs(): array
     {
+        // A job can push the next one (spec 319: the backstop releases the order to a send job), so until none is new.
         $released = [];
-        foreach (Queue::pushed(SendOrderToTelesms::class) as $job) {
-            if (in_array(spl_object_id($job), $this->ran, true)) continue;
-            $this->ran[] = spl_object_id($job);
-            $job->withFakeQueueInteractions()->handle(app(TelesmsOrders::class));
-            if ($job->job->isReleased()) $released[] = $job;
-        }
+        do {
+            $ran = 0;
+            foreach (Queue::pushed(SendOrderToTelesms::class) as $job) {
+                if (in_array(spl_object_id($job), $this->ran, true)) continue;
+                $this->ran[] = spl_object_id($job);
+                $ran++;
+                $job->withFakeQueueInteractions()->handle(app(TelesmsOrders::class));
+                if ($job->job->isReleased()) $released[] = $job;
+            }
+        } while ($ran > 0);
 
         return $released;
     }
