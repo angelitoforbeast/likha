@@ -5098,3 +5098,69 @@ A row written by either sheet import (`ImportLikhaFromGoogleSheet`, `ImportMacro
 | S-320.5.1 | edge | An encode-flow row keeps the 300 s backstop; all S-319 tests green | `TelesmsImportWaitTest::test_s_320_5_1_an_encode_flow_row_keeps_the_five_minute_backstop`, `TelesmsAfterEncodeTest` | 2026-11-29 pass (full suite, 662faa66) |
 | S-320.5.2 | negative | Page off: nothing from either import, no state; switched off while waiting: `skipped:page_off` | `TelesmsImportWaitTest::test_s_320_5_2_a_page_that_is_off_sends_nothing_from_either_import_and_one_switched_off_while_waiting_is_page_off` | 2026-11-29 pass (full suite, 662faa66) |
 | S-320.5.3 | edge | /order-encode/telesms counts imported waiting rows under "waiting", none listed as stuck | `TelesmsImportWaitTest::test_s_320_5_3_an_imported_row_shows_as_waiting_on_the_page_and_never_as_stuck` | 2026-11-29 pass (full suite, 662faa66) |
+
+## Slice 321 – a Webhook step in the flow builder
+
+The flow gets a step type **Webhook** (`webhook`, ports `next` and `failed`) that posts the run's order row (the row Upload to macro saved in the run, or else the customer's open row) to one destination. The built-in **TeleSMS** posts `TelesmsOrders::payload()` through the existing `send()` with the `macro_output_telesms` guard, so an order is posted once whichever path fires first, and works on a page whose `telesms.order_calls` is off. Saved destinations (CEO, `/chatbot/webhooks`, rows in `page_settings` of `_all`, provider `webhooks`) post **Order JSON** or **TeleSMS order**, one try, 10 s, at most once on success per order and destination (`flow_webhook_sends`). Only https to public addresses, at save and at send; no redirect; the key is never shown or logged.
+
+Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncode`), `WebhookDestinationsTest` (`tests/Feature/Chatblast`), `FlowWebhookMigrationTest` (`tests/Feature/Telesms`).
+
+### S-321.1 Destinations (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-321.1.1 | happy | The CEO adds Hooks (https, Order JSON, a key): `d<id>.info` and `d<id>.secret` rows on `_all`, the key encrypted, the page shows `•••• 0001` and never the key | `WebhookDestinationsTest::test_s_321_1_1_the_ceo_adds_a_destination_saved_as_rows_with_the_key_encrypted_and_shown_masked` | 2026-11-29 pass |
+| S-321.1.2 | happy | Edit with the key blank keeps the key; a new key replaces it; each change is a history row | `WebhookDestinationsTest::test_s_321_1_2_an_edit_with_the_key_left_blank_keeps_the_key_and_a_new_key_replaces_it_with_history` | 2026-11-29 pass |
+| S-321.1.3 | edge | The built-in TeleSMS is listed read-only from the server settings (link, `•••• last4`); update or delete of `telesms` is 404 | `WebhookDestinationsTest::test_s_321_1_3_the_built_in_telesms_is_listed_read_only_from_the_server_settings` | 2026-11-29 pass |
+| S-321.1.4 | negative | No name, a name over 60, an unknown format, no key, a short key or one with spaces: refused, nothing saved | `WebhookDestinationsTest::test_s_321_1_4_the_name_format_and_key_are_checked` | 2026-11-29 pass |
+| S-321.1.5 | happy | Delete: gone from the list and from `find()`, every secret row's value null | `WebhookDestinationsTest::test_s_321_1_5_delete_removes_it_and_wipes_its_key` | 2026-11-29 pass |
+
+### S-321.2 The step (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-321.2.1 | happy | Upload to macro → Webhook: one POST of that row, `next`, record `sent` | `FlowWebhookTest::test_s_321_2_1_the_step_posts_the_order_row_upload_to_macro_saved_in_the_same_run` | 2026-11-29 pass |
+| S-321.2.1 | happy | No Upload in the run: the customer's open row is posted (as Encode order takes it) | `FlowWebhookTest::test_s_321_2_1_without_upload_in_the_run_it_posts_the_customers_open_row_as_encode_order_does` | 2026-11-29 pass |
+| S-321.2.2 | negative | No order row (TeleSMS or saved): `next`, "No order row", no POST, no record, no TeleSMS state | `FlowWebhookTest::test_s_321_2_2_with_no_order_row_in_the_run_it_goes_next_with_no_order_row_and_posts_nothing` | 2026-11-29 pass |
+| S-321.2.3 | edge | Test tab: no POST, no record; "Test: would post order <ref> to <name>: fields …" (and "(no order row in this test)") | `FlowWebhookTest::test_s_321_2_3_in_the_test_tab_it_never_posts_and_says_what_it_would_post_and_which_fields` | 2026-11-29 pass |
+| S-321.2.4 | edge | `webhook` type: ports `next`, `failed` (no other port), config is `destination` only, cleaned | `FlowWebhookBuilderTest::test_s_321_2_4_the_webhook_type_has_next_and_failed_ports_and_a_clean_destination_config` | 2026-11-29 pass |
+| S-321.2.5 | negative | Publish is refused with no destination or a deleted one; it passes with TeleSMS or a saved one | `FlowWebhookBuilderTest::test_s_321_2_5_publish_needs_a_destination_that_exists_and_a_draft_still_saves` | 2026-11-29 pass |
+| S-321.2.6 | happy | The editor: graph JSON `webhooks` has id, name and format only (no link, no key); the page renders the button, label, ports, default, form and colour | `FlowWebhookBuilderTest::test_s_321_2_6_the_editor_lists_destinations_by_name_and_format_only_and_never_the_url_or_key`, `…test_s_321_2_6_the_editor_renders_the_webhook_step_its_ports_summary_and_form` | 2026-11-29 pass |
+
+### S-321.3 TeleSMS format (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-321.3.1 | happy | The body is exactly `payload()` of the row, to the TeleSMS URL with the env key, state `sent`, `next` | `FlowWebhookTest::test_s_321_3_1_the_body_is_exactly_the_telesms_payload_posted_through_the_existing_send_path` | 2026-11-29 pass |
+| S-321.3.2 | edge | Both paths: the step, then the encode release, the backstop, the sweep and the step again: one POST | `FlowWebhookTest::test_s_321_3_2_the_step_first_then_the_encode_release_the_backstop_and_the_sweep_give_exactly_one_post` | 2026-11-29 pass |
+| S-321.3.2 | edge | The owner's placement on the real runner: Upload → Encode order (wait) → Webhook: one POST, with the encoded province | `FlowWebhookTest::test_s_321_3_2_the_step_after_encode_order_waits_for_its_result_posts_once_with_the_encoded_place` | 2026-11-29 pass |
+| S-321.3.2 | edge | The automatic send first: the step posts nothing, `next` "Already posted" | `FlowWebhookTest::test_s_321_3_2_the_automatic_send_first_then_the_step_posts_nothing_and_goes_next` | 2026-11-29 pass |
+| S-321.3.3 | edge | A `waiting` row is released by the step at once (no send job ran); the backstop then does nothing | `FlowWebhookTest::test_s_321_3_3_a_waiting_row_is_released_by_the_step_at_once_not_by_the_backstop` | 2026-11-29 pass |
+| S-321.3.4 | happy | Page switch off: the step posts; a 503 goes `failed` and the normal job retries it to `sent` (not `skipped:page_off`) | `FlowWebhookTest::test_s_321_3_4_with_the_page_switch_off_the_step_still_posts_and_its_retry_is_not_page_off` | 2026-11-29 pass |
+| S-321.3.4 | negative | Page switch off and no step: nothing posted, no state, as before | `FlowWebhookTest::test_s_321_3_4_with_the_page_switch_off_and_no_step_nothing_is_posted_as_before` | 2026-11-29 pass |
+| S-321.3.5 | edge | TeleSMS answers `duplicate`: `sent`, `next` | `FlowWebhookTest::test_s_321_3_5_telesms_answering_duplicate_counts_as_success` | 2026-11-29 pass |
+| S-321.3.6 | negative | A 422: `failed:422:customer_phone`, `failed` port; a later run does not post it again | `FlowWebhookTest::test_s_321_3_6_a_refusal_goes_out_failed_and_an_order_that_failed_before_is_not_posted_again` | 2026-11-29 pass |
+| S-321.3.7 | negative | No go-live: nothing posted, `next` "the order is not new" | `FlowWebhookTest::test_s_321_3_7_the_go_live_and_the_24_hour_age_still_guard_the_step` | 2026-11-29 pass |
+
+### S-321.4 Order JSON format (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-321.4.1 | happy | The 13 fields in order (null when blank), `Authorization: Bearer <key>`, `Content-Type: application/json`, timeout 10, no redirects, the connection pinned to the checked address | `FlowWebhookTest::test_s_321_4_1_order_json_posts_the_order_fields_with_bearer_key_json_and_a_ten_second_timeout` | 2026-11-29 pass |
+| S-321.4.2 | negative | No answer: one try, `failed` "no answer", record `failed` with no code, no retry job | `FlowWebhookTest::test_s_321_4_2_one_try_a_failure_goes_out_failed_and_is_recorded` | 2026-11-29 pass |
+| S-321.4.3 | edge | A 500 then a later run posts again; after `sent` no more posts ("Already posted"); another destination is its own pair | `FlowWebhookTest::test_s_321_4_3_each_order_and_destination_is_posted_at_most_once_on_success` | 2026-11-29 pass |
+| S-321.4.4 | edge | The record has state, code, reason, flow, node and times, no body; the table goes up and down and touches no other table | `FlowWebhookTest::test_s_321_4_4_the_record_keeps_state_http_code_and_time_never_the_body`, `FlowWebhookMigrationTest::test_s_321_4_4_migration_creates_and_drops_the_send_record_and_touches_no_other_table` | 2026-11-29 pass |
+| S-321.4.5 | negative | An answer with HTML and a long message: only the code and a cleaned reason of at most 80 characters | `FlowWebhookTest::test_s_321_4_5_the_answer_body_is_untrusted_only_the_code_and_a_short_clean_reason_are_kept` | 2026-11-29 pass |
+| S-321.4.6 | negative | A 302 is not followed: one request, `failed` "HTTP 302" | `FlowWebhookTest::test_s_321_4_6_a_redirect_is_not_followed_and_counts_as_a_failure` | 2026-11-29 pass |
+| S-321.4.7 | edge | A saved destination in TeleSMS format: `payload()` to its own link, `duplicate` is success, the built-in guard untouched | `FlowWebhookTest::test_s_321_4_7_a_saved_destination_in_telesms_format_posts_the_telesms_payload_to_its_own_url` | 2026-11-29 pass |
+
+### S-321.5 Safety (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-321.5.1 | negative | Save: http, ftp, user:pass, private, loopback, link-local, metadata, IP literals and an unresolved host are refused; an edit to a private host too | `WebhookDestinationsTest::test_s_321_5_1_only_https_to_a_public_address_is_saved` | 2026-11-29 pass |
+| S-321.5.1 | negative | Send: a saved host that now resolves to 10/8, 127/8, 169.254/16, 192.168/16, 172.16/12, 100.64/10, 0.0.0.0, ::1, fe80::/10, fc00::/7 or ::ffff:127.0.0.1, or to nothing: `failed` "refused", no request | `FlowWebhookTest::test_s_321_5_1_a_host_that_now_resolves_to_a_private_address_is_refused_at_send_time` | 2026-11-29 pass |
+| S-321.5.2 | negative | No key in any log line, path, event or plain settings value | `WebhookDestinationsTest::test_s_321_5_2_the_key_is_never_logged`, `FlowWebhookTest::test_s_321_5_2_keys_are_never_logged_or_put_in_the_run` | 2026-11-29 pass |
+| S-321.5.3 | negative | Marketing - OIC, Marketing, Encoder: 403 on the page, add, edit and delete | `WebhookDestinationsTest::test_s_321_5_3_only_the_ceo_sees_or_changes_destinations` | 2026-11-29 pass |
+
+### S-321.6 Unchanged
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-321.6.1 | edge | Switch on, no step: waiting, then the backstop posts once; no record in `flow_webhook_sends`; all Telesms tests green | `FlowWebhookTest::test_s_321_6_1_a_page_with_the_switch_on_and_no_step_is_sent_exactly_as_before`, `--filter Telesms tests/Feature` | 2026-11-29 pass |
+| S-321.6.2 | edge | The other types keep their ports, config and order | `FlowWebhookBuilderTest::test_s_321_6_2_existing_types_keep_their_ports_and_config` | 2026-11-29 pass |
+| S-321.6.3 | negative | A step whose destination was deleted (or never existed): `failed` "Destination missing", no POST | `FlowWebhookTest::test_s_321_6_3_a_step_whose_destination_was_deleted_goes_to_failed_with_destination_missing` | 2026-11-29 pass |

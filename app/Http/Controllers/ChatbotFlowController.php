@@ -190,6 +190,8 @@ class ChatbotFlowController extends Controller
             // Para sa step na Sequence (wala pang table = walang listahan).
             'sequences' => \Illuminate\Support\Facades\Schema::hasTable('chatbot_sequences')
                 ? \App\Models\ChatbotSequence::orderBy('name')->limit(500)->get(['id', 'name'])->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->all() : [],
+            // Para sa step na Webhook (spec 321): ang pangalan at format lang, hindi ang URL o ang key.
+            'webhooks' => app(\App\Services\Chatbot\WebhookDestinations::class)->forEditor(),
         ]);
     }
 

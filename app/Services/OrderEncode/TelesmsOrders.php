@@ -299,7 +299,8 @@ class TelesmsOrders
         // Walang URL o key ngayon (hal. tinanggal sa env): naiiwang queued, makikita bilang stuck; walang tawag.
         if (!self::configured()) return ['result' => self::SKIPPED, 'reason' => 'not configured'];
 
-        if (!$this->on((string) $row->PAGE)) return $this->finish($rowId, self::PAGE_OFF);
+        // Spec 321: an order the flow's Webhook step took is sent on a page whose switch is off too (its retry, the probe, Resend).
+        if (!$this->on((string) $row->PAGE) && !\App\Services\Chatbot\WebhookSends::byStep($rowId)) return $this->finish($rowId, self::PAGE_OFF);
         if (mb_strtoupper(trim((string) $row->STATUS)) === 'CANNOT PROCEED') return $this->finish($rowId, self::CANNOT_PROCEED);
         $body = $this->payload($row);
         if ($body['customer_phone'] === '') return $this->finish($rowId, self::INVALID_PHONE);
@@ -325,12 +326,12 @@ class TelesmsOrders
             if (($json['status'] ?? null) === 'ignored') {
                 $reason = is_string($json['reason'] ?? null) ? self::slug($json['reason']) : '';
 
-                return $this->finish($rowId, 'skipped:telesms_' . ($reason !== '' ? $reason : 'ignored'));
+                return ['code' => $status] + $this->finish($rowId, 'skipped:telesms_' . ($reason !== '' ? $reason : 'ignored'));
             }
             // Ang kontrata: accepted o duplicate lang ang naipadala. Ibang 2xx (hal. HTML na page ng maling URL) ay hindi
             // ipinagpapalagay na natawagan ang customer: failed na makikita at maipapadala ulit, walang retry.
-            if (!in_array($json['status'] ?? null, ['accepted', 'duplicate'], true)) return $this->finish($rowId, self::FAILED . ':' . $status . '_unexpected');
-            $done = $this->finish($rowId, self::SENT, ['sent_at' => now()]);
+            if (!in_array($json['status'] ?? null, ['accepted', 'duplicate'], true)) return ['code' => $status] + $this->finish($rowId, self::FAILED . ':' . $status . '_unexpected');
+            $done = ['code' => $status] + $this->finish($rowId, self::SENT, ['sent_at' => now()]);
             Cache::forget(self::PAUSE_KEY);
             if (Cache::has(self::PAUSED_ROWS_KEY)) $this->resume();
 
@@ -339,15 +340,49 @@ class TelesmsOrders
         if ($status === 401 || $status === 403) {
             Cache::put(self::PAUSE_KEY, true, now()->addMinutes(self::pauseMinutes()));
 
-            return $this->pause($rowId, 'HTTP ' . $status);
+            return ['code' => $status] + $this->pause($rowId, 'HTTP ' . $status);
         }
         // 404: ang daan sa TeleSMS ay wala pa (hal. hindi pa naka-deploy ang endpoint), hindi pagtanggi sa order: inuulit.
-        if ($status === 404 || $status === 408 || $status === 429 || $status >= 500) return ['result' => 'retry', 'reason' => 'HTTP ' . $status];
+        if ($status === 404 || $status === 408 || $status === 429 || $status >= 500) return ['result' => 'retry', 'reason' => 'HTTP ' . $status, 'code' => $status];
 
         $state = self::FAILED . ':' . $status;
         if ($status === 422 && ($fields = self::fields($json))) $state .= ':' . implode(',', $fields);
 
-        return $this->finish($rowId, mb_substr($state, 0, self::STATE_LENGTH));
+        return ['code' => $status] + $this->finish($rowId, mb_substr($state, 0, self::STATE_LENGTH));
+    }
+
+    /**
+     * Spec 321: the flow's Webhook step posts this order to TeleSMS now, in the step, through send(). The order is taken
+     * with the same guard as every other path: the INSERT of a new state (queued), or the conditional UPDATE waiting →
+     * queued (the step releases a spec 319 order at once; the backstop and the encode result then find nothing waiting).
+     * An order that already has another state is never posted again here. The page switch is not read: the step's own
+     * record (flow_webhook_sends) marks the order, so send() and its retry accept it on a page whose switch is off.
+     * The go-live and the 24 h age still apply (fresh()). A "did not answer" goes to the normal job with the row's 6 h.
+     * @return array{result: string, state: ?string, code?: ?int, reason?: ?string} result: not_set | not_new | already
+     *         | sent | skipped | failed | paused | retry
+     */
+    public function sendFromStep(MacroOutput $row, ?int $flowId, string $nodeId): array
+    {
+        $id = (int) $row->id;
+        if (!self::configured() || !self::ready() || !\App\Services\Chatbot\WebhookSends::ready()) return ['result' => 'not_set', 'state' => null];
+        if (!self::fresh($row)) return ['result' => 'not_new', 'state' => self::state($id)];
+
+        $made = DB::table(self::TABLE)->insertOrIgnore([
+            'macro_output_id' => $id, 'state' => self::QUEUED, 'ts_date' => self::orderedAt($row->TIMESTAMP)?->toDateString(),
+            'created_at' => $row->created_at, 'updated_at' => now(),
+        ]) === 1;
+        if (!$made && !$this->write($id, ['state' => self::QUEUED], self::WAITING)) return ['result' => 'already', 'state' => self::state($id)];
+
+        \App\Services\Chatbot\WebhookSends::mark($id, \App\Services\Chatbot\WebhookDestinations::TELESMS, $flowId, $nodeId);
+        $r = $this->send($id);
+        if ($r['result'] === 'retry') {
+            $createdAt = DB::table(self::TABLE)->where('macro_output_id', $id)->value('created_at');
+            self::dispatch($id, self::until($createdAt ? Carbon::parse($createdAt) : null));
+        }
+        \App\Services\Chatbot\WebhookSends::finish($id, \App\Services\Chatbot\WebhookDestinations::TELESMS, $r['result'], $r['code'] ?? null,
+            $r['result'] === self::SENT ? null : (string) ($r['reason'] ?? ''));
+
+        return $r + ['state' => self::state($id)];
     }
 
     /** Lampas na sa oras ng retry (ang failed() ng job): gave_up, kapag queued pa. */

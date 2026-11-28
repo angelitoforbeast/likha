@@ -112,6 +112,7 @@ class ChatbotEvents
             'encode_order' => 'Encode order step ' . $node . ' → ' . ($d['result'] ?? '') . (($d['error'] ?? '') !== '' ? ': ' . $d['error'] : ''),
             'upload_macro' => 'Upload to macro step ' . $node . ' → ' . ($d['result'] ?? '') . (($d['row'] ?? '') !== '' ? ' (row ' . $d['row'] . ')' : '') . (($d['error'] ?? '') !== '' ? ': ' . $d['error'] : '') . (($d['ad_note'] ?? '') !== '' ? '. ' . $d['ad_note'] : ''),
             'encode_wait' => 'Encode order step ' . $node . ' → ' . (($d['result'] ?? '') === 'waiting' ? 'waiting for the result (up to ' . ($d['wait'] ?? '?') . ' s)' : 'not waiting: ' . ($d['reason'] ?? '')),
+            'webhook' => 'Webhook step ' . $node . ' → ' . ($d['result'] ?? '') . (($d['destination'] ?? '') !== '' ? ' (' . $d['destination'] . ')' : '') . (($d['row'] ?? '') !== '' ? ', row ' . $d['row'] : '') . (($d['error'] ?? '') !== '' ? ': ' . $d['error'] : ''),
             'upload_skipped' =>'Upload to macro step ' . $node . ' → skipped: no open row of the customer',
             'waiting' => 'Waiting for reply at step ' . $node . (($d['skip_after'] ?? '') !== '' ? ' (skips after ' . $d['skip_after'] . ')' : ''),
             'wait_skipped' => 'No reply in ' . ($d['after'] ?? '?') . ' → skipped at step ' . $node,
