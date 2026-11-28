@@ -1,24 +1,66 @@
 # Result: spec 314 New orders are sent to TeleSMS
 
-**Status:** partial
+**Status:** partial (plan sent; waiting for the reviewer's go)
 **Date:** 2026-11-28
 **Branch / PR:** `feat/314-orders-to-telesms` / none yet
 **Preview or run link:** none (nothing is deployed in this job)
 
 ## Summary
+
+Plan written: `docs/plans/314-orders-to-telesms.md`. No code yet.
+
 ## Progress
+
+- Stage 0 (spec and result committed): done, 80a6ba98.
+- Stage 0b (plan): done; waiting for the reviewer's go.
+
 ## Case table
 (one row per case: case ID | test name | pass/fail with the output line)
+
 ## Story changes
+
 ## Done-when checklist
+
 ## How to run
+
 ## Rulings
 (Ruling: <decision> — <why> — <cost if wrong>)
+
+Proposed with the plan (the reviewer may overrule any of them before the build):
+
+- Ruling: the go-live is the config key `telesms.order_feed.since` (new `config/telesms.php`, env `TELESMS_ORDER_FEED_SINCE`), compared with the row's `created_at`; URL and key stay in `config/services.php` (`services.telesms.url`, `services.telesms.order_feed_key`) — the spec names the key `telesms.order_feed.since` and puts only the secrets in `services.php` — a different place means one config line moves.
+- Ruling: "6 hours after the order" is counted from the row's `created_at` (when Likha got it), not `TIMESTAMP` — a sheet row can carry a `TIMESTAMP` close to 24 h old and would give up at once — cost if wrong: a retry window up to 6 h longer than intended for sheet orders.
+- Ruling: a row that fails the go-live, 24-hour, switch or config check gets no state at all; only `skipped:invalid_phone` is written at queue time — a backfill import of old rows then writes nothing to the large table — cost: those rows are not visible on the stats page.
+- Ruling: a `TIMESTAMP` that does not parse as `H:i d-m-Y` counts as too old (not sent) — an unknown order time must never call a customer — cost: such orders are not called.
+- Ruling: the job re-checks the page switch (`skipped:page_off`), the phone, `CANNOT PROCEED` and the config when it runs; blank config at run time leaves the row `queued` (shown as stuck) — turning a page off should stop calls already queued — cost: one more state name.
+- Ruling: `customer_name` empty in both `FULL NAME` and `fb_name` -> `skipped:no_name` (the contract requires it) — cost: no call for nameless orders.
+- Ruling: `cod_amount` strips `,`, `₱` and spaces and is sent when it is a number >= 0 with up to 2 decimals; otherwise omitted — sheets write `1,299` — cost: none to the order (the field is optional).
+- Ruling: `source` = `ForbeastOrders::site()` when it is `likha` or `incepxion`, else `ForbeastSite::self()` — `external_id` uses the same site name as Forbeast refs, while `source` must be one of the two — cost: none unless `FORBEAST_ORDERS_SITE` is set to something odd.
+- Ruling: 404 is retried like 5xx (the TeleSMS endpoint may not be live yet when Likha turns on), other 4xx not in the contract are `failed:<code>` — cost: a wrong URL retries for 6 h then gives up.
+- Ruling: the 422 field list is kept in the state itself (`failed:422:customer_phone,ordered_at`, names cleaned, max 8, cut to 191) — only two columns are allowed — cost: none.
+- Ruling: Resend skips the go-live and 24-hour checks (a deliberate admin action on one order) and gets a fresh 6-hour window — cost: an admin can trigger a call for an old order on purpose.
+- Ruling: the macro import's Google client lines move into `protected function sheets()` unchanged, so its real `handle()` can be tested with a fake sheet — cost: none in behaviour.
+- Ruling: `/macro/gsheet/index` will show the two new columns (it prints every attribute of the rows); left as is — it is an admin raw view of the table — cost: two extra columns on that screen.
+- Ruling: no index on the new columns; every read filters on the existing `ts_date` index first — an index build on the large table is the slow part of any migration — cost: the stats page scans 14 days of rows (by index range).
+
 ## Deferred minors
+
 ## Merge danger
+
 ## Conflicts with CLAUDE.md
+
+There is no `CLAUDE.md` in the repo root of this worktree.
+
 ## Tests
+
 ## Open questions
+
+1. Production database driver: `config/database.php` defaults to `pgsql` and older migrations handle pgsql and mysql, while the spec says MySQL. The migration handles both (MySQL `ALGORITHM=INSTANT`, pgsql metadata-only `ADD COLUMN` with `lock_timeout`). Which one runs on `likha` and `incepxion`, and which version (MySQL >= 8.0.12 / PostgreSQL >= 11 makes it instant)?
+
 ## Process suggestions
+
 ## Proposed tasks
+
+- Whitelist the columns that `MacroOutputController::updateField` and `bulkUpdate` may write (today any column name from the request is written, now including `telesms_state` / `telesms_sent_at`). Pre-existing; not part of 314.
+
 ## Suggested next steps
