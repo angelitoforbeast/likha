@@ -188,6 +188,8 @@ class FlowEngine
             'upload_macro' => $this->uploadMacro($node, $c, $run),
             'encode_macro' => $this->encodeMacro($node, $c, $run),
             'sequence' => $this->sequence($node, $c, $run),
+            // Spec 321: ipinapadala ang order row ng takbo sa isang webhook (TeleSMS o naka-save na destination).
+            'webhook' => app(FlowWebhook::class)->run($run, $node['id'], $c),
             default => ['port' => null],
         };
     }

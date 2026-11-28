@@ -10,7 +10,7 @@ use InvalidArgumentException;
  */
 class FlowGraph
 {
-    public const TYPES = ['start', 'condition', 'send', 'set', 'ai', 'clear_ai', 'sheet', 'encode_order', 'upload_macro', 'encode_macro', 'sequence', 'end'];
+    public const TYPES = ['start', 'condition', 'send', 'set', 'ai', 'clear_ai', 'sheet', 'encode_order', 'upload_macro', 'encode_macro', 'sequence', 'webhook', 'end'];
 
     /** Ang mga cell A..H ng Encode order (ang I ay status, laging blangko): ang pangalan sa config. */
     public const ENCODE_FIELDS = ['date', 'page', 'name', 'phone', 'input', 'shop', 'extracted', 'price'];
@@ -54,7 +54,7 @@ class FlowGraph
             'condition' => array_merge(array_map(fn ($i) => 'row_' . ($i + 1), array_keys(array_values((array) ($config['rows'] ?? [])))), ['no']),
             'send' => !empty($config['wait']) ? array_merge(['reply'], array_keys(self::tapPorts((array) ($config['items'] ?? []))), self::skipMinutes($config) ? ['skipped'] : []) : ['continue'],
             'ai' => ['success', 'failed'],
-            'sheet', 'encode_order', 'upload_macro', 'encode_macro' => ['next', 'failed'],
+            'sheet', 'encode_order', 'upload_macro', 'encode_macro', 'webhook' => ['next', 'failed'],
             default => [],
         };
     }
@@ -190,6 +190,8 @@ class FlowGraph
             'encode_macro' => [
                 'astra' => !array_key_exists('astra', $c) || !empty($c['astra']),
             ],
+            // Spec 321: ang destination lang (telesms o d<8 hex>); ang URL at ang key ay nasa destination, hindi sa graph.
+            'webhook' => ['destination' => WebhookDestinations::cleanId($c['destination'] ?? '')],
             // sequence_id 0 = lahat (unsubscribe lang)
             'sequence' => [
                 'action' => ($c['action'] ?? '') === 'unsubscribe' ? 'unsubscribe' : 'subscribe',
@@ -265,6 +267,11 @@ class FlowGraph
     {
         foreach ($graph['nodes'] ?? [] as $n) {
             if (($n['type'] ?? '') === 'send' && ($p = self::tapProblem((array) ($n['config']['items'] ?? [])))) return 'Send message step ' . $n['id'] . ' ' . $p;
+            if (($n['type'] ?? '') === 'webhook') {
+                $dest = (string) ($n['config']['destination'] ?? '');
+                if ($dest === '') return 'Webhook step ' . $n['id'] . ' needs a destination.';
+                if (app(WebhookDestinations::class)->find($dest) === null) return 'Webhook step ' . $n['id'] . ' posts to a destination that no longer exists: pick another one.';
+            }
             if (($n['type'] ?? '') !== 'encode_order') continue;
             $c = (array) ($n['config'] ?? []);
             if ((($c['on_failure'] ?? 'sheet') === 'sheet' || !empty($c['also_sheet'])) && self::spreadsheetId((string) ($c['sheet'] ?? '')) === null) {

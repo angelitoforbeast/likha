@@ -405,6 +405,11 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatbot')->name('chatb
     Route::post('/ai-keys/{id}/enabled', [\App\Http\Controllers\ChatbotAiKeyController::class, 'enabled'])->middleware('throttle:30,1,chatbot-ai-keys-save')->name('ai-keys.enabled');
     Route::post('/ai-keys/{id}/label', [\App\Http\Controllers\ChatbotAiKeyController::class, 'label'])->middleware('throttle:30,1,chatbot-ai-keys-save')->name('ai-keys.label');
     Route::delete('/ai-keys/{id}', [\App\Http\Controllers\ChatbotAiKeyController::class, 'destroy'])->middleware('throttle:30,1,chatbot-ai-keys-save')->name('ai-keys.destroy');
+    // Ang mga destination ng Webhook step ng flow (spec 321): CEO lang, gaya ng AI keys (may key at palabas na data ng customer).
+    Route::get('/webhooks', [\App\Http\Controllers\ChatbotWebhookController::class, 'index'])->name('webhooks');
+    Route::post('/webhooks', [\App\Http\Controllers\ChatbotWebhookController::class, 'store'])->middleware('throttle:20,1,chatbot-webhooks-save')->name('webhooks.store');
+    Route::post('/webhooks/{id}', [\App\Http\Controllers\ChatbotWebhookController::class, 'update'])->middleware('throttle:30,1,chatbot-webhooks-save')->name('webhooks.update');
+    Route::delete('/webhooks/{id}', [\App\Http\Controllers\ChatbotWebhookController::class, 'destroy'])->middleware('throttle:30,1,chatbot-webhooks-save')->name('webhooks.destroy');
     // Botcake Accounts (spec 272): access by the page's own nav link (NavAccess, checked in the controller). Every action
     // that calls Botcake is limited to 10 a minute per user; Remove to 30.
     Route::get('/botcake-accounts', [\App\Http\Controllers\BotcakeAccountController::class, 'index'])->name('botcake-accounts.index');
