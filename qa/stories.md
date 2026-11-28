@@ -2849,7 +2849,7 @@ Tests: `tests/Feature/Chatblast/PageProblemsTest.php`.
 | S-169.6 (P1) | Given a role that only has page settings (no Chatbot menu), Then it sees no banner; a role with the Chatbot menu does | `test_S_169_6…` | passed |
 | S-169.7 (P1) | The existing Health tests and the Chatblast, Botcake and PageSettings suites add no new failures | full run | passed |
 | S-169.8 (P2) | At 390 px the banner wraps and the table scrolls sideways inside its card | not tested in a browser (see result) | not run |
-| S-169.9 (P1) | Given more than 3 red pages, Then the banner lists 3 and "+N more"; it is cached up to 60 s | `test_S_169_9…` | passed |
+| S-169.9 (P1) | Given more than 3 red pages, Then the banner lists 3 and "+N more"; it shows what the last background run stored (spec 317: chatbot:problems-warm every minute) | `test_S_169_9…` | passed |
 
 ## S-170 Marketing claims available pages from the Owners screen
 
@@ -3102,7 +3102,7 @@ Tests: `tests/Feature/Chatblast/ProblemsPanelTest.php`, `PageProblemsTest`, `Set
 | S-184.3 (P1) | Given a setup X on a page no On campaign sends to, Then the line is ⚪ "Not sending, setup incomplete: <X>" and the page is not urgent | `test_S_184_3…` | see result |
 | S-184.4 (P1) | Given a page usually answered in 4 s at this hour (last 7 days), When its median first reply in the last hour is 70 s (or 12 s = 3×), Then 🟠 "Slow: median first reply … (usual 4 s at this hour)" with a Speed link; 11 s is not slow; 60 s is slow whatever the usual | `test_S_184_4…` (4 data sets) | see result |
 | S-184.5 (P1) | Given pages that usually get 25 chats in this hour, When a bot-On page has no chat in the last 30 min, Then ⚪ "No chats in the last 30 min (usually 25 an hour)"; not for a bot-Off page, a page usually under 20, or a page with a chat in the last 30 min | `test_S_184_5…` | see result |
-| S-184.6 (P1) | Given no problems, Then no banner; a new problem shows within 61 s (cached up to a minute) | `test_S_184_6…` | see result |
+| S-184.6 (P1) | Given no problems, Then no banner; a new problem shows after the next background run (spec 317: every minute, so within about 61 s) | `test_S_184_6…` | see result |
 | S-184.7 (P1) | Given a role without the Chatbot menu, Then no banner | `test_S_184_7…` | see result |
 | S-184.8 (P1) | Existing Chatblast, Botcake and PageSettings suites pass (the 169 and 171 banner tests now read the panel) | `tests/Feature/Chatblast tests/Feature/Botcake tests/Feature/PageSettings` | see result |
 | S-184.9 (P2) | At 390 px the collapsed line is one line (cut with …) and the open list scrolls inside 60 % of the screen, long text wraps | `test_S_184_9…` (markup only) | see result |
@@ -5147,3 +5147,20 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 | S-321.6.1 | edge | Switch on, no step: waiting, then the backstop posts once; no record in `flow_webhook_sends`; all Telesms tests green | `FlowWebhookTest::test_s_321_6_1_a_page_with_the_switch_on_and_no_step_is_sent_exactly_as_before`, `--filter Telesms tests/Feature` | 2026-11-29 pass |
 | S-321.6.2 | edge | The other types keep their ports, config and order | `FlowWebhookBuilderTest::test_s_321_6_2_existing_types_keep_their_ports_and_config` | 2026-11-29 pass |
 | S-321.6.3 | negative | A step whose destination was deleted (or never existed): `failed` "Destination missing", no POST | `FlowWebhookTest::test_s_321_6_3_a_step_whose_destination_was_deleted_goes_to_failed_with_destination_missing` | 2026-11-29 pass |
+
+## Slice 317 – The problems banner never slows a page, and its echo query stays small
+
+### S-317.1 A page never waits for the banner (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-317.1.1 | happy | Nothing stored yet: /chatbot, /chatbot/inbox and /chatblast/page-settings render "Checking for problems…" with no chatbot_events or AI-queue query on the request; ChatEchoes::health() is empty; one warning for the missing store | `ProblemsBannerBackgroundTest::test_S_317_1_1_an_empty_store_renders_checking_and_runs_no_banner_query_on_the_request` | pending |
+| S-317.1.2 | happy | Two runs overlap: the second skips (lock) and stores nothing; the schedule is every minute, withoutOverlapping(15), onOneServer, in the background; the stores outlive the interval | `test_S_317_1_2_two_overlapping_runs_the_second_skips_and_the_schedule_is_one_at_a_time` | pending |
+| S-317.1.3 | happy | A stored result: the banner shows the same lines as before (sends, main-flow double, setup), no age when fresh, no banner query on the request; /chatbot/health shows the same stored echo numbers | `test_S_317_1_3_a_stored_result_shows_the_same_banner_and_the_page_reads_only_the_store`, the S-169, S-184, S-202, S-221, S-231, S-235, S-271 tests (warmed first) | pending |
+| S-317.1.4 | negative | A part fails: its last good lines stay with "as of HH:MM", one warning naming the part; a part older than 15 min is dropped; the whole run failing writes nothing over the store, one warning | `test_S_317_1_4_a_failed_run_keeps_the_last_good_result_with_its_age_and_logs_one_warning` | pending |
+
+### S-317.2 The echo query is bounded (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-317.2.1 | happy | A CBB echo 6 days, or exactly 7 days, before the window: the customer is old (leftover), as before | `test_S_317_2_1_an_older_cbb_echo_within_7_days_still_marks_the_customer_old` | pending |
+| S-317.2.2 | edge | Amendment 317-1: a CBB echo more than 7 days before the window (one second beyond, or months) no longer marks the customer old: new again (documented edge) | `test_S_317_2_2_an_older_cbb_echo_beyond_7_days_no_longer_marks_the_customer_old` | pending |
+| S-317.2.3 | edge | 450 new customers: 3 queries of 200 psids, one page each, created_at between the window start − 30 s − 7 days and the window start − 30 s, on the (page_id, psid, created_at) index (EXPLAIN) | `test_S_317_2_3_the_older_echo_query_is_per_page_bounded_chunked_and_uses_the_page_psid_created_at_index` | pending |
