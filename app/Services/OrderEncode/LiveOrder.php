@@ -56,7 +56,9 @@ class LiveOrder
         ]);
         $o->update(['macro_output_id' => $row->id]);
         $this->toForbeast($o, $row, ForbeastOrders::ENCODED);
-        app(TelesmsOrders::class)->queue($row); // bagong order: ang confirmation call (spec 314), pagkatapos ng commit
+        // Bagong order: ang confirmation call (spec 314), pagkatapos ng commit, at ipapadala lang kapag final ang resulta ng encode
+        // (spec 319): sinusulat pa ng encode at ni Astra ang address pagkatapos nito.
+        app(TelesmsOrders::class)->queueAfterEncode($row);
         $this->afterImport($v['_timestamp']);
 
         return $row;
@@ -263,7 +265,9 @@ class LiveOrder
         ] + ($adId !== null ? ['botcake_ad_id' => $adId] : []));
         $o->update(['macro_output_id' => $row->id]);
         $this->toForbeast($o, $row, ForbeastOrders::UPLOADED);
-        app(TelesmsOrders::class)->queue($row); // bagong order: ang confirmation call (spec 314), pagkatapos ng commit
+        // Bagong order: ang confirmation call (spec 314), pagkatapos ng commit, at ipapadala lang kapag final ang resulta ng encode
+        // (spec 319): sinusulat pa ng encode at ni Astra ang address pagkatapos nito.
+        app(TelesmsOrders::class)->queueAfterEncode($row);
         DB::afterCommit(fn () => $this->afterImport($timestamp));
 
         return $row;
