@@ -4975,3 +4975,33 @@ Threat model: uploaded files are untrusted (a video cell is a non-negative count
 | S-317.2.1 | happy | A CBB echo 6 days, or exactly 7 days, before the window: the customer is old (leftover), as before | `test_S_317_2_1_an_older_cbb_echo_within_7_days_still_marks_the_customer_old` | 2026-11-28 pass (full suite, 0724e027) |
 | S-317.2.2 | edge | Amendment 317-1: a CBB echo more than 7 days before the window (one second beyond, or months) no longer marks the customer old: new again (documented edge) | `test_S_317_2_2_an_older_cbb_echo_beyond_7_days_no_longer_marks_the_customer_old` | 2026-11-28 pass (full suite, 0724e027) |
 | S-317.2.3 | edge | 450 new customers: 3 queries of 200 psids, one page each, created_at between the window start − 30 s − 7 days and the window start − 30 s, on the (page_id, psid, created_at) index (EXPLAIN) | `test_S_317_2_3_the_older_echo_query_is_per_page_bounded_chunked_and_uses_the_page_psid_created_at_index` | 2026-11-28 pass (full suite, 0724e027) |
+
+## Slice 316 - Order details to TeleSMS
+
+### S-316.1 The place fields are sent (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-316.1.1 | happy | Given an order row with PROVINCE, CITY, BARANGAY and ADDRESS, then the body also carries `province`, `city`, `barangay` (≤ 120) and `address` (≤ 255), trimmed | `TelesmsDetailsTest::test_s_316_1_1_the_place_fields_are_sent_trimmed` | 2026-11-28 pass (full suite, 6fd1623a) |
+| S-316.1.2 | edge | Blank or space-only values are left out; long values are cut by character (then trimmed); invalid UTF-8 is scrubbed | `TelesmsDetailsTest::test_s_316_1_2_*` (2) | 2026-11-28 pass (full suite, 6fd1623a) |
+| S-316.1.3 | edge | The job reads the row when it runs: an address that Encode order wrote before the job ran is sent | `TelesmsDetailsTest::test_s_316_1_3_the_job_sends_the_address_that_encode_order_wrote_before_it_ran` | 2026-11-28 pass (full suite, 6fd1623a) |
+
+### S-316.2 The other order data is sent as `details` (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-316.2.1 | happy | `details` = the `ITEM`, `PRICE` and `QUANTITY` lines of `SHOP DETAILS` (else `shop_details`), keyed by the line label, in that order | `TelesmsDetailsTest::test_s_316_2_1_details_carries_the_item_price_and_quantity_lines_of_shop_details` | 2026-11-28 pass (full suite, 6fd1623a) |
+| S-316.2.2 | negative | No internal, AI, diagnostic, chat or secret column is ever sent (CXD, extracted_details, all_user_input, AI ANALYZE, APP SCRIPT CHECKER, STATUS, PSID, ad id, logs, waybill, flags), and no other `SHOP DETAILS` line (`PAGE`, `NOTE`, `TOKEN`, …) | `TelesmsDetailsTest::test_s_316_2_2_no_internal_ai_diagnostic_chat_or_secret_column_is_ever_sent` | 2026-11-28 pass (full suite, 6fd1623a) |
+| S-316.2.3 | edge | Values cut to 500; blank values and repeated labels left out (first wins); labels case-insensitive; `shop_details` read when `SHOP DETAILS` is blank; no whitelisted line = no `details` key (the 314 body) | `TelesmsDetailsTest::test_s_316_2_3_*` (3) | 2026-11-28 pass (full suite, 6fd1623a) |
+| S-316.2.4 | edge | Keys mapped to `[A-Za-z0-9 _.-]`, cut to 40, empty keys dropped; at most 40 entries; values strings ≤ 500 (no `null`) | `TelesmsDetailsTest::test_s_316_2_4_keys_are_mapped_to_the_allowed_charset_and_cut_to_40_and_at_most_40_entries_are_kept` | 2026-11-28 pass (full suite, 6fd1623a) |
+
+### S-316.3 Backward compatible (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-316.3.1 | happy | TeleSMS before 077 ignores the new fields and answers `accepted`: the order is `sent`; every 314 test unchanged | `TelesmsDetailsTest::test_s_316_3_1_a_telesms_before_077_that_ignores_the_new_fields_still_accepts_and_the_order_is_sent`, all `Telesms*` 314 tests | 2026-11-28 pass (full suite, 6fd1623a) |
+| S-316.3.2 | negative | A 422 naming `details.QUANTITY` and `province` → `failed:422:details.quantity,province` | `TelesmsDetailsTest::test_s_316_3_2_a_422_naming_details_or_a_place_field_is_failed_with_the_field_names` | 2026-11-28 pass (full suite, 6fd1623a) |
+| S-316.3.3 | happy | Each create path's exact body: Upload to macro (no place yet), Encode order (all four), Likha import (none, `shop_details`), Macro import (all four) | `TelesmsOrdersTest::test_s_316_3_3_*` (2), `TelesmsImportsTest::test_s_316_3_3_*` (2) | 2026-11-28 pass (full suite, 6fd1623a) |
+
+### S-316.4 A page switch reads back what was set (P1, bug)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-316.4.1 | bug | Phase 1: `Supply Corner` on a fresh DB reads back `on`; no key or page rule applies; the same-process memo and the `saved` event are not the cause | `SupplyCornerReadBackTest::test_S_316_4_1_*` (3) | 2026-11-28 pass (full suite, 6fd1623a) |
+| S-316.4.2 | bug | A read that queried before a write committed never serves its old map after the write; an `unchanged` set heals a stale map; a read inside an open transaction is not cached; `preload()` follows the same rule; a first spelling SQL matches but the cache key does not reads back at once; a normal read stays cached between writes (no extra query) | `SupplyCornerReadBackTest::test_S_316_4_2_*` (6) | 2026-11-28 pass (full suite, 6fd1623a) |
