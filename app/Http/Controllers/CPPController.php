@@ -168,7 +168,7 @@ class CPPController extends Controller
         });
 
         // 2b) Freshness per (date, page): last write of the spend rows and the newest order, 'Y-m-d H:i'.
-        [$adsAt, $orderAt] = $withFreshness ? $this->freshnessByKey($start, $end, $orderRows, $normalize) : [[], []];
+        [$adsAt, $orderAt, $syncAt] = $withFreshness ? $this->freshnessByKey($start, $end, $orderRows, $normalize) : [[], [], []];
 
         // 3) UNION of keys (so days with only orders or only ads still show)
         $allKeys = collect($adsByKey->keys())
@@ -208,7 +208,20 @@ class CPPController extends Controller
 
             $matrix[$pageName] ??= [];
             $matrix[$pageName][$date] = $this->cell($ads, $orders);
-            if ($withFreshness) $freshness[$pageName][$date] = ['ads' => $adsAt[$key] ?? null, 'order' => $orderAt[$key] ?? null];
+            if ($withFreshness) {
+                $f = ['ads' => $adsAt[$key] ?? null, 'order' => $orderAt[$key] ?? null];
+                // Spec 323: a sync that changed no rows still means the spend was read then. sync / failed are only
+                // there for a page whose ad account is synced, so the other pages keep the two keys of spec 250.
+                if (isset($syncAt[$key])) {
+                    $s = $syncAt[$key];
+                    if ($s['sync'] !== null) {
+                        if ($s['sync'] > $f['ads']) $f['ads'] = $s['sync'];
+                        $f['sync'] = $s['sync'];
+                    }
+                    if ($s['failed'] !== null) $f['failed'] = $s['failed'];
+                }
+                $freshness[$pageName][$date] = $f;
+            }
 
             if (!isset($groupInfo[$normPage])) continue;
             $info = $groupInfo[$normPage];
@@ -256,7 +269,9 @@ class CPPController extends Controller
      *    is no query on macro_output here: a grouped MAX over it takes many seconds on production.
      * Both are stored as Manila wall-clock time (the app writes now() in Asia/Manila; TIMESTAMP is a plain string), so
      * they are read as they are, with no time zone conversion.
-     * @return array{0: array<string, string>, 1: array<string, string>} [adsAt, orderAt] keyed "Y-m-d__normalizedpage"
+     *  - sync (spec 323): the last sync run that read the key's page, see lastSyncByKey().
+     * @return array{0: array<string, string>, 1: array<string, string>, 2: array<string, array{sync: ?string, failed: ?string}>}
+     *         [adsAt, orderAt, syncAt] keyed "Y-m-d__normalizedpage"
      */
     private function freshnessByKey(string $start, string $end, $orderRows, callable $normalize): array
     {
@@ -289,7 +304,75 @@ class CPPController extends Controller
             $later($orderAt, substr((string) $row->ts_date, 0, 10) . '__' . $normalize($row->PAGE), $at);
         }
 
-        return [$adsAt, $orderAt];
+        return [$adsAt, $orderAt, $this->lastSyncByKey(array_keys($adsAt), $start, $normalize)];
+    }
+
+    /** The most sync runs read for one page view: a month of hourly syncs; older dates keep MAX(updated_at). */
+    private const SYNC_RUNS_READ = 1000;
+
+    /**
+     * Spec 323: the last Meta API sync of each (date, page) key with spend rows, for a page whose ad account is checked
+     * for the sync (ad_campaign_creatives.page_name → account_id in Sync::accounts()). A run counts for a date inside its
+     * "from to to" range. It read the page when it is done, or partial without an "act_<id>:" line for every one of the
+     * page's accounts; a failed run, or a partial one that skipped the page's accounts, newer than that is "failed".
+     * Times are finished_at, Manila wall clock 'Y-m-d H:i', read as stored like updated_at.
+     * @param list<string> $keys "Y-m-d__normalizedpage"
+     * @return array<string, array{sync: ?string, failed: ?string}> only the keys of synced pages with a run
+     */
+    private function lastSyncByKey(array $keys, string $start, callable $normalize): array
+    {
+        if (!$keys || !Schema::hasTable('upload_logs') || !Schema::hasTable('ad_campaign_creatives')
+            || !Schema::hasColumn('ad_campaign_creatives', 'account_id')) return [];
+
+        $bare = fn ($id) => preg_replace('/^act_/', '', trim((string) $id));
+        try {
+            $accounts = array_map($bare, \App\Services\MetaAds\Sync::accounts());
+        } catch (\Throwable $e) {
+            return []; // no connections table: nothing is synced
+        }
+        if (!$accounts) return [];
+
+        // normalized page => [account id => true], only the accounts checked for the sync.
+        $pageAccounts = [];
+        $rows = DB::table('ad_campaign_creatives')
+            ->whereIn('account_id', array_merge($accounts, array_map(fn ($a) => 'act_' . $a, $accounts)))
+            ->whereNotNull('page_name')->distinct()->get(['page_name', 'account_id']);
+        foreach ($rows as $r) $pageAccounts[$normalize($r->page_name)][$bare($r->account_id)] = true;
+        if (!$pageAccounts) return [];
+
+        // A run covering a date in the view started on or after that date, so the runs since the view's first day.
+        $runs = [];
+        $logs = DB::table('upload_logs')->where('type', \App\Services\MetaAds\Sync::LOG_TYPE)
+            ->whereIn('status', ['done', 'partial', 'failed'])->whereNotNull('finished_at')
+            ->where('created_at', '>=', $start . ' 00:00:00')
+            ->orderByDesc('created_at')->orderByDesc('id')->limit(self::SYNC_RUNS_READ)
+            ->get(['status', 'original_name', 'error_message', 'finished_at']);
+        foreach ($logs as $l) {
+            if (!preg_match('/(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/', (string) $l->original_name, $m)) continue;
+            preg_match_all('/^act_(\d+):/m', (string) $l->error_message, $skipped);
+            $runs[] = [
+                'from' => $m[1], 'to' => $m[2], 'status' => (string) $l->status,
+                'skipped' => array_flip($skipped[1]), 'at' => Carbon::parse((string) $l->finished_at)->format('Y-m-d H:i'),
+            ];
+        }
+        if (!$runs) return [];
+
+        $out = [];
+        foreach ($keys as $key) {
+            [$date, $normPage] = explode('__', $key, 2);
+            $mine = $pageAccounts[$normPage] ?? null;
+            if ($mine === null) continue;
+            $sync = $failed = null;
+            foreach ($runs as $run) { // newest first
+                if ($date < $run['from'] || $date > $run['to']) continue;
+                $read = $run['status'] === 'done' || ($run['status'] === 'partial' && array_diff_key($mine, $run['skipped']));
+                if ($read) { $sync = $run['at']; break; }
+                $failed ??= $run['at'];
+            }
+            if ($sync !== null || $failed !== null) $out[$key] = ['sync' => $sync, 'failed' => $failed];
+        }
+
+        return $out;
     }
 
     /**

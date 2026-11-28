@@ -254,9 +254,23 @@
       <label class="text-xs">Schedule (Manila, H:i, comma)
         <input type="text" name="schedule" value="{{ implode(',', $meta['schedule']) }}" class="border rounded p-1 block w-48">
       </label>
+      {{-- Spec 323: when set, it replaces the schedule times. --}}
+      <label class="text-xs">Every N min from the last sync (15–1440, empty = the times)
+        <input type="text" name="interval_minutes" value="{{ $meta['interval'] ?? '' }}" inputmode="numeric" class="border rounded p-1 block w-24">
+      </label>
       <button class="bg-gray-800 hover:bg-gray-900 text-white text-sm px-3 py-1.5 rounded">Save</button>
     </form>
-  @else
+    @error('interval_minutes')
+      <div class="rounded bg-red-100 text-red-800 px-3 py-2 text-sm" id="meta-interval-error">{{ $message }}</div>
+    @enderror
+  @endif
+  {{-- The automatic sync as it runs now: every N minutes from the last sync (manual or scheduled), or the times. --}}
+  @if ($meta['interval'])
+    @php
+      $nextText = $meta['write_mode'] && $meta['next_run'] ? ' · next ~' . $meta['next_run'] . ' Manila' : ' (when write mode is on)';
+    @endphp
+    <p class="text-xs text-gray-500" id="meta-sync-interval">Every {{ $meta['interval'] }} min from the last sync (Sync now or scheduled){{ $nextText }}.</p>
+  @elseif (!$meta['is_ceo'])
     <p class="text-xs text-gray-500">Schedule (kapag naka-on ang write mode): {{ implode(', ', $meta['schedule']) }} Manila.</p>
   @endif
 
