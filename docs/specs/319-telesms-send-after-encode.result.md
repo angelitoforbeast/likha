@@ -111,3 +111,31 @@ The same 3 known failures on both, no new ones:
 - **Worker and scheduler.** The backstop is a delayed job on the `database` queue (`telesms.order_feed.queue`). A worker that skips delayed jobs, or a stopped scheduler, only delays orders that never get a result. The result hook does not depend on either.
 - **Stats.** An Upload row with an invalid flow phone is now `waiting` until its result or the backstop, instead of `skipped:invalid_phone` at once (ruling 4).
 - No migration, no env change needed (the new setting has a default).
+
+## Incepxion port
+
+**Branch:** `release/incx-319` at Incepxion's live main f17d3a93 (314 and 316 on an older base, without 312 and 315), pushed. Nothing deployed.
+
+**How:** `git cherry-pick 141d0b15^..944ef93f` (5 commits). Two files conflicted, and only at the hook lines: `app/Services/OrderEncode/FlowEncode.php` (`afterAstra`) and `app/Services/OrderEncode/Runner.php` (`uploaded`). In both, 319's line sits next to spec 315's `EncodeWait::wake`, which Incepxion does not have. The resolution keeps Incepxion's code as it is and adds only the `encoded()` line. `EncodeWait` is not brought in, and nothing from 312 or 315 is.
+
+**Where the encode result becomes final on Incepxion:** the same four points as on Likha. The methods are the same; Incepxion only lacks the 315 wake calls.
+- `Runner::live`, after `AddressQuestion::afterEncode` (merged cleanly).
+- `Runner::uploaded`, after `FlowEncode::afterEncode`.
+- `FlowEncode::afterAstra`, which `astraStep`, `RunEncodeAstra::failed` and the "not queued" path all land in.
+- `RunSpotAstra::finish` (merged cleanly).
+
+`OrderVars::state`, which `encoded()` reads, is the same on Incepxion: `astra_queued` without an Astra result means running.
+
+**Tests on release/incx-319:** the test files applied unchanged. No 315 helper was needed and no test setup was adapted.
+- `TelesmsAfterEncodeTest`: 21 passed (131 assertions).
+- `--filter Telesms tests/Feature`: 87 passed (723 assertions).
+- `tests/Feature/OrderEncode`: 1241 passed (3961 assertions).
+- **Revert check:** `LiveOrder.php` set back to f17d3a93 gave `--filter s_319_1` 4 tests with 3 failures, the same as on Likha (S-319.1.1 missing `province` and the rest of the place fields; S-319.1.2 and S-319.1.3 posted before Astra). Restored, all pass.
+
+The full suite was not run on this branch (not asked).
+
+**Merge danger (Incepxion):**
+- The same as above.
+- If 315 is later merged into Incepxion, its `EncodeWait::wake` lines in `Runner::uploaded` and `FlowEncode::afterAstra` go next to the `encoded()` lines. Keep both.
+
+result updated: incx port
