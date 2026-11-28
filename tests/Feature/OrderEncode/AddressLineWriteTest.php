@@ -73,6 +73,9 @@ class AddressLineWriteTest extends AddressLineTestCase
             'another phone-like number' => ['Purok 2, near chapel, cp 0918 765 4321', 'Purok 2, near chapel'],
             'only the phone' => ['09171234567', ''],
             'only a label and the phone' => ['contact: 09171234567', ''],
+            'a label and a +63 phone with spaces' => ['contact: +63 917 123 4567', ''],
+            'a cp label and a +63 phone' => ['cp: +639171234567', ''],
+            'a line, then a +63 phone' => ['Prk 2, near school, +63 917 123 4567', 'Prk 2, near school'],
         ];
     }
 
