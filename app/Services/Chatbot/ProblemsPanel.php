@@ -143,7 +143,9 @@ class ProblemsPanel
 
             return ['pages' => [], 'urgent' => 0, 'doubles' => false, 'acked' => [], 'checking' => true, 'at' => null, 'stale' => false];
         }
-        $parts = array_intersect_key($stored['parts'], array_flip(self::PARTS));
+        // Ang pinagmulang lampas STORE_SECONDS na ang tanda (pumapalya mula noon) ay hindi na ipinapakita, kahit buhay pa ang store.
+        $parts = array_filter(array_intersect_key($stored['parts'], array_flip(self::PARTS)),
+            fn ($p) => is_array($p) && now()->getTimestamp() - (int) ($p['at'] ?? 0) <= self::STORE_SECONDS);
         $lines = array_merge(...array_map(fn ($name) => (array) ($parts[$name]['lines'] ?? []), self::PARTS));
         $echoes = (array) ($parts['echoes']['lines'] ?? []);
         $at = $parts ? min(array_map(fn ($p) => (int) ($p['at'] ?? 0), $parts)) : null;

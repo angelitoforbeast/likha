@@ -194,7 +194,11 @@ class ProblemsBannerBackgroundTest extends ChatblastTestCase
         $this->assertMatchesRegularExpression('#data-problems-age>· as of 12:00<#', $p['html'], 'with its age');
 
         // A part older than STORE_SECONDS is no longer shown (an old problem is worse than none).
+        // 12:16: the store written at 12:04 is still alive, but its send part is from 12:00: not shown, on the page or by a run.
         $this->travel(12)->minutes();
+        $lines = $this->visit()['lines'];
+        $this->assertNotContains('🟠 Page restricted by Facebook: 3 of 3 sends failed since 11:20', $lines);
+        $this->assertContains('🟠 No shipping status setup: No flow named UPDATE SHIPPING STATUS 2026', $lines, 'the parts that ran stay');
         Artisan::call('chatbot:problems-warm');
         $this->assertNotContains('🟠 Page restricted by Facebook: 3 of 3 sends failed since 11:20', $this->visit()['lines']);
 
