@@ -181,4 +181,47 @@ class TelesmsImportsTest extends TelesmsTestCase
         Queue::assertNotPushed(SendOrderToTelesms::class);
         $this->assertSame(0, DB::table('macro_output_telesms')->count());
     }
+
+    public function test_s_316_3_3_a_likha_import_row_has_no_place_columns_and_sends_its_shop_details_lines(): void
+    {
+        $this->assertSame('inserted', $this->likha($this->likhaRow()));
+        $row = MacroOutput::sole();
+        $this->sendJobs();
+
+        // Ang Likha import ay sumusulat ng shop_details lang (hindi SHOP DETAILS) at walang PROVINCE/CITY/BARANGAY/ADDRESS.
+        $this->assertSame([
+            'external_id' => 'likha-mo-' . $row->id,
+            'source' => 'likha',
+            'shop_name' => 'Page Uno',
+            'customer_name' => 'Ana Cruz',
+            'customer_phone' => '9171234567',
+            'item' => '2 x GLOW SERUM',
+            'cod_amount' => 998,
+            'details' => ['ITEM' => 'GLOW SERUM', 'PRICE' => '₱998', 'QUANTITY' => '2'],
+            'ordered_at' => '2026-10-23T10:15:00+08:00',
+        ], $this->posts()[0]->data());
+    }
+
+    public function test_s_316_3_3_a_macro_import_row_sends_all_four_place_fields_and_its_shop_details_lines(): void
+    {
+        $this->macro([$this->macroRow('Ben Reyes', '9171234567', '10:15 23-10-2026', 'Ben Reyes')]);
+        $row = MacroOutput::sole();
+        $this->sendJobs();
+
+        $this->assertSame([
+            'external_id' => 'likha-mo-' . $row->id,
+            'source' => 'likha',
+            'shop_name' => 'Page Uno',
+            'customer_name' => 'Ben Reyes',
+            'customer_phone' => '9171234567',
+            'item' => 'Glow Serum',
+            'cod_amount' => 998,
+            'province' => 'Cebu',
+            'city' => 'Cebu City',
+            'barangay' => 'Lahug',
+            'address' => 'Blk 5 Lot 3',
+            'details' => ['ITEM' => 'GLOW SERUM', 'PRICE' => '₱998'],
+            'ordered_at' => '2026-10-23T10:15:00+08:00',
+        ], $this->posts()[0]->data());
+    }
 }

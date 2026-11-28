@@ -306,4 +306,48 @@ class TelesmsOrdersTest extends TelesmsTestCase
         Queue::assertNotPushed(SendOrderToTelesms::class, fn (SendOrderToTelesms $j) => $j->rowId === (int) $row->id);
         $this->assertNull($this->state($row));
     }
+
+    public function test_s_316_3_3_an_upload_to_macro_row_has_no_place_fields_yet_and_sends_the_shop_details_lines(): void
+    {
+        $this->go($this->uploadGraph(), 'order po, isa');
+        $row = MacroOutput::sole();
+        $this->sendJobs();
+
+        // Ang SHOP DETAILS ng page na ito ay "PAGE: Page Uno\nPRICE: ₱998"; ang address ay sa Encode order pa.
+        $this->assertSame([
+            'external_id' => 'likha-mo-' . $row->id,
+            'source' => 'likha',
+            'shop_name' => 'Page Uno',
+            'customer_name' => 'Ana Cruz',
+            'customer_phone' => '9181112222',
+            'cod_amount' => 998,
+            'details' => ['PRICE' => '₱998'],
+            'ordered_at' => '2026-10-23T10:15:00+08:00',
+        ], $this->posts()[0]->data());
+    }
+
+    public function test_s_316_3_3_an_encode_order_row_sends_all_four_place_fields_and_the_shop_details_lines(): void
+    {
+        $o = $this->liveOrder($this->details());
+        $row = MacroOutput::findOrFail($o->macro_output_id);
+        $this->sendJobs();
+
+        // Ang lugar ay ang isinulat ng encode (Metro Manila / Quezon City / Bungad, Blk 5 Lot 3 sa CXD).
+        $this->assertSame([
+            'external_id' => 'likha-mo-' . $row->id,
+            'source' => 'likha',
+            'shop_name' => 'Page Uno',
+            'customer_name' => 'Ana Cruz',
+            'customer_phone' => '9171234567',
+            'item' => '2 x GLOW SERUM',
+            'cod_amount' => 998,
+            'province' => 'METRO-MANILA',
+            'city' => 'QUEZON-CITY',
+            'barangay' => 'BUNGAD',
+            'address' => 'Blk 5 Lot 3',
+            'details' => ['ITEM' => 'GLOW SERUM', 'PRICE' => '₱998', 'QUANTITY' => '2'],
+            'ordered_at' => '2026-10-23T10:15:00+08:00',
+        ], $this->posts()[0]->data());
+        $this->assertSame(['METRO-MANILA', 'QUEZON-CITY', 'BUNGAD'], [$row->PROVINCE, $row->CITY, $row->BARANGAY]);
+    }
 }
