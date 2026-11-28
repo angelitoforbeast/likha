@@ -31,7 +31,8 @@ class TelesmsOrdersTest extends TelesmsTestCase
         Queue::assertPushedOn('default', SendOrderToTelesms::class);
         Queue::assertPushed(SendOrderToTelesms::class, fn (SendOrderToTelesms $j) => $j->connection === 'database' && $j->rowId === (int) $row->id);
         $this->assertSame([], $this->posts()); // ang upload ay hindi naghintay ng TeleSMS
-        $this->assertSame('queued', $this->state($row));
+        $this->assertSame('waiting', $this->state($row)); // spec 319: waits for the encode result; the one job is the backstop
+        Queue::assertPushed(SendOrderToTelesms::class, fn (SendOrderToTelesms $j) => $j->backstop && $j->delay !== null);
 
         $this->sendJobs();
 
@@ -222,7 +223,9 @@ class TelesmsOrdersTest extends TelesmsTestCase
     {
         $o = $this->liveOrder($this->details());
         $row = MacroOutput::findOrFail($o->macro_output_id);
-        Queue::assertPushed(SendOrderToTelesms::class, 1);
+        // Spec 319: the backstop, and the send that the encode result released (the run proceeds, so at once).
+        Queue::assertPushed(SendOrderToTelesms::class, 2);
+        Queue::assertPushed(SendOrderToTelesms::class, fn (SendOrderToTelesms $j) => !$j->backstop && $j->delay === null);
         $this->sendJobs();
         $this->assertSame('likha-mo-' . $row->id, $this->posts()[0]->data()['external_id']);
         $this->assertSame('9171234567', $this->posts()[0]->data()['customer_phone']);
@@ -242,7 +245,7 @@ class TelesmsOrdersTest extends TelesmsTestCase
         app(\App\Services\OrderEncode\Runner::class)->run($o->fresh());
 
         $this->assertSame(1, MacroOutput::count());
-        Queue::assertPushed(SendOrderToTelesms::class, 1);
+        Queue::assertPushed(SendOrderToTelesms::class, 2); // spec 319: the backstop and the one send it released; the encode adds none
         $this->sendJobs();
         $this->assertCount(1, $this->posts());
         $this->assertSame('sent', $this->state(MacroOutput::sole()));

@@ -23,7 +23,11 @@ class SendOrderToTelesms implements ShouldQueue
 
     public int $timeout = 30;
 
-    public function __construct(public int $rowId, public int $until, public bool $probe = false)
+    /**
+     * $backstop (spec 319): ang job na ito ay ang backstop ng waiting na order: ipinapadala na ito kapag wala pang ibang nag-release
+     * (TelesmsOrders::release), kung hindi ay walang ginagawa.
+     */
+    public function __construct(public int $rowId, public int $until, public bool $probe = false, public bool $backstop = false)
     {
         $this->onConnection('database')->onQueue((string) config('telesms.order_feed.queue', 'default'));
     }
@@ -41,6 +45,11 @@ class SendOrderToTelesms implements ShouldQueue
 
     public function handle(TelesmsOrders $orders): void
     {
+        if ($this->backstop) {
+            $orders->release($this->rowId); // ang padala mismo ay sariling job: ang ulit nito ay laging padala, hindi backstop
+
+            return;
+        }
         $r = $orders->send($this->rowId, $this->probe);
         if ($r['result'] !== 'retry') return;
 
@@ -52,6 +61,8 @@ class SendOrderToTelesms implements ShouldQueue
     /** Lampas na sa $until (o hindi inaasahang error sa huling subok): gave_up, makikita at maipapadala ulit sa listahan. */
     public function failed(?Throwable $e = null): void
     {
+        // Ang backstop ay walang padala: ang queued na order ay hawak ng sariling job nito, na siyang magbibigay ng gave_up.
+        if ($this->backstop) return;
         app(TelesmsOrders::class)->gaveUp($this->rowId);
     }
 }

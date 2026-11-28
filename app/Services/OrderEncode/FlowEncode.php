@@ -147,6 +147,7 @@ class FlowEncode
         $notes = array_merge((array) ($o->input['live_notes'] ?? []), ['Astra: ' . $astra['status'] . (!empty($astra['final_code']) ? ' ' . $astra['final_code'] : '')]);
         $o->update(['input' => array_merge((array) $o->input, ['astra' => $astra + ['at' => now()->toDateTimeString()], 'live_notes' => $notes])]);
         EncodeWait::wake((int) $o->macro_output_id); // ang takbong naghihintay ng resulta (spec 315): tuloy na
+        app(TelesmsOrders::class)->encoded($o); // tapos si Astra: final na ang resulta, ipapadala na sa TeleSMS (spec 319)
     }
 
     /** Si Astra sa row (ang parehong run-one-row ng RunSpotAstra at ng night run); hindi naghihintay kapag hawak ng iba ang row. */

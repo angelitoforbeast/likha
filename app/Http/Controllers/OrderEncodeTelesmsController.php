@@ -34,7 +34,7 @@ class OrderEncodeTelesmsController extends Controller
             foreach ($states as $state => $n) {
                 if ($state === TelesmsOrders::SENT) $d['sent'] += $n;
                 elseif ($state === TelesmsOrders::GAVE_UP) $d['gave_up'] += $n;
-                elseif ($state === TelesmsOrders::QUEUED || $state === TelesmsOrders::PAUSED) $d['waiting'] += $n;
+                elseif (in_array($state, [TelesmsOrders::QUEUED, TelesmsOrders::WAITING, TelesmsOrders::PAUSED], true)) $d['waiting'] += $n;
                 elseif (str_starts_with($state, TelesmsOrders::SKIPPED . ':')) $d['skipped'][self::label($state)] = ($d['skipped'][self::label($state)] ?? 0) + $n;
                 elseif (str_starts_with($state, TelesmsOrders::FAILED . ':')) $d['failed'][self::code($state)] = ($d['failed'][self::code($state)] ?? 0) + $n;
             }
@@ -64,7 +64,7 @@ class OrderEncodeTelesmsController extends Controller
 
         // Stuck: queued na hindi nagalaw mula sa huling palit ng estado (hindi mula sa paggawa ng order, kaya ang kare-resend
         // lang ay hindi agad "stuck" habang buhay pa ang job nito).
-        $stuck = $r->state === TelesmsOrders::QUEUED && $r->updated_at && \Carbon\Carbon::parse($r->updated_at)->lt(TelesmsOrders::stuckBefore());
+        $stuck = in_array($r->state, [TelesmsOrders::QUEUED, TelesmsOrders::WAITING], true) && $r->updated_at && \Carbon\Carbon::parse($r->updated_at)->lt(TelesmsOrders::stuckBefore());
         if (!$stuck && !TelesmsOrders::resendable($r->state)) {
             return redirect()->route('order-encode.telesms')->with('status', 'Order ' . $ref . ' is not failed or given up any more.');
         }
