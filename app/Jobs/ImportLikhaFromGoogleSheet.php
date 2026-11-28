@@ -459,7 +459,9 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
             + (PlaceholderName::is($fbName) && $namePhone === '' ? ['AI ANALYZE' => OrderIdentity::NO_NAME_NO_PHONE] : []));
 
         // Bagong order lang (hindi ang update sa itaas): ang confirmation call ng TeleSMS (spec 314), pagkatapos ng commit.
-        app(TelesmsOrders::class)->queue($made);
+        // Spec 320: naghihintay muna ilang segundo, at ang phone ay hinuhusgahan sa padala (napupunan o naaayos ito pagkatapos
+        // ng insert).
+        app(TelesmsOrders::class)->queueAfterImport($made);
 
         // Shadow encode ng bagong order (dispatch lang; hindi kailanman nagpapabagsak ng import).
         $this->shadow ??= app(\App\Services\OrderEncode\ImportShadow::class);

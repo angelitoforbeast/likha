@@ -33,7 +33,7 @@ class TelesmsRecheckSkippedTest extends TelesmsTestCase
     {
         $this->assertSame(0, Artisan::call('telesms:orders-recheck-skipped', $options + ['--hours' => 24]));
 
-        return trim(Artisan::output());
+        return trim(str_replace("\r\n", "\n", Artisan::output()));
     }
 
     private function runSends(): void

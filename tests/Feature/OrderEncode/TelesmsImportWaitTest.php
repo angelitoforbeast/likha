@@ -153,7 +153,7 @@ class TelesmsImportWaitTest extends TelesmsTestCase
 
         // The next import pass reads the same sheet row with the phone filled: the existing row gets it.
         $this->travel(30)->seconds();
-        $this->assertSame(1, $this->likha([$this->likhaRow('0917 123 4567')])['updated']);
+        $this->assertSame(1, $this->likha([$this->likhaRow('09171234567')])['updated']);
         $this->travel($this->wait() - 30)->seconds();
         $this->dueSends();
 

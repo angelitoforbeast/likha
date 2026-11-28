@@ -36,6 +36,9 @@ use Throwable;
  * (ang encode, saka si Astra kapag tumakbo): ang row ay nagagawa bago maisulat ng encode ang address, at ang TeleSMS ay ang unang
  * kopya lang ang tinatanggap. Ang release() (waiting → queued, isang kondisyonal na UPDATE) ang nagpapadala, isang beses lang:
  * mula sa resulta ng encode (encoded()), sa backstop job ilang minuto pagkatapos ng row, o sa sweep ng telesms:orders-resume.
+ *
+ * Spec 320: ang row ng dalawang import ng sheet ay "waiting" din, at inilalabas ng parehong release() ilang segundo pagkatapos
+ * ng insert (importWaitSeconds): ang phone ay napupunan o naaayos pagkatapos ng insert, kaya hinuhusgahan ito sa padala.
  */
 class TelesmsOrders
 {
@@ -121,6 +124,15 @@ class TelesmsOrders
         return max(30, (int) config('telesms.order_feed.backstop_seconds', 300));
     }
 
+    /**
+     * Spec 320: segundo mula sa insert ng import ng sheet bago ipadala ang row (ang phone ay napupunan o naaayos pagkatapos ng
+     * insert). Hindi bababa sa 30 (hindi kailanman sa mismong insert) at hindi lalampas sa backstop (ang sweep ay sumusunod doon).
+     */
+    public static function importWaitSeconds(): int
+    {
+        return min(self::backstopSeconds(), max(30, (int) config('telesms.order_feed.import_wait_seconds', 90)));
+    }
+
     /** Ang sweep ay naghihintay pa nang ganito pagkatapos ng backstop, para ang buhay na backstop job ang mauna. */
     private const SWEEP_GRACE_SECONDS = 120;
 
@@ -191,8 +203,20 @@ class TelesmsOrders
         DB::afterCommit(fn () => $this->queueNow($row, true));
     }
 
-    /** @return bool true = naka-queue (may job; ang waiting ay ang backstop job) */
-    public function queueNow(MacroOutput $row, bool $afterEncode = false): bool
+    /**
+     * Spec 320: ang bagong row ng import ng sheet: "waiting", at ang release job ay ilang segundo pagkatapos ng insert. Ang
+     * phone ay hinuhusgahan sa padala, hindi sa insert. Ang ulit na import ng parehong row ay update, walang bagong job.
+     */
+    public function queueAfterImport(MacroOutput $row): void
+    {
+        DB::afterCommit(fn () => $this->queueNow($row, true, self::importWaitSeconds()));
+    }
+
+    /**
+     * @param ?int $wait segundo bago ang release job ng waiting na row; null = ang backstop ng encode flow
+     * @return bool true = naka-queue (may job; ang waiting ay ang backstop job)
+     */
+    public function queueNow(MacroOutput $row, bool $afterEncode = false, ?int $wait = null): bool
     {
         try {
             if (!self::configured() || !$row->exists || !self::fresh($row) || !$this->on((string) $row->PAGE) || !self::ready()) return false;
@@ -206,7 +230,7 @@ class TelesmsOrders
                 'updated_at' => now(),
             ]);
             if ($made !== 1 || !$valid) return false;
-            if ($afterEncode) self::dispatch((int) $row->id, self::until($row->created_at), false, self::backstopSeconds());
+            if ($afterEncode) self::dispatch((int) $row->id, self::until($row->created_at), false, $wait ?? self::backstopSeconds());
             else self::dispatch((int) $row->id, self::until($row->created_at));
 
             return true;
@@ -368,6 +392,40 @@ class TelesmsOrders
         self::dispatch($rowId, self::until(now()));
 
         return true;
+    }
+
+    /**
+     * Spec 320: telesms:orders-recheck-skipped. Ang skipped:invalid_phone na ang order ay bago pa (fresh(): go-live at edad),
+     * naka-on ang page, at valid na ang phone ngayon, ay ibinabalik sa queued at ipinapadala gaya ng Resend (bagong oras ng
+     * retry mula ngayon: ang sariling 6 oras ng row ay maaaring paubos na). Ang $hours ay ayon sa pagkagawa ng row. Ang ibang
+     * estado ay hindi ginagalaw; ang UPDATE ay kondisyonal sa skipped:invalid_phone, kaya ang ikalawang takbo ay walang nagagawa.
+     * @return array{found: int, valid: int, requeued: int, invalid: int, stale: int}
+     */
+    public function recheckSkipped(int $hours, bool $apply): array
+    {
+        $out = ['found' => 0, 'valid' => 0, 'requeued' => 0, 'invalid' => 0, 'stale' => 0];
+        if (!self::ready()) return $out;
+        $ids = DB::table(self::TABLE)->where('state', self::INVALID_PHONE)->where('created_at', '>=', now()->subHours(max(1, $hours)))
+            ->orderBy('macro_output_id')->pluck('macro_output_id');
+        foreach ($ids->chunk(500) as $chunk) {
+            foreach (MacroOutput::query()->whereKey($chunk->values()->all())->orderBy('id')->get(self::COLUMNS) as $row) {
+                $out['found']++;
+                if (!self::fresh($row) || !$this->on((string) $row->PAGE)) {
+                    $out['stale']++;
+                    continue;
+                }
+                if (OrderPhone::website((string) $row->{'PHONE NUMBER'}) === '') {
+                    $out['invalid']++;
+                    continue;
+                }
+                $out['valid']++;
+                if (!$apply || !$this->write((int) $row->id, ['state' => self::QUEUED], self::INVALID_PHONE)) continue;
+                self::dispatch((int) $row->id, self::until(now()));
+                $out['requeued']++;
+            }
+        }
+
+        return $out;
     }
 
     /** Ang naka-queue na hindi nagalaw mula noon ay stuck (lampas na sa oras ng retry ng anumang job nito). */

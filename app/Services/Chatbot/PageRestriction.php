@@ -7,6 +7,8 @@ use App\Models\PageSetting;
 use App\Services\PageSettings;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
+use Illuminate\Database\DetectsConcurrencyErrors;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Throwable;
 
@@ -22,6 +24,8 @@ use Throwable;
  */
 class PageRestriction
 {
+    use DetectsConcurrencyErrors;
+
     public const PROVIDER = 'chatbot';
     public const UNTIL_KEY = 'restricted_until';
     public const BY_KEY = 'restricted_by';
@@ -85,24 +89,50 @@ class PageRestriction
         }
     }
 
+    /** Spec 320: ilang beses sinusubok ang pagtala ng restriction kapag deadlock. */
+    private const TRIES = 3;
+
+    /**
+     * Spec 320: dalawang worker na sabay nagtatala ng parehong #2022 ay nagde-deadlock sa lock ng page_settings (MySQL 1213,
+     * SQLSTATE 40001), at nawawala ang tala ng natalo. Inuulit ang pagtala hanggang TRIES na beses; sa bawat ulit ay binabasa
+     * ulit ang tala (ang cache ng page ay binubura muna), kaya ang natalo ay nakikita ang naitala ng nanalo at walang sinusulat.
+     * Ang DeadlockException ay hindi inuulit: galing ito sa transaction na nasa loob ng ibang transaction, na na-rollback na
+     * ng MySQL nang buo, kaya ang tumawag ang dapat umulit.
+     */
     private function restrict(int|string $pageId, ?string $error): void
     {
         $page = BotcakeChat::pageMap()[(string) $pageId] ?? null;
         if ($page === null) return;
         Cache::forget(self::STREAK . $pageId);
         $date = self::untilFrom($error);
-        $by = (string) $this->settings->get($page, self::PROVIDER, self::BY_KEY);
+        for ($try = 1; ; $try++) {
+            try {
+                $this->mark($page, $pageId, $date);
+
+                return;
+            } catch (QueryException $e) {
+                if ($try >= self::TRIES || !$this->causedByConcurrencyError($e)) throw $e;
+                PageSettings::forget($page);
+                usleep(random_int(20, 80) * 1000);
+            }
+        }
+    }
+
+    /** Isinusulat ang tala ng restriction; ang tala na hindi magbabago ay hindi sinusulat (walang lock, walang bagong row). */
+    private function mark(string $page, int|string $pageId, ?Carbon $date): void
+    {
+        $was = (string) $this->settings->get($page, self::PROVIDER, self::BY_KEY);
         $current = $this->until($pageId);
         if ($date === null) {
             // Hawak pa: walang bago. Ang alam na petsa ay hindi pinapalitan ng hula.
             if ($current !== null) return;
             [$until, $by] = [now()->addMinutes(self::PROBE_MINUTES), self::BY_PROBE];
         } else {
-            if ($current !== null && $by === self::BY_DATE && abs($current->diffInMinutes($date)) < 1) return;
+            if ($current !== null && $was === self::BY_DATE && abs($current->diffInMinutes($date)) < 1) return;
             [$until, $by] = [$date, self::BY_DATE];
         }
         $this->settings->set($page, self::PROVIDER, self::UNTIL_KEY, $until->format('Y-m-d H:i:s'), system: true);
-        $this->settings->set($page, self::PROVIDER, self::BY_KEY, $by, system: true);
+        if ($by !== $was) $this->settings->set($page, self::PROVIDER, self::BY_KEY, $by, system: true);
     }
 
     private function delivered(int|string $pageId): void

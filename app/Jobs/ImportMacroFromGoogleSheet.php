@@ -262,7 +262,9 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
                         if (!$existing) {
                             $made = MacroOutput::create($data);
                             // Bagong order lang (hindi ang update sa ibaba): ang confirmation call ng TeleSMS (spec 314), pagkatapos ng commit.
-                            app(TelesmsOrders::class)->queue($made);
+                            // Spec 320: naghihintay muna ilang segundo, at ang phone ay hinuhusgahan sa padala (napupunan o
+                            // naaayos ito pagkatapos ng insert).
+                            app(TelesmsOrders::class)->queueAfterImport($made);
                             $inserted++;
                         } else {
                             $protectedFields = [
