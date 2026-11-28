@@ -3,7 +3,7 @@
   <x-slot name="title">Encoder</x-slot>
 
   <x-slot name="heading">
-    <div class="sticky-header">
+    <div class="sticky-header lk-content-x">
       CHECKER 1
     </div>
   </x-slot>
@@ -12,9 +12,6 @@
     .sticky-header {
       position: fixed;
       top: 64px;
-      left: 0;
-      right: 0;
-      width: 100vw;
       background-color: white;
       z-index: 100;
       padding: 1rem;
@@ -319,7 +316,7 @@
     $currentPage = request('PAGE') ?? '';
   @endphp
 
-  <div id="fixed-header" class="fixed top-[128px] left-0 right-0 z-40 bg-white px-4 pt-4 pb-2 shadow">
+  <div id="fixed-header" class="fixed lk-content-x top-[128px] z-40 bg-white px-4 pt-4 pb-2 shadow">
     {{-- Filters --}}
     <form id="filtersForm" method="get" action="{{ route('macro_output.index') }}" class="flex items-end gap-4 mb-2 flex-wrap w-full">
       <div>
@@ -1691,7 +1688,7 @@ function markWarn(id, field) {
 
   {{-- Sticky top bar (replaces modal — table stays visible behind) --}}
   <div id="aiCheckerBar"
-       class="hidden fixed bottom-0 left-0 right-0 z-[60] bg-white border-t-2 border-red-500 shadow-lg px-4 py-2">
+       class="hidden fixed lk-content-x bottom-0 z-[60] bg-white border-t-2 border-red-500 shadow-lg px-4 py-2">
     <div class="max-w-7xl mx-auto flex items-center gap-3 text-sm">
       <span id="aiBarTitle" class="font-bold text-red-700">🤖 AI Checker</span>
       <span id="aiBarCounts" class="text-slate-700 font-mono">0 / 0</span>

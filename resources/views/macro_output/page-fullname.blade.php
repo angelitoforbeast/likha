@@ -3,7 +3,7 @@
   <x-slot name="title">Encoder</x-slot>
 
   <x-slot name="heading">
-    <div class="sticky-header">
+    <div class="sticky-header lk-content-x">
       PAGE + FB NAME (Filter by Date)
     </div>
   </x-slot>
@@ -12,9 +12,6 @@
     .sticky-header {
       position: fixed;
       top: 64px;
-      left: 0;
-      right: 0;
-      width: 100vw;
       background-color: white;
       z-index: 100;
       padding: 1rem;
