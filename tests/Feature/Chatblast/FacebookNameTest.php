@@ -3,7 +3,6 @@
 namespace Tests\Feature\Chatblast;
 
 use App\Services\Chatbot\FacebookName;
-use App\Services\Chatbot\ProblemsPanel;
 use App\Services\MetaAds\Connections;
 use App\Services\PageSettings;
 use Illuminate\Http\Client\ConnectionException;
@@ -81,7 +80,7 @@ class FacebookNameTest extends ChatblastTestCase
     /** Ang helper ng Check at ng Connections (facebook-lines, mula sa rendered HTML) sa Node. */
     private function lines(?array $facebook, string $page, string $pageId = self::ID): array
     {
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/pages')->assertOk()->getContent();
         $this->assertSame(1, preg_match('~// facebook-lines:start(.*?)// facebook-lines:end~s', $html, $m), 'the helper is on the page');
         $this->assertSame(1, preg_match('~// fb-link:start(.*?)// fb-link:end~s', $html, $link));
         $node = (new ExecutableFinder())->find('node');
@@ -228,12 +227,11 @@ class FacebookNameTest extends ChatblastTestCase
         $this->assertSame(['Facebook name: Refined Market', 'Same page ID as Refined Market: Refined Market matches the Facebook name'], $this->lines($optics, 'Refined Optics', '490249500844090')['warnings']);
         $this->assertSame(['Refined Market'], $this->getJson('/chatbot/connections?page_name=Refined%20Optics')->assertOk()->json('facebook.same_id'));
 
-        \Illuminate\Support\Facades\Cache::forget(ProblemsPanel::CACHE); // ang banner ay naka-cache nang 60 s (ang page sa itaas ay nag-render na nito)
-        $panel = app(ProblemsPanel::class)->panel();
+        $panel = $this->warmedPanel();
         $lines = collect($panel['pages'])->flatMap(fn ($p) => array_map(fn ($l) => [$p['page'], $l['level'], $l['text']], $p['lines']))->filter(fn ($l) => str_contains($l[2], 'Same page ID'))->values()->all();
         $this->assertSame([['Refined Market', 'orange', 'Same page ID 490249500844090 as Refined Optics; Refined Market matches the Facebook name']], $lines, 'the pair once');
         $this->assertSame(1, $panel['urgent']);
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/pages')->assertOk()->getContent();
         $this->assertStringContainsString('Same page ID 490249500844090 as Refined Optics; Refined Market matches the Facebook name', $html);
         Http::assertNothingSent();
     }
@@ -245,7 +243,7 @@ class FacebookNameTest extends ChatblastTestCase
         $this->meta(1, self::META_TOKEN);
         Http::fake();
 
-        $this->get('/chatbot/pages')->assertOk();
+        $this->warmProblems()->get('/chatbot/pages')->assertOk();
         $this->getJson('/chatbot/data')->assertOk();
         $this->getJson('/chatbot/connections?page_name=Page%20Dos')->assertOk();
 
@@ -353,7 +351,7 @@ class FacebookNameTest extends ChatblastTestCase
         $this->page('Refined Optics', '490249500844090');
         app(FacebookName::class)->remember('Refined Market', '490249500844090', '<img src=x onerror=alert(1)>', 'meta-ads');
 
-        $html = $this->get('/chatbot/pages')->assertOk()->getContent();
+        $html = $this->warmProblems()->get('/chatbot/pages')->assertOk()->getContent();
         $this->assertStringNotContainsString('<img src=x onerror', $html);
         $this->assertStringContainsString('no row matches the Facebook name &quot;&lt;img src=x onerror=alert(1)&gt;&quot;', $html);
     }

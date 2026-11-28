@@ -149,7 +149,7 @@ class IncepxionEchoTest extends ChatblastTestCase
         $this->send(self::echo('m_b2', self::BOTCAKE, 'Hello po', $t->copy()->addSeconds(10)->getTimestampMs(), '6000000000000002'))->assertOk();
 
         $this->actingAs($this->user());
-        $page = collect($this->get('/chatbot/health')->assertOk()->viewData('echoes')['pages'])->firstWhere('page_id', '1001');
+        $page = collect($this->warmProblems()->get('/chatbot/health')->assertOk()->viewData('echoes')['pages'])->firstWhere('page_id', '1001');
         $this->assertSame([1, 'Bot (Incepxion) + Botcake'], [$page['doubles'], $page['double_examples'][0]['senders']]);
         $this->assertStringContainsString('psid=6000000000000002', $page['double_examples'][0]['inbox']);
     }

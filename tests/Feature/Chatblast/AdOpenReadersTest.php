@@ -70,7 +70,7 @@ class AdOpenReadersTest extends ChatblastTestCase
         $this->assertSame([1, 1, 0], [$speed['messages'], $speed['answered'], $speed['unanswered']]);
 
         Cache::put('chat-echoes:page:1001', 1, 3600);
-        $echoes = app(ChatEchoes::class)->health();
+        $echoes = app(ChatEchoes::class)->warm();
         $this->assertSame(0, collect($echoes['pages'])->sum('unanswered'));
 
         $this->assertSame(1, app(LiveFeed::class)->counts(null)['messages']['today']);

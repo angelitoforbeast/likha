@@ -26,4 +26,24 @@ abstract class TestCase extends BaseTestCase
             }
         });
     }
+
+    /**
+     * Spec 317: the problems banner and the echo Bot Health are only computed by chatbot:problems-warm (the scheduler, every
+     * minute); a page only reads what it stored. A test that seeds problems runs it here, where the scheduler would have.
+     * Returns $this so it chains before a request.
+     */
+    protected function warmProblems(): static
+    {
+        app(\App\Services\Chatbot\ProblemsPanel::class)->warm();
+
+        return $this;
+    }
+
+    /** The banner as a page would read it right after a chatbot:problems-warm run. */
+    protected function warmedPanel(): ?array
+    {
+        $this->warmProblems();
+
+        return app(\App\Services\Chatbot\ProblemsPanel::class)->panel();
+    }
 }

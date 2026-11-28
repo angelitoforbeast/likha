@@ -8,7 +8,6 @@ use App\Services\Chatbot\ProblemsPanel;
 use App\Services\PageSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 
 /**
  * Ang Acknowledge, Done at Undo ng isang linya sa banner ng mga problema (ProblemsPanel), may note. Sinumang naka-login sa
@@ -43,7 +42,6 @@ class ChatbotProblemAckController extends Controller
         $res = $this->acks->set($data['page'], $data['kind'], $data['status'], (string) ($data['note'] ?? ''), $this->until($data),
             (string) ($data['level'] ?? 'white'), $request->user());
         if (!$res['ok']) return response()->json(['error' => $res['error']], 422);
-        Cache::forget(ProblemsPanel::CACHE);
 
         return response()->json(['ok' => true]);
     }
@@ -73,7 +71,6 @@ class ChatbotProblemAckController extends Controller
                 $done++;
             }
         }
-        Cache::forget(ProblemsPanel::CACHE);
 
         return response()->json(['ok' => true, 'saved' => $done]);
     }

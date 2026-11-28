@@ -128,6 +128,14 @@ Schedule::command('chatbot:results-warm')
     ->onOneServer()
     ->runInBackground(); // ilang minuto ang isang takbo: hindi pinaghihintay ang ibang job ng parehong minuto (hal. forbeast-watch)
 
+// Chatbot problems banner (spec 317): ang banner sa itaas ng bawat screen ng Chatbot at Chatblast at ang Bot Health ng echo
+// ay dito kinukuwenta, hindi sa web request (ang screen ay nagbabasa lang ng naimbak, 15 minuto). Isang takbo lang sa isang server.
+Schedule::command('chatbot:problems-warm')
+    ->everyMinute()
+    ->withoutOverlapping(15) // 15 min: ang takbong nag-crash ay hindi haharang nang matagal
+    ->onOneServer()
+    ->runInBackground(); // hindi pinaghihintay ang ibang job ng parehong minuto (hal. forbeast-watch)
+
 // Chatbot Results: ang replied_at ng mga padalang hindi naabot ng job ng chat (huling 48 oras).
 Schedule::command('chatbot:replied-backfill')
     ->hourlyAt(7)

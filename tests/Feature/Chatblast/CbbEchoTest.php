@@ -3,7 +3,6 @@
 namespace Tests\Feature\Chatblast;
 
 use App\Services\Chatbot\ChatEchoes;
-use App\Services\Chatbot\ProblemsPanel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -65,13 +64,13 @@ class CbbEchoTest extends ChatblastTestCase
     {
         Cache::forget(ChatEchoes::HEALTH_CACHE);
 
-        return collect(app(ChatEchoes::class)->health()['pages'])->firstWhere('page_id', '1001');
+        return collect(app(ChatEchoes::class)->warm()['pages'])->firstWhere('page_id', '1001');
     }
 
     private function mainDoubleLines(): array
     {
         Cache::forget(ChatEchoes::HEALTH_CACHE);
-        $page = collect(app(ProblemsPanel::class)->panel()['pages'] ?? [])->firstWhere('page', 'Page Uno');
+        $page = collect($this->warmedPanel()['pages'] ?? [])->firstWhere('page', 'Page Uno');
 
         return array_values(array_filter($page['lines'] ?? [], fn ($l) => str_contains($l['text'], 'Main flow double')));
     }

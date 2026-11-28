@@ -38,11 +38,29 @@ class ChatEchoes
      * sa Likha, na ilang segundo pagkatapos ng sa Meta.
      */
     public const EARLY_SECONDS = 30;
-    /** Ang Bot Health: ang huling ilang minuto, naka-cache ilang segundo, ilang halimbawa kada page. */
+    /** Ang Bot Health: ang huling ilang minuto, ilang halimbawa kada page. */
     public const HEALTH_MINUTES = 60;
-    // v2: may main-flow double at leftover na ang bawat page; ang lumang hugis sa cache ay hindi na binabasa pagka-deploy.
-    public const HEALTH_CACHE = 'bot-health:echoes:v2';
-    private const HEALTH_CACHE_SECONDS = 60;
+    // v3 (spec 317): ang naimbak ng background (warm) na may oras (at); ang dating 60 s na cache ng web request ay hindi na binabasa.
+    public const HEALTH_CACHE = 'bot-health:echoes:v3';
+    /**
+     * Spec 317: mas mahaba sa pagitan ng takbo ng chatbot:problems-warm (kada minuto), para ang isa o ilang pumalyang
+     * takbo ay hindi nag-aalis ng huling mabuting sukat; pagkalipas nito ay wala na (mas mabuting walang sukat kaysa luma).
+     */
+    public const HEALTH_STORE_SECONDS = 900;
+    /**
+     * Spec 317 (amendment 317-1): ang "lumang echo ng CBB" (hindi bago ang customer) ay hinahanap lang sa huling 7 araw bago
+     * ang window, hindi sa buong kasaysayan: ang lahat ng araw sa ~53M na row ay ilang minuto sa MySQL, ang 7 araw ng iilang
+     * customer ay ilang row lang sa index (page_id, psid, created_at). Ang customer na huling sinagot ng CBB nang lampas
+     * 7 araw bago ang window ay bago ulit: ang sequence o loop ng CBB na ganoon katagal nang tahimik ay hindi na leftover.
+     */
+    public const ECHO_LOOKBACK_DAYS = 7;
+    /**
+     * Ilang psid kada query ng lumang echo: ang default na eq_range_index_dive_limit ng MySQL ay 200, kaya hanggang 200 na
+     * range ay tinatantya sa mismong index (eksakto) at hindi napipili ang ibang index dahil sa maling tantya.
+     */
+    public const PSID_CHUNK = 200;
+    /** Ang index ng customer sa chatbot_events (page_id, psid, created_at), ang pangalan ayon sa migration. */
+    public const CUSTOMER_INDEX = 'chatbot_events_page_id_psid_created_at_index';
     private const EXAMPLES = 5;
     /**
      * Ang "CBB" ng dobleng sagot: ang Chatbot Builder lang, ang app na may sariling main flow, sequence at loop bukod sa Likha
@@ -169,8 +187,24 @@ class ChatEchoes
      */
     public function health(): array
     {
-        return Cache::remember(self::HEALTH_CACHE, self::HEALTH_CACHE_SECONDS,
-            fn () => Schema::hasTable('chatbot_events') && Schema::hasTable('botcake_chats') ? $this->build() : ['pages' => [], 'measured' => 0]);
+        // Spec 317: binabasa lang ang naimbak ng background (warm); walang query sa web request. Wala pa: walang sukat.
+        $stored = Cache::get(self::HEALTH_CACHE);
+
+        return is_array($stored) && isset($stored['pages']) ? $stored : ['pages' => [], 'measured' => 0, 'at' => null];
+    }
+
+    /**
+     * Spec 317: ang sukat ng health() ay binubuo rito (chatbot:problems-warm, sa background) at iniimbak nang
+     * HEALTH_STORE_SECONDS, may oras ng pagbuo (at). Ang pumalyang build ay hindi nagsusulat: ang huling mabuti ay nananatili.
+     * @return array{pages: array<int, array<string, mixed>>, measured: int, at: int}
+     */
+    public function warm(): array
+    {
+        $out = (Schema::hasTable('chatbot_events') && Schema::hasTable('botcake_chats') ? $this->build() : ['pages' => [], 'measured' => 0])
+            + ['at' => now()->getTimestamp()];
+        Cache::put(self::HEALTH_CACHE, $out, self::HEALTH_STORE_SECONDS);
+
+        return $out;
     }
 
     private function build(): array
@@ -294,7 +328,7 @@ class ChatEchoes
     /**
      * Ang mga bagong customer ng window kada page, mula sa sariling talaan ng Likha (walang tawag sa Botcake o CBB):
      * - bago: ang unang chat niya sa page (botcake_chats, lahat ng row; ang ad referral at postback ay naiimbak din bilang
-     *   chat) ay nasa window, at walang echo ng CBB sa kanya bago iyon (sa 30 araw ng echo). Ang kilala na ng CBB pero
+     *   chat) ay nasa window, at walang echo ng CBB sa kanya bago iyon (sa huling ECHO_LOOKBACK_DAYS bago ang window). Ang kilala na ng CBB pero
      *   bago sa Likha (bago pa ang talaan) ay bago. Ang customer ng ad ay bago mula sa pagbukas ng ad (spec 204: ang
      *   _ad_open na row ang una niya).
      * - sinagot ng CBB: may echo ng CBB sa [unang chat − EARLY, unang mensahe + wait] (ang parehong sukat ng "nasagot"). Ang
@@ -330,12 +364,22 @@ class ChatEchoes
         }
         if (!$new) return [];
 
-        // Ang echo ng CBB bago pa ang window (sequence o loop ng lumang customer): hindi bago.
-        $older = DB::table('chatbot_events')->where('type', self::TYPE)->whereIn('page_id', array_map('intval', array_keys($new)))
-            ->whereIn('psid', array_map('intval', array_merge(...array_map('array_keys', array_values($new)))))
-            ->where('created_at', '<', $since->copy()->subSeconds(self::EARLY_SECONDS)->format('Y-m-d H:i:s'))
-            ->whereIn('detail->sender', self::CBB)->distinct()->get(['page_id', 'psid']);
-        foreach ($older as $o) unset($new[(string) $o->page_id][(string) $o->psid]);
+        // Ang echo ng CBB bago pa ang window (sequence o loop ng lumang customer, sa huling ECHO_LOOKBACK_DAYS): hindi bago.
+        // Kada page, ang sariling mga customer lang nito, PSID_CHUNK kada query: page_id = ?, psid IN, at ang created_at na
+        // may dalawang dulo, kaya ang index (page_id, psid, created_at) ang bumabasa at iilang row lang. Ipinipilit ang index
+        // na iyon (gaya ng ResponseSpeed::lastBefore): ang (type, created_at) ay pinili ng planner (nakita sa SQLite), ang
+        // lahat ng echo ng 7 araw. Kapag wala ang index (ibang pangalan), walang hint.
+        $index = Schema::hasIndex('chatbot_events', self::CUSTOMER_INDEX) ? self::CUSTOMER_INDEX : null;
+        $before = $since->copy()->subSeconds(self::EARLY_SECONDS);
+        [$to, $from] = [$before->format('Y-m-d H:i:s'), $before->copy()->subDays(self::ECHO_LOOKBACK_DAYS)->format('Y-m-d H:i:s')];
+        foreach ($new as $id => $list) {
+            foreach (array_chunk(array_map('intval', array_keys($list)), self::PSID_CHUNK) as $chunk) {
+                $older = DB::table('chatbot_events')->when($index !== null, fn ($q) => $q->forceIndex($index))->where('page_id', (int) $id)->whereIn('psid', $chunk)
+                    ->where('created_at', '>=', $from)->where('created_at', '<', $to)
+                    ->where('type', self::TYPE)->whereIn('detail->sender', self::CBB)->distinct()->pluck('psid');
+                foreach ($older as $psid) unset($new[$id][(string) $psid]);
+            }
+        }
 
         $answered = [];
         foreach ($new as $id => $list) {
