@@ -121,6 +121,8 @@
       background: var(--lk-ink); color: #fff; font-size: .75rem; font-weight: 500; white-space: nowrap; pointer-events: none;
       box-shadow: 0 4px 12px -2px rgb(17 24 39 / .3); }
 
+    /* Page bars fixed to the window (spec 318) start where the content starts, like the top bar; full width on phones. */
+    .lk-content-x { left: 0; right: 0; transition: left .2s var(--lk-ease); }
     .lk-topbar { position: fixed; top: 0; right: 0; left: 0; z-index: 40; height: var(--lk-top); display: flex; align-items: center; gap: .75rem;
       padding: 0 1rem; background: rgb(255 255 255 / .96); border-bottom: 1px solid var(--lk-line); transition: left .2s var(--lk-ease); }
     .lk-title { min-width: 0; flex: 1; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
@@ -176,6 +178,8 @@
       .lk-rail-toggle { display: grid; }
       .lk-topbar { left: var(--lk-w); padding: 0 2rem; }
       .lk-main { padding-left: var(--lk-w); transition: padding-left .2s var(--lk-ease); }
+      .lk-content-x { left: var(--lk-w); }
+      html[data-nav-rail] .lk-content-x { left: var(--lk-rail); }
       /* Rail: icons only, section names become a hairline, labels move to tooltips. */
       html[data-nav-rail] .lk-sidebar { width: var(--lk-rail); }
       html[data-nav-rail] .lk-topbar { left: var(--lk-rail); }
@@ -206,7 +210,7 @@
       .lk-link { height: 2.5rem; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .lk-sidebar, .lk-scrim, .lk-topbar, .lk-main, .lk-chevron, .lk-pal, .lk-pal-scrim, .lk-menu { transition: none !important; }
+      .lk-sidebar, .lk-scrim, .lk-topbar, .lk-main, .lk-content-x, .lk-chevron, .lk-pal, .lk-pal-scrim, .lk-menu { transition: none !important; }
     }
   </style>
 </head>
