@@ -8,6 +8,7 @@ use App\Services\Chatbot\ForbeastSite;
 use App\Services\OrderPhone;
 use App\Services\PageSettings;
 use Carbon\Carbon;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -21,16 +22,18 @@ use Throwable;
  * (external_id <site>-mo-<id>, ang ref ng ForbeastOrders), sa sariling job pagkatapos ng commit, kaya ang paggawa ng order ay
  * hindi kailanman naghihintay o pumapalya dahil sa TeleSMS.
  *
- * Ang estado ay nasa row mismo (telesms_state, telesms_sent_at), isinusulat sa query builder na walang updated_at: ang mga
- * ?since= na nagbabasa ng macro_output ay hindi dapat makakita ng "nabagong order" dahil lang sa padalang ito. Ang bawat sulat
- * ay kondisyonal sa dating estado, kaya ang dobleng dispatch o lumang job ay walang nagagalaw.
+ * Ang estado ay nasa sariling table (macro_output_telesms, isang row kada order, amendment 314-1), hindi sa macro_output:
+ * may FULLTEXT index ang macro_output kaya walang instant na ALTER doon, at walang sulat sa macro_output kailanman (ang
+ * updated_at nito ay binabasa ng mga ?since=). Ang INSERT sa primary key ang bantay na isang beses lang naka-queue ang row;
+ * ang bawat sulat pagkatapos ay kondisyonal sa dating estado, kaya ang dobleng dispatch o lumang job ay walang nagagalaw.
  *
  * Mga bantay laban sa pagtawag sa lumang order: walang go-live = walang ipinapadala; ang row na nagawa bago ang go-live, o
- * may TIMESTAMP na lampas 24 oras (o hindi mabasa), ay hindi ipinapadala at walang estado.
+ * may TIMESTAMP na lampas 24 oras, sa hinaharap, o hindi mabasa, ay hindi ipinapadala at walang estado.
  * Ang sagot ng TeleSMS ay untrusted: ang status, ang reason at ang pangalan ng mga field lang ang binabasa, nililinis.
  */
 class TelesmsOrders
 {
+    public const TABLE = 'macro_output_telesms';
     public const PROVIDER = 'telesms';
     public const KEY = 'order_calls';
 
@@ -47,15 +50,12 @@ class TelesmsOrders
 
     public const PATH = '/api/v1/voice-notices/orders';
     public const PAUSE_KEY = 'telesms-orders:paused';
-    /** Naitala na may na-pause: ang unang tinanggap pagkatapos ay nagpapadala ulit ng lahat ng naka-pause. */
+    /** May mga naka-pause pa: ang bawat tinanggap ay nagpapadala ulit ng isang batch nila, hanggang maubos. */
     public const PAUSED_ROWS_KEY = 'telesms-orders:has-paused';
+    private const READY_KEY = 'telesms-orders:ready';
 
     private const STATE_LENGTH = 191;
-    private const RESUME_BATCH = 500;
-    private const COLUMNS = ['id', 'PAGE', 'FULL NAME', 'fb_name', 'PHONE NUMBER', 'ITEM_NAME', 'COD', 'TIMESTAMP', 'STATUS', 'telesms_state', 'created_at'];
-
-    /** Naroon na ang mga column (ang true lang ang tinatandaan: ang deploy na nauna ang code sa migration ay susubok ulit). */
-    private static bool $ready = false;
+    private const COLUMNS = ['id', 'PAGE', 'FULL NAME', 'fb_name', 'PHONE NUMBER', 'ITEM_NAME', 'COD', 'TIMESTAMP', 'STATUS', 'created_at'];
 
     public function __construct(private PageSettings $settings)
     {
@@ -88,11 +88,19 @@ class TelesmsOrders
         return max(1, (int) config('telesms.order_feed.pause_minutes', 15));
     }
 
+    private static function resumeBatch(): int
+    {
+        return max(1, (int) config('telesms.order_feed.resume_batch', 500));
+    }
+
+    /** Naroon na ang table (ang true lang ang tinatandaan, 10 minuto: ang deploy na nauna ang code sa migration ay susubok ulit). */
     public static function ready(): bool
     {
-        if (self::$ready) return true;
+        if (Cache::get(self::READY_KEY)) return true;
+        $ok = Schema::hasTable(self::TABLE);
+        if ($ok) Cache::put(self::READY_KEY, true, now()->addMinutes(10));
 
-        return self::$ready = Schema::hasColumn('macro_output', 'telesms_state') && Schema::hasColumn('macro_output', 'telesms_sent_at');
+        return $ok;
     }
 
     /** Naka-on ba ang page (page_settings telesms.order_calls = on)? Walang setting = off. */
@@ -115,31 +123,44 @@ class TelesmsOrders
         return $at && $at->format('H:i d-m-Y') === $t ? $at : null;
     }
 
-    /** Bago ba ang order: nagawa ang row mula sa go-live, at ang TIMESTAMP ay hindi lampas sa max_age_hours. */
+    /**
+     * Bago ba ang order: nagawa ang row mula sa go-live, at ang TIMESTAMP ay hindi lampas sa max_age_hours at hindi rin lampas
+     * ng isang oras sa hinaharap (hal. maling taon sa sheet: hindi alam kung kailan talaga ang order, kaya hindi tinatawagan).
+     */
     public static function fresh(MacroOutput $row): bool
     {
         $since = self::since();
         $at = self::orderedAt($row->TIMESTAMP);
         if ($since === null || !$row->created_at || $row->created_at->lt($since) || $at === null) return false;
 
-        return $at->gte(now()->subHours(max(1, (int) config('telesms.order_feed.max_age_hours', 24))));
+        return $at->gte(now()->subHours(max(1, (int) config('telesms.order_feed.max_age_hours', 24)))) && $at->lte(now()->addHour());
     }
 
     /**
-     * Tinatawag pagkatapos maisulat ang bagong row ng order (sa loob pa ng transaction ng daan). Hindi kailanman nagpapabagsak
-     * o nagpapabagal ng paggawa ng order: isang UPDATE kada row at ang job ay pagkatapos ng commit. @return bool true = naka-queue
+     * Tinatawag pagkatapos maisulat ang bagong row ng order. Ang lahat (ang basa ng setting, ang INSERT at ang dispatch) ay
+     * pagkatapos ng commit ng daan: ang transaction ng paggawa ng order ay hindi kailanman ginagalaw, pinapahaba o
+     * pinapabagsak, at ang na-rollback na order ay walang padala. Walang transaction = ngayon na.
      */
-    public function queue(MacroOutput $row): bool
+    public function queue(MacroOutput $row): void
+    {
+        DB::afterCommit(fn () => $this->queueNow($row));
+    }
+
+    /** @return bool true = naka-queue (may job) */
+    public function queueNow(MacroOutput $row): bool
     {
         try {
             if (!self::configured() || !$row->exists || !self::fresh($row) || !$this->on((string) $row->PAGE) || !self::ready()) return false;
-            if (OrderPhone::website((string) $row->{'PHONE NUMBER'}) === '') {
-                $this->write((int) $row->id, ['telesms_state' => self::INVALID_PHONE], null);
-
-                return false;
-            }
-            // Ang kondisyonal na sulat ang bantay sa dobleng dispatch: ang row na may estado na ay walang ikalawang job.
-            if (!$this->write((int) $row->id, ['telesms_state' => self::QUEUED], null)) return false;
+            $valid = OrderPhone::website((string) $row->{'PHONE NUMBER'}) !== '';
+            // Ang INSERT sa primary key ang bantay sa dobleng dispatch: ang row na may estado na ay walang ikalawang job.
+            $made = DB::table(self::TABLE)->insertOrIgnore([
+                'macro_output_id' => (int) $row->id,
+                'state' => $valid ? self::QUEUED : self::INVALID_PHONE,
+                'ts_date' => self::orderedAt($row->TIMESTAMP)?->toDateString(),
+                'created_at' => $row->created_at,
+                'updated_at' => now(),
+            ]);
+            if ($made !== 1 || !$valid) return false;
             self::dispatch((int) $row->id, self::until($row->created_at));
 
             return true;
@@ -150,14 +171,23 @@ class TelesmsOrders
         }
     }
 
+    /** Ang estado ng padala ng row, o null kapag walang padala. */
+    public static function state(int $rowId): ?string
+    {
+        $s = DB::table(self::TABLE)->where('macro_output_id', $rowId)->value('state');
+
+        return $s === null ? null : (string) $s;
+    }
+
     /**
      * Ang padala ng job. @return array{result: string, reason: ?string} result: sent | skipped | failed | paused | retry
      */
     public function send(int $rowId, bool $probe = false): array
     {
+        $state = self::state($rowId);
+        if ($state !== self::QUEUED) return ['result' => self::SKIPPED, 'reason' => 'not queued (' . $state . ')'];
         $row = MacroOutput::query()->whereKey($rowId)->first(self::COLUMNS);
-        if (!$row) return ['result' => self::SKIPPED, 'reason' => 'row gone'];
-        if ($row->telesms_state !== self::QUEUED) return ['result' => self::SKIPPED, 'reason' => 'not queued (' . $row->telesms_state . ')'];
+        if (!$row) return $this->finish($rowId, self::FAILED . ':row_gone');
         // Walang URL o key ngayon (hal. tinanggal sa env): naiiwang queued, makikita bilang stuck; walang tawag.
         if (!self::configured()) return ['result' => self::SKIPPED, 'reason' => 'not configured'];
 
@@ -189,9 +219,12 @@ class TelesmsOrders
 
                 return $this->finish($rowId, 'skipped:telesms_' . ($reason !== '' ? $reason : 'ignored'));
             }
-            $done = $this->finish($rowId, self::SENT, ['telesms_sent_at' => now()]);
+            // Ang kontrata: accepted o duplicate lang ang naipadala. Ibang 2xx (hal. HTML na page ng maling URL) ay hindi
+            // ipinagpapalagay na natawagan ang customer: failed na makikita at maipapadala ulit, walang retry.
+            if (!in_array($json['status'] ?? null, ['accepted', 'duplicate'], true)) return $this->finish($rowId, self::FAILED . ':' . $status . '_unexpected');
+            $done = $this->finish($rowId, self::SENT, ['sent_at' => now()]);
             Cache::forget(self::PAUSE_KEY);
-            if (Cache::pull(self::PAUSED_ROWS_KEY)) $this->resume();
+            if (Cache::has(self::PAUSED_ROWS_KEY)) $this->resume();
 
             return $done;
         }
@@ -213,7 +246,7 @@ class TelesmsOrders
     public function gaveUp(int $rowId): void
     {
         try {
-            $this->write($rowId, ['telesms_state' => self::GAVE_UP], self::QUEUED);
+            $this->write($rowId, ['state' => self::GAVE_UP], self::QUEUED);
         } catch (Throwable $e) {
             report($e);
         }
@@ -226,24 +259,34 @@ class TelesmsOrders
      */
     public function again(int $rowId): bool
     {
-        $state = (string) MacroOutput::query()->whereKey($rowId)->value('telesms_state');
+        $state = self::state($rowId);
         if (!self::configured() || !self::resendable($state)) return false;
-        if (!$this->write($rowId, ['telesms_state' => self::QUEUED], $state)) return false;
+        if (!$this->write($rowId, ['state' => self::QUEUED], $state)) return false;
         self::dispatch($rowId, self::until(now()));
 
         return true;
     }
 
     /**
-     * Ang "Resend" ng stuck (queued na walang job, hal. nawala sa queue): bagong job lang, walang sulat sa estado (queued na).
+     * Ang "Resend" ng stuck (queued na hindi nagalaw nang lampas sa oras ng retry: nawala ang job, hal. walang worker). Ang
+     * updated_at ng estado ay ginagawang ngayon (kaya hindi na ito stuck habang buhay ang bagong job), saka bagong job.
      * Ang dobleng job ay ligtas: ang ikalawa ay walang ginagawa kapag hindi na queued, at ang TeleSMS ay "duplicate".
      */
     public function redispatch(int $rowId): bool
     {
-        if (!self::configured() || MacroOutput::query()->whereKey($rowId)->value('telesms_state') !== self::QUEUED) return false;
+        if (!self::configured()) return false;
+        $n = DB::table(self::TABLE)->where('macro_output_id', $rowId)->where('state', self::QUEUED)->where('updated_at', '<', self::stuckBefore())
+            ->update(['updated_at' => now()]);
+        if ($n !== 1) return false;
         self::dispatch($rowId, self::until(now()));
 
         return true;
+    }
+
+    /** Ang naka-queue na hindi nagalaw mula noon ay stuck (lampas na sa oras ng retry ng anumang job nito). */
+    public static function stuckBefore(): Carbon
+    {
+        return now()->subHours(self::retryHours() + 1);
     }
 
     public static function resendable(?string $state): bool
@@ -253,20 +296,17 @@ class TelesmsOrders
 
     /**
      * Ang bantay ng pause (telesms:orders-resume, kada 5 minuto): ang naka-pause na lampas na sa oras ng retry ay gave_up;
-     * kapag lipas na ang pause, ang pinakaluma ay ipinapadala bilang probe (ang tinanggap ay nagpapadala ng lahat).
+     * kapag lipas na ang pause, ang pinakaluma ay ipinapadala bilang probe (ang tinanggap ay nagpapadala ng mga iba).
      * @return array{probes: int, gave_up: int}
      */
     public function probe(): array
     {
         $out = ['probes' => 0, 'gave_up' => 0];
         if (!self::ready()) return $out;
-        $cut = now()->subHours(self::retryHours());
-        foreach (self::pausedRows()->where('created_at', '<', $cut)->pluck('id') as $id) {
-            if ($this->write((int) $id, ['telesms_state' => self::GAVE_UP], self::PAUSED)) $out['gave_up']++;
-        }
+        $out['gave_up'] = self::paused()->where('created_at', '<', now()->subHours(self::retryHours()))->update(['state' => self::GAVE_UP, 'updated_at' => now()]);
         if (!self::configured() || Cache::has(self::PAUSE_KEY)) return $out;
-        $first = self::pausedRows()->orderBy('id')->first(['id', 'created_at']);
-        if ($first && $this->requeue((int) $first->id, $first->created_at, true)) $out['probes']++;
+        $first = self::paused()->orderBy('macro_output_id')->first(['macro_output_id', 'created_at']);
+        if ($first && $this->requeue((int) $first->macro_output_id, $first->created_at, true)) $out['probes']++;
 
         return $out;
     }
@@ -305,15 +345,38 @@ class TelesmsOrders
     /** Ang mga bilang kada araw ng order (ts_date) at estado, sa huling $days na araw. @return array<string, array<string, int>> */
     public static function stats(int $days = 14): array
     {
-        $rows = MacroOutput::query()->toBase()->where('ts_date', '>=', now()->subDays(max(1, $days) - 1)->toDateString())->whereNotNull('telesms_state')
-            ->groupBy('ts_date', 'telesms_state')->orderByDesc('ts_date')->get(['ts_date', 'telesms_state', DB::raw('COUNT(*) as n')]);
+        $rows = DB::table(self::TABLE)->where('ts_date', '>=', now()->subDays(max(1, $days) - 1)->toDateString())
+            ->groupBy('ts_date', 'state')->orderByDesc('ts_date')->get(['ts_date', 'state', DB::raw('COUNT(*) as n')]);
         $out = [];
         foreach ($rows as $r) {
             $day = substr((string) $r->ts_date, 0, 10);
-            $out[$day][(string) $r->telesms_state] = ($out[$day][(string) $r->telesms_state] ?? 0) + (int) $r->n;
+            $out[$day][(string) $r->state] = ($out[$day][(string) $r->state] ?? 0) + (int) $r->n;
         }
 
         return $out;
+    }
+
+    /**
+     * Ang failed, gave_up at stuck na padala sa huling $days na araw, pinakabago muna, kasama ang mga detalye ng order (sa
+     * primary key ng macro_output lang). @return array<int, array{id: int, state: string, stuck: bool, page: string, name: string, ordered: string}>
+     */
+    public static function problems(int $days, int $limit = 200): array
+    {
+        $rows = DB::table(self::TABLE)->where('ts_date', '>=', now()->subDays(max(1, $days) - 1)->toDateString())
+            ->where(fn ($q) => $q->where('state', 'like', self::FAILED . ':%')->orWhere('state', self::GAVE_UP)
+                ->orWhere(fn ($s) => $s->where('state', self::QUEUED)->where('updated_at', '<', self::stuckBefore())))
+            ->orderByDesc('macro_output_id')->limit($limit)->get(['macro_output_id', 'state']);
+        $orders = MacroOutput::query()->whereKey($rows->pluck('macro_output_id')->all())->get(['id', 'PAGE', 'FULL NAME', 'fb_name', 'TIMESTAMP'])->keyBy('id');
+
+        return $rows->map(function ($r) use ($orders) {
+            $o = $orders[(int) $r->macro_output_id] ?? null;
+
+            return [
+                'id' => (int) $r->macro_output_id, 'state' => (string) $r->state, 'stuck' => $r->state === self::QUEUED,
+                'page' => (string) $o?->PAGE, 'name' => trim((string) $o?->{'FULL NAME'}) !== '' ? (string) $o->{'FULL NAME'} : (string) $o?->fb_name,
+                'ordered' => (string) $o?->TIMESTAMP,
+            ];
+        })->all();
     }
 
     private static function until(?Carbon $from): int
@@ -321,22 +384,25 @@ class TelesmsOrders
         return ($from ? $from->copy() : now())->addHours(self::retryHours())->getTimestamp();
     }
 
-    /** Ang mga naka-pause sa loob ng mga araw na maaaring may buhay pang padala (ang index ng ts_date muna). */
-    private static function pausedRows()
+    private static function paused(): Builder
     {
-        return MacroOutput::query()->toBase()->where('ts_date', '>=', now()->subDays(2)->toDateString())->where('telesms_state', self::PAUSED);
+        return DB::table(self::TABLE)->where('state', self::PAUSED);
     }
 
-    /** Tinanggap na ang key: ang lahat ng naka-pause ay naka-queue ulit (parehong 6 oras mula sa pagkagawa ng row). */
+    /**
+     * Tinanggap na ang key: isang batch ng naka-pause ay naka-queue ulit (parehong 6 oras mula sa pagkagawa ng row). Ang
+     * tanda ay inaalis lang kapag wala nang naka-pause, kaya ang susunod na tinanggap ay nagpapatuloy hanggang maubos.
+     */
     private function resume(): void
     {
-        self::pausedRows()->orderBy('id')->limit(self::RESUME_BATCH)->get(['id', 'created_at'])
-            ->each(fn ($r) => $this->requeue((int) $r->id, $r->created_at ? Carbon::parse($r->created_at) : null, false));
+        $batch = self::paused()->orderBy('macro_output_id')->limit(self::resumeBatch())->get(['macro_output_id', 'created_at']);
+        foreach ($batch as $r) $this->requeue((int) $r->macro_output_id, $r->created_at, false);
+        if (!self::paused()->exists()) Cache::forget(self::PAUSED_ROWS_KEY);
     }
 
     private function requeue(int $rowId, $createdAt, bool $probe): bool
     {
-        if (!$this->write($rowId, ['telesms_state' => self::QUEUED], self::PAUSED)) return false;
+        if (!$this->write($rowId, ['state' => self::QUEUED], self::PAUSED)) return false;
         self::dispatch($rowId, self::until($createdAt ? Carbon::parse($createdAt) : null), $probe);
 
         return true;
@@ -345,7 +411,7 @@ class TelesmsOrders
     /** @return array{result: string, reason: ?string} */
     private function finish(int $rowId, string $state, array $extra = []): array
     {
-        $this->write($rowId, ['telesms_state' => $state] + $extra, self::QUEUED);
+        $this->write($rowId, ['state' => $state] + $extra, self::QUEUED);
         $result = $state === self::SENT ? self::SENT : (str_starts_with($state, self::FAILED) ? self::FAILED : self::SKIPPED);
 
         return ['result' => $result, 'reason' => $state];
@@ -354,22 +420,16 @@ class TelesmsOrders
     /** @return array{result: string, reason: ?string} */
     private function pause(int $rowId, string $why): array
     {
-        $this->write($rowId, ['telesms_state' => self::PAUSED], self::QUEUED);
+        $this->write($rowId, ['state' => self::PAUSED], self::QUEUED);
         Cache::forever(self::PAUSED_ROWS_KEY, true);
 
         return ['result' => self::PAUSED, 'reason' => $why];
     }
 
-    /**
-     * Kondisyonal na UPDATE sa query builder (hindi Eloquent): walang updated_at, at walang sulat kapag iba na ang estado.
-     * $from null = ang row na wala pang estado.
-     */
-    private function write(int $rowId, array $values, ?string $from): bool
+    /** Kondisyonal na UPDATE: walang sulat kapag iba na ang estado (hal. may ibang job na nauna). */
+    private function write(int $rowId, array $values, string $from): bool
     {
-        $q = MacroOutput::query()->toBase()->where('id', $rowId);
-        $from === null ? $q->whereNull('telesms_state') : $q->where('telesms_state', $from);
-
-        return $q->update($values) === 1;
+        return DB::table(self::TABLE)->where('macro_output_id', $rowId)->where('state', $from)->update($values + ['updated_at' => now()]) === 1;
     }
 
     /** Ang job, pagkatapos ng commit; ang pumalyang push ay hindi nagpapabagsak ng order (naiiwang queued, makikita bilang stuck). */

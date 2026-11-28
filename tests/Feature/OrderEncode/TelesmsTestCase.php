@@ -40,7 +40,7 @@ abstract class TelesmsTestCase extends UploadEncodeTestCase
         foreach (['ITEM_NAME' => 'string', 'COD' => 'string'] as $c => $type) {
             if (!Schema::hasColumn('macro_output', $c)) Schema::table('macro_output', fn (Blueprint $t) => $t->string($c)->nullable());
         }
-        Artisan::call('migrate', ['--path' => ['database/migrations/2026_11_28_100000_add_telesms_to_macro_output.php']]);
+        Artisan::call('migrate', ['--path' => ['database/migrations/2026_11_28_100000_create_macro_output_telesms_table.php']]);
         Carbon::setTestNow(Carbon::parse('2026-10-23 10:20:00', 'Asia/Manila'));
         Queue::fake([\App\Jobs\EncodeOrder::class, \App\Jobs\ResumeChatbotAi::class, \App\Jobs\RunSpotAstra::class, \App\Jobs\RunEncodeAstra::class, SendOrderToTelesms::class]);
         config([
@@ -108,6 +108,6 @@ abstract class TelesmsTestCase extends UploadEncodeTestCase
 
     protected function state(MacroOutput $row): ?string
     {
-        return DB::table('macro_output')->where('id', $row->id)->value('telesms_state');
+        return TelesmsOrders::state((int) $row->id);
     }
 }

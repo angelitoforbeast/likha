@@ -137,6 +137,34 @@ class TelesmsFailuresTest extends TelesmsTestCase
         $this->assertSame('gave_up', $this->state($row));
     }
 
+    public function test_s_314_3_2_a_long_pause_resumes_in_batches_until_none_is_left(): void
+    {
+        config(['telesms.order_feed.resume_batch' => 1]);
+        $this->answers = [[401, []]];
+        $rows = [$this->newOrder()];
+        $this->sendJobs();
+        foreach (['9170000002', '9170000003'] as $i => $phone) $rows[] = $this->newOrder(['FULL NAME' => 'Buyer ' . $i, 'PHONE NUMBER' => $phone]);
+        $this->sendJobs();
+        $this->assertSame(['paused', 'paused', 'paused'], array_map(fn ($r) => $this->state($r), $rows));
+
+        $this->answers = [[202, ['status' => 'accepted']]];
+        $this->travel(TelesmsOrders::pauseMinutes() + 1)->minutes();
+        Artisan::call('telesms:orders-resume');
+        for ($i = 0; $i < 4; $i++) $this->sendJobs(); // ang bawat tinanggap ay nagpapadala ng susunod na batch
+
+        $this->assertSame(['sent', 'sent', 'sent'], array_map(fn ($r) => $this->state($r), $rows));
+        $this->assertCount(4, $this->posts());
+    }
+
+    public function test_s_314_3_2_a_paused_send_from_days_ago_still_gives_up(): void
+    {
+        DB::table('macro_output_telesms')->insert(['macro_output_id' => 99, 'state' => 'paused', 'ts_date' => '2026-10-19', 'created_at' => '2026-10-19 09:00:00', 'updated_at' => '2026-10-19 09:30:00']);
+
+        Artisan::call('telesms:orders-resume');
+
+        $this->assertSame('gave_up', TelesmsOrders::state(99));
+    }
+
     public static function refusals(): array
     {
         return [
@@ -146,6 +174,7 @@ class TelesmsFailuresTest extends TelesmsTestCase
             '413' => [413, [], 'failed:413'],
             '400' => [400, [], 'failed:400'],
             'ignored: disabled' => [202, ['status' => 'ignored', 'reason' => 'disabled'], 'skipped:telesms_disabled'],
+            '200 that is not the contract (e.g. an HTML page at a wrong URL)' => [200, ['ok' => true], 'failed:200_unexpected'],
         ];
     }
 
@@ -157,7 +186,7 @@ class TelesmsFailuresTest extends TelesmsTestCase
 
         $this->assertSame([], $this->sendJobs()); // walang retry
         $this->assertSame($state, $this->state($row));
-        $this->assertNull(DB::table('macro_output')->where('id', $row->id)->value('telesms_sent_at'));
+        $this->assertNull(DB::table('macro_output_telesms')->where('macro_output_id', $row->id)->value('sent_at'));
         $this->assertCount(1, $this->posts());
     }
 }
