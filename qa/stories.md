@@ -4896,7 +4896,7 @@ Threat model: uploaded files are untrusted (a video cell is a non-negative count
 ### S-314.1 A new order reaches TeleSMS (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-314.1.1 | happy | Given the site is configured and page P is on, when an order for P is created by any of the four paths, then one job is queued after the transaction commits and POSTs the contract body; on 2xx the row's state becomes `sent` with the time | | |
+| S-314.1.1 | happy | Given the site is configured and page P is on, when an order for P is created by any of the four paths, then one job is queued after the transaction commits and POSTs the contract body; on 202 `accepted` or 200 `duplicate` the send state becomes `sent` with the time | | |
 | S-314.1.2 | happy | The body: `external_id` `<site>-mo-<id>`, `source` the site, `shop_name` `PAGE`, `customer_name` `FULL NAME` (or `fb_name`), `customer_phone` 10 digits, `item` `ITEM_NAME`, `cod_amount` a number when numeric (omitted otherwise), `ordered_at` `TIMESTAMP` in Asia/Manila, ISO 8601 with offset | | |
 | S-314.1.3 | edge | The macro sheet import does not normalise phones; the sent phone is still normalised and the stored row is not changed | | |
 | S-314.1.4 | edge | A sheet import that re-reads rows already in the table sends only the newly inserted rows, never an updated one | | |
@@ -4905,7 +4905,7 @@ Threat model: uploaded files are untrusted (a video cell is a non-negative count
 ### S-314.2 Only what should be sent is sent (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-314.2.1 | negative | No `telesms.order_calls` setting, or off (the default): nothing sent, no state written | | |
+| S-314.2.1 | negative | No `telesms.order_calls` setting, or off (the default): nothing sent, no state written (no `macro_output_telesms` row) | | |
 | S-314.2.2 | negative | `TELESMS_URL` or `TELESMS_ORDER_FEED_KEY` empty: nothing sent, nothing errors | | |
 | S-314.2.3 | negative | Created before the go-live (`telesms.order_feed.since`, empty = off) or `TIMESTAMP` more than 24 h old: not sent (no backlog), at every path | | |
 | S-314.2.4 | negative | Phone not a valid `9XXXXXXXXX` after normalising: not sent; state `skipped:invalid_phone` | | |
@@ -4919,7 +4919,7 @@ Threat model: uploaded files are untrusted (a video cell is a non-negative count
 | S-314.3.2 | negative | 401 or 403: sending pauses for the site and resumes after a successful probe; queued orders wait, none dropped within the 6 h | | |
 | S-314.3.3 | negative | 422: no retry; state `failed:422` with the field list from the answer | | |
 | S-314.3.4 | edge | TeleSMS down: creating orders is never slowed or failed; the send is a queued job after commit and its errors never reach the order path | | |
-| S-314.3.5 | edge | State written on `macro_output` never changes `updated_at` | | |
+| S-314.3.5 | edge | The send state lives in `macro_output_telesms` (amendment 314-1); `macro_output` is never written, so its `updated_at` never changes | | |
 
 ### S-314.4 The owner can switch it per page and see what happened (P2)
 | Case | Type | Given / When / Then | Test | Last run |

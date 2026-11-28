@@ -11,13 +11,20 @@ use Illuminate\Support\Facades\Queue;
 /** Spec 314: ang switch kada page sa page settings grid, at ang page ng mga padala (/order-encode/telesms) na may Resend. */
 class TelesmsPageTest extends TelesmsTestCase
 {
-    /** Isang row na may estado na (walang job), sa araw na $day. */
-    private function sent(string $state, string $day = '2026-10-23', array $over = []): int
+    /** Isang order na may estado na ang padala (walang job), sa araw na $day; $side: ang mga column ng macro_output_telesms. */
+    private function sent(string $state, string $day = '2026-10-23', array $side = []): int
     {
-        $id = (int) DB::table('macro_output')->insertGetId($over + ['TIMESTAMP' => '10:15 ' . date('d-m-Y', strtotime($day)), 'ts_date' => $day, 'PAGE' => self::PAGE,
-            'FULL NAME' => 'Ana Cruz', 'PHONE NUMBER' => '9171234567', 'telesms_state' => $state, 'created_at' => now(), 'updated_at' => now()]);
+        $id = (int) DB::table('macro_output')->insertGetId(['TIMESTAMP' => '10:15 ' . date('d-m-Y', strtotime($day)), 'ts_date' => $day, 'PAGE' => self::PAGE,
+            'FULL NAME' => 'Ana Cruz', 'PHONE NUMBER' => '9171234567', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('macro_output_telesms')->insert($side + ['macro_output_id' => $id, 'state' => $state, 'ts_date' => $day, 'created_at' => now(), 'updated_at' => now()]);
 
         return $id;
+    }
+
+    /** @return array<int, string> ang mga estado, ayon sa order */
+    private function states(): array
+    {
+        return DB::table('macro_output_telesms')->orderBy('macro_output_id')->pluck('state')->all();
     }
 
     public function test_s_314_4_1_the_grid_sets_telesms_order_calls_on_or_off_per_page_validated_and_logged(): void
@@ -48,8 +55,8 @@ class TelesmsPageTest extends TelesmsTestCase
         $this->actingAs($this->user());
         foreach (['sent', 'sent', 'skipped:invalid_phone', 'skipped:cannot_proceed', 'skipped:invalid_phone', 'failed:422:customer_phone', 'gave_up', 'queued'] as $s) $this->sent($s);
         $this->sent('sent', '2026-10-22');
-        $failed = DB::table('macro_output')->where('telesms_state', 'failed:422:customer_phone')->value('id');
-        $gaveUp = DB::table('macro_output')->where('telesms_state', 'gave_up')->value('id');
+        $failed = DB::table('macro_output_telesms')->where('state', 'failed:422:customer_phone')->value('macro_output_id');
+        $gaveUp = DB::table('macro_output_telesms')->where('state', 'gave_up')->value('macro_output_id');
         $this->sent('sent', '2026-09-01'); // labas sa 14 na araw
 
         $res = $this->get('/order-encode/telesms')->assertOk();
@@ -75,9 +82,9 @@ class TelesmsPageTest extends TelesmsTestCase
         $this->post('/order-encode/telesms/' . $sent . '/resend')->assertRedirect('/order-encode/telesms')->assertSessionHas('status', 'Order likha-mo-' . $sent . ' is not failed or given up any more.');
 
         Queue::assertPushed(SendOrderToTelesms::class, 2);
-        $this->assertSame(['queued', 'queued', 'sent'], DB::table('macro_output')->orderBy('id')->pluck('telesms_state')->all());
+        $this->assertSame(['queued', 'queued', 'sent'], $this->states());
         $this->sendJobs();
-        $this->assertSame(['sent', 'sent', 'sent'], DB::table('macro_output')->orderBy('id')->pluck('telesms_state')->all());
+        $this->assertSame(['sent', 'sent', 'sent'], $this->states());
         $this->assertCount(2, $this->posts());
         $this->assertSame('2026-10-20T10:15:00+08:00', $this->posts()[1]->data()['ordered_at']);
     }
@@ -85,7 +92,7 @@ class TelesmsPageTest extends TelesmsTestCase
     public function test_s_314_4_2_a_stuck_queued_order_shows_and_can_be_resent(): void
     {
         $this->actingAs($this->user());
-        $id = $this->sent('queued', '2026-10-23', ['created_at' => now()->subHours(8)]);
+        $id = $this->sent('queued', '2026-10-23', ['created_at' => now()->subHours(8), 'updated_at' => now()->subHours(8)]);
         $fresh = $this->sent('queued'); // bago pa: naghihintay pa ng job, hindi stuck
 
         $rows = $this->get('/order-encode/telesms')->assertOk()->viewData('rows');
@@ -93,10 +100,13 @@ class TelesmsPageTest extends TelesmsTestCase
         $this->assertSame('stuck (queued, never answered)', $rows[0]['state']);
 
         $this->post('/order-encode/telesms/' . $id . '/resend')->assertSessionHas('status');
+        // Kare-resend lang: hindi na stuck habang buhay ang bagong job (ang ikalawang click ay walang ikalawang job).
+        $this->assertSame([], $this->get('/order-encode/telesms')->viewData('rows')->all());
+        $this->post('/order-encode/telesms/' . $id . '/resend')->assertSessionHas('status', 'Order likha-mo-' . $id . ' is not failed or given up any more.');
         $this->post('/order-encode/telesms/' . $fresh . '/resend')->assertSessionHas('status', 'Order likha-mo-' . $fresh . ' is not failed or given up any more.');
         Queue::assertPushed(SendOrderToTelesms::class, 1);
         $this->sendJobs();
-        $this->assertSame('sent', DB::table('macro_output')->where('id', $id)->value('telesms_state'));
+        $this->assertSame('sent', $this->states()[0]);
     }
 
     public function test_s_314_4_2_only_the_ceo_sees_the_page(): void

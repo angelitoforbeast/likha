@@ -42,9 +42,9 @@ class TelesmsOrdersTest extends TelesmsTestCase
         $this->assertSame('application/json', $posts[0]->header('Content-Type')[0]);
         $this->assertSame('likha-mo-' . $row->id, $posts[0]->data()['external_id']);
         $this->assertSame('9181112222', $posts[0]->data()['customer_phone']);
-        $fresh = DB::table('macro_output')->where('id', $row->id)->first();
-        $this->assertSame('sent', $fresh->telesms_state);
-        $this->assertSame('2026-10-23 10:20:00', Carbon::parse($fresh->telesms_sent_at)->format('Y-m-d H:i:s'));
+        $fresh = DB::table('macro_output_telesms')->where('macro_output_id', $row->id)->first();
+        $this->assertSame('sent', $fresh->state);
+        $this->assertSame('2026-10-23 10:20:00', Carbon::parse($fresh->sent_at)->format('Y-m-d H:i:s'));
     }
 
     public function test_s_314_1_1_the_job_is_dispatched_only_after_the_transaction_commits(): void
@@ -52,6 +52,7 @@ class TelesmsOrdersTest extends TelesmsTestCase
         DB::transaction(function () {
             $this->newOrder();
             Queue::assertNotPushed(SendOrderToTelesms::class);
+            $this->assertSame(0, DB::table('macro_output_telesms')->count()); // walang sulat sa loob ng transaction ng order
         });
         Queue::assertPushed(SendOrderToTelesms::class, 1);
 
@@ -173,8 +174,9 @@ class TelesmsOrdersTest extends TelesmsTestCase
         $old = $this->newOrder(['TIMESTAMP' => '10:19 22-10-2026']); // 24 oras at 1 minuto
         $unreadable = $this->newOrder(['TIMESTAMP' => '2026-10-23 10:15']);
         $edge = $this->newOrder(['TIMESTAMP' => '10:20 22-10-2026']); // eksaktong 24 oras: ipinapadala pa
+        $future = $this->newOrder(['TIMESTAMP' => '11:21 23-10-2026']); // lampas isang oras sa hinaharap (hal. maling taon o oras sa sheet)
 
-        foreach ([$noGoLive, $beforeGoLive, $old, $unreadable] as $row) $this->assertNull($this->state($row));
+        foreach ([$noGoLive, $beforeGoLive, $old, $unreadable, $future] as $row) $this->assertNull($this->state($row));
         Queue::assertPushed(SendOrderToTelesms::class, 1);
         Queue::assertPushed(SendOrderToTelesms::class, fn (SendOrderToTelesms $j) => $j->rowId === (int) $edge->id);
     }
@@ -211,10 +213,9 @@ class TelesmsOrdersTest extends TelesmsTestCase
 
         $this->sendJobs();
 
-        $after = DB::table('macro_output')->where('id', $row->id)->first();
-        $this->assertSame('sent', $after->telesms_state);
-        $this->assertSame($before, $after->updated_at);
-        $this->assertSame('2026-10-23 11:20:00', Carbon::parse($after->telesms_sent_at)->format('Y-m-d H:i:s'));
+        $this->assertSame('sent', $this->state($row));
+        $this->assertSame($before, DB::table('macro_output')->where('id', $row->id)->value('updated_at')); // walang sulat sa macro_output
+        $this->assertSame('2026-10-23 11:20:00', Carbon::parse(DB::table('macro_output_telesms')->where('macro_output_id', $row->id)->value('sent_at'))->format('Y-m-d H:i:s'));
     }
 
     public function test_s_314_1_1_an_encode_order_run_sends_the_new_row(): void
@@ -257,7 +258,7 @@ class TelesmsOrdersTest extends TelesmsTestCase
         $this->assertSame(3, MacroOutput::count());
         $this->assertNotNull($old->macro_output_id);
         Queue::assertNotPushed(SendOrderToTelesms::class);
-        $this->assertSame(0, DB::table('macro_output')->whereNotNull('telesms_state')->count());
+        $this->assertSame(0, DB::table('macro_output_telesms')->count());
     }
 
     public function test_s_314_2_6_a_flow_test_run_creates_no_order_and_sends_nothing(): void
@@ -301,7 +302,8 @@ class TelesmsOrdersTest extends TelesmsTestCase
             }
         });
         $row = MacroOutput::create(['TIMESTAMP' => '10:15 23-10-2026', 'PAGE' => self::PAGE, 'FULL NAME' => 'Cara Lim', 'PHONE NUMBER' => '9171234567']);
-        $this->assertFalse(app(TelesmsOrders::class)->queue($row));
+        app(TelesmsOrders::class)->queue($row);
+        Queue::assertNotPushed(SendOrderToTelesms::class, fn (SendOrderToTelesms $j) => $j->rowId === (int) $row->id);
         $this->assertNull($this->state($row));
     }
 }

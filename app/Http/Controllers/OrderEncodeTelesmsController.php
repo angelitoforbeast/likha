@@ -2,16 +2,15 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\MacroOutput;
 use App\Services\OrderEncode\TelesmsOrders;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 /**
  * /order-encode/telesms (spec 314): ang mga padala ng bagong order sa TeleSMS kada araw (sent, skipped ayon sa dahilan,
  * failed, gave up, queued o paused ngayon), at ang listahan ng failed, gave up at stuck na may "Resend". CEO lang, gaya ng
- * /order-encode/forbeast. Ang mga basa ay dumadaan muna sa index ng ts_date (malaki ang macro_output).
+ * /order-encode/forbeast. Ang mga bilang ay mula sa macro_output_telesms (maliit); ang macro_output ay sa primary key lang.
  */
 class OrderEncodeTelesmsController extends Controller
 {
@@ -21,14 +20,13 @@ class OrderEncodeTelesmsController extends Controller
     private function checkAccess(): void
     {
         $raw = Auth::user()?->employeeProfile?->role ?? Auth::user()?->role ?? '';
-        if (preg_replace('/\s+/u', ' ', trim((string) $raw)) !== 'CEO' || !Schema::hasTable('macro_output') || !TelesmsOrders::ready()) abort(404);
+        if (preg_replace('/\s+/u', ' ', trim((string) $raw)) !== 'CEO' || !TelesmsOrders::ready()) abort(404);
     }
 
     public function index(Request $request)
     {
         $this->checkAccess();
         $days = in_array((int) $request->query('days'), self::DAYS, true) ? (int) $request->query('days') : 14;
-        $from = now()->subDays($days - 1)->toDateString();
 
         $byDay = [];
         foreach (TelesmsOrders::stats($days) as $day => $states) {
@@ -45,18 +43,10 @@ class OrderEncodeTelesmsController extends Controller
             $byDay[] = $d;
         }
 
-        $stuck = self::stuckBefore();
-        $rows = MacroOutput::query()->toBase()->where('ts_date', '>=', $from)
-            ->where(fn ($q) => $q->where('telesms_state', 'like', TelesmsOrders::FAILED . ':%')->orWhere('telesms_state', TelesmsOrders::GAVE_UP)
-                ->orWhere(fn ($s) => $s->where('telesms_state', TelesmsOrders::QUEUED)->where('created_at', '<', $stuck)))
-            ->orderByDesc('id')->limit(self::LIMIT)
-            ->get(['id', 'PAGE', 'FULL NAME', 'fb_name', 'TIMESTAMP', 'telesms_state', 'created_at'])
-            ->map(fn ($r) => [
-                'id' => (int) $r->id, 'ref' => \App\Services\OrderEncode\ForbeastOrders::ref((int) $r->id), 'page' => (string) $r->PAGE,
-                'name' => trim((string) $r->{'FULL NAME'}) !== '' ? (string) $r->{'FULL NAME'} : (string) $r->fb_name,
-                'ordered' => (string) $r->TIMESTAMP,
-                'state' => $r->telesms_state === TelesmsOrders::QUEUED ? 'stuck (queued, never answered)' : self::label((string) $r->telesms_state),
-            ]);
+        $rows = collect(TelesmsOrders::problems($days, self::LIMIT))->map(fn ($r) => [
+            'id' => $r['id'], 'ref' => \App\Services\OrderEncode\ForbeastOrders::ref($r['id']), 'page' => $r['page'], 'name' => $r['name'], 'ordered' => $r['ordered'],
+            'state' => $r['stuck'] ? 'stuck (queued, never answered)' : self::label($r['state']),
+        ]);
 
         return view('order-encode.telesms', [
             'days' => $days, 'byDay' => $byDay, 'rows' => $rows,
@@ -68,12 +58,14 @@ class OrderEncodeTelesmsController extends Controller
     public function resend(int $row)
     {
         $this->checkAccess();
-        $r = MacroOutput::query()->toBase()->where('id', $row)->first(['id', 'telesms_state', 'created_at']);
         $ref = \App\Services\OrderEncode\ForbeastOrders::ref($row);
-        if (!$r) return redirect()->route('order-encode.telesms')->with('error', 'Order ' . $ref . ' was not found.');
+        $r = DB::table(TelesmsOrders::TABLE)->where('macro_output_id', $row)->first(['state', 'updated_at']);
+        if (!$r) return redirect()->route('order-encode.telesms')->with('error', 'Order ' . $ref . ' was never sent to TeleSMS.');
 
-        $stuck = $r->telesms_state === TelesmsOrders::QUEUED && $r->created_at && \Carbon\Carbon::parse($r->created_at)->lt(self::stuckBefore());
-        if (!$stuck && !TelesmsOrders::resendable($r->telesms_state)) {
+        // Stuck: queued na hindi nagalaw mula sa huling palit ng estado (hindi mula sa paggawa ng order, kaya ang kare-resend
+        // lang ay hindi agad "stuck" habang buhay pa ang job nito).
+        $stuck = $r->state === TelesmsOrders::QUEUED && $r->updated_at && \Carbon\Carbon::parse($r->updated_at)->lt(TelesmsOrders::stuckBefore());
+        if (!$stuck && !TelesmsOrders::resendable($r->state)) {
             return redirect()->route('order-encode.telesms')->with('status', 'Order ' . $ref . ' is not failed or given up any more.');
         }
         $ok = $stuck ? app(TelesmsOrders::class)->redispatch($row) : app(TelesmsOrders::class)->again($row);
@@ -81,12 +73,6 @@ class OrderEncodeTelesmsController extends Controller
         return redirect()->route('order-encode.telesms')->with($ok ? 'status' : 'error', $ok
             ? 'Order ' . $ref . ' was queued to send again.'
             : 'Not queued: TeleSMS is not set up on this site (URL or key), or the order changed meanwhile.');
-    }
-
-    /** Ang naka-queue na hindi nagalaw nang lampas sa oras ng retry (nawala ang job, hal. walang worker): stuck. */
-    private static function stuckBefore(): \Carbon\Carbon
-    {
-        return now()->subHours(TelesmsOrders::retryHours() + 1);
     }
 
     /** "skipped:invalid_phone" → "skipped: invalid phone"; "failed:422:customer_phone" → "failed: 422 (customer_phone)". */

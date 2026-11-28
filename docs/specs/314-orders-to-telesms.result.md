@@ -28,6 +28,16 @@ Plan written: `docs/plans/314-orders-to-telesms.md`. No code yet.
 
 ## How to run
 
+Tests: `composer test` (all), or `php artisan test tests/Feature/OrderEncode/TelesmsOrdersTest.php tests/Feature/OrderEncode/TelesmsImportsTest.php tests/Feature/OrderEncode/TelesmsFailuresTest.php tests/Feature/OrderEncode/TelesmsPageTest.php tests/Feature/Telesms/TelesmsMigrationTest.php`. TeleSMS is always `Http::fake`d; `phpunit.xml` blanks `TELESMS_URL`, `TELESMS_ORDER_FEED_KEY` and `TELESMS_ORDER_FEED_SINCE`.
+
+Set-up on each site (`likha`, then `incepxion`; same code, same values, each with its own key). Nothing calls TeleSMS until steps 2 to 4 are all done:
+
+1. Deploy, then `php artisan migrate` (adds `macro_output.telesms_state` and `telesms_sent_at` with `ALGORITHM=INSTANT`; see Merge danger for the case where MySQL refuses instant). Workers: the sends run on the database queue `default`, which the Forbeast order sends already use; `telesms:orders-resume` runs from the scheduler every 5 minutes.
+2. Env (never in the database, never logged): `TELESMS_URL=<TeleSMS base URL, no trailing path>` (the code adds `/api/v1/voice-notices/orders`) and `TELESMS_ORDER_FEED_KEY=<this site's key from TeleSMS>`. Then `php artisan config:cache`.
+3. Go-live: `TELESMS_ORDER_FEED_SINCE=2026-12-01T09:00:00+08:00` (ISO 8601; rows created before it are never sent; empty = off). Optional, with defaults: `TELESMS_ORDER_FEED_MAX_AGE_HOURS=24`, `TELESMS_ORDER_FEED_RETRY_HOURS=6`, `TELESMS_ORDER_FEED_PAUSE_MINUTES=15`, `TELESMS_ORDER_FEED_QUEUE=default`. Then `php artisan config:cache` and `php artisan queue:restart`.
+4. Turn a page on: `/chatblast/page-settings`, the page's row, the Botcake cell line "TeleSMS order calls", type `on` (or `off`). Absent = off. The cell's history shows who changed it and when.
+5. See the sends: `/order-encode/telesms` (CEO only; also linked from `/order-encode/forbeast`): per order day, sent, skipped by reason, failed by HTTP code, gave up, queued or paused now; below, failed, given-up and stuck orders with Resend.
+
 ## Rulings
 (Ruling: <decision> — <why> — <cost if wrong>)
 
@@ -60,7 +70,8 @@ There is no `CLAUDE.md` in the repo root of this worktree.
 
 ## Open questions
 
-1. Production database driver: `config/database.php` defaults to `pgsql` and older migrations handle pgsql and mysql, while the spec says MySQL. The migration handles both (MySQL `ALGORITHM=INSTANT`, pgsql metadata-only `ADD COLUMN` with `lock_timeout`). Which one runs on `likha` and `incepxion`, and which version (MySQL >= 8.0.12 / PostgreSQL >= 11 makes it instant)?
+1. Answered by the reviewer: MySQL 8.0 on both sites; keep `ALGORITHM=INSTANT`, no table-copy fallback.
+2. **Open (asked the reviewer):** MySQL 8.0 refuses `ADD COLUMN ... ALGORITHM=INSTANT` on a table that has a FULLTEXT index, and `macro_output` gets one on MySQL from `2025_12_16_154659_add_fulltext_gin_indexes_to_macro_output_table.php` (`ft_all_user_input`, never dropped). It is still used: `app/Http/Controllers/Encoder/Tools/AiController.php:199` runs `MATCH(all_user_input) AGAINST (...)`. So unless production lacks that index, the 314 migration will fail with ERROR 1845 at deploy. `migrate` stops there, later migrations don't run, and the feature stays off (`ready()` false). Online rebuild (`INPLACE`) is not a way out either: a table with a FULLTEXT index can't be rebuilt with `LOCK=NONE`, so order inserts would block for the length of the rebuild. Options: (a) keep it as is; the deploy checks `SHOW INDEX FROM macro_output WHERE Index_type='FULLTEXT'` and uses pt-osc/gh-ost or a maintenance window. (b) A small side table `macro_output_telesms` (`macro_output_id` primary key, `state`, `sent_at`, `ts_date`, `created_at`): no DDL on `macro_output` at all, no lock, and `macro_output.updated_at` can't be touched. The spec allows a table "if really needed", and this is the case where it is. (c) Drop the FULLTEXT index: not possible, it is used. Recommendation: (b), about half a day (the service's write/read helpers, the stats query, the migration, the tests' state helper).
 
 ## Process suggestions
 

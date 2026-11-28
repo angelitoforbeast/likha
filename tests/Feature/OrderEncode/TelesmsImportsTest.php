@@ -168,7 +168,7 @@ class TelesmsImportsTest extends TelesmsTestCase
 
         $this->assertSame(3, MacroOutput::count());
         Queue::assertNotPushed(SendOrderToTelesms::class);
-        $this->assertSame(0, DB::table('macro_output')->whereNotNull('telesms_state')->count());
+        $this->assertSame(0, DB::table('macro_output_telesms')->count());
     }
 
     public function test_s_314_2_1_a_page_that_is_off_sends_nothing_from_either_import(): void
@@ -179,6 +179,6 @@ class TelesmsImportsTest extends TelesmsTestCase
 
         $this->assertSame(2, MacroOutput::count());
         Queue::assertNotPushed(SendOrderToTelesms::class);
-        $this->assertSame(0, DB::table('macro_output')->whereNotNull('telesms_state')->count());
+        $this->assertSame(0, DB::table('macro_output_telesms')->count());
     }
 }

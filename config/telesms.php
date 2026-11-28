@@ -15,6 +15,8 @@ return [
         'pause_minutes' => (int) env('TELESMS_ORDER_FEED_PAUSE_MINUTES', 15),
         // Ang database queue ng padala ("default", gaya ng padala sa Forbeast), hindi ang mga queue ng chatbot.
         'queue' => env('TELESMS_ORDER_FEED_QUEUE', 'default'),
+        // Ilang naka-pause ang ipinapadala ulit sa bawat tinanggap na padala pagkatapos ng pause (hanggang maubos).
+        'resume_batch' => (int) env('TELESMS_ORDER_FEED_RESUME_BATCH', 500),
         // Segundo ng isang tawag (ang kontrata: 10).
         'timeout' => 10,
     ],
