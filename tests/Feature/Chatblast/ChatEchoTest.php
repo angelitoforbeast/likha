@@ -155,7 +155,7 @@ class ChatEchoTest extends ChatblastTestCase
         $this->said('6000000000000006', 120);
 
         $this->actingAs($this->user());
-        $echoes = $this->get('/chatbot/health')->assertOk()->assertSee('Who answered')->viewData('echoes');
+        $echoes = $this->warmProblems()->get('/chatbot/health')->assertOk()->assertSee('Who answered')->viewData('echoes');
         $page = collect($echoes['pages'])->firstWhere('page_id', '1001');
         $this->assertSame(3, $page['unanswered']);
         $banner = app(BotHealth::class)->banner();
@@ -174,7 +174,7 @@ class ChatEchoTest extends ChatblastTestCase
         foreach (['6000000000000001', '6000000000000002'] as $psid) $this->said($psid, 600);
 
         $this->actingAs($this->user());
-        $pages = collect($this->get('/chatbot/health')->assertOk()->viewData('echoes')['pages']);
+        $pages = collect($this->warmProblems()->get('/chatbot/health')->assertOk()->viewData('echoes')['pages']);
         $this->assertNull($pages->firstWhere('page_id', '1002'), 'bot Off');
         $this->assertSame(2, $pages->firstWhere('page_id', '1001')['unanswered']);
         $this->assertNull(app(BotHealth::class)->banner());
@@ -192,7 +192,7 @@ class ChatEchoTest extends ChatblastTestCase
         $this->send(self::echo('m_d6', self::FORBEAST, 'Ano po?', $t->copy()->addSeconds(5)->getTimestampMs(), '6000000000000003'))->assertOk();
 
         $this->actingAs($this->user());
-        $page = collect($this->get('/chatbot/health')->assertOk()->viewData('echoes')['pages'])->firstWhere('page_id', '1001');
+        $page = collect($this->warmProblems()->get('/chatbot/health')->assertOk()->viewData('echoes')['pages'])->firstWhere('page_id', '1001');
         $this->assertSame(1, $page['doubles']);
         $this->assertSame('Bot (Forbeast) + Botcake', $page['double_examples'][0]['senders']);
         $this->assertStringContainsString('psid=' . self::PSID, $page['double_examples'][0]['inbox']);
