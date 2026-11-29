@@ -24,6 +24,7 @@
         @if($f['date'] !== $dates['today'])<a href="{{ $day($dates['today']) }}" class="cb-btn">Today</a>@endif
         @if($f['date'] !== $dates['yesterday'])<a href="{{ $day($dates['yesterday']) }}" class="cb-btn">Yesterday</a>@endif
         @if($dates['next'])<a href="{{ $day($dates['next']) }}" class="cb-btn" aria-label="Next day">{{ $dates['next'] }} →</a>@endif
+        <a href="{{ route('chatbot.speed.missed', [], false) }}" class="cb-btn" data-sp-missed>Missed replies</a>
     </nav>
 
     <form method="GET" action="{{ route('chatbot.speed') }}" class="cb-filters flex flex-wrap items-end gap-3 text-sm" aria-label="Filters">
