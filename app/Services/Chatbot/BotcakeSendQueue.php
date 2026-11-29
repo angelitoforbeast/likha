@@ -5,6 +5,7 @@ namespace App\Services\Chatbot;
 use App\Jobs\ResumeChatbotSend;
 use App\Jobs\ResumeChatbotSequenceSend;
 use App\Jobs\SendChatblastMessage;
+use App\Models\BotcakeChat;
 use App\Models\BotcakeMessage;
 use App\Services\ChatblastSender;
 use App\Services\PageSettings;
@@ -253,6 +254,14 @@ class BotcakeSendQueue
         BotcakeOutbox::record((int) $row->page_id, (int) $row->psid, $row->chat_id === null ? null : (int) $row->chat_id, $row->flow_id === null ? null : (int) $row->flow_id,
             (string) $row->node_id, 'send', $sent ?? (array) ($payload['messages'] ?? []), $o['status'], $o['error'], $o['http'], $o['raw'] ?? null,
             is_array($payload['tags'] ?? null) ? $payload['tags'] : null, ChatbotProvider::BOTCAKE); // ang pool ay laging Botcake (send_content)
+        // Spec 324: Botcake failing on a page that the watcher moved there for send failures (GatewayFailover::botcakeResult).
+        if (GatewayFailover::on() && ($page = BotcakeChat::pageMap()[(string) $row->page_id] ?? null) !== null) {
+            try {
+                app(GatewayFailover::class)->botcakeResult($page, $o);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
         ResumeChatbotSend::dispatch(self::ticket($row));
 
         return true;

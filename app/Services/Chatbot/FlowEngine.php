@@ -292,8 +292,12 @@ class FlowEngine
         if (!$messages) return $this->afterSend($node, $c, $run, null);
         if ($stop = $this->mismatch($run, $node['id'])) return $stop;
         $run->tags = ChatbotTags::forSend($run, $templates);
+        // Spec 324: the probe reply of a page moved to Botcake for send failures goes through the gateway in this run (the
+        // outbox), not the Botcake pool.
+        $async = BotcakeSendQueue::async($run, $outbox);
+        if ($async && $run->chatId !== null && GatewayFailover::on()) $run->probe = app(GatewayFailover::class)->probeGateway($run->pageName);
         // Hindi hinihintay ang Botcake: ang padala ay sa botcake:send-pool, at humihinto ang takbo hanggang sa resulta.
-        if (BotcakeSendQueue::async($run, $outbox) && BotcakeSendQueue::submitChatbot($run, $node['id'], $messages) !== null) {
+        if ($async && $run->probe === null && BotcakeSendQueue::submitChatbot($run, $node['id'], $messages) !== null) {
             $run->sendPending = true;
             return ['port' => null, 'suspend' => true, 'note' => 'Sending ' . count($messages) . ' message' . (count($messages) === 1 ? '' : 's')];
         }

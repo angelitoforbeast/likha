@@ -54,6 +54,8 @@ class FlowRun
     public ?int $aiClearedAt = null;
     /** Ang tags ng padalang ginagawa ngayon (ChatbotTags::forSend), itinatala kasama ng reply. */
     public ?array $tags = null;
+    /** Spec 324: the gateway this send goes through as a probe (GatewayFailover::probeGateway, claimed once); null = none. */
+    public ?string $probe = null;
     /** Pinatakbo ng sequence: ang sequence at ang puwesto ng step (para sa Results). */
     public ?int $sequenceId = null;
     public ?int $sequenceStep = null;

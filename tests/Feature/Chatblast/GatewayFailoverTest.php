@@ -509,6 +509,10 @@ class GatewayFailoverTest extends ChatblastTestCase
         $this->switched();
         $this->travel(31)->minutes();
         $this->reply();
+        $this->sendStatus($this->lastProbe()->client_ref, 'sent');
+        $this->assertSame(1, app(GatewayFailover::class)->probes('Page Uno')['ok']);
+        $this->travel(31)->minutes();
+        $this->reply();
         $probe = $this->lastProbe();
 
         $this->sendStatus($probe->client_ref, 'failed', 2022, 1404132);
