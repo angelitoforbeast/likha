@@ -641,15 +641,30 @@
         </thead>
         <tbody class="msg-tbody">
 
-          <template x-if="rows.length === 0 && !loading">
+          <template x-if="rows.length === 0 && !loading && !calculating && !loadError">
             <tr><td :colspan="cols.length + 2" style="text-align:center;padding:48px;color:#94a3b8;font-size:13px;">
               No data for selected date.
             </td></tr>
           </template>
 
-          <template x-if="rows.length === 0 && loading">
+          <template x-if="rows.length === 0 && loading && !calculating">
             <tr><td :colspan="cols.length + 2" style="text-align:center;padding:48px;color:#94a3b8;font-size:13px;">
               <span class="spin" style="margin-right:6px;"></span>Loading…
+            </td></tr>
+          </template>
+
+          {{-- Spec 326: the range's days are still being read in the background; the table fills in by itself. --}}
+          <template x-if="calculating">
+            <tr><td :colspan="cols.length + 2" style="text-align:center;padding:48px;color:#64748b;font-size:13px;">
+              <span class="spin" style="margin-right:6px;"></span>Calculating… <span x-text="calcProgress()"></span>
+            </td></tr>
+          </template>
+
+          {{-- Spec 326: a server error or a timeout is said as such, never as "No data". --}}
+          <template x-if="loadError">
+            <tr><td :colspan="cols.length + 2" style="text-align:center;padding:48px;color:#b91c1c;font-size:13px;">
+              Could not load the summary (<span x-text="loadError"></span>).
+              <button type="button" @click="retryLoad()" style="margin-left:8px;padding:4px 12px;border:1px solid #b91c1c;border-radius:6px;background:#fff;color:#b91c1c;cursor:pointer;">Try again</button>
             </td></tr>
           </template>
 
@@ -2046,6 +2061,9 @@
       })(),
 
       rows:[], loading:false, editIdx:-1, editRow:null,
+      // Spec 326: the server answers 202 while the range's days are still being read (calculating, with how many
+      // are ready); an HTTP error, a timeout or an unreadable answer is loadError, never an empty table.
+      calculating:false, calcReady:0, calcTotal:0, loadError:'', loadSeq:0, pollTimer:null,
       ev:{ item_value:'', rts_pct:'', comment:'' },
       saving:false, saveMsg:'',
 
@@ -2307,8 +2325,14 @@
       },
 
       // ── Load ─────────────────────────────────────────────────────────────
-      async load(forceRefreshFlag){
-        this.loading=true; this.editIdx=-1; this.saveMsg='';
+      // Spec 326: async=1 lets the server answer 202 while the range is still being read; load() then shows
+      // "Calculating…" and asks again every 3 s (pollSeq = the load it belongs to; a newer load stops it).
+      async load(forceRefreshFlag, pollSeq){
+        const seq = pollSeq || ++this.loadSeq;
+        if (seq !== this.loadSeq) return;
+        clearTimeout(this.pollTimer); this.pollTimer = null;
+        this.loading=true; this.loadError='';
+        if (!pollSeq) { this.editIdx=-1; this.saveMsg=''; }
         // Normalize: if start > end, swap before query
         if (this.startDate && this.endDate && this.startDate > this.endDate) {
           const t = this.startDate; this.startDate = this.endDate; this.endDate = t;
@@ -2327,9 +2351,26 @@
         const qs = new URLSearchParams(qsObj);
         history.replaceState(null,'','?'+qs.toString());
         if (forceRefreshFlag) qs.set('refresh', '1');
+        qs.set('async', '1');
         try{
           const r = await fetch('{{ route('owner.private.item-summary') }}?'+qs.toString());
-          const j = await r.json();
+          if (seq !== this.loadSeq) return;
+          if (r.status === 202) {
+            let c = {};
+            try { c = await r.json(); } catch (e) { c = {}; }
+            if (seq !== this.loadSeq) return;
+            this.calculating = true;
+            this.calcReady = Number(c.ready || 0);
+            this.calcTotal = Number(c.total || 0);
+            this.rows = [];
+            this.pollTimer = setTimeout(() => this.load(false, seq), 3000);
+            return;
+          }
+          if (!r.ok) throw new Error('HTTP ' + r.status + (r.status === 504 ? ', the server took too long' : ''));
+          let j;
+          try { j = await r.json(); } catch (e) { throw new Error('the answer could not be read'); }
+          if (seq !== this.loadSeq) return;
+          this.calculating = false;
           this.rows = j.rows||[];
           this.skippedCount = j.skipped_count || 0;
           this.skippedPages = j.skipped_pages || [];
@@ -2342,8 +2383,25 @@
             this.saveMsg = j._cache === 'hit' ? '✓ Cache hit (already fresh)' : '✓ Refreshed from database';
             setTimeout(() => { this.saveMsg = ''; }, 4000);
           }
-        }catch(e){ console.error(e); }
-        finally{ this.loading=false; }
+        }catch(e){
+          console.error(e);
+          if (seq === this.loadSeq) {
+            this.calculating = false;
+            this.rows = [];
+            this.loadError = (e && e.message && e.message !== 'Failed to fetch') ? e.message : 'no answer from the server';
+          }
+        }
+        finally{ if (seq === this.loadSeq) this.loading=false; }
+      },
+
+      // "Calculating…" line: how much of the range is ready (the server counts each day's reads).
+      calcProgress(){
+        return this.calcTotal > 0 ? `(${Math.floor(100 * this.calcReady / this.calcTotal)}% ready)` : '';
+      },
+
+      // "Try again" on the error line: a fresh load of the same range.
+      retryLoad(){
+        return this.load();
       },
 
       // ── Force refresh — user-triggered cache bypass + reload ──────────────

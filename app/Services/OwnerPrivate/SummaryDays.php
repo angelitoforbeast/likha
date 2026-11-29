@@ -1,0 +1,582 @@
+<?php
+
+namespace App\Services\OwnerPrivate;
+
+use App\Services\RtsProjection;
+use Carbon\Carbon;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+
+/**
+ * Spec 326: the heavy reads of /owner/private/item-summary, kept per day, so a range is assembled from the days it
+ * already has plus today, and a change recomputes only the days it touched.
+ *
+ * Four parts, each the same query as before with one day (or a run of days) as its range:
+ * - orders:     macro_output per (day, page, item): live orders, proceed, max and min COD (also gives the pages seen);
+ * - ads:        ads_manager_reports spend per (day, page);
+ * - jnt:        from_jnts × page_sender_mappings counts per (submission day, page, item, COD);
+ * - projection: RtsProjection's per-order counts per order day.
+ * What the page computes from them (anchor item, streak, as-of RTS/COGS/fees, windows) still runs on every request on
+ * the small tables, so the numbers are the ones a full compute gives on the same inputs.
+ *
+ * A day's entry is valid while its token is the current one: a writer's touch() gives the day a new token (only that
+ * day is read again), touchAll() a new generation for every day of a part, and a change of the sender mappings
+ * changes the J&T token by itself. Today and later are kept at most `today_seconds`. A past day within `recheck_days`
+ * of today is served from its entry and read again in the background (owner-private:warm) once it is older than
+ * `fresh_minutes`, which covers the writers that do not touch (the J&T status tracker, the encoders). Older days are
+ * kept until touched.
+ */
+class SummaryDays
+{
+    public const PARTS = ['orders', 'ads', 'jnt', 'projection'];
+
+    private const TZ = 'Asia/Manila';
+    // Bumped when what a part stores changes shape, so old entries are never read as new ones.
+    private const VERSION = 'v1';
+    private const WANTED = 'owner_private:days:wanted';
+    // A failure of these leaves their columns empty instead of failing the page, as before spec 326.
+    private const BEST_EFFORT = ['jnt', 'projection'];
+
+    private array $memo = [];
+
+    // ── Writers ──────────────────────────────────────────────────────────
+
+    /** macro_output rows of these days changed (import, edit, live order). */
+    public static function ordersChanged(iterable $dates): void
+    {
+        self::touch(['orders', 'projection'], $dates);
+    }
+
+    /** ads_manager_reports rows of these days changed (upload, Meta sync). */
+    public static function adsChanged(iterable $dates): void
+    {
+        self::touch(['ads'], $dates);
+    }
+
+    /** These parts of these days are read again on the next open. Never fails the writer. */
+    public static function touch(array $parts, iterable $dates): void
+    {
+        $days = self::cleanDays($dates);
+        if (!$days) return;
+        try {
+            $put = [];
+            foreach (array_intersect($parts, self::PARTS) as $p) {
+                foreach ($days as $d) $put[self::tokKey($p, $d)] = self::newToken();
+            }
+            if ($put) Cache::putMany($put);
+        } catch (\Throwable $e) {
+            Log::warning('owner_private days touch failed: ' . $e->getMessage());
+        }
+    }
+
+    /** Every day of these parts is read again on the next open. */
+    public static function touchAll(array $parts): void
+    {
+        try {
+            foreach (array_intersect($parts, self::PARTS) as $p) Cache::forever(self::genKey($p), self::newToken());
+        } catch (\Throwable $e) {
+            Log::warning('owner_private days touchAll failed: ' . $e->getMessage());
+        }
+    }
+
+    // ── What a range needs ───────────────────────────────────────────────
+
+    /**
+     * The days of each part item-summary reads for a range, as in itemSummary: orders and ads over the load range
+     * (extended to the partial date), the projection over start..end, the J&T counts over end-60..end-1.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function need(string $startDate, string $endDate, ?string $partialDate = null): array
+    {
+        $loadStart = ($partialDate !== null && $partialDate < $startDate) ? $partialDate : $startDate;
+        $loadEnd   = ($partialDate !== null && $partialDate > $endDate) ? $partialDate : $endDate;
+
+        return [
+            'orders'     => self::span($loadStart, $loadEnd),
+            'ads'        => self::span($loadStart, $loadEnd),
+            'jnt'        => self::span(date('Y-m-d', strtotime($endDate . ' -60 days')), date('Y-m-d', strtotime($endDate . ' -1 day'))),
+            'projection' => self::span($startDate, $endDate),
+        ];
+    }
+
+    /** The page's default range (30 days to yesterday, as private.blade.php opens) and its label. */
+    public static function defaultRange(): array
+    {
+        $y = Carbon::now(self::TZ)->subDay();
+        $days = max(1, (int) config('owner_private.default_days', 30));
+
+        return [$y->copy()->subDays($days - 1)->toDateString(), $y->toDateString()];
+    }
+
+    // ── Reading ──────────────────────────────────────────────────────────
+
+    /**
+     * The parts a range needs. Today and later are computed when their entry is older than today_seconds; past days
+     * that are missing are computed while $budget seconds last (null = all of them, as a plain request did before
+     * 326), and with $refreshStale also the stale ones. Returns:
+     * - parts:   part => day => rows, for every day that is ready;
+     * - missing: part => days still missing (only when the budget ran out);
+     * - stale:   part => days served from an entry older than fresh_minutes (to be read again in the background);
+     * - ready / total: counts of part-days; computed: part-days read from the database on this call.
+     */
+    public function load(array $need, ?float $budget, bool $refreshStale = false): array
+    {
+        $started = microtime(true);
+        $now = Carbon::now(self::TZ);
+        $today = $now->toDateString();
+        $recheckFrom = $now->copy()->subDays((int) config('owner_private.recheck_days', 60))->toDateString();
+        $freshFor = 60 * (int) config('owner_private.fresh_minutes', 15);
+        $todayFor = (int) config('owner_private.today_seconds', 120);
+
+        $tokens = $this->tokens($need);
+        $keys = [];
+        foreach ($need as $p => $days) foreach ($days as $d) $keys[] = self::entryKey($p, $d);
+        $entries = $keys ? Cache::many($keys) : [];
+
+        $parts = array_fill_keys(array_keys($need), []);
+        $todo = [];       // part => [day, ...] to compute now (today and later)
+        $missing = [];    // part => [day, ...] past days without a valid entry
+        $stale = [];
+        $total = 0;
+        foreach ($need as $p => $days) {
+            foreach ($days as $d) {
+                $total++;
+                $e = $entries[self::entryKey($p, $d)] ?? null;
+                $valid = is_array($e) && ($e['t'] ?? null) === $tokens[$p][$d];
+                $age = $valid ? $now->timestamp - (int) $e['at'] : null;
+                if ($d >= $today) {
+                    if ($valid && $age <= $todayFor) $parts[$p][$d] = $e['rows'];
+                    else $todo[$p][] = $d;
+                    continue;
+                }
+                if (!$valid) {
+                    $missing[$p][] = $d;
+                    continue;
+                }
+                $parts[$p][$d] = $e['rows'];
+                if ($d >= $recheckFrom && $age > $freshFor) $stale[$p][] = $d;
+            }
+        }
+
+        $computed = 0;
+        // Today is always current: one bounded day per part, never left to the background.
+        foreach ($todo as $p => $days) {
+            $computed += $this->computeInto($parts, $p, $days, $tokens[$p], 7);
+        }
+        // Then the missing past days, cheap parts first, in runs of days, while the budget lasts.
+        $runDays = $budget === null ? 31 : 7;
+        foreach ([$missing, $refreshStale ? $stale : []] as $round => $list) {
+            foreach (self::PARTS as $p) {
+                // The projection walks every order of a day in PHP: one day at a time under a budget, so the check
+                // between runs keeps the request near its budget.
+                $size = ($budget !== null && $p === 'projection') ? 1 : $runDays;
+                foreach (self::runs($list[$p] ?? [], $size) as $run) {
+                    if ($budget !== null && microtime(true) - $started >= $budget) break 3;
+                    $computed += $this->computeInto($parts, $p, $run, $tokens[$p], $size);
+                    if ($round === 0) $missing[$p] = array_values(array_diff($missing[$p], $run));
+                    else $stale[$p] = array_values(array_diff($stale[$p], $run));
+                }
+            }
+        }
+        $missing = array_filter($missing);
+
+        $left = array_sum(array_map('count', $missing));
+
+        return [
+            'parts'    => $parts,
+            'missing'  => $missing,
+            'stale'    => array_filter($stale),
+            'ready'    => $total - $left,
+            'total'    => $total,
+            'computed' => $computed,
+        ];
+    }
+
+    /** Computes $days of a part into $parts and the cache; returns how many part-days it read. */
+    private function computeInto(array &$parts, string $part, array $days, array $tokens, int $runDays): int
+    {
+        $n = 0;
+        foreach (self::runs($days, $runDays) as $run) {
+            try {
+                $rows = $this->compute($part, $run);
+            } catch (\Throwable $e) {
+                if (!in_array($part, self::BEST_EFFORT, true)) throw $e;
+                // As before: the J&T and projection columns are left empty for this answer; nothing is kept.
+                Log::warning("owner_private {$part} days failed: " . $e->getMessage());
+                foreach ($run as $d) $parts[$part][$d] = [];
+                continue;
+            }
+            $at = Carbon::now(self::TZ)->timestamp;
+            $put = [];
+            foreach ($run as $d) {
+                $parts[$part][$d] = $rows[$d] ?? [];
+                if ($rows === null) continue;   // no tables: nothing was read and nothing is kept
+                $put[self::entryKey($part, $d)] = ['t' => $tokens[$d], 'at' => $at, 'rows' => $parts[$part][$d]];
+                $n++;
+            }
+            if ($put) Cache::putMany($put);
+        }
+
+        return $n;
+    }
+
+    /**
+     * The rows of a part for a run of consecutive days, by day. Null = the part's tables are not there (the columns
+     * stay empty and nothing is kept, as before spec 326).
+     */
+    private function compute(string $part, array $run): ?array
+    {
+        $from = $run[0];
+        $to = $run[count($run) - 1];
+
+        return match ($part) {
+            'orders'     => $this->orders($from, $to),
+            'ads'        => $this->ads($from, $to),
+            'jnt'        => $this->hasTables(['from_jnts', 'page_sender_mappings']) ? $this->jnt($from, $to) : null,
+            'projection' => $this->hasTables(['from_jnts', 'macro_output']) ? $this->projection($run) : null,
+        };
+    }
+
+    // ── The parts (the queries of itemSummary before spec 326, per day) ──
+
+    /** macro_output by (day, page, item) — itemSummary's statRows. Each row: [page_key, item_raw, orders_live, proceed_orders, max_cod, min_cod]. */
+    private function orders(string $from, string $to): array
+    {
+        $driver = DB::getDriverName();
+        $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
+        $quote  = fn (string $col) => $driver === 'pgsql' ? '"' . $col . '"' : '`' . $col . '`';
+        $pickCol = function (array $candidates) {
+            foreach ($candidates as $c) if (Schema::hasColumn('macro_output', $c)) return $c;
+
+            return null;
+        };
+
+        $pageCol   = $pickCol(['PAGE', 'page', 'page_name', 'Page']) ?? 'PAGE';
+        $itemCol   = $pickCol(['ITEM_NAME', 'item_name', 'ITEM', 'item']) ?? 'ITEM_NAME';
+        $statusCol = $pickCol(['STATUS', 'status', 'Status']) ?? 'STATUS';
+        $codCol    = $pickCol(['COD', 'cod', 'Cod']) ?? 'COD';
+        $hasTsDate = Schema::hasColumn('macro_output', 'ts_date');
+
+        $moStatus   = 'mo.' . $quote($statusCol);
+        $statusNorm = "LOWER(REPLACE(REPLACE($trimFn($moStatus),' ',''),'_',''))";
+        $pageTrim   = "$trimFn(COALESCE(mo." . $quote($pageCol) . ",''))";
+        $pageKey    = "LOWER($pageTrim)";
+        $itemTrim   = "$trimFn(COALESCE(mo." . $quote($itemCol) . ",''))";
+        $codClean   = self::castMoney('mo.' . $quote($codCol));
+
+        if ($hasTsDate) {
+            $dateExpr = 'DATE(mo.ts_date)';
+        } else {
+            $tsCol = $pickCol(['TIMESTAMP', 'timestamp']) ?? 'created_at';
+            $tsRef = 'mo.' . $quote($tsCol);
+            $dateExpr = $driver === 'mysql'
+                ? "COALESCE(DATE(STR_TO_DATE($tsRef,'%H:%i %d-%m-%Y')),DATE(STR_TO_DATE($tsRef,'%H:%i %m-%d-%Y')),DATE(mo.`created_at`))"
+                : "DATE(COALESCE(TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI DD-MM-YYYY'),TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI MM-DD-YYYY'),mo.\"created_at\"))";
+        }
+
+        $rows = DB::table('macro_output as mo')
+            ->where(fn ($q) => $hasTsDate
+                ? self::whereDayIn($q, 'mo.ts_date', $dateExpr, $from, $to)
+                : $q->whereRaw("$dateExpr BETWEEN ? AND ?", [$from, $to]))
+            ->whereRaw("$pageTrim != ''")
+            ->selectRaw("
+                $dateExpr AS d,
+                $pageKey AS page_key,
+                $itemTrim AS item_raw,
+                COUNT(*) AS orders_live,
+                SUM(CASE WHEN $statusNorm = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders,
+                MAX($codClean) AS max_cod,
+                MIN(CASE WHEN $codClean > 0 THEN $codClean ELSE NULL END) AS min_cod
+            ")
+            ->groupByRaw("$dateExpr, $pageKey, $itemTrim")
+            ->get();
+
+        $out = [];
+        foreach ($rows as $r) {
+            $out[substr((string) $r->d, 0, 10)][] = [$r->page_key, $r->item_raw, $r->orders_live, $r->proceed_orders, $r->max_cod, $r->min_cod];
+        }
+
+        return $out;
+    }
+
+    /** ads_manager_reports spend by (day, page) — itemSummary's adsRows. Each day: page_key => adspent. */
+    private function ads(string $from, string $to): array
+    {
+        $trimFn = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
+        $castSpend = self::castMoney('amount_spent_php');
+        $rows = DB::table('ads_manager_reports')
+            ->where(fn ($q) => self::whereDayIn($q, 'day', 'DATE(day)', $from, $to))
+            ->selectRaw("
+                DATE(day) AS d,
+                LOWER($trimFn(COALESCE(page_name,''))) AS page_key,
+                SUM($castSpend) AS adspent
+            ")
+            ->groupByRaw("DATE(day), LOWER($trimFn(COALESCE(page_name,'')))")
+            ->get();
+
+        $out = [];
+        foreach ($rows as $r) $out[substr((string) $r->d, 0, 10)][(string) $r->page_key] = $r->adspent;
+
+        return $out;
+    }
+
+    /**
+     * The J&T stats query of itemSummary with the submission day added to its groups, so a window is the sum of its
+     * days. The sender match goes through from_jnts.sender_norm (indexed with submission_time) when the column is
+     * there: the same value LOWER(TRIM(COALESCE(sender,''))) the old join computed on every row.
+     */
+    public static function jntQuery(string $from, string $to): Builder
+    {
+        $norm = Schema::hasColumn('from_jnts', 'sender_norm');
+        $jntCodClean = "CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
+
+        return DB::table('from_jnts as fj')
+            ->join('page_sender_mappings as psm', function ($join) use ($norm) {
+                $join->on(
+                    $norm ? 'fj.sender_norm' : DB::raw("LOWER(TRIM(COALESCE(fj.sender,'')))"),
+                    '=',
+                    DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))")
+                );
+            })
+            ->where(fn ($q) => self::whereDayIn($q, 'fj.submission_time', 'DATE(fj.submission_time)', $from, $to))
+            ->whereRaw("TRIM(COALESCE(fj.sender,'')) != ''")
+            ->whereRaw("TRIM(COALESCE(fj.item_name,'')) != ''")
+            ->whereNotNull('fj.status')
+            ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
+            ->selectRaw("
+                DATE(fj.submission_time)                AS d,
+                LOWER(TRIM(COALESCE(psm.`PAGE`,'')))    AS page_key,
+                LOWER(TRIM(COALESCE(fj.item_name,'')))  AS item_key,
+                ROUND($jntCodClean)                     AS cod_val,
+                COUNT(*) AS total,
+                SUM(CASE
+                    WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1
+                    WHEN TRIM(COALESCE(fj.rts_reason,'')) <> ''
+                         AND LOWER(fj.status) NOT LIKE '%delivered%'
+                         AND LOWER(fj.status) NOT LIKE '%returned%' THEN 1
+                    ELSE 0 END) AS rts_cnt,
+                SUM(CASE WHEN LOWER(fj.status) LIKE '%delivered%' THEN 1 ELSE 0 END) AS del_cnt,
+                SUM(CASE WHEN LOWER(fj.status) LIKE '%transit%'   THEN 1 ELSE 0 END) AS transit_cnt
+            ")
+            ->groupByRaw("DATE(fj.submission_time), LOWER(TRIM(COALESCE(psm.`PAGE`,''))) , LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND($jntCodClean)");
+    }
+
+    /** Each day: [page_key, item_key, cod_val, total, rts_cnt, del_cnt, transit_cnt]. */
+    private function jnt(string $from, string $to): array
+    {
+        $out = [];
+        foreach (self::jntQuery($from, $to)->get() as $r) {
+            $out[substr((string) $r->d, 0, 10)][] = [$r->page_key, $r->item_key, $r->cod_val, $r->total, $r->rts_cnt, $r->del_cnt, $r->transit_cnt];
+        }
+
+        return $out;
+    }
+
+    /** RtsProjection's counts per order day (RtsProjection::dayPart). */
+    private function projection(array $run): array
+    {
+        $p = new RtsProjection();
+        $out = [];
+        foreach ($run as $d) $out[$d] = $p->dayPart($d);
+
+        return $out;
+    }
+
+    // ── Background ───────────────────────────────────────────────────────
+
+    /** A page asked for this range and it is not (all) ready or current: the warm takes it. */
+    public static function want(string $label, array $need): void
+    {
+        try {
+            $w = self::wanted();
+            $w[$label] = ['need' => $need, 'at' => Carbon::now(self::TZ)->timestamp];
+            Cache::forever(self::WANTED, $w);
+        } catch (\Throwable $e) {
+            Log::warning('owner_private days want failed: ' . $e->getMessage());
+        }
+    }
+
+    /** The ranges asked for in the last wanted_minutes, newest first: label => ['need' => ..., 'at' => ...]. */
+    public static function wanted(): array
+    {
+        $w = Cache::get(self::WANTED, []);
+        if (!is_array($w)) return [];
+        $since = Carbon::now(self::TZ)->timestamp - 60 * (int) config('owner_private.wanted_minutes', 10);
+        $w = array_filter($w, fn ($e) => is_array($e) && ($e['at'] ?? 0) >= $since);
+        uasort($w, fn ($a, $b) => $b['at'] <=> $a['at']);
+
+        return $w;
+    }
+
+    /**
+     * The scheduled warm: the default range, then every range a page asked for, one range at a time under a lock per
+     * range (a request computing the same range skips, and the next run takes it), missing days first then stale ones.
+     *
+     * @return array<string, array{computed:int, missing:int}|string>
+     */
+    public function warm(float $seconds): array
+    {
+        $deadline = microtime(true) + $seconds;
+        [$s, $e] = self::defaultRange();
+        $ranges = [self::label($s, $e, null) => self::need($s, $e)];
+        foreach (self::wanted() as $label => $entry) $ranges[$label] ??= (array) $entry['need'];
+
+        $out = [];
+        foreach ($ranges as $label => $need) {
+            $left = $deadline - microtime(true);
+            if ($left <= 0) break;
+            $lock = self::lock($label);
+            if (!$lock->get()) {
+                $out[$label] = 'busy';
+                continue;
+            }
+            try {
+                $r = $this->load($need, $left, true);
+                $out[$label] = ['computed' => $r['computed'], 'missing' => $r['total'] - $r['ready']];
+            } finally {
+                $lock->release();
+            }
+        }
+
+        return $out;
+    }
+
+    /** One computation per range at a time (the request's inline part and the warm). */
+    public static function lock(string $label): \Illuminate\Contracts\Cache\Lock
+    {
+        return Cache::lock('owner_private:days:lock:' . md5($label), 900);
+    }
+
+    public static function label(string $start, string $end, ?string $partial): string
+    {
+        return $start . '|' . $end . ($partial !== null ? '|' . $partial : '');
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────
+
+    /** The current token of every part-day of $need: generation, the day's own token, and the mappings for J&T. */
+    private function tokens(array $need): array
+    {
+        $keys = [];
+        foreach ($need as $p => $days) {
+            $keys[] = self::genKey($p);
+            foreach ($days as $d) $keys[] = self::tokKey($p, $d);
+        }
+        $got = $keys ? Cache::many($keys) : [];
+        $out = [];
+        foreach ($need as $p => $days) {
+            $base = self::VERSION . '.' . ($got[self::genKey($p)] ?? '0') . ($p === 'jnt' ? '.' . $this->mappingsPrint() : '');
+            foreach ($days as $d) $out[$p][$d] = $base . '.' . ($got[self::tokKey($p, $d)] ?? '0');
+        }
+
+        return $out;
+    }
+
+    /** A fingerprint of page_sender_mappings (small): a changed mapping changes what every J&T day counts. */
+    private function mappingsPrint(): string
+    {
+        if (isset($this->memo['psm'])) return $this->memo['psm'];
+        try {
+            $rows = DB::table('page_sender_mappings')->orderBy('id')->get(['id', 'PAGE', 'SENDER_NAME'])
+                ->map(fn ($r) => $r->id . "\x1f" . $r->PAGE . "\x1f" . $r->SENDER_NAME)->all();
+            $print = substr(md5(implode("\x1e", $rows)), 0, 12);
+        } catch (\Throwable $e) {
+            $print = 'none';
+        }
+
+        return $this->memo['psm'] = $print;
+    }
+
+    private function hasTables(array $tables): bool
+    {
+        foreach ($tables as $t) {
+            $this->memo['t'][$t] ??= Schema::hasTable($t);
+            if (!$this->memo['t'][$t]) return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Spec 261: "$exactExpr BETWEEN $from AND $to" with a range on $col in front, so the column's index is used. The
+     * same filter as OwnerPrivateController::whereDayIn (same rows).
+     */
+    private static function whereDayIn($q, string $col, string $exactExpr, string $from, string $to)
+    {
+        return $q->where($col, '>=', $from)
+            ->where($col, '<', date('Y-m-d', strtotime($to . ' +1 day')))
+            ->whereRaw("$exactExpr BETWEEN ? AND ?", [$from, $to]);
+    }
+
+    /** itemSummary's money cast: strips ₱, commas and spaces. */
+    private static function castMoney(string $expr): string
+    {
+        return DB::getDriverName() === 'pgsql'
+            ? "COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(($expr)::text, ''), '[^0-9\\.\\-]', '', 'g'), '')::numeric, 0)"
+            : "CAST(REPLACE(REPLACE(REPLACE(COALESCE($expr,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
+    }
+
+    /** Every day from $from to $to (inclusive). */
+    public static function span(string $from, string $to): array
+    {
+        $out = [];
+        for ($t = strtotime($from), $end = strtotime($to); $t <= $end; $t += 86400) $out[] = date('Y-m-d', $t);
+
+        return $out;
+    }
+
+    /** Consecutive days grouped into runs of at most $max days (one query per run). */
+    private static function runs(array $days, int $max): array
+    {
+        sort($days);
+        $runs = [];
+        $cur = [];
+        foreach ($days as $d) {
+            $prev = $cur ? $cur[count($cur) - 1] : null;
+            if ($cur && (count($cur) >= $max || date('Y-m-d', strtotime($prev . ' +1 day')) !== $d)) {
+                $runs[] = $cur;
+                $cur = [];
+            }
+            $cur[] = $d;
+        }
+        if ($cur) $runs[] = $cur;
+
+        return $runs;
+    }
+
+    private static function cleanDays(iterable $dates): array
+    {
+        $out = [];
+        foreach ($dates as $d) {
+            $d = substr(trim((string) $d), 0, 10);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) $out[$d] = true;
+        }
+
+        return array_keys($out);
+    }
+
+    private static function newToken(): string
+    {
+        return Str::random(10);
+    }
+
+    private static function entryKey(string $part, string $day): string
+    {
+        return 'owner_private:day:' . self::VERSION . ':' . $part . ':' . $day;
+    }
+
+    private static function tokKey(string $part, string $day): string
+    {
+        return 'owner_private:daytok:' . $part . ':' . $day;
+    }
+
+    private static function genKey(string $part): string
+    {
+        return 'owner_private:daygen:' . $part;
+    }
+}

@@ -434,6 +434,8 @@ class LiveOrder
         try {
             if (preg_match('/(\d{2})-(\d{2})-(\d{4})$/', $timestamp, $dm)) {
                 app(\App\Services\DailyPrimaryItemService::class)->recomputeDates([$dm[3] . '-' . $dm[2] . '-' . $dm[1]]);
+                // Spec 326: ang petsa ng order lang ang babasahin ulit ng item-summary.
+                \App\Services\OwnerPrivate\SummaryDays::ordersChanged([$dm[3] . '-' . $dm[2] . '-' . $dm[1]]);
             }
             \App\Http\Controllers\OwnerPrivateController::bumpCacheVersion();
         } catch (Throwable $e) {
