@@ -6,6 +6,7 @@ use App\Models\MacroOutput;
 use App\Models\OrderEncode;
 use App\Services\AiCheckerRowRunner;
 use App\Services\OrderEncode\AddressQuestion;
+use App\Services\OrderEncode\EncodeScaling;
 use App\Services\OrderEncode\LiveOrder;
 use App\Services\OrderEncode\RowLock;
 use App\Services\OrderEncode\TelesmsOrders;
@@ -35,13 +36,13 @@ class RunSpotAstra implements ShouldQueue
 
     public function __construct(public int $orderEncodeId)
     {
-        $this->onQueue((string) config('order_encode.queues.astra_live', 'astra-live')); // laging live na order: express lane
+        $this->onConnection(EncodeScaling::connection(null))->onQueue((string) config('order_encode.queues.astra_live', 'astra-live')); // laging live na order: express lane
     }
 
     public function handle(): void
     {
         $o = OrderEncode::find($this->orderEncodeId);
-        if (!$o || !$o->macro_output_id) return;
+        if (!$o || !$o->macro_output_id || self::finished($o)) return;
         $id = (int) $o->macro_output_id;
 
         try {
@@ -82,7 +83,13 @@ class RunSpotAstra implements ShouldQueue
     public function failed(Throwable $e): void
     {
         $o = OrderEncode::find($this->orderEncodeId);
-        if ($o) $this->finish($o, ['status' => 'failed']);
+        if ($o && !self::finished($o)) $this->finish($o, ['status' => 'failed']);
+    }
+
+    /** Naitabi na ang resulta (hindi na "queued"): walang bagong bayad na tawag at walang ikalawang tanong sa address. */
+    private static function finished(OrderEncode $o): bool
+    {
+        return (((array) ($o->input['astra'] ?? []))['status'] ?? 'queued') !== 'queued';
     }
 
     /** Ang resulta sa order (makikita sa /order-encode), saka ang tanong sa address. */

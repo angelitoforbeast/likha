@@ -7,6 +7,7 @@ use App\Models\NightRunStep;
 use App\Services\AiCheckerRowRunner;
 use App\Services\AstraEncoder;
 use App\Services\NightAstraRun;
+use App\Services\OrderEncode\EncodeScaling;
 use App\Services\OrderEncode\RowLock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Bus\Queueable;
@@ -46,7 +47,7 @@ class RunNightAstraRow implements ShouldQueue
 
     public function __construct(public int $rowId)
     {
-        $this->onQueue((string) config('order_encode.queues.astra', self::QUEUE));
+        $this->onConnection(EncodeScaling::connection(null))->onQueue((string) config('order_encode.queues.astra', self::QUEUE));
     }
 
     public function handle(): void

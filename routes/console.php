@@ -266,10 +266,12 @@ Schedule::command('chatbot:ai-load')
 // 04:20–23:20 at 02:20. Hanggang 40 minuto; sa background para hindi maantala ang ibang naka-schedule. Ang command ang
 // kumukuha ng oras, kaya ang simula mula sa chatblast:auto sa parehong oras ay walang ginagawa. JNT_TRACK_SYNC_AUTO o
 // ang toggle sa /jnt/track-sync ang nag-o-on.
-// Horizon: ang metrics ng dashboard (kada 5 minuto), kapag nasa Redis na ang chatbot o chatblast queue lang.
+// Horizon: ang metrics ng dashboard (kada 5 minuto), kapag nasa Redis na ang chatbot o chatblast queue, o tumatakbo
+// ang mga worker ng encode (EncodeScaling).
 Schedule::command('horizon:snapshot')
     ->everyFiveMinutes()
-    ->when(fn () => config('queue.chatbot_connection') === 'redis' || config('queue.chatblast_connection') === 'redis');
+    ->when(fn () => config('queue.chatbot_connection') === 'redis' || config('queue.chatblast_connection') === 'redis'
+        || in_array(config('queue.encode_scaling'), ['standby', 'on'], true));
 
 Schedule::command('jnt:track-sync-auto')
     ->timezone('Asia/Manila')

@@ -168,6 +168,8 @@ class EncodeScalingTest extends UploadEncodeTestCase
         $this->scaling('standby');
         $this->assertEquals($on, $this->deployed('order-encode'));
         $this->assertSame('database', (new EncodeOrder(1, true))->connection);
+        // config:cache writes the config with var_export.
+        foreach (['horizon', 'queue'] as $file) $this->assertEquals(config($file), eval('return ' . var_export(config($file), true) . ';'), $file);
     }
 
     /** Every job's connection and queue has exactly one pool with at least one worker. */
@@ -202,13 +204,17 @@ class EncodeScalingTest extends UploadEncodeTestCase
                 $this->assertSame([$max, $max], [$sim->active(), $sim->running()], "{$name}: fixed, whatever the backlog");
                 continue;
             }
-            // Busy workers that were told to stop still count while they finish their job. A new backlog then may pass the maximum,
-            // by the size of one step at most.
-            $again = $sim(200, 12);
-            $this->assertLessThanOrEqual($max + $options->balanceMaxShift, $again, "{$name}: bounded while old workers finish");
-            $sim->finish();
-            $sim(0, 12);
-            $sim->finish();
+            // A worker that was told to stop finishes its job first. Horizon counts it, but a new backlog may still pass the
+            // maximum by as many as are finishing: at most one step (balanceMaxShift). A seeded search of bursts, quiet
+            // seconds and workers that end at any moment finds the most that ran at one time.
+            mt_srand(329);
+            $most = 0;
+            for ($i = 0; $i < 3000; $i++) {
+                $most = max($most, $sim(mt_rand(0, 2) === 0 ? 20 : 0, mt_rand(1, 3)));
+                for ($n = mt_rand(0, 2); $n > 0; $n--) $sim->finish(1);
+            }
+            $this->assertGreaterThan($max, $most, "{$name}: it does pass the maximum for a moment");
+            $this->assertLessThanOrEqual($max + $options->balanceMaxShift, $most, "{$name}: by one step at most");
             for ($i = 0; $i < 12; $i++) {
                 $sim(0, 1);
                 $sim->finish();
@@ -270,9 +276,9 @@ class EncodeScalingTest extends UploadEncodeTestCase
             public function running(): int { return $this->pool->count() + count($this->pool->terminatingProcesses); }
 
             /** The workers that were told to stop finish their job and exit. */
-            public function finish(): void
+            public function finish(int $count = PHP_INT_MAX): void
             {
-                foreach ($this->pool->terminatingProcesses as $p) $p['process']->stop();
+                foreach (array_slice($this->pool->terminatingProcesses, 0, $count) as $p) $p['process']->stop();
                 $this->pool->pruneTerminatingProcesses();
             }
         };

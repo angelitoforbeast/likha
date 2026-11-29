@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\OrderEncode;
+use App\Services\OrderEncode\EncodeScaling;
 use App\Services\OrderEncode\FlowEncode;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -24,18 +25,24 @@ class RunEncodeAstra implements ShouldQueue
 
     public function __construct(public int $orderEncodeId)
     {
-        $this->onQueue((string) config('order_encode.queues.astra_live', 'astra-live'));
+        $this->onConnection(EncodeScaling::connection(null))->onQueue((string) config('order_encode.queues.astra_live', 'astra-live'));
     }
 
     public function handle(FlowEncode $encode): void
     {
         $o = OrderEncode::find($this->orderEncodeId);
-        if ($o) $encode->astraStep($o);
+        if ($o && !self::finished($o)) $encode->astraStep($o);
     }
 
     public function failed(Throwable $e): void
     {
         $o = OrderEncode::find($this->orderEncodeId);
-        if ($o) app(FlowEncode::class)->afterAstra($o, ['status' => 'failed']);
+        if ($o && !self::finished($o)) app(FlowEncode::class)->afterAstra($o, ['status' => 'failed']);
+    }
+
+    /** Naitabi na ang resulta: ang job na naihatid ulit ay walang bagong bayad na tawag at hindi pinapalitan ang resulta. */
+    private static function finished(OrderEncode $o): bool
+    {
+        return !empty($o->input['astra']);
     }
 }

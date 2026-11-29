@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\OrderEncode\EncodeScaling;
 use Illuminate\Support\Str;
 
 return [
@@ -238,7 +239,13 @@ return [
         ],
     ],
 
-    'environments' => [
+    // Ang encode at Astra ay sa sariling Horizon (encode:horizon), kapag standby o on lang (EncodeScaling); dapat nauuna sa "*".
+    'environments' => EncodeScaling::environments(EncodeScaling::state(env('ENCODE_SCALING')), [
+        'encode-live' => [env('ENCODE_LIVE_MIN'), env('ENCODE_LIVE_MAX')],
+        'encode-bulk' => [env('ENCODE_BULK_WORKERS'), env('ENCODE_BULK_WORKERS')],
+        'astra-live' => [env('ASTRA_LIVE_MIN'), env('ASTRA_LIVE_MAX')],
+        'astra-bulk' => [env('ASTRA_BULK_WORKERS'), env('ASTRA_BULK_WORKERS')],
+    ], ['chatbot', 'chatblast'], (int) env('REDIS_QUEUE_BLOCK_FOR', 5) > 0 ? 0 : 3) + [
         '*' => [
             'chatbot' => [],
             'chatblast' => [],

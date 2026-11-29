@@ -209,7 +209,7 @@ class EncodeScalingSafetyTest extends TelesmsTestCase
         $this->assertInstanceOf(LockTimeoutException::class, $thrown, 'the queue tries the job again (60 s later)');
         $lock->release();
 
-        $this->encodeJob($o); // the retry: the order\'s own lock was freed
+        $this->encodeJob($o); // the retry: the order's own lock was freed
         $this->assertSame('done', $o->fresh()->status);
     }
 

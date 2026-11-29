@@ -225,7 +225,7 @@ class BotHealth
     {
         $bot = (string) config('queue.chatbot_connection');
         $sizes = [];
-        foreach ([['chatbot-high', $bot], ['chatbot', $bot], ['encode', (string) config('queue.default')]] as [$name, $connection]) {
+        foreach ([['chatbot-high', $bot], ['chatbot', $bot], ['encode', (string) \App\Services\OrderEncode\EncodeScaling::connection((string) config('queue.default'))]] as [$name, $connection]) {
             try {
                 $sizes[$name] = $this->queueSize($connection, $name);
             } catch (\Throwable) {

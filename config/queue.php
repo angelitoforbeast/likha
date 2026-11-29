@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\OrderEncode\EncodeScaling;
+
 return [
 
     /*
@@ -19,6 +21,9 @@ return [
     // (database sa server): ang paglipat at ang pagbalik ay env lang, walang deploy.
     'chatbot_connection' => env('CHATBOT_QUEUE_CONNECTION', env('QUEUE_CONNECTION', 'database')),
     'chatblast_connection' => env('CHATBLAST_QUEUE_CONNECTION', env('QUEUE_CONNECTION', 'database')),
+
+    // Ang order encode at Astra sa sariling Horizon (EncodeScaling): off (default, database gaya ng dati), standby o on.
+    'encode_scaling' => EncodeScaling::state(env('ENCODE_SCALING')),
 
     /*
     |--------------------------------------------------------------------------
@@ -83,6 +88,17 @@ return [
             // dahil ang 0 sa blpop ay naghihintay nang walang hanggan). Ang read_write_timeout (database.php) ay laging mas mataas.
             'block_for' => max(0, (int) env('REDIS_QUEUE_BLOCK_FOR', 5)) ?: null,
             'after_commit' => false,
+        ],
+
+        // Ang encode at Astra (EncodeScaling) sa parehong Redis server. Hiwalay sa "redis": mas mahaba ang job dito kaysa sa
+        // retry_after ng chatbot. after_commit: gaya ng database queue, walang job na nakikita bago ang row nito.
+        EncodeScaling::CONNECTION => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'encode',
+            'retry_after' => EncodeScaling::RETRY_AFTER,
+            'block_for' => max(0, (int) env('REDIS_QUEUE_BLOCK_FOR', 5)) ?: null,
+            'after_commit' => true,
         ],
 
     ],
