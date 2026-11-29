@@ -194,7 +194,7 @@ class ConditionSetGraphTest extends ChatblastTestCase
         $this->assertNotNull($flow->fresh()->published_at);
     }
 
-    /** Ang fixture ay ginawa ng code bago ang spec na ito (b2f75ac1), mula sa parehong input. */
+    /** Ang fixture ay ginawa ng code bago ang spec na ito (796164b1), mula sa parehong input; wala rito ang spec 315, kaya walang timeout. */
     public function test_S_328_2_5_existing_boxes_are_cleaned_and_published_byte_for_byte_as_before(): void
     {
         $f = json_decode(file_get_contents(__DIR__ . '/fixtures/328/existing-boxes.json'), true, 512, JSON_THROW_ON_ERROR);
