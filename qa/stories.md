@@ -5381,3 +5381,40 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 | S-326.3.1 | happy | Range not ready (inline budget 0): async answers 202 `calculating` with ready < total and the range goes on the warm's list; after the warm the same request equals 3e244072; a caller without async (the /item pages) still gets the numbers in one answer. The page's load() in node: "Calculating… (40% ready)", asks again in 3 s, fills in with no reload and stops asking; a newer load stops the old poll; the warm runs every minute, one at a time (a second run skips), and leaves a range an open is computing for its next run | `SummaryLoadingTest::test_S_326_3_1_a_range_not_ready_answers_calculating_and_the_warm_fills_it`, `test_S_326_3_1_the_page_shows_calculating_asks_again_and_fills_in_without_a_reload`, `test_S_326_3_1_a_newer_load_stops_the_old_one_asking`, `test_S_326_3_1_the_warm_runs_every_minute_one_at_a_time_and_skips_a_range_being_computed` | 2026-11-29 pass (full suite, 08806b03; the warm schedule test added after it, targeted pass on 0be7b00e) |
 | S-326.3.2 | negative | A 504 HTML page, a 500, a network failure or an unreadable 200: the error line with the status and "Try again" (retryLoad), no rows, no polling, never "No data"; Try again loads; a failing day read is a server error, not an empty answer | `test_S_326_3_2_a_server_error_or_a_timeout_shows_try_again_never_no_data`, `test_S_326_3_2_a_failing_day_is_a_server_error_not_an_empty_answer` | 2026-11-29 pass (full suite, 08806b03) |
 | S-326.3.3 | edge | A range with no orders at all: 200 with no rows at once (not "calculating"); the page shows "No data for selected date." | `test_S_326_3_3_a_range_with_truly_no_orders_still_shows_no_data` | 2026-11-29 pass (full suite, 08806b03) |
+
+## Slice 328 – Condition + Set field box
+
+### S-328.1 Run (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-328.1.1 | happy | A Set field row matches → the field holds the text with its placeholders filled, the run leaves by `set`, the next Send `{{field}}` sends it | `ConditionSetRunTest::test_S_328_1_1_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.1.2 | happy | An own-exit row matches → its `exit_<id>`, no field changes (an old field and text left on the row do nothing) | `ConditionSetRunTest::test_S_328_1_2_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.1.3 | negative | No row matches (or no rows) → `no`, no field changes, the value from an earlier pass stays | `ConditionSetRunTest::test_S_328_1_3_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.1.4 | edge | Two rows match → the first wins (set before exit, exit before set, set before set) | `ConditionSetRunTest::test_S_328_1_4_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.1.5 | edge | Every rule in FlowGraph::RULES, with inputs that match and inputs that do not → the same result as the Condition box, for a set row and an exit row | `ConditionSetRunTest::test_S_328_1_5_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.1.6 | edge | A Set field row with no field name → nothing set, no field event, leaves by `set`; a matching exit with no wire → the run ends "no next step" as for Condition | `ConditionSetRunTest::test_S_328_1_6_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.1.7 | edge | Replay: PROCEED to its own exit, nine order_missing rows, one waiting Send back to the box → each part sends its own text, a second pass sends the new text, PROCEED takes its exit | `ConditionSetRunTest::test_S_328_1_7_*` | 2026-11-30 pass (full suite, b583b867) |
+
+### S-328.2 Save, ports and publish (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-328.2.1 | negative | A posted config → unknown keys dropped, 20 rows, text cut, unknown rule `is`, unknown then `set`; missing, invalid and duplicate ids repaired (the first owner keeps its id; the same input always gives the same ids) | `ConditionSetGraphTest::test_S_328_2_1_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.2.2 | happy | Ports: own exits in row order, `set` only with a Set field row, `no`. A wire on a port that no longer exists: refused by the server and dropped by the editor on Done, as for the other boxes | `ConditionSetGraphTest::test_S_328_2_2_*`, `ConditionSetEditorTest::test_S_328_4_2_switching_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.2.3 | edge | Delete a middle row, or switch a row from exit to set → every other row's wire stays | `ConditionSetGraphTest::test_S_328_2_3_*`, `ConditionSetEditorTest::test_S_328_4_2_switching_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.2.4 | negative | Publish with a Set field row that has no field name → 422 naming the step and the row; the draft still saves | `ConditionSetGraphTest::test_S_328_2_4_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.2.5 | edge | A graph with every existing box → cleaned, saved, published and ports byte for byte as b2f75ac1 (fixture) | `ConditionSetGraphTest::test_S_328_2_5_*` | 2026-11-30 pass (full suite, b583b867) |
+
+### S-328.3 Records and safety (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-328.3.1 | happy | A condition event (row N or no match), then the field event in the form of the Set field box; the Inbox shows both in plain English | `ConditionSetRunTest::test_S_328_3_1_*`, `ConditionSetRecordsTest::test_S_328_3_1_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.3.2 | edge | Repeatable as Condition plus a set-only Set field; an interrupted sequence step is run again once, and not a third time, exactly as with the two boxes | `ConditionSetRepeatTest::test_S_328_3_2_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.3.3 | happy | The Test tab runs the box and shows the matched row; the real customer's fields and the events do not change, nothing is sent | `ConditionSetRecordsTest::test_S_328_3_3_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.3.4 | edge | The variable list says "set by n2 (Condition + Set field)"; an own-exit row adds none. The page Check knows the field and ignores the field and text left on an own-exit row | `ConditionSetRecordsTest::test_S_328_3_4_*` | 2026-11-30 pass (full suite, b583b867) |
+
+### S-328.4 Editor (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-328.4.1 | happy | Add button, label, colour, exits and their labels, help text; IF left and THEN right from 1024 px, stacked below; variable chips go into the text box; the script and the server give the same ports | `ConditionSetEditorTest::test_S_328_4_1_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.4.2 | happy | Switching THEN shows only its inputs; Done, Undo, Redo, Duplicate and a reload keep the rows; a duplicated box has working wires of its own | `ConditionSetEditorTest::test_S_328_4_2_*` | 2026-11-30 pass (full suite, b583b867) |
+| S-328.4.3 | edge | The card shows the own exits as labelled exits and the number of rows per field, in at most 4 summary lines | `ConditionSetEditorTest::test_S_328_4_3_*` | 2026-11-30 pass (full suite, b583b867) |
