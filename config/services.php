@@ -350,6 +350,22 @@ return [
             // The hosting machine is overloaded: the average CPU steal % of the last hour above this shows a yellow line.
             'steal_alert_percent' => (float) env('GATEWAY_SWITCH_STEAL_ALERT_PERCENT', 5),
         ],
+        // Spec 324 (GatewayFailover): a gateway send that finally fails is sent once on Botcake at once; the page moves to
+        // Botcake after switch_after same-error failures in a row spanning switch_minutes; one reply every probe_minutes
+        // goes through the gateway, and return_after probes sent in a row bring the page back. These are the defaults:
+        // /chatbot/failover overrides them (and the error classes) with rows of the reserved page "_all". enabled false =
+        // the watcher as before 324.
+        'failover' => [
+            'enabled' => (bool) env('GATEWAY_FAILOVER', true),
+            'switch_after' => (int) env('GATEWAY_FAILOVER_SWITCH_AFTER', 5),
+            'switch_minutes' => (int) env('GATEWAY_FAILOVER_SWITCH_MINUTES', 3),
+            'probe_minutes' => (int) env('GATEWAY_FAILOVER_PROBE_MINUTES', 30),
+            'return_after' => (int) env('GATEWAY_FAILOVER_RETURN_AFTER', 3),
+            // A Botcake try that failed (not a block) is tried once more after this wait; then "failed on both".
+            'botcake_retry_seconds' => (int) env('GATEWAY_FAILOVER_BOTCAKE_RETRY_SECONDS', 60),
+            // auto_switch.burst_pages pages switching (or failing on Botcake) on one error within this window = one alert.
+            'burst_minutes' => (int) env('GATEWAY_FAILOVER_BURST_MINUTES', 10),
+        ],
         // Ang echo (ChatEchoes): ilang minuto bago "hindi nasagot" ang mensahe ng customer, ilang customer na hindi nasagot
         // sa huling oras bago pula ang page, at ilang segundo ang layo ng dalawang app na "dobleng sagot".
         'echo' => [

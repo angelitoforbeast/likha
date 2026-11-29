@@ -14,7 +14,9 @@ use App\Services\Chatbot\ChatbotVars;
 use App\Services\Chatbot\FacebookName;
 use App\Services\Chatbot\ForbeastPageSetup;
 use App\Services\Chatbot\ForbeastWatch;
+use App\Services\Chatbot\GatewayFailover;
 use App\Services\Chatbot\Gateways;
+use App\Services\Chatbot\PageRestriction;
 use App\Services\Chatbot\PageValues;
 use App\Services\Chatbot\PasteFieldAi;
 use App\Services\Chatbot\ShopDetails;
@@ -404,6 +406,20 @@ class ChatbotController extends Controller
             if ($notOk) {
                 return response()->json(['error' => Gateways::routeLabel($route) . ' is not connected for: ' . implode(', ', array_slice(array_values($notOk), 0, 10))
                     . '. Connect the page to that app first (incepxionbot.com or app.forbeast.app), then pick it again.'], 422);
+            }
+        }
+        // Spec 324: a page that Botcake says Meta restricts (a known block) is moved to the gateway only after the person saw the
+        // block and its date and confirmed (the page asks, then sends confirm_block).
+        if ($provider === ChatbotProvider::GATEWAY && GatewayFailover::on() && !$request->boolean('confirm_block')) {
+            $blocks = [];
+            foreach ($pages as $p) {
+                if (ChatbotProvider::name($p) === ChatbotProvider::GATEWAY) continue;
+                $until = app(PageRestriction::class)->until(trim((string) $this->settings->get($p, 'botcake', 'page_id')));
+                if ($until !== null) $blocks[] = ['page' => $p, 'until' => $until->format('Y-m-d H:i')];
+            }
+            if ($blocks) {
+                return response()->json(['needs_confirm' => true, 'blocks' => $blocks, 'error' => 'Meta restricts ' . implode(', ', array_map(fn ($b) => $b['page'] . ' until ' . $b['until'], array_slice($blocks, 0, 10)))
+                    . ' (Botcake said so). Replies on the gateway may fail until then. Move to the gateway anyway?'], 409);
             }
         }
         $status = DB::transaction(fn () => array_map(function ($page) use ($provider, $route) {

@@ -85,7 +85,9 @@ class HandleGatewayEvent implements ShouldQueue
 
         return ['client_ref' => $s($d['client_ref'] ?? null, 100), 'status' => $s($d['status'] ?? null, 10), 'accepted_at' => $s($d['accepted_at'] ?? null, 40),
             'sent_at' => $s($d['sent_at'] ?? null, 40), 'message_count' => $int($d['message_count'] ?? null), 'sent_count' => $int($d['sent_count'] ?? null),
-            'error_code' => $int($d['error_code'] ?? null), 'error_subcode' => $int($d['error_subcode'] ?? null), 'error' => $s($d['error'] ?? null, 500)];
+            'error_code' => $int($d['error_code'] ?? null), 'error_subcode' => $int($d['error_subcode'] ?? null), 'error' => $s($d['error'] ?? null, 500),
+            // Spec 324: Meta's explanation when the gateway sends it (data; GatewayFailover keeps it cut and masked).
+            'message' => $s($d['message'] ?? null, 500)];
     }
 
     /**

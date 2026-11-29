@@ -423,6 +423,14 @@
     }
     const post = (u, body) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf}, body: JSON.stringify(body)})
         .then(async r => ({ok: r.ok, status: r.status, data: await r.json().catch(() => ({}))}));
+    // Spec 324: moving a page that Meta restricts (Botcake said so, with the date) to the gateway asks the person first;
+    // the server answers 409 with the block, and the yes is sent as confirm_block.
+    const postProvider = async body => {
+        const res = await post(url.providerUrl, body);
+        if (res.status !== 409 || !res.data.needs_confirm) return res;
+        if (!confirm(res.data.error)) return {ok: false, status: 409, data: {error: 'Not changed: Meta restricts the page.'}};
+        return post(url.providerUrl, {...body, confirm_block: 1});
+    };
     function notice(text, cls = 'text-slate-600') { $('notice').className = 'mb-2 min-h-[1rem] text-xs ' + cls; $('notice').textContent = text; }
     const id = (page, key) => page + '\u0000' + key;
     const isUrl = v => /^https?:\/\//i.test(v || '');
@@ -1489,7 +1497,7 @@
         if (!confirm('Send and receive the chats of these ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ' through ' + label + '?\n\n' + names.join('\n'))) return;
         $('bulk-apply').disabled = true;
         try {
-            const {ok, data} = await post(url.providerUrl, {page_names: names, provider: want, ...(wantApp ? {gateway_app: wantApp} : {})});
+            const {ok, data} = await postProvider({page_names: names, provider: want, ...(wantApp ? {gateway_app: wantApp} : {})});
             if (ok) { rows.forEach(r => { if (names.includes(r.page)) { r.provider = data.provider; if (data.gateway_app) r.gateway_app = data.gateway_app; r.auto_switched = null; } }); picked.clear(); notice(names.length + ' page' + (names.length === 1 ? '' : 's') + ' now reply via ' + label + '.', 'text-green-700'); }
             else notice(data.error || data.message || 'Not changed.', 'text-red-600');
         } catch (e) { notice('No connection: not changed.', 'text-red-600'); }
@@ -1538,7 +1546,7 @@
             const [wantProvider, wantApp] = want.split(':');
             sel.disabled = true;
             try {
-                const {ok, data} = await post(url.providerUrl, {page_name: r.page, provider: wantProvider, ...(wantApp ? {gateway_app: wantApp} : {})});
+                const {ok, data} = await postProvider({page_name: r.page, provider: wantProvider, ...(wantApp ? {gateway_app: wantApp} : {})});
                 if (ok) { r.provider = data.provider; if (data.gateway_app) r.gateway_app = data.gateway_app; r.auto_switched = null; errors.delete(r.page); } else errors.set(r.page, data.error || data.message || 'Not changed.');
             } catch (e) { errors.set(r.page, 'No connection: not changed.'); }
             redraw(r.page);

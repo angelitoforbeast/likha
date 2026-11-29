@@ -326,6 +326,7 @@
     {{-- Mga ilaw at thresholds --}}
     <section aria-labelledby="h-rules" class="space-y-2">
         <h2 id="h-rules" class="text-lg font-semibold">Lights and thresholds</h2>
+        <p class="text-xs text-slate-500">What a failed gateway send does (Botcake fallback, when a page moves and comes back): <a href="{{ route('chatbot.failover') }}" class="text-blue-700 hover:underline">Gateway failover rules</a>.</p>
         <form method="POST" action="{{ route('chatbot.health.thresholds', $keep) }}" class="space-y-2">
             @csrf
             <table class="cb-table cb-card">

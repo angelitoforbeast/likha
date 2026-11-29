@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\PageSetting;
 use App\Services\Chatbot\ForbeastWatch;
+use App\Services\Chatbot\GatewayFailover;
 use App\Services\ChatbotFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,10 +27,12 @@ class ChatbotProviderEventsController extends Controller
         $since = $request->query('since');
         $since = is_string($since) && ctype_digit($since) ? (int) $since : 0;
 
-        $events = PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', ForbeastWatch::KEY)->where('id', '>', $since)
+        // Spec 324: the failover alerts (chatbot.auto_switch_alert) come in the same feed: result "alert", condition = the kind.
+        $events = PageSetting::where('provider', ChatbotFields::PROVIDER)->whereIn('key', [ForbeastWatch::KEY, GatewayFailover::ALERT_KEY])->where('id', '>', $since)
             ->orderBy('id')->limit(self::LIMIT)->get()->map(function (PageSetting $s) {
                 $e = json_decode((string) $s->plainValue(), true);
                 $e = is_array($e) ? $e : [];
+                if ($s->key === GatewayFailover::ALERT_KEY) $e = ['result' => 'alert', 'condition' => $e['alert'] ?? null, 'from' => null, 'to' => null] + $e;
 
                 return [
                     'id' => $s->id, 'at' => $s->created_at?->timezone('Asia/Manila')->toIso8601String(), 'page' => $s->page_name,

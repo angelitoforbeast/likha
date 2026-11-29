@@ -42,6 +42,8 @@ class GatewayFailoverTest extends ChatblastTestCase
     private array $botcake = [['success' => true], 200];
     /** The gateway's answer to a send: [body, status], or a string = throw a ConnectionException with it. */
     private array|string $gateway = [['status' => 'queued'], 202];
+    /** Every gateway message send, also those that threw (Http::recorded() keeps only the answered ones). */
+    private int $gatewayCalls = 0;
 
     protected function setUp(): void
     {
@@ -69,6 +71,7 @@ class GatewayFailoverTest extends ChatblastTestCase
         Http::fake([
             'botcake.io/*' => fn () => Http::response(...$this->botcake),
             self::GW_SEND => function () {
+                $this->gatewayCalls++;
                 if (is_string($this->gateway)) throw new ConnectionException($this->gateway);
                 return Http::response(...$this->gateway);
             },
@@ -244,7 +247,7 @@ class GatewayFailoverTest extends ChatblastTestCase
         $o = $this->reply();
 
         $this->assertSame('sent', $o['status'], 'the flow sees the Botcake send');
-        $this->assertCount(1, $this->gatewaySends());
+        $this->assertSame(1, $this->gatewayCalls, 'one gateway try, no retry (the request may have left)');
         $this->assertCount(1, $this->botcakeSends('1001'));
         $this->assertSame([['forbeast', 'failed'], ['botcake', 'sent']], ChatbotReply::orderBy('id')->get()->map(fn ($r) => [$r->via, $r->status])->all());
     }

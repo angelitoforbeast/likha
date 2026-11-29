@@ -367,6 +367,9 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatbot')->name('chatb
     Route::get('/health', [\App\Http\Controllers\ChatbotHealthController::class, 'index'])->middleware('throttle:60,1,chatbot-health')->name('health');
     Route::post('/health/thresholds', [\App\Http\Controllers\ChatbotHealthController::class, 'saveThresholds'])->middleware('throttle:30,1,chatbot-health-thresholds')->name('health.thresholds');
     Route::post('/health/attachments', [\App\Http\Controllers\ChatbotHealthController::class, 'saveAttachments'])->middleware('throttle:30,1,chatbot-health-attachments')->name('health.attachments');
+    // Spec 324: the gateway failover rules (GatewayFailover): every error class and the numbers; saving is the CEO's.
+    Route::get('/failover', [\App\Http\Controllers\ChatbotFailoverController::class, 'index'])->middleware('throttle:60,1,chatbot-failover')->name('failover');
+    Route::post('/failover', [\App\Http\Controllers\ChatbotFailoverController::class, 'save'])->middleware('throttle:30,1,chatbot-failover-save')->name('failover.save');
     Route::get('/speed', [\App\Http\Controllers\ChatbotSpeedController::class, 'index'])->middleware('throttle:60,1,chatbot-speed')->name('speed');
     // Ang Sequences ng Speed, binubuksan ng page pagkatapos nitong lumabas: dalawang tawag kada bukas (ang section, saka ang chart).
     Route::get('/speed/sequences', [\App\Http\Controllers\ChatbotSpeedController::class, 'sequences'])->middleware('throttle:120,1,chatbot-speed-sequences')->name('speed.sequences');
