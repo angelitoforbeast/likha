@@ -28,6 +28,8 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
+        <!-- Spec 329: off in tests even when the .env turns it on, so no test can reach a Redis queue; EncodeScalingTest sets it. -->
+        <env name="ENCODE_SCALING" value="off"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <!-- Ang typing ng Forbeast (spec 191) ay off sa tests: walang tawag palabas sa fake na HTTP na kulang; GatewayTypingTest ang nag-o-On. -->
