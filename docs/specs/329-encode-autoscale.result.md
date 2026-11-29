@@ -1,6 +1,6 @@
 # Result: spec 329 Order encode and Astra on workers that scale, switched off
 
-**Status:** in progress
+**Status:** done, ready for the reviewer's check (switched off; nothing merged, released or switched on)
 **Date:** 2026-11-30
 **Branch:** `feat/329-encode-autoscale` (cut from b2f75ac1)
 
@@ -107,24 +107,269 @@ I found no watch command for these four queues or their workers (searched `app` 
 
 ## What shipped
 
-(pending)
+Commits: 9c722bea (spec and template), 61c60296 (Phase 1 and plan), f33ccf4f (red tests), f6b6afc7 (the code), c4a7b020 (the switch is off in the test suite), then this result and the stories.
+
+- **`app/Services/OrderEncode/EncodeScaling.php`** (new): the switch, the limits with their defaults and ceilings, the four pools, and the connection for the four jobs.
+- **`config/queue.php`**: `encode_scaling` (env `ENCODE_SCALING`: `off` by default, `standby`, `on`) and the `redis-encode` connection: the existing Redis server, `retry_after` 900, the chatbot's `block_for`, `after_commit` true. The `redis` and `database` connections are unchanged. While the switch is off, nothing uses `redis-encode`.
+- **`config/horizon.php`**: in standby and on, an `order-encode` environment before `*`, with the four pools. Horizon merges its `defaults` into every environment, so chatbot and chatblast are set to 0 processes there. When off, the config is the same as before.
+- **The four jobs**: each gets its connection from `EncodeScaling::connection()`. There is still only one way to dispatch each job.
+- **Reruns (on and off)**: `EncodeOrder` holds one lock per order (660 s). If a second job for that order starts meanwhile, it ends without doing anything, and the first job keeps its own retry and `failed()`. `RunEncodeAstra` and `RunSpotAstra` do nothing once their result is saved, including in `failed()`. Runner, FlowEncode, Encoder, AddressLineWriter, AstraEncoder and all prompts are unchanged.
+- **`php artisan encode:horizon`** (new command): starts Horizon with only the `order-encode` environment. When off, it starts nothing and exits with an error. Otherwise that name would match `*` and start a second set of chatbot workers.
+- **Readers**: `/chatbot/health` reads `encode` on the connection the jobs use; `horizon:snapshot` also runs in standby and on.
+- **`deploy/supervisor/likha-horizon-encode.conf`** (new, reference only, not installed): `encode:horizon`, 1 process, `stopwaitsecs` 650, no `stopasgroup` or `killasgroup`. Like the other reference files, it uses Likha's folder and program name; on Incepxion use that site's. No existing Supervisor file was changed.
+- **`phpunit.xml`**: `ENCODE_SCALING=off`, so no test can push to Redis, whatever the machine's env says.
+
+### The switch
+
+| `ENCODE_SCALING` | New jobs go to | The four pools | For |
+|---|---|---|---|
+| `off`, not set, or any other value | database, as today | not in the config; `encode:horizon` refuses to start | today (the default) |
+| `standby` | database, as today | run, with nothing to do or finishing what is on Redis | the check before `on`, and finishing Redis after it |
+| `on` | `redis-encode` | run | scaling |
+
+By config, `on` always comes with a pool for every queue. Config can't show that the Horizon process is actually running, so the runbook starts `standby` and checks it first (B3), and never goes from `on` straight to `off` (E).
+
+### Pools, limits and cost
+
+Every number is a **placeholder: set from peak data**. All of them can be changed by env without a code change, up to the ceiling, which is in the code.
+
+| Pool (queue) | Env | Min | Max | Ceiling | Job timeout | Pool timeout |
+|---|---|---|---|---|---|---|
+| `encode-live` (encode-live) | `ENCODE_LIVE_MIN`, `ENCODE_LIVE_MAX` | 2 | 6 | 12 | 600 | 620 |
+| `encode-bulk` (encode: shadow, import) | `ENCODE_BULK_WORKERS` | 1 | 1 | 4 | 600 | 620 |
+| `astra-live` (astra-live) | `ASTRA_LIVE_MIN`, `ASTRA_LIVE_MAX` | 2 | 4 | 8 | 540 | 560 |
+| `astra-bulk` (astra: night run) | `ASTRA_BULK_WORKERS` | 2 | 2 | 4 | 540 | 560 |
+
+- The bulk Astra pool keeps today's 2 workers because the night run used 68.6% of them. With 1, the measured run (304 x 16.2 s) would need about 82 minutes.
+- The bulk encode pool has 1 fixed worker, because no customer waits for it. When no live orders are waiting, both of today's workers can do bulk work, so a large import will finish more slowly.
+- While any job waits, a live pool adds up to 2 workers about every 1-2 s, until it reaches its maximum.
+- An empty limit, or one that isn't a whole number above zero, uses its default. A maximum below its minimum uses both defaults. Anything above a ceiling uses the ceiling. Bulk minimum and maximum always match.
+
+| | Encode + Astra workers | Worker memory (encode 140 MB, Astra 75-115 MB) | Worker database connections (1 each) |
+|---|---|---|---|
+| Today (Supervisor) | 2 + 2 = 4 | 430-510 MB | 4 |
+| Minimum (idle) | 3 + 4 = 7 | 720-880 MB | 7 |
+| Just after a Horizon start | 5 + 5 = 10 | 1,075-1,275 MB | 10 |
+| Maximum | 7 + 6 = 13 | 1,430-1,670 MB | 13 |
+| Brief peak above it (+2 per live pool) | 9 + 8 = 17 | 1,860-2,180 MB | 17 |
+| Code ceiling, all limits raised | 16 + 12 = 28 | 3,140-3,620 MB | 28 |
+| Brief peak above that | 18 + 14 = 32 | 3,570-4,130 MB | 32 |
+
+- **The configured total can't pass 28.** With live pools, Horizon can run up to 2 more per pool for a moment (4 in all) while stopping workers finish their last job, so 32 processes is the real worst case. The 2.2 test with Horizon's own scaler reached this: 8 at most with a maximum of 6, and 6 at most with a maximum of 4.
+- **Also 5 Horizon processes** (1 master + 4 supervisors). Their memory was not measured; B3 measures it. They use Redis. If each also held a database connection (an assumption), that would be 5 more.
+- **During a switch-over, and as long as the old workers are kept for switching back**, add their 4 workers (430-510 MB and 4 connections, already part of the highest counts below).
+- **Database connections, worst case:** the highest counts so far are 109 (Incepxion) and 73 (Likha) of 300. Adding 17 + 5 gives 131 and 95; adding 32 + 5 gives 146 and 110. The old peak is counted on top, so these are upper estimates.
+- **Memory:** each server has about 10-11 GB available. Workers would need up to about 2.2 GB with the placeholders or 4.1 GB at the ceiling. The Horizon processes and, during a switch-over, the old workers come on top. This says nothing about CPU, and neither does it say how many calls OpenAI allows: up to 17 jobs (32 at the ceiling) could call it at once, compared with 4 today.
 
 ## Evidence per done-when item
 
-(pending)
+1. **Phase 1:** answered above with file and line, and committed before any code (61c60296).
+2. **Cases:** all 82 tests (data sets included) pass. Each case ID is in its test name.
+   - **Red first** (f33ccf4f, b2f75ac1's app code): 82 tests, 37 red (35 failures, 2 errors). Those were 1.3 (on), 2.1, 2.2, 2.3, 2.4 (all 11), 2.5, 3.1 for upload, shadow and import (6), 3.4 for both live Astra jobs and their `failed()` (8), 4.1 for the three switch directions, and 4.2 (health when on, snapshot in standby and on, and the new command). For example: 3.1 "Failed asserting that actual size 8 matches expected size 4" (OpenAI was called twice as often); 3.4 "Astra run 1" became "Astra run 2", or `partial` became `failed`; 4.2 `The command "encode:horizon" does not exist.`
+   - **Green from the start (45), as checks of today's behaviour:** 1.1, 1.2, 1.3 (off), the other 3.1 sets, all of 3.2, 3.3 and 3.5, the encode and night sets of 3.4, one 4.1 test, and the other sets of 4.2.
+   - **Changed after the red commit:** 2.2 now uses a seeded search of 3,000 steps. The first sequence never reached the case where a pool passes its maximum. A check that the config survives `var_export` was added to 2.1. One comment typo was fixed.
+   - Targeted runs on the code: tests/Feature/OrderEncode 1,538 tests and tests/Feature/NightRun 386 tests pass; Redis/Horizon, priority, health, payload, J&T queue and related tests: 76 tests, 1 skipped (it needs a Redis server).
+   - **What the tests don't prove:** see "To check before switching on" below. The overlap tests run the second job inside the first one's call, in one process and with the array cache. That shows the locks refuse it. It doesn't show Redis's locks between processes, real simultaneous database writes, or `SIGTERM` and timeouts. 4.1 uses a database table in place of Redis.
+3. **Off:** 1.1 and 1.2 (7 values each) and 1.3 (off) show the same connections, queues and Horizon config. 1.2 compares the defaults, environments, main options and key names with b2f75ac1's. Not "as today" in either state: the rerun guards above, on purpose (ruling 7).
+4. **Full suite** (Herd PHP 8.4, `-d memory_limit=4G vendor/bin/phpunit`, in this worktree, in-memory SQLite per process):
+
+| Run | Tests | Assertions | Failures | Errors | Skipped | Time |
+|---|---|---|---|---|---|---|
+| Branch c4a7b020 (all the code and tests; later commits only change the result and stories) | 7196 | 114663 | 3 | 0 | 15 | 23:52 |
+| Base b2f75ac1 | **not run by me** (7114 by count: 7196 less the 82 new tests; no existing test file changed) | not measured | not measured | not measured | not measured | not measured |
+
+   The 3 failures on the branch:
+   - `ExampleTest::test_the_application_returns_a_successful_response`: 302 instead of 200;
+   - `ItemTableFitScriptTest::test_every_catalog_column_id_has_a_minimum_width_and_a_place_in_the_drop_order`: 0 instead of 45;
+   - `SharedPagesBasePinTest::test_S_42_4_the_shared_owner_pages_render_byte_for_byte_as_at_the_base`, data set "/owner/private".
+
+   **I didn't run the base suite**, because checking out another commit isn't among the allowed commands. So no failure is confirmed on b2f75ac1 itself. The evidence that none is new:
+   - The spec 326 result (in this branch's history) records these same 3 tests failing on both its base (3e244072, 7038 tests) and its branch (08806b03, 7064 tests), and no others. Those are not b2f75ac1, so this isn't a base run.
+   - None of the 3 tests concerns the encode, Astra, queue or Horizon code, and this branch changes none of the pages or scripts they check. They could still share the app's startup (the config files).
+   - **For the reviewer:** to confirm it, run these 3 tests on b2f75ac1, or the full suite for real base counts.
+
+   **Shared machine:** spec 328's full suite was running in its own worktree when this one started. `phpunit.xml` sets `DB_CONNECTION=sqlite` and `DB_DATABASE=:memory:`, so each phpunit process has its own database. I found no shared temp file that tests write to; `storage` is separate in each worktree. The runs shared only the machine, so the time isn't a clean benchmark.
+
+5. **The table, placeholders and runbook** are in this file.
+6. **`git diff b2f75ac1 --stat`:** below. No migration, no package, no flow builder file (FlowGraph, FlowEngine, editor.blade.php), and nothing unrelated.
+
+```
+ app/Console/Commands/EncodeHorizon.php                |  28 +++
+ app/Jobs/EncodeOrder.php                              |  15 +-
+ app/Jobs/RunEncodeAstra.php                           |  13 +-
+ app/Jobs/RunNightAstraRow.php                         |   3 +-
+ app/Jobs/RunSpotAstra.php                             |  13 +-
+ app/Services/Chatbot/BotHealth.php                    |   2 +-
+ app/Services/OrderEncode/EncodeScaling.php            | 106 ++++++++++
+ config/horizon.php                                    |   9 +-
+ config/queue.php                                      |  16 ++
+ deploy/supervisor/likha-horizon-encode.conf           |  37 ++++
+ docs/specs/329-encode-autoscale.md                    |  88 +++++++++
+ docs/specs/329-encode-autoscale.result.md             | 375 +++++++++++++++++++++++++++++++++++
+ phpunit.xml                                           |   2 +
+ qa/stories.md                                         |  34 ++++
+ routes/console.php                                    |   6 +-
+ tests/Feature/OrderEncode/EncodeScalingHelpers.php    |  72 +++++++
+ tests/Feature/OrderEncode/EncodeScalingSafetyTest.php | 423 +++++++++++++++++++++++++++++++++++++++
+ tests/Feature/OrderEncode/EncodeScalingTest.php       | 516 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 18 files changed, 1743 insertions(+), 15 deletions(-)
+```
+
+7. **Stories:** `qa/stories.md`, `## Slice 329`. **Likely merge conflict:** spec 328 also adds to the end of qa/stories.md. Keep both slices, in order.
+8. **Pushed:** `feat/329-encode-autoscale`. A commit can't name itself, so the final commit is in the report and at the tip of the branch. Merge danger is below.
+
+### To check before switching on (not tested here)
+
+1. A real Redis server: pushing, reserving, releasing, delays, `retry_after` and deleting on `redis-encode`, and locks between processes (runbook A2, A3, B4).
+2. A real second Horizon master next to the chatbot's on Linux: two masters, four new pools, no second set of chatbot workers. The fact that two can run together comes from Horizon's code, not a run (B3).
+3. Real workers: timeouts (600/540 s), TERM on scale-down and on a release, and the length of the release pause. Testing a killed worker's return after 900 s needs a test server.
+4. How many workers the pools really start, and their memory and CPU, including the 5 Horizon processes (B3, D).
+5. OpenAI's limits with more calls at once (A8, D).
+6. `config:cache` on the server (here only a `var_export` round trip). Whether OPcache makes PHP-FPM need a reload (A6).
+7. The read-only commands below were not run on any server. Their program names and folder must be matched to the site first.
 
 ## Story changes
 
-(pending)
+Added `## Slice 329` to qa/stories.md: S-329.1.1-1.3, 2.1-2.5, 3.1-3.5 and 4.1-4.2 (15 cases, all P1). No existing story or test changed. Additions to the spec's cases:
+- 1.1 and 1.2 also cover unknown values.
+- 1.3 also runs with the switch on.
+- 2.1 and 2.5 also cover standby.
+- 3.1 also checks that a failed job can still be retried.
+- 4.1 also covers standby (draining) and a released job.
+- 4.2 also covers the snapshot and the new command.
 
 ## Rulings
 
-(pending)
+1. **The switch has three values, not one on/off value or a free connection name.** 088's pattern can name the chatbot's 400 s connection. One on/off value would take away the Redis workers as soon as it is turned off, and leave jobs on Redis with no worker. A value that isn't recognised means off.
+2. **Encode and Astra run in a second Horizon master, not the chatbot's.** In one master, every release would leave the chatbot without workers until the longest encode or Astra job ended (about 10 minutes at the limit). It costs one new Supervisor program. With two masters, `horizon:status` says "running" if either is, so the runbook checks each one by name.
+3. **Known limit: a release or restart pauses encodes while the switch is on (or standby, for jobs still on Redis).** The encode master waits for its longest running job before any new one starts: about 19 s for an average Astra job, up to about 10 minutes at the limit. A waiting flow could reach its timeout. Today's workers restart one at a time. Options, not built: turn on Horizon's `fast_termination` (for the chatbot too, unless it can be kept separate), or add one master per pool. Until then, release outside peak and the night run, and measure the pause before deciding. **This should be decided before any flow depends on the result.**
+4. **Redis can lose about the last second of pushes if it crashes** (`appendfsync everysec`). An order whose job is lost stays `queued`; `OrderVars` reads it as failed after 30 minutes, and nothing dispatches it again. The database queue doesn't have this risk. Proposed follow-up: a sweep that finds live orders with no running job and queues them again. Decide on it before switching on.
+5. **R5 (same phone, different customers) isn't atomic with any number of workers**, and more workers make a miss more likely. Validate still counts duplicate phones. Proposed follow-up if a site turns on `order_encode_duplicate_hold`: a lock per phone around the check and write. Not changed, because it is encode logic.
+6. **OpenAI errors: proposed as a follow-up, not changed.** (a) Wait and honour `Retry-After` on 429 and 5xx in Gpt, AddressLineWriter and Astra, with a limit on calls at once that all workers share. (b) Give an AddressLineWriter **API failure** its own result, separate from "no street", so an OpenAI error doesn't make the bot ask for a street the customer already gave, or skip Astra. Do (b) before raising the live encode limit if Address Line is live.
+7. **The rerun guards also apply with the switch off.** They are needed in both directions of a switch-over, and normal jobs do the same work as before. With them off, a job still has the same connection, queue, timeout, tries and backoff. Two effects:
+   - If the cache is down, every encode job fails and follows the job's own retries. Before, only live encodes that aren't uploads took a cache lock before starting.
+   - If a worker dies after saving a live Astra result but before the follow-up, a rerun no longer does it (the address question on the spot, or the send to TeleSMS). The TeleSMS backstop still applies. Before, the rerun ran Astra again, paid again and could ask again.
+8. **The pools' memory limit is 256 MB, as in the chatbot's pools.** The existing Supervisor commands have no `--memory` and use Laravel's 128 MB. This setting controls when a worker restarts after a job; it doesn't reserve memory.
+9. **Redis jobs get a fixed `retry_after` of 900 s, not an env value.** No env setting can put it below the job timeouts (1900 s on the database is unchanged).
+10. **`ENCODE_SCALING` isn't in `.env.example`.** This spec leaves env files alone; the runbook lists every setting.
 
 ## Switch-on runbook
 
-(pending)
+**Nothing below was run in this spec.** Every step marked **[OWNER'S YES]** changes production and needs the owner's yes for that site and that run. A yes for one step or site doesn't cover another.
+
+**Do one site at a time, from start to finish.** The second site starts only after the first has had a good peak and the owner says yes again. All commands run in the site's app folder as the app user; program names are from this repo. **If a program or folder name is different on the server, stop and correct the runbook first.** Never print `.env` or a password. Don't use Queue Manager "Clear pending" or "Nuclear reset", J&T "clear queue", `queue:clear`, `horizon:clear` or a Redis flush during any step. Never copy jobs between queues.
+
+Settings (all env, read through `config:cache`):
+
+| Setting | Placeholder | Final value |
+|---|---|---|
+| `ENCODE_SCALING` | not set (= `off`) | `standby`, then `on` |
+| `ENCODE_LIVE_MIN` / `ENCODE_LIVE_MAX` | 2 / 6 (ceiling 12) | **set from peak data** |
+| `ENCODE_BULK_WORKERS` | 1 (ceiling 4) | **set from peak data** |
+| `ASTRA_LIVE_MIN` / `ASTRA_LIVE_MAX` | 2 / 4 (ceiling 8) | **set from peak data** |
+| `ASTRA_BULK_WORKERS` | 2 (ceiling 4) | **set from peak data** |
+
+Don't change the chatbot's settings (`CHATBOT_QUEUE_CONNECTION`, `HORIZON_*`, `REDIS_QUEUE_RETRY_AFTER`). `REDIS_QUEUE_BLOCK_FOR` and `REDIS_READ_WRITE_TIMEOUT` are shared with the chatbot: the second must stay higher than the first (defaults 5 and 60).
+
+**Read-only checks used in several steps**
+- **R1 (state):** `php artisan tinker --execute="echo config('queue.encode_scaling').' '.config('queue.connections.redis-encode.retry_after').' '.config('cache.default');"`
+- **R2 (Redis jobs):** `php artisan queue:monitor redis-encode:encode-live,redis-encode:encode,redis-encode:astra-live,redis-encode:astra` shows the total, pending, delayed and reserved jobs for each queue. "0 on Redis" means every one of them is 0 in all four queues.
+- **R3 (database jobs):** `select queue, count(*) total, sum(reserved_at is not null) running, sum(available_at > unix_timestamp()) delayed from jobs where queue in ('encode-live','encode','astra-live','astra') group by queue;` No rows means all four are empty, with nothing running or delayed.
+- **R4 (processes):** `sudo supervisorctl status`, `php artisan horizon:list` and `php artisan horizon:supervisors`. **Don't rely on `horizon:status` alone**: one running master is enough for it to say "running".
+- **R5 (failed jobs):** `select connection, queue, count(*) from failed_jobs where failed_at > now() - interval 1 hour group by connection, queue;`
+- For any other query on `order_encodes` or `ai_checker_logs`, set a lower limit on `id`, and add `/*+ MAX_EXECUTION_TIME(15000) */` after SELECT.
+
+### A. Before switching on (read-only)
+
+| Check | Pass | If it fails |
+|---|---|---|
+| A1. The release is live with the switch off: R1 | starts with `off 900` | Stop: check the release and `config:cache` |
+| A2. Redis instance 1 (queue and locks), as in the 088 result: `redis-cli ... config get maxmemory-policy`, `config get appendonly`, and `info memory` | `noeviction`, `yes`, and well below `maxmemory` at peak | Stop; the Redis setup is its own change. Also settle ruling 4 |
+| A3. Locks: R1's third value. If it is `redis`, also check `config('cache.stores.redis.lock_connection')` | `redis` with lock connection `default`, or `database` | Stop. `array` is unsafe; check with the reviewer for anything else |
+| A4. Worker PHP: `php -m \| grep -E 'pcntl\|posix'` | both | Stop: worker timeouts and Horizon need them |
+| A5. R4 and R3 | the chatbot Horizon, 2 encode and 2 Astra workers are RUNNING, serving all four queues, and those queues are keeping up | Stop: fix today's workers first |
+| A6. PHP-FPM's OPcache `validate_timestamps`, read from the FPM config (not CLI) | known; if it is 0, include an FPM reload in C2 | Stop until it is known |
+| A7. Memory (`free -m`), CPU, and the database's `Threads_connected` and `Max_used_connections`, at peak | room for the table's numbers, including the old workers | Lower the limits, or don't go on |
+| A8. From the same peak: encode and Astra wait and run times, the OpenAI request and token limits, and 429s. For Astra, count `ASTRA_ENCODER_HTTP` lines with status 429; for Address Line, count `FAILED` with `http 429` in `address_line_model` steps. The other steps have no separate 429 count: check the OpenAI usage page | limits chosen from this data; 429s allow more calls; rulings 3 and 6 decided | Don't go on: don't replace missing data with a guess |
+| A9. `order_encode_duplicate_hold` on this site | off, or the owner accepts ruling 5 | Decide first |
+| A10. `grep -E 'command=\|stopwaitsecs\|asgroup' ` on the installed chatbot Horizon conf | `artisan horizon`, 330, no `killasgroup`; keep 330, since the new jobs use the new program. If encode pools are ever put in this master, this must be **`stopwaitsecs=650`** first | Stop and review it with the conf |
+
+### B. Standby: start the workers, with no new jobs on Redis
+
+1. **[OWNER'S YES]** Back up the env file. Set the limits chosen from peak data (don't rely on the placeholders by accident) and `ENCODE_SCALING=standby`, then run `php artisan config:cache`.
+   - Check: R1 starts with `standby 900`, R2 is 0, and R3 still shows normal processing.
+   - If not: go back to the saved env, run `config:cache`, and stop.
+2. **[OWNER'S YES]** Copy `likha-horizon-encode.conf` to the site's Supervisor folder, with this site's folder, user, program name and logs, and with `stopwaitsecs=650` and no `stopasgroup` or `killasgroup`. Read it once more, then run `supervisorctl reread` and `supervisorctl update likha-horizon-encode` (this program only).
+   - Check `reread` **before** `update`: it must list no other program as changed. If it does, stop.
+3. Check R4 a few times over 2 minutes:
+   - There are 2 masters: the existing one, and one with exactly `encode-live`, `encode-bulk`, `astra-live` and `astra-bulk`, all running on `redis-encode`, at their minimums once idle.
+   - There is still **one** chatbot and one chatblast supervisor, and the chatbot Horizon's uptime was not reset.
+   - `ps -eo pid,ppid,rss,args | grep -E '[h]orizon'` shows `--timeout=620` for encode and `560` for Astra, and the memory of the 5 new Horizon processes.
+   - **If it fails** (a second chatbot set, a missing pool, or restarts): run `supervisorctl stop likha-horizon-encode`. Once R2 is 0, restore the env and `config:cache` (**[OWNER'S YES]** for both), and stop. Investigate before trying again.
+4. Wait at least 30 minutes, then check R4 (no restarts), R2 (0) and R5 (nothing new). New orders still run on the database. If not, undo B as above. **Before the first site goes on**, also run the real-worker tests ("To check before switching on", items 1-4) on a test server, or have the owner accept that they were skipped.
+
+### C. On
+
+Choose a time outside peak, the imports and the night run. Between 00:30 and 07:00 is not suitable with the default times (imports at 01:00 and 02:00, Astra from 03:00 to 07:00; use the site's own times). Check that nothing long is running. While on, later releases and `horizon:terminate` also pause encodes (ruling 3), so use the same times for them.
+
+1. Check again: A1-A10 haven't changed, R1 is `standby`, R4 is as in B3, the old encode and Astra workers are RUNNING, and R2 is 0. **If any of the four new pools is missing, don't go on.**
+2. **[OWNER'S YES]** Set `ENCODE_SCALING=on` and run `php artisan config:cache`. If A6 needs it, reload PHP-FPM. Then run `php artisan horizon:terminate`: it restarts both Horizons and, after their current jobs, the database workers. Workers and dispatchers that are still on the old config use the database meanwhile, and its workers are still running.
+   - Why so many: web requests, chatbot workers, database workers (imports, encode, Astra) and the scheduler all dispatch these jobs. The scheduler starts again every minute and needs no restart. The AI and Botcake pools don't dispatch these jobs. **Any other long-running command must be checked or restarted** by its own procedure.
+   - Check: R1 starts with `on 900`. In R4, both masters are new, all four pools are running, and every chatbot and database program has restarted and is RUNNING. Give both masters up to 11 minutes to finish old jobs. Measure and write down how long encodes paused.
+   - If a program doesn't come back: go to **E2** (standby) right away, with the owner's yes.
+
+### D. Watch, and finish the old queue
+
+1. **First 5 live orders that need an encode (and one that needs Astra):** check each in `/order-encode`, and the new pools in `/horizon`.
+   - **Pass:** each order is encoded and has the right row and status; the flow continues once; Forbeast and TeleSMS each get the order once; R5 shows nothing new; R2 doesn't keep growing; R3's old jobs only go down.
+   - If no order arrives or the flow doesn't reach this step, wait. Don't create a customer order for the test.
+2. **During the first full peak,** every 5 minutes, record:
+   - queue wait and run time: average, maximum, and how many took over 10, 30 and 60 s, with the slowest orders. Compare with that site's baseline (Incepxion's hour: wait 8.1 s average, 37 s max; run 4.7 s average, 15 s max);
+   - how many workers each pool used, and how long it stayed at its maximum;
+   - 429, 5xx and timeouts from OpenAI (A8), and `FAILED` in `address_line_model`;
+   - CPU, available memory, database connections, Redis memory, and R5.
+
+   **Proposed stop limits, to be set from peak data (placeholders):**
+   - any lost or repeated order, or an R5 failure from these jobs;
+   - more 429s than the baseline, or any in live Address Line;
+   - encode wait over 37 s for 5 minutes, while a pool is at its maximum;
+   - CPU over 70% for 10 minutes, less than 3 GB memory available, or more than 200 of 300 database connections.
+
+   If one is reached: don't raise a limit on the spot. Keep the evidence and go to E2 with the owner's yes. Lower limits alone may not fix it, and need `config:cache` and a restart of the encode Horizon (**[OWNER'S YES]**).
+3. **Finish the old queue:** repeat R3. **Pass:** no rows, twice, at least 35 minutes apart. The database's `retry_after` is 1900 s, about 32 minutes, so a job left by a dead worker is given back within that time. A row that stays running or delayed means "not finished": leave the old workers on and find out why. Don't delete or move rows.
+4. **Keep the old encode and Astra workers running, even when idle.** They are what makes switching back safe. Stopping them later is its own step: **[OWNER'S YES]**, only after D3 passes, the first peak was good, R1 is still `on`, and nothing that could still use the old config is running. After that, check R3 twice more, at least 35 minutes apart. If any row appears, start the old workers again (**[OWNER'S YES]**).
+5. **The next night run:** every row must finish or have a clear reason, as on other nights; compare the time it took. If there's a problem, go to E2 with the owner's yes, outside the night run if it is safe to wait.
+
+### E. Switching off
+
+1. Check R4: the old encode (`encode-live,encode`) and Astra (`astra-live,astra`) workers are RUNNING. If not, **[OWNER'S YES]** start them first, then check again. **Don't switch new jobs back to the database without workers there.**
+2. **[OWNER'S YES]** Set `ENCODE_SCALING=standby`, **not `off`**. Run `config:cache`, reload PHP-FPM if A6 says so, and run `horizon:terminate` as in C2. Outside peak if it can wait; in an emergency, accept the pause from ruling 3.
+   - Check: R1 starts with `standby 900`, and R4 is as in B3. Once the restart is complete, new orders appear on the database side and R2 only goes down.
+   - If the new Horizon doesn't start, keep the switch on standby and fix that first: the Redis jobs need it. New orders run on the database meanwhile. **If Redis itself is down**, also use standby (not off) so new orders use the database. Don't clear Redis: its remaining jobs need Redis to come back. An order whose push failed follows its own fallback and can be missing from both queues, so check the failed and `queued` orders in `/order-encode` by hand.
+3. Wait until R2 is 0 for **all four** queues, pending, delayed and reserved, twice, at least 16 minutes apart. Redis's `retry_after` is 900 s, so a job left by a dead worker comes back within that time. R4 must still show the four pools. **Don't go to off while any count is above 0.** Look for a worker that stopped or a job that keeps coming back.
+4. **[OWNER'S YES]** Run `supervisorctl stop likha-horizon-encode` (it can wait up to 650 s). Check R2 once more: it must still be 0, and no encode `horizon:work` process may be left (`ps`, as in B3). If it isn't 0, start the program again (same yes) and go back to step 3.
+5. **[OWNER'S YES]** Set `ENCODE_SCALING=off` (or remove it) and run `config:cache`. Run `horizon:terminate`, so every remaining process has the off config, and reload PHP-FPM if needed. Keep the encode Horizon stopped. Turn off its autostart or remove its conf, check that `reread` lists nothing else as changed, and run `supervisorctl update likha-horizon-encode`, so a server restart doesn't start it.
+   - Check: R1 starts with `off 900`, R4 shows only the chatbot Horizon (one chatbot set) and the old workers, R2 is 0, and new orders are encoded as before.
+   - If a process still pushed to Redis (R2 above 0), go back to standby, start the encode Horizon and go back to step 3 (**[OWNER'S YES]**).
+6. Don't run `queue:retry` for a failed job whose connection is `redis-encode` while the switch is off, because no worker would take it. Find and check the order by hand instead.
+7. Run A5 and R5 again, and watch the next peak and the next night run.
+
+**Before rolling back this code**, complete E so the switch is `off`, R2 is 0 and the encode Horizon is stopped. b2f75ac1 has no `redis-encode` connection, so Redis jobs would be left without a worker.
 
 ## Merge danger
 
-(pending)
+**Conflicts:** qa/stories.md (spec 328 also adds at the end; keep both). The code files aren't flow builder files. If 328 changes RunEncodeAstra, RunSpotAstra, EncodeOrder, BotHealth, queue.php, horizon.php, phpunit.xml or routes/console.php too, merge them by hand and run S-329 again. I didn't look at 328's worktree.
+
+**Releasing with the switch off:**
+- **Unchanged:** connections, queues and their priority, retries, timeouts, the Horizon pools and Supervisor. There are no migrations or packages. Don't copy the new conf to the server.
+- **Changed:** the lock per order and the rerun guards (ruling 7), which need a working cache. The lock's name is new. During a release, a worker still running old code doesn't take it, so an overlap with one is as unprotected as today.
+- **After the release (read-only):** A1 and R4 (one chatbot set, 2 + 2 old workers), then R3 and R5 and the next few orders: encoded, Astra ran, the waiting flow resumed, and Forbeast and TeleSMS got each order once. `/chatbot/health` still shows the database's `encode` queue. `php artisan encode:horizon` must refuse to start: **don't run it on the server as a check**; the tests cover that.
+- **To revert:** release b2f75ac1 with the site's own rollback steps, and only while the switch is off (with Redis at 0). Waiting database jobs have the same data under both versions, and no data needs to be changed back. Then repeat the same read-only checks. The rerun guards go away with it.
+
+**Turning the switch on:** new jobs move to Redis; live pools can use more calls, memory, CPU and database connections; the bulk encode pool can be slower; encodes pause during a release (ruling 3); and Redis has the crash risk in ruling 4. It needs the runbook and its own yes from the owner. Check with B3, C2 and D.
+
+**To undo the switch:** E (on → standby → Redis at 0 → off). Changing the env alone isn't enough, because running processes keep their old config. Check with E2-E5 and D's checks on the old side.
+
+**Never:** go from `on` straight to `off`, release older code while jobs are still on Redis, or put the new pools in the chatbot's Horizon without deciding ruling 2 again (and setting `stopwaitsecs=650` first).
+
+Cherry-pick the same commits on Incepxion's line and run S-329 there. In its runbook, change only the folder, user and program names to that site's.
