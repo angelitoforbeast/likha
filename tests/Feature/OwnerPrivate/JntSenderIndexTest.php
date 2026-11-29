@@ -71,7 +71,7 @@ class JntSenderIndexTest extends SummaryDaysTestCase
         $this->assertTrue(Schema::hasColumn('from_jnts', 'sender_norm'), 'the migration adds from_jnts.sender_norm');
 
         $q = SummaryDays::jntQuery(self::FROM, self::TO);
-        $this->assertStringContainsString('fj.sender_norm', $q->toSql(), 'the join is on the stored, normalised sender');
+        $this->assertMatchesRegularExpression('/["`]?fj["`]?\.["`]?sender_norm["`]? = LOWER\(TRIM\(COALESCE\(psm\.`SENDER_NAME`/', $q->toSql(), 'the join is on the stored, normalised sender');
         $this->assertStringNotContainsString("LOWER(TRIM(COALESCE(fj.sender,'')))", $q->toSql());
 
         $sql = $q->toRawSql();

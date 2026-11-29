@@ -91,10 +91,10 @@ class SummaryLoadingTest extends SummaryDaysTestCase
         $this->assertTrue($first['calculating']);
         $this->assertSame(0, $first['rows']);
         $this->assertSame('', $first['loadError']);
-        $this->assertStringContainsString('4 of 10', $first['progress']);
+        $this->assertStringContainsString('40% ready', $first['progress']);
         $this->assertStringContainsString('async=1', $first['lastUrl']);
         $this->assertSame([3000], $first['timers'], 'it asks again in 3 s');
-        $this->assertStringContainsString('9 of 10', $second['progress']);
+        $this->assertStringContainsString('90% ready', $second['progress']);
         $this->assertFalse($last['calculating']);
         $this->assertSame(1, $last['rows'], 'the numbers fill in');
         $this->assertSame(3, $last['fetches']);
