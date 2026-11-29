@@ -16,6 +16,15 @@
    - `resources/views/chatbot/speed-missed.blade.php`, a "Missed replies" link on /chatbot/speed, routes, the Inbox line for the per-customer mark event.
 4. Stories in `qa/stories.md`, targeted runs, full suite on the branch, result, push.
 
+### Base and red lines (watched before any code of 325)
+
+- Base, full suite on 3e244072 in this worktree (Herd PHP 8.4, `-d memory_limit=4G vendor/bin/phpunit --log-junit`): 7038 tests, 112107 assertions, 3 failures, 0 errors, 15 skipped, 23:56. The 3 red at base: `ExampleTest::test_the_application_returns_a_successful_response`, `ItemTableFitScriptTest::test_every_catalog_column_id_has_a_minimum_width_and_a_place_in_the_drop_order`, `SharedPagesBasePinTest::test_S_42_4_the_shared_owner_pages_render_byte_for_byte_as_at_the_base` with data set "/owner/private".
+- Red, `tests/Feature/Chatblast/MissedRepliesTest.php` alone with no code: 15 tests, 13 errors, 2 failures.
+  - S-325.1: `test_S_325_1_1_…` and `test_S_325_1_2_…` → `Class "App\Services\Chatbot\MissedReplies" not found`; `test_S_325_1_3_…` → `Expected response status code [422] but received 404.`
+  - S-325.2: `test_S_325_2_1_send_runs_200_…` → `Expected response status code [202] but received 404.`; `test_S_325_2_1_the_undelivered_question_…`, `2_2`, `2_3`, `2_4`, both `2_5` → `MissedReplies` not found.
+  - S-325.3: `3_1` (three tests), `3_2`, `3_3` → `MissedReplies` not found.
+  - (A first red run failed in setUp on `chatbot.active is written by the system`: a fixture mistake, fixed to the repo's `set(..., true)` system write before the red above.)
+
 ## What shipped
 
 ## Evidence per done-when item
