@@ -73,6 +73,10 @@ class ForbeastWatch
         'health' => 'Forbeast health check failed',
         'send_lag' => 'Forbeast send lag',
         'unknown_error' => 'Forbeast send failed at Meta with an unknown error',
+        // Spec 324 (GatewayFailover): the same-error run, and the two ways back.
+        'send_failures' => 'Forbeast sends failed at Meta in a row',
+        'probe' => 'Forbeast probes sent',
+        'botcake_failures' => 'Botcake failed in a row',
     ];
 
     /** Ilang segundo itinatago ang bilang ng palya, at ang "naitala na" ng hindi makalipat (isang event kada oras). */
@@ -149,6 +153,16 @@ class ForbeastWatch
                 report($e); // ang bilang ay hindi dapat humarang sa lipat at sa bilang ng palyang padala sa ibaba
             }
         }
+        // Spec 324: with the failover on, a failure with Meta's or the gateway's answer counts in the failover's same-error run
+        // (GatewayFailover::count), not here; #2022-type classes wait for Botcake's verdict first. A send with no answer also
+        // marks the run, then goes on to the no-answer rules below, which keep their burst hold.
+        if (GatewayFailover::on()) {
+            $fo = app(GatewayFailover::class);
+            $http = (int) ($outcome['http'] ?? 0);
+            $c = $fo->classify(GatewayFailover::failureOf($code, $sub, (string) $outcome['error'], $http, $body, null, $http !== 0));
+            if ($c['class'] !== 'page_block_check') $fo->count($page, $gw, $c);
+            if ($c['class'] !== 'no_answer') return;
+        }
         $cause = self::cause($code, $sub);
         if ($cause === 'customer' || $cause === 'restricted') return;
         // Ang HTTP at ang code lang: ang text ng sagot ng gateway ay maaaring may laman ng mensahe (napupunta sa feed at sa screen).
@@ -188,11 +202,19 @@ class ForbeastWatch
      * page (#10 subcode 1893063, pareho sa Botcake) ay hindi binibilang; ang #2022 (page na pinagbawalan ng Meta) ay pareho
      * sa ibang daan, kaya hawak ang follow-up (PageRestriction), walang lipat.
      */
-    public function afterResult(int|string $pageId, ?string $gateway, ?int $code, ?int $sub): void
+    public function afterResult(int|string $pageId, ?string $gateway, ?int $code, ?int $sub, ?string $text = null): void
     {
         $page = BotcakeChat::pageMap()[(string) $pageId] ?? null;
         if ($page === null || $gateway === null || !Gateways::valid($gateway)) return;
         if (ChatbotProvider::name($page) !== ChatbotProvider::GATEWAY || $gateway !== Gateways::active($page)) return;
+        // Spec 324: #2022 is not always the whole page (1404132 worked on Botcake every time), so with the failover on every
+        // final failure counts in its same-error run; #2022-type classes count after Botcake's verdict (GatewayFailover).
+        if (GatewayFailover::on()) {
+            $fo = app(GatewayFailover::class);
+            $c = $fo->classify(GatewayFailover::failureOf($code, $sub, $text));
+            if ($c['class'] !== 'page_block_check') $fo->count($page, $gateway, $c);
+            return;
+        }
         if ($code === 2022 || self::cause($code, $sub) !== 'connection') return;
         $this->switch($page, 'connection_error', Gateways::label($gateway) . ' send failed at Meta (Meta #' . $code . ')', [], [], $gateway);
     }
@@ -268,8 +290,10 @@ class ForbeastWatch
         // lock nang isang beses lang kada minuto kada page (stamp), para walang agawan sa lock sa bawat palyang padala.
         Cache::put($base . ':latest', $latest, self::UNKNOWN_WINDOW);
         if (!Cache::add($base . ':stamp', 1, 60)) return;
-        if ($type === MessagingProvider::RESPONSE) $this->tripUnknown($page, $gateway, $base, $latest, $now);
-        else $this->alertUnknown($page, $base, $now);
+        // Spec 324: with the failover on, unknown codes on replies count in its run (no "5+ pages = Meta" hold): no trip here.
+        if ($type === MessagingProvider::RESPONSE) {
+            if (!GatewayFailover::on()) $this->tripUnknown($page, $gateway, $base, $latest, $now);
+        } else $this->alertUnknown($page, $base, $now);
     }
 
     /**
@@ -902,7 +926,8 @@ class ForbeastWatch
             if ($gateway !== null && $gateway !== $from) return;
             if ($this->heldBeforeSwitch($page, $from, $condition, $error)) return;
             $chosen = $this->chosen($page, $from);
-            $to = $condition === 'inbound' ? null : $this->target($page, $from);
+            // Spec 324: send_failures (Meta refuses the gateway's app) goes to Botcake, which routes around that app.
+            $to = in_array($condition, ['inbound', GatewayFailover::CONDITION], true) ? null : $this->target($page, $from);
             if ($to !== null) {
                 DB::transaction(function () use ($page, $condition, $error, $fields, $from, $to, $chosen) {
                     $this->settings->set($page, ChatbotFields::PROVIDER, Gateways::KEY, $to, false, null, true);
@@ -1097,6 +1122,32 @@ class ForbeastWatch
     }
 
     /**
+     * Spec 324: the failover's way back (GatewayFailover: probes sent, or Botcake failing while the last probe was sent):
+     * the page on Botcake goes to gateway $gw, like switchBack (provider and gateway rows, a "switched_back" event with the
+     * evidence in $fields), under the switch lock. Never a page with an active known block. true = moved.
+     */
+    public function moveBack(string $page, string $gw, string $condition, string $error, array $fields = []): bool
+    {
+        $lock = Cache::lock('forbeast-watch:switch:' . sha1($this->settings->pageKey($page)), 60);
+        if (!$lock->get()) return false;
+        try {
+            if (ChatbotProvider::name($page) !== ChatbotProvider::BOTCAKE || !Gateways::valid($gw) || !Gateways::setUp($gw)) return false;
+            if (app(GatewayFailover::class)->blocked(trim((string) $this->settings->get($page, 'botcake', 'page_id')))) return false;
+            DB::transaction(function () use ($page, $gw, $condition, $error, $fields) {
+                if (Gateways::active($page) !== $gw) $this->settings->set($page, ChatbotFields::PROVIDER, Gateways::KEY, $gw, false, null, true);
+                $this->settings->set($page, ChatbotFields::PROVIDER, 'provider', ChatbotProvider::GATEWAY);
+                $this->event($page, self::SWITCHED_BACK, ChatbotProvider::GATEWAY, $condition, $error, ['from' => ChatbotProvider::BOTCAKE, 'gateway' => $gw] + $fields);
+            });
+            Log::warning('forbeast watch: switched back', ['page' => $page, 'gateway' => $gw, 'condition' => $condition]);
+            $this->reset($page, $gw, 'fails', 'no_answer', 'health', 'healthy');
+
+            return true;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
      * Ang event ay lipat ng bantay na kusang ibinabalik (inbound, padala o health; papuntang Botcake o sa kabilang gateway).
      */
     public static function returnable(PageSetting $event): bool
@@ -1128,6 +1179,8 @@ class ForbeastWatch
         $chosen = Gateways::valid($e['chosen'] ?? null) ? $e['chosen'] : Gateways::active($page);
         if (ChatbotProvider::name($page) === ChatbotProvider::GATEWAY && Gateways::active($page) === $chosen) return null;
         if (!Gateways::setUp($chosen) || !app(ForbeastPageSetup::class)->on($chosen)->ready($page)) return null;
+        // Spec 324: a page that Botcake says Meta restricts (a known block) stays where it is until the block ends.
+        if (GatewayFailover::on() && app(GatewayFailover::class)->blocked(trim((string) $this->settings->get($page, 'botcake', 'page_id')))) return null;
         $rows = $this->settings->pageQuery($page)->where('provider', ChatbotFields::PROVIDER)->where('key', self::KEY);
 
         return !$gap || !$rows->where('created_at', '>=', now()->subMinutes(self::limit('back_gap_minutes')))->get()

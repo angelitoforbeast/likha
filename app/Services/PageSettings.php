@@ -28,7 +28,7 @@ class PageSettings
         'chatbot.ai_provider', 'chatbot.ai_fallback', 'chatbot.ai_local_model', 'chatbot.ai_local_timeout', 'chatbot.ai_local_concurrency',
         'chatbot.ai_breaker_failures', 'chatbot.ai_breaker_seconds', 'chatbot.ai_local_reasoning_effort', 'facebook.name', 'facebook.name_checked',
         'chatbot.ai_anthropic_model', 'chatbot.ai_deepseek_model', 'chatbot.restricted_until', 'chatbot.restricted_by', 'forbeast.apps', 'incepxionbot.apps',
-        'forbeast.comments', 'incepxionbot.comments'];
+        'forbeast.comments', 'incepxionbot.comments', 'chatbot.auto_switch_alert'];
 
     /**
      * Ang chatbot key na mukhang key (api_key, ai_key, …): hindi tinatanggap mula sa page, dahil ang mga key ng AI ay nasa

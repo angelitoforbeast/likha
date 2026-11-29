@@ -320,11 +320,21 @@ class ProblemsPanel
     /** Ang mga lipat, held at balik ng ForbeastWatch sa huling EVENT_HOURS: ang pinakabago ng bawat uri kada page. */
     private function events(): array
     {
-        $rows = PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', ForbeastWatch::KEY)
-            ->where('created_at', '>=', now()->subHours(self::EVENT_HOURS))->orderByDesc('id')->get(['page_name', 'value', 'is_secret', 'created_at']);
+        $rows = PageSetting::where('provider', ChatbotFields::PROVIDER)->whereIn('key', [ForbeastWatch::KEY, GatewayFailover::ALERT_KEY])
+            ->where('created_at', '>=', now()->subHours(self::EVENT_HOURS))->orderByDesc('id')->get(['page_name', 'key', 'value', 'is_secret', 'created_at']);
         $seen = $out = [];
         foreach ($rows as $s) {
             $e = json_decode((string) $s->plainValue(), true);
+            // Spec 324: a failover alert (Botcake fallback, known block, no working bot, …) is its own line, the newest per kind.
+            if ($s->key === GatewayFailover::ALERT_KEY) {
+                $kind = is_array($e) ? (string) ($e['alert'] ?? '') : '';
+                $page = (string) $s->page_name;
+                if ($kind === '' || isset($seen[$this->settings->pageKey($page)]['alert:' . $kind])) continue;
+                $seen[$this->settings->pageKey($page)]['alert:' . $kind] = true;
+                $out[] = self::line($page, 'orange', 'Failover at ' . $s->created_at->timezone('Asia/Manila')->format('H:i') . ': ' . (string) ($e['error'] ?? $kind),
+                    [['Rules', '/chatbot/failover'], ['History', '/chatbot/pages?changes=' . urlencode($page) . '&field=' . GatewayFailover::ALERT_KEY]], $s->created_at->format('Y-m-d H:i:s'));
+                continue;
+            }
             $result = is_array($e) ? ($e['result'] ?? null) : null;
             $label = match (true) {
                 $result === ForbeastWatch::SWITCHED && ($e['to'] ?? null) === ChatbotProvider::BOTCAKE => 'Moved to Botcake',

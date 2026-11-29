@@ -89,6 +89,19 @@ class PageRestriction
         }
     }
 
+    /**
+     * Spec 324: Botcake (or the gateway's held: page_restricted) said Meta blocks the page, with or without "#2022" in the
+     * text ("temporarily blocked"): the same record as a #2022, with the date when the text has one. Never stops a send.
+     */
+    public function block(int|string $pageId, ?string $error): void
+    {
+        try {
+            $this->restrict($pageId, $error);
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
     /** Spec 320: ilang beses sinusubok ang pagtala ng restriction kapag deadlock. */
     private const TRIES = 3;
 

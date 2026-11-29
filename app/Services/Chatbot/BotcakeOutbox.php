@@ -69,7 +69,14 @@ class BotcakeOutbox implements Outbox
             return $this->log($run, $nodeId, 'send', $messages, 'skipped', $why);
         }
         $provider = ChatbotProvider::for($run->pageName);
-        $o = $provider->send($run->pageName, $run->pageId, $run->psid(), $messages, $ref = ChatbotProvider::ref(), $type);
+        $ref = ChatbotProvider::ref();
+        // Spec 324: a page the watcher moved to Botcake for send failures sends one reply per interval through the gateway it
+        // left (the probe, GatewayFailover); a probe that fails is sent on Botcake below.
+        if (!$run->test && $type === MessagingProvider::RESPONSE && $provider instanceof BotcakeProvider && ($gw = $this->failover()?->probeGateway($run->pageName)) !== null) {
+            $provider = new GatewayProvider($gw);
+            $ref = GatewayFailover::probeRef();
+        }
+        $o = $provider->send($run->pageName, $run->pageId, $run->psid(), $messages, $ref, $type);
         // Nasagot ng Forbeast ang chat: ang standby na kopya ng Botcake ay hindi na kailangan (ForbeastWatch).
         if ($o['status'] === 'sent' && $run->chatId !== null && !$run->test && $provider instanceof GatewayProvider) {
             try {
@@ -80,7 +87,41 @@ class BotcakeOutbox implements Outbox
         }
 
         // An image sent through the SEND IMAGE flow comes back marked (ImageFlow::VIA), so the record tells how it went.
-        return $this->log($run, $nodeId, 'send', (array) ($o['messages'] ?? $messages), $o['status'], $o['error'], $o['http'], $o['raw'] ?? null, ChatbotProvider::viaOf($provider), $ref, ChatbotProvider::routeOf($provider));
+        $row = [(array) ($o['messages'] ?? $messages), $o['status'], $o['error'], $o['http'], $o['raw'] ?? null, ChatbotProvider::viaOf($provider), $ref, ChatbotProvider::routeOf($provider)];
+        // Spec 324: the gateway refused it or did not answer: the same reply goes on Botcake in this run, and the flow goes on
+        // with the Botcake result (retried: a second Botcake try is already queued, so the flow does not queue one).
+        if ($provider instanceof GatewayProvider && $o['status'] === 'failed' && !$run->test && GatewayFailover::on()) {
+            $gatewayRow = $this->logRow($run, $nodeId, 'send', ...$row);
+            try {
+                $http = (int) ($o['http'] ?? 0);
+                $body = is_string($o['raw'] ?? null) ? json_decode($o['raw'], true) : null;
+                [$code, $sub] = ForbeastWatch::metaCode($body);
+                $fb = app(GatewayFailover::class)->afterFailure($gatewayRow, GatewayFailover::failureOf($code, $sub, (string) $o['error'], $http, $body, null, $http !== 0), true);
+            } catch (Throwable $e) {
+                report($e);
+                $fb = null;
+            }
+
+            return $fb !== null ? ['status' => $fb['status'], 'error' => $fb['error']] + (!empty($fb['retried']) ? ['retried' => true] : [])
+                : ['status' => $o['status'], 'error' => $o['error']];
+        }
+        $res = $this->log($run, $nodeId, 'send', ...$row);
+        // Spec 324: Botcake failing on a page that the watcher moved there (GatewayFailover::botcakeResult).
+        if ($provider instanceof BotcakeProvider && !$run->test) {
+            try {
+                $this->failover()?->botcakeResult($run->pageName, $o);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+
+        return $res;
+    }
+
+    /** The failover when it is on (spec 324), else null. */
+    private function failover(): ?GatewayFailover
+    {
+        return GatewayFailover::on() ? app(GatewayFailover::class) : null;
     }
 
     /**
@@ -150,7 +191,15 @@ class BotcakeOutbox implements Outbox
     /** @return array{status: string, error: ?string} */
     private function log(FlowRun $run, string $nodeId, string $kind, array $content, string $status, ?string $error = null, ?int $http = null, ?string $raw = null, ?string $via = null, ?string $clientRef = null, ?string $route = null): array
     {
-        return self::record((int) $run->pageId, (int) $run->fields->psid, $run->chatId, $run->flowId, $nodeId, $kind, $content, $status, $error, $http, $raw,
+        $this->logRow($run, $nodeId, $kind, $content, $status, $error, $http, $raw, $via, $clientRef, $route);
+
+        return ['status' => $status, 'error' => $error];
+    }
+
+    /** Gaya ng log(), pero ang row ang ibinabalik (spec 324: ang Botcake na subok ay naka-kabit sa row ng gateway). */
+    private function logRow(FlowRun $run, string $nodeId, string $kind, array $content, string $status, ?string $error = null, ?int $http = null, ?string $raw = null, ?string $via = null, ?string $clientRef = null, ?string $route = null): ChatbotReply
+    {
+        return self::recordRow((int) $run->pageId, (int) $run->fields->psid, $run->chatId, $run->flowId, $nodeId, $kind, $content, $status, $error, $http, $raw,
             $kind === 'send' ? $run->tags : null, $via, $clientRef, $route);
     }
 
@@ -163,6 +212,14 @@ class BotcakeOutbox implements Outbox
      */
     public static function record(int $pageId, int $psid, ?int $chatId, ?int $flowId, string $nodeId, string $kind, array $content, string $status, ?string $error = null, ?int $http = null, ?string $raw = null, ?array $tags = null, ?string $via = null, ?string $clientRef = null, ?string $route = null): array
     {
+        self::recordRow($pageId, $psid, $chatId, $flowId, $nodeId, $kind, $content, $status, $error, $http, $raw, $tags, $via, $clientRef, $route);
+
+        return ['status' => $status, 'error' => $error];
+    }
+
+    /** Gaya ng record(), pero ang row ang ibinabalik. */
+    public static function recordRow(int $pageId, int $psid, ?int $chatId, ?int $flowId, string $nodeId, string $kind, array $content, string $status, ?string $error = null, ?int $http = null, ?string $raw = null, ?array $tags = null, ?string $via = null, ?string $clientRef = null, ?string $route = null): ChatbotReply
+    {
         $now = now();
         if ($kind === 'send') $content = self::leftOut($content, $via, $route);
         $reply = ChatbotReply::create([
@@ -173,10 +230,12 @@ class BotcakeOutbox implements Outbox
             + ($kind === 'send' ? ChatbotReply::confirmColumns($clientRef, $via, $status, $now) : []));
         ChatbotTags::storeRows($reply, $tags);
         // Ang #2022 ng page (PageRestriction). Ang "sent" ng gateway ay tinanggap pa lang, kaya ang send_status ang bibilang nito.
-        if ($kind === 'send' && ($status === 'failed' || !in_array($via, Gateways::ALL, true))) app(PageRestriction::class)->note($pageId, $status, $error);
+        // Spec 324: with the failover on, the gateway's own failure is not proof of a page block (Botcake's try decides).
+        $gatewayFailure = $status === 'failed' && in_array($via, Gateways::ALL, true) && GatewayFailover::on();
+        if ($kind === 'send' && ($status === 'failed' || !in_array($via, Gateways::ALL, true)) && !$gatewayFailure) app(PageRestriction::class)->note($pageId, $status, $error);
         // Ang customer na hindi maabot (#551, #10 ng window): wala nang padalang hindi sagot hanggang sumulat siya (CustomerReach).
         if ($kind === 'send' && $status === 'failed') CustomerReach::note($pageId, $psid, $error, $raw);
 
-        return ['status' => $status, 'error' => $error];
+        return $reply;
     }
 }

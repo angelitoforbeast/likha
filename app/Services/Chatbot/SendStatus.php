@@ -44,22 +44,36 @@ class SendStatus
         if (DB::table('chatbot_replies')->where('id', $reply->id)->whereNull('confirmed_status')->update($set) !== 1) return 'send_status_repeat';
         // Walang naihatid sa customer: kung ang padala ay ang tanong na hinihintay pa ang sagot, itatanong ulit.
         if ($status === 'failed' || ($status === 'partial' && $s['sent_count'] === 0)) $this->unsent($reply);
-        app(PageRestriction::class)->note((int) $reply->page_id, $status === 'failed' ? 'failed' : 'sent', $set['error'] ?? null);
+        // Spec 324: with the failover on, the gateway's own #2022 is not proof of a page block (Botcake's try decides,
+        // GatewayFailover); a delivery still clears a restriction as before.
+        $failover = GatewayFailover::on();
+        if (!$failover || $status !== 'failed') app(PageRestriction::class)->note((int) $reply->page_id, $status === 'failed' ? 'failed' : 'sent', $set['error'] ?? null);
         if ($status === 'failed') CustomerReach::note((int) $reply->page_id, (string) $reply->psid, $set['error'] ?? null);
+        $code = isset($s['error_code']) && is_numeric($s['error_code']) ? (int) $s['error_code'] : null;
+        $sub = isset($s['error_subcode']) && is_numeric($s['error_subcode']) ? (int) $s['error_subcode'] : null;
         // Ang palya ng koneksyon ng page sa Meta (hal. #190) ay ebidensya ng lipat, gaya ng palya sa mismong padala.
         if ($status !== 'sent') {
             try {
-                $code = isset($s['error_code']) && is_numeric($s['error_code']) ? (int) $s['error_code'] : null;
-                $sub = isset($s['error_subcode']) && is_numeric($s['error_subcode']) ? (int) $s['error_subcode'] : null;
-                app(ForbeastWatch::class)->afterResult((int) $reply->page_id, $reply->via ?? null, $code, $sub);
+                app(ForbeastWatch::class)->afterResult((int) $reply->page_id, $reply->via ?? null, $code, $sub, $s['error'] ?? null);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+        // Spec 324: the failed reply goes once to Botcake (queued); a final "sent" ends the page's run, or counts as a probe.
+        if ($failover) {
+            try {
+                $fo = app(GatewayFailover::class);
+                if ($status === 'failed' && ($row = ChatbotReply::find($reply->id)) !== null) {
+                    $fo->afterFailure($row, GatewayFailover::failureOf($code, $sub, $s['error'] ?? null, 0, null, $s['message'] ?? null));
+                } elseif ($status === 'sent') {
+                    $fo->delivered($reply);
+                }
             } catch (Throwable $e) {
                 report($e);
             }
         }
         // Bawat kumpirmadong resulta ay binibilang sa 10 minutong window ng page (ang hindi kilalang error ng Meta).
         try {
-            $code = isset($s['error_code']) && is_numeric($s['error_code']) ? (int) $s['error_code'] : null;
-            $sub = isset($s['error_subcode']) && is_numeric($s['error_subcode']) ? (int) $s['error_subcode'] : null;
             app(ForbeastWatch::class)->tallyResult((int) $reply->page_id, $reply->via ?? null, ForbeastWatch::replyType($reply), $status !== 'sent', $code, $sub);
         } catch (Throwable $e) {
             report($e);
