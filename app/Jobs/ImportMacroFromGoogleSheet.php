@@ -391,6 +391,8 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
         // Bagong orders sa macro → invalidate /owner/private cache so next
         // reload fetches fresh per-page summary. Cheap sentinel bump.
         \App\Http\Controllers\OwnerPrivateController::bumpCacheVersion();
+        // Spec 326: ang mga petsang ginalaw lang ang babasahin ulit ng item-summary.
+        \App\Services\OwnerPrivate\SummaryDays::ordersChanged(array_keys($touchedDates));
     }
 
     /** Ang Google Sheets client ng import (ang credentials ng app); hiwalay para ang test ay makapagbigay ng fake na sheet. */

@@ -250,7 +250,8 @@ class ItemSummaryProfitMTest extends OwnerPrivateTestCase
         $this->assertArrayHasKey('pahina alpha', $this->rows('CEO', ['refresh' => 1]));
 
         $moDated = array_filter($sql, fn ($s) => str_contains($s, '"macro_output" as "mo"') && str_contains($s, 'DATE(mo.ts_date) BETWEEN'));
-        $this->assertCount(2, $moDated, 'statRows + pagesSeen');
+        // Spec 326: one orders query (SummaryDays); the pages seen come from its rows, not a second query.
+        $this->assertCount(1, $moDated, 'statRows (the pages seen are its pages)');
         foreach ($moDated as $s) $this->assertStringContainsString('"mo"."ts_date" >= ? and "mo"."ts_date" < ?', $s);
         $ads = array_values(array_filter($sql, fn ($s) => str_contains($s, 'from "ads_manager_reports"') && str_contains($s, 'DATE(day) BETWEEN')));
         $this->assertNotEmpty($ads);

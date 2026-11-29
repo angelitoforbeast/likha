@@ -136,6 +136,15 @@ Schedule::command('chatbot:problems-warm')
     ->onOneServer()
     ->runInBackground(); // hindi pinaghihintay ang ibang job ng parehong minuto (hal. forbeast-watch)
 
+// /owner/private (spec 326): ang mga pagbasa bawat araw ng item-summary (orders, ad spend, J&T, projected RTS) ng default
+// na range at ng mga range na binuksan ng page ay dito kinukuwenta, hindi sa web request; ang page ay "Calculating…"
+// hanggang handa. Isang takbo lang sa isang server.
+Schedule::command('owner-private:warm')
+    ->everyMinute()
+    ->withoutOverlapping(15) // 15 min: ang takbong nag-crash ay hindi haharang nang matagal
+    ->onOneServer()
+    ->runInBackground(); // hindi pinaghihintay ang ibang job ng parehong minuto
+
 // Chatbot Results: ang replied_at ng mga padalang hindi naabot ng job ng chat (huling 48 oras).
 Schedule::command('chatbot:replied-backfill')
     ->hourlyAt(7)

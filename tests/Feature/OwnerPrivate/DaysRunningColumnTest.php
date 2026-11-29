@@ -7,8 +7,6 @@ use App\Http\Controllers\OwnerPrivateController;
 use App\Services\ItemAliasResolver;
 use App\Support\OwnerPrivateColumns;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -145,20 +143,18 @@ class DaysRunningColumnTest extends OwnerPrivateTestCase
         $this->page('Pahina Alpha', '1 x Zorblat Lamp', $this->dates('2026-10-03', '2026-10-09'));
         $this->summary('2026-10-05', '2026-10-09');
 
-        // A payload cached before the field existed, with a row that has no since date.
-        $request = Request::create('http://localhost/owner/private/item-summary', 'GET', ['start_date' => '2026-10-05', 'end_date' => '2026-10-09']);
-        $key = (fn () => $this->cacheKeyForItemSummary($request))->call(new OwnerPrivateController());
-        $cached = Cache::get($key);
-        $this->assertIsArray($cached);
-        $cached['rows'][0]['anchor_first_date'] = null;
-        unset($cached['rows'][0]['days_running']);
-        Cache::forever($key, $cached);
-
         $res = $this->getJson('/owner/private/item-summary?start_date=2026-10-05&end_date=2026-10-09')->assertOk();
+        $this->assertSame('hit', $res->json('_cache'), 'the second open reads every day from the cache (spec 326)');
 
-        $this->assertSame('hit', $res->json('_cache'));
-        $this->assertArrayHasKey('days_running', $res->json('rows.0'));
-        $this->assertNull($res->json('rows.0.days_running'));
+        // Spec 326 keeps no whole payload any more; days_running is still added when the answer goes out, so a row
+        // without a since date (as an old stored payload had) gets the key with no value.
+        $payload = $res->json();
+        $payload['rows'][0]['anchor_first_date'] = null;
+        unset($payload['rows'][0]['days_running']);
+        $out = (fn () => $this->withDaysRunning($payload))->call(new OwnerPrivateController());
+
+        $this->assertArrayHasKey('days_running', $out['rows'][0]);
+        $this->assertNull($out['rows'][0]['days_running']);
     }
 
     /** @return array<string, array{0: ?string, 1: string, 2: string, 3: ?int}> since, end, today, days */

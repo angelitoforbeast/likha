@@ -203,6 +203,8 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
         }
 
         \App\Http\Controllers\OwnerPrivateController::bumpCacheVersion();
+        // Spec 326: ang mga petsang ginalaw lang ang babasahin ulit ng item-summary.
+        \App\Services\OwnerPrivate\SummaryDays::ordersChanged(array_keys($this->touchedDates));
     }
 
     /**
