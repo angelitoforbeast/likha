@@ -5277,62 +5277,62 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 ### S-324.1 A failed gateway send is sent on Botcake (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-324.1.1 | happy | A gateway send's final result is #2022/1404132 (after 202) → the same message is queued on Botcake once; the reply row records both attempts (gateway row failed, Botcake row `likha-fb-<id>-1` sent, same chat) | `GatewayFailoverTest::test_S_324_1_1_a_final_2022_1404132_after_the_202_is_sent_once_on_botcake_and_both_attempts_are_recorded` | LASTRUN |
-| S-324.1.2 | happy | #190, #613 and an unknown code each go to Botcake | `test_S_324_1_2_190_613_and_an_unknown_code_each_go_to_botcake` | LASTRUN |
-| S-324.1.3 | negative | #551/1545041, #10/2018278 and 100/2018047 are not sent on Botcake; the upload failure has its own alert | `test_S_324_1_3_customer_side_and_content_errors_are_not_sent_on_botcake` | LASTRUN |
-| S-324.1.4 | negative | A page with an active known block (Botcake "restricted until <future date>") is not tried on Botcake | `test_S_324_1_4_a_page_with_an_active_known_block_is_not_tried_on_botcake` | LASTRUN |
-| S-324.1.5 | edge | A read timeout after the request may have left → sent on Botcake anyway (double allowed); the flow sees the Botcake result | `test_S_324_1_5_a_read_timeout_after_the_request_may_have_left_is_sent_on_botcake_anyway` | LASTRUN |
-| S-324.1.6 | edge | The same message is never sent on Botcake twice (the job retried, the send_status repeated, a direct second call) | `test_S_324_1_6_the_same_message_is_never_sent_on_botcake_twice` | LASTRUN |
-| S-324.1.7 | edge | A page whose Botcake token is missing → no Botcake try; alert "cannot fall back" | `test_S_324_1_7_a_page_without_a_botcake_token_is_not_tried_and_is_recorded_cannot_fall_back` | LASTRUN |
+| S-324.1.1 | happy | A gateway send's final result is #2022/1404132 (after 202) → the same message is queued on Botcake once; the reply row records both attempts (gateway row failed, Botcake row `likha-fb-<id>-1` sent, same chat) | `GatewayFailoverTest::test_S_324_1_1_a_final_2022_1404132_after_the_202_is_sent_once_on_botcake_and_both_attempts_are_recorded` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.1.2 | happy | #190, #613 and an unknown code each go to Botcake | `test_S_324_1_2_190_613_and_an_unknown_code_each_go_to_botcake` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.1.3 | negative | #551/1545041, #10/2018278 and 100/2018047 are not sent on Botcake; the upload failure has its own alert | `test_S_324_1_3_customer_side_and_content_errors_are_not_sent_on_botcake` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.1.4 | negative | A page with an active known block (Botcake "restricted until <future date>") is not tried on Botcake | `test_S_324_1_4_a_page_with_an_active_known_block_is_not_tried_on_botcake` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.1.5 | edge | A read timeout after the request may have left → sent on Botcake anyway (double allowed); the flow sees the Botcake result | `test_S_324_1_5_a_read_timeout_after_the_request_may_have_left_is_sent_on_botcake_anyway` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.1.6 | edge | The same message is never sent on Botcake twice (the job retried, the send_status repeated, a direct second call) | `test_S_324_1_6_the_same_message_is_never_sent_on_botcake_twice` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.1.7 | edge | A page whose Botcake token is missing → no Botcake try; alert "cannot fall back" | `test_S_324_1_7_a_page_without_a_botcake_token_is_not_tried_and_is_recorded_cannot_fall_back` | 2026-11-29 pass (full suite, bc79ec56) |
 
 ### S-324.2 The page moves after failures in a row (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-324.2.1 | happy | 5 final #2022/1404132 failures in a row over 3+ min, no success between → switched to Botcake, condition send_failures, the error and the count | `test_S_324_2_1_five_final_2022_failures_in_a_row_over_3_minutes_switch_the_page_to_botcake` | LASTRUN |
-| S-324.2.2 | negative | 4 failures, a final success, then 4 → no switch | `test_S_324_2_2_four_failures_then_a_success_then_four_do_not_switch` | LASTRUN |
-| S-324.2.3 | negative | 5 failures within 60 s → no switch; the next failure after 3 min since the first switches | `test_S_324_2_3_five_failures_within_60_seconds_wait_until_3_minutes_have_passed_and_failures_continue` | LASTRUN |
-| S-324.2.4 | edge | 2 × #2022 then 3 × timeout (then #2022) → the run restarts on each new error; no switch | `test_S_324_2_4_a_new_error_restarts_the_run_so_mixed_errors_do_not_switch` | LASTRUN |
-| S-324.2.5 | edge | 15 pages hit the same code within seconds → each page switches (no burst hold) and one alert names the burst; the no-answer burst hold of the gateway itself still holds | `test_S_324_2_5_fifteen_pages_on_the_same_code_each_switch_and_one_alert_names_the_burst`, `test_S_324_2_5_the_no_answer_burst_hold_of_the_gateway_still_holds` | LASTRUN |
-| S-324.2.6 | edge | Customer-side and content errors between counted ones neither count nor break the run | `test_S_324_2_6_customer_side_and_content_errors_neither_count_nor_break_the_run` | LASTRUN |
-| S-324.2.7 | edge | The 202 "sent" from afterSend does not reset the run; only a final "sent" does | `test_S_324_2_7_the_202_sent_does_not_reset_the_run_only_a_final_sent_does` | LASTRUN |
+| S-324.2.1 | happy | 5 final #2022/1404132 failures in a row over 3+ min, no success between → switched to Botcake, condition send_failures, the error and the count | `test_S_324_2_1_five_final_2022_failures_in_a_row_over_3_minutes_switch_the_page_to_botcake` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.2.2 | negative | 4 failures, a final success, then 4 → no switch | `test_S_324_2_2_four_failures_then_a_success_then_four_do_not_switch` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.2.3 | negative | 5 failures within 60 s → no switch; the next failure after 3 min since the first switches | `test_S_324_2_3_five_failures_within_60_seconds_wait_until_3_minutes_have_passed_and_failures_continue` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.2.4 | edge | 2 × #2022 then 3 × timeout (then #2022) → the run restarts on each new error; no switch | `test_S_324_2_4_a_new_error_restarts_the_run_so_mixed_errors_do_not_switch` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.2.5 | edge | 15 pages hit the same code within seconds → each page switches (no burst hold) and one alert names the burst; the no-answer burst hold of the gateway itself still holds | `test_S_324_2_5_fifteen_pages_on_the_same_code_each_switch_and_one_alert_names_the_burst`, `test_S_324_2_5_the_no_answer_burst_hold_of_the_gateway_still_holds` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.2.6 | edge | Customer-side and content errors between counted ones neither count nor break the run | `test_S_324_2_6_customer_side_and_content_errors_neither_count_nor_break_the_run` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.2.7 | edge | The 202 "sent" from afterSend does not reset the run; only a final "sent" does | `test_S_324_2_7_the_202_sent_does_not_reset_the_run_only_a_final_sent_does` | 2026-11-29 pass (full suite, bc79ec56) |
 
 ### S-324.3 #2022 decides by Botcake (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-324.3.1 | happy | First #2022 on a page with no known block → one Botcake try; Botcake sends → gateway-only block, counted, no restriction | `test_S_324_3_1_the_first_2022_is_tried_once_on_botcake_and_a_botcake_send_makes_it_a_gateway_only_block` | LASTRUN |
-| S-324.3.2 | negative | Botcake answers #2022 "restricted until Dec 11" → known block until 2026-12-11 03:10; follow-ups held; no further tries; owner alerted once; not counted | `test_S_324_3_2_botcake_restricted_until_dec_11_is_a_known_block_with_that_date_follow_ups_held_no_more_tries_owner_alerted` | LASTRUN |
-| S-324.3.3 | edge | Botcake "(#2022) Permission Error" with no date → known block for 30 min, then tried again | `test_S_324_3_3_botcake_2022_permission_error_without_a_date_is_a_known_block_retried_after_30_minutes` | LASTRUN |
-| S-324.3.4 | edge | 10/1893063 behaves like #2022 (Botcake sends → counted; Botcake "temporarily blocked" → known block) | `test_S_324_3_4_10_1893063_behaves_like_2022` | LASTRUN |
+| S-324.3.1 | happy | First #2022 on a page with no known block → one Botcake try; Botcake sends → gateway-only block, counted, no restriction | `test_S_324_3_1_the_first_2022_is_tried_once_on_botcake_and_a_botcake_send_makes_it_a_gateway_only_block` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.3.2 | negative | Botcake answers #2022 "restricted until Dec 11" → known block until 2026-12-11 03:10; follow-ups held; no further tries; owner alerted once; not counted | `test_S_324_3_2_botcake_restricted_until_dec_11_is_a_known_block_with_that_date_follow_ups_held_no_more_tries_owner_alerted` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.3.3 | edge | Botcake "(#2022) Permission Error" with no date → known block for 30 min, then tried again | `test_S_324_3_3_botcake_2022_permission_error_without_a_date_is_a_known_block_retried_after_30_minutes` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.3.4 | edge | 10/1893063 behaves like #2022 (Botcake sends → counted; Botcake "temporarily blocked" → known block) | `test_S_324_3_4_10_1893063_behaves_like_2022` | 2026-11-29 pass (full suite, bc79ec56) |
 
 ### S-324.4 The page comes back when the gateway works (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-324.4.1 | happy | A switched page sends one real reply through the gateway every 30 min; 3 successes in a row → back on the gateway, event switched_back (condition probe, the probe reply ids) | `test_S_324_4_1_one_reply_every_30_minutes_goes_through_the_gateway_and_3_successes_move_the_page_back`, `GatewayFailoverPoolTest::test_S_324_4_1_the_probe_goes_through_the_gateway_even_when_the_botcake_pool_sends_the_replies` | LASTRUN |
-| S-324.4.2 | negative | The probe fails (after one sent) → Botcake sends that reply; the page stays; the probe count starts over | `test_S_324_4_2_a_failed_probe_is_sent_by_botcake_and_the_page_stays` | LASTRUN |
-| S-324.4.3 | edge | A healthy health check alone (70 min) never returns a page switched for send failures | `test_S_324_4_3_a_healthy_health_check_alone_never_returns_a_page_switched_for_send_failures` | LASTRUN |
-| S-324.4.4 | edge | A person's provider change after the switch wins: no probe, no auto return | `test_S_324_4_4_a_persons_provider_change_after_the_switch_wins` | LASTRUN |
+| S-324.4.1 | happy | A switched page sends one real reply through the gateway every 30 min; 3 successes in a row → back on the gateway, event switched_back (condition probe, the probe reply ids) | `test_S_324_4_1_one_reply_every_30_minutes_goes_through_the_gateway_and_3_successes_move_the_page_back`, `GatewayFailoverPoolTest::test_S_324_4_1_the_probe_goes_through_the_gateway_even_when_the_botcake_pool_sends_the_replies` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.4.2 | negative | The probe fails (after one sent) → Botcake sends that reply; the page stays; the probe count starts over | `test_S_324_4_2_a_failed_probe_is_sent_by_botcake_and_the_page_stays` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.4.3 | edge | A healthy health check alone (70 min) never returns a page switched for send failures | `test_S_324_4_3_a_healthy_health_check_alone_never_returns_a_page_switched_for_send_failures` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.4.4 | edge | A person's provider change after the switch wins: no probe, no auto return | `test_S_324_4_4_a_persons_provider_change_after_the_switch_wins` | 2026-11-29 pass (full suite, bc79ec56) |
 
 ### S-324.5 Botcake fails too (P2)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-324.5.1 | negative | The Botcake try fails with a non-block error → one retry after 1 min, then "failed on both" (three rows, one alert) | `test_S_324_5_1_a_failed_botcake_try_is_retried_once_after_1_minute_then_failed_on_both` | LASTRUN |
-| S-324.5.2 | edge | A page on Botcake with 5 same-error Botcake failures in a row and a sent last gateway probe → back on the gateway (condition botcake_failures) | `test_S_324_5_2_five_same_error_botcake_failures_with_a_working_last_probe_move_the_page_back_to_the_gateway`, `GatewayFailoverPoolTest::test_S_324_5_2_botcake_failures_recorded_by_the_pool_count_toward_the_way_back` | LASTRUN |
-| S-324.5.3 | edge | The same with no working gateway → one alert "no working bot" with the page and error, no switch | `test_S_324_5_3_the_same_without_a_working_gateway_alerts_no_working_bot_and_does_not_move` | LASTRUN |
+| S-324.5.1 | negative | The Botcake try fails with a non-block error → one retry after 1 min, then "failed on both" (three rows, one alert) | `test_S_324_5_1_a_failed_botcake_try_is_retried_once_after_1_minute_then_failed_on_both` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.5.2 | edge | A page on Botcake with 5 same-error Botcake failures in a row and a sent last gateway probe → back on the gateway (condition botcake_failures) | `test_S_324_5_2_five_same_error_botcake_failures_with_a_working_last_probe_move_the_page_back_to_the_gateway`, `GatewayFailoverPoolTest::test_S_324_5_2_botcake_failures_recorded_by_the_pool_count_toward_the_way_back` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.5.3 | edge | The same with no working gateway → one alert "no working bot" with the page and error, no switch | `test_S_324_5_3_the_same_without_a_working_gateway_alerts_no_working_bot_and_does_not_move` | 2026-11-29 pass (full suite, bc79ec56) |
 
 ### S-324.6 Known blocks are shown before a move (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-324.6.1 | negative | A watcher return (healthy 40 min) or a batch move never moves a page with an active known block | `test_S_324_6_1_a_batch_or_watcher_return_never_moves_a_page_with_an_active_known_block` | LASTRUN |
-| S-324.6.2 | happy | The provider switch on /chatbot/pages answers 409 with the block and its date; with the confirm it moves; the page asks the person | `test_S_324_6_2_the_provider_switch_on_chatbot_pages_shows_the_block_and_its_date_and_needs_a_confirm` | LASTRUN |
+| S-324.6.1 | negative | A watcher return (healthy 40 min) or a batch move never moves a page with an active known block | `test_S_324_6_1_a_batch_or_watcher_return_never_moves_a_page_with_an_active_known_block` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.6.2 | happy | The provider switch on /chatbot/pages answers 409 with the block and its date; with the confirm it moves; the page asks the person | `test_S_324_6_2_the_provider_switch_on_chatbot_pages_shows_the_block_and_its_date_and_needs_a_confirm` | 2026-11-29 pass (full suite, bc79ec56) |
 
 ### S-324.7 The rules screen (P2)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-324.7.1 | happy | /chatbot/failover lists the seeded classes and N 5, M 3, probe 30, return 3; the CEO edits (N 2, M 1, #551 tried on Botcake); the next sends follow; others get 403 | `test_S_324_7_1_the_screen_lists_the_seeded_classes_and_numbers_the_ceo_edits_and_the_next_send_follows` | LASTRUN |
-| S-324.7.2 | negative | An invalid N or M (abc, 0, -2, 2.5, blank) is refused; the old value is kept | `test_S_324_7_2_an_invalid_n_or_m_is_refused_and_the_old_value_kept` | LASTRUN |
-| S-324.7.3 | edge | A code seen for the first time shows as "New" with its count and first page, Meta's text cut and masked; the owner is alerted once | `test_S_324_7_3_a_code_seen_for_the_first_time_shows_as_new_with_its_count_and_first_page_and_alerts_once` | LASTRUN |
+| S-324.7.1 | happy | /chatbot/failover lists the seeded classes and N 5, M 3, probe 30, return 3; the CEO edits (N 2, M 1, #551 tried on Botcake); the next sends follow; others get 403 | `test_S_324_7_1_the_screen_lists_the_seeded_classes_and_numbers_the_ceo_edits_and_the_next_send_follows` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.7.2 | negative | An invalid N or M (abc, 0, -2, 2.5, blank) is refused; the old value is kept | `test_S_324_7_2_an_invalid_n_or_m_is_refused_and_the_old_value_kept` | 2026-11-29 pass (full suite, bc79ec56) |
+| S-324.7.3 | edge | A code seen for the first time shows as "New" with its count and first page, Meta's text cut and masked; the owner is alerted once | `test_S_324_7_3_a_code_seen_for_the_first_time_shows_as_new_with_its_count_and_first_page_and_alerts_once` | 2026-11-29 pass (full suite, bc79ec56) |
 
 ### Replay (done-when 4)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-324.R | edge | The Nov 28 21:23 pattern: 15 pages, #2022/1404132 after 202, every send failing → each page on Botcake 3–4 min after its first failure, every failed reply re-sent on Botcake, one burst alert | `test_S_324_replay_nov_28_2123_fifteen_pages_2022_1404132_every_send_failing_move_within_3_to_4_minutes_and_every_reply_is_resent` | LASTRUN |
+| S-324.R | edge | The Nov 28 21:23 pattern: 15 pages, #2022/1404132 after 202, every send failing → each page on Botcake 3–4 min after its first failure, every failed reply re-sent on Botcake, one burst alert | `test_S_324_replay_nov_28_2123_fifteen_pages_2022_1404132_every_send_failing_move_within_3_to_4_minutes_and_every_reply_is_resent` | 2026-11-29 pass (full suite, bc79ec56) |
