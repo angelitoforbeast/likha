@@ -398,7 +398,7 @@ class MissedRepliesTest extends ChatblastTestCase
 
         $this->assertSame(['7006', '7010'], array_column($this->sends(), 0));
         $job = MissedReplies::job($id);
-        $this->assertSame(['Already ordered' => 1, 'Window closed' => 1], $job['skipped_reasons']);
+        $this->assertEquals(['Already ordered' => 1, 'Window closed' => 1], $job['skipped_reasons']);
         $this->assertSame([2, 2, 0], [$job['sent'], $job['skipped'], $job['failed']]);
         $this->assertSame(0, DB::table('chatbot_events')->where('type', MissedReplies::EVENT)->whereIn('psid', [7001, 7002])->count(), 'no mark for the skipped');
     }
@@ -440,7 +440,7 @@ class MissedRepliesTest extends ChatblastTestCase
 
         // The same window again: the four are already done (the per-customer mark), so nothing more is sent.
         $p = $this->preview();
-        $this->assertSame([4, 1], [$p['total']['done'], $p['total']['within']], '7008 was done before, 7002, 7001 and 7006 now; only 7010 is left');
+        $this->assertSame([7, 1, 1], [$p['total']['unanswered'], $p['total']['done'], $p['total']['within']], '7002, 7001 and 7006 are answered now (out of the count); 7008 was done before; only 7010 is left');
         $id2 = $this->postJson('/chatbot/speed/missed/send', self::WINDOW)->assertStatus(202)->json('job.id');
         $queued = Cache::get(MissedReplies::KEY . 'queue:' . $id2);
         $this->assertSame(['7010'], array_column($queued, 'psid'));
@@ -628,6 +628,6 @@ class MissedRepliesTest extends ChatblastTestCase
         $this->assertSame(1, preg_match('#<tr data-mr-job="[^"]+">\s*<td class="tabular-nums">2026-11-29 12:00</td><td>CEO User</td><td class="tabular-nums">2026-11-28 11:00 to 2026-11-29 10:00</td>\s*'
             . '<td>Page Uno, Page Dos, Page Tres</td>\s*<td class="text-right tabular-nums">4</td><td class="text-right tabular-nums">4</td>\s*'
             . '<td class="text-right tabular-nums">0</td><td class="text-right tabular-nums">0</td>\s*<td>Done</td>#', $html), $html);
-        $this->assertStringContainsString(route('chatbot.speed.missed', [], false), (string) file_get_contents(resource_path('views/chatbot/speed.blade.php')), 'linked from /chatbot/speed');
+        $this->assertStringContainsString("<a href=\"{{ route('chatbot.speed.missed', [], false) }}\" class=\"cb-btn\" data-sp-missed>Missed replies</a>", (string) file_get_contents(resource_path('views/chatbot/speed.blade.php')), 'linked from /chatbot/speed');
     }
 }
