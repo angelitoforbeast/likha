@@ -375,6 +375,12 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatbot')->name('chatb
     Route::get('/speed/sequences', [\App\Http\Controllers\ChatbotSpeedController::class, 'sequences'])->middleware('throttle:120,1,chatbot-speed-sequences')->name('speed.sequences');
     // Ang listahan ng Not sent ng Speed (binubuksan kapag binuksan ang kahon nito), mula sa cache ng page.
     Route::get('/speed/not-sent', [\App\Http\Controllers\ChatbotSpeedController::class, 'notSent'])->middleware('throttle:60,1,chatbot-speed-not-sent')->name('speed.not-sent');
+    // Spec 325: ang Missed replies ng Speed: ang preview, ang padala (queued job), ang Stop at ang progress; access gaya ng Speed.
+    Route::get('/speed/missed', [\App\Http\Controllers\ChatbotMissedRepliesController::class, 'index'])->middleware('throttle:30,1,chatbot-speed-missed')->name('speed.missed');
+    Route::get('/speed/missed/preview', [\App\Http\Controllers\ChatbotMissedRepliesController::class, 'previewJson'])->middleware('throttle:30,1,chatbot-speed-missed-preview')->name('speed.missed.preview');
+    Route::post('/speed/missed/send', [\App\Http\Controllers\ChatbotMissedRepliesController::class, 'send'])->middleware('throttle:10,1,chatbot-speed-missed-send')->name('speed.missed.send');
+    Route::post('/speed/missed/stop', [\App\Http\Controllers\ChatbotMissedRepliesController::class, 'stop'])->middleware('throttle:10,1,chatbot-speed-missed-stop')->name('speed.missed.stop');
+    Route::get('/speed/missed/progress', [\App\Http\Controllers\ChatbotMissedRepliesController::class, 'progress'])->middleware('throttle:120,1,chatbot-speed-missed-progress')->name('speed.missed.progress');
     // Live: ang mapa ng ginagawa ng bot ngayon; ang feed ay pino-poll kada 5 segundo ng bawat bukas na tab.
     Route::get('/live', [\App\Http\Controllers\ChatbotLiveController::class, 'index'])->middleware('throttle:60,1,chatbot-live')->name('live');
     Route::get('/live/feed', [\App\Http\Controllers\ChatbotLiveController::class, 'feed'])->middleware('throttle:120,1,chatbot-live-feed')->name('live.feed');
