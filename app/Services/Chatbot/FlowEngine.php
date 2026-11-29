@@ -179,6 +179,7 @@ class FlowEngine
             'start' => ['port' => 'next'],
             'end' => ['port' => null],
             'condition' => $this->condition($c, $run),
+            'condition_set' => $this->conditionSet($node, $c, $run),
             'send' => $this->send($node, $c, $run, $outbox),
             'set' => $this->set($node, $c, $run),
             'ai' => $this->ai($node, $c, $run, $outbox),
@@ -219,17 +220,41 @@ class FlowEngine
 
     private function condition(array $c, FlowRun $run): array
     {
+        $hit = $this->firstMatch($c, $run);
+
+        return $hit === null ? ['port' => 'no', 'note' => 'No row matched'] : ['port' => 'row_' . $hit['number'], 'note' => $hit['note']];
+    }
+
+    /**
+     * Condition + Set field: ang unang tugmang row ang sinusunod. Sariling exit (exit_<id>), o itinatakda ang field at lumalabas
+     * sa iisang "set" ng lahat ng Set field na row. Ang condition event ay bago ang field event, gaya ng dalawang box.
+     */
+    private function conditionSet(array $node, array $c, FlowRun $run): array
+    {
+        $hit = $this->firstMatch($c, $run);
+        $run->event('condition', $node['id'], ['result' => $hit === null ? 'no' : 'row ' . $hit['number']]);
+        if ($hit === null) return ['port' => 'no', 'note' => 'No row matched'];
+        $row = $hit['row'];
+        if (($row['then'] ?? 'set') === 'exit') return ['port' => 'exit_' . ($row['id'] ?? ''), 'note' => $hit['note']];
+        $field = (string) ($row['field'] ?? '');
+
+        return ['port' => 'set', 'note' => $hit['note'] . '; ' . ($field === '' ? 'no field name, nothing set' : $this->setField($node, $field, (string) ($row['text'] ?? ''), $run))];
+    }
+
+    /** @return array{number: int, row: array, note: string}|null ang unang tugmang row (bilang mula 1), o null kapag wala */
+    private function firstMatch(array $c, FlowRun $run): ?array
+    {
         $vars = $run->vars();
         foreach (array_values((array) ($c['rows'] ?? [])) as $i => $row) {
             $name = ChatbotVars::norm(trim((string) ($row['variable'] ?? ''), "{} \t"));
             $subject = trim((string) ($vars[$name] ?? ''));
             $target = trim($run->text((string) ($row['value'] ?? '')));
             if (self::matches((string) ($row['rule'] ?? 'is'), $subject, $target)) {
-                return ['port' => 'row_' . ($i + 1), 'note' => "Row " . ($i + 1) . ": {$name} " . (FlowGraph::RULES[$row['rule']] ?? $row['rule'])];
+                return ['number' => $i + 1, 'row' => $row, 'note' => "Row " . ($i + 1) . ": {$name} " . (FlowGraph::RULES[$row['rule']] ?? $row['rule'])];
             }
         }
 
-        return ['port' => 'no', 'note' => 'No row matched'];
+        return null;
     }
 
     /** Ang mga patakaran ng Condition; hindi case-sensitive ang text. */
@@ -494,14 +519,21 @@ class FlowEngine
                     break;
                 default:
                     if ($field === '') break;
-                    $v = $run->text((string) ($op['value'] ?? ''));
-                    $run->fields->set($field, $v);
-                    $done[] = "set {$field}";
-                    $run->event('field', $node['id'], ['op' => 'set', 'field' => $field, 'value' => $v]);
+                    $done[] = $this->setField($node, $field, (string) ($op['value'] ?? ''), $run);
             }
         }
 
         return ['port' => 'next', 'note' => $done ? implode(', ', $done) : 'No change'];
+    }
+
+    /** Itakda (palitan) ang field sa text na may laman na ang mga variable, at itala; ang ibinabalik ay ang tala ng hakbang. */
+    private function setField(array $node, string $field, string $template, FlowRun $run): string
+    {
+        $v = $run->text($template);
+        $run->fields->set($field, $v);
+        $run->event('field', $node['id'], ['op' => 'set', 'field' => $field, 'value' => $v]);
+
+        return "set {$field}";
     }
 
     /** "Clear AI memory": nakakalimutan ng AI ang usapan hanggang dito (walang binubura), at ang mga napiling field ay binubura. */

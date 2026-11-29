@@ -357,9 +357,10 @@ class ChatbotFlowController extends Controller
         $writers = []; // norm => pangalan at mga node na nagsusulat
         foreach ((array) ($flow->draft()['nodes'] ?? []) as $n) {
             $c = (array) ($n['config'] ?? []);
-            $label = ['send' => 'Send message', 'ai' => 'AI', 'set' => 'Set field'][$n['type'] ?? ''] ?? null;
+            $label = ['send' => 'Send message', 'ai' => 'AI', 'set' => 'Set field', 'condition_set' => 'Condition + Set field'][$n['type'] ?? ''] ?? null;
             $fields = [[$c['save_to'] ?? '', true]];
             foreach ((array) ($c['ops'] ?? []) as $op) $fields[] = [$op['field'] ?? '', in_array($op['op'] ?? 'set', ['set', 'append'], true)];
+            foreach (FlowGraph::setRows($n) as $r) $fields[] = [$r['field'] ?? '', true];
             foreach ($fields as [$f, $writes]) {
                 if (!is_string($f) || ($key = ChatbotVars::norm($f)) === '' || str_starts_with($key, '__')) continue;
                 $writers[$key] ??= ['name' => mb_strtoupper($key), 'by' => []];
