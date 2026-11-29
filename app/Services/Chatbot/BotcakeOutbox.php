@@ -72,10 +72,12 @@ class BotcakeOutbox implements Outbox
         $ref = ChatbotProvider::ref();
         // Spec 324: a page the watcher moved to Botcake for send failures sends one reply per interval through the gateway it
         // left (the probe, GatewayFailover); a probe that fails is sent on Botcake below.
-        if (!$run->test && $type === MessagingProvider::RESPONSE && $provider instanceof BotcakeProvider && ($gw = $this->failover()?->probeGateway($run->pageName)) !== null) {
+        // FlowEngine may have claimed the probe already (it then skipped the Botcake pool).
+        if (!$run->test && $type === MessagingProvider::RESPONSE && $provider instanceof BotcakeProvider && ($gw = $run->probe ?? $this->failover()?->probeGateway($run->pageName)) !== null) {
             $provider = new GatewayProvider($gw);
             $ref = GatewayFailover::probeRef();
         }
+        $run->probe = null;
         $o = $provider->send($run->pageName, $run->pageId, $run->psid(), $messages, $ref, $type);
         // Nasagot ng Forbeast ang chat: ang standby na kopya ng Botcake ay hindi na kailangan (ForbeastWatch).
         if ($o['status'] === 'sent' && $run->chatId !== null && !$run->test && $provider instanceof GatewayProvider) {

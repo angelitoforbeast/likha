@@ -5307,8 +5307,8 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 ### S-324.4 The page comes back when the gateway works (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-324.4.1 | happy | A switched page sends one real reply through the gateway every 30 min; 3 successes in a row → back on the gateway, event switched_back (condition probe, the probe reply ids) | `test_S_324_4_1_one_reply_every_30_minutes_goes_through_the_gateway_and_3_successes_move_the_page_back` | LASTRUN |
-| S-324.4.2 | negative | The probe fails → Botcake sends that reply; the page stays; the probe count starts over | `test_S_324_4_2_a_failed_probe_is_sent_by_botcake_and_the_page_stays` | LASTRUN |
+| S-324.4.1 | happy | A switched page sends one real reply through the gateway every 30 min; 3 successes in a row → back on the gateway, event switched_back (condition probe, the probe reply ids) | `test_S_324_4_1_one_reply_every_30_minutes_goes_through_the_gateway_and_3_successes_move_the_page_back`, `GatewayFailoverPoolTest::test_S_324_4_1_the_probe_goes_through_the_gateway_even_when_the_botcake_pool_sends_the_replies` | LASTRUN |
+| S-324.4.2 | negative | The probe fails (after one sent) → Botcake sends that reply; the page stays; the probe count starts over | `test_S_324_4_2_a_failed_probe_is_sent_by_botcake_and_the_page_stays` | LASTRUN |
 | S-324.4.3 | edge | A healthy health check alone (70 min) never returns a page switched for send failures | `test_S_324_4_3_a_healthy_health_check_alone_never_returns_a_page_switched_for_send_failures` | LASTRUN |
 | S-324.4.4 | edge | A person's provider change after the switch wins: no probe, no auto return | `test_S_324_4_4_a_persons_provider_change_after_the_switch_wins` | LASTRUN |
 
@@ -5316,7 +5316,7 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-324.5.1 | negative | The Botcake try fails with a non-block error → one retry after 1 min, then "failed on both" (three rows, one alert) | `test_S_324_5_1_a_failed_botcake_try_is_retried_once_after_1_minute_then_failed_on_both` | LASTRUN |
-| S-324.5.2 | edge | A page on Botcake with 5 same-error Botcake failures in a row and a sent last gateway probe → back on the gateway (condition botcake_failures) | `test_S_324_5_2_five_same_error_botcake_failures_with_a_working_last_probe_move_the_page_back_to_the_gateway` | LASTRUN |
+| S-324.5.2 | edge | A page on Botcake with 5 same-error Botcake failures in a row and a sent last gateway probe → back on the gateway (condition botcake_failures) | `test_S_324_5_2_five_same_error_botcake_failures_with_a_working_last_probe_move_the_page_back_to_the_gateway`, `GatewayFailoverPoolTest::test_S_324_5_2_botcake_failures_recorded_by_the_pool_count_toward_the_way_back` | LASTRUN |
 | S-324.5.3 | edge | The same with no working gateway → one alert "no working bot" with the page and error, no switch | `test_S_324_5_3_the_same_without_a_working_gateway_alerts_no_working_bot_and_does_not_move` | LASTRUN |
 
 ### S-324.6 Known blocks are shown before a move (P1)

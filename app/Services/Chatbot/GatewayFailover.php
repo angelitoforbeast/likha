@@ -280,6 +280,8 @@ class GatewayFailover
         $page = BotcakeChat::pageMap()[(string) $reply->page_id] ?? null;
         if ($page === null) return null;
         $f += ['code' => null, 'sub' => null, 'token' => null, 'http' => 0, 'kind' => 'meta', 'message' => null];
+        // A probe that failed: the probes in a row start over (the reply itself still goes on Botcake below).
+        if (str_starts_with((string) $reply->client_ref, self::PROBE_REF) && Gateways::valid($reply->via)) $this->probed($page, (string) $reply->via, (int) $reply->id, false);
         $c = $this->classify($f);
         if ($c['new']) $this->noteNew($c, $page, $f['message']);
         if ($c['class'] === 'content') {
@@ -535,6 +537,12 @@ class GatewayFailover
      */
     public function lastSendSwitch(string $page): array
     {
+        // Every Botcake reply asks this: the page's active auto_switch row (cached) settles the usual case without a query.
+        // Only a send_failures switch, or a row that the search below skips over, needs the rows.
+        $active = json_decode((string) $this->settings->get($page, ChatbotFields::PROVIDER, ForbeastWatch::KEY), true);
+        $result = is_array($active) ? ($active['result'] ?? null) : null;
+        if (!($result === ForbeastWatch::SWITCHED && ($active['condition'] ?? null) === self::CONDITION)
+            && !in_array($result, [ForbeastWatch::HELD, ForbeastWatch::CANNOT, ForbeastWatch::RECOVERED, ForbeastSendHealth::ALARM, ForbeastSendHealth::RECOVERED], true)) return [null, []];
         $rows = fn (string $key) => $this->settings->pageQuery($page)->where('provider', ChatbotFields::PROVIDER)->where('key', $key);
         $event = $rows(ForbeastWatch::KEY)->orderByDesc('id')->limit(20)->get()
             ->first(fn ($s) => !ForbeastWatch::alarm($s) && !in_array(json_decode((string) $s->plainValue(), true)['result'] ?? null, [ForbeastWatch::HELD, ForbeastWatch::CANNOT, ForbeastWatch::RECOVERED], true));

@@ -161,7 +161,11 @@ class ForbeastWatch
             $http = (int) ($outcome['http'] ?? 0);
             $c = $fo->classify(GatewayFailover::failureOf($code, $sub, (string) $outcome['error'], $http, $body, null, $http !== 0));
             if ($c['class'] !== 'page_block_check') $fo->count($page, $gw, $c);
-            if ($c['class'] !== 'no_answer') return;
+            if ($c['class'] !== 'no_answer') {
+                // The gateway answered: not a network outage, so the no-answer strikes start over (as below).
+                if ($http !== 0 && $http < 500) $this->reset($page, $gw, 'no_answer');
+                return;
+            }
         }
         $cause = self::cause($code, $sub);
         if ($cause === 'customer' || $cause === 'restricted') return;
