@@ -166,32 +166,46 @@ class RtsProjection
             }
             $r = &$buckets[$key][$cod];
             $r ??= self::emptyCounts();
-            $r['orders']++;
-
-            $class = $asOf ? $this->classAt($o, $now) : self::statusClass($o->status);
-            if ($class === null) {
-                $r['unmatched']++;
-                unset($r);
-                continue;
-            }
-            $r['matched']++;
-            $age = $o->submission_time ? max(0, (int) floor(($now->timestamp - Carbon::parse($o->submission_time, self::TZ)->timestamp) / 86400)) : 0;
-            if ($class === 'D') $r['delivered']++;
-            if ($class === 'R') $r['returned']++;
-            if ($class === 'F') $r['for_return']++;
-            if ($class === 'T') {
-                $r['in_transit']++;
-                $r['transit_age_sum'] += $age;
-                $p = $this->p($rates, $key, $age);
-                if ($p === null) $r['no_rate'] = true; else $r['transit_rts'] += $p;
-            }
-            if (($class === 'D' || $class === 'R') && $age >= self::MAX_AGE) {
-                $r['resolved_old']++;
-                if ($class === 'R') $r['returned_old']++;
-            }
+            $this->tally($r, $o, $now, $rates, $key, $asOf !== null);
             unset($r);
         }
 
+        return $this->finish($buckets, $labels, $daily, $lastAt, $price, $now);
+    }
+
+    /**
+     * Ang bilang ng isang order sa bucket nito (page+item+presyo): orders, at kung may J&T state, ang class nito, ang edad
+     * hanggang $now at ang p(edad) kapag nasa biyahe pa. Iisa ang ginagamit ng rows() at ng dayPart(), kaya pareho ang bilang.
+     */
+    private function tally(array &$r, object $o, Carbon $now, array $rates, string $key, bool $asOf): void
+    {
+        $r['orders']++;
+
+        $class = $asOf ? $this->classAt($o, $now) : self::statusClass($o->status);
+        if ($class === null) {
+            $r['unmatched']++;
+            return;
+        }
+        $r['matched']++;
+        $age = $o->submission_time ? max(0, (int) floor(($now->timestamp - Carbon::parse($o->submission_time, self::TZ)->timestamp) / 86400)) : 0;
+        if ($class === 'D') $r['delivered']++;
+        if ($class === 'R') $r['returned']++;
+        if ($class === 'F') $r['for_return']++;
+        if ($class === 'T') {
+            $r['in_transit']++;
+            $r['transit_age_sum'] += $age;
+            $p = $this->p($rates, $key, $age);
+            if ($p === null) $r['no_rate'] = true; else $r['transit_rts'] += $p;
+        }
+        if (($class === 'D' || $class === 'R') && $age >= self::MAX_AGE) {
+            $r['resolved_old']++;
+            if ($class === 'R') $r['returned_old']++;
+        }
+    }
+
+    /** Mula sa mga bucket: ang mga row (ayon sa $price), ang projection at ang Set RTS / huling nag-set. Ang buntot ng rows(). */
+    private function finish(array $buckets, array $labels, array $daily, array $lastAt, string|array|null $price, Carbon $now): array
+    {
         $rows = [];
         foreach ($buckets as $key => $byPrice) {
             if ($price === null) {
@@ -232,6 +246,95 @@ class RtsProjection
         unset($r);
 
         return $rows;
+    }
+
+    /**
+     * Spec 326: ang mga bilang ng rows() para sa mga order ng isang araw (ts_date = $day), ngayon, kasalukuyang status at
+     * naka-save na rate, para maitago bawat araw at mapagsama sa rowsFromDayParts(). Ang waybill na nasa ibang araw din ay
+     * hiwalay (x): sa range, ang pinakaunang araw nito lang ang bibilang, gaya ng iisang pagbasa ng rows() (ts_date, id).
+     *
+     * @return array{b: array, x: array, l: array} b = itemKey => [presyo => bilang], x = waybill => [k, c, r, l], l = labels
+     */
+    public function dayPart(string $day): array
+    {
+        $now = Carbon::now(self::TZ);
+        $rates = $this->rates();
+        $aliases = new ItemAliasResolver();
+
+        $cross = DB::table('macro_output as mo')
+            ->join('macro_output as m2', 'm2.waybill', '=', 'mo.waybill')
+            ->whereBetween('mo.ts_date', [$day, $day])
+            ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')
+            ->where('m2.ts_date', '!=', $day)
+            ->distinct()->pluck('mo.waybill')->flip()->all();
+
+        $q = DB::table('macro_output as mo')
+            ->leftJoin('from_jnts as j', 'j.waybill_number', '=', 'mo.waybill')
+            ->whereBetween('mo.ts_date', [$day, $day])
+            ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')
+            ->orderBy('mo.id')
+            ->select(['mo.id', 'mo.ts_date', 'mo.COD', 'mo.waybill', 'mo.PAGE', 'mo.ITEM_NAME', 'j.status', 'j.submission_time']);
+
+        $b = [];
+        $x = [];
+        $labels = [];
+        $seen = [];
+        foreach ($q->cursor() as $o) {
+            if (isset($seen[$o->waybill])) continue;
+            $seen[$o->waybill] = true;
+
+            $key = self::itemKey((string) $o->PAGE, (string) $o->ITEM_NAME, $aliases);
+            $label = ['page' => trim((string) $o->PAGE), 'item' => trim((string) $o->ITEM_NAME)];
+            $cod = self::price($o->COD);
+            if (isset($cross[$o->waybill])) {
+                $c = self::emptyCounts();
+                $this->tally($c, $o, $now, $rates, $key, false);
+                $x[(string) $o->waybill] = ['k' => $key, 'c' => $cod, 'r' => $c, 'l' => $label];
+                continue;
+            }
+            $labels[$key] ??= $label;
+            $r = &$b[$key][$cod];
+            $r ??= self::emptyCounts();
+            $this->tally($r, $o, $now, $rates, $key, false);
+            unset($r);
+        }
+
+        return ['b' => $b, 'x' => $x, 'l' => $labels];
+    }
+
+    /**
+     * Spec 326: ang rows($from, $to) (lahat ng presyo) mula sa mga dayPart() ng mga araw ng range: pinagsamang bilang, ang
+     * waybill na nasa ilang araw ay sa pinakaunang araw lang, tapos ang parehong buntot (finish) ng rows().
+     *
+     * @param array<string, array> $parts day => dayPart()
+     */
+    public function rowsFromDayParts(array $parts): array
+    {
+        ksort($parts);
+        $buckets = [];
+        $labels = [];
+        $counted = [];
+        $add = function (string $key, int $cod, array $c) use (&$buckets) {
+            if (!isset($buckets[$key][$cod])) {
+                $buckets[$key][$cod] = $c;
+                return;
+            }
+            foreach ($c as $f => $v) $buckets[$key][$cod][$f] = $f === 'no_rate' ? ($buckets[$key][$cod][$f] || $v) : $buckets[$key][$cod][$f] + $v;
+        };
+        foreach ($parts as $p) {
+            foreach ($p['l'] ?? [] as $key => $l) $labels[$key] ??= $l;
+            foreach ($p['b'] ?? [] as $key => $byCod) {
+                foreach ($byCod as $cod => $c) $add((string) $key, (int) $cod, $c);
+            }
+            foreach ($p['x'] ?? [] as $wb => $e) {
+                if (isset($counted[$wb])) continue;
+                $counted[$wb] = true;
+                $labels[$e['k']] ??= $e['l'];
+                $add($e['k'], (int) $e['c'], $e['r']);
+            }
+        }
+
+        return $this->finish($buckets, $labels, [], [], null, Carbon::now(self::TZ));
     }
 
     /**

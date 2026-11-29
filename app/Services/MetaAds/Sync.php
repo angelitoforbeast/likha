@@ -350,7 +350,11 @@ class Sync
             'finished_at'       => now(),
         ]);
         DataHealth::recordRefusals($log, 'sync', $refused);
-        if ($tot['inserted'] + $tot['updated'] > 0) \App\Http\Controllers\OwnerPrivateController::bumpCacheVersion();
+        if ($tot['inserted'] + $tot['updated'] > 0) {
+            \App\Http\Controllers\OwnerPrivateController::bumpCacheVersion();
+            // Spec 326: the days of this sync are read again by item-summary, the others stay kept.
+            \App\Services\OwnerPrivate\SummaryDays::adsChanged($days);
+        }
 
         return $log;
     }

@@ -50,6 +50,9 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
     /** True while importRows runs (the Meta sync): its creative text then updates the ad's own row (spec 254). */
     private bool $fromSync = false;
 
+    /** Spec 326: ang mga araw na may binago o idinagdag na row, para ang mga araw lang na iyon ang basahin ulit ng /owner/private. */
+    private array $changedDays = [];
+
     private const CHUNK_SIZE = 2000;
 
     /** ads_manager_reports.headline is varchar(1000) (spec 264): a longer headline is cut, never fails the upload. */
@@ -189,6 +192,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
             // Bagong ads data → invalidate /owner/private cache so users see
             // fresh numbers on next reload. Single sentinel bump, very cheap.
             \App\Http\Controllers\OwnerPrivateController::bumpCacheVersion();
+            \App\Services\OwnerPrivate\SummaryDays::adsChanged(array_keys($this->changedDays));
         } catch (\Throwable $e) {
             if ($log) {
                 $log->update([
@@ -827,6 +831,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                 } else {
                     $this->updated++;
                 }
+                $this->changedDays[$day] = true;
                 $currentByKey["{$day}|{$adId}"] = array_merge($currentRow ?? [], $updateData);
             }
 

@@ -37,6 +37,8 @@ class MacroOutputController extends Controller
             }
         }
         OwnerPrivateController::bumpCacheVersion();
+        // Spec 326: ang luma at bagong ts_date lang ang babasahin ulit ng item-summary.
+        \App\Services\OwnerPrivate\SummaryDays::ordersChanged($dates);
     }
 
     // Returns customers_chat ONLY, plus kung paano ito tumugma (PSID / page + name / name lang)

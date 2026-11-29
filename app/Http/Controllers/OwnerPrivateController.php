@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Models\Cogs;
 use App\Models\FeeSetting;
 use App\Models\SupplyExcludedPage;
+use App\Services\OwnerPrivate\SummaryDays;
 use App\Support\ProfitDayM;
 
 class OwnerPrivateController extends Controller
@@ -100,7 +101,8 @@ class OwnerPrivateController extends Controller
     }
 
     // ═══════════════════════════════════════════════════════════════════════
-    // CACHE LAYER — wraps the heavy data() + itemSummary() endpoints.
+    // CACHE LAYER — wraps the heavy data() endpoint. (itemSummary() keeps its
+    // heavy reads per day in App\Services\OwnerPrivate\SummaryDays since spec 326.)
     //
     // Strategy: read-through cache na may "version" sentinel. Pag may bagong
     // upload (ads_manager_reports, macro_output, from_jnts) or user saves
@@ -270,13 +272,14 @@ class OwnerPrivateController extends Controller
      * Projected RTS% bawat page+item (mga order sa date range ng page). Best effort: kapag pumalya o wala pang J&T table,
      * [] — hindi dapat masira ang page.
      */
-    protected function projectedRtsRows(string $from, string $to): array
+    protected function projectedRtsFromDays(array $parts): array
     {
         if (!Schema::hasTable('from_jnts') || !Schema::hasTable('macro_output')) return [];
 
         try {
-            // Ang date range ng page (order date), para pareho ang panahon ng Set RTS at ng ibang column.
-            return (new \App\Services\RtsProjection())->rows($from, $to);
+            // Ang date range ng page (order date), para pareho ang panahon ng Set RTS at ng ibang column. Spec 326: mula
+            // sa mga araw na naka-imbak (SummaryDays), kapareho ng RtsProjection::rows($from, $to).
+            return (new \App\Services\RtsProjection())->rowsFromDayParts($parts);
         } catch (\Throwable $e) {
             \Log::warning('projectedRtsRows failed: '.$e->getMessage());
             return [];
@@ -305,7 +308,6 @@ class OwnerPrivateController extends Controller
         return (string) $v;
     }
 
-    /** Build a deterministic cache key for itemSummary() given request params. */
     /**
      * Days running per page row (spec 258): from the row's anchor_first_date (when the current primary item became
      * primary) to the payload's end_date, both days counted, capped at today. Added when the response goes out, not
@@ -322,23 +324,6 @@ class OwnerPrivateController extends Controller
             $payload['rows'][$i]['days_running'] = \App\Support\OwnerPrivateColumns::daysRunning(is_string($since) ? $since : null, $end, $today);
         }
         return $payload;
-    }
-
-    private function cacheKeyForItemSummary(Request $request): string
-    {
-        $parts = [
-            'host'  => strtolower((string) $request->getHost()),
-            'start' => (string) $request->input('start_date', ''),
-            'end'   => (string) $request->input('end_date', ''),
-            'date'  => (string) $request->input('date', ''), // legacy single-date param
-            'view'  => strtolower(trim((string) $request->input('view_as', 'ceo'))),
-            'role'  => $this->getNormalizedRole(),
-            // Optional 1D override (?partial_date=YYYY-MM-DD). Null default = no override.
-            // Included sa cache key so different partial dates get separate cache entries.
-            'partial' => (string) $request->input('partial_date', ''),
-        ];
-        return 'owner_private:item_summary:v' . $this->cacheVersion()
-             . ':' . md5(json_encode($parts));
     }
 
     /** Build a deterministic cache key for data() given request params. */
@@ -1711,18 +1696,14 @@ class OwnerPrivateController extends Controller
     {
         $this->checkAccess();
 
-        // ── Cache gate ────────────────────────────────────────────────────
-        // Cached read by default. ?refresh=1 bypasses read pero still writes
-        // fresh data to cache after computing. Cache invalidated by
-        // bumpCacheVersion() (on uploads / saves).
-        $cacheKey = $this->cacheKeyForItemSummary($request);
+        // ── Cache (spec 326) ──────────────────────────────────────────────
+        // The heavy reads (orders, ad spend, J&T counts, projected RTS) are kept per day by SummaryDays; everything
+        // else is read live below, so a save of RTS / COGS / fees / notes needs no invalidation. The whole payload is
+        // no longer cached: its one global version was bumped every few seconds, so it never held. ?refresh=1 reads
+        // the range's days again. async=1 (the /owner/private page): when days are still missing after
+        // owner_private.inline_seconds the answer is 202 "calculating" and owner-private:warm finishes them.
         $bypassCache = (bool) $request->boolean('refresh');
-        if (!$bypassCache) {
-            $cached = Cache::get($cacheKey);
-            if (is_array($cached)) {
-                return response()->json($this->withDaysRunning($cached) + ['_cache' => 'hit']);
-            }
-        }
+        $async = (bool) $request->boolean('async');
 
         $phTz = new \DateTimeZone('Asia/Manila');
         $today = (new \DateTime('now', $phTz))->format('Y-m-d');
@@ -1786,10 +1767,6 @@ class OwnerPrivateController extends Controller
 
         $host = strtolower((string) $request->getHost());
 
-        $driver = DB::getDriverName();
-        $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
-        $quote  = fn(string $col) => $driver === 'pgsql' ? '"'.$col.'"' : '`'.$col.'`';
-
         $pickCol = function (string $table, array $candidates) {
             foreach ($candidates as $c) {
                 if (Schema::hasColumn($table, $c)) return $c;
@@ -1797,42 +1774,8 @@ class OwnerPrivateController extends Controller
             return null;
         };
 
-        $castMoney = fn(string $expr) => $driver === 'pgsql'
-            ? "COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(($expr)::text, ''), '[^0-9\\.\\-]', '', 'g'), '')::numeric, 0)"
-            : "CAST(REPLACE(REPLACE(REPLACE(COALESCE($expr,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
-
-        // ── column detection ──────────────────────────────────────────────────
-        $pageCol   = $pickCol('macro_output', ['PAGE','page','page_name','Page']) ?? 'PAGE';
-        $itemCol   = $pickCol('macro_output', ['ITEM_NAME','item_name','ITEM','item']) ?? 'ITEM_NAME';
-        $statusCol = $pickCol('macro_output', ['STATUS','status','Status']) ?? 'STATUS';
-        $hasTsDate = Schema::hasColumn('macro_output', 'ts_date');
-
-        $moPage   = 'mo.'.$quote($pageCol);
-        $moItem   = 'mo.'.$quote($itemCol);
-        $moStatus = 'mo.'.$quote($statusCol);
-
-        $statusNorm = "LOWER(REPLACE(REPLACE($trimFn($moStatus),' ',''),'_',''))";
-        $pageTrim   = "$trimFn(COALESCE($moPage,''))";
-        $pageKey    = "LOWER($pageTrim)";
-        $itemTrim   = "$trimFn(COALESCE($moItem,''))";
-
-        // ── date expression ───────────────────────────────────────────────────
-        if ($hasTsDate) {
-            $dateExpr = 'DATE(mo.ts_date)';
-        } else {
-            $tsCol = $pickCol('macro_output', ['TIMESTAMP','timestamp']) ?? 'created_at';
-            $tsRef = 'mo.'.$quote($tsCol);
-            if ($driver === 'mysql') {
-                $dateExpr = "COALESCE(DATE(STR_TO_DATE($tsRef,'%H:%i %d-%m-%Y')),DATE(STR_TO_DATE($tsRef,'%H:%i %m-%d-%Y')),DATE(mo.`created_at`))";
-            } else {
-                $dateExpr = "DATE(COALESCE(TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI DD-MM-YYYY'),TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI MM-DD-YYYY'),mo.\"created_at\"))";
-            }
-        }
-        // "$dateExpr BETWEEN from AND to" on macro_output. With ts_date (spec 261) a range on
-        // the indexed column comes first, so it is not a full scan; same rows.
-        $moDayIn = fn ($q, string $from, string $to) => $hasTsDate
-            ? self::whereDayIn($q, 'mo.ts_date', $dateExpr, $from, $to)
-            : $q->whereRaw("$dateExpr BETWEEN ? AND ?", [$from, $to]);
+        // The macro_output, ads_manager_reports and from_jnts queries (column detection, date expression, money cast)
+        // live in SummaryDays since spec 326, one day (or a run of days) at a time, with the same SQL.
 
         // ── fee rates ─ no fallback ──────────────────────────────────────────
         $codFeeRate    = FeeSetting::getRate('cod_fee_rate',           $host, $date);
@@ -1848,11 +1791,6 @@ class OwnerPrivateController extends Controller
         }
         // SF_M (PROF(1D)-M lang) — walang 422: kapag wala, null lang ang -M column.
         $shippingFeeM = FeeSetting::getRate('shipping_fee_per_order_m', $host, $date);
-
-        // ── COD column detection ───────────────────────────────────────────────
-        $codCol   = $pickCol('macro_output', ['COD','cod','Cod']) ?? 'COD';
-        $moCod    = 'mo.'.$quote($codCol);
-        $codClean = $castMoney($moCod);
 
         // ── ANCHOR PRIMARY ITEMS ─────────────────────────────────────────────
         // Anchor on END_DATE by default. Kapag may $partialDate at nasa future
@@ -1909,32 +1847,63 @@ class OwnerPrivateController extends Controller
             $distinctItemsByPage[$pk][$ik] = true;
         }
 
+        // ── The heavy reads, per day (spec 326) ─────────────────────────────
+        // Orders and ad spend over $loadStart..$loadEnd, the projection over the range, the J&T counts over
+        // end-60..end-1 (SummaryDays::need). Days already kept come from the cache; today is always current.
+        $need = SummaryDays::need($startDate, $endDate, $partialDate);
+        $rangeLabel = SummaryDays::label($startDate, $endDate, $partialDate);
+        if ($bypassCache) {
+            foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
+        }
+        $summaryDays = app(SummaryDays::class);
+        if ($async) {
+            // One computation per range at a time: when the warm (or another open) is on it, just report.
+            $lock = SummaryDays::lock($rangeLabel);
+            $mine = $lock->get();
+            try {
+                $loaded = $summaryDays->load($need, $mine ? (float) config('owner_private.inline_seconds', 5) : 0.0);
+            } finally {
+                if ($mine) $lock->release();
+            }
+            if ($loaded['missing']) {
+                SummaryDays::want($rangeLabel, $need);
+                return response()->json([
+                    'status'     => 'calculating',
+                    'ready'      => $loaded['ready'],
+                    'total'      => $loaded['total'],
+                    'start_date' => $startDate,
+                    'end_date'   => $endDate,
+                ], 202);
+            }
+        } else {
+            // Callers that wait for one answer (the /item pages) get every missing day computed now, as before.
+            $loaded = $summaryDays->load($need, null);
+        }
+        // Recent days older than fresh_minutes: served now, read again by the warm.
+        if ($loaded['stale']) SummaryDays::want($rangeLabel, $need);
+        $dayParts = $loaded['parts'];
+
         // ── Enrich anchors with proceed_orders + COD range (per date, per page) ───
-        // Query macro_output grouped by (page_key, raw item label, date) so we can
-        // canonicalize via ItemAliasResolver below — aliased variants collapse into
-        // one canonical bucket, matching the alias-aware primary_item_key stored in
-        // daily_page_primary_item.
-        $statRows = DB::table('macro_output as mo')
-            ->where(fn ($q) => $moDayIn($q, $loadStart, $loadEnd))
-            ->whereRaw("$pageTrim != ''")
-            ->selectRaw("
-                $dateExpr AS d,
-                $pageKey AS page_key,
-                $itemTrim AS item_raw,
-                COUNT(*) AS orders_live,
-                SUM(CASE WHEN $statusNorm = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders,
-                MAX($codClean) AS max_cod,
-                MIN(CASE WHEN $codClean > 0 THEN $codClean ELSE NULL END) AS min_cod
-            ")
-            ->groupByRaw("$dateExpr, $pageKey, $itemTrim")
-            ->get();
+        // macro_output grouped by (date, page_key, raw item label) — SummaryDays' orders
+        // part — so we can canonicalize via ItemAliasResolver below: aliased variants
+        // collapse into one canonical bucket, matching the alias-aware primary_item_key
+        // stored in daily_page_primary_item.
+        $statRows = [];
+        foreach ($dayParts['orders'] as $d => $dayRows) {
+            foreach ($dayRows as [$pk, $itemRaw, $ordersLive, $proceed, $maxCod, $minCod]) {
+                $statRows[] = (object) [
+                    'd' => $d, 'page_key' => $pk, 'item_raw' => $itemRaw, 'orders_live' => $ordersLive,
+                    'proceed_orders' => $proceed, 'max_cod' => $maxCod, 'min_cod' => $minCod,
+                ];
+            }
+        }
 
         // statByKeyDate[page_key||canonical_item_key][date] = aggregated stats
         // Canonical key collapses aliased variants (e.g. "II" + "VII" → same family);
         // on hosts with zero mappings, canonical == raw normalized key → unchanged.
         $aliases = new \App\Services\ItemAliasResolver();
         $rtsSetByMap = $this->rtsSetByMap($date, $aliases);
-        $rtsProj = $this->projectedRtsRows($startDate, $endDate);
+        $rtsProj = $this->projectedRtsFromDays($dayParts['projection']);
         $analystRts = (new \App\Services\AnalystRts())->all();
         $analystAcc = $this->analystAccuracy();
         $statByKeyDate = [];
@@ -1964,13 +1933,10 @@ class OwnerPrivateController extends Controller
         // ── Count unresolved slices (pages seen in range but no anchor) ──
         // Range extended to $loadEnd so pages na may activity sa partial_date
         // (but tied/unresolved sa anchor date) ay tama pa rin ang skipped count.
-        $pagesSeenRows = DB::table('macro_output as mo')
-            ->where(fn ($q) => $moDayIn($q, $loadStart, $loadEnd))
-            ->whereRaw("$pageTrim != ''")
-            ->selectRaw("$pageKey AS page_key")
-            ->groupByRaw("$pageKey")
-            ->get();
-        $pagesSeen = array_map(fn($r) => (string)$r->page_key, $pagesSeenRows->all());
+        // The pages of the orders part: the same rows (load range, non-empty page) as the old GROUP BY page,
+        // in the sorted order sqlite's GROUP BY gave.
+        $pagesSeen = array_values(array_unique(array_map(fn ($r) => (string) $r->page_key, $statRows)));
+        sort($pagesSeen, SORT_STRING);
         // Exclude manually-excluded pages from the "skipped" count (they are intentionally out, not unresolved)
         $pagesSeen = array_values(array_filter($pagesSeen, fn($pk) => !isset($excludedSet[$pk])));
         $skippedPages = array_values(array_diff($pagesSeen, array_keys($anchorByPage)));
@@ -1979,20 +1945,12 @@ class OwnerPrivateController extends Controller
         // ── Per-page, per-date adspent (for summing across included dates only) ─────
         // Loaded for $loadStart..$loadEnd to include partial_date data if outside range.
         // Aggregation loop filters down to [startDate, endDate] sums.
-        $castSpend = $castMoney('amount_spent_php');
-        $adsRows = DB::table('ads_manager_reports')
-            ->where(fn ($q) => self::whereDayIn($q, 'day', 'DATE(day)', $loadStart, $loadEnd))
-            ->selectRaw("
-                DATE(day) AS d,
-                LOWER($trimFn(COALESCE(page_name,''))) AS page_key,
-                SUM($castSpend) AS adspent
-            ")
-            ->groupByRaw("DATE(day), LOWER($trimFn(COALESCE(page_name,'')))")
-            ->get();
-        // adsByDate[page_key][date] = adspent
+        // adsByDate[page_key][date] = adspent (SummaryDays' ads part: per DATE(day), page)
         $adsByDate = [];
-        foreach ($adsRows as $r) {
-            $adsByDate[(string)$r->page_key][(string)$r->d] = (float)$r->adspent;
+        foreach ($dayParts['ads'] as $d => $byPage) {
+            foreach ($byPage as $pk => $spent) {
+                $adsByDate[(string)$pk][(string)$d] = (float)$spent;
+            }
         }
         // adsMap[page_key] = total adspent (used only in single-date back-compat paths below).
         $adsMap = [];
@@ -2330,40 +2288,19 @@ class OwnerPrivateController extends Controller
         // Grouped by psm.PAGE + fj.item_name + ROUND(cod) → keyed as page_key||item_key||cod_int.
         // RTS% = rts / total, total = rts + delivered + in-transit (simple total denominator).
         $jntStatsMap = []; // "page_key||item_key||cod_int" → stats
-        $jntFrom = date('Y-m-d', strtotime($date.' -60 days'));
-        $jntTo   = date('Y-m-d', strtotime($date.' -1 day'));   // exclude selected date itself
+        // Window end-60..end-1 (the selected date itself excluded): SummaryDays::need gives these days of the jnt
+        // part, each the old query for one submission day (through the indexed sender_norm), summed here as before.
 
         try {
-            $jntCodClean = "CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
-            $jntRows = DB::table('from_jnts as fj')
-                ->join('page_sender_mappings as psm', function ($join) {
-                    $join->on(
-                        DB::raw("LOWER(TRIM(COALESCE(fj.sender,'')))"),
-                        '=',
-                        DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))")
-                    );
-                })
-                ->where(fn ($q) => self::whereDayIn($q, 'fj.submission_time', 'DATE(fj.submission_time)', $jntFrom, $jntTo))
-                ->whereRaw("TRIM(COALESCE(fj.sender,'')) != ''")
-                ->whereRaw("TRIM(COALESCE(fj.item_name,'')) != ''")
-                ->whereNotNull('fj.status')
-                ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
-                ->selectRaw("
-                    LOWER(TRIM(COALESCE(psm.`PAGE`,'')))    AS page_key,
-                    LOWER(TRIM(COALESCE(fj.item_name,'')))  AS item_key,
-                    ROUND($jntCodClean)                     AS cod_val,
-                    COUNT(*) AS total,
-                    SUM(CASE
-                        WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1
-                        WHEN TRIM(COALESCE(fj.rts_reason,'')) <> ''
-                             AND LOWER(fj.status) NOT LIKE '%delivered%'
-                             AND LOWER(fj.status) NOT LIKE '%returned%' THEN 1
-                        ELSE 0 END) AS rts_cnt,
-                    SUM(CASE WHEN LOWER(fj.status) LIKE '%delivered%' THEN 1 ELSE 0 END) AS del_cnt,
-                    SUM(CASE WHEN LOWER(fj.status) LIKE '%transit%'   THEN 1 ELSE 0 END) AS transit_cnt
-                ")
-                ->groupByRaw("LOWER(TRIM(COALESCE(psm.`PAGE`,''))) , LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND($jntCodClean)")
-                ->get();
+            $jntRows = [];
+            foreach ($dayParts['jnt'] as $dayRows) {
+                foreach ($dayRows as [$pk, $ik, $codVal, $total, $rtsCnt, $delCnt, $transitCnt]) {
+                    $jntRows[] = (object) [
+                        'page_key' => $pk, 'item_key' => $ik, 'cod_val' => $codVal, 'total' => $total,
+                        'rts_cnt' => $rtsCnt, 'del_cnt' => $delCnt, 'transit_cnt' => $transitCnt,
+                    ];
+                }
+            }
             foreach ($jntRows as $r) {
                 // Canonicalize item_name via alias resolver — combines variants
                 // (e.g. "ALAGAPAMILYA-II" + "ALAGAPAMILYA-VII") under one bucket
@@ -2975,11 +2912,10 @@ class OwnerPrivateController extends Controller
             'partial_date'   => $partialDate,
         ];
 
-        // Write to cache (read-through). Forever — invalidated only by
-        // bumpCacheVersion() or explicit refresh from user.
-        Cache::forever($cacheKey, $payload);
+        // hit = no heavy table was read for this answer (every day came from SummaryDays' cache).
+        $cacheState = $bypassCache ? 'refresh' : ($loaded['computed'] > 0 ? 'miss' : 'hit');
 
-        return response()->json($this->withDaysRunning($payload) + ['_cache' => $bypassCache ? 'refresh' : 'miss']);
+        return response()->json($this->withDaysRunning($payload) + ['_cache' => $cacheState]);
     }
 
     public function saveItemSetting(Request $request)
