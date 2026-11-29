@@ -10,7 +10,7 @@ use InvalidArgumentException;
  */
 class FlowGraph
 {
-    public const TYPES = ['start', 'condition', 'send', 'set', 'ai', 'clear_ai', 'sheet', 'encode_order', 'upload_macro', 'encode_macro', 'sequence', 'webhook', 'end'];
+    public const TYPES = ['start', 'condition', 'condition_set', 'send', 'set', 'ai', 'clear_ai', 'sheet', 'encode_order', 'upload_macro', 'encode_macro', 'sequence', 'webhook', 'end'];
 
     /** Ang mga cell A..H ng Encode order (ang I ay status, laging blangko): ang pangalan sa config. */
     public const ENCODE_FIELDS = ['date', 'page', 'name', 'phone', 'input', 'shop', 'extracted', 'price'];
@@ -31,7 +31,7 @@ class FlowGraph
     public const MAX_NODES = 200;
     public const MAX_EDGES = 1000;
     public const MAX_ITEMS = 10;     // Send message
-    public const MAX_ROWS = 20;      // Condition at Set field
+    public const MAX_ROWS = 20;      // Condition, Set field at Condition + Set field
     public const MAX_COLUMNS = 50;   // Google Sheet
     public const MAX_TEXT = 2000;    // isang text, value o template
     public const MAX_PROMPT = 10000;
@@ -45,7 +45,8 @@ class FlowGraph
     public const MAX_PAYLOAD = 1000;
     public const BUTTON_TYPES = ['postback', 'web_url'];
     // Ang id ng button o quick reply (ginagawa ng editor, hindi galing sa title o puwesto): ang port nito ay tap_<id>. Ang D:
-    // ang $ ay hindi tumatanggap ng newline sa dulo (gaya ng ChatbotButtons sa editor).
+    // ang $ ay hindi tumatanggap ng newline sa dulo (gaya ng ChatbotButtons sa editor). Ganito rin ang id ng bawat row ng
+    // Condition + Set field: ang sariling exit nito ay exit_<id>.
     public const TAP_ID = '/^[a-z0-9]{6,16}$/D';
 
     /** Ang mga port na palabas ng node, ayon sa uri at config. */
@@ -56,6 +57,7 @@ class FlowGraph
         return match ($node['type'] ?? '') {
             'start', 'set', 'sequence', 'clear_ai' => ['next'],
             'condition' => array_merge(array_map(fn ($i) => 'row_' . ($i + 1), array_keys(array_values((array) ($config['rows'] ?? [])))), ['no']),
+            'condition_set' => array_merge(array_keys(self::exitPorts((array) ($config['rows'] ?? []))), self::setRows($node) ? ['set'] : [], ['no']),
             'send' => !empty($config['wait']) ? array_merge(['reply'], array_keys(self::tapPorts((array) ($config['items'] ?? []))), self::skipMinutes($config) ? ['skipped'] : []) : ['continue'],
             'ai' => ['success', 'failed'],
             'sheet', 'encode_order', 'upload_macro', 'webhook' => ['next', 'failed'],
@@ -80,6 +82,29 @@ class FlowGraph
         }
 
         return $out;
+    }
+
+    /** Ang mga sariling exit ng isang Condition + Set field, sa ayos ng mga row: exit_<id> => ang row (ang may tamang id lang). */
+    public static function exitPorts(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $r) {
+            if (!is_array($r) || ($r['then'] ?? 'set') !== 'exit' || !is_string($r['id'] ?? null) || !preg_match(self::TAP_ID, $r['id'])) continue;
+            $out['exit_' . $r['id']] ??= $r;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Ang mga row ng Condition + Set field na nagse-set ng field: puwesto (mula 0) => ang row; [] sa ibang uri ng node. Ang
+     * row na may sariling exit ay hindi kasama, kahit may naiwang field at text.
+     */
+    public static function setRows(array $node): array
+    {
+        if (($node['type'] ?? '') !== 'condition_set') return [];
+
+        return array_filter(array_values((array) ($node['config']['rows'] ?? [])), fn ($r) => is_array($r) && ($r['then'] ?? 'set') !== 'exit');
     }
 
     /** Isang bagong flow: Start lang. */
@@ -141,12 +166,21 @@ class FlowGraph
         // "Counts as an order" (Results): naka-save lang kapag naka-tick, kaya ang lumang graph ay hindi nagbabago.
         $order = in_array($type, ['send', 'set', 'sheet', 'encode_order', 'upload_macro'], true) && !empty($c['counts_order']) ? ['counts_order' => true] : [];
 
+        // Ang IF ng isang row: pareho sa Condition at sa Condition + Set field.
+        $if = fn (array $r) => [
+            'variable' => $text($r['variable'] ?? '', 100),
+            'rule' => array_key_exists($r['rule'] ?? '', self::RULES) ? $r['rule'] : 'is',
+            'value' => $text($r['value'] ?? ''),
+        ];
+
         return $order + match ($type) {
-            'condition' => ['rows' => array_values(array_map(fn ($r) => [
-                'variable' => $text($r['variable'] ?? '', 100),
-                'rule' => array_key_exists($r['rule'] ?? '', self::RULES) ? $r['rule'] : 'is',
-                'value' => $text($r['value'] ?? ''),
-            ], array_slice(array_filter((array) ($c['rows'] ?? []), 'is_array'), 0, self::MAX_ROWS)))],
+            'condition' => ['rows' => array_values(array_map($if, array_slice(array_filter((array) ($c['rows'] ?? []), 'is_array'), 0, self::MAX_ROWS)))],
+            'condition_set' => ['rows' => self::rowIds(array_values(array_map(fn ($r) => ['id' => $r['id'] ?? null]
+                + $if(['rule' => is_string($r['rule'] ?? null) ? $r['rule'] : 'is'] + $r) + [
+                    'then' => ($r['then'] ?? '') === 'exit' ? 'exit' : 'set',
+                    'field' => $field($r['field'] ?? ''),
+                    'text' => $text($r['text'] ?? ''),
+                ], array_slice(array_filter((array) ($c['rows'] ?? []), 'is_array'), 0, self::MAX_ROWS))), $id)],
             'send' => [
                 'items' => self::uniqueTapIds(array_values(array_map(fn ($i) => self::cleanTaps($i, $id, [
                     'type' => ($i['type'] ?? '') === 'image' ? 'image' : 'text',
@@ -257,6 +291,28 @@ class FlowGraph
         return $items;
     }
 
+    /**
+     * Ang mga row ng Condition + Set field, bawat isa ay may tamang id na hindi umuulit sa step. Ang kulang, sira o umulit na
+     * id ay pinapalitan (ang unang may-ari ang nagtatago nito at ng wire nito) ng galing sa step at puwesto, hindi random:
+     * ikinukumpara ang malinis na graph (draft at Publish), kaya ang parehong input ay dapat laging pareho ang kalalabasan.
+     */
+    private static function rowIds(array $rows, string $node): array
+    {
+        $taken = [];
+        $repair = [];
+        foreach ($rows as $i => $r) {
+            if (is_string($r['id']) && preg_match(self::TAP_ID, $r['id']) && !isset($taken[$r['id']])) $taken[$r['id']] = true;
+            else $repair[] = $i;
+        }
+        foreach ($repair as $i) {
+            for ($try = 0; isset($taken[$new = substr(md5($node . ':' . $i . ':' . $try), 0, 8)]); $try++);
+            $taken[$new] = true;
+            $rows[$i]['id'] = $new;
+        }
+
+        return $rows;
+    }
+
     /** Ang default na payload ng isang title: naka-uppercase, bawat pagitan na hindi letra o numero ay _ ("Oo po!" → OO_PO). */
     public static function payloadFor(string $title): string
     {
@@ -267,12 +323,16 @@ class FlowGraph
 
     /**
      * Ang kulang na hindi hinaharang ng pag-save ng draft pero hinaharang ng Publish: ang Encode order na gagamit ng sheet
-     * (kasabay na sulat o "Write to Google Sheet instead") na walang tamang link. Null kapag wala.
+     * (kasabay na sulat o "Write to Google Sheet instead") na walang tamang link, o ang Set field na row na walang field.
+     * Null kapag wala.
      */
     public static function publishProblems(array $graph): ?string
     {
         foreach ($graph['nodes'] ?? [] as $n) {
             if (($n['type'] ?? '') === 'send' && ($p = self::tapProblem((array) ($n['config']['items'] ?? [])))) return 'Send message step ' . $n['id'] . ' ' . $p;
+            foreach (self::setRows($n) as $i => $r) {
+                if (($r['field'] ?? '') === '') return 'Condition + Set field step ' . $n['id'] . ', row ' . ($i + 1) . ': "Set field" needs a field name.';
+            }
             if (($n['type'] ?? '') === 'webhook') {
                 $dest = (string) ($n['config']['destination'] ?? '');
                 if ($dest === '') return 'Webhook step ' . $n['id'] . ' needs a destination.';

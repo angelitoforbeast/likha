@@ -408,8 +408,11 @@ class BotcakeSendQueue
     public const SEQUENCE = 'sequence';
     public const SEQUENCE_PRIORITY = 3;
     public const SEQUENCE_SECONDS = 25 * 3600; // talaan lang: ang sequence ticket ay hindi nabibigo dahil huli (ang 24 oras ay sinusuri bago ang tawag)
-    /** Ang mga node na walang epekto kapag inulit ang step mula sa Start (allowlist; ang Set ay set o clear lang). */
-    public const REPEATABLE = ['start', 'condition', 'send', 'end'];
+    /**
+     * Ang mga node na walang epekto kapag inulit ang step mula sa Start (allowlist; ang Set ay set o clear lang, at ang
+     * Condition + Set field ay laging set lang).
+     */
+    public const REPEATABLE = ['start', 'condition', 'condition_set', 'send', 'end'];
 
     /** May table na (naka-memo sa app kapag mayroon na: tinatawag ito sa bawat step at padala). */
     public static function hasTable(): bool

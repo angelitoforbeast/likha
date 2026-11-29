@@ -107,7 +107,7 @@ class ConditionSetEditorTest extends ChatblastTestCase
             $this->assertSame(FlowGraph::ports(['type' => 'condition_set', 'config' => ['rows' => $sets[$i]]]), $ports, 'set ' . $i);
         }
 
-        $graph = ['nodes' => [['id' => 'n2', 'type' => 'condition_set', 'config' => ['rows' => [['id' => 'keep0001'], ['id' => 'keep0001'], ['id' => 'BAD ID'], []]]],
+        $graph = ['nodes' => [['id' => 'n2', 'type' => 'condition_set', 'config' => ['rows' => [['id' => 'keep0001'], ['id' => 'keep0001'], ['id' => 'BAD ID'], ['value' => 'no id']]]],
             ['id' => 'n3', 'type' => 'condition', 'config' => ['rows' => [['variable' => 'x']]]]], 'edges' => []];
         $out = $this->calls([['withIds', $graph]])[0];
         $ids = array_column($out['nodes'][0]['config']['rows'], 'id');

@@ -191,7 +191,7 @@ class ChatbotPageCheck
                 foreach ([$f->graph, $f->draft_graph] as $g) {
                     foreach ((array) ($g['nodes'] ?? []) as $n) {
                         $c = (array) ($n['config'] ?? []);
-                        foreach ([$c['save_to'] ?? '', ...array_column((array) ($c['ops'] ?? []), 'field'), ...(array) ($c['fields'] ?? [])] as $field) {
+                        foreach ([$c['save_to'] ?? '', ...array_column((array) ($c['ops'] ?? []), 'field'), ...array_column(FlowGraph::setRows($n), 'field'), ...(array) ($c['fields'] ?? [])] as $field) {
                             if (is_string($field) && ($field = ChatbotVars::norm($field)) !== '') $saved[$field] = true;
                         }
                     }
@@ -410,6 +410,8 @@ class ChatbotPageCheck
             return $out;
         }
         if (!is_array($node)) return $out;
+        // Ang row ng Condition + Set field na may sariling exit: ang naiwang text nito ay hindi ginagamit.
+        if (($node['then'] ?? null) === 'exit') unset($node['text']);
         foreach ($node as $k => $v) {
             if ($k === 'variable' && is_string($v)) $out[] = ChatbotVars::norm(trim($v, "{} \t"));
             else array_push($out, ...self::names($v));

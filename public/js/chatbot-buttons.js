@@ -1,5 +1,6 @@
 // Ang mga button at quick reply ng Send message sa editor ng flow: ang mga patakaran ng Messenger na sinusunod ng form
-// (ilan, saan, gaano kahaba) at ang default na payload, gaya ng FlowGraph sa server. Purong function lang ang narito:
+// (ilan, saan, gaano kahaba) at ang default na payload, gaya ng FlowGraph sa server. Narito rin ang mga row ng Condition +
+// Set field (ang id, mga port at buod), dahil pareho ang id nila. Purong function lang ang narito:
 // walang DOM at walang tawag sa server, kaya napapatakbo rin ito ng node para sa mga test.
 // Plain na script ito, hindi module: iisang pangalan lang ang inilalagay nito sa page, ang ChatbotButtons.
 (function (root) {
@@ -101,21 +102,53 @@
     return out;
   }
 
-  // Bawat button at quick reply ng bawat Send ay may tamang id na hindi umuulit sa step (ang kulang, sira o ulit ay pinapalitan).
+  // Bawat button at quick reply ng bawat Send, at bawat row ng Condition + Set field, ay may tamang id na hindi umuulit sa step
+  // (ang kulang, sira o ulit ay pinapalitan).
   function withIds(graph) {
     list(graph && graph.nodes).forEach(function (n) {
-      if (!n || n.type !== 'send' || !n.config) return;
+      if (!n || (n.type !== 'send' && n.type !== 'condition_set') || !n.config) return;
       var seen = {};
+      var fix = function (t) {
+        if (!t || typeof t !== 'object') return;
+        if (!validId(t.id) || seen['=' + t.id]) { do { t.id = newId(); } while (seen['=' + t.id]); }
+        seen['=' + t.id] = true;
+      };
+      if (n.type === 'condition_set') { list(n.config.rows).forEach(fix); return; }
       list(n.config.items).forEach(function (it) {
         if (!it) return;
-        list(it.buttons).concat(list(it.quick_replies)).forEach(function (t) {
-          if (!t || typeof t !== 'object') return;
-          if (!validId(t.id) || seen['=' + t.id]) { do { t.id = newId(); } while (seen['=' + t.id]); }
-          seen['=' + t.id] = true;
-        });
+        list(it.buttons).concat(list(it.quick_replies)).forEach(fix);
       });
     });
     return graph;
+  }
+
+  // Ang mga port ng Condition + Set field, gaya ng FlowGraph::ports: ang mga sariling exit sa ayos ng mga row, ang "set" kapag
+  // may row na nagse-set ng field, saka ang "no".
+  function rowPorts(rows) {
+    var out = [], sets = false;
+    list(rows).forEach(function (r) {
+      if (!r || typeof r !== 'object') return;
+      if (r.then !== 'exit') sets = true;
+      else if (validId(r.id) && out.indexOf('exit_' + r.id) < 0) out.push('exit_' + r.id);
+    });
+    return out.concat(sets ? ['set'] : [], ['no']);
+  }
+
+  // Ang buod ng Condition + Set field sa card: ilang row ang nagse-set ng bawat field, hanggang 4 na linya. Ang mga row na may
+  // sariling exit ay nasa card na bilang mga exit nito.
+  function rowSummary(rows) {
+    if (!list(rows).length) return 'Add rows to check';
+    var fields = [], byName = {};
+    list(rows).forEach(function (r) {
+      if (!r || r.then === 'exit') return;
+      var name = String(r.field || '').replace(/[\s_]+/g, ' ').trim(), key = '=' + name.toLowerCase();
+      if (!byName[key]) fields.push(byName[key] = {name: name === '' ? '? (no field name)' : String(r.field).trim(), rows: 0});
+      byName[key].rows++;
+    });
+    var shown = fields.length > 4 ? fields.slice(0, 3) : fields;
+    return shown.map(function (f) {
+      return f.rows + (f.rows === 1 ? ' row sets ' : ' rows set ') + (chars(f.name) > 24 ? cut(f.name, 23) + '…' : f.name);
+    }).concat(shown.length < fields.length ? ['+ ' + (fields.length - shown.length) + ' more fields'] : []).join('\n');
   }
 
   // Ang mga exit ng tap ng isang Send, sa ayos ng form, gaya ng FlowGraph::tapPorts: ang postback at quick reply na may id.
@@ -134,5 +167,6 @@
 
   root.ChatbotButtons = {MAX_BUTTONS: MAX_BUTTONS, MAX_QUICK: MAX_QUICK, MAX_TITLE: MAX_TITLE, MAX_BUTTON_TEXT: MAX_BUTTON_TEXT,
     chars: chars, payloadFor: payloadFor, clampTitle: clampTitle, clampText: clampText, canAddButton: canAddButton, canAddQuick: canAddQuick,
-    needsWait: needsWait, setType: setType, notes: notes, idRule: idRule, newId: newId, withIds: withIds, tapPorts: tapPorts};
+    needsWait: needsWait, setType: setType, notes: notes, idRule: idRule, newId: newId, withIds: withIds, tapPorts: tapPorts,
+    rowPorts: rowPorts, rowSummary: rowSummary};
 })(typeof self !== 'undefined' ? self : this);

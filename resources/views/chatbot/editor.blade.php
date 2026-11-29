@@ -28,6 +28,8 @@
     .nd-b { padding: 6px 10px; color: #475569; max-height: 5.5em; overflow: hidden; white-space: pre-line; word-break: break-word; }
     /* Ang Set field: ang mga linya ng value ay nakikita, hanggang 3 linya. */
     .t-set .nd-b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; padding-bottom: 0; margin-bottom: 6px; }
+    /* Ang Condition + Set field: ang buod nito ay ilang linya lang (ChatbotButtons.rowSummary), kaya buo itong nakikita. */
+    .t-condition_set .nd-b { max-height: none; }
     .nd-p { display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding: 2px 0 2px 10px; color: #334155; }
     .dot { width: 14px; height: 14px; border-radius: 999px; border: 2px solid #64748b; background: #fff; margin-right: -8px; cursor: crosshair; flex: none; }
     .dot.on { background: #64748b; }
@@ -41,7 +43,7 @@
     #wires .x { cursor: pointer; pointer-events: all; }
     #minimap { position: absolute; right: 8px; bottom: 8px; width: 180px; height: 120px; background: rgb(255 255 255 / .92); border: 1px solid #cbd5e1; border-radius: 8px; cursor: pointer; touch-action: none; }
     @media (max-width: 640px) { #minimap { width: 120px; height: 80px; } }
-    .t-start .nd-h { background: #ecfdf5; } .t-condition .nd-h { background: #fef3c7; } .t-send .nd-h { background: #eff6ff; }
+    .t-start .nd-h { background: #ecfdf5; } .t-condition .nd-h { background: #fef3c7; } .t-condition_set .nd-h { background: #fef3c7; } .t-send .nd-h { background: #eff6ff; }
     .t-set .nd-h { background: #f5f3ff; } .t-ai .nd-h { background: #fdf2f8; } .t-clear_ai .nd-h { background: #fff1f2; } .t-sheet .nd-h { background: #f0fdf4; } .t-encode_order .nd-h { background: #ecfeff; } .t-upload_macro .nd-h { background: #ecfeff; } .t-encode_macro .nd-h { background: #cffafe; } .t-webhook .nd-h { background: #fef9c3; } .t-end .nd-h { background: #f1f5f9; }
 </style>
 @endpush
@@ -93,6 +95,7 @@
     <div class="mb-2 flex flex-wrap items-center gap-2 text-sm">
         <span class="text-xs text-slate-500">Add:</span>
         <button type="button" class="cb-btn cb-btn-sm" data-add="condition">Condition</button>
+        <button type="button" class="cb-btn cb-btn-sm" data-add="condition_set" title="Each row sets a field (all of these leave through one shared exit) or goes to its own exit.">Condition + Set field</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="send">Send message</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="set">Set field</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="ai">AI</button>
@@ -123,7 +126,7 @@
 
     {{-- Ang form ng isang step: modal sa gitna. --}}
     <div id="form-box" class="fixed inset-0 z-50 hidden overflow-y-auto bg-slate-900/30 p-4 sm:p-8" role="dialog" aria-modal="true" aria-labelledby="form-title">
-        <div class="mx-auto w-full max-w-2xl rounded-xl bg-white p-5 text-sm shadow-lg">
+        <div id="form-panel" class="mx-auto w-full max-w-2xl rounded-xl bg-white p-5 text-sm shadow-lg">
             <div class="mb-3 flex items-center justify-between gap-3">
                 <div id="form-title" class="font-semibold"></div>
                 <button type="button" data-form-close class="px-2 text-slate-500 hover:text-slate-800" aria-label="Close">✕</button>
@@ -182,8 +185,8 @@
     const cv = $('cv'), world = $('world'), svg = $('wires');
     const W = 220, NS = 'http://www.w3.org/2000/svg';
     const OPEN = String.fromCharCode(123, 123), CLOSE = String.fromCharCode(125, 125); // hindi isinusulat nang buo: may sariling echo ang Blade
-    const LABEL = {start: 'Start', condition: 'Condition', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', webhook: 'Webhook', sequence: 'Sequence', end: 'End'};
-    const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)'};
+    const LABEL = {start: 'Start', condition: 'Condition', condition_set: 'Condition + Set field', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', webhook: 'Webhook', sequence: 'Sequence', end: 'End'};
+    const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', set: 'field set', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)'};
     let graph = {nodes: [], edges: []}, variables = [], variableGroups = [], rules = {}, sequences = [], webhooks = [];
     let view = {x: 40, y: 40, z: 1}, selWire = null, saveTimer = null, lastField = null;
     // Ang draft: version (para sa check ng dalawang nag-e-edit), kalagayan, at kung may lokal na pagbabagong hindi pa naise-save.
@@ -209,6 +212,7 @@
         switch (n.type) {
             case 'start': case 'set': case 'sequence': case 'clear_ai': return ['next'];
             case 'condition': return [...(c.rows || []).map((_, i) => 'row_' + (i + 1)), 'no'];
+            case 'condition_set': return ChatbotButtons.rowPorts(c.rows);
             case 'send': return c.wait ? ['reply', ...ChatbotButtons.tapPorts(c.items).map(t => t.port), ...(skipMinutes(c) ? ['skipped'] : [])] : ['continue'];
             case 'ai': return ['success', 'failed'];
             case 'sheet': case 'encode_order': case 'upload_macro': case 'webhook': return ['next', 'failed'];
@@ -219,11 +223,10 @@
     // Kapareho ng FlowGraph::skipMinutes at skipLabel.
     const skipMinutes = c => c.skip_after && parseInt(c.skip_after.amount, 10) >= 1 ? parseInt(c.skip_after.amount, 10) * (c.skip_after.unit === 'hours' ? 60 : 1) : 0;
     const skipLabel = m => [Math.floor(m / 60) ? Math.floor(m / 60) + ' h' : '', m % 60 ? m % 60 + ' min' : ''].filter(Boolean).join(' ');
+    const rowLabel = r => (r.variable || '?') + ' ' + (rules[r.rule] || r.rule || '') + (r.value ? ' ' + r.value.split(/\r?\n/)[0].slice(0, 18) : '');
     function portLabel(n, p) {
-        if (p.startsWith('row_')) {
-            const r = (n.config.rows || [])[parseInt(p.slice(4), 10) - 1] || {};
-            return (r.variable || '?') + ' ' + (rules[r.rule] || r.rule || '') + (r.value ? ' ' + r.value.split(/\r?\n/)[0].slice(0, 18) : '');
-        }
+        if (p.startsWith('row_')) return rowLabel((n.config.rows || [])[parseInt(p.slice(4), 10) - 1] || {});
+        if (p.startsWith('exit_')) return rowLabel((n.config.rows || []).find(r => 'exit_' + r.id === p) || {});
         if (p.startsWith('tap_')) return (ChatbotButtons.tapPorts(n.config.items).find(t => t.port === p) || {}).title || '(no title)';
         return PORT_LABEL[p] || p;
     }
@@ -249,6 +252,7 @@
                 return c.destination ? (d ? 'Posts the order to ' + d.name + ' (' + d.format + ')' : 'Posts to a deleted destination') : 'Pick a destination';
             }
             case 'condition': return (c.rows || []).length ? '' : 'Add rows to check';
+            case 'condition_set': return ChatbotButtons.rowSummary(c.rows);
             default: return '';
         }
     }
@@ -529,7 +533,8 @@
 
     // ---- add a step ----
     const DEFAULTS = {
-        condition: {rows: [{variable: 'last_input', rule: 'contains', value: ''}]}, send: {items: [{type: 'text', value: ''}], wait: false, save_to: ''},
+        condition: {rows: [{variable: 'last_input', rule: 'contains', value: ''}]},
+        condition_set: {rows: [{variable: 'last_input', rule: 'contains', value: '', then: 'set', field: '', text: ''}]}, send: {items: [{type: 'text', value: ''}], wait: false, save_to: ''},
         set: {ops: [{op: 'set', field: '', value: '', separator: ', '}]}, ai: {model: 'gpt-4o-mini', system: '', user: OPEN + 'last_input' + CLOSE, history: 100, max_tokens: 250, save_to: '', send: false},
         clear_ai: {fields: []}, sheet: {sheet: '', tab: '', columns: []},
         encode_order: {date: '', page: '', name: '', phone: '', input: '', shop: '', extracted: '', price: '', also_sheet: false, sheet: '', tab: '', on_failure: 'sheet'},
@@ -541,6 +546,7 @@
         const r = cv.getBoundingClientRect(), c = toWorld(r.left + r.width / 2, r.top + r.height / 3);
         const n = {id: 'n' + next, type: b.dataset.add, x: Math.round(c.x - W / 2), y: Math.round(c.y), config: JSON.parse(JSON.stringify(DEFAULTS[b.dataset.add]))};
         if (n.type === 'encode_order' || n.type === 'upload_macro') prefillEncode(n.config);
+        if (n.type === 'condition_set') n.config.rows.forEach(r => r.id = ChatbotButtons.newId());
         graph.nodes.push(n); render(); changed(); openForm(n);
     }));
 
@@ -567,24 +573,57 @@
         draw();
         return box;
     }
+    // Ang IF ng isang row: pareho sa Condition at sa Condition + Set field.
+    const ifRow = r => el('div', {class: 'grid gap-2 sm:grid-cols-3'}, [
+        label('Variable', bind(input({list: listId, maxlength: 100}, r.variable), v => r.variable = v)),
+        label('Rule', bind(el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'}, Object.entries(rules).map(([k, t]) => el('option', {value: k, text: t, selected: r.rule === k}))), v => r.rule = v)),
+        label('Value (contains any of: one per line or comma)', bind(input({tag: 'textarea', rows: 2, maxlength: 2000}, r.value), v => r.value = v)),
+    ]);
     function openForm(n) {
         editing = {n, c: JSON.parse(JSON.stringify(n.config || {}))};
         const c = editing.c, body = $('form-body');
         $('form-title').textContent = LABEL[n.type] + ' · ' + n.id;
         $('form-delete').classList.toggle('hidden', n.type === 'start');
         $('form-duplicate').classList.toggle('hidden', n.type === 'start');
+        // Ang IF at THEN na magkatabi ay mas malapad; ang ibang step ay gaya ng dati.
+        $('form-panel').classList.toggle('max-w-2xl', n.type !== 'condition_set');
+        $('form-panel').classList.toggle('max-w-6xl', n.type === 'condition_set');
         body.replaceChildren();
         body.append(el('datalist', {id: listId}, variables.map(v => el('option', {value: v}))));
         if (n.type === 'start') body.append(el('p', {class: 'text-slate-600', text: 'Every chat that is not waiting for a reply starts here.'}));
         if (n.type === 'end') body.append(el('p', {class: 'text-slate-600', text: 'The run stops here.'}));
         if (n.type === 'condition') {
-            const make = r => el('div', {class: 'grid gap-2 sm:grid-cols-3'}, [
-                label('Variable', bind(input({list: listId, maxlength: 100}, r.variable), v => r.variable = v)),
-                label('Rule', bind(el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'}, Object.entries(rules).map(([k, t]) => el('option', {value: k, text: t, selected: r.rule === k}))), v => r.rule = v)),
-                label('Value (contains any of: one per line or comma)', bind(input({tag: 'textarea', rows: 2, maxlength: 2000}, r.value), v => r.value = v)),
-            ]);
+            const make = r => ifRow(r);
             make.blank = () => ({variable: 'last_input', rule: 'contains', value: ''});
             body.append(el('p', {class: 'text-xs text-slate-500', text: 'The first row that matches wins; none matches → "no match".'}), rowsEditor(c.rows = c.rows || [], make, 20, '+ Row'));
+        }
+        if (n.type === 'condition_set') {
+            const head = text => el('div', {class: 'mb-1 text-xs font-semibold text-slate-600', text});
+            const make = r => {
+                const values = el('div', {class: 'grid gap-2'}, [
+                    label('Customer field', bind(input({list: listId, maxlength: 100, placeholder: 'e.g. address question'}, r.field), v => r.field = v)),
+                    label('Text (variables allowed)', bind(grow(input({tag: 'textarea', rows: 2, maxlength: 2000}, r.text)), v => r.text = v)),
+                ]);
+                const then = el('div');
+                // Ang naisulat na field at text ay naiiwan sa row kapag lumipat sa sariling exit at bumalik.
+                const paint = () => {
+                    const exit = r.then === 'exit';
+                    values.classList.toggle('hidden', exit);
+                    then.className = 'min-w-0 space-y-2 rounded-md border p-2 ' + (exit ? 'border-green-200 bg-green-50' : 'border-blue-200 bg-blue-50');
+                };
+                const pick = el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'},
+                    [el('option', {value: 'set', text: 'Set field', selected: r.then !== 'exit'}), el('option', {value: 'exit', text: 'Go to its own exit', selected: r.then === 'exit'})]);
+                then.append(label('Then', bind(pick, v => { r.then = v; paint(); })), values);
+                paint();
+                return el('div', {class: 'grid gap-2 lg:grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1fr)]'}, [
+                    el('div', {class: 'min-w-0'}, [head('IF'), ifRow(r)]),
+                    el('div', {class: 'hidden self-center text-center text-lg font-bold text-sky-600 lg:block', 'aria-hidden': 'true', text: '→'}),
+                    el('div', {class: 'min-w-0'}, [head('THEN'), then]),
+                ]);
+            };
+            make.blank = () => ({id: ChatbotButtons.newId(), variable: 'last_input', rule: 'contains', value: '', then: 'set', field: '', text: ''});
+            body.append(el('p', {class: 'text-xs text-slate-500', text: 'The first row that matches wins. Every "Set field" row leaves through one shared exit: "field set". None matches → "no match".'}),
+                rowsEditor(c.rows = c.rows || [], make, 20, '+ Row'));
         }
         if (n.type === 'send') {
             // Ang AI-output variable: ang save_to ng mga AI step; ang mensaheng may ganito ay sariling sagot ng AI ang naaalala nito.
