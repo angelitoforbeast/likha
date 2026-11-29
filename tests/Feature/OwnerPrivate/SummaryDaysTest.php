@@ -101,7 +101,11 @@ class SummaryDaysTest extends SummaryDaysTestCase
         });
         $res->assertOk();
         $this->assertNotEmpty($heavy);
-        $this->assertSame(['macro_output'], array_values(array_unique(array_column($heavy, 0))), 'only the orders of the touched day are read again');
+        // The orders and the projection of Nov 28 (macro_output, joined to from_jnts for its status); no ad spend,
+        // no J&T counts (page_sender_mappings), no other day.
+        $this->assertNotContains('ads_manager_reports', array_column($heavy, 0));
+        foreach ($heavy as [, $sql]) $this->assertStringContainsString('macro_output', $sql);
+        foreach ($heavy as [, $sql]) $this->assertStringNotContainsString('page_sender_mappings', $sql);
         $this->assertReadsOnly(self::END, $heavy, 'only Nov 28');
         $this->assertEquals(self::fixture('ceo-30-nov28-import'), self::normal($res->json()));
 
