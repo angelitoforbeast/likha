@@ -78,6 +78,40 @@ class SummaryLoadingTest extends SummaryDaysTestCase
         $this->assertEquals(self::fixture('ceo-30'), self::normal($this->summary('CEO', self::views()['ceo-30'][1])->assertOk()->json()));
     }
 
+    public function test_S_326_3_1_the_warm_runs_every_minute_one_at_a_time_and_skips_a_range_being_computed(): void
+    {
+        config(['owner_private.inline_seconds' => 0]);
+        $this->seedDataset();
+        [$role, $query] = self::views()['ceo-7'];
+        $this->summary($role, $query + ['async' => 1])->assertStatus(202);
+
+        // A second run while one is going: it skips and computes nothing.
+        $held = \Illuminate\Support\Facades\Cache::lock(\App\Console\Commands\OwnerPrivateWarm::LOCK, 60);
+        $this->assertTrue($held->get());
+        $this->assertSame(0, \Illuminate\Support\Facades\Artisan::call('owner-private:warm'));
+        $this->summary($role, $query + ['async' => 1])->assertStatus(202);
+        $held->release();
+
+        // A range an open is computing (its lock held): the warm leaves it for the next run.
+        $range = SummaryDays::lock('2026-11-22|2026-11-28');
+        $this->assertTrue($range->get());
+        \Illuminate\Support\Facades\Artisan::call('owner-private:warm');
+        $this->assertStringContainsString('2026-11-22|2026-11-28: busy', \Illuminate\Support\Facades\Artisan::output());
+        $range->release();
+        $this->artisan('owner-private:warm')->assertSuccessful();
+        $this->summary($role, $query + ['async' => 1])->assertOk();
+
+        \Illuminate\Support\Facades\Artisan::call('schedule:list');   // loads routes/console.php
+        $event = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())
+            ->first(fn ($e) => str_contains((string) $e->command, 'owner-private:warm'));
+        $this->assertNotNull($event);
+        $this->assertSame('* * * * *', $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
+        $this->assertSame(15, $event->expiresAt);
+        $this->assertTrue($event->onOneServer);
+        $this->assertTrue($event->runInBackground);
+    }
+
     public function test_S_326_3_1_the_page_shows_calculating_asks_again_and_fills_in_without_a_reload(): void
     {
         $row = ['page_name' => 'Pahina Alpha', 'page_key' => 'pahina alpha', 'item_name' => '1 x Zorblat Lamp', 'orders' => 3];
