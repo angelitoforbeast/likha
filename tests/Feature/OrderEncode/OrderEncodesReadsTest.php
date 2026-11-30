@@ -6,9 +6,11 @@ use App\Models\MacroOutput;
 use App\Models\OrderEncode;
 use App\Services\Chatbot\FlowRun;
 use App\Services\OrderEncode\Conversation;
+use App\Services\OrderEncode\EncodeWait;
 use App\Services\OrderEncode\FlowEncode;
 use App\Services\OrderEncode\FlowHook;
 use App\Services\OrderEncode\Input;
+use App\Services\OrderEncode\OrderMissing;
 use App\Services\OrderEncode\OrderVars;
 use App\Services\OrderEncode\Upload;
 use Carbon\Carbon;
@@ -19,6 +21,9 @@ use Illuminate\Support\Facades\DB;
  * Spec 335, S-335.2: every order_encodes read that a chatbot reply waits for, called through its real method on one
  * seeded set. It finds the same rows with and without the new indexes, and its plan searches through one of them. The
  * SQL is the one the method ran (the query log), so a changed query is checked too.
+ *
+ * order_missing and FlowEncode::inFlight() came with spec 315. Code without it gives no order_missing, and a reply waits
+ * for busy(), which runs the same read itself. Every other read and expected value is the same with and without it.
  */
 class OrderEncodesReadsTest extends UploadEncodeTestCase
 {
@@ -140,33 +145,53 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
     }
 
     /**
+     * Does the code give order_missing, and does it have FlowEncode::inFlight()? Each must be there exactly when its own
+     * spec 315 class is, so one that is lost by mistake fails here and does not just leave its checks out.
+     * @return array{0: bool, 1: bool}
+     */
+    private function spec315(): array
+    {
+        $missing = in_array('order_missing', OrderVars::NAMES, true);
+        $inFlight = method_exists(FlowEncode::class, 'inFlight');
+        $this->assertSame(class_exists(OrderMissing::class), $missing, 'order_missing is in OrderVars::NAMES exactly when OrderMissing exists');
+        $this->assertSame(class_exists(EncodeWait::class), $inFlight, 'FlowEncode has inFlight() exactly when EncodeWait exists');
+
+        return [$missing, $inFlight];
+    }
+
+    /**
      * The reads, with what each must find and the index and columns its plan must search. "in id order": the index alone gives the
      * newest row, with no sort step. An id is written as the name it was seeded with.
      * @return array<string, array{0: \Closure, 1: mixed, 2: array<int, array{0: string, 1: bool}>}>
      */
     private function reads(): array
     {
+        [$hasMissing, $hasInFlight] = $this->spec315();
         $row = fn (string $name) => $this->ids["row_$name"];
         $name = fn (?int $id) => $id === null ? null : array_search($id, array_filter($this->ids, fn ($k) => !str_starts_with($k, 'row_'), ARRAY_FILTER_USE_KEY), true);
         $vars = fn (int $psid) => array_values(array_intersect_key(OrderVars::read(self::PAGE, (string) $psid), ['order_hold_reason' => 1, 'order_missing' => 1, 'order_encode_state' => 1]));
+        $values = fn (string $reason, string $missing, string $state) => $hasMissing ? [$reason, $missing, $state] : [$reason, $state];
         $macro = [self::MACRO . " (macro_output_id=?", true];
         $run = [self::RUN . " (psid=? AND run_id=?)", true];
         $psid = [self::RUN . " (psid=?)", false]; // the rows of one customer, then a sort
 
         return [
-            // OrderVars::read() (the newest live encode) and basis() (the newest live one that is done and has outputs).
-            'order variables, several encodes' => [fn () => $vars(self::ANA), ['duplicate', '', 'failed'], [$macro, $macro]],
-            'order variables, one encode' => [fn () => $vars(self::BEN), ['', '', 'none'], [$macro, $macro]],
-            'order variables, no encode' => [fn () => $vars(self::CARA), ['', '', 'none'], [$macro, $macro]],
-            'order variables, the newest encode wins' => [fn () => $vars(self::DAN), ['other', '', 'done'], [$macro, $macro]],
+            // OrderVars::read() (the newest live encode) and its hold reason (the newest live one that is done and has outputs).
+            'order variables, several encodes' => [fn () => $vars(self::ANA), $values('duplicate', '', 'failed'), [$macro, $macro]],
+            'order variables, one encode' => [fn () => $vars(self::BEN), $values('', '', 'none'), [$macro, $macro]],
+            'order variables, no encode' => [fn () => $vars(self::CARA), $values('', '', 'none'), [$macro, $macro]],
+            'order variables, the newest encode wins' => [fn () => $vars(self::DAN), $values('other', '', 'done'), [$macro, $macro]],
             // FlowEncode::orderFor(): the newest live encode with a conversation, or the row's own text.
             'orderFor, several encodes' => [fn () => $this->orderFor(self::ANA, $row('ana')), [null, 'ikalawa'], [$macro]],
             'orderFor, an upload not yet encoded' => [fn () => $name($this->orderFor(self::BEN, $row('ben'))[0]), 'ben_upload', [$macro]],
             'orderFor, no encode' => [fn () => $this->orderFor(self::CARA, $row('cara')), [null, ''], [$macro]],
             'orderFor, encodes without a conversation' => [fn () => $this->orderFor(self::DAN, $row('dan')), [null, ''], [$macro]],
-            // FlowEncode::inFlight() and busy().
-            'inFlight, several encodes' => [fn () => $name(FlowEncode::inFlight($row('dan'))?->id), 'dan_running', [$macro]],
-            'inFlight, other modes and finished encodes' => [fn () => $name(FlowEncode::inFlight($row('ana'))?->id), null, [$macro]],
+            // FlowEncode::inFlight() when the code has it, and busy(): the same read, but busy() only says whether there is one.
+            ...($hasInFlight ? [
+                'inFlight, several encodes' => [fn () => $name(FlowEncode::inFlight($row('dan'))?->id), 'dan_running', [$macro]],
+                'inFlight, other modes and finished encodes' => [fn () => $name(FlowEncode::inFlight($row('ana'))?->id), null, [$macro]],
+            ] : []),
+            'busy, other modes and finished encodes' => [fn () => FlowEncode::busy($row('ana')), false, [$macro]],
             'busy, no encode' => [fn () => FlowEncode::busy($row('cara')), false, [$macro]],
             'busy, running' => [fn () => FlowEncode::busy($row('dan')), true, [$macro]],
             // FlowHook::hasNode(): this customer, run, flow and step.
