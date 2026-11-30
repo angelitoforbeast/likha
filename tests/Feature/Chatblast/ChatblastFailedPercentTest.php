@@ -747,10 +747,11 @@ class ChatblastFailedPercentTest extends ChatblastTestCase
     {
         $this->actingAs($this->user());
         $this->failed('Page Alpha', 6, now()->subHours(2));
+        // Ang sent_at ay nasa query nang walang quotes, kaya error talaga (ang nawawalang "steps" ay ginagawang text ng sqlite).
         $broken = function (callable $run) {
-            Schema::table('botcake_messages', fn ($t) => $t->renameColumn('steps', 'steps_gone'));
+            Schema::table('botcake_messages', fn ($t) => $t->renameColumn('sent_at', 'sent_at_gone'));
             $run();
-            Schema::table('botcake_messages', fn ($t) => $t->renameColumn('steps_gone', 'steps'));
+            Schema::table('botcake_messages', fn ($t) => $t->renameColumn('sent_at_gone', 'sent_at'));
         };
 
         // Walang nakaraang resulta: ang page na walang box.
