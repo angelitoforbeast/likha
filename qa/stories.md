@@ -5503,3 +5503,48 @@ Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = fail
 | S-332.2.2 | edge | No from_jnts rows or no mappings → no rows; a database without sender_norm → the same rows for 1, 7 and 31 days | `JntDateFirstTest::test_S_332_2_2_*` | 2026-11-30 pass (targeted, d937160a) |
 | S-332.2.3 | edge | The SQL, with and without sender_norm: the plain submission_time range is inside the grouped from_jnts part, before the join; no DATE() condition, hint or forced order. The plan (SQLite) reads from_jnts once, through idx_from_jnts_submission_time | `JntDateFirstTest::test_S_332_2_3_*` | 2026-11-30 pass (targeted, d937160a) |
 | S-332.2.4 | edge | The ten spec 326 scenarios → the item-summary payload, encoded as the fixture files were, equals each file byte for byte | `JntDateFirstTest::test_S_332_2_4_*` | 2026-11-30 pass (targeted, d937160a) |
+## Slice 333 – Page settings load
+
+### S-333.1 Reads use the page_name index (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-333.1.1 | happy | A seeded set of pages, spellings, providers, keys, secrets, active and inactive rows → `get`, `all`, `allWithIds`, `preload`, `pagesWith`, `pageQuery` and `apiPageName` give the rows of the old code (a copy kept in the tests) | `PageSettingsLoadTest::test_S_333_1_1_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.1.2 | edge | Case, leading, trailing and repeated spaces, accents, an empty name, the all-pages name (also the reserved site pages), digits → the expected rows, written by hand; on MySQL the key plus only the leading spaces that exist are asked for | `PageSettingsLoadTest::test_S_333_1_2_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.1.3 | edge | A page or spelling inserted directly, or a page renamed, by another process → found by the next read once its cache is cleared; `pageQuery` at once | `PageSettingsLoadTest::test_S_333_1_3_*` | 2026-11-30 pass (related folders, bd115266) |
+| S-333.1.4 | happy | No read by page has a function around page_name; the lookup reads page_name only; a hit makes one cache read and a miss one query | `PageSettingsLoadTest::test_S_333_1_4_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.1.5 | happy | Every place that filters page_settings by page is listed, changed or with the reason it needs no change | the list in the result of spec 333 | 2026-11-30 done |
+
+### S-333.2 One writer (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-333.2.1 | happy | `set()` created, replaced and unchanged, `deactivate()`, the history and the first saved spelling → as before; two active rows become one | `PageSettingsLoadTest::test_S_333_2_1_*` | 2026-11-30 pass (related folders, bd115266) |
+| S-333.2.2 | edge | Two writers of one page and key (existing key, new key, new page, same value) → the second waits, sees the row of the first, one row stays active. The lock is held from before the lookup until after the commit, and let go after an error. Another key never waits; a stuck lock only delays a write; no wait inside a transaction | `PageSettingsLoadTest::test_S_333_2_2_*` (4 tests, 7 runs), and real processes on a local MySQL 8.0.42 (in the result) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.2.3 | happy | Every spec 316 test, unchanged → passes | `SupplyCornerReadBackTest` | 2026-11-30 pass (related folders, bd115266) |
+
+### S-333.3 One process fills the cache (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-333.3.1 | happy | Another process is filling, or just finished → the reader takes its result with no query of its own | `PageSettingsLoadTest::test_S_333_3_1_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.3.2 | edge | The filler never finishes → own read within 2 s (real clock, and a frozen app clock); it dies → handed over at once; taking or releasing a lock fails → reads and writes still work | `PageSettingsLoadTest::test_S_333_3_2_*` (4 tests, 5 runs) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.3.3 | edge | A write during the fill → the old value is not in the cache or the memo; a waiting reader never takes a map of an older generation | `PageSettingsLoadTest::test_S_333_3_3_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.3.4 | edge | Inside a transaction → a read neither waits, locks nor stores. The lock names hold only a hash | `PageSettingsLoadTest::test_S_333_3_4_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+
+### S-333.4 The image check saves only a change (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-333.4.1 | happy | Ten checks with the same result (or the same error) → no new row, no settings cache cleared, the same `prints()`; the pages list, the page settings grid and Check again show the newest time | `ImageFlowSavesTest::test_s_333_4_1_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.4.2 | edge | Each change of ok, flow_id, field_id, reasons or error (new, different, gone) → saved once. The order of the JSON keys alone → not saved. A broken or doubled stored value → written again | `ImageFlowSavesTest::test_s_333_4_2_*` (3) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.4.3 | happy | `markFailed()` → saved at once; the next good check → the recovery is saved, also when this process still remembers the old good result | `ImageFlowSavesTest::test_s_333_4_3_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.4.4 | edge | The cached time is lost → the stored time is shown, and sending is the same; an older cached time never hides a newer stored one | `ImageFlowSavesTest::test_s_333_4_4_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+
+### S-333.5 At most one re-check every 15 minutes (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-333.5.1 | happy | 50 failed image flows on one page in 15 minutes, with the re-check done in between → one re-check; a failure after that → another; another page is separate | `ImageFlowSavesTest::test_s_333_5_1_*` | 2026-11-30 pass (related folders, bd115266) |
+| S-333.5.2 | edge | A job that fails, dies, never starts, starts late, or was queued by the old code, or a cache that fails → another re-check about 15 minutes later at most, and checks and sends go on | `ImageFlowSavesTest::test_s_333_5_2_*` (6) | 2026-11-30 pass (related folders, bd115266) |
+| S-333.5.3 | happy | Check again and the nightly check → always run; the re-check that still waits skips, and they never open the 15 minutes early. A new failure after one of them starts its one re-check, as spec 274 pins | `ImageFlowSavesTest::test_s_333_5_3_*` (2) | 2026-11-30 pass (related folders, bd115266) |
+
+### S-333.6 Page check (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-333.6.1 | happy | `prints($page)` → the same prints as with the old filter, with a plain page_name filter; the whole-site form has the same SQL | `ImageFlowSavesTest::test_s_333_6_1_*` | 2026-11-30 pass (related folders, bd115266) |
