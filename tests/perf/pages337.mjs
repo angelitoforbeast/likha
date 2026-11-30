@@ -17,6 +17,7 @@ import {fileURLToPath} from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const work = join(root, 'storage', 'framework', 'testing', 'perf336');
 const results = join(work, 'results337.jsonl');
+const peopleResults = join(work, 'people337.jsonl');
 const args = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const base = (process.argv.find(a => a.startsWith('--base=')) || '').slice(7) || join(root, 'storage', 'framework', 'testing', 'base337');
 const PHP = process.env.PHP || 'C:/Users/Forbeast/.config/herd/bin/php84/php.exe';
@@ -93,8 +94,9 @@ async function speed(state, rounds) {
         },
     };
     const names = Object.keys(kinds);
-    for (let i = 0; i < rounds; i++) {
-        // The order changes with every round.
+    // The order changes with every round, and a new run goes on from the rounds already saved.
+    const before = existsSync(results) ? readFileSync(results, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(r => r.state === state && r.kind === names[0]).length : 0;
+    for (let i = before; i < before + rounds; i++) {
         for (let k = 0; k < names.length; k++) {
             const kind = names[(i + k) % names.length];
             await a.do({do: 'prepare', state});
@@ -106,7 +108,7 @@ async function speed(state, rounds) {
                 requests: rows.length, not_ok: statuses.filter(s => s !== 'ok').length});
             if (kind === 'new ads, all requests') for (const r of rows) save({state, kind: 'new ads, one request', ...Object.fromEntries(Object.entries(r).filter(([k2]) => k2 !== 'answer')), requests: 1, not_ok: 0});
         }
-        process.stderr.write(`${state} round ${i + 1} of ${rounds}\n`);
+        process.stderr.write(`${state} round ${i + 1} (this run: ${i - before + 1} of ${rounds})\n`);
     }
     for (const w of [old, a, b]) await w.end();
 }
@@ -145,6 +147,9 @@ async function people(count) {
         const max = (await monitor.do({do: 'connections'})).max;
         const calculated = (await Promise.all(workers.map(w => w.do({do: 'calculated'}).catch(() => ({list: []}))))).flatMap(r => r.list).sort((x, y) => x[1] - y[1]);
         const overlaps = calculated.filter((x, i) => calculated.slice(0, i).some(y => y[0] === x[0] && y[2] > x[1]));
+        // At the base there is no such count: every request calculates every page on its own.
+        if (name === 'new' && !calculated.length) throw new Error('no new ads calculation was recorded, so the overlaps prove nothing');
+        appendFileSync(peopleResults, JSON.stringify({name, first: times.map(x => x.first), all: times.map(x => x.all), most, connections: max - 1, calculated: calculated.length, overlaps: overlaps.length}) + '\n');
         const show = v => v.map(x => Math.round(x));
         console.log(`${name}, ${count} people, cold: first list ${show(times.map(x => x.first)).join(', ')} ms; every value ${show(times.map(x => x.all)).join(', ')} ms; total ${Math.round(total)} ms`);
         console.log(`   most web requests at once: ${most}; most database connections at once: ${max - 1} (without the one that measures); new ads calculations: ${calculated.length} for `
@@ -187,7 +192,19 @@ function report() {
     }
 }
 
+function peopleReport() {
+    const runs = readFileSync(peopleResults, 'utf8').trim().split('\n').map(l => JSON.parse(l)), f = v => Math.round(v).toLocaleString('en-US');
+    for (const name of new Set(runs.map(r => r.name))) {
+        const g = runs.filter(r => r.name === name);
+        for (const what of ['first', 'all']) {
+            const ms = g.flatMap(r => r[what]), over = s => ms.filter(v => v > s * 1000).length;
+            console.log(`${name}, ${what === 'first' ? 'first list' : 'every value'}: ${g.length} runs, ${ms.length} loads, average ${f(ms.reduce((a, b) => a + b, 0) / ms.length)} ms, maximum ${f(Math.max(...ms))} ms, over 10/30/60 s: ${over(10)}/${over(30)}/${over(60)}`);
+        }
+        console.log(`   most web requests at once ${Math.max(...g.map(r => r.most))}, most database connections at once ${Math.max(...g.map(r => r.connections))}, calculations ${g.map(r => r.calculated).join(', ')}, same page at the same time ${g.map(r => r.overlaps).join(', ')}`);
+    }
+}
+
 const [cmd, x, y] = args;
-const run = {speed: () => speed(x, Number(y)), delay: () => delay(Number(x)), people: () => people(Number(x)), report: async () => report()}[cmd];
-if (!run) { console.log('speed <cold|expired|repeat> <rounds> | delay <rounds> | people <count> | report'); process.exit(1); }
+const run = {speed: () => speed(x, Number(y)), delay: () => delay(Number(x)), people: () => people(Number(x)), report: async () => report(), 'people-report': async () => peopleReport()}[cmd];
+if (!run) { console.log('speed <cold|expired|repeat> <rounds> | delay <rounds> | people <count> | report | people-report'); process.exit(1); }
 run().then(() => process.exit(0), e => { console.error(e); process.exit(1); });
