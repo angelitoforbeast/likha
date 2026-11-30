@@ -62,7 +62,9 @@ class PagesListFastScriptTest extends ChatblastTestCase
         const paintAds = pages => log.push('ads ' + pages.join());
         const paintParts = () => {};
         const onScreen = new Set();
-        const visibleFirst = pages => [...pages].sort((a, b) => onScreen.has(b) - onScreen.has(a));
+        const groups = () => p => onScreen.has(p) ? 0 : 1, lostTexts = [], paintLost = t => lostTexts.push(t);
+        let lateChange = false;
+        Math.random = () => 0; // the shuffle keeps the order of the list here (PagesScreenPartsTest tests the shuffle)
         const nextCheck = todo => todo[0];
         const page = (name, reply = 'ad', extra = {}) => ({page: name, reply, active: true, cells: {}, ...extra});
         const list = (...names) => ({columns: [], rows: names.map(n => typeof n === 'string' ? page(n) : n), later: true});
@@ -234,14 +236,14 @@ class PagesListFastScriptTest extends ChatblastTestCase
         $this->assertSame(['wait', ['B'], 'ok'], [$got['again'], $got['queued'], $got['A']['check']]);
     }
 
-    public function test_S_337_3_3_a_pending_page_is_tried_six_times_five_seconds_apart_and_retry_starts_that_page_again(): void
+    public function test_S_337_3_3_a_pending_page_is_tried_six_times_with_longer_and_longer_waits_and_retry_starts_that_page_again(): void
     {
         $got = $this->node(<<<'JS'
             await upToAds(['A', 'B', 'C']);
             const asked = [];
-            for (let i = 0; i < 12; i++) {
+            for (let i = 0; i < 70; i++) {
                 while (open('/extra', 'new_ads').length) { const s = one('/extra', 'new_ads'); asked.push([s.at, s.pages]); await s.answer({A: {status: 'pending'}, B: ok(1), C: {status: i === 0 ? 'failed' : 'ok', ad_new: 4}}); }
-                await advance(5000);
+                await advance(500);
             }
             const gone = shown('A').ad;
             parts.retry('new_ads', 'A'); await settle();
@@ -251,7 +253,7 @@ class PagesListFastScriptTest extends ChatblastTestCase
             JS);
         $this->assertSame([0, ['A', 'B', 'C']], $got['asked'][0]);
         $ofA = array_values(array_filter($got['asked'], fn ($a) => in_array('A', $a[1], true)));
-        $this->assertSame([0, 5000, 10000, 15000, 20000, 25000], array_column($ofA, 0), 'six times, 5 s apart');
+        $this->assertSame([0, 1000, 2000, 4000, 8000, 16000, 28000], array_column($ofA, 0), 'the first answer finished B, so it used no try; then six tries, with waits of 1, 2, 4, 8 and 12 s');
         $this->assertSame([['C']], array_values(array_map(fn ($a) => $a[1], array_filter($got['asked'], fn ($a) => in_array('C', $a[1], true) && $a[0] > 0))), 'a failed page is tried once more, alone');
         $this->assertNotContains('B', array_merge(...array_map(fn ($a) => $a[1], array_slice($got['asked'], 1))), 'an answered page is not asked again');
         $this->assertSame(['Unavailable', ['Calculating...', ['A']], '9', '4', 0], [$got['gone'], $got['again'], $got['A'], $got['C'], $got['lines']]);
