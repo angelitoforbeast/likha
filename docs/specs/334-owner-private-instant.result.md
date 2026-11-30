@@ -1,6 +1,6 @@
 # Result: spec 334 /owner/private shows its last saved numbers at once, then updates them
 
-**Status:** done, with amendments 334-1, 334-2 and 334-3 (nothing merged or deployed; checked on a local MySQL 8.0.42, but not on MySQL 8.4, Redis or in a real browser)
+**Status:** amendment 334-4 in progress. Before it: done, with amendments 334-1, 334-2 and 334-3 (nothing merged or deployed; checked on a local MySQL 8.0.42, but not on MySQL 8.4, Redis or in a real browser)
 **Date:** 2026-11-30
 **Branch:** `feat/334-owner-private-instant` (cut from 548d702e)
 
@@ -1069,6 +1069,68 @@ Amendment 334-3 to fb215763b3dc00e9f9dd0e1bde050c3b3d29dc90. The third independe
 Run the same related tests as before, one job at a time, and compare any failure with 548d702e. Rerun the 10-of-10 byte comparison if any code that makes rows changed. Run a mutation check for each new rule, and check that every file is restored. Don't run the full suite.
 
 **Report:** the pushed commit; each item as fixed, wrong or left, with its test; the exact rule for when a `newer` answer can be saved and a proof that its rows can't mix updates; what each page shows in every loading, failed, updating, newer and aged state; old-tab behaviour; changed pinned hashes and why; the Node hash results; measurements; and anything unverified, or any blocks or mistakes. The same reviewer will check it again before the full suites.
+
+Address this before completing your current task.
+
+### Amendment 334-4 (word for word)
+
+Amendment 334-4 to d3c9eb2f8e39f8e33324fd93677923eca5951724. The final review found no blocker and no normal way for a snapshot to mix two updates. Fix only the points below in C:\mira\mira\projects\likha-wt334. Save this message word for word beside the earlier amendments. All earlier rules apply: no server, no .env, push only your own branch, and no attribution lines. If a permission check denies a command, stop that part and report its exact text; never get the same result another way. Check each finding in the code first, and write the failing tests first. (JS = owner/_summary_load_js.blade.php.)
+
+| # | Finding | Decision |
+|---|---|---|
+| F1 | After complete rows, a 202 on a **load** of the same range leaves the old rows or TOTAL without a time or old label (JS:56-69; private:689, 1444; `_table_old`:765; `_table_suppliers`:968). | Clear the numbers in the load's 202 branch, after its time-limit check. No rows, items, totals, counts or copies stay, on both pages and in every /item layout. While a load is still waiting for any answer, complete rows for the same range stay. An **update check** that gets a 202 keeps its rows and old-number label. Test rows → 202 → complete answer, and rows → 202 → error, on each page and layout. Correct the result's page table. |
+| F2 | /item doesn't check whether the HOLD answer is valid (index:3230-3245). Errors can show HOLD as 0 or "still loading" forever. /item/photo also treats a failed HOLD answer as empty. | Accept only a successful answer whose `items` is a valid list; check each item's type. Use separate loading, loaded and failed states. When it fails, show `HOLD unavailable` with a way to load HOLD again, and never show, total, sort or copy unknown HOLD as 0. Older HOLD for the **same dates** can stay only with a clear failed label; a date change always clears it. A complete summary stays usable without HOLD. /item/photo makes no list when HOLD fails; it shows the error and asks for a reload. A valid empty list works normally. Test HTTP 500 and 419 with JSON, HTML, a network error, missing, null and wrongly typed `items`, late answers, a retry that works, and the same and different dates. Cover every layout and both copy buttons. Find any other optional request whose failure can become a 0, a blank or an endless loading text on these three pages. Fix it if this work caused it; otherwise list it. |
+| F5 | A snapshot can be saved while an RTS, promo or cost save from the edit window is still in progress (private:2876-2905 and the same code on /item). | Count those saves too, from their start until their result is clear or unknown, including after the window closes. Save stays off with the text `A change is being saved.` After a result that may have saved, follow A8's reload rule. Test delayed, refused, unknown and several saves at once. |
+| F6 | `warm()` copies the wanted list before it takes each range lock, so it can miss a web read added to a later range. A valid `newer` answer may then lose its Save button. | After taking the range lock, read that range's current entry again. Skip it if it's gone, and use its current key, start, days and reads. Check that no change between the read and lock can save rows from two updates. Test a web read, a new update, and an update that ended, each between the first copy and the lock. |
+
+**Release checks (nobody has run these):**
+- **F3: they aren't safe to paste.** Backticks inside `mysql -e "..."` run as shell commands, and placeholders such as `<database> -N` can read or overwrite files. Give every SQL check as a complete, quoted heredoc (`<<'SQL'`), with both the client limit and the MySQL or MariaDB statement limit. Replace every angle-bracket placeholder with an uppercase name, and say it must be replaced **before** pasting. Put one clear block for each check, with the right shell. No block may write or redirect to a file. Limit whole pipelines, not only their first command. Check every block with `bash -n` **after replacing the uppercase names with made-up values** (or PHP lint where it applies). Also run a text check for unquoted heredocs, backticks inside double-quoted SQL, `<...>` placeholders, and output redirects.
+- **F4: they may read the wrong Redis.** Get each effective connection name for the cache and its locks, and print only its host, port and database. Never print a URL, username or password, and never open `.env`. If a URL sets the connection, get only those values safely from the app's config. If that can't be done, say to ask the server's owner. Use that exact host, port and database in each check, with the server's existing safe access. Check the cache and lock servers separately. A check passes only if the command succeeds, the cursor is 0 and the count is 0. An error, an unfinished bounded SCAN or an unexpected cursor is **unknown**, never 0.
+- Also make these changes:
+  - Use `git --no-optional-locks`, and compare each site with its **exact approved commit**.
+  - Don't use `nginx -T`; use a bounded, read-only search of known config files, and print only limits. If config includes can't be covered, report it as unknown.
+  - Process checks mustn't match their own shell. Check the actual scheduler and web users without creating a file. If that can't be proved, say unknown.
+  - Count recent 1038, deadlock, lock-wait, connection and query-timeout errors in bounded log parts. A missing or unreadable log means unknown.
+  - Just before the first open, check load, memory, `Threads_running`, connections and both chatbot queues. Use only safe commands for the queues, with names found from config.
+  - Use plain EXPLAIN for **every** heavy query, including ads, for 1, 7 and 31 days, and for the 90-day recompute. A large scan in a 1- or 7-day plan stops the release for a decision.
+  - If the account can't see other processes, the process list is unknown, not 0. A "nothing to do" warm line doesn't prove that an update works. Print the latest limited lines.
+  - Find the real web PHP version, pool limits and `serialize_precision`, not only the CLI's. Check stored payload size with room for both copies of the rows, as one test outside production. Never create a production test snapshot.
+  - If leftover v2 data can't be ruled out, the safe release step is to raise VERSION, which changes the commit and needs new tests. Never clear data. Say exactly when that applies.
+- Mark each check as **must pass**, **useful only** or **unknown means stop**. Include the review's list of checks that must pass. Keep read-only checks separate from opens and saves, which need approval.
+- Add the review's watch limits for the first open as suggestions that need the owner's approval, with what each one does and doesn't prove. Open one range at a time, on one site first. If a limit is reached, stop opening ranges and report it. Don't stop queries, clear the cache, start the fill or roll back without approval.
+
+**Also:**
+- Correct the result where the review found it too strong: the rare cache, clock and mapping changes; the Node checks when Node is missing; what the MySQL test proves; and F1's table.
+- The result says to require **0 skipped Node tests** in the full run, on the live web PHP version and precision.
+- Keep the 900 s lock, the number of ranges, and all other rules as they are. No new setting, package, migration, table, route or permission.
+- The combined Likha and Incepxion branches with d3c9eb2f had **no cherry-pick conflicts**, including the pinned hashes. Their full tests are running in `likha-rel-b8` and `likha-incx-rel-b8`. **Don't touch either folder.** Keep your commits easy to add after d3c9eb2f.
+
+Run the related tests again, one job at a time, and compare any failures with 548d702e. Run the 10-of-10 comparison if code that makes rows changes. Run a mutation check for each new rule, and check that every file is restored. Don't run the full suite. Run MySQL tests only if you change SQL, locks or data; say why you didn't if nothing like that changed.
+
+**Report:** the pushed commit; each item with its test; what the three pages show when the summary, HOLD or both fail, for the same and different dates; every F6 case; exactly how each release check was checked for safety, without running it on a server; which checks must pass; any changed pinned hashes and why; tests and mutation results; and anything unverified, or any blocks or mistakes. The reviewer will check only this change. After that, we'll run the final full tests and ask the owner for a yes for each exact commit. Nothing will be released before that.
+
+Address this before completing your current task.
+
+#### The second message of 334-4: the review's two lists (word for word)
+
+Here are the two lists from the review that 334-4 was missing. Add this message to the amendment as part of 334-4.
+
+**Must pass before release (from the review):**
+- **Code and app:** the exact approved commit for each site, with no unapproved changes. Full tests with no failures beyond the known baseline. The Node hash tests run and pass, with none skipped. Web, worker and scheduler processes can be restarted safely. Old processes end before any new update or fill. The fill is off, or its setting doesn't exist yet; after the release, check that it's **still off and not scheduled**.
+- **Data and cache:** no usable v2 data remains, or VERSION is safely raised. The correct shared cache and lock stores work. The owner's plan covers evictions and deploy cache clearing. Alias conflicts are 0, and no alias recompute from the old code is waiting. Before treating the pending-job count as proof that no job is running, find out what its setting means.
+- **Server and database:** the right users can use the files, with enough space and inodes. Important query plans are acceptable. Recent errors are known or checked. The page, PHP, MySQL and snapshot sizes have enough room. The server isn't under unusual load. MySQL or MariaDB and its default isolation are known.
+- **Check 3 must also pass after the release**, when the old processes have ended.
+
+**Useful, but doesn't block the release by itself:** the warm's past times and finding 10's waybill count. If the past times suggest a long wait, use stricter stop limits. If the waybill count is high, the owner decides, because the projection can already count an order twice.
+
+**Watching the first open (from the review; the limits are suggestions that need the owner's approval before anyone opens a page):**
+- Open **one range on one site** first. Don't open /item's different range until the first page has a complete answer and the server is normal. Other users can still open other ranges, so watch them too.
+- Watch each request's time, its 202 progress and the total wait. Also watch queries on `macro_output`, `from_jnts` and ads; `Threads_running`, connections, CPU, free memory and disk load; PHP-FPM waits, locks, deadlocks and error 1038; the app and web errors; cache memory and evictions; and both chatbot queues.
+- **Open no more ranges, and investigate,** if any of these happens: a request takes over **20 s**; a heavy query or wait lasts over **30 s**; any 502, 504, new 1038 error, deadlock or unexpected eviction; 202 progress doesn't move; CPU stays near full; database activity stays well above its normal busy level; or **either chatbot queue grows for 2 minutes**. A query that gets close to the web server's real limit is urgent.
+- **Closing the tab doesn't immediately stop the work.** The current query can keep running, and the warm can continue for a while. If a limit is reached, don't open another page, retry again, start the fill, clear the cache or stop MySQL queries. Save the times and errors, then ask the owner. A code rollback may not stop an active query, so use only an approved rollback plan.
+- After the complete answer, check that its time, range and totals are sensible, the warm has no more work, the queues are normal, and no new update requests start. Then do /item's other range separately, and reload all old tabs. **Don't save a test snapshot without separate approval.** Do the same on the second site, even if the first had no problems.
+
+The limits are for safety and aren't proven server limits. The local first-open tests don't prove that live is safe, or that a request will finish within 60 s.
 
 Address this before completing your current task.
 
