@@ -77,12 +77,12 @@ class ChatblastNeedsSetupTest extends ChatblastTestCase
     public function test_S_084_3_the_panel_shows_on_both_pages_and_is_hidden_when_nothing_is_blocked(): void
     {
         $this->actingAs($this->user());
-        foreach (['/chatblast', '/chatblast/page-settings'] as $url) $this->get($url)->assertOk()->assertDontSee('Needs setup (', false);
+        foreach (['/chatblast', '/chatblast/page-settings'] as $url) $this->get($url)->assertOk()->assertDontSee('id="needs-setup"', false);
 
         $this->row('Karla Chavez', 'no_config', 'Page not ready: needs a test send');
         $this->travel(61)->seconds();
         foreach (['/chatblast', '/chatblast/page-settings'] as $url) {
-            $this->get($url)->assertOk()->assertSee('Needs setup (1 page)')->assertSee('Karla Chavez')->assertSee('Needs a test send')
+            $this->get($url)->assertOk()->assertSee('1 not set up')->assertSee('Karla Chavez')->assertSee('Needs a test send')
                 ->assertSee(route('page-settings.index', ['q' => 'Karla Chavez']), false);
         }
     }
@@ -171,13 +171,13 @@ class ChatblastNeedsSetupTest extends ChatblastTestCase
         $this->sent('Kylene Dellamas', 50, now()->subHours(5));
         $this->failedFlow('Kylene Dellamas', self::E551, now()->subHours(5));
         foreach (['/chatblast', '/chatblast/page-settings'] as $url) {
-            $this->get($url)->assertOk()->assertDontSee('Needs setup (', false)->assertSee('Hindi na maabot ang customer')->assertSee('Kylene Dellamas 1');
+            $this->get($url)->assertOk()->assertDontSee('id="needs-setup"', false)->assertSee('Hindi na maabot ang customer')->assertSee('Kylene Dellamas 1');
         }
 
         $this->row('Beatrice Dizon', 'no_config', 'missing flow.shipping');
         $this->row('Tracy Velasquez', 'no_config', 'missing field.message');
         $this->travel(61)->seconds();
-        $this->get('/chatblast')->assertSee('Needs setup (2 pages)')->assertSee('Kylene Dellamas 1');
+        $this->get('/chatblast')->assertSee('Chatblast problems: no page to fix now')->assertSee('2 not set up')->assertSee('Kylene Dellamas 1');
     }
 
     public function test_S_139_1_on_page_settings_the_header_is_a_collapsed_toggle_and_the_list_stays_rendered(): void
@@ -190,7 +190,7 @@ class ChatblastNeedsSetupTest extends ChatblastTestCase
         foreach (['/chatblast/page-settings', '/chatblast'] as $url) {
             $this->get($url)->assertOk()
                 ->assertSee('<button id="needs-setup-toggle" type="button" aria-expanded="false" aria-controls="needs-setup-body"', false)
-                ->assertSeeInOrder(['id="needs-setup-toggle"', 'Needs setup (1 page)', '</button>', '<div id="needs-setup-body" hidden', 'Karla Chavez'], false);
+                ->assertSeeInOrder(['id="needs-setup-toggle"', 'Chatblast problems: no page to fix now', '1 not set up', '</button>', '<div id="needs-setup-body" hidden', 'Karla Chavez'], false);
         }
     }
 
@@ -203,9 +203,9 @@ class ChatblastNeedsSetupTest extends ChatblastTestCase
         foreach (['/chatblast/page-settings', '/chatblast'] as $url) {
             $html = $this->get($url)->assertOk()->getContent();
             $this->assertSame(1, preg_match('~<section id="needs-setup"(.*?)</section>~s', $html, $m), $url);
-            $this->assertStringNotContainsString(' open', $m[1], 'no open attribute: ' . $url);
+            $this->assertSame(0, preg_match('~<(details|div|section)[^>]*\sopen\b~', $m[1]), 'no open attribute: ' . $url);
             $this->assertStringContainsString('<div id="needs-setup-body" hidden', $m[1]);
-            $this->assertStringContainsString('Needs setup (1 page)</button>', $m[1]);
+            $this->assertMatchesRegularExpression('~1 not set up</span>\s*</button>~', $m[1]);
             // Walang naaalalang bukas at walang kusang pagbukas kapag dumami ang page.
             $this->assertStringNotContainsString('chatblast.needsSetup', $html);
             $this->assertStringNotContainsString('data-pages=', $html);
