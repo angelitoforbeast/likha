@@ -134,27 +134,44 @@ class InstantSpeedTest extends SavedDaysTestCase
         // The opens that wait, as /owner/private, /item and /item/photo ask: a request reads for inline_seconds (5) at
         // most, plus the run of days it has begun, and the page asks again after 3 s. Here the page is on its own; the
         // background warm, which starts every minute, only makes it faster.
-        $wait = function (string $what, array $query) use (&$report) {
-            $times = [];
-            do {
-                $t = microtime(true);
-                $res = $this->open($query + (isset($since) ? ['asked' => $since] : []));
-                $times[] = microtime(true) - $t;
-                $since ??= $res->json('update.since');
-                if ($res->getStatusCode() === 202) $this->assertNull($res->json('rows'), $what);
-            } while ($res->getStatusCode() === 202 && count($times) < 200);
-            $this->assertSame('fresh', $res->assertOk()->json('update.state'), $what);
-            $this->assertEquals($this->fullCompute($query), self::normal($res->json()), $what);
-            $over = fn (int $s) => count(array_filter($times, fn ($t) => $t > $s));
-            $report[] = sprintf('%s: numbers after %.0f s with the pauses; %d requests, average %.1f s, max %.1f s; over 10 s: %d, over 30 s: %d, over 60 s: %d',
-                $what, array_sum($times) + 3 * (count($times) - 1), count($times), array_sum($times) / count($times), max($times), $over(10), $over(30), $over(60));
+        $wait = function (string $what, array $query, callable $before) use (&$report) {
+            $opens = $times = [];
+            for ($i = 0; $i < ($this->full() ? 5 : 1); $i++) {
+                config(['owner_private.inline_seconds' => 3600]);
+                $before();
+                config(['owner_private.inline_seconds' => 5]);
+                $since = null;
+                $mine = [];
+                do {
+                    $t = microtime(true);
+                    $res = $this->open($query + ($since !== null ? ['asked' => $since] : []));
+                    $mine[] = microtime(true) - $t;
+                    $since ??= $res->json('update.since');
+                    if ($res->getStatusCode() === 202) $this->assertNull($res->json('rows'), $what);
+                } while ($res->getStatusCode() === 202 && count($mine) < 200);
+                $this->assertSame('fresh', $res->assertOk()->json('update.state'), $what);
+                $this->assertEquals($this->fullCompute($query), self::normal($res->json()), $what);
+                $opens[] = array_sum($mine) + 3 * (count($mine) - 1);
+                array_push($times, ...$mine);
+            }
+            $say = function (array $list) {
+                $over = fn (int $s) => count(array_filter($list, fn ($t) => $t > $s));
+
+                return sprintf('average %.1f s, max %.1f s; over 10 s: %d, over 30 s: %d, over 60 s: %d', array_sum($list) / count($list), max($list), $over(10), $over(30), $over(60));
+            };
+            $report[] = sprintf('%s: numbers after (with the pauses) %s (%d opens); one request: %s (%d requests)', $what, $say($opens), count($opens), $say($times), count($times));
         };
         config(['owner_private.files' => false]);
-        Cache::flush();
-        $wait('the first open, with nothing saved', $query);
-        DB::table('item_type_mappings')->insert(array_map(fn ($i) => ['item_name' => "1 x Item $i", 'item_type' => 'Family', 'created_at' => now(), 'updated_at' => now()], [0, 1, 2]));
-        app(DailyPrimaryItemService::class)->recomputeForItemNames(['1 x Item 0', '1 x Item 1', '1 x Item 2']);
-        $wait('after an alias change, with a new last day', ['start_date' => self::START, 'end_date' => self::TODAY]);
+        $wait('the first open, with nothing saved', $query, fn () => Cache::flush());
+        $names = ['1 x Item 0', '1 x Item 1', '1 x Item 2'];
+        $wait('after an alias change, with a new last day', ['start_date' => self::START, 'end_date' => self::TODAY], function () use ($query, $names) {
+            Cache::flush();
+            DB::table('item_type_mappings')->delete();
+            app(DailyPrimaryItemService::class)->recomputeForItemNames($names);
+            $this->open($query)->assertOk();
+            DB::table('item_type_mappings')->insert(array_map(fn ($n) => ['item_name' => $n, 'item_type' => 'Family', 'created_at' => now(), 'updated_at' => now()], $names));
+            app(DailyPrimaryItemService::class)->recomputeForItemNames($names);
+        });
 
         if ($this->full()) fwrite(STDERR, "\n" . implode("\n", $report) . "\n");
     }
