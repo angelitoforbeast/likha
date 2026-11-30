@@ -9,11 +9,14 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Process\Process;
 
 /**
- * Spec 334, S-334.9, the server: a snapshot is kept for good. It can be saved for 10 minutes from a complete, fresh
- * answer, also when newer orders come meanwhile, and only with the rows, range and filters of that answer. The server
- * knows them from its own record; what the browser says about how new its rows are doesn't count.
+ * Spec 334, S-334.9, the server: a snapshot is kept for good. It can be saved for 10 minutes from a complete answer
+ * that is fresh, or whose changed days were all read by one finished update ("newer"), also when newer orders come
+ * meanwhile, and only with the rows, range and filters of that answer. The server knows all of this from its own
+ * records; what the browser says about its rows or its update doesn't count.
  */
 class SnapshotUpToDateTest extends SavedDaysTestCase
 {
@@ -51,8 +54,9 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->assertSame($before, DB::table('owner_private_snapshots')->count(), $what);
     }
 
-    private const EXPIRED = 'These numbers can no longer be saved (only for 10 minutes after they were loaded as "Updated"). Press Refresh, and save when the line says "Updated".';
-    private const OTHER = 'This is not what was loaded. Press Refresh, and save when the line says "Updated".';
+    private const EXPIRED = 'These numbers can no longer be saved: that works for 10 minutes after they came. Press "Load again", and save when the button is on.';
+    private const OTHER = 'These are not the numbers that were loaded. Press "Load again", and save when the button is on.';
+    private const NEWER = 'Newer changes came afterwards';
 
     private function payload(): array
     {
@@ -221,6 +225,8 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $none($this->poll($query, $res->json('update.since'))->assertStatus(202), 'updating');
         $this->warm();
         SummaryDays::adsChanged(['2026-11-25']);
+        // (A "newer" answer whose changed days were all read by its update has one: S-334.9.7.)
+        SummaryDays::adsChanged(['2026-11-24']);
         $none($this->poll($query, $res->json('update.since'))->assertOk(), 'newer');
         $this->open($query);
         $this->warm();
@@ -281,6 +287,356 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->assertNotNull($this->open($query)->json('update.snapshot'));
     }
 
+    /** Every day of the view is saved, then today's orders change; returns the query and the id of the open's update. */
+    private function changedToday(): array
+    {
+        $query = $this->ready('ceo-30-today');
+        $this->later(1);
+        $this->addTodayOrders();
+        SummaryDays::ordersChanged([self::TODAY]);
+
+        return [$query, $this->open($query)->assertOk()->json('update.since')];
+    }
+
+    private function assertNewer(TestResponse $res, bool $canSave, string $what = ''): TestResponse
+    {
+        $this->assertSame('newer', $res->assertOk()->json('update.state'), $what);
+        $this->assertSame($canSave, $res->json('update.snapshot') !== null, $what);
+
+        return $res;
+    }
+
+    public function test_S_334_9_7_a_newer_answer_can_be_saved_when_its_update_read_every_changed_day(): void
+    {
+        [$query, $since] = $this->changedToday();
+        // Orders come in while the update reads today: after its query, so they aren't in its numbers.
+        $this->after('macro_output', function () {
+            $this->addTodayOrders();
+            SummaryDays::ordersChanged([self::TODAY]);
+        });
+        $this->warm();
+        $res = $this->assertNewer($this->poll($query, $since), true);
+        $this->assertSame(['10:11', 600], [$res->json('update.snapshot.until'), $res->json('update.snapshot.seconds')]);
+        $this->assertSame('2026-11-29 10:01', $res->json('update.as_of'));
+
+        // The same record and checks as for a fresh answer.
+        $changed = $this->body($res);
+        $changed['payload']['rows'][0]['orders']++;
+        $this->assertRefused($changed, self::OTHER, 'changed rows');
+        $this->assertRefused($this->body($res, ['partial_date' => self::END]), self::OTHER, 'another 1D date');
+        $saved = $this->save($this->body($res))->assertOk();
+        $payload = $this->payload();
+        $this->assertSame($res->json('rows'), json_decode($payload['rows_json'], true));
+        // The oldest time is that of the past days, which nothing has changed.
+        $this->assertEquals(['updated_at' => '2026-11-29 10:00', 'sent_at' => '2026-11-29 10:01', 'note' => self::NEWER], $payload['update']);
+        Schema::create('tasks', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('user_id')->nullable();
+            $t->string('status')->nullable();
+            $t->timestamps();
+        });
+        $this->withoutVite()->get('/owner/private/snapshots/' . $saved->json('id'))->assertOk()->assertSee('2026-11-29 10:00')->assertSee(self::NEWER);
+        $this->later(10, 1);
+        $this->assertRefused($this->body($res), self::EXPIRED, 'after 10 minutes');
+    }
+
+    public function test_S_334_9_7_a_newer_answer_with_a_changed_day_that_its_update_did_not_read_is_refused(): void
+    {
+        [$query, $since] = $this->changedToday();
+        $this->warm();
+        SummaryDays::adsChanged(['2026-11-05']);
+        $this->assertNewer($this->poll($query, $since), false);
+        // Also together with a day that it read.
+        SummaryDays::ordersChanged([self::TODAY]);
+        $this->assertNewer($this->poll($query, $since), false);
+
+        // "Load again" starts one light update that reads exactly the changed days (and today's ads, too old soon).
+        $since = $this->open($query)->assertOk()->json('update.since');
+        $this->assertStringContainsString(': 3 read, 0 missing', $this->warm()[0]);
+        SummaryDays::ordersChanged([self::TODAY]);
+        $this->save($this->body($this->assertNewer($this->poll($query, $since), true)))->assertOk();
+    }
+
+    public function test_S_334_9_7_rows_of_two_updates_are_never_saved_together(): void
+    {
+        [$query, $first] = $this->changedToday();
+        $this->warm();
+        // The first update is over. Orders and ads change, and a second update has read only the orders again (they
+        // have already changed once more). Its rows would be the second update's orders with the first one's ads.
+        SummaryDays::touch(['orders', 'ads'], [self::TODAY]);
+        $second = $this->open($query)->assertOk()->json('update.since');
+        (new SummaryDays())->load(['orders' => [self::TODAY]], 60.0, SummaryDays::ticketOf($second));
+        SummaryDays::touch(['orders'], [self::TODAY]);
+        $this->assertNewer($this->poll($query, $first), false, 'a tab that was hidden asks about its first update');
+        $this->assertSame('updating', $this->poll($query, $second)->assertStatus(202)->json('update.state'));
+        // The same when the orders are current: today's ads are still the first update's.
+        (new SummaryDays())->load(['orders' => [self::TODAY]], 60.0, PHP_INT_MAX);
+        $this->assertNewer($this->poll($query, $first), false, 'current orders of another read');
+
+        // Another range reads a past day of this one again after the update was over.
+        $third = $this->open($query)->assertOk()->json('update.since');
+        $this->warm();
+        SummaryDays::touch(['orders'], [self::TODAY]);
+        $this->assertNewer($this->poll($query, $third), true);
+        SummaryDays::adsChanged(['2026-11-25']);
+        (new SummaryDays())->load(['ads' => ['2026-11-25']], 60.0, PHP_INT_MAX);
+        $this->assertNewer($this->poll($query, $third), false, 'a current day that another update read later');
+    }
+
+    public function test_S_334_9_7_the_browsers_update_id_is_no_proof(): void
+    {
+        [$query, $since] = $this->changedToday();
+        $this->warm();
+        SummaryDays::adsChanged(['2026-11-05']);   // not read by that update
+        foreach (['1', '1.', '1.AAAA', explode('.', $since)[0]] as $id) {
+            $res = $this->poll($query, $id);
+            if ($res->getStatusCode() === 200) $this->assertNull($res->json('update.snapshot'), $id);
+        }
+
+        // A made-up id gets into the background's list: its update reads only a day that is missing, and nothing that
+        // was changed before. What other updates have read earlier doesn't become its own.
+        Cache::forget('owner_private:days:wanted');
+        Cache::forget(self::entryKey('ads', '2026-11-20'));
+        config(['owner_private.inline_seconds' => 0]);
+        $this->poll($query, '1.')->assertStatus(202);
+        $this->assertStringStartsWith('1.', array_values(SummaryDays::wanted())[0]['since']);
+        $this->warm();
+        $res = $this->poll($query, '1.')->assertOk();
+        $this->assertNewer($res, false, 'a made-up id');
+        // An id above every ticket never ends.
+        $this->assertSame(202, $this->poll($query, '999999999999999999')->getStatusCode());
+    }
+
+    public function test_S_334_9_7_no_newer_answer_is_saved_after_the_age_limit_with_old_groups_or_after_a_failed_part(): void
+    {
+        [$query, $since] = $this->changedToday();
+        $this->warm();
+        SummaryDays::ordersChanged([self::TODAY]);
+        $this->assertNewer($this->poll($query, $since), true, 'the case itself');
+        $this->later(2, 1);
+        $this->assertNewer($this->poll($query, $since), false, 'today is over its 120 seconds');
+
+        // The age limit of a past day.
+        $since = $this->open($query + ['refresh' => 1])->assertOk()->json('update.since');
+        $this->warm();
+        SummaryDays::adsChanged(['2026-11-05']);
+        $this->assertNewer($this->poll($query, $since), true, 'Refresh has read every day');
+        $this->later(1, 59);
+        $this->assertNewer($this->poll($query, $since), true);
+        $this->later(0, 2);
+        $this->assertNewer($this->poll($query, $since), false);
+
+        // After a failed J&T read, also when a later run of the same update could read it.
+        $since = $this->open($query + ['refresh' => 1])->assertOk()->json('update.since');
+        $down = true;
+        $this->failing('from_jnts', $down);
+        $this->warm();
+        $this->assertSame('failed', $this->poll($query, $since)->assertStatus(202)->json('status'));
+        $down = false;
+        $this->warm();
+        SummaryDays::ordersChanged([self::TODAY]);
+        $this->assertNewer($this->poll($query, $since), false, 'a part failed during the update');
+        $since = $this->open($query)->assertOk()->json('update.since');
+        $this->warm();
+        SummaryDays::ordersChanged([self::TODAY]);
+        $this->assertNewer($this->poll($query, $since), true, 'the next update is complete');
+
+        // All days have the same old groups: they can show, but not be saved. With mixed ones there are no rows.
+        DB::table('item_type_mappings')->insert(['item_name' => '1 x Zorblat Lamp', 'item_type' => 'Lamp Family', 'created_at' => now(), 'updated_at' => now()]);
+        $this->assertNewer($this->poll($query, $since), false, 'old alias groups');
+        (new SummaryDays())->load(['orders' => [self::END]], 60.0, PHP_INT_MAX);
+        config(['owner_private.inline_seconds' => 0]);
+        $res = $this->poll($query, $since)->assertStatus(202);
+        $this->assertSame(['calculating', null, null], [$res->json('status'), $res->json('rows'), $res->json('update.snapshot')]);
+    }
+
+    public function test_S_334_9_7_on_a_busy_day_every_finished_update_can_be_saved(): void
+    {
+        $query = ['start_date' => '2026-11-20', 'end_date' => self::TODAY];
+        $this->seedDataset();
+        $this->open($query)->assertOk();
+        Cache::forget('owner_private:days:wanted');
+        // An order comes after every read of today, the whole time.
+        $on = true;
+        DB::listen(function ($q) use (&$on) {
+            if (!$on || !$q->bindings || !self::names($q->sql, ['macro_output', 'ads_manager_reports']) || !in_array(self::TODAY, self::dates([[$q->sql, $q->bindings]]), true)) return;
+            SummaryDays::touch(['orders', 'ads', 'projection'], [self::TODAY]);
+        });
+        for ($i = 1; $i <= 4; $i++) {
+            $this->later(1);
+            SummaryDays::touch(['orders', 'ads', 'projection'], [self::TODAY]);
+            $open = null;
+            $this->assertSame([], $this->heavy(function () use (&$open, $query) { $open = $this->open($query)->assertOk(); }), 'the open reads nothing');
+            $this->assertSame(['updating', null], [$open->json('update.state'), $open->json('update.snapshot')]);
+            $line = null;
+            $heavy = $this->heavy(function () use (&$line) { $line = $this->warm()[0]; });
+            $this->assertStringContainsString(': 3 read, 0 missing', $line, "update $i: today's orders, ads and projection, once each");
+            foreach (self::dates($heavy) as $d) $this->assertGreaterThanOrEqual(self::TODAY, $d, "update $i reads only today");
+            SummaryDays::ordersChanged([self::TODAY]);
+            $res = null;
+            $this->assertSame([], $this->heavy(function () use (&$res, $query, $open) { $res = $this->poll($query, $open->json('update.since')); }));
+            $this->save($this->body($this->assertNewer($res, true, "update $i")))->assertOk();
+            $this->assertSame([], SummaryDays::wanted(), 'nothing more is asked for');
+        }
+        $this->assertSame(4, DB::table('owner_private_snapshots')->count());
+    }
+
+    public function test_S_334_9_7_an_update_in_several_runs_and_one_after_calculating_count_as_one(): void
+    {
+        // Two runs: the first one ends after some days, and the page's own update goes on in the second one.
+        $query = $this->ready('ceo-7');
+        $since = $this->open($query + ['refresh' => 1])->assertOk()->json('update.since');
+        $reads = 0;
+        DB::listen(function ($q) use (&$reads) {
+            if ($q->bindings && self::names($q->sql, ['ads_manager_reports']) && !str_contains($q->sql, 'sqlite_master') && ++$reads === 1) usleep(600_000);
+        });
+        (new SummaryDays())->warm(0.5);
+        $this->assertNotSame([], SummaryDays::wanted(), 'not over yet');
+        $this->assertSame(202, $this->poll($query, $since)->getStatusCode());
+        $this->warm();
+        SummaryDays::ordersChanged([self::END]);
+        SummaryDays::adsChanged(['2026-11-25']);
+        $this->save($this->body($this->assertNewer($this->poll($query, $since), true, 'two runs')))->assertOk();
+
+        // "Calculating…", read by the page's own requests.
+        Cache::flush();
+        config(['owner_private.inline_seconds' => 0]);
+        $asked = $this->open($query)->assertStatus(202)->json('update.since');
+        config(['owner_private.inline_seconds' => 600]);
+        $this->after('ads_manager_reports', fn () => SummaryDays::ordersChanged([self::END]));
+        $this->save($this->body($this->assertNewer($this->open($query + ['asked' => $asked]), true, 'calculated by the request')))->assertOk();
+        // That update is over: a later read under the same id belongs to another one.
+        Cache::forget(self::entryKey('ads', '2026-11-24'));
+        $this->assertNewer($this->open($query + ['asked' => $asked]), false, 'the same id again');
+    }
+
+    public function test_S_334_9_7_without_the_servers_list_of_reads_nothing_newer_is_saved(): void
+    {
+        [$query, $since] = $this->changedToday();
+        $this->warm();
+        SummaryDays::ordersChanged([self::TODAY]);
+        Cache::forget('owner_private:days:done:' . md5(self::DEFAULT_LABEL . '|' . self::TODAY));
+        $this->assertNewer($this->poll($query, $since), false);
+
+        // Nor when an update was finished by the reads of others.
+        SummaryDays::adsChanged(['2026-11-10']);
+        $since = $this->open($query)->assertOk()->json('update.since');
+        $need = SummaryDays::need(self::START, self::END, self::TODAY);
+        (new SummaryDays())->load($need, 60.0, $since);
+        $this->warm();
+        SummaryDays::ordersChanged([self::TODAY]);
+        $this->assertNewer($this->poll($query, $since), false);
+    }
+
+    public function test_S_334_9_7_days_read_with_two_sender_mappings_are_never_saved(): void
+    {
+        $query = $this->ready('ceo-7');
+        $since = $this->open($query + ['refresh' => 1])->assertOk()->json('update.since');
+        // The mapping changes between two reads of J&T days of one update, so all days are its own reads.
+        $this->after('from_jnts', fn () => DB::table('page_sender_mappings')->insert(['PAGE' => 'Pahina Beta', 'SENDER_NAME' => 'Beta Sender']));
+        $this->warm();
+        $res = $this->assertNewer($this->poll($query, $since), false);
+        $this->assertTrue($res->json('update.mixed_mappings'));
+    }
+
+    /** The answer as the app sends it, through Node as a browser does it, and back to the real route. */
+    private function throughNode(string $answer, array $more): TestResponse
+    {
+        $probe = new Process(['node', '--version']);
+        $probe->run();
+        if (!$probe->isSuccessful()) $this->markTestSkipped('node not found');
+        $p = new Process(['node', '-e', <<<'JS'
+            const { answer, more } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+            const j = JSON.parse(answer);
+            const snapRows = JSON.stringify(j.rows);
+            process.stdout.write(JSON.stringify({ ...more, payload: { cols: [], rows: JSON.parse(snapRows) } }));
+            JS]);
+        $p->setInput(json_encode(['answer' => $answer, 'more' => $more], JSON_THROW_ON_ERROR));
+        $p->run();
+        $this->assertTrue($p->isSuccessful(), $p->getErrorOutput());
+
+        return $this->call('POST', '/owner/private/snapshots', [], [], [], [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json', 'CONTENT_LENGTH' => strlen($p->getOutput()),
+        ], $p->getOutput());
+    }
+
+    /** @return array<string, array{string}> */
+    public static function precisions(): array
+    {
+        return ['serialize_precision -1 (PHP\'s own default)' => ['-1'], 'serialize_precision 17' => ['17']];
+    }
+
+    #[DataProvider('precisions')]
+    public function test_S_334_9_10_rows_that_went_through_node_are_the_sent_ones(string $precision): void
+    {
+        $old = ini_set('serialize_precision', $precision);
+        try {
+            $values = [
+                'minus zero' => -0.0, 'a rounded minus zero' => round(-0.001, 1), '1.0e15' => 1.0e15, '9.0e15' => 9.0e15, '-1.0e15' => -1.0e15, '1.0e20' => 1.0e20, '1.0e22' => 1.0e22,
+                'very small' => 1.0e-7, 'smallest' => 5.0e-324, 'very long' => 150.40251572327045, 'a third' => 1 / 3, 'a sum' => 0.1 + 0.2, 'largest' => 1.7976931348623157e308,
+                'whole' => 1500.0, 'a whole integer' => 1500, 'a large integer' => 2 ** 53 - 1, 'a large negative integer' => -(2 ** 53 - 1),
+                'emoji' => "ok \u{1F44D}\u{1F3FD} \u{1F468}\u{200D}\u{1F469}", 'quotes' => "\"double\" 'single' `back` \\ / </script>", 'lines' => "a\r\nb\nc\td",
+                'separators' => "a\u{2028}b\u{2029}c\u{FEFF}", 'control' => "\u{0}\u{1}\u{7F}", 'spaces' => '  two  ', 'empty' => '', 'null' => null, 'yes' => true, 'no' => false,
+                'accents' => "\u{00F1} n\u{0303}", 'a list' => [1, 2.5, null, 'x', []], 'an empty object' => new \stdClass(), 'number keys' => ['10' => 'a', '2' => 'b', 'x' => 1, '-1' => 2],
+                'order' => ['z' => 1, 'a' => ['y' => 2, 'b' => 3]],
+            ];
+            $this->actingAs($this->user('CEO', 'ceo-view@example.test'));
+            $send = function (array $rows): TestResponse {
+                // The same options as the app's answer.
+                $answer = response()->json(['rows' => $rows])->getContent();
+                $view = ['start' => self::END, 'end' => self::END, 'partial' => null, 'view_as' => 'ceo'];
+                $record = SnapshotRecords::add((int) auth()->id(), $view, [], '2026-11-29 10:00', $rows);
+
+                return $this->throughNode($answer, ['start_date' => self::END, 'end_date' => self::END, 'view_as' => 'ceo', 'snapshot' => $record['id']]);
+            };
+            foreach ($values as $what => $value) {
+                $res = $send([['page_name' => 'Pahina Alpha', 'value' => $value]]);
+                $this->assertSame(200, $res->getStatusCode(), $what . ': ' . $res->getContent());
+            }
+            $send([$values, array_reverse($values, true)])->assertOk();
+            $this->assertEquals(150.40251572327045, json_decode($this->payload()['rows_json'], true)[0]['very long']);
+
+            // An integer that JavaScript can't hold is refused, never saved as another number. The rows have none:
+            // their integers are counts, days and ids of nothing.
+            $this->assertSame(422, $send([['value' => 2 ** 53 + 1]])->getStatusCode());
+        } finally {
+            ini_set('serialize_precision', $old);
+        }
+    }
+
+    #[DataProvider('precisions')]
+    public function test_S_334_9_10_every_real_answer_can_be_saved_through_node(string $precision): void
+    {
+        $old = ini_set('serialize_precision', $precision);
+        try {
+            $this->seedDataset();
+            DB::table('page_item_settings')->where('page_name', 'Pahina Beta')->update(['comment' => " \u{1F44D} \"it's\"\r\nline\u{2028} \\ \u{00F1}\u{0303} "]);
+            foreach (self::views() as $name => [$role, $query]) {
+                foreach (['ceo', 'marketing'] as $viewAs) {
+                    $res = $this->open($query + ['view_as' => $viewAs])->assertOk();
+                    $this->assertGreaterThan(0, count($res->json('rows')));
+                    $this->assertSame(0, $this->largeIntegers($res->json('rows')), "$name: no integer above 2^53");
+                    $saved = $this->throughNode($res->getContent(), [
+                        'start_date' => $query['start_date'], 'end_date' => $query['end_date'], 'partial_date' => $query['partial_date'] ?? null,
+                        'view_as' => $viewAs, 'snapshot' => $res->json('update.snapshot.id'),
+                    ]);
+                    $this->assertSame(200, $saved->getStatusCode(), "$name, $viewAs: " . $saved->getContent());
+                    $this->assertSame($res->json('rows'), json_decode($this->payload()['rows_json'], true), "$name, $viewAs");
+                }
+            }
+        } finally {
+            ini_set('serialize_precision', $old);
+        }
+    }
+
+    private function largeIntegers(array $values): int
+    {
+        $n = 0;
+        array_walk_recursive($values, function ($v) use (&$n) { if (is_int($v) && abs($v) >= 2 ** 53) $n++; });
+
+        return $n;
+    }
+
     public function test_S_334_9_5_after_an_update_calculating_and_refresh_the_new_numbers_can_be_saved(): void
     {
         // A changed day: the old numbers, the update, the final answer.
@@ -302,7 +658,7 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->addTodayOrders();
         SummaryDays::ordersChanged([self::TODAY]);
         $newer = $this->poll($query, $since)->assertOk();
-        $this->assertSame(['newer', null], [$newer->json('update.state'), $newer->json('update.snapshot')]);
+        $this->save($this->body($this->assertNewer($newer, true, 'all of it was read by that update')))->assertOk();
         $since = $this->open($query + ['refresh' => 1])->assertOk()->json('update.since');
         $this->warm();
         $res = $this->poll($query, $since)->assertOk();
@@ -315,6 +671,6 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->warm();
         $res = $this->open($query + ['asked' => $asked])->assertOk();
         $this->save($this->body($res))->assertOk();
-        $this->assertSame(3, DB::table('owner_private_snapshots')->count());
+        $this->assertSame(4, DB::table('owner_private_snapshots')->count());
     }
 }

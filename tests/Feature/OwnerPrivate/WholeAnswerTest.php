@@ -4,6 +4,7 @@ namespace Tests\Feature\OwnerPrivate;
 
 use App\Services\DailyPrimaryItemService;
 use App\Services\OwnerPrivate\SummaryDays;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -100,6 +101,108 @@ class WholeAnswerTest extends SavedDaysTestCase
             $this->assertTrue($this->assertWholeOrNone($res, $request, $full, "$what, after the background"), $what);
             $this->assertSame('fresh', $res->json('update.state'));
         }
+    }
+
+    /** @return array<string, array{string}> */
+    public static function tables(): array
+    {
+        return ['after the orders' => ['macro_output'], 'after the main items' => ['daily_page_primary_item'], 'after the ads' => ['ads_manager_reports'], 'after J&T' => ['from_jnts']];
+    }
+
+    #[DataProvider('tables')]
+    public function test_S_334_8_10_an_alias_that_changes_between_two_reads_gives_all_totals_or_none(string $table): void
+    {
+        // In the middle of the first calculation, and of an update.
+        $query = ['start_date' => '2026-11-10', 'end_date' => self::END];
+        foreach ([self::NEW_ITEM, self::OLD_ITEM] as $request) {
+            foreach ([60, 0.02] as $inline) {
+                Cache::flush();
+                DB::table('item_type_mappings')->delete();
+                app(DailyPrimaryItemService::class)->recomputeRange(self::FIRST_DAY, self::TODAY);
+                $before = $this->fullCompute($query);
+                config(['owner_private.inline_seconds' => $inline]);
+                $alias = ['item_name' => '1 x Zorblat Lamp', 'item_type' => 'Lamp Family', 'created_at' => now(), 'updated_at' => now()];
+                $during = true;
+                $this->after($table, function () use (&$during, $alias) { if ($during) DB::table('item_type_mappings')->insert($alias); });
+                $res = $this->summary('CEO', $query + $request);
+                $during = false;
+                if ($inline === 60) $this->assertSame(1, DB::table('item_type_mappings')->count(), 'it changed in the middle');
+                $after = $this->fullCompute($query);
+                if ($res->getStatusCode() === 200) $this->assertContains(json_encode(self::normal($res->json())), [json_encode($before), json_encode($after)], "$table, $inline");
+                else $this->assertNoRows($res, $request, "$table, $inline");
+                DB::table('item_type_mappings')->delete();
+                DB::table('item_type_mappings')->insert($alias);
+                $this->summary('CEO', $query + $request);
+                $this->warm();
+                $this->assertTrue($this->assertWholeOrNone($this->summary('CEO', $query + $request), $request, $this->fullCompute($query), "$table, afterwards"));
+            }
+        }
+    }
+
+    #[DataProvider('requests')]
+    public function test_S_334_8_10_an_alias_that_changes_after_the_last_check_changes_nothing_in_the_answer(array $request): void
+    {
+        $query = ['start_date' => '2026-11-10', 'end_date' => self::END];
+        $this->open($query)->assertOk();
+        $full = $this->fullCompute($query);
+        foreach (['cogs', 'cogs_ceo', 'page_item_settings', 'supply_excluded_pages'] as $table) {
+            // These are read while the rows are built.
+            $changed = false;
+            $on = true;
+            DB::listen(function ($q) use (&$changed, &$on, $table) {
+                if (!$on || $changed || !str_starts_with($q->sql, 'select') || !self::names($q->sql, [$table]) || str_contains($q->sql, 'sqlite_master')) return;
+                $changed = true;
+                $this->changeAliases();
+            });
+            $res = $this->summary('CEO', $query + $request)->assertOk();
+            $on = false;
+            $this->assertTrue($changed, $table);
+            $this->assertEquals($full, self::normal($res->json()), "$table: the numbers of before the change");
+
+            // The next answer knows it, and has all totals or none.
+            $next = $this->summary('CEO', $query + $request)->assertOk();
+            $this->assertSame(['updating', null], [$next->json('update.state'), $next->json('update.snapshot')]);
+            DB::table('item_type_mappings')->delete();
+            app(DailyPrimaryItemService::class)->recomputeRange(self::FIRST_DAY, self::TODAY);
+            $this->open($query);
+            $this->warm();
+            $this->assertEquals($full, self::normal($this->open($query)->assertOk()->json()));
+        }
+    }
+
+    /** @return array<string, array{string, int}> */
+    public static function itemDays(): array
+    {
+        return ['29 days' => ['2026-03-01', 29], '60 days, with the data' => [self::TODAY, 60], '62 days' => ['2026-08-31', 62]];
+    }
+
+    #[DataProvider('itemDays')]
+    public function test_S_334_8_11_items_real_default_range_works_from_nothing_to_a_snapshot(string $today, int $days): void
+    {
+        Carbon::setTestNow(Carbon::parse("$today 10:00", 'Asia/Manila'));
+        // As the page sets it: the first day of last month to today.
+        $query = ['start_date' => Carbon::parse($today)->startOfMonth()->subMonth()->toDateString(), 'end_date' => $today];
+        $need = SummaryDays::need($query['start_date'], $query['end_date']);
+        $this->assertSame([$days, $days, 60, $days, 1], array_map('count', [$need['orders'], $need['ads'], $need['jnt'], $need['projection'], $need['before']]));
+        config(['owner_private.inline_seconds' => 0]);
+        $res = null;
+        $this->assertSame([], $this->heavy(function () use (&$res, $query) { $res = $this->summary('CEO', $query + self::NEW_ITEM); }));
+        $this->assertNoRows($res, self::NEW_ITEM, 'nothing is saved');
+        $asked = $res->json('update.since');
+        $this->assertLessThan(100, strlen($asked), 'the id fits in an address');
+        $this->warm();
+        $res = $this->summary('CEO', $query + self::NEW_ITEM + ['asked' => $asked])->assertOk();
+        $this->assertSame([$days, 'fresh'], [$res->json('range_days'), $res->json('update.state')]);
+        $this->assertNotNull($res->json('update.snapshot'));
+        $this->assertEquals($this->fullCompute($query), self::normal($res->json()));
+        $this->assertSame($today === self::TODAY, $res->json('rows') !== []);
+
+        // Changed, updated, and read from an update that has more days than the 30 of /owner/private.
+        SummaryDays::touchAll(SummaryDays::PARTS);
+        $since = $this->summary('CEO', $query + self::NEW_ITEM)->assertOk()->json('update.since');
+        $line = $this->warm()[0];
+        $this->assertStringContainsString(': ' . ($days * 3 + 61) . ' read, 0 missing', $line);
+        $this->assertSame('fresh', $this->poll($query, $since)->assertOk()->json('update.state'));
     }
 
     #[DataProvider('requests')]

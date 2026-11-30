@@ -7,11 +7,16 @@
 // "init", "range:<from>:<to>", "edit" (opens the RTS edit window), "save" and "start-save" (its Save button), "close",
 // "note" and "note-close" (the action note window), "hide" and "show" (the tab), "leave" and "return" (the page),
 // "snapshot" (its button's click), "release:<name>". Prints the records.
-// "wait:<seconds>" moves the page's clock and runs its timers of at most 5 s, "expand" opens a row's note in the table, "save-note:<text>"
-// saves an action note on the first row.
+// "wait:<seconds>" moves the page's clock and runs its timers of at most 5 s, "pass:<seconds>" lets that time pass and
+// runs each timer at its own time, "expand" opens a row's note in the table, "save-note:<text>" saves an action note on
+// the first row and closes its window, "start-note:<text>" starts that save (the window stays open), "save-ceo:<text>"
+// and "save-claude:<text>" save those notes, "change-row" changes a row on the page, "start-init" is "init" without waiting for it, "click-again" presses Load again, "copy" and "copy-item:<name>" the copy
+// buttons. "timers" also moves the clock by the longest timer. The 1 s timer that counts the waiting time isn't in
+// timers: it is in counting.
 // Since the status lines of /item and /item/photo, more input: {component: "photoList"} (default "privateUI"), {only:
 // "item-summary"} (the answers are only for these addresses, others get {} or {others: ...}), {vars: [...]} (more
-// properties to record), {set: {...}} (properties set at the start).
+// properties to record), {set: {...}} (properties set at the start), {named: {"/item/data": [{hold: "h", body}]}}
+// (answers for other addresses, in order).
 // No assertions here: the expected states live in the PHPUnit class that calls it.
 const fs = require('fs');
 const vm = require('vm');
@@ -30,6 +35,8 @@ const postBodies = [];
 const alerts = [];
 const held = {};
 const listeners = {};
+const copied = [];
+const named = Object.fromEntries(Object.entries(input.named || {}).map(([k, v]) => [k, v.slice()]));
 const timers = [];
 let reloaded = false;
 let scrolls = 0;
@@ -47,6 +54,15 @@ const noop = () => {};
 const element = () => ({ addEventListener: noop, querySelector: () => null, querySelectorAll: () => [], classList: { add: noop, remove: noop, toggle: noop, contains: () => false }, style: {}, dataset: {} });
 const fetchStub = (url, options) => {
   if (String(url).includes('column-settings')) return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+  const name = Object.keys(named).find((k) => String(url).includes(k) && named[k].length);
+  if (name) {
+    const a = named[name].shift();
+    const answer = () => {
+      if (a.reject) throw new TypeError('Failed to fetch');
+      return { ok: (a.status || 200) < 300, status: a.status || 200, json: async () => a.body };
+    };
+    return a.hold ? new Promise((resolve) => { held[a.hold] = resolve; }).then(answer) : Promise.resolve().then(answer);
+  }
   if (input.only && !String(url).includes(input.only)) return Promise.resolve({ ok: true, status: 200, json: async () => input.others || {} });
   (options && options.method === 'POST' ? posts : urls).push(String(url));
   if (options && options.method === 'POST' && typeof options.body === 'string') postBodies.push(JSON.parse(options.body));
@@ -64,16 +80,16 @@ const fetchStub = (url, options) => {
 };
 const page = {
   window: { location: { search: '', pathname: '/owner/private', href: '', reload: () => { reloaded = true; } }, addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); }, scrollTo: () => { scrolls++; }, matchMedia: () => ({ matches: false, addEventListener: noop }), innerWidth: 1366 },
-  document: { addEventListener: noop, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: element, body: element(), documentElement: element() },
+  document: { addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); }, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: element, body: element(), documentElement: element() },
   localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
   history: { replaceState: noop },
   console: { log: noop, warn: noop, error: noop, info: noop },
   URLSearchParams, URL, Date: Clock, Math, JSON, Object, Array, Number, String, Set, Map, Promise, RegExp, Intl, Error, TypeError, isNaN, isFinite, parseFloat, parseInt,
   fetch: fetchStub,
-  setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
+  setTimeout: (fn, ms) => { timers.push({ fn, ms, at: Clock.now() + (ms || 0) }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
   setInterval: () => 0, clearInterval: noop,
   ResizeObserver: class { observe() {} disconnect() {} }, MutationObserver: class { observe() {} disconnect() {} },
-  navigator: {}, alert: (m) => { alerts.push(String(m)); }, confirm: () => true, encodeURIComponent,
+  navigator: { clipboard: { writeText: async (t) => { copied.push(String(t)); } } }, alert: (m) => { alerts.push(String(m)); }, confirm: () => true, encodeURIComponent,
   FormData: class { constructor() { this.d = {}; } append(k, v) { this.d[k] = v; } get(k) { return this.d[k]; } },
 };
 page.self = page;
@@ -106,7 +122,10 @@ const state = () => {
   reloaded,
   fetches: urls.length,
   lastUrl: urls[urls.length - 1] || '',
-  timers: timers.filter((t) => t.fn).map((t) => t.ms),
+  timers: timers.filter((t) => t.fn && t.ms !== 1000).map((t) => t.ms),
+  counting: timers.filter((t) => t.fn && t.ms === 1000).length,
+  hasNumbers: typeof ui.hasNumbers === 'function' ? ui.hasNumbers() : null,
+  copied: copied.slice(),
   text: typeof ui.updText === 'function' ? ui.updText() : null,
   tryAgain: typeof ui.canTryAgain === 'function' ? ui.canTryAgain() : ui.updState === 'failed',
   names: (ui.rows || []).map((r) => r.page_name),
@@ -136,6 +155,8 @@ const state = () => {
     if (step === 'start') { ui.load(); await settle(); }
     if (step === 'refresh') await ui.forceRefresh();
     if (step === 'init') await ui.init();
+    if (step === 'start-init') { ui.init(); await settle(); }
+    if (step === 'change-row') ui.rows[0].orders = 12345;
     if (step.startsWith('range:')) [, ui.startDate, ui.endDate] = step.split(':');
     if (step === 'edit') {
       ui.openEditModal({ page_name: 'Pahina Alpha', item_name: '1 x Zorblat Lamp', orders: 3, price: 599, rts_pct: 25 }, 'rts');
@@ -147,7 +168,40 @@ const state = () => {
     if (step === 'close') await ui.closeEditModal();
     if (step === 'note') ui.openActionModal(ui.rows[0]);
     if (step === 'note-close') ui.actionModal.open = false;
-    if (step === 'hide' || step === 'show') page.document.hidden = step === 'hide';
+    if (step === 'hide' || step === 'show') {
+      page.document.hidden = step === 'hide';
+      (listeners.visibilitychange || []).forEach((fn) => fn({}));
+    }
+    if (step === 'click-again') { if (!ui.canLoadAgain()) throw new Error('no Load again'); await ui.retryLoad(); }
+    if (step === 'copy') await ui.copyAllItems();
+    if (step.startsWith('copy-item:')) { const G = ui.itemGroups().find((g) => g.item_name === step.slice(10)); await ui.copyItem(G.item_name, G.hold); }
+    if (step.startsWith('start-note:')) {
+      ui.openActionModal(ui.rows[0]);
+      ui.actionModal.comment = step.slice(11);
+      ui.saveActionNote();
+      await settle();
+    }
+    for (const [note, open, save] of [['ceo', 'openCeoModal', 'saveCeoNote'], ['claude', 'openClaudeModal', 'saveClaudeNote']]) {
+      if (!step.startsWith('save-' + note + ':')) continue;
+      ui[open](ui.rows[0], 'action');
+      ui[note + 'Modal'].action = step.split(':')[1];
+      await ui[save]();
+      ui[note + 'Modal'].open = false;
+    }
+    if (step.startsWith('pass:')) {
+      const end = moved + 1000 * Number(step.slice(5));
+      for (;;) {
+        const now = Clock.now();
+        const next = timers.filter((t) => t.fn && t.at <= now + (end - moved)).sort((a, b) => a.at - b.at)[0];
+        if (!next) break;
+        moved += Math.max(0, next.at - now);
+        const fn = next.fn;
+        next.fn = null;
+        fn();
+        await settle();
+      }
+      moved = end;
+    }
     if (step === 'leave') { (listeners.pagehide || []).forEach((fn) => fn({})); await settle(); }
     if (step === 'return') { (listeners.pageshow || []).forEach((fn) => fn({ persisted: true })); await settle(); }
     if (step.startsWith('release:')) { held[step.slice(8)](); await settle(); }
@@ -159,8 +213,8 @@ const state = () => {
       ui.actionModal.open = false;
     }
     if (step === 'timers' || step.startsWith('wait:')) {
-      if (step !== 'timers') moved += 1000 * Number(step.slice(5));
       const due = timers.filter((t) => t.fn && (step === 'timers' || t.ms <= 5000));
+      moved += step === 'timers' ? Math.max(0, ...due.map((t) => t.ms || 0)) : 1000 * Number(step.slice(5));
       due.forEach((t) => { const fn = t.fn; t.fn = null; out.push({ ran: t.ms }); fn(); });
       await settle();
     }

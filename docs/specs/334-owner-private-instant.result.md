@@ -58,6 +58,16 @@ All seven findings are right: each one has a test that failed on 03051eb1. One m
 6. **N7:** after a limit the part is read one day at a time, and a day that reaches it alone is skipped.
 7. **Pages:** /owner/private and /item use one shared script for loading, asking, the status line and snapshots. /item has to follow its update too. Otherwise its Refresh marks everything again each time, and never leads to numbers that can be saved.
 
+### Plan for amendment 334-3 (written before its code)
+
+All findings are right, and each code fix has a test that fails on fb215763. H is the exception: its Node tests pass on fb215763, with `serialize_precision` -1 and 17, so no rule has to come back. The new tests for alias changes and for /item's 29-to-62-day default range pass there too, and stay as guards.
+
+1. **A2:** the page sends its update id, so it can't be proof: an old or made-up id could combine two updates. The server keeps its own list. When a range goes on the background's list, its entry gets a random key and the highest ticket of that moment (its start). Each run adds the tickets of its own reads. When a run's own last read finishes the update, the server writes down, once per key, the start and the reads, for 15 minutes. A `newer` answer can be saved only if **each part-day was read by one of these reads, or was read before the start and is still current**, and the other conditions of A2 are true.
+2. **A5:** each J&T day keeps the fingerprint of the mappings its query saw. They are looked at before and after the query. If they differ, the day gets a fingerprint of its own and no proof.
+3. **A7:** `update.empty` lists the empty parts, and the times are only those of the parts that are shown.
+4. **Pages (A1, A3, A7, A8):** one `hasNumbers()` for the complete answer of the selected range. A load of another range clears everything of the old one, also HOLD, stock and skipped pages. A clock counts visible time in 1 s steps, also during requests. After a note save, a delete or an unclear answer, earlier answers are ignored, the snapshot id is dropped, and the page loads again when no window is open. The edit window follows the same rule.
+5. **A9, A10:** as decided. A4 and A6 are only text.
+
 ## What shipped
 
 **Commits in order** (the Incepxion cherry-pick takes them in this order, after specs 326 and 332):

@@ -411,7 +411,7 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
             $d = self::dates([[$q->sql, $q->bindings]]);
             $days[] = (int) round((strtotime(end($d)) - strtotime($d[0])) / 86400);
         });
-        $skipped = ['owner-private:fill skips ads 2026-11-10 for 24 hours: its read reached its time limit'];
+        $skipped = ['owner-private:fill skips ads 2026-11-10 for 23 hours: its read reached its time limit'];
         [$line, $skips] = $this->fillAndSkips();
         $this->assertStringContainsString('150 read, 0 left, 1 skipped after a time limit', $line);
         $this->assertSame($skipped, $skips);
@@ -426,8 +426,11 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         $this->assertSame([2, []], [$count, $skips]);
         $this->assertStringContainsString('every other day has numbers, 1 skipped after a time limit', $line);
 
-        // After 24 hours it is tried again (a new day is missing then, too), and once more 25 hours later.
-        $this->at(25);
+        // A day that failed at 03:16 is tried again in the next run at 03:15, 23 hours and 59 minutes later. (It failed
+        // at 10:00 here, and a new day is missing the next day, too.)
+        Carbon::setTestNow(Carbon::parse(self::NOW, 'Asia/Manila')->addHours(22)->addMinutes(59));
+        $this->assertSame([2, []], [$count, $this->fillAndSkips()[1]]);
+        Carbon::setTestNow(Carbon::parse(self::NOW, 'Asia/Manila')->addHours(23)->addMinutes(59));
         [$line, $skips] = $this->fillAndSkips();
         $this->assertSame([3, $skipped], [$count, $skips]);
         $this->assertStringContainsString('0 left, 1 skipped', $line);
@@ -452,25 +455,29 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         $this->assertSame(2, $count);
     }
 
-    public function test_S_334_4_6_when_every_day_reaches_the_limit_the_other_limits_still_end_the_run(): void
+    public function test_S_334_4_6_after_two_days_that_reach_the_limit_alone_the_run_ends_and_says_how_many_are_left(): void
     {
         $this->seedDataset();
         $on = true;
         $count = 0;
         $this->slow('macro_output', $on, $count);
-        $this->quiet(4);
         [$line, $skips] = $this->fillAndSkips();
-        $this->assertStringContainsString('stopped (the test says so): 0 read, 148 left, 3 skipped', $line);
-        $this->assertSame([4, 3], [$count, count($skips)], 'one read per step: 3 days, then 1 day three times');
+        $this->assertStringContainsString('stopped (two days reached their time limit alone): 0 read, 149 left, 2 skipped after a time limit', $line);
+        $this->assertSame([3, 2], [$count, count($skips)], '3 days, then 1 day twice');
         $this->assertSame(150, $this->missing());
-        $this->quiet();
         $this->assertStringContainsString('the time is up', $this->fill(['--seconds' => 0]));
-        $this->assertSame(4, $count);
-
-        // Without those limits, each day is tried alone at most once, and the parts that work are read.
+        $this->assertSame(3, $count);
+        // The other limits count too: here the system gets busy after one step.
+        $this->quiet(1);
         [$line, $skips] = $this->fillAndSkips();
-        $this->assertStringContainsString('90 read, 0 left, 60 skipped', $line);
-        $this->assertCount(57, $skips);
+        $this->assertStringContainsString('stopped (the test says so): 0 read, 149 left, 2 skipped', $line);
+        $this->assertSame([4, []], [$count, $skips]);
+        $this->quiet();
+
+        // The next run tries two others, also of another part.
+        [$line, $skips] = $this->fillAndSkips();
+        $this->assertStringContainsString('0 read, 147 left, 4 skipped', $line);
+        $this->assertCount(2, $skips);
         $on = false;
 
         // Every query is short, but the step as a whole is too long: the same.

@@ -5,6 +5,7 @@ namespace Tests\Feature\OwnerPrivate;
 use App\Services\OwnerPrivate\SummaryDays;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -319,6 +320,102 @@ class SavedDaysTest extends SavedDaysTestCase
 
         $down = false;
         $this->assertEquals(self::fixture('ceo-7'), self::normal($this->open($query)->assertOk()->json()));
+    }
+
+    public function test_S_334_1_10_jnt_days_with_two_sender_mappings_are_named_only_when_they_really_differ(): void
+    {
+        Storage::fake('local');
+        config(['owner_private.files' => true]);
+        $query = $this->ready();
+        $mixed = function (string $state, bool $is, string $what) use ($query) {
+            $res = $this->open($query)->assertOk();
+            $this->assertSame([$state, $is], [$res->json('update.state'), $res->json('update.mixed_mappings')], $what);
+            if ($is) $this->assertNull($res->json('update.snapshot'));
+        };
+        $mixed('fresh', false, 'before');
+        SummaryDays::touch(['jnt'], ['2026-11-20']);
+        $mixed('updating', false, 'a changed day, the same mapping');
+
+        DB::table('page_sender_mappings')->insert(['PAGE' => 'Pahina Beta', 'SENDER_NAME' => 'Beta Sender']);
+        $mixed('updating', false, 'all days still have the old mapping');
+        (new SummaryDays())->load(['jnt' => ['2026-11-20', '2026-11-21']], 60.0, PHP_INT_MAX);
+        $mixed('updating', true, 'two days have the new one');
+        foreach (SummaryDays::need(self::START, self::END) as $p => $days) {
+            foreach ($days as $d) Cache::forget(self::entryKey($p, $d));
+        }
+        $mixed('updating', true, 'also from the files');
+
+        // The update fails after some days: it stays named until all days have the new mapping.
+        $since = $this->open($query)->json('update.since');
+        $down = true;
+        $this->failing('from_jnts', $down);
+        $this->warm();
+        $failed = $this->poll($query, $since)->assertStatus(202);
+        $this->assertSame(['failed', true], [$failed->json('status'), $failed->json('update.mixed_mappings')]);
+        $down = false;
+        $mixed('updating', true, 'opened again after the failure');
+        $this->warm();
+        $mixed('fresh', false, 'afterwards');
+    }
+
+    public function test_S_334_1_10_a_mapping_that_changes_before_the_query_of_a_read_counts_as_another_one(): void
+    {
+        $query = $this->ready();
+        SummaryDays::touch(['jnt'], ['2026-11-20']);
+        // The read has looked at the mappings, and they change before its query: its rows have the new ones.
+        $done = false;
+        DB::connection()->beforeExecuting(function ($sql, $bindings) use (&$done) {
+            if ($done || !$bindings || !self::names($sql, ['from_jnts']) || str_contains($sql, 'sqlite_master')) return;
+            $done = true;
+            DB::table('page_sender_mappings')->insert(['PAGE' => 'Pahina Beta', 'SENDER_NAME' => 'Beta Sender']);
+        });
+        (new SummaryDays())->load(['jnt' => ['2026-11-20']], 60.0, PHP_INT_MAX);
+        $this->assertTrue($done);
+        $res = $this->open($query)->assertOk();
+        $this->assertSame(['updating', true], [$res->json('update.state'), $res->json('update.mixed_mappings')]);
+        // Also when the mapping is as before again: what the query saw isn't known, so the day is read again.
+        DB::table('page_sender_mappings')->orderByDesc('id')->limit(1)->delete();
+        $res = $this->open($query)->assertOk();
+        $this->assertSame(['updating', true], [$res->json('update.state'), $res->json('update.mixed_mappings')]);
+        $this->warm();
+        $res = $this->open($query)->assertOk();
+        $this->assertSame(['fresh', false], [$res->json('update.state'), $res->json('update.mixed_mappings')]);
+        $this->assertEquals($this->fullCompute($query), self::normal($res->json()));
+    }
+
+    public function test_S_334_1_11_an_answer_names_its_empty_parts_and_its_time_does_not_cover_them(): void
+    {
+        $query = $this->ready('ceo-7');
+        $need = SummaryDays::need($query['start_date'], $query['end_date']);
+        $this->assertSame([], $this->open($query)->json('update.empty'));
+        // Ten minutes later, orders, ads and the days before are read again. J&T and the projection are from 10:00.
+        $this->later(10);
+        SummaryDays::touchAll(['orders', 'ads', 'before']);
+        (new SummaryDays())->load(array_intersect_key($need, array_flip(['orders', 'ads', 'before'])), 60.0, PHP_INT_MAX);
+        $this->assertSame('2026-11-29 10:00', $this->open($query)->json('update.updated_at'), 'the case: without a failure, 10:00 is the time');
+
+        $fail = [];
+        DB::connection()->beforeExecuting(function ($sql, $bindings) use (&$fail) {
+            if (!$bindings || str_contains($sql, 'sqlite_master') || !self::names($sql, ['from_jnts'])) return;
+            $part = self::names($sql, ['page_sender_mappings']) ? 'jnt' : 'projection';
+            if (in_array($part, $fail, true)) throw new \RuntimeException("$part is not answering");
+        });
+        foreach ([['jnt'], ['projection'], ['jnt', 'projection']] as $parts) {
+            foreach ($parts as $p) Cache::forget(self::entryKey($p, '2026-11-25'));
+            $fail = $parts;
+            $res = $this->open($query)->assertOk();
+            $fail = [];
+            $what = implode(' and ', $parts);
+            $this->assertSame(['failed', $parts, null, false], [$res->json('update.state'), $res->json('update.empty'), $res->json('update.snapshot'), $res->json('update.mixed_mappings')], $what);
+            $this->assertNotEmpty($res->json('rows'));
+            foreach ($res->json('rows') as $row) {
+                foreach (['jnt' => ['jnt_total', 'jnt_rts_cnt', 'jnt_rts_pct', 'jnt_del_cnt', 'jnt_transit_cnt'], 'projection' => ['mira_rts_pct', 'projected_rts_pct', 'projected_profit_mira', 'projected_profit_last_day_mira']] as $p => $columns) {
+                    if (in_array($p, $parts, true)) foreach ($columns as $c) $this->assertNull($row[$c], "$what: $c");
+                }
+            }
+            $this->assertSame(count($parts) === 2 ? '2026-11-29 10:10' : '2026-11-29 10:00', $res->json('update.as_of'), "$what: the time of what is shown");
+            $this->assertSame([], $this->open($query)->assertOk()->json('update.empty'), "$what: read again");
+        }
     }
 
     public function test_S_334_5_4_the_item_pages_answer_from_the_saved_numbers_and_ask_for_the_update(): void
