@@ -21,14 +21,14 @@ class SuppliersGroupTest extends ItemTestCase
      * Muling na-pin nang palitan ang mensahe ng Primary Items recompute ("ties skipped" → "tie(s) resolved"); iyon lang ang diff. Muling na-pin nang idagdag sa expand partial (owner._private_expand_inline, kasama sa /item) ang delivery label, ang "Walang ad id" at ang "Total ng page (ayon sa order)" na linya ang tanda ng campaign na walang spend sa range, at ang RTS / DEL / INT na cell (owner._ad_rdt_cell), naka-$data. kaya walang epekto sa /item; iyon lang ang diff. Muling na-pin (spec 246) nang ipasa ng ads table ng expand ang level nito (visibleCampaignsCols('ads'), 2 o 4 na lugar kada render); iyon lang ang diff, ang /item ay walang column na may tab. Muling na-pin (spec 254, lahat ng walo) nang idagdag ang switcher ng creative preview sa modal ng /item (ang template ng "N different creatives" at ang creativeModal.pick); iyon lang ang diff: sa view ng 078a87e0 ay lumalabas pa rin ang lumang walong hash. Muling na-pin (spec 334, lahat ng walo) nang mag-load lang ulit ang edit window pagkatapos ng save (closeEditModal at submitScoped, at ang pagsara sa labas ng window), lumagay ang status line ng mga numero at ang load() na may bilang at error (saved=1, updText, canTryAgain), at ma-save lang ang snapshot kapag bago ang mga numero (snapshotWhy); at muli nang gamitin ang iisang script ng /owner/private para sa mga numero (owner._summary_load_js: "Calculating…", update, edad ng numero at snapshot), kasama ang linya at mga button nito, at nang hindi na magpakita ang table ng "No data" kapag hindi na-load; at muli nang walang item, HOLD o bilang bago ang kumpletong sagot ng napiling petsa (hasNumbers, holdLoaded; pati _table_old at _agg_cells), totoong oras ang limang minuto (owner._waiting_clock_js), at mag-load ulit pagkatapos ng save ng note (postNote); iyon lang ang diff: sa view ng 548d702e ay lumalabas pa rin ang lumang walong hash.
      */
     private const BASE = [
-        'default.ceo'              => '84a8ba28ad942015368576715a161a30282a77a1', // muling na-pin (lahat): pinanggalingan ng stock sa To order at sa script
-        'default.ceo_as_marketing' => '2c9700b6a6969f37b3e391d759190696c8c64ef5',
-        'default.marketing'        => '9d6c5e3f4720a04b699c70a54be588c3e8dc32a5',
-        'default.marketing_oic'    => '1d3e4cf148f05b8408d48d4f8269fae1e202b45a', // muling na-pin: may supplier work na ang Marketing - OIC
-        'old.ceo'                  => '0c2b37b3c31dd89dceedaa57d3b34b4de92db1a5', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
-        'old.ceo_as_marketing'     => '1188b26ad9bb2a8eea6f06af7eb5994b7f545804',
-        'old.marketing'            => 'c27aa34bb5faf6989618fc0e5874589767a799af',
-        'old.marketing_oic'        => '76141a60c7495daee383282ed806e54eeb585051', // muling na-pin: table na may suppliers para sa Marketing - OIC
+        'default.ceo'              => '3a0c3e4b754eb5f1e50e119c653c4a4fd8f4caff', // muling na-pin (lahat): pinanggalingan ng stock sa To order at sa script
+        'default.ceo_as_marketing' => 'dd74b6b0066a7b5e74716944287c4827f30a8eee',
+        'default.marketing'        => '7ce04e923e0c5048de8b5c8dede74852f6be3058',
+        'default.marketing_oic'    => '3dd0058b69d168d9e066d1e485ffd58ad2c75625', // muling na-pin: may supplier work na ang Marketing - OIC
+        'old.ceo'                  => '641d41552dff1813f2651edcef8b96ea9cd14621', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
+        'old.ceo_as_marketing'     => 'd3eb22aa06cfdba0c49aa729a737a975423e7ed2',
+        'old.marketing'            => 'ed05483c52d7ad5733e02c3434825d214606bc0c',
+        'old.marketing_oic'        => '9b7b7d97e3a168fcfcd0611d21577adc522018e5', // muling na-pin: table na may suppliers para sa Marketing - OIC
     ];
 
     protected function setUp(): void
