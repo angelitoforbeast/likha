@@ -55,8 +55,9 @@ class PagesListFastScriptTest extends ChatblastTestCase
         let editing = null, pe = null, agStale = false, renders = 0, notices = [];
         const notice = t => notices.push(t), fillBulkVia = () => {};
         const requestAnimationFrame = f => setImmediate(f);
+        globalThis.setTimeout = f => setImmediate(f); // only the wait after the first render: the retries use pause()
         const render = () => { renders++; log.push('render'); };
-        const paintCheck = page => log.push('check ' + page);
+        const paintCheck = page => log.push('check ' + page), paintChecks = () => log.push('checks'), busy = () => !!(editing || pe);
         const paintStats = () => log.push('stats');
         const paintAds = pages => log.push('ads ' + pages.join());
         const paintParts = () => {};
@@ -239,7 +240,7 @@ class PagesListFastScriptTest extends ChatblastTestCase
             await upToAds(['A', 'B', 'C']);
             const asked = [];
             for (let i = 0; i < 12; i++) {
-                for (const s of open('/extra', 'new_ads')) { asked.push([s.at, s.pages]); await s.answer({A: {status: 'pending'}, B: ok(1), C: {status: i === 0 ? 'failed' : 'ok', ad_new: 4}}); }
+                while (open('/extra', 'new_ads').length) { const s = one('/extra', 'new_ads'); asked.push([s.at, s.pages]); await s.answer({A: {status: 'pending'}, B: ok(1), C: {status: i === 0 ? 'failed' : 'ok', ad_new: 4}}); }
                 await advance(5000);
             }
             const gone = shown('A').ad;
@@ -369,20 +370,20 @@ class PagesListFastScriptTest extends ChatblastTestCase
     public function test_S_337_3_4_a_persons_check_is_never_replaced_by_an_older_saved_one_even_over_a_reload(): void
     {
         $got = $this->node(<<<'JS'
-            const mine = () => sent.filter(s => s.u === '/check');
+            const person = () => sent.filter(s => s.u === '/check');
             load(); await settle();
             await one('/data').answer(list('A'));
             runCheck('A', true); await settle();
             // a. The saved result arrives first, then the person's.
             await one('/extra', 'checks').answer(saved('saved', 'A'));
             const a1 = shown('A').check;
-            await mine()[0].answer({page: 'A', status: 'mine'});
+            await person()[0].answer({page: 'A', status: 'mine'});
             const a2 = shown('A').check;
             // b. The person's result arrives first.
             load(); await settle();
             await one('/data').answer(list('A'));
             runCheck('A', true); await settle();
-            await mine()[1].answer({page: 'A', status: 'mine2'});
+            await person()[1].answer({page: 'A', status: 'mine2'});
             await one('/extra', 'checks').answer(saved('saved', 'A'));
             const b = shown('A').check;
             // c. Started in one load, answered in the next: its result is dropped and the page is checked again, never shown as saved.
@@ -391,9 +392,9 @@ class PagesListFastScriptTest extends ChatblastTestCase
             await one('/data').answer(list('A'));
             await one('/extra', 'checks').answer(saved('saved', 'A'));
             const c1 = shown('A').check;
-            await mine()[2].answer({page: 'A', status: 'before the save'});
-            const c2 = [shown('A').check, mine().length, mine()[3].raw.includes('post=1')];
-            await mine()[3].answer({page: 'A', status: 'current'});
+            await person()[2].answer({page: 'A', status: 'before the save'});
+            const c2 = [shown('A').check, person().length, person()[3].raw.includes('post=1')];
+            await person()[3].answer({page: 'A', status: 'current'});
             out({a1, a2, b, c1, c2, c3: shown('A').check});
             JS);
         $this->assertSame(['Checking…', 'mine', 'mine2'], [$got['a1'], $got['a2'], $got['b']]);
