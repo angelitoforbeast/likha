@@ -353,6 +353,19 @@ class PagesListTimerTest extends ChatblastTestCase
             return $t->time('flows', fn () => 'done');
         }));
         $this->time->fails = false;
+        // Hindi mabasa ang mga listener (kaya hindi rin matatanggal): walang idinadagdag, walang linya, tuloy ang gawa.
+        $events = app('events');
+        $this->app->instance('events', \Mockery::mock(\Illuminate\Contracts\Events\Dispatcher::class));
+        try {
+            $this->assertSame('done', $this->timer()->run(function (PagesListTimer $t) {
+                $t->step('columns');
+                $this->tick(20000);
+
+                return 'done';
+            }));
+        } finally {
+            $this->app->instance('events', $events);
+        }
         $this->assertSame([], $this->lines);
         $this->assertSame($before, $this->listeners());
     }
@@ -569,12 +582,14 @@ class PagesListTimerTest extends ChatblastTestCase
         $before = $this->listeners();
         $counts = fn (array $listeners) => array_map(fn ($e) => count($listeners[$e] ?? []), self::EVENTS);
         $during = [];
-        $work = fn (int $queries) => function (PagesListTimer $t) use ($queries, $counts, &$during) {
-            $during[] = $counts($this->listeners());
-            $t->page('cells');
-            for ($i = 0; $i < $queries; $i++) $this->query(1);
-            Cache::get('chatbot:chat-stats');
-            $this->tick(10000);
+        $work = function (int $queries) use ($counts, &$during) {
+            return function (PagesListTimer $t) use ($queries, $counts, &$during) {
+                $during[] = $counts($this->listeners());
+                $t->page('cells');
+                for ($i = 0; $i < $queries; $i++) $this->query(1);
+                Cache::get('chatbot:chat-stats');
+                $this->tick(10000);
+            };
         };
 
         $first = $this->measure($work(3));
