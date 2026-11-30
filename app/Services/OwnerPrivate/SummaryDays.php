@@ -1182,8 +1182,9 @@ class SummaryDays
      * the next run. If this run's reads ended it, its start and all its reads are kept for DONE_SECONDS, see
      * isOneUpdate(). That happens once for each key, also when an old entry comes back, so no later read can join them.
      * When the update was over before this run (the reads of others ended it), something may have changed since: the
-     * reads of this run don't count. Nor is an update kept that took longer than DONE_SECONDS. Everything in it is the
-     * server's own, also when the page's id is made up.
+     * reads of this run don't count. Nor does a read from before the start (a request reads "before" before it looks for
+     * the entry), and an update that took longer than DONE_SECONDS isn't kept. Everything in it is the server's own,
+     * also when the page's id is made up.
      */
     public static function ran(string $label, array $entry, array $loaded, array $mine): bool
     {
@@ -1191,6 +1192,7 @@ class SummaryDays
         $over = !$loaded['missing'] && !$loaded['failed'] && self::waiting($loaded, $update)['days'] === 0;
         $wasOver = !$loaded['start']['missing'] && self::waiting($loaded['start'], $update)['days'] === 0;
         $key = $entry['key'] ?? null;
+        $mine = array_filter($mine, fn (int $n) => $n > ($entry['from'] ?? PHP_INT_MAX));
         if (!$mine || $wasOver || !is_string($key)) return $over;
         $add = fn (array $reads) => array_values(array_unique(array_merge($reads, $mine)));
         if (!$over) {

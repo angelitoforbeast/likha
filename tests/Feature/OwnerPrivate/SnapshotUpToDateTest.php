@@ -591,6 +591,14 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->assertTrue(SummaryDays::ran($label, ['reads' => [90]] + $first, $loaded, [150]));
         $this->assertSame(['from' => 100, 'reads' => [101]], $done());
 
+        // A read from before its start: "Calculating…" reads `before` first, and another request can start the update
+        // after that. It isn't one of its reads, also not together with later ones.
+        Cache::flush();
+        $this->assertTrue(SummaryDays::ran($label, $entry(), $loaded, [99, 100]));
+        $this->assertNull($done(), 'only reads from before its start');
+        $this->assertTrue(SummaryDays::ran($label, $entry(), $loaded, [99, 100, 101]));
+        $this->assertSame([101], $done()['reads']);
+
         // A longer update than 15 minutes has none, and the older list doesn't fit its rows.
         Cache::flush();
         $this->assertNull($done());

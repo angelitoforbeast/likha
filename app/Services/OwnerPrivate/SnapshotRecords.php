@@ -9,9 +9,10 @@ use Illuminate\Support\Str;
 
 /**
  * Spec 334: the server's own record of each answer of item-summary that a user can save as a snapshot, for SECONDS
- * after it was sent: a complete one that is fresh, or whose changed days are all of one finished update ($note says so). A snapshot is kept for good, so what the browser says about its rows doesn't count:
- * the saved ones must be the rows, range and filters of a record of the same user. It can be saved during that time also
- * when newer orders come, and it keeps the time of its numbers.
+ * after it was sent: a complete one that is fresh, or whose changed days are all of one finished update ($note says
+ * so). A snapshot is kept for good, so what the browser says about its rows doesn't count: the saved ones must be the
+ * rows, range and filters of a record of the same user. It can be saved during that time also when newer orders come,
+ * and it keeps the time of its numbers.
  *
  * A record is small: the rows themselves are only a hash. A lost one only means that the numbers are loaded again.
  */
