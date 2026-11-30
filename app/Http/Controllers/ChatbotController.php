@@ -108,6 +108,8 @@ class ChatbotController extends Controller
         // Ang settings ng lahat ng page sa isang basa (cache, saka isang query para sa wala roon): ang get() kada page sa
         // ibaba ay mula na sa memo, hindi isang basa o query kada page.
         $this->settings->preload($pages);
+        // Ang oras ng huling image check na walang pagbabago (spec 333: sa cache lang), sa isang basa.
+        $imageChecks = app(\App\Services\Chatbot\ImageFlow::class)->lastChecks($pages);
         // Ang Check: ang naka-cache lang, sa isang basa (ang wala pa ay kinukuha ng page sa /chatbot/check, dalawa nang sabay).
         $check = app(ChatbotPageCheck::class);
         $checks = $check->cachedMany($pages, $check->prints());
@@ -137,7 +139,7 @@ class ChatbotController extends Controller
             foreach ($byPage[$this->settings->pageKey($page)] ?? [] as $s) {
                 if ($s->provider === 'botcake') {
                     if ($s->key === 'page_id') $pageId = (string) $s->plainValue();
-                    elseif ($s->key === \App\Services\Chatbot\ImageFlow::CHECK_KEY) $imageFlow = \App\Services\Chatbot\ImageFlow::badge((string) $s->plainValue());
+                    elseif ($s->key === \App\Services\Chatbot\ImageFlow::CHECK_KEY) $imageFlow = \App\Services\Chatbot\ImageFlow::badge((string) $s->plainValue(), $imageChecks[$this->settings->pageKey($page)] ?? null);
                     elseif ($s->key === \App\Services\ChatblastSetupCheck::CHECK_KEY) {
                         $c = json_decode((string) $s->plainValue(), true);
                         $noShipping = is_array($c) && ($c['ok'] ?? null) === false ? (array_values(array_map('strval', (array) ($c['x'] ?? []))) ?: ['The setup check failed']) : null;

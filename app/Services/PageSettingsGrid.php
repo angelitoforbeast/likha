@@ -6,6 +6,7 @@ use App\Models\BotcakePsid;
 use App\Models\BotcakePsidImportRun;
 use App\Models\PageSetting;
 use App\Models\User;
+use App\Services\Chatbot\ImageFlow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -59,12 +60,13 @@ class PageSettingsGrid
             ->partition(fn ($s) => $this->settings->pageKey($s->page_name) === ChatblastSetupCheck::ALL_PAGE);
         $active = $active->values();
         $names  = $this->userNames($active);
+        $checked = $this->imageChecks($active);
 
         $rows = [];
         foreach ($active as $s) {
             $pk = $this->settings->pageKey($s->page_name);
             $rows[$pk] ??= ['key' => $pk, 'name' => $this->settings->normPage($s->page_name), 'cells' => []];
-            $rows[$pk]['cells'][$s->fullKey()] = $this->cell($s, $names);
+            $rows[$pk]['cells'][$s->fullKey()] = $this->cell($s, $names, $checked);
         }
 
         // Ang page na may order pero walang settings: walang lamang cells, gaya ng row mula sa "+ Page".
@@ -197,12 +199,17 @@ class PageSettingsGrid
 
     /**
      * Ang ipinapadala sa browser para sa isang setting: hindi kailanman ang secret mismo. Ang pangalan ng flow at ang
-     * body ng template ay may line (ang ipinapakita sa ilalim ng cell) at tone (red, grey o blangko).
+     * body ng template ay may line (ang ipinapakita sa ilalim ng cell) at tone (red, grey o blangko). Ang image check ay may
+     * checked: ang oras ng huling check, na sa cache lang kapag walang nagbago ($checked: imageChecks(), para sa maraming cell).
      */
-    public function cell(PageSetting $s, ?Collection $names = null): array
+    public function cell(PageSetting $s, ?Collection $names = null, ?array $checked = null): array
     {
         $names ??= $this->userNames(collect([$s]));
         $line = PageSettings::isDetailKey($s->fullKey()) ? BotcakeFlowNames::line((string) $s->value) : [];
+        if (self::isImageCheck($s)) {
+            $checked ??= $this->imageChecks(collect([$s]));
+            $line = ['checked' => ImageFlow::checkedAt((array) json_decode((string) $s->plainValue(), true), $checked[$this->settings->pageKey($s->page_name)] ?? null)];
+        }
 
         return $line + [
             'id'     => $s->id,
@@ -265,6 +272,17 @@ class PageSettingsGrid
         if (!isset(self::KNOWN[$key])) return 'other';
         if ($key === 'botcake.template.shipping') return 'template';
         return str_starts_with($key, 'botcake.flow.') ? 'flows' : 'botcake';
+    }
+
+    private static function isImageCheck(PageSetting $s): bool
+    {
+        return $s->provider === 'botcake' && $s->key === ImageFlow::CHECK_KEY;
+    }
+
+    /** Ang oras ng huling image check na walang pagbabago ng mga page na may image check, sa isang basa sa cache: page key => oras. */
+    private function imageChecks(Collection $settings): array
+    {
+        return app(ImageFlow::class)->lastChecks($settings->filter(fn ($s) => self::isImageCheck($s))->pluck('page_name')->all());
     }
 
     /** @return Collection<int, string> user id => pangalan, sa isang query */
