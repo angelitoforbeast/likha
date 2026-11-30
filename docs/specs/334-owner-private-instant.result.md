@@ -1,6 +1,6 @@
 # Result: spec 334 /owner/private shows its last saved numbers at once, then updates them
 
-**Status:** amendment 334-3 in progress. Before it: done, with amendments 334-1 and 334-2 (nothing merged or deployed; checked on a local MySQL 8.0.42, but not on MySQL 8.4, Redis or in a real browser)
+**Status:** done, with amendments 334-1, 334-2 and 334-3 (nothing merged or deployed; checked on a local MySQL 8.0.42, but not on MySQL 8.4, Redis or in a real browser)
 **Date:** 2026-11-30
 **Branch:** `feat/334-owner-private-instant` (cut from 548d702e)
 
@@ -94,21 +94,267 @@ All findings are right, and each code fix has a test that fails on fb215763. H i
 21. e04c7545: a snapshot keeps its rows as exact text (found on MySQL)
 22. 1450180f: five runs of each open that waits in the full speed test
 23. a91998a6: the note message after a failed load
-24. adf6ed5a: the old /item table file is again as at 548d702e. **The last commit that changes code or tests**
-25. this result, the stories and the preview (docs)
+24. adf6ed5a: the old /item table file is again as at 548d702e (638d70a5 changes it on purpose, 334-3 A9)
+25. fb215763: the result with amendment 334-2 (docs)
+26. aa92bd3c: amendment 334-3 (docs)
+27. 5f8d24bb: its red tests, and its plan
+28. 638d70a5: **the code of the amendment** (server and pages), with the tests it changes
+29. dffa4eaa: the pinned /item renders and the HOLD cell
+30. 730d5a3e: reads after an update is over, and those for old tabs, never join it
+31. 44d4bebc: more cases, and /item's 62 days in the full speed test. One condition of `hasNumbers()` that could never make a difference is gone
+32. 0bece45d: the pinned /item renders again
+33. fba25292: a read from before an update's start never joins it. **The last commit that changes code or tests**
+34. this result, the stories and the preview (docs)
 
-Take all of them together. The first version and 03051eb1 each have a wrong-number problem (334-1 item 1, and 334-2 N1).
+Take all of them together. The first version and 03051eb1 each have a wrong-number problem (334-1 item 1, and 334-2 N1). With fb215763, HOLD items can show zeros while /item loads (334-3 A1).
 
 **The final state:**
-- **`SummaryDays`:** `load()` answers from saved numbers. Only a day that never had numbers (or can't be used with the others) is read for a request that waits, for at most 5 s and one request per range at a time. **While any day is missing, no rows are built.** The warm reads each day of an update once. There are five parts: orders (with main items and aliases), ads, J&T, projection and, new, `before`. **VERSION stays v2, although the saved rows of v2 have changed since the first version (not in amendment 334-2). v2 was never released, so no v2 entry or file of the old shape exists on a site.** On a developer's computer that ran the first version, clear the cache and delete the files once.
-- **item-summary:** one top-level field was added, `update` (`state`: fresh, updating, newer or failed; `as_of`, `updated_at`, `since`, `ready`, `total`, and since 334-2 `fresh_for` and, for a CEO's fresh answer, `snapshot: {id, until, seconds}`, else null). Without `async=1`, missing days give a 503 in plain text. New parameters, used only by the new pages: `saved=1`, and with `async=1`, `since` (it has numbers and waits for the new ones) or `asked` (it says "Calculating..."). Both are the update's id.
+- **`SummaryDays`:** `load()` answers from saved numbers. Only a day that never had numbers (or can't be used with the others) is read for a request that waits, for at most 5 s and one request per range at a time. **While any day is missing, no rows are built.** The warm reads each day of an update once. There are five parts: orders (with main items and aliases), ads, J&T, projection and, new, `before`. **VERSION stays v2, although what v2 saves has changed since the first version (since 334-3, a J&T day also has the fingerprint of its mappings). v2 was never released, so no v2 entry or file of the old shape exists on a site.** On a developer's computer that ran an earlier version of this branch, clear the cache and delete the files once. In the cache, a J&T day without a fingerprint just counts as another one, and a J&T file without it isn't used.
+- **item-summary:** one top-level field was added, `update` (`state`: fresh, updating, newer or failed; `as_of`, `updated_at`, `since`, `ready`, `total`, since 334-2 `fresh_for` and `snapshot`, and since 334-3 `empty` and `mixed_mappings`). `snapshot` is `{id, until, seconds}` for a CEO's fresh answer, or for a newer one whose numbers all belong to one update, else null. `empty` is a list that only has `jnt` and `projection`. Without `async=1`, missing days give a 503 in plain text. New parameters, used only by the new pages: `saved=1`, and with `async=1`, `since` (it has numbers and waits for the new ones) or `asked` (it says "Calculating..."). Both are the update's id.
 - **/owner/private:** the status line between the header and the table. It asks every 5 s until it has one complete new answer, a failure, or 5 minutes without progress. A hidden tab or open window pauses it. Leaving the page stops it, and coming back loads again.
-- **/item:** since 334-2, it uses the same script as /owner/private (`owner/_summary_load_js`): "Calculating…", one update, the age, and snapshots. The edit window follows the same rule. **/item/photo:** no list while days are missing. A note when the list may be old or not complete.
-- **Save Snapshot** (both pages and the server): for 10 minutes, the rows of a complete, fresh answer, checked against the server's own record (`SnapshotRecords`).
+- **/item:** since 334-2, it uses the same script as /owner/private (`owner/_summary_load_js`): "Calculating…", one update, the age, and snapshots. The edit window follows the same rule. **/item/photo:** no list without complete rows. A note when the list may be old. **All three pages** share one clock for the 5 minutes (`owner/_waiting_clock_js`), and nothing shows before the complete answer of the selected range (334-3).
+- **Save Snapshot** (both pages and the server): for 10 minutes, the rows of a complete answer that is fresh or all of one update, checked against the server's own record (`SnapshotRecords`).
 - **Open marks** right before a recompute's commit (N6).
-- **`owner-private:fill`** (off; it skips a day that reaches its limit alone), with `QuietCheck` and `QueryLimit`; **`DayFiles`**; config.
+- **`owner-private:fill`** (off; it skips a day that reaches its limit alone for 23 hours, and ends after two of them), with `QuietCheck` and `QueryLimit`; **`DayFiles`**; config.
+
+## Amendment 334-3, item by item
+
+I checked each finding in the code of fb215763 first. **A1 to A10 were right.** H was right that no test went through Node. But its Node tests pass on fb215763 too, so the removed rule doesn't have to come back. The red results are in done-when 1.
+
+| Item | Now | Tests |
+|---|---|---|
+| **A1** | **Fixed, and more than the named lines.** One rule, `hasNumbers()`: the complete answer of the selected range is on the screen. Before that, there are no items, HOLD items, totals, counts or copies. A load of another range clears everything of the old one at once. See "Everything that could show an empty or old range" below | S-334.8.8 (all four layouts; the first request, a retry and a date change; HOLD first and last) |
+| **A2** | **Fixed**, with the server's own list of reads instead of the page's id. See "When a newer answer can be saved" below | S-334.9.7, 9.8, 9.5 |
+| **A3** | **Fixed.** All three pages share one clock (`_waiting_clock_js`). It counts real visible time, also during requests, in steps of 1 s. It stops while the tab is hidden or an edit window is open, and a gap (the computer slept) counts as 5 s at most. A request on its way may end and show its numbers. After the limit, a 202 ends the waiting, also one with progress, and nothing new starts. The first answer isn't progress yet | S-334.8.9, 5.1 |
+| **A4** | Text only. The lock stays 900 s. See "The range lock" below, and check 7 | |
+| **A5** | **Fixed.** Each saved J&T day has the fingerprint of the mappings it was counted with (cache and file). The answer says `mixed_mappings` only if they really differ. Such an answer is never fresh, never gets an id, and says the sentence from the amendment. **The reads and their SQL are unchanged.** After each J&T read there is one more light look at the mappings: if they changed around the query, it isn't known which ones it saw. Then these days have a fingerprint of their own and no proof, so they are read again | S-334.1.10, 5.9, 9.7, 3.2 |
+| **A6** | Text only: the claim is corrected in N6 below, with the known limits | |
+| **A7** | **Fixed.** `update.empty` lists the empty parts, only `jnt` and `projection`. The line says which numbers are unavailable, then "Other numbers as of <time>". **The times now come only from the parts that are shown.** Their cells and sums stay "—" (null), never 0 | S-334.1.11, 5.9 |
+| **A8** | **Fixed** for all three kinds of notes, deletes and unclear answers, and in the same way for the edit window (RTS, promo, costs). See "After a note is saved" below | S-334.5.8 |
+| **A9** | **Fixed.** The old layout no longer says "No data" after a failed load. /item/photo makes no list after **any** answer without complete rows (an HTTP error, no answer, an unreadable one, no `rows`, a 202 that got stuck). It says why and asks for a reload. A complete answer without rows still gives the HOLD items | S-334.8.6, 8.7 |
+| **A10** | **Fixed.** A skip lasts 23 hours, so a day that failed at 03:16 is tried again at 03:15. After two days that reach the limit alone, the run ends and says how many days are left. The fill is still off | S-334.4.6 |
+| **H** | **Tested, no rule needed.** See "The hash through Node" below | S-334.9.10 |
+| Alias changes between reads, and after the last check | **They were already right.** New tests: after the orders, the main items, the ads or J&T (with enough time and with little, with and without async), the answer is a full calculation from before or after the change, or it has no rows. An alias that changes while the rows are built changes nothing in that answer. The next one knows it and can't be saved | S-334.8.10 |
+| /item's real default range | **It was already right.** New tests for 29 days (March 1), 60 days with data, and 62 days (August 31): from nothing to "Calculating…", the background, a fresh answer that can be saved, a full calculation, and an update of all 247 part-days. The update id fits in the address | S-334.8.11, 6.1 |
+
+**Found while checking my own A2 rule, and fixed (red first):** three kinds of reads could have joined an update's list. (1) The ones that an old tab (no `saved=1`) makes for itself. (2) Those of a run that found the update already over because others had finished it. (3) A read from **before its start**: "Calculating…" reads `before` first, without the lock, and another request could start the update between that and the request's look at the list. All three are now left out. Without the fix for (3), only a made-up or older page id could have used it, and only for the date since when a page's main item has run. But it would have broken the proof below.
+
+**Follow-up, not built in this round, as decided:** the reviewer suggests a limit on how many different ranges can be read at the same time. Each open range has its own lock and 5 s per request. See "Two ranges at once" for what two cost.
+
+### Everything that could show an empty or old range (A1)
+
+| Place | Before the complete answer of the selected range |
+|---|---|
+| /item, the new layout: both tabs, their item rows and details, "To order now", "Total (shown)" and their colours | Nothing. All use `itemGroups()`, which is empty until `hasNumbers()` |
+| /item, both old layouts: item and page rows, TOTAL | Nothing. `displayRows()` uses `itemGroups()`, and TOTAL needs rows. A load of another range clears the rows |
+| /owner/private: rows, TOTAL, campaign panels, note windows | The same. Its rows are cleared as soon as another range starts to load (before, the old rows stayed under the new dates) |
+| "No items in this list" and "No items in this category" (all four tables) | Not shown. They also appeared after a failed load |
+| "No data" (all tables) | Not shown while loading or after an error, now also in the old layout |
+| HOLD (badge, column) | `…` until HOLD comes, never `0`. On other dates, the old HOLD is cleared first. A new load of the same dates keeps it |
+| Stock, order quantities and "next step" | The stock of other dates is cleared, as on the first load. They show in item rows only |
+| The item filter (both pages): its count and "No items match." | `…` and "Loading…" |
+| "page(s) skipped" below the table (both pages) | Cleared with the old range |
+| Copy all and copy one item (/item) | "The list is still loading." until the items and HOLD are there |
+| Save Snapshot (both pages) | Off with a reason (as before) |
+| Chips with counts, stock source and category list (/item) | From their own answers, not from the rows |
+| Charts and file exports | There are none on these pages |
+
+A complete answer without rows shows the HOLD items. A load of the same range keeps its rows, totals and HOLD.
+
+### When a newer answer can be saved (A2)
+
+**The problem with the page's id.** The decision says "its ticket is above the update's ticket". But that ticket comes from the page. An old id, for example from a tab that was hidden, or a made-up one, makes the rule true for days that two different updates have read: the orders of the second update together with the ads of the first. So the ticket isn't enough. The server now keeps **its own list**.
+
+**The server's list.** When a range goes on the background's list for a new update, its entry gets a random **key** and a **start**: the highest ticket that the server knew then. Each run that works on this update under the range lock (the warm, or the reads of a "Calculating…" request) adds the tickets of **its own** reads, but only those above the start. When a run's own reads finish an update that wasn't over before that run, the start and the list of reads are kept for 15 minutes. A key can do this **only once** (an atomic `Cache::add`), and an update that took over 15 minutes is never kept. Nothing in it comes from the browser.
+
+**The exact rule.** A `newer` answer gets a record and an id only if **all** of this is true on the server:
+
+1. the page asked about an update, and **that update is over**: none of its days waits, so the state is `newer`;
+2. nothing is missing, no part failed, and no old or mixed alias groups and no different sender mappings are used (all A2 and A5 conditions);
+3. no read of any of its part-days has **failed** since the start (also when a later run of the same update worked);
+4. **no part-day is past its age limit**, also after the answer was built;
+5. each **changed** part-day was read after the page's update began (its ticket is higher) and is in the list of the last finished update of exactly this range;
+6. each **other** part-day is in this list, or it was read **before its start and is still current**;
+7. the user is the CEO on a page with `saved=1`, as before.
+
+Then it gets the same record as a fresh answer: the user, range, 1D date, view, tickets and hash, for 10 minutes. The snapshot keeps the **oldest** of the two times that the answer has, and the words "Newer changes came afterwards". Its page shows both. On the page, the state stays `newer`, with its sentence about profit, and "Load again" starts a normal load.
+
+**Proof that its rows can't mix two updates.** Take any part-day of the answer.
+- **It's in the list** (5, 6). Then one of this update's own runs read it, after its start and before its end. Only these runs add tickets, and only tickets above the start. A run that finds the update already over adds nothing, and neither do old tabs' reads. The list is written once, when the update's own last read ends it. Reads after that can't join it, because the key is used up.
+- **It isn't in the list.** Then it isn't changed (5), it was read before the start, and it's still current (6). A mark changes whenever its day changes, also when it changes back, because each mark is random. So it was the same **the whole time** from the start until now, and it's also right for the time when this update read the others.
+- **Nothing else is possible.** A read by another update, range or tab after the start has a ticket that is above the start and isn't in the list (6). An update that's still going on has no list yet. If an older list is still there, the new reads aren't in it. The days that the new update hasn't read yet are changed, and weren't read after it began (5). A replaced or lost entry, list or cache only means that no id is given.
+
+So all numbers are from one update, or they stayed the same during it. Within that update, its parts are read one after the other, and a day can change after it was read. That's what "Newer changes came afterwards", the oldest time and the sentence about profit say. It's the limit that the amendment accepts. The unmarked changes (the J&T status tracker, the encoders) have their age limit, as before.
+
+**What each test shows (S-334.9.7, SQLite and MySQL):**
+
+| Case | Can be saved? |
+|---|---|
+| A day that this update read changes after its read, also while the update goes on | **Yes** |
+| A day that it didn't read changes, also together with one that it read | No. After "Load again": yes, and only the changed days are read (3 part-days) |
+| A second update has read only a part, changed or current | No, also with the id of the first update. When the second one is over, yes for both tabs, because all rows are then the second update's |
+| Another range or tab reads a day after the start or after the end | No |
+| A made-up id, one a little too high, an old one, or one above every ticket | No. (The last one only gets a 202) |
+| Today over its 120 s, a past day over its 15 minutes | No |
+| A J&T part failed during the update, also when its second run worked | No. The next update: yes |
+| All days have the same old alias groups, also when one update had read all of them | No. With mixed groups there are no rows |
+| J&T days of one update with two different mappings | No |
+| An update in several runs, and one in "Calculating…" requests | **Yes** |
+| The same id again after that, an entry that comes back, a read from before the start, a long update, or a lost list | No |
+| Others ended the update, also when old tabs read afterwards | No |
+| **A busy day:** orders, ads and the projection of today change after every read, the whole time. Four times: "Load again", the update, then one answer | **Yes, after each of the four updates**, and all four snapshots are saved. **Heavy reads: 3 part-days for each update** (today's orders, ads and projection, once each). The open, the answer and the save read nothing, and nothing more is asked for |
+
+**What it means in practice.** If several ranges are open, another range's update can read today again just before your page asks. Then the save isn't offered, and "Load again" starts a new update of your own. The warm does the newest range first. **Not measured:** how often this happens on a live site.
+
+### After a note is saved (A8)
+
+- **When:** after each save or delete of an action, Claude or CEO note, and after one with an unclear result (no answer, a 5xx, an unreadable answer). A clear refusal (4xx, or `ok: false`) changes nothing. The edit window (RTS, promo, costs) follows the same rule when it saves.
+- **Then:** every question that was asked before the save was over **doesn't count any more**, also one that started during it and also the last answer of an update. The snapshot id is dropped. The note is on the screen at once. **The numbers load again** (a normal load, never Refresh) as soon as the tab is visible and no window is open or note is being saved (about 0.6 s later).
+- **A snapshot** needs an answer to a question that was asked after that. Meanwhile, the button says "a note is being saved" or "the numbers are still loading". If anything else on the page has changed its rows, the page loads them again instead of saving them.
+- **Tested on both pages:** the old answer before, during and after the save, for a normal load and for the last answer of an update, in every order; deletes; a 500, no answer and a 422; all three kinds of notes; windows, hidden tabs, another note and leaving. Each time, the snapshot has the note, with the new id.
+- **Small limit:** a note window closes by itself 0.5 s after its save (as before). If someone opens the next note within that time, it closes too.
+
+### The hash through Node (H)
+
+The test encodes rows with the app's own `response()->json()`. **Node does what a browser does:** `JSON.parse` the answer, `JSON.stringify` the rows, parse them again and stringify the whole request. The test sends that exact text to the real save route. It runs with `serialize_precision` -1 (PHP's default) **and** 17:
+
+| Rows | Result |
+|---|---|
+| `-0.0`, a rounded `-0.0`, `1.0e15`, `-1.0e15`, `9.0e15`, `1.0e20`, `1.0e22` | The same hash, saved. PHP writes `-0` and Node `0`, and PHP reads both as the same number. PHP writes `1.0e15` as `1000000000000000` |
+| `1.0e-7`, `5.0e-324` (the smallest), `150.40251572327045`, `1/3`, `0.1 + 0.2`, the largest number | The same hash, saved |
+| Whole decimals (`1500.0`), whole numbers, ±(2^53 - 1) | The same hash, saved |
+| Emoji with joiners, quotes, backslashes, `</script>`, line breaks, tabs, control characters, U+2028, U+2029, U+FEFF, combined accents, spaces at both ends, empty texts | The same hash, saved |
+| null, true, false, lists, empty lists and objects, number-like keys, another key order | The same hash, saved |
+| `2^53 + 1` | **Refused (422).** JavaScript can't hold it. It's never saved as another number |
+| **Real answers:** all five views of the test data, as CEO and as marketing view, with such a note | Each is saved, and the stored rows equal the sent ones exactly |
+
+So **no normalisation comes back.** A value that could fail is a whole number above 2^53. The rows can't have one: their whole numbers are counts and days, and no field is an id. The test also checks that no real answer has one. Two different rows still never have the same hash (S-334.9.2).
+
+### What each page shows
+
+| State | /owner/private | /item (new, with suppliers, old) | /item/photo |
+|---|---|---|---|
+| The first load, a retry, or a load of other dates is waiting | "Loading…", no rows, totals or skipped pages. The line is empty | "Loading…". No items, HOLD, totals or counts, also if HOLD has already come. The line is empty | "Naglo-load ng items…" (as before), no list |
+| A load of the same range is waiting | Its complete rows and line stay | Its items, totals, HOLD and line stay | (It only loads when it opens) |
+| 202: some day has no numbers | "Calculating… (N% ready)" in the table. No rows. Refresh is off | The line says "Calculating… (N% ready)", the table "Loading…". Nothing else. Refresh is off | "Calculating... (N% ready). The list shows when it is complete." |
+| 5 minutes of visible time without progress | "Could not load the summary (no progress for 5 minutes)" + Try again | "Could not load the numbers." + Try again. No items or "No data" in any layout | "The list could not be loaded (no progress for 5 minutes). Load the page again." |
+| The load failed, with no numbers of that range | "Could not load the summary (HTTP 504...)" + Try again | "Could not load the numbers." + Try again. **The old layout too** | "The list could not be loaded (HTTP 504). Load the page again." (any error) |
+| The load or update failed, and numbers of the same range are there | "Could not update. Numbers as of <time>." + the sentence about profit + Try again. The rows stay | The same | (None) |
+| `failed` with empty parts | "Could not update. J&T numbers are unavailable. Other numbers as of <time>." and/or "Projected RTS and Mira profit are unavailable." Their cells show "—". + the sentence about profit + Try again | The same | The list, with "This list may be old (numbers as of <time>). Load the page again in a minute." |
+| `updating` | "Updating... numbers as of <time>" + the sentence about profit, and the sentence about mappings if they differ | The same | As above |
+| `newer` | "Numbers as of <time>. Newer changes came afterwards." + these sentences + **Load again** | The same | As above |
+| `fresh` | "Updated <time>" | The same | The list, without a note |
+| The limit of fresh numbers has passed | "Numbers as of <time>. They may have changed since." + Load again | The same | (It doesn't watch the time) |
+| Fresh, and the 10 minutes to save are over (or the server couldn't keep the record) | "Updated <time>" + Load again (CEO) | The same | (None) |
+| An old or complete answer without rows | "No data for selected date." and the line | "No data..." and the HOLD items, and the line | The HOLD items |
+
+**The sentences:**
+- about profit: "Profit can be too high or too low until the update is complete."
+- about mappings: "J&T numbers may mix old and new page mappings until the update is complete."
+
+**Save Snapshot (CEO):** "Save Snapshot (until 10:17)", or off with one of these reasons ("Snapshot: ..."):
+- there are no numbers to save.
+- a note is being saved.
+- the numbers are still loading.
+- the rows are not of the selected dates.
+- these numbers can no longer be saved. Press Load again first.
+- some of these numbers changed outside their update. Press Load again first. (`newer` without an id)
+- only when the update is complete. (updating or failed)
+
+**The server's reasons (422), after "Snapshot not saved. ":**
+- "Reload this page first, then save again."
+- "These numbers can no longer be saved: that works for 10 minutes after they came. Press "Load again", and save when the button is on."
+- "These are not the numbers that were loaded. Press "Load again", and save when the button is on."
+
+No message sends anyone to the full Refresh any more. The Refresh button itself works as before.
+
+**Old tabs** (before the release) do exactly what "Tabs from before the release" in the 334-2 section says: 334-3 doesn't change the server's answers to them. New in it: their own reads never join an update's list. **Reload every open /owner/private, /item and /item/photo tab once after the release.** Before that, old /item tabs also show HOLD items with zeros while they wait, as they do today. Only their new code can fix that.
+
+### The range lock (A4)
+
+**What can happen:** one request at a time reads a range's missing days, under a lock that ends after 900 s. Normally it is released at once, also after an error, because that's in a `finally`. But if PHP is **killed** during the read, nothing releases it. Killed means: `request_terminate_timeout` of PHP-FPM, an out-of-memory kill, a worker killed by hand, or a server that stops. PHP's own `max_execution_time` or memory error doesn't run a `finally` either. Then, for **up to 15 minutes**:
+- that range's missing days aren't read by requests or by the warm (its log says `busy`). Other ranges are read as usual. Nothing wrong is shown;
+- if all its days have numbers, the page shows them. An update doesn't go on, so after 5 minutes without progress it says "Could not update";
+- if a day has none, the page says "Calculating…" and, after 5 minutes, "no progress for 5 minutes" with "Try again". An old /item tab gets its 503;
+- after 900 s at the latest, everything goes on by itself. Nothing has to be cleared. **Don't clear the cache for this.**
+
+**Why the time isn't shorter.** If the lock ends while its read is still alive, a second read of the same heavy days starts next to it. Saved results would still be right (the tickets decide), but the database would do the work twice, exactly when it's slow. A web request has no safe shorter limit in the code: the 5 s only ends it **between** queries, and one query can take long. On Linux, `max_execution_time` doesn't count the time that PHP waits for the database. nginx's `fastcgi_read_timeout` only ends the wait of the browser, and PHP keeps working. The warm also uses this lock, for 240 s plus its last query.
+
+**The effective limits on the servers aren't known here.** Check 7 prints them. The safe choices, for the server's owner to decide after that (none is needed for this release, and none is in this branch):
+
+| What check 7 shows | Safe choice |
+|---|---|
+| `request_terminate_timeout` is 0 or not set on any pool | **Keep 900 s.** Nothing proves how long a request can live |
+| It's set on **every** pool that can serve these pages, on every app server | Keep 900 s, or later use a shorter lock **only for web requests**: clearly longer than the highest of these limits (for example 1.5 times). The warm keeps its own 900 s. That's a separate change with its own tests |
+| It's shorter than the slowest single query (check 6) | **Don't shorten it, look at that query first.** Otherwise, the same request could be killed again and again, and each time it leaves the lock behind |
+| It's shorter than about 60 s | Killed requests are more likely then, so this matters more. Keep 900 s until the killed requests are counted: the FPM log's "execution timed out" lines |
+
+**The option to release the lock of a process that's proven dead (described, not built).** Today, the code can't prove it: the lock only has a random owner. It could work like this:
+1. When a request or the warm takes the lock, it also saves this owner, the server's name and boot id (`/proc/sys/kernel/random/boot_id`), the process id, and its start time (`/proc/<pid>/stat`, field 22) next to it.
+2. If someone else finds the lock taken, it looks at that record **only on the same server and boot id**. The process is proven dead if `/proc/<pid>` doesn't exist or has another start time. (A process id alone isn't proof, because it's used again.) Then it releases **exactly that owner's** lock with `Cache::restoreLock(name, owner)->release()`, never with `forceRelease()`. If the lock has been taken by someone else in the meantime, nothing happens.
+3. On another server, after a restart, or if `/proc` can't be read (containers, `hidepid`), nothing is proven, and the 900 s stay.
+4. After a **PHP error** (`max_execution_time`, memory), the process stays alive, so this proves nothing. For that, a `register_shutdown_function()` that releases its own lock is simpler. It also runs after these errors, but not after a kill.
+5. A dead PHP process doesn't prove that its **query** has ended: MySQL can keep running it. The second read could still start next to it. So this needs a MySQL limit for web reads too.
+
+Because of 5, this is a decision of its own. I wouldn't build it without the numbers of checks 6 and 7.
+
+### On a throwaway local MySQL 8.0.42 (334-3)
+
+It was allowed as before, in the same way: the installed program, its own data folder in the scratchpad, only 127.0.0.1:33935, never 3306, no password, made-up data, and each test checks the host, port, name and data folder first. It was stopped with its own `shutdown`, its data folder was deleted, and nothing listens on that port. Nothing was blocked. The files were never committed and are gone from the worktree.
+
+All of this ran on 0bece45d. The last code commit, fba25292, doesn't change any SQL.
+
+| This branch's classes on real MySQL (with the 548d702e fixtures) | Tests | Assertions | Result |
+|---|---|---|---|
+| WholeAnswer | 27 | 562 | pass |
+| SnapshotUpToDate (also the A2 rules and the hash through Node) | 25 | 729 | pass |
+| SameTime | 29 | 342 | pass |
+| SavedDays | 27 | 564 | pass |
+| SavedDaysOrder | 17 | 148 | pass |
+| OwnerPrivateFill | 17 | 485 | pass |
+| **In all** | **142** | **2,830** | **pass** |
+
+**The first open, with nothing saved.** The data is that of the full speed test (done-when 4): 60 pages, 491,040 macro_output, 368,280 from_jnts and 3,960 ads rows. The page works on its own, without the warm, and asks as the pages do. "Until the numbers show" includes the 3 s pauses. After each open, every number equalled a full calculation:
+
+| First open | Until the numbers show: average | Maximum | Opens | Over 10 s | Over 30 s | Over 60 s |
+|---|---|---|---|---|---|---|
+| /owner/private, 30 days | 10.2 s | 10.3 s | 5 | 4 | 0 | 0 |
+| **/item, 62 days** (Sep 29 to Nov 29) | **19.1 s** | **19.6 s** | 5 | 5 | 0 | 0 |
+
+#### Two ranges at once
+
+Two real PHP processes with one shared file cache and real 3 s pauses, one for each range, 5 times, with nothing saved. Every answer equalled a full calculation:
+
+| At the same time | Until the numbers show: average | Maximum | Opens | Over 10 s | Over 30 s | Over 60 s |
+|---|---|---|---|---|---|---|
+| /item, 62 days | 17.8 s | 28.5 s | 5 | 5 | 0 | 0 |
+| /owner/private, 30 days | 13.8 s | 23.1 s | 5 | 5 | 0 | 0 |
+
+**The longest single request, separately:**
+
+| Requests of | Average | **Longest** | Requests | Over 10 s | Over 30 s | Over 60 s |
+|---|---|---|---|---|---|---|
+| the 30 days alone | 3.6 s | **5.2 s** | 10 | 0 | 0 | 0 |
+| the 62 days alone | 4.4 s | **5.3 s** | 15 | 0 | 0 | 0 |
+| both at once: /item, 62 days | 5.0 s | **6.1 s** | 13 | 0 | 0 | 0 |
+| both at once: /owner/private, 30 days | 4.6 s | **6.2 s** | 11 | 0 | 0 | 0 |
+
+- The two ranges have days in common, so each one can also use days that the other has already saved. Some days can be read twice, because each range has its own lock. That could be why /item's average at once isn't higher than alone, while the longest opens are, but I didn't check it. **Two ranges without common days, and three or more at once, weren't measured.**
+- These times are from this computer, which also had other work to do. **They say nothing about a live site's load or data.** A request ends 5 s after it began, plus the read that is going on, so one slow query makes its request that much longer.
+
+**Not repeated from 334-2:** the two-connection tests (the isolation levels, a real `KILL` at the commit, and the lock waits). 334-3 doesn't change the code that they test.
+
+### Known limits that stay (A6 and others)
+
+See N6 below for A6. Others from this round:
+- the age limits (15 minutes; 2 for today) for changes that nothing marks;
+- two parts of a day can be from different moments of the same update;
+- a killed request can hold its range for up to 15 minutes (A4);
+- the unmeasured times on live sites, and how often a newer answer can't be saved there.
 
 ## Amendment 334-2, item by item
+
+**Where 334-3 changes something, its section above counts.** The parts of this section that were too strong, or are no longer true, are corrected.
 
 I checked each finding in the code of 03051eb1 first. **All seven were right**, and so was each of the "Also" points. Their tests failed on 03051eb1 (see done-when 1).
 
@@ -120,7 +366,7 @@ I checked each finding in the code of 03051eb1 first. **All seven were right**, 
 | **N4** | **Fixed.** Every request has the same time limit (5 s, plus the run of days it has begun) and the range lock, and the warm does the rest. A second request for the same range starts no heavy read. /item can still load twice when it opens (its `x-init`, from before this spec). The second load gets a 202 and asks on | S-334.8.3, 6.1 |
 | **N5** | **Fixed** (below), with the hash and no weaker rule | S-334.9.1 to 9.6, 5.6 |
 | **N6** | **Fixed, also for a killed process** (below) | S-334.7.7 |
-| **N7** | **Fixed.** After a limit, the part is read one day at a time. A day that reaches it alone is skipped for the rest of the run and for 24 hours (in the cache; in this run also without it). There is one log line per skipped day with only the part and the day, and the last line counts them. A one-day read (always for the projection) already is the single try. All limits stay, and the fill is still off | S-334.4.6 |
+| **N7** | **Fixed.** After a limit, the part is read one day at a time. A day that reaches it alone is skipped for the rest of the run and for 23 hours (since 334-3, before 24; in the cache; in this run also without it). Since 334-3, the second such day ends the run. There is one log line per skipped day with only the part and the day, and the last line counts them. A one-day read (always for the projection) already is the single try. All limits stay, and the fill is still off | S-334.4.6 |
 | **Freshness limit** | **Fixed.** The answer has `update.fresh_for` (seconds until the first limit; null when all days are final). Both pages end "Updated" by themselves and ask for nothing. The time counts from when the page asked, so a slow answer is never called new for too long. The timer looks at the clock at least every 5 s, so it also sees that the computer slept | S-334.5.7 |
 | **The sentence about profit** | **Added** next to the line for updating, newer changes and failed: "Profit can be too high or too low until the update is complete." | S-334.5.7 |
 | **Open transaction** | **Fixed** (below) | S-334.8.5 |
@@ -128,7 +374,7 @@ I checked each finding in the code of 03051eb1 first. **All seven were right**, 
 
 **Also found and fixed:** the small 202 "calculating" answer said `update.state: "fresh"`. No page reads that field there, but it's now "updating" (S-334.9.4).
 
-**One exception to "no rows while a day is missing", which the spec asks for:** when a **J&T or projection read fails** and one of its days never had numbers, the rows are still sent, with all columns of that part empty (null, never 0 and never a partial sum), and the state is `failed`. The page says "Could not update", and no snapshot can be saved. The Set RTS profits don't use those parts. Only Mira's projected profits use the projection, and they are empty too. Spec 326's own rule and tests ask for this. If it should be a 202 instead, that's a small change in `load()` (`$empty`).
+**One exception to "no rows while a day is missing", which the spec asks for:** when a **J&T or projection read fails** and one of its days never had numbers, the rows are still sent, with all columns of that part empty (null, never 0 and never a partial sum), and the state is `failed`. The page says "Could not update" and, since 334-3, which numbers are unavailable. The time is only that of the others, and no snapshot can be saved. The Set RTS profits don't use those parts. Only Mira's projected profits use the projection, and they are empty too. Spec 326's own rule and tests ask for this. If it should be a 202 instead, that's a small change in `load()` (`$empty`).
 
 ### Who uses these answers, and what each one does
 
@@ -139,14 +385,14 @@ I searched views, scripts, routes, controllers, jobs and commands for `item-summ
 | /owner/private: load, Refresh, "Calculating…" | async, saved (and `asked`) | "Calculating… (N% ready)" in the table, and it asks again after 3 s | Rows of the same range stay: "Could not update...", "Try again". Else the error row (HTTP 503) with "Try again" |
 | /owner/private while updating | async, saved, `since` | The rows stay, and it asks again after 5 s. `failed`: "Could not update..." | "Could not update...", "Try again" |
 | /owner/private?item= (inside /item) | The same page | The same | The same |
-| /item: load, Refresh, "Calculating…", updating | **The same script** (`owner/_summary_load_js`) | The line says "Calculating… (N% ready)". The table says "Loading…" and has no items, so HOLD items don't look like they have zero orders. It asks again after 3 s | As /owner/private. Without rows, the line says "Could not load the numbers." There are no items, and the three new tables don't say "No data". The old layout's table still does, because a test keeps that file as it was |
-| /item/photo | async, saved (and `asked`) | No list. "Calculating... (N% ready). The list shows when it is complete." It asks again after 3 s | No list. "The list could not be made, because some numbers are still missing. Load the page again in a minute." |
+| /item: load, Refresh, "Calculating…", updating | **The same script** (`owner/_summary_load_js`) | The line says "Calculating… (N% ready)". The table says "Loading…" and has no items, so HOLD items don't look like they have zero orders. It asks again after 3 s | As /owner/private. Without rows, the line says "Could not load the numbers." There are no items, and no layout says "No data" (the old one since 334-3) |
+| /item/photo | async, saved (and `asked`) | No list. "Calculating... (N% ready). The list shows when it is complete." It asks again after 3 s | No list. Since 334-3: "The list could not be loaded (HTTP 503). Load the page again." |
 | Saving a snapshot | Doesn't read these answers or the days any more. It only uses its record | - | - |
 | The warm and the fill | Use `SummaryDays` directly, not these answers | - | - |
 
-**The same limits for all three pages' "Calculating...":** one timer, only the newest load, no asking in a hidden tab or after leaving the page. After **5 minutes without progress** it stops: "no progress for 5 minutes" with "Try again" on /owner/private, "Could not load the numbers." with "Try again" on /item, and the note above on /item/photo. /owner/private had no such end before, and never stopped. Refresh is off while it's calculating, because it would mark every day again.
+**The same limits for all three pages' "Calculating...":** one timer, only the newest load, no asking in a hidden tab or after leaving the page. After **5 minutes of visible time without progress** (since 334-3, including the requests) it stops: "no progress for 5 minutes" with "Try again" on /owner/private, "Could not load the numbers." with "Try again" on /item, and "The list could not be loaded (no progress for 5 minutes). Load the page again." on /item/photo. /owner/private had no such end before, and never stopped. Refresh is off while it's calculating, because it would mark every day again.
 
-**Other errors on /item/photo** (500, network, unreadable) while no days are known to be missing: as before, the list is made from the HOLD items, with "Some items could not be loaded, so this list may not be complete. Load the page again." After a 202, any error means that days may still be missing, so there is no list.
+**Other errors on /item/photo** (500, network, unreadable): since 334-3, there is no list after any of them. Until fb215763, the first request's error still made a list from the HOLD items (334-3 A9).
 
 **Tabs from before the release** (no `saved=1`):
 
@@ -161,34 +407,22 @@ I searched views, scripts, routes, controllers, jobs and commands for `item-summ
 
 ### Both pages' messages
 
-| When | Status line | Beside it |
-|---|---|---|
-| Fresh | `Updated <time>` | |
-| Fresh, and its limit has passed | `Numbers as of <time>. They may have changed since.` | Load again (a normal load) |
-| Updating | `Updating... numbers as of <time>` | Profit can be too high or too low until the update is complete. |
-| The update is over, and a day has changed again | `Numbers as of <time>. Newer changes: press Refresh.` | The same sentence |
-| Failed | `Could not update. Numbers as of <time>.` | The same sentence, Try again |
-| Calculating | /owner/private: `Calculating… (N% ready)` in the table. /item: in the line | |
-| The load failed and there are no rows | /owner/private: the error row with Try again. /item: `Could not load the numbers.` | /item: Try again |
-| Save Snapshot (CEO) | `Save Snapshot (until 10:17)`. Or off, with one of these reasons: the numbers are still loading; there are no numbers to save; the rows are not of the selected dates; only when the line says "Updated"; **these numbers can no longer be saved. Press Refresh first.** | |
-| Save Snapshot after a note was saved on the page, when the numbers need an update first | `Your note came after these numbers, so they are loading again. Save when the line says "Updated".` | |
-
-The server's own reasons (422): "Reload this page first, then save again." / "These numbers can no longer be saved (only for 10 minutes after they were loaded as "Updated"). Press Refresh, and save when the line says "Updated"." / "This is not what was loaded. Press Refresh, and save when the line says "Updated"."
+334-3 changes these texts. All states, with all texts, the reasons next to Save Snapshot and the server's reasons, are in its section ("What each page shows").
 
 ### N4: the first open after the release
 
 - **What the page shows:** /owner/private, /item and /item/photo all say "Calculating… (N% ready)" and fill in by themselves. Nobody has to open another page first.
-- **How long:** one request reads for 5 s at most, plus the run of days that it has begun (up to 7 days of one part, or 1 day of the projection). It asks again after 3 s. So if reading everything takes T seconds on that site, the page needs about 1.6 × T on its own. The warm helps from the next full minute on. On this computer, with nothing saved and without the warm: **10.0 s on average, 10.4 s at most, on MySQL 8.0.42** (5 opens; 12.5 and 13.3 s on SQLite). No request took more than 5.3 s. See done-when 4.
+- **How long:** one request reads for 5 s at most, plus the run of days that it has begun (up to 7 days of one part, or 1 day of the projection). It asks again after 3 s. So if reading everything takes T seconds on that site, the page needs about 1.6 × T on its own. The warm helps from the next full minute on. On this computer, with nothing saved and without the warm, on MySQL 8.0.42 (5 opens each): **the 30 days of /owner/private take 10.2 s on average and 10.3 s at most, and 62 days take 19.1 s and 19.6 s.** 62 days is the most that /item's default range can have. (It starts on the first day of the month before the last one, so it has 29 to 62 days.) The times in the earlier versions of this result were only for 30 days, also where they said "also /item". On MySQL, no request took more than 5.4 s. With both ranges at once, the longest one took 6.2 s. On SQLite it took 11.7 s (12.1 s at most) and 26.7 s (27.4 s). See done-when 4, and "Two ranges at once" in the 334-3 section.
 - **On the live sites this isn't measured.** There it depends on their data and load. If one query alone takes longer than the web server's timeout, that page shows the error with "Try again". The finished runs stay saved, and the warm goes on.
 - `owner-private:fill`, run by hand after the release at a quiet time, avoids this wait for the default range. That's an option for whoever releases, not a step for staff.
 
-### N5: snapshots
+### N5: snapshots (334-3 adds the newer answers of one update)
 
-- **With every complete, fresh answer to a CEO's page** (`saved=1`), the server makes a random id (40 characters) and keeps a record (`SnapshotRecords`): the user (in its key), the exact start, end, 1D date and view, each day's ticket and read time, the "Updated" time, the time it was sent, and a hash of the rows. It lasts exactly 10 minutes from then (a fixed time in the code), and a newer record doesn't make it last longer. A user has the five newest ones. Updating, newer, failed and calculating answers get no id, nor does an answer whose limit passed while it was being built. If the record can't be kept, the numbers still show and there is one warning in the log.
+- **With every complete, fresh answer to a CEO's page** (`saved=1`), the server makes a random id (40 characters) and keeps a record (`SnapshotRecords`): the user (in its key), the exact start, end, 1D date and view, each day's ticket and read time, the "Updated" time, the time it was sent, and a hash of the rows. It lasts exactly 10 minutes from then (a fixed time in the code), and a newer record doesn't make it last longer. A user has the five newest ones. Updating, failed and calculating answers get no id, nor does an answer whose limit passed while it was being built. A newer one only gets an id under the rule of 334-3. If the record can't be kept, the numbers still show and there is one warning in the log.
 - **On save**, the id, user, range, 1D date and view must match, and the hash of the rows in the request must be the record's. **The rows are read from the raw request**, because Laravel's middleware would cut spaces and turn empty texts into null. The snapshot's dates, view, time and number of rows are the server's. Newer orders, marks, ages or reads in the meantime change nothing. No day is read or asked for.
 - **The stored rows are exactly the hashed ones.** A real MySQL `json` column doesn't keep that: it changed the last digit of some numbers (`150.40251572327045` became `...43`) and the order of the keys. SQLite doesn't show this. It's been like this for every snapshot so far. So the rows are also kept as JSON **text** (`rows_json`), which the column doesn't change, and the snapshot page uses it. `rows` stays too, so after a revert the old code can still show them. This costs about twice the size per snapshot and no migration. The test compares every digit and the hash after reading it back, on both databases.
-- **Edits in the browser don't make this impossible.** Only saved notes (action, Claude and CEO notes) change the rows on the page. (The `_…Open` fields only open a text.) The page keeps the rows as they were sent, as text, and sends exactly those. If a note was saved on the page since then, Save Snapshot first does one normal load. The note is then in the rows that the server sends and hashes, so it isn't lost. If a day needs an update first, nothing is saved, and the page says so.
-- **The snapshot page shows** "Numbers as of <time>": the oldest time of the days that could still change, the same time as after "Updated".
+- **Edits in the browser don't make this impossible.** Only saved notes (action, Claude and CEO notes) change the rows on the page. (The `_…Open` fields only open a text.) The page keeps the rows as they were sent, as text, and sends exactly those. Since 334-3, the page loads its numbers again after each note that was saved (A8). The note is then in the rows that the server sends and hashes, so it isn't lost. If anything else has changed the rows on the page, Save Snapshot loads them again instead of saving.
+- **The snapshot page shows** "Numbers as of <time>": the oldest time of the days that could still change, the same time as after "Updated". For a newer answer, it's the older one of its two times, and the page also says "Newer changes came afterwards".
 - **Changes after the answer keep today's rules:**
 
 | What changes after the answer | In the snapshot |
@@ -199,21 +433,27 @@ The server's own reasons (422): "Reload this page first, then save again." / "Th
 | A note saved by someone else or on another page | As in the answer, as before |
 | The columns and their order, the sorting, the list of skipped pages, the number of days and the fee values shown in its header | Still the browser's, as before. They aren't in the rows |
 
-- **Refresh leads to numbers that can be saved** (S-334.9.5). On /item this needed one more change: it now follows its update as /owner/private does. Before, every Refresh there marked all days again, so it never became "Updated". **What's left:** in a range with today, the update can end with "Newer changes" if an order comes between today's read and the page's next question (up to 5 s later). Such an answer gets no id, as decided, so it takes another Refresh or load. I haven't measured how often this happens on a live site. "Load again" or reopening the page reads only the days that need it, while Refresh reads them all. Giving such an answer an id would change the rule "newer gets no id", **so that would be your decision**.
+- **Refresh leads to numbers that can be saved** (S-334.9.5). On /item this needed one more change: it now follows its update as /owner/private does. Before, every Refresh there marked all days again, so it never became "Updated". In a range with today, the update can end with newer changes if an order comes between today's read and the page's next question (up to 5 s later). **Since 334-3, that answer can be saved too**, if the server can prove that all its numbers belong to that update. If not, "Load again" reads only the days that need it.
 
 ### N6: main items, when the commit isn't certain
 
 - **Just before its commit**, the recompute gives the days that change an **open mark** (`open:<time>:<random>`) in the cache. An open mark proves nothing: neither what was saved before, nor what a read saves in the meantime. After the commit, the normal mark replaces it. Days whose rows stay the same get neither, so a normal recompute doesn't make other days old. Tests check this.
-- **The process is killed between the two:** the open marks stay. 5 minutes later, when that commit must be over, the next read makes a normal mark and reads the committed rows. Until then, those days say "Updating..." or "Newer changes". Nothing that was read before the commit can look current later.
+- **The process is killed between the two:** the open marks stay. 5 minutes later, the next read makes a normal mark and reads the committed rows. Until then, those days say "Updating..." or "Newer changes came afterwards". **What was read before the commit can't look current later, as long as the commit ends within these 5 minutes and no other recompute of that day runs at the same time.** My earlier claim without these two conditions was too strong (334-3 A6). See the known limits below.
 - **The commit's result is unknown** (it failed, or its answer was lost): every day of the recompute gets an open mark, not a normal one, and the error goes on to the caller. A normal mark would be too early if the database were still busy with that commit. I tested a real `KILL` right before the commit on MySQL.
 - **What's left:** the open mark is in the cache, like every mark. If the cache loses it, the mark is missing, and a missing mark also proves nothing. If the cache refuses it, the value in app_settings is replaced, as before. If a recompute runs inside a caller's transaction that stays open for over 5 minutes after it, a read in that time can make a normal mark too early. That only matters if the process is then also killed between the commit and the normal marks. Recent days would then correct themselves after 15 minutes (today: 2), and older ones at their next change or Refresh. A missed `ordersChanged` or `adsChanged` of another writer isn't part of this.
 - Old code that still runs during the release uses an open mark like any other mark.
+- **Known limits (334-3 A6). Both need a process that is killed at one exact moment, between its commit and its normal marks:**
+  1. **Two recomputes of the same day overlap.** Both have set their open marks. R1 commits, and its normal mark replaces the open one (there is one mark for each day, not one for each writer). A read takes this mark, and sees the rows from before R2's commit. Then R2 commits, and **is killed before its own normal mark**. The saved day has R1's mark, so it counts as current, with the main item from before R2.
+  2. **A commit takes over 5 minutes** (for example, a database that hangs). The open mark ends, and a read makes a normal mark and reads the old rows. Then the commit succeeds, and **the process is killed before its normal mark**.
+  - **What can be wrong:** only the main item of the pages of that day, and what follows from it (its COD, its groups, and the date since when it has run). Orders and ad spend have their own data. The state can say "Updated", and a snapshot can be saved.
+  - **What corrects it:** the age limit at the next open (today after 2 minutes, the last 60 days after 15 minutes). **Days that are final have no age limit:** they are corrected by the next change that marks that day, by a recompute that changes its rows, or by Refresh. (A recompute that finds the same rows marks nothing.) Before this spec, a killed process could leave a day wrong without needing two recomputes or a slow commit: nothing marked the saved days between the commit and its mark.
+  - As decided, there are no marks for each writer.
 
 ### Parts of a day with different times
 
 The parts of a day (orders with main items, ads, J&T, projection) are read one after the other, and each has its own time. When an update fails halfway, or a page opens during one, some parts are new and others old. The profit can then use new ads with old orders, for example, so it's too high or too low. **In all these cases:**
-- at least one part-day is stale, so the state is updating, newer or failed. It's never fresh. The line shows the **oldest** time of the stale days, plus the sentence about profit;
-- no id is given, so **no snapshot can be saved**. A failed load ends an older id on the page too;
+- at least one part-day is stale, so the state is updating, newer or failed. It's never fresh. The line shows the **oldest** time of the stale days, plus the sentence about profit, and since 334-3, the sentence about mappings if the J&T days really have different ones;
+- updating and failed numbers get no id, so **no snapshot can be saved**. Newer ones get one only if all of them belong to one finished update (334-3). A failed load ends an older id on the page too;
 - a page that is waiting for its update keeps its old numbers until one complete new answer comes.
 
 "Updated" needs every part-day to have the current proof and to be inside its limit. Even then, ads and orders can be up to their limits apart (15 minutes, or 2 for today), as at 548d702e. Mixed **alias** groups are never added up, also not with this sentence.
@@ -319,6 +559,42 @@ How many orders this could affect: read-only check 8 below.
 ## Evidence per done-when item
 
 ### 1. Every case has a passing test; which were red first
+
+**Amendment 334-3, red on fb215763's app code** (5f8d24bb's tests; the first failure of each):
+
+| Tests | First failure on fb215763 |
+|---|---|
+| `PageAnswersTest`, all 28 (A1, A3, A7, A8, A9) | HOLD items with zeros, totals, counts and skipped pages of other dates, the copy buttons, and HOLD 0 before HOLD had come. Slow requests didn't count for the 5 minutes. An answer from before a note replaced it, and the id stayed. The empty parts and mappings weren't named. "No data" in the old layout, and photo lists after errors |
+| `SnapshotUpToDateTest` S-334.9.7 and 9.4 (A2) | newer answers had no id, and their snapshots had no words |
+| `SavedDaysTest` S-334.1.10 and 1.11 (A5, A7) | there was no `mixed_mappings` or `empty`, and the time covered the empty part |
+| `OwnerPrivateFillTest` S-334.4.6 (A10) | 24 hours, and the run went on after two days |
+
+- **Passed on fb215763, as guards:** the Node hash tests (S-334.9.10, both precisions), the alias changes between reads and after the last check (8.10), /item's 29, 60 and 62 days (8.11), and the A2 tests that only refuse (no newer answer had an id there).
+- **Red after the first code, then fixed:** reads after an update is over, and those for old tabs (730d5a3e); a read from before the start (fba25292). See the 334-3 section.
+- **Changes to these tests after their red commit** (no case was weakened): the A2 tests expect other counts (the `before` part, and one fill of the test data for each test); the node runner keeps the page's 1 s clock and its other timers apart, and can clear one that is already over; the broken J&T file has the new field. 44d4bebc adds five cases that the rule breaks below asked for, and the 15-minute limit of an update.
+- **Old tests that 334-3 changes, and why:**
+  - `InstantPageTest` S-334.5.1 and 5.6, and `ItemStatusLineTest` S-334.5.5, 5.6, 5.7, 8.6 and 8.7: the new texts. The 5 minutes now include the time of the requests, so nothing new starts at 5 minutes.
+  - `ItemStatusLineTest` S-334.9.6: its test of the old way (a save loads first) is replaced by S-334.5.8. Its shared helpers are now in `ItemPagesTestCase`.
+  - `SnapshotUpToDateTest` S-334.9.4 and 9.5: a newer answer of one update has an id. A range where something else changed has none. The reasons have new texts.
+  - `OwnerPrivateFillTest` S-334.4.6: 23 hours, and a run ends after two such days.
+  - `DayFilesTest`: a J&T file has `mp`, and one without it is broken.
+  - `ItemPageTest` (the old table's pinned hash) and `SuppliersGroupTest` (the eight renders, and the HOLD cell of S_19_4, which now shows "…" until HOLD has come): see below.
+
+**Pinned hashes (334-3), and why:**
+- **`_table_old.blade.php` in `ItemPageTest`:** `b49b85147ff9ceabe62515237e48072e8fbc1c90` is now `9b91470285d6a322c5b2b1ac29fb9829912071fe`. The only differences are: "No data" doesn't show after a load error (A9), it and the other empty text need `hasNumbers()`, and HOLD shows "…" until it has come (A1). **The test undoes exactly these and then gets the old hash**, so anything else that changes still fails it.
+- **The eight /item renders in `SuppliersGroupTest`:** the same changes in the four tables, and the new script. With 548d702e's version of **every** view that this branch changes (index, the four tables, `_agg_cells` and `owner/_claude_action_modal_js`), **all eight hashes of 548d702e still matched**, so nothing else has changed them.
+- `SharedPagesBasePinTest` for "/owner/private" already fails on 548d702e, so it can't show anything here (below).
+
+**Rules broken one at a time, amendment 334-3.** Each ran with only the tests that should catch it. **73 of 74 are caught.** The other one makes no difference: without the check that a J&T file has `mp`, PHP's error for the missing field makes the file count as broken anyway. The first run (on 730d5a3e) caught 65 of 73. After that, five tests were added or made stricter, one condition that could never make a difference was removed, and I ran the affected ones again. **All 23 for A2 ran again on fba25292**, also the new one for the start. After each run, I compared the hash of every changed file with the one before: **0 weren't restored.**
+
+| Rules broken | Cases |
+|---|---|
+| A1: items before the complete answer; the range isn't compared; the rows, skipped pages or HOLD of other dates stay; the same dates lose their HOLD; either copy before everything is there; "No items" before the answer; HOLD 0 before it comes | 8.8 |
+| A2: every newer answer, or none, gets an id; a changed day from before the start; a current day of another read; old groups; different mappings; a failed part; the age limit; the reads of others; an update that was already over; the page's id as the start; the start is always now; a key used twice; the first run's reads are lost; **a read from before the start**; old tabs join; a calculation isn't kept; a long update; the oldest time; the words, also on the snapshot page; "Load again" | 9.7, 9.8 |
+| A3: requests don't count; hidden time, open windows or a whole sleep count; a late 202 goes on (both kinds of waiting); a new question after the limit; progress doesn't start the time again; the clock goes on after leaving; /item/photo counts nothing, or hidden time | 8.9, 5.1 |
+| A5, A7: always or never named; only looked at before the query; the file loses it; the empty parts aren't named; the time covers them; the page doesn't say one of them | 1.10, 1.11, 3.2, 5.9 |
+| A8: an earlier answer counts; the id stays; no new load; an unclear save changes nothing; a refused one loads again; a snapshot during a save or before the new load; rows replaced under a window; a load during another save; the Claude and CEO notes or an edit window (both pages) don't do it; changed rows are sent | 5.8 |
+| A9, A10, H: "No data" in the old layout; a photo list after an error or without rows; a skip of a whole day; the run goes on after two; keys not sorted; the hash without PHP's JSON | 8.6, 8.7, 4.6, 9.2, 9.10 |
 
 **Amendment 334-2, red on 03051eb1's app code** (f3850637's tests; the first failure of each):
 
@@ -436,55 +712,63 @@ How many orders this could affect: read-only check 8 below.
 
 ### 2. Related tests
 
-The full suite was not run (as asked). Targeted runs, one job at a time, with Herd PHP 8.4 on SQLite, all on **a91998a6**. adf6ed5a then changed only /item's old table file, its pinned hashes and one test's list. So the Item folder ran again on adf6ed5a, and its row is from that run:
+The full suite was not run (as asked). Targeted runs, one job at a time, with Herd PHP 8.4 on SQLite, all on **fba25292** (334-3), the last commit that changes code or tests:
 
 | Run | Tests | Assertions | Result |
 |---|---|---|---|
-| tests/Feature/OwnerPrivate (a91998a6) | 496 | 6,932 | 1 failure, also on 548d702e |
-| tests/Feature/Item (adf6ed5a) | 391 | 6,030 | 1 failure, also on 548d702e; 1 skipped |
+| tests/Feature/OwnerPrivate | 525 | 7,874 | 1 failure, also on 548d702e |
+| tests/Feature/Item | 417 | 6,628 | 1 failure, also on 548d702e; 1 skipped |
 | tests/Feature/RtsProjection | 57 | 357 | pass |
 | tests/Feature/SummaryOverall | 18 | 840 | pass |
 | tests/Feature/AdsDailyOutput | 21 | 576 | pass |
 | tests/Feature/ItemTypes | 9 | 34 | pass |
 | tests/Feature/OrderEncode (LiveOrder) | 1,456 | 5,076 | pass |
 | the same 14 other files (Botcake 2, Chatblast 5, Jnt 1, MetaAds 2, NightRun 3, StaffActivity 1) | 195 | 2,086 | pass |
-| **on MySQL 8.0.42:** six of these classes, and the five two-connection tests | 114 and 5 | | pass (see the 334-2 section) |
+| the full speed test (S-334.6.1) | 1 | 279 | pass |
+| **on MySQL 8.0.42 (0bece45d):** six of these classes, two ranges at once, and the full speed test | 142, 1 and 1 | 2,830, 32 and 274 | pass (see the 334-3 section) |
 
-On a91998a6, the Item folder also had a failure of mine: `ItemPageTest` keeps /item's old table file byte for byte, and I had changed one condition in it. adf6ed5a puts it back. In all, 190 of these tests are for slice 334. New since 334-1: `WholeAnswerTest` (18), and more in `SameTimeTest` (now 29), `OwnerPrivateFillTest` (17) and `ItemStatusLineTest` (16). `SnapshotUpToDateTest` (9) is new for N5. `SummaryDaysTest`, `WarmOnlyWhenAskedTest`, `JntDateFirstTest` and `JntSenderIndexTest` are exactly as at 548d702e. `SummaryLoadingTest` is too, apart from the part named above.
+- **New in 334-3:** `PageAnswersTest`, with shared helpers in `ItemPagesTestCase`, and more in `SnapshotUpToDateTest` (now 25), `SavedDaysTest` (27) and `WholeAnswerTest` (27). `SameTimeTest` (29), `SavedDaysOrderTest` (17) and `OwnerPrivateFillTest` (17) have as many tests as before.
+- `SummaryDaysTest`, `WarmOnlyWhenAskedTest`, `JntDateFirstTest` and `JntSenderIndexTest` are exactly as at 548d702e. `SummaryLoadingTest` is too, apart from the part named above.
 
-The two failures are `SharedPagesBasePinTest::test_S_42_4_...` with "/owner/private" and `ItemTableFitScriptTest::test_every_catalog_column_id_...`. Both also fail on 548d702e (I switched this worktree to it, with nothing uncommitted, during the first version). The first compares a hash of the whole page, so while it already fails, it can't show what this branch changed on /owner/private.
+**The two failures, compared with 548d702e again for 334-3.** I used a temporary worktree in this folder's ignored `storage/framework/testing`, with its own copy of `vendor`, so it ran 548d702e's code. It's removed. Both fail there in the same way:
+- `ItemTableFitScriptTest::test_every_catalog_column_id_...`: "actual size 0 matches expected size 45" on both.
+- `SharedPagesBasePinTest::test_S_42_4_...` with "/owner/private": the expected hash is `cb5ad1ee...` on both. The actual one is `0e827bb9...` on 548d702e and `a3a83b88...` here. **It compares a hash of the whole page, so while it already fails on 548d702e, it can't show what this branch changed on /owner/private.**
 
 ### 3. The spec 326 fixtures
 
 - `JntDateFirstTest` S-332.2.4 (byte for byte against the ten files) and all spec 326 tests pass. No fixture file changed. `normal()` in `SummaryDaysTestCase` leaves out `update`.
-- A stricter one-time check, outside the repository: the raw item-summary answers of the ten scenarios on 548d702e, compared with **f5410d3e** (334-2), and with 1ffab1b7 earlier. Only `cached_at`, `_cache` and `update` were cut out, so full precision, key order and row order were kept. The old results of the branch were deleted first. They are again **byte for byte identical, 10 of 10, in each of three ways** (after f5410d3e, no code changed that builds these rows):
+- A stricter one-time check, outside the repository: the raw item-summary answers of the ten scenarios on 548d702e, compared with **730d5a3e** (334-3), and with f5410d3e and 1ffab1b7 earlier. Only `cached_at`, `_cache` and `update` were cut out, so full precision, key order and row order were kept. The old results of the branch were deleted first. They are again **byte for byte identical, 10 of 10, in each of three ways** (after 730d5a3e, only tests, a condition in the page's script, two comments and the list of an update's reads changed, and none of them builds rows):
   - a first calculation;
   - saved before the change, then Refresh, the warm and a fresh open (with `saved=1`);
   - the same, with all rows from the files (the main items before the range too).
 
 ### 4. Speed, calls, files and states
 
-**Speed** (S-334.6.1 with `OWNER_PRIVATE_334_SPEED=full`). The data: 60 pages, 491,040 macro_output rows, 368,280 from_jnts and 3,960 ads (spec 326 used 60 pages, 473,360, 365,696 and 3,960). A 30-day range, with a cache in memory that packs and unpacks every value. The full first calculation in one request took 6.77 s on MySQL and 9.95 s on SQLite. This computer also had other work to do, so the times can vary. **MySQL 8.0.42** (local, throwaway, 1 GB buffer pool) ran on 1450180f, and **SQLite** on a91998a6:
+**Speed** (S-334.6.1 with `OWNER_PRIVATE_334_SPEED=full`), measured again for 334-3. The data: 60 pages, 491,040 macro_output rows, 368,280 from_jnts and 3,960 ads (spec 326 used 60 pages, 473,360, 365,696 and 3,960). A cache in memory that packs and unpacks every value. The full first calculation of 30 days in one request, only for the test, with a longer time limit, took 7.42 s on MySQL and 8.38 s on SQLite. This computer also had other work to do, so the times can vary. **MySQL 8.0.42** (local, throwaway, 1 GB buffer pool) ran on 0bece45d, and **SQLite** on fba25292. These three are opens of 30 days:
 
 | Open | Database | Average | Maximum | How many | Over 10 s | Over 30 s | Over 60 s | Heavy queries |
 |---|---|---|---|---|---|---|---|---|
-| fresh, from the cache | MySQL | 0.302 s | 0.330 s | 20 | 0 | 0 | 0 | 0 |
-| | SQLite | 0.333 s | 0.429 s | 20 | 0 | 0 | 0 | 0 |
-| changed ("Updating..."), from the cache | MySQL | 0.357 s | 0.401 s | 20 | 0 | 0 | 0 | 0 |
-| | SQLite | 0.378 s | 0.591 s | 20 | 0 | 0 | 0 | 0 |
-| cache emptied before each run, from the files | MySQL | 0.625 s | 0.720 s | 20 | 0 | 0 | 0 | 0 |
-| | SQLite | 0.646 s | 0.703 s | 20 | 0 | 0 | 0 | 0 |
+| fresh, from the cache | MySQL | 0.301 s | 0.372 s | 20 | 0 | 0 | 0 | 0 |
+| | SQLite | 0.276 s | 0.367 s | 20 | 0 | 0 | 0 | 0 |
+| changed ("Updating..."), from the cache | MySQL | 0.346 s | 0.362 s | 20 | 0 | 0 | 0 | 0 |
+| | SQLite | 0.328 s | 0.384 s | 20 | 0 | 0 | 0 | 0 |
+| cache emptied before each run, from the files | MySQL | 0.622 s | 0.663 s | 20 | 0 | 0 | 0 | 0 |
+| | SQLite | 0.574 s | 0.636 s | 20 | 0 | 0 | 0 | 0 |
 
-**Opens that wait.** /owner/private, /item and /item/photo all ask with the same request: 5 s of reading, then again after 3 s. Here the page works on its own, without the warm. "Until the numbers show" includes the pauses. After each open, every number equalled a full calculation:
+**Opens that wait.** All three pages ask with the same request: 5 s of reading, then again after 3 s. Here the page works on its own, without the warm. "Until the numbers show" includes the pauses. After each open, every number equalled a full calculation. **Each row is for exactly the range that it names.** /item's default range has 29 to 62 days, so only the 62-day row is its longest first open:
 
 | Open | Database | Until the numbers show: average | Maximum | Opens | Over 10 s | Over 30 s | Over 60 s | One request: average | Maximum | Requests | Over 10 s | Over 30 s | Over 60 s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| the first open (also /item), with nothing saved | MySQL | 10.0 s | 10.4 s | 5 | 2 | 0 | 0 | 3.5 s | 5.2 s | 10 | 0 | 0 | 0 |
-| | SQLite | 12.5 s | 13.3 s | 5 | 5 | 0 | 0 | 4.8 s | 5.3 s | 10 | 0 | 0 | 0 |
-| after an alias change of three main items, with a new last day | MySQL | 9.9 s | 10.4 s | 5 | 2 | 0 | 0 | 3.4 s | 5.5 s | 10 | 0 | 0 | 0 |
-| | SQLite | 12.0 s | 12.3 s | 5 | 5 | 0 | 0 | 4.5 s | 5.4 s | 10 | 0 | 0 | 0 |
+| the first open of **30 days** (/owner/private), with nothing saved | MySQL | 10.2 s | 10.3 s | 5 | 4 | 0 | 0 | 3.6 s | 5.2 s | 10 | 0 | 0 | 0 |
+| | SQLite | 11.7 s | 12.1 s | 5 | 5 | 0 | 0 | 4.4 s | 5.3 s | 10 | 0 | 0 | 0 |
+| the first open of **62 days** (/item's longest default range), with nothing saved | MySQL | 19.1 s | 19.6 s | 5 | 5 | 0 | 0 | 4.4 s | 5.3 s | 15 | 0 | 0 | 0 |
+| | SQLite | 26.7 s | 27.4 s | 5 | 5 | 0 | 0 | 4.4 s | 5.4 s | 20 | 0 | 0 | 0 |
+| after an alias change of three main items, with a new last day (31 days) | MySQL | 9.4 s | 9.6 s | 5 | 0 | 0 | 0 | 3.2 s | 5.4 s | 10 | 0 | 0 | 0 |
+| | SQLite | 11.4 s | 12.1 s | 5 | 5 | 0 | 0 | 4.2 s | 5.5 s | 10 | 0 | 0 | 0 |
 
-The time to a real Redis or database cache isn't included. A changed open also looks at the first line of each changed day's file. With a fresh answer, a CEO's page also costs one hash of its rows, one cache lock, one cache read and one write. They're in these times.
+**The longest single request** of these opens took 5.4 s on MySQL and 5.5 s on SQLite. With two ranges at once on MySQL, it took 6.2 s (see the 334-3 section).
+
+The time to a real Redis or database cache isn't included. A changed open also looks at the first line of each changed day's file. With a fresh answer (or a newer one that can be saved, which also needs one cache read for its update's list), a CEO's page also costs one hash of its rows, one cache lock, one cache read and one write. They're in these times.
 
 **The light read of `before`** (the first open with a new first day, or when it changed): 0.203 s on average, at most 0.224 s, 10 runs, none over 10, 30 or 60 s, with an empty cache. The scratch data was 68,100 main-item rows (150 pages, 454 days). Their prices changed almost every day, which is the worst case, so the saved part was 1.2 MB.
 
@@ -498,6 +782,7 @@ The time to a real Redis or database cache isn't included. A changed open also l
 
 - A page's later question while it waits makes the same calls as a changed open. Once its update is over, it asks for nothing more.
 - The first open with a new first day also reads and saves `before`.
+- Since 334-3, each run of J&T days that is read makes one more of these light looks at the mappings, right after its query. An open without reads doesn't.
 - Each open also makes three light queries for the check: one app_settings key and the aliases (the old answer read them too), and the mapping fingerprint, as before. On the other hand, the streak's query for each page (60 in this data) is gone, as are two other main-item queries.
 - The other locks, tickets and saves only happen when a day is read. Refresh also writes its marks, in one call for each of the five parts. Saving a snapshot reads only its record and asks for nothing.
 
@@ -520,23 +805,23 @@ Estimate for 150 pages with similar items and prices (2.5 times): about 26 MB fo
 
 | State of the range | What /owner/private shows | What is read |
 |---|---|---|
-| Fresh: every part-day is saved, its proof is the current one and it isn't too old | The numbers, `Updated <oldest time of the days with a limit, or the newest if all are final>`. After the first limit: `Numbers as of <time>. They may have changed since.` with "Load again", without a request. Snapshots for 10 minutes | Nothing heavy, nothing asked for |
+| Fresh: every part-day is saved, its proof is the current one and it isn't too old | The numbers, `Updated <oldest time of the days with a limit, or the newest if all are final>`. After the first limit: `Numbers as of <time>. They may have changed since.` with "Load again", without a request. Snapshots for 10 minutes, and "Load again" after that | Nothing heavy, nothing asked for |
 | A main-item commit is going on, its result is unknown, or its process was killed (an open mark) | As "changed" | As "changed". In the first 5 minutes after an unknown commit or a killed process, the days that are read don't become current |
 | Old: today or later over 120 s; a past day over 15 min, unless it had already left the last 60 days when it was read | The saved numbers at once, `Updating... numbers as of <oldest time of these days>` | The update's days, once each, by the warm (it starts within about a minute) |
-| Changed: a writer's mark, touchAll, a mapping change (J&T), an alias that groups a saved name differently, Refresh, a lost mark, or a refused mark (every saved day) | The same | The same |
+| Changed: a writer's mark, touchAll, a mapping change (J&T), an alias that groups a saved name differently, Refresh, a lost mark, or a refused mark (every saved day) | The same. If the J&T days really have different mappings, also the sentence about them | The same |
 | A main item changed before the range | The same, if the first date could change | Only `before` (light), once, by the warm |
 | The cache lost, the files there | The files' numbers, as above. A file whose marks are still current counts as fresh | Every day whose marks were lost, and any that are old |
-| Changed (again) after the update began | One complete new answer: `Numbers as of <oldest time>. Newer changes: press Refresh.` The page stops asking | **Nothing more**, until the next open, Refresh or save |
+| Changed (again) after the update began | One complete new answer: `Numbers as of <oldest time>. Newer changes came afterwards.` with "Load again". The page stops asking. It can be saved if all its numbers belong to that update | **Nothing more**, until the next open, "Load again", Refresh or save |
 | Never computed (a day without a cache entry or file), also today; or days with old and new alias groups, **also when a read of a new day causes it** | `Calculating… (N% ready)`, no rows, no status line. Without async: 503 in text, no rows | Those days for up to 5 s (plus the run it has begun) if no one else is reading the range, and then the warm. After that, its update goes on as the same one |
 | `before` not saved yet (a new first day) | As above for the other days | One light read, on the request |
-| The update failed (a read failed, a request failed, or no progress for 5 minutes) | The numbers stay, `Could not update. Numbers as of <time>.` with "Try again" | The warm tries the same update again each minute, up to 10 minutes after the last ask. "Try again" is a normal open |
-| J&T or projection failed, and one of its days never had numbers | All its columns are empty, and the same failed text. If complete numbers are already on the screen and updating, they stay | The warm, as above |
-| Orders, ads or `before` failed, and there is nothing saved | The first load: the error row with "Try again", as before. If the same range's numbers are on the screen, they stay with the failed text | The next open, as before |
+| The update failed (a read failed, a request failed, or no progress for 5 minutes of visible time) | The numbers stay, `Could not update. Numbers as of <time>.` with "Try again" | The warm tries the same update again each minute, up to 10 minutes after the last ask. "Try again" is a normal open |
+| J&T or projection failed, and one of its days never had numbers | All its columns are empty ("—"). `Could not update. J&T numbers are unavailable.` and/or `Projected RTS and Mira profit are unavailable.`, then `Other numbers as of <time>.` with "Try again". If complete numbers are already on the screen and updating, they stay | The warm, as above |
+| Orders, ads or `before` failed, and there is nothing saved | The first load: the error row with "Try again", as before. If the same range's numbers are on the screen, they stay with the failed text. Nothing of another range shows | The next open, as before |
 | A range with no orders | "No data for selected date.", as before, and the status line | As above |
 | A tab from before the release | As before this spec, but within the time limit: "Calculating…" on /owner/private, and a 503 that it can't read on /item, until every changed day and an old today are read. A day that its own request read counts, also if it changed meanwhile | These days: past ones first, today last. The warm helps |
 | A transaction is open (no code does this) | 503 in text | Nothing |
 
-**Updating, newer and failed** also show "Profit can be too high or too low until the update is complete." **/item** does all of the above with the same script. Its line also says `Calculating… (N% ready)` and `Could not load the numbers.` **/item/photo** has no list while days are missing, and it shows its note unless the state is fresh.
+**Updating, newer and failed** also show "Profit can be too high or too low until the update is complete." **/item** does all of the above with the same script. Its line also says `Calculating… (N% ready)` and `Could not load the numbers.` **/item/photo** has no list without complete rows, and it shows its note unless the state is fresh.
 
 ### 5. Order of results, and the marks when the cache is lost
 
@@ -550,64 +835,72 @@ The plan explains the design. In short:
   - Entries that are current by their marks and age aren't compared with their file. If a process ends exactly between the file and the cache, after a read that was only due to age, the older entry can show until its own 15 minutes (today: 2) are over. It is current by the spec's rules until then.
   - If both the cache and app_settings refuse a change, the old mark may stay. The log then has an error with the marks' names. Recent days are read again after 15 minutes. Older ones stay until the next change or a Refresh.
   - If a file can't be replaced or deleted (file permissions), a lost cache can show that older file. It never counts as current without its marks. With several app servers, see Merge danger.
-  - If an import dies before it sets its marks, its days are only found by their age, as before. A recompute of the main items is safe since 334-2 (N6, open marks, with the limits named there).
+  - If an import dies before it sets its marks, its days are only found by their age, as before. A recompute of the main items has open marks since 334-2, with the two known limits in N6.
+  - A read request that is killed can hold its range for up to 15 minutes (334-3, "The range lock"). A cache that evicts locks can end one early. Then two reads can run at the same time, which is slower, but the order of results above still decides.
 
 ### 6. Stories and diff
 
-qa/stories.md has `## Slice 334 – Owner private instant` (51 cases). `git diff 548d702e..adf6ed5a --stat` (after that, only this file, the stories and the preview changed):
+qa/stories.md has `## Slice 334 – Owner private instant` (62 cases). `git diff 548d702e..fba25292 --stat` (after that, only this file, the stories and the preview changed):
 
 ```
  app/Console/Commands/OwnerPrivateFill.php          |   94 ++
  app/Console/Commands/OwnerPrivateWarm.php          |    4 +-
- app/Http/Controllers/OwnerPrivateController.php    |  181 +--
- .../OwnerPrivateSnapshotsController.php            |   35 +-
+ app/Http/Controllers/OwnerPrivateController.php    |  189 ++-
+ .../OwnerPrivateSnapshotsController.php            |   36 +-
  app/Services/DailyPrimaryItemService.php           |   45 +-
  app/Services/ItemAliasResolver.php                 |   48 +-
  app/Services/OrderEncode/LiveOrder.php             |   10 +-
- app/Services/OwnerPrivate/DayFiles.php             |  248 ++++
+ app/Services/OwnerPrivate/DayFiles.php             |  250 ++++
  app/Services/OwnerPrivate/QueryLimit.php           |  109 ++
  app/Services/OwnerPrivate/QuietCheck.php           |   49 +
- app/Services/OwnerPrivate/SnapshotRecords.php      |   99 ++
- app/Services/OwnerPrivate/SummaryDays.php          | 1218 +++++++++++++++++---
+ app/Services/OwnerPrivate/SnapshotRecords.php      |  101 ++
+ app/Services/OwnerPrivate/SummaryDays.php          | 1345 ++++++++++++++++++--
  app/Services/RtsProjection.php                     |   10 +-
  config/owner_private.php                           |   39 +-
  docs/specs/334-owner-private-instant.md            |   82 ++
- docs/specs/334-owner-private-instant.result.md     |  664 +++++++++++
- docs/specs/334-preview.html                        |  131 +++
+ docs/specs/334-owner-private-instant.result.md     |  934 ++++++++++++++
+ docs/specs/334-preview.html                        |  149 +++
  phpunit.xml                                        |    3 +
- qa/stories.md                                      |   71 +-
- resources/views/item/_table_order.blade.php        |    2 +-
- resources/views/item/_table_sales.blade.php        |    2 +-
- resources/views/item/_table_suppliers.blade.php    |    2 +-
- resources/views/item/index.blade.php               |   70 +-
- resources/views/item/photo.blade.php               |   56 +-
- resources/views/owner/_summary_load_js.blade.php   |  235 ++++
+ qa/stories.md                                      |   97 +-
+ resources/views/item/_agg_cells.blade.php          |    2 +-
+ resources/views/item/_table_old.blade.php          |    8 +-
+ resources/views/item/_table_order.blade.php        |    6 +-
+ resources/views/item/_table_sales.blade.php        |    6 +-
+ resources/views/item/_table_suppliers.blade.php    |    8 +-
+ resources/views/item/index.blade.php               |  107 +-
+ resources/views/item/photo.blade.php               |   72 +-
+ .../views/owner/_claude_action_modal_js.blade.php  |   22 +-
+ resources/views/owner/_summary_load_js.blade.php   |  317 +++++
+ resources/views/owner/_waiting_clock_js.blade.php  |   25 +
  .../views/owner/private-snapshot-show.blade.php    |    4 +
- resources/views/owner/private.blade.php            |  122 +-
+ resources/views/owner/private.blade.php            |  147 +--
  routes/console.php                                 |   12 +
- tests/Feature/Item/ItemStatusLineTest.php          |  380 ++++++
- tests/Feature/Item/SuppliersGroupTest.php          |   18 +-
- tests/Feature/OwnerPrivate/DayFilesTest.php        |  332 ++++++
- tests/Feature/OwnerPrivate/InstantPageTest.php     |  427 +++++++
- tests/Feature/OwnerPrivate/InstantSpeedTest.php    |  241 ++++
- .../Feature/OwnerPrivate/OwnerPrivateFillTest.php  |  528 +++++++++
+ tests/Feature/Item/ItemPageTest.php                |   12 +-
+ tests/Feature/Item/ItemPagesTestCase.php           |   93 ++
+ tests/Feature/Item/ItemStatusLineTest.php          |  275 ++++
+ tests/Feature/Item/PageAnswersTest.php             |  448 +++++++
+ tests/Feature/Item/SuppliersGroupTest.php          |   20 +-
+ tests/Feature/OwnerPrivate/DayFilesTest.php        |  336 +++++
+ tests/Feature/OwnerPrivate/InstantPageTest.php     |  429 +++++++
+ tests/Feature/OwnerPrivate/InstantSpeedTest.php    |  243 ++++
+ .../Feature/OwnerPrivate/OwnerPrivateFillTest.php  |  535 ++++++++
  tests/Feature/OwnerPrivate/SameTimeTest.php        |  576 +++++++++
- tests/Feature/OwnerPrivate/SavedDaysOrderTest.php  |  402 +++++++
- tests/Feature/OwnerPrivate/SavedDaysTest.php       |  562 +++++++++
+ tests/Feature/OwnerPrivate/SavedDaysOrderTest.php  |  402 ++++++
+ tests/Feature/OwnerPrivate/SavedDaysTest.php       |  659 ++++++++++
  tests/Feature/OwnerPrivate/SavedDaysTestCase.php   |  150 +++
- .../Feature/OwnerPrivate/SnapshotUpToDateTest.php  |  320 +++++
+ .../Feature/OwnerPrivate/SnapshotUpToDateTest.php  |  781 ++++++++++++
  tests/Feature/OwnerPrivate/SummaryDaysTestCase.php |    4 +-
  tests/Feature/OwnerPrivate/SummaryLoadingTest.php  |    6 +-
- tests/Feature/OwnerPrivate/WholeAnswerTest.php     |  339 ++++++
- tests/js/private-load.cjs                          |  135 ++-
- 43 files changed, 7690 insertions(+), 375 deletions(-)
+ tests/Feature/OwnerPrivate/WholeAnswerTest.php     |  442 +++++++
+ tests/js/private-load.cjs                          |  203 ++-
+ 50 files changed, 9498 insertions(+), 446 deletions(-)
 ```
 
 No migration, table, package, route or permission. The only changes outside the app code, tests and docs are in phpunit.xml (files and fill are off in tests).
 
 ### 7. Preview
 
-docs/specs/334-preview.html shows the states of /owner/private (with the new one after "Updated", the sentence about profit, and Save Snapshot with its time or reason), the lines of /item and the notes of /item/photo, with made-up numbers. It has no script, link or address to load anything from. **I haven't checked it by eye:** the browser pane's tools can't look at local files.
+docs/specs/334-preview.html shows the states of /owner/private (with "Newer changes came afterwards" with and without Save Snapshot, the empty parts, the sentences about profit and mappings, and Save Snapshot with its time or reason), the lines of /item and the notes of /item/photo, with made-up numbers. It has no script, link or address to load anything from. **I haven't checked it by eye:** the browser pane's tools can't look at local files.
 
 ### 8. Pushed
 
@@ -615,7 +908,9 @@ To origin/feat/334-owner-private-instant. The final commit is the one that adds 
 
 ### The final SQL
 
-**Amendment 334-2 adds and changes no query.** A saved snapshot no longer reads the days. What changed is who reads how much at once: requests without async now use the page's runs (up to 7 days, the projection 1 day) instead of runs of up to 31 days. The fill can also read one day at a time.
+**Amendment 334-3 adds and changes no SQL.** One query runs once more: the look at `page_sender_mappings` (below), right after each run of J&T days that is read. The list of an update's reads is only in the cache: one `Cache::add` and one write when an update ends (and the list of ranges, when it takes several runs), and one cache read for each newer answer of a CEO. The A5 and A2 conditions add no reads of heavy tables.
+
+**Amendment 334-2 adds and changes no query either.** A saved snapshot no longer reads the days. What changed is who reads how much at once: requests without async now use the page's runs (up to 7 days, the projection 1 day) instead of runs of up to 31 days. The fill can also read one day at a time.
 
 The four heavy queries (orders, ads, J&T and projection) are **unchanged**, including their values and how many days each one reads for the page and the warm. The fill uses the same queries for at most 3 days (projection: 1 day). The orders query now runs in a transaction, and the fill's queries do too. These are the new or changed queries, with MySQL's quotes:
 
@@ -643,7 +938,7 @@ select `item_name`, `item_type` from `item_type_mappings`
 -- New, with every check of the marks: 1 per open, and more only when days are read. Unique key on `key`.
 select `value` from `app_settings` where `key` = ? limit 1
 
--- Same SQL as before: 1 per check of the marks that includes J&T (before: once per request).
+-- Same SQL as before: 1 per check of the marks that includes J&T (before: once per request), and since 334-3 also 1 right after each J&T read.
 select `id`, `PAGE`, `SENDER_NAME` from `page_sender_mappings` order by `id` asc
 
 -- Only when the cache refuses a mark, or an older entry can't be removed (AppSetting::set): the first, then one of the other two.
@@ -670,7 +965,8 @@ select count(*) as aggregate from `jobs` where `queue` = ? and `reserved_at` is 
 
 ## Story changes
 
-- **New:** slice 334, S-334.1.1 to S-334.9.6.
+- **New:** slice 334, S-334.1.1 to S-334.9.10 (there is no S-334.9.9).
+- **Amendment 334-3:** new are S-334.1.10, 1.11, 5.8, 5.9, 8.8 to 8.11, 9.7, 9.8 and 9.10. Changed are 3.2, 4.6, 5.1, 5.5 to 5.7, 6.1, 8.6, 8.7 and 9.4 to 9.6. Which old tests changed, and why: done-when 1.
 - **Amendment 334-2:** new are S-334.4.6, 5.7, 7.7, 8.1 to 8.7 and 9.1 to 9.6. Changed are 1.9, 4.2, 4.4, 5.3 to 5.6, 6.1 and 7.4, and S-326.3.1 (a caller without async). Which old tests changed, and why: done-when 1.
 - **S-326.1.2, S-326.1.4 and S-332.1.3:** the first version had changed their tests. The amendment brings back the present behaviour for requests without `saved=1`, so **SummaryDaysTest and WarmOnlyWhenAskedTest are again exactly as at 548d702e** and pass. Their rows have their old text, with a note.
 - **Changed slice 334 rows:** 1.2, 1.3, 1.6, 2.2, 2.3, 3.1, 3.2, 5.1, 5.4 and 6.2 (times, "newer", 151 part-days, main items and aliases in the files, and the first lines of the files). **New:** 1.8, 1.9, 2.4, 4.4, 4.5, 5.5, 5.6 and 7.1 to 7.6.
@@ -822,13 +1118,30 @@ Address this before completing your current task.
 - Ruling (334-2): the line after the server's limit offers "Load again" (a normal load), not Refresh. Otherwise people would press Refresh every few minutes, and each time all 151 part-days would be read again.
 - Ruling (334-2): the answer time and the snapshot time count from when the page asked. Cost: "Updated" can end a few seconds before the server's limit.
 - Ruling (334-2): /item's old table file stays as it is, because a test keeps it byte for byte. Cost: in the old layout, a failed load still shows "No data for selected date." in the table. The line above says "Could not load the numbers.", as before 334-2.
+- **Rulings of 334-2 that 334-3 replaces:** /item's old table file doesn't stay as it was (A9). A save after a note doesn't load first, because the page already loaded again (A8). A day is skipped for 23 hours, not 24 (A10).
+- Ruling (334-3): **the page's update id can't prove that a newer answer is one update**, so the server keeps its own list of reads (see the 334-3 section). The amendment's "its ticket is above the update's ticket" is also checked, but it isn't enough. The list is in the cache, with keys of its own, so it's no new setting or table. Cost: if another range or tab reads a day of this range after the start, that answer can't be saved, and "Load again" is needed.
+- Ruling (334-3): the list is kept for 15 minutes, and not at all for an update that took longer. That is at least as long as a past day's age limit, so a longer time wouldn't make more answers savable, except in ranges where all days are final. Cost: such an answer needs "Load again".
+- Ruling (334-3): another tab of the same range can save the rows of a later, **finished** update with its older id, because they all belong to that one. A partly done update can't be saved under any id.
+- Ruling (334-3): a failed part after the start stops the save, even if a later run of the same update could read it. The amendment says that nothing may have failed. Cost: one more "Load again".
+- Ruling (334-3): a newer snapshot has the **older** one of its two times (the oldest changed day, and the oldest day that still has a limit). The amendment says "its oldest time".
+- Ruling (334-3): if the mappings change around a J&T query, or can't be read, nobody knows which ones it saw. Those days get a fingerprint that equals no other and no proof, so they are read again. Cost: an update can say "mix" for a short time when the mappings were changed and changed back.
+- Ruling (334-3): a J&T answer whose columns are all empty never has the sentence about mappings, because it shows no J&T numbers.
+- Ruling (334-3): a load of other dates clears the old rows at once, also on /owner/private. Before, they stayed under the new dates until the answer came. The same range keeps its rows. HOLD and stock follow the same rule. Cost: the table is empty for a moment after a change of dates.
+- Ruling (334-3): the 5 minutes are counted in steps of 1 s, and only when the page is visible and has no open window at both ends of a step. A gap of more than 5 s counts as 5 s (the computer slept, or the browser slowed down the timers). Cost: the stop can come a few seconds late, and later if the browser slows down its timers.
+- Ruling (334-3): the first 202 is the starting point, not progress. Otherwise, each "Try again" would begin with progress that never happened.
+- Ruling (334-3): an answer that comes after the limit still shows if it's complete. A 202 ends the waiting even if it has progress, because nothing new may start.
+- Ruling (334-3): **a 4xx, or a readable 200 that isn't `ok`, means that a note wasn't saved.** Everything else counts as "perhaps saved", so the page loads again. Cost: at most one normal load too many. The edit window follows the same rule as before.
+- Ruling (334-3): the new load after a note waits about 0.6 s, so that the note window can close, and for open windows, hidden tabs and other saves. Cost: the old numbers stay that much longer. Their snapshot id is gone at once.
+- Ruling (334-3): the reasons next to Save Snapshot and the server's reasons now say "Load again" instead of "Refresh". "Load again" also shows after "Updated" when the time to save is over, because otherwise only Refresh would be left.
+- Ruling (334-3): /item/photo names the reason in its error, like the other pages. The text is one form for all errors.
+- Ruling (334-3): the fill ends at the **second** day that reaches its limit alone, also if the first one was in another part. Days from earlier nights that are still skipped don't count. Cost: on a slow night, less is filled.
 
 ## Merge danger
 
 ### The first open after the release
 - **Take the whole branch.** Both the first version alone (up to 70f2c9b6) and 03051eb1 have a wrong-number problem.
-- Nothing is saved under v2 yet. The first open of each range shows "Calculating… (N% ready)" until every day is read. With specs 326 and 332, /owner/private works in the same way. **/item and /item/photo now do too**, with the same 5 s per request, the same lock and the same background reads, so they no longer need one long request. Nobody has to open another page first. How long it can take, and what the pages show: N4 above.
-- Optional, for the person who releases: to avoid the wait for the default range, run `php artisan owner-private:fill` by hand at a quiet time **after the release, when the old processes have ended**, and again if it stopped early. It needs this version: each SELECT has a limit of 60 s, and a step starts no query after 240 s. First do check 3 below. If a read reaches its time limit, it reads that part one day at a time and skips a day that is too slow on its own for 24 hours (`... skipped after a time limit`). Pages still read those days. If it skips many, the database is too slow at that time, so don't repeat it then. Its line shows how many part-days are left. It works with the nightly run off.
+- Nothing is saved under v2 yet. The first open of each range shows "Calculating… (N% ready)" until every day is read. With specs 326 and 332, /owner/private works in the same way. **/item and /item/photo now do too**, with the same 5 s per request, the same lock and the same background reads, so they no longer need one long request. Their default range has 29 to 62 days, so **it takes longer than /owner/private's 30 days** (here 19.1 s instead of 10.2 s on average, on MySQL). Nobody has to open another page first. How long it can take, and what the pages show: N4 above.
+- Optional, for the person who releases: to avoid the wait for the default range, run `php artisan owner-private:fill` by hand at a quiet time **after the release, when the old processes have ended**, and again if it stopped early. It needs this version: each SELECT has a limit of 60 s, and a step starts no query after 240 s. First do check 15 below. If a read reaches its time limit, it reads that part one day at a time and skips a day that is too slow on its own for 23 hours (`... skipped after a time limit`). Pages still read those days. The second such day ends the run: then the database is too slow at that time, so don't repeat it then. Its line shows how many part-days are left. It works with the nightly run off.
 - After that, the numbers show at once. The marks that are already in the cache stay valid. The first read of `before` also makes the missing marks of up to 400 days, in one cache write.
 - There is no migration and no queued job changes. Rebuild the config cache with the deploy. If that doesn't happen, the code's own defaults are the same, and the fill stays off.
 - **Cache:** up to about the size of the present saved days is added. The old v1 entries stay and are no longer used. Redis drops them when it needs the space. With a database cache, they stay in its table until it is cleaned. Nothing else needs to be cleared, and don't clear the whole cache for this.
@@ -836,18 +1149,18 @@ Address this before completing your current task.
 ### Old and new code at the same time
 - They use different entries (v1 and v2), so neither can overwrite or show the other's. They use the same marks, so workers that still run the old code mark days for the new code too. Restart them as in a normal deploy. Until then, if the cache refuses one of their marks, they don't record it in app_settings.
 - A warm that began with the old code finishes with v1, and the new one starts a minute later. The warm lock, range locks and list of ranges work with both. If both run at once, the old code reads today without the range lock, and its reads aren't on the new list. Don't run the fill until the old processes have ended.
-- **Tabs that were opened before the release:** they can't show how old numbers are, so they never get changed ones. Their loads and Refresh wait for a full read. /owner/private says "Calculating…". **An old /item tab gets a 503 that it can't read until everything is read, so its rows stay as they are without a message, as after a timeout** (see "Tabs from before the release" in the 334-2 section). **Reload every open /owner/private, /item and /item/photo tab once after the release.** Until then, their edit windows still send refresh=1 when closed, which marks all 151 part-days as changed and makes each one be read again. Their Save Snapshot answers "Reload this page first".
+- **Tabs that were opened before the release:** they can't show how old numbers are, so they never get changed ones. Their loads and Refresh wait for a full read. /owner/private says "Calculating…". **An old /item tab gets a 503 that it can't read until everything is read, so its rows stay as they are without a message, as after a timeout** (see "Tabs from before the release" in the 334-2 section). **Reload every open /owner/private, /item and /item/photo tab once after the release.** Until then, their edit windows still send refresh=1 when closed, which marks all 151 part-days as changed and makes each one be read again. Their Save Snapshot answers "Reload this page first". **Until then, old /item tabs also show HOLD items with zeros while they load, as they do today.**
 - **Main items:** workers that still run the old code don't mark the days whose main items changed. Their imports and edits still mark the days of their orders, so those days are read again. But **an alias recompute, a Primary Items click or the nightly refresh in an old process wouldn't mark its days.** The age limits cover recent days. Restart the workers (also the `default` queue) and the web processes with the release, and don't release at 03:50, when the nightly refresh runs. If one did run in old code, press Refresh on the ranges you need.
 
 ### Revert
-- Revert all code and test commits in reverse order (adf6ed5a to 4cac3acf), or set app, config, routes, resources and phpunit.xml back to 548d702e. The reverse patch of these applies cleanly to adf6ed5a (`git apply -R --check`; no revert was run). Then rebuild the config cache. Reverting only some of them isn't supported: the pages need the new answers, the snapshots need the new pages, and both 70f2c9b6 and 03051eb1 have wrong numbers.
+- Revert all code and test commits in reverse order (fba25292 to 4cac3acf), or set app, config, routes, resources and phpunit.xml back to 548d702e. The reverse patch of these applies cleanly to fba25292 (`git apply -R --check`; no revert was run). Then rebuild the config cache. Reverting only some of them isn't supported: the pages need the new answers, the snapshots need the new pages, both 70f2c9b6 and 03051eb1 have wrong numbers, and fb215763 can show HOLD items with zeros.
 - The old code uses its v1 entries again if they are still there. Days that now have a mark for the first time are read again, so the first open can show "Calculating...".
 - **If the nightly fill was on, turn it off first** (below) and check that no fill is running, so none runs or starts during the revert.
 - **Before any second release, the v2 files alone aren't enough.** The old code never reads v2 files or v2 cache entries. But while it runs, it doesn't mark days whose main items changed and doesn't record refused marks, so a v2 entry **in the cache** could look current later. Do **one** of these before a second release:
   1. **Raise VERSION (to v3) in the new release.** This is the safest way: nothing saved as v2 is ever used, and the first clean-up deletes the v2 files. VERSION is also in the entry keys that some tests use.
   2. Or remove **both**, after the old code has ended and before the new code starts: the folder `storage/app/private/owner-private-days` on every server, and all v2 cache entries (keys that contain `owner_private:day:v2:`, after the cache prefix). Delete only these. Don't clear the whole cache, because other parts of the app use it too. Deleting only one of the two isn't enough, because each is used when the other is missing.
 - Either way, the cost is one calculation of each range. Without a second release, the leftovers do nothing and can stay: the files, the v2 cache entries, and the `owner_private_days_epoch` row, if there is one. After a revert, you can delete the folder at any time.
-- Snapshots that were saved meanwhile have two more fields, `update` and `rows_json`. The old page ignores them and shows `rows`, which MySQL has changed only in the last digits. The snapshot records in the cache end by themselves after 10 minutes, and skipped days after 24 hours. The old code treats an open mark that was left behind like any other mark. If a process was killed shortly before the revert, press Refresh once on the ranges you need.
+- Snapshots that were saved meanwhile have two more fields, `update` (since 334-3 also with `note`) and `rows_json`. The old page ignores them, so it doesn't show the time or "Newer changes came afterwards", and shows `rows`, which MySQL has changed only in the last digits. The snapshot records in the cache end by themselves after 10 minutes, an update's list of reads after 15 minutes, its used key after an hour, and skipped days after 23 hours. The old code treats an open mark that was left behind like any other mark. If a process was killed shortly before the revert, press Refresh once on the ranges you need.
 
 ### Disk use and file permissions
 - See done-when 4: about 26 MB for the default range with 150 pages, and at most about 300 MB (an estimate, not measured). A full disk doesn't break the page. The newer numbers stay in the cache, with one warning per request or run. The older file is deleted.
@@ -857,7 +1170,7 @@ Address this before completing your current task.
   - **the files of the other user stay old.** The cache has the newer numbers. If the cache is lost, the older file shows as "Updating..." with its own time, until the day is read again. It never counts as up to date without its marks;
   - files that can't be read count as missing, so after a lost cache, those days show "Calculating...";
   - old files can't be cleaned up either.
-- **Check this before the release** (check 2 below). If they differ, let the server's owner decide: run the scheduler as the web user, or create the folder before the release with a shared group and the setgid bit, and a umask of 0002 for both. Nothing in the code changes this.
+- **Check this before the release** (check 4 below). If they differ, let the server's owner decide: run the scheduler as the web user, or create the folder before the release with a shared group and the setgid bit, and a umask of 0002 for both. Nothing in the code changes this.
 - Numbers from a file are never loaded back into the cache. The file is used until the day is read again.
 
 ### More than one app server
@@ -868,67 +1181,130 @@ Address this before completing your current task.
 
 ### Read-only checks
 
-**One list, before the release.** Run the commands from the site's folder. **Nothing here changes anything.** Each one has a limit of 15 s: shell commands with `timeout 15`, and SQL as `timeout 15 mysql <database> -e "..."`. Stopping the client doesn't always stop its query, so each query that reads table rows also has the server's own limit (`MAX_EXECUTION_TIME`). Each one prints only counts, settings or query plans, never rows. There is no `EXPLAIN ANALYZE`, no real `FOR UPDATE` and no heavy query. If one reaches its limit, don't repeat it at a busy time. Send the output before the release if it isn't what is expected.
+**One list, before the release.** Run them from the site's folder as the site's user. **Nothing here changes anything, opens a page, reads a heavy table or lists rows.** Each prints only counts, settings or query plans. There is no `EXPLAIN ANALYZE`, no real `FOR UPDATE`, and no key listing without a bounded SCAN.
 
-1. **No saved days from tests:** `timeout 15 sh -c 'ls storage/app/private/owner-private-days 2>/dev/null | wc -l'` gives 0.
-2. **Users, umask and folder:**
-   - `timeout 15 sh -c 'ps -eo user:20,cmd | grep -E "php-fpm: pool|horizon|queue:work|schedule:work" | grep -v grep | cut -c1-20 | sort -u | wc -l'` gives 1: one user for the web and workers.
-   - `timeout 15 sh -c 'for u in www-data root $(whoami); do printf "%s " $u; sudo -n crontab -l -u $u 2>/dev/null | grep -c schedule:run; done; grep -rl "schedule:run" /etc/cron* /etc/supervisor /etc/systemd/system 2>/dev/null | wc -l'` prints, for each user, how many crontab lines run the scheduler, and then how many system files do. Only the web user should have a number above 0. If a system file runs it, check with the server's owner which user it uses.
+**Every check has a limit of 15 s, on both sides:**
+- Shell commands run with `timeout 15`.
+- SQL runs as `timeout 15 mysql <database> -N -e "SET SESSION MAX_EXECUTION_TIME=15000; ..."` (the client's and MySQL's own limit; MySQL's only ends a SELECT, and `EXPLAIN`, `SHOW` and `SELECT @@...` read no rows). On MariaDB, use `SET SESSION max_statement_time=15`.
+- PHP one-liners run with `timeout 15` and set the same MySQL limit when they read a table.
+- Never put a password on a command line. Use the site's own client settings (`~/.my.cnf`, `REDISCLI_AUTH` that is already set).
+- If a check reaches its limit, don't repeat it at a busy time. If its result isn't the expected one, send the output **before** the release.
+
+1. **The live commit:** `timeout 15 git rev-parse HEAD` and `timeout 15 git status --porcelain --untracked-files=no | wc -l`. Expected: the commit the release is built on, and 0.
+2. **Leftover v2 days, in files and in the cache.** v2 was never released, so both must be empty. If they aren't, see "Before any second release" under Revert.
+   - Files: `timeout 15 sh -c 'find storage/app/private/owner-private-days -maxdepth 1 -type f -name "v2-*" 2>/dev/null | wc -l'` gives 0.
+   - Which store and prefix: check 8.
+   - With the **database** store (its primary key is the key, so this reads only that part of the index): `SELECT COUNT(*) FROM cache WHERE `key` >= '<prefix>owner_private:day:v2:' AND `key` < '<prefix>owner_private:day:v2;';` gives 0.
+   - With **Redis**: a SCAN of at most 200 steps, in which each step looks at about 1,000 keys. It prints only how many keys fit and the last cursor. **If the cursor isn't 0, the scan isn't complete:** don't run it longer at a busy time, and report it. `<n>` is the number of the cache database.
+     ```
+     timeout 15 sh -c 'c=0; n=0; i=0; while [ $i -lt 200 ]; do r=$(redis-cli -n <n> SCAN $c MATCH "*owner_private:day:v2:*" COUNT 1000); c=$(printf "%s\n" "$r" | head -n 1); n=$((n + $(printf "%s\n" "$r" | tail -n +2 | grep -c .))); i=$((i+1)); [ "$c" = "0" ] && break; done; echo "keys: $n, cursor: $c, steps: $i"'
+     ```
+   - With the **file** store, the names are hashes, so no bounded check can find the keys. Report that, and don't clear anything.
+3. **All processes that can run old code or read the days** (counts only): `timeout 15 sh -c 'for p in "php-fpm: pool" "queue:work" "horizon" "schedule:run" "schedule:work" "owner-private:" "octane" "botcake:" "chatbot:"; do printf "%s: " "$p"; ps -eo args | grep -F "$p" | grep -v grep | wc -l; done; printf "php processes older than 15 minutes: "; ps -eo etimes,comm | awk "\$1 > 900 && \$2 ~ /^php/" | wc -l'`. Compare the numbers with the same command **after** the release: after the restart, each of these must be younger than the release.
+4. **Users, umask, access and inodes:**
+   - `timeout 15 sh -c 'ps -eo user:20,args | grep -E "php-fpm: pool|horizon|queue:work|schedule:work" | grep -v grep | cut -c1-20 | sort -u | wc -l'` gives 1: one user for the web and the workers.
+   - `timeout 15 sh -c 'for u in www-data root $(whoami); do printf "%s " $u; sudo -n crontab -l -u $u 2>/dev/null | grep -c schedule:run; done; grep -rl "schedule:run" /etc/cron* /etc/supervisor /etc/systemd/system 2>/dev/null | wc -l'`: per user, how many crontab lines run the scheduler, then how many system files do. Only the web user should have a number above 0. If a system file runs it, check with the server's owner which user it uses.
    - `timeout 15 sh -c 'for p in $(pgrep -f "php-fpm: pool|horizon|queue:work"); do grep Umask /proc/$p/status; done | sort | uniq -c'` gives one umask, and `timeout 15 grep -n "^UMASK" /etc/login.defs` shows the scheduler's default.
-   - `timeout 15 stat -c '%U:%G %a' storage/app storage/app/private` and `timeout 15 df -h --output=avail storage/app/private`: that user can write there, and there's enough space.
+   - `timeout 15 stat -c '%U:%G %a' storage/app storage/app/private`, `timeout 15 sh -c 'test -w storage/app/private && echo writable || echo not'`, `timeout 15 df -h --output=avail,pcent storage/app/private` and `timeout 15 df -i --output=iavail,ipcent storage/app/private`. Expected: that user can write there, and there's room for about 300 MB and 3,000 files (an estimate, see Disk use).
    - **If the users differ, read "If they differ" above and ask before the release.**
-3. **Running queries** (only before the fill is used): `SHOW GLOBAL STATUS LIKE 'Threads_running';` 10 times, some seconds apart, at a normal time and at about 03:15 Manila. `fill_max_queries` (6) should be above a quiet night's numbers and below a busy time's.
-4. **Plans, with plain `EXPLAIN` only** (it doesn't run the queries). Use yesterday as D:
-   - `EXPLAIN SELECT ts_date, page_key, page_label, primary_item, primary_item_key, primary_orders, primary_mode_cod, is_tie FROM daily_page_primary_item WHERE ts_date BETWEEN 'D' AND 'D';` and the same for 7 and 31 days. Expected: `ref` or `range` on `dppi_date_page_unique` or `dppi_date_idx` (for 31 days on a small table, a full scan is fine too).
-   - `EXPLAIN SELECT ts_date, page_key, primary_item, primary_item_key, primary_mode_cod FROM daily_page_primary_item WHERE ts_date BETWEEN DATE_SUB('D', INTERVAL 430 DAY) AND DATE_SUB('D', INTERVAL 31 DAY) ORDER BY ts_date DESC;` Expected: `range`, or one full scan with a sort.
-   - The recompute's locking read: only its plan, **without** `FOR UPDATE`: `EXPLAIN SELECT ts_date, page_key FROM daily_page_primary_item WHERE ts_date BETWEEN 'D' AND 'D' ORDER BY ts_date, page_key;` Expected: the date index.
-   - ``EXPLAIN SELECT value FROM app_settings WHERE `key` = 'owner_private_days_epoch' LIMIT 1;`` Expected: the unique key (`const`), or "no matching row in const table".
-   - `SELECT /*+ MAX_EXECUTION_TIME(15000) */ COUNT(*) FROM daily_page_primary_item;` A few hundred thousand rows at most.
-5. **Version and isolation:** `SELECT VERSION(), @@GLOBAL.transaction_isolation, @@SESSION.transaction_isolation, @@SESSION.max_execution_time;` Expected: MySQL 8.x. Any isolation is fine, because the reads ask for REPEATABLE READ themselves. On MariaDB, the fill uses its own kind of limit.
-6. **Cache and locks:** `timeout 15 php artisan tinker --execute='echo config("cache.default"), " ", class_basename(Cache::getStore()), " locks:", (int) (Cache::getStore() instanceof Illuminate\Contracts\Cache\LockProvider), " lock connection:", config("cache.stores.".config("cache.default").".lock_connection") ?? "the same";'` Expected: one store that the web, workers and scheduler share, with `locks:1`. With several app servers it must be one shared store (not `file` or `array`).
-7. **Alias names:** names that become the same when they are normalised, but have different types. Then only the last one read counts, and the table is read without a fixed order, so the groups could change between reads. Days would then often say "Updating...", and "Calculating..." would be possible. It uses the app's own rule, and the limit is only for its own session:
-   ```
-   timeout 15 php artisan tinker --execute='DB::statement("SET SESSION MAX_EXECUTION_TIME=15000"); $t = []; foreach (DB::table("item_type_mappings")->get(["item_name", "item_type"]) as $r) if ((string) $r->item_name !== "" && (string) $r->item_type !== "") $t[App\Services\ItemAliasResolver::normalize((string) $r->item_name)][App\Services\ItemAliasResolver::normalize((string) $r->item_type)] = 1; echo count($t), " names, ", count(array_filter($t, fn ($x) => count($x) > 1)), " with two types";'
-   ```
-   Expected: `0 with two types`. If not, ask before the release.
-8. **The known problem (item 10)**, for the 3 days to yesterday. It uses the ts_date index, so it's a small read:
-   ```sql
-   SELECT /*+ MAX_EXECUTION_TIME(15000) */ COUNT(*) AS waybills_on_two_days FROM (
-     SELECT mo.waybill FROM macro_output mo
-     WHERE mo.ts_date >= DATE_SUB(CURDATE(), INTERVAL 3 DAY) AND mo.ts_date < CURDATE() AND mo.waybill IS NOT NULL AND mo.waybill <> ''
-     GROUP BY mo.waybill HAVING COUNT(DISTINCT mo.ts_date) > 1
-   ) t;
-   ```
-   First check its plan with plain `EXPLAIN`: `macro_output` must use a `ts_date` index. If it doesn't, skip this check. This is the most that could be counted twice in those days, because orders that had both days at the time of the reads are counted once. (CURDATE() uses the database's time zone. A difference of some hours doesn't matter here.)
+5. **Plans, with plain `EXPLAIN` only** (it doesn't run the queries). **A** is the first day, **Z** the last day (yesterday) and **B** the day after Z. Do each one for **1, 7 and 31 days** (A = Z, Z - 6 and Z - 30). The projection always reads one day at a time, so one plan is enough. This is the exact SQL on MySQL. Put `EXPLAIN` before each:
+   - **orders:**
+     ```sql
+     EXPLAIN select DATE(mo.ts_date) AS d, LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key, TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw, COUNT(*) AS orders_live, SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders, MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS max_cod, MIN(CASE WHEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) > 0 THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) ELSE NULL END) AS min_cod from `macro_output` as `mo` where (`mo`.`ts_date` >= 'A' and `mo`.`ts_date` < 'B' and DATE(mo.ts_date) BETWEEN 'A' AND 'Z') and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''));
+     ```
+   - **ads:**
+     ```sql
+     EXPLAIN select DATE(day) AS d, LOWER(TRIM(COALESCE(page_name,''))) AS page_key, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent from `ads_manager_reports` where (`day` >= 'A' and `day` < 'B' and DATE(day) BETWEEN 'A' AND 'Z') group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')));
+     ```
+   - **J&T:**
+     ```sql
+     EXPLAIN select j.d AS d, LOWER(TRIM(COALESCE(psm.`PAGE`,''))) AS page_key, j.item_key AS item_key, j.cod_val AS cod_val, SUM(j.total) AS total, SUM(j.rts_cnt) AS rts_cnt, SUM(j.del_cnt) AS del_cnt, SUM(j.transit_cnt) AS transit_cnt from (select DATE(fj.submission_time) AS d, fj.sender_norm AS sender_key, LOWER(TRIM(COALESCE(fj.item_name,''))) AS item_key, ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS cod_val, COUNT(*) AS total, SUM(CASE WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1 WHEN TRIM(COALESCE(fj.rts_reason,'')) <> '' AND LOWER(fj.status) NOT LIKE '%delivered%' AND LOWER(fj.status) NOT LIKE '%returned%' THEN 1 ELSE 0 END) AS rts_cnt, SUM(CASE WHEN LOWER(fj.status) LIKE '%delivered%' THEN 1 ELSE 0 END) AS del_cnt, SUM(CASE WHEN LOWER(fj.status) LIKE '%transit%' THEN 1 ELSE 0 END) AS transit_cnt from `from_jnts` as `fj` where `fj`.`submission_time` >= 'A' and `fj`.`submission_time` < 'B' and TRIM(COALESCE(fj.sender,'')) != '' and TRIM(COALESCE(fj.item_name,'')) != '' and `fj`.`status` is not null group by DATE(fj.submission_time), fj.sender_norm, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))) as `j` inner join `page_sender_mappings` as `psm` on `j`.`sender_key` = LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,''))) where TRIM(COALESCE(psm.`PAGE`,'')) != '' group by j.d, LOWER(TRIM(COALESCE(psm.`PAGE`,''))), j.item_key, j.cod_val;
+     ```
+   - **projection, first query (always one day: B is not used, and Z = A):**
+     ```sql
+     EXPLAIN select distinct `mo`.`waybill` from `macro_output` as `mo` inner join `macro_output` as `m2` on `m2`.`waybill` = `mo`.`waybill` where `mo`.`ts_date` between 'A' and 'A' and `mo`.`waybill` is not null and `mo`.`waybill` != '' and `m2`.`ts_date` != 'A';
+     ```
+   - **projection, second query (always one day):**
+     ```sql
+     EXPLAIN select `mo`.`id`, `mo`.`ts_date`, `mo`.`COD`, `mo`.`waybill`, `mo`.`PAGE`, `mo`.`ITEM_NAME`, `j`.`status`, `j`.`submission_time` from `macro_output` as `mo` left join `from_jnts` as `j` on `j`.`waybill_number` = `mo`.`waybill` where `mo`.`ts_date` between 'A' and 'A' and `mo`.`waybill` is not null and `mo`.`waybill` != '' order by `mo`.`id` asc;
+     ```
+   - **The 90-day recompute** (the Primary Items button and the alias job; A = Z - 89). It's as before this spec:
+     ```sql
+     EXPLAIN select mo.ts_date AS ts_date, MIN(TRIM(COALESCE(mo.`PAGE`,''))) AS page_label, LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key, MIN(TRIM(COALESCE(mo.`ITEM_NAME`,''))) AS item_label, LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')) AS item_key, CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) AS cod_val, COUNT(*) AS n, SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS p from `macro_output` as `mo` where TRIM(COALESCE(mo.`PAGE`,'')) <> '' and TRIM(COALESCE(mo.`ITEM_NAME`,'')) <> '' and mo.ts_date BETWEEN 'A' AND 'Z' group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')), CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2));
+     ```
+   - Expected: `range` on a `ts_date` index (orders, recompute) and on a `submission_time` index (J&T); `ref` on `waybill` and `waybill_number` for the projection's joins. For 31 or 90 days, MySQL may choose a full scan. Report the estimated rows if one of these tables (except ads) has `ALL` for 1 or 7 days: that isn't caused by this branch, because the SQL of these queries didn't change, but it decides how long "Calculating…" takes.
+   - **The main items** (small table): `EXPLAIN SELECT ts_date, page_key, page_label, primary_item, primary_item_key, primary_orders, primary_mode_cod, is_tie FROM daily_page_primary_item WHERE ts_date BETWEEN 'A' AND 'Z';` for 1, 7 and 31 days. Expected: `ref` or `range` on `dppi_date_page_unique` or `dppi_date_idx`. `EXPLAIN SELECT ts_date, page_key, primary_item, primary_item_key, primary_mode_cod FROM daily_page_primary_item WHERE ts_date BETWEEN DATE_SUB('Z', INTERVAL 430 DAY) AND DATE_SUB('Z', INTERVAL 31 DAY) ORDER BY ts_date DESC;` Expected: `range`, or one full scan with a sort.
+   - The recompute's locking read: only its plan, **without** `FOR UPDATE`: `EXPLAIN SELECT ts_date, page_key FROM daily_page_primary_item WHERE ts_date BETWEEN 'A' AND 'Z' ORDER BY ts_date, page_key;` for 1 and 90 days. Expected: the date index.
+   - ``EXPLAIN SELECT value FROM app_settings WHERE `key` = 'owner_private_days_epoch' LIMIT 1;`` Expected: the unique key (`const`), or "no matching row in const table". `SELECT /*+ MAX_EXECUTION_TIME(15000) */ COUNT(*) FROM daily_page_primary_item;` A few hundred thousand rows at most.
+6. **Recent slow queries and errors, in small parts** (the last 2 MB of each file, counts only):
+   - Where the slow log is: `SELECT @@slow_query_log, @@long_query_time, @@slow_query_log_file;` Then `timeout 15 sh -c 'sudo -n tail -c 2000000 <file> | awk "/^# Query_time/ {n++; t=\$3; if (t>10) a++; if (t>30) b++; if (t>60) c++; if (t>m) m=t; s+=t} END {printf \"%d slow, average %.1f, max %.1f, over 10/30/60 s: %d %d %d\\n\", n, n ? s/n : 0, m, a, b, c}"'` and `timeout 15 sh -c 'sudo -n tail -c 2000000 <file> | grep -cE "from_jnts|macro_output"'`.
+   - The app: `timeout 15 sh -c 'for w in "\.ERROR" "\.CRITICAL" "owner_private" "owner-private:warm failed" "Maximum execution time" "Allowed memory"; do printf "%s: " "$w"; for f in $(ls -t storage/logs/laravel*.log | head -2); do tail -c 2000000 $f; done | grep -c "$w"; done'`.
+   - The web server: `timeout 15 sh -c 'sudo -n tail -c 2000000 /var/log/nginx/error.log | grep -cE "upstream timed out|upstream prematurely closed|too large body"'`.
+7. **Limits of the web server, PHP, requests, memory and packets.** See "The range lock" in the 334-3 section for what they mean.
+   - Web server: `timeout 15 sh -c 'sudo -n nginx -T 2>/dev/null | grep -E "^\s*(fastcgi_read_timeout|fastcgi_send_timeout|proxy_read_timeout|send_timeout|client_max_body_size|client_body_timeout) " | sort | uniq -c'`. No line means the default: 60 s and 1 MB. (With Cloudflare in front, its own limit of 100 s also counts.)
+   - PHP-FPM: `timeout 15 sh -c 'grep -rhE "^\s*(pm|pm.max_children|pm.max_requests|request_terminate_timeout|php_(admin_)?value\[(max_execution_time|memory_limit|post_max_size|serialize_precision)\])\s*=" /etc/php/*/fpm/pool.d/ /etc/php/*/fpm/php-fpm.conf | sort | uniq -c'`, and its main settings: `timeout 15 sh -c 'for d in /etc/php/*/fpm; do v=$(basename $(dirname $d)); echo "PHP $v"; "php-fpm$v" -i 2>/dev/null | grep -E "^(PHP Version|max_execution_time|max_input_time|memory_limit|post_max_size|serialize_precision) " | sort -u; done'`.
+   - Expected for snapshots: `serialize_precision` -1 (17 also works, S-334.9.10). `post_max_size`, `client_max_body_size` and `max_allowed_packet` must all be clearly above the size of a snapshot. The request has the rows once, and the stored JSON has them twice: for 150 pages, about 0.4 MB and 0.8 MB, and more with long notes (an estimate: 2.6 KB per row in the test data). **The nginx default of 1 MB leaves little room.** A refused save gives an error (413) and stores nothing.
+   - Database packets: `SELECT @@max_allowed_packet, @@wait_timeout, @@innodb_lock_wait_timeout;` and with a database cache also the size of the biggest entry kinds: none is above about 1.5 MB (an estimate: one `before` day in the worst case).
+   - Workers and scheduler (CLI): `timeout 15 php -r 'foreach (["max_execution_time", "memory_limit", "serialize_precision"] as $k) echo $k, " ", ini_get($k), " "; echo PHP_VERSION;'`
+8. **Cache and lock stores, memory and evictions:**
+   - `timeout 15 php artisan tinker --execute='$s = Cache::getStore(); echo config("cache.default"), " ", class_basename($s), " prefix:", $s->getPrefix(), " locks:", (int) ($s instanceof Illuminate\Contracts\Cache\LockProvider), " lock connection:", config("cache.stores.".config("cache.default").".lock_connection") ?? "the same";'` Expected: one store that the web, workers and scheduler share, with `locks:1`. With several app servers it must be one shared store (not `file` or `array`).
+   - Redis: `timeout 15 sh -c 'redis-cli INFO memory | grep -E "^(used_memory_human|maxmemory_human|maxmemory_policy)"; redis-cli INFO stats | grep -E "^(evicted_keys|expired_keys)"; redis-cli -n <n> DBSIZE'`. **Evictions** can cause another read, but never wrong numbers. A policy that also evicts **locks** (`allkeys-*`) can end a lock early: see done-when 5. Expected: free memory of about 20 MB for each range that is open (an estimate).
+   - Database cache: `SELECT table_rows, ROUND((data_length + index_length) / 1048576) AS mb FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('cache', 'cache_locks');` (an estimate by MySQL; it doesn't read the rows).
+9. **Version and isolation:** `SELECT VERSION(), @@GLOBAL.transaction_isolation, @@SESSION.transaction_isolation, @@SESSION.max_execution_time;` Expected: MySQL 8.x. Any isolation is fine, because the reads ask for REPEATABLE READ themselves. On MariaDB, the fill uses its own kind of limit.
+10. **The effective fill switch:** `timeout 15 php artisan tinker --execute='echo (int) config("owner_private.fill_enabled"), " files:", (int) config("owner_private.files");'` and `timeout 15 sh -c 'php artisan schedule:list | grep -c owner-private:fill'`. Expected: `0` and 0. (Before the release, the settings don't exist yet, so both values are 0. Repeat this after it: then it's `0 files:1`, and 0.)
+11. **The warm's recent times** (average, maximum, counts; no ranges): `timeout 15 sh -c 'for f in $(ls -t storage/logs/laravel*.log | head -2); do tail -c 5000000 $f; done | grep -oE "owner-private:warm in [0-9.]+ s" | awk "{n++; t=\$3; s+=t; if (t>m) m=t; if (t>10) a++; if (t>30) b++; if (t>60) c++} END {printf \"%d runs, average %.1f s, max %.1f s, over 10/30/60 s: %d %d %d\\n\", n, n ? s/n : 0, m, a, b, c}"'`. If the maximum is near 240 s, the first open after the release will take long, too.
+12. **Alias names that become the same, with different types.** Then only the last one read counts, and the table is read without a fixed order, so the groups could change between reads. Days would then often say "Updating...", and "Calculating..." would be possible. It uses the app's own rule:
+    ```
+    timeout 15 php artisan tinker --execute='DB::statement("SET SESSION MAX_EXECUTION_TIME=15000"); $t = []; foreach (DB::table("item_type_mappings")->get(["item_name", "item_type"]) as $r) if ((string) $r->item_name !== "" && (string) $r->item_type !== "") $t[App\Services\ItemAliasResolver::normalize((string) $r->item_name)][App\Services\ItemAliasResolver::normalize((string) $r->item_type)] = 1; echo count($t), " names, ", count(array_filter($t, fn ($x) => count($x) > 1)), " with two types";'
+    ```
+    Expected: `0 with two types`. If not, ask before the release.
+13. **Pending alias jobs:** `timeout 15 php artisan tinker --execute='echo "jobs in the queue: ", Queue::size(App\Jobs\RecomputePrimaryItemsForAliases::QUEUE), ", alias recompute waiting: ", (int) (Cache::get(App\Jobs\RecomputePrimaryItemsForAliases::PENDING_KEY) !== null);'` Expected: `alias recompute waiting: 0`. If it's 1, wait until it has run. In old code it wouldn't mark its days.
+14. **The known problem (334-1 item 10)**, for the 3 days to yesterday. It uses the ts_date index, so it's a small read. First check its plan with plain `EXPLAIN`: `macro_output` must use a `ts_date` index. If it doesn't, skip this check.
+    ```sql
+    SELECT /*+ MAX_EXECUTION_TIME(15000) */ COUNT(*) AS waybills_on_two_days FROM (
+      SELECT mo.waybill FROM macro_output mo
+      WHERE mo.ts_date >= DATE_SUB(CURDATE(), INTERVAL 3 DAY) AND mo.ts_date < CURDATE() AND mo.waybill IS NOT NULL AND mo.waybill <> ''
+      GROUP BY mo.waybill HAVING COUNT(DISTINCT mo.ts_date) > 1
+    ) t;
+    ```
+    This is the most that could be counted twice in those days, because orders that had both days at the time of the reads are counted once. (CURDATE() uses the database's time zone. A difference of some hours doesn't matter here.)
+15. **Running queries** (only before the fill is used): `SHOW GLOBAL STATUS LIKE 'Threads_running';` 10 times, some seconds apart, at a normal time and at about 03:15 Manila. `fill_max_queries` (6) should be above a quiet night's numbers and below a busy time's.
 
-**After the release:**
-1. `timeout 15 php artisan schedule:list | grep owner-private` shows only `owner-private:warm`.
-2. Open /owner/private, wait until it is ready, then reload it. In the browser's Network tab, `item-summary` answers 200 in under 2 s, with `_cache: "hit"` and an `update` field, and the address has `saved=1`. If it says "Updating...", there are small 202 answers every 5 s, then one full answer, **and then no more requests**, also if the line says "Newer changes: press Refresh."
-3. `ls storage/app/private/owner-private-days | wc -l` (about 151 for the default range), `du -sh storage/app/private/owner-private-days`, `ls -l storage/app/private/owner-private-days | awk '{print $3}' | sort | uniq -c` (one user), and `find storage/app/private/owner-private-days -name '*.tmp-*' -mmin +60` (nothing).
-4. `grep -h "owner_private\|owner-private" storage/logs/laravel-*.log | grep -v "nothing to do" | tail -20` has no new warnings about files, marks or saves.
-5. `SELECT \`key\`, updated_at FROM app_settings WHERE \`key\` = 'owner_private_days_epoch';` gives no row. A row means that the cache refused a mark at that time.
-6. `curl -s -o /dev/null -w '%{http_code}\n' https://<site>/storage/owner-private-days/v2-ads-<yesterday>.json` (use a day that has a file) gives 403 or 404, never 200.
-7. After the page's update has ended, **also while the page stays open**, the warm's lines say "nothing to do" and the process list shows no from_jnts read from it. (After a failed update, this can take up to 10 minutes.)
-8. /item works as /owner/private does: "Calculating… (N% ready)" that fills in by itself, then one line that says how new the numbers are, and one update. /item/photo says "Calculating..." and then shows its list. On both pages, "Updated" changes to "They may have changed since." by itself after the limit (2 minutes with today, else 15), without a request in the Network tab. After "Updated", Save Snapshot (CEO) says until when, for 10 minutes, and the saved snapshot shows "Numbers as of ...".
-9. The morning after: the nightly refresh at 03:50 shouldn't make 14 days "changed" if nothing really changed. The first open then reads old days, as usual. The warm's line shows how many.
+**Read-only checks after the release.** They have the same limits and rules:
+1. Checks 1, 3, 4, 6, 10 and 11 again.
+2. `timeout 15 sh -c 'php artisan schedule:list | grep owner-private | wc -l'` gives 1 (only the warm).
+3. The files, after the first open: `timeout 15 sh -c 'find storage/app/private/owner-private-days -maxdepth 1 -type f -name "v2-*" | wc -l; du -sm storage/app/private/owner-private-days | cut -f1; find storage/app/private/owner-private-days -maxdepth 1 -type f -printf "%u\n" | sort | uniq -c; find storage/app/private/owner-private-days -maxdepth 1 -name "*.tmp-*" -mmin +60 | wc -l'`. Expected: about 151 files for /owner/private's default range (up to 247 for /item's), their size in MB, one user, and 0.
+4. `timeout 15 sh -c 'for f in $(ls -t storage/logs/laravel*.log | head -1); do tail -c 2000000 $f; done | grep -E "owner_private|owner-private" | grep -cE "WARNING|ERROR"'` is 0, or the same as before the release.
+5. ``SELECT COUNT(*) FROM app_settings WHERE `key` = 'owner_private_days_epoch';`` gives 0. 1 means that the cache refused a mark at that time.
+6. `timeout 15 curl -s -m 15 -o /dev/null -w '%{http_code}\n' https://<site>/storage/owner-private-days/v2-ads-<yesterday>.json` (use a day that has a file) gives 403 or 404, never 200.
+7. After the page's update has ended, **also while the page stays open**: `timeout 15 sh -c 'for f in $(ls -t storage/logs/laravel*.log | head -1); do tail -c 200000 $f; done | grep "owner-private:warm" | tail -n 3 | grep -c "nothing to do"'` gives 3 (after a failed update, this can take up to 10 minutes), and `timeout 15 mysql -N -e "SELECT COUNT(*) FROM information_schema.processlist WHERE info LIKE '%from_jnts%' AND info NOT LIKE '%processlist%'"` gives 0.
+8. The morning after: check 11 again. The nightly refresh at 03:50 shouldn't make 14 days "changed" if nothing really changed.
+
+**Release steps that need approval. They aren't read-only checks,** because opening a page can start reads and background work, and saving a snapshot stores one:
+1. Open /owner/private once and wait until its numbers show. Then reload it: `item-summary` should answer 200 in under 2 s, with `_cache: "hit"`. If it says "Updating...", there are small 202 answers every 5 s, then one full answer, **and then no more requests**, also with "Newer changes came afterwards."
+2. Open /item (new layout) and /item/photo once. They say "Calculating…" and then fill in. Before that, no item, HOLD, total or zero shows. Change the dates on /item once: the old items, HOLD and totals go away at once.
+3. Leave one page open for longer than its limit (2 minutes with today, else 15): "Updated" changes to "They may have changed since." with "Load again", without a request in the Network tab.
+4. As the CEO, save **one** snapshot from fresh numbers and, in a busy hour, one from "Newer changes came afterwards." Save a note first and save the snapshot as soon as the button is on again. Each snapshot page shows "Numbers as of ...", the second one also the words "Newer changes came afterwards", and the first one the note. Delete test snapshots only if the owner wants that.
+5. Reload every open /owner/private, /item and /item/photo tab once.
 
 ### Turning the nightly fill on and off (out of scope here; not turned on)
-- **On:** do checks 2, 3, 5 and 6 above and run `php artisan owner-private:fill` once by hand at a quiet time, as the scheduler's user (this version only: it has the time limits). Then set `OWNER_PRIVATE_FILL=true` in the site's env file (1, on and yes also work; any other value leaves it off) and run `php artisan config:cache`. `php artisan schedule:list | grep owner-private:fill` should show `15 3 * * *` with Asia/Manila. The next day, `grep "owner-private:fill" storage/logs/laravel-*.log | tail` has one line for the night, with how many were read, how many are left, and why it stopped. If it often says that the database is busy at that time, compare with check 3 before changing the limit.
+- **On:** do checks 4, 8, 9 and 15 above and run `php artisan owner-private:fill` once by hand at a quiet time, as the scheduler's user (this version only: it has the time limits). Then set `OWNER_PRIVATE_FILL=true` in the site's env file (1, on and yes also work; any other value leaves it off) and run `php artisan config:cache`. `php artisan schedule:list | grep owner-private:fill` should show `15 3 * * *` with Asia/Manila. The next day, `grep "owner-private:fill" storage/logs/laravel-*.log | tail` has one line for the night, with how many were read, how many are left, and why it stopped. If it often says that the database is busy at that time, compare with check 15 before changing the limit. If it often ends after two skipped days, the database is too slow for it at that time.
 - **Off:** set it to `false` or remove it, then run `php artisan config:cache`. A run that has already started ends by itself, at the latest after 20 minutes and its last step (about 6 minutes at most), or when a page asks for a range.
 
 ### Files the Incepxion cherry-pick touches
-- **New:** app/Services/OwnerPrivate/{DayFiles, QuietCheck, QueryLimit, SnapshotRecords}.php, resources/views/owner/_summary_load_js.blade.php, app/Console/Commands/OwnerPrivateFill.php, tests/Feature/OwnerPrivate/{SavedDaysTestCase, SavedDaysTest, SavedDaysOrderTest, SameTimeTest, WholeAnswerTest, DayFilesTest, OwnerPrivateFillTest, InstantPageTest, InstantSpeedTest, SnapshotUpToDateTest}.php, tests/Feature/Item/ItemStatusLineTest.php, docs/specs/334-*
-- **Changed:** app/Services/OwnerPrivate/SummaryDays.php, app/Services/{DailyPrimaryItemService, ItemAliasResolver, RtsProjection}.php, app/Services/OrderEncode/LiveOrder.php, app/Http/Controllers/{OwnerPrivateController, OwnerPrivateSnapshotsController}.php, app/Console/Commands/OwnerPrivateWarm.php (a comment), config/owner_private.php, routes/console.php, resources/views/owner/{private, private-snapshot-show}.blade.php, resources/views/item/{index, photo, _table_order, _table_sales, _table_suppliers}.blade.php, phpunit.xml, tests/Feature/OwnerPrivate/{SummaryDaysTestCase, SummaryLoadingTest}.php, tests/js/private-load.cjs, tests/Feature/Item/SuppliersGroupTest.php, qa/stories.md
-- SummaryDaysTest and WarmOnlyWhenAskedTest change in the middle of the branch (a9d1bcaa) and go back in 4ba8b57d, so the end result is no change. The same goes for resources/views/item/_table_old.blade.php (4b79d3c6 and adf6ed5a).
+- **New:** app/Services/OwnerPrivate/{DayFiles, QuietCheck, QueryLimit, SnapshotRecords}.php, resources/views/owner/{_summary_load_js, _waiting_clock_js}.blade.php, app/Console/Commands/OwnerPrivateFill.php, tests/Feature/OwnerPrivate/{SavedDaysTestCase, SavedDaysTest, SavedDaysOrderTest, SameTimeTest, WholeAnswerTest, DayFilesTest, OwnerPrivateFillTest, InstantPageTest, InstantSpeedTest, SnapshotUpToDateTest}.php, tests/Feature/Item/{ItemPagesTestCase, ItemStatusLineTest, PageAnswersTest}.php, docs/specs/334-*
+- **Changed:** app/Services/OwnerPrivate/SummaryDays.php, app/Services/{DailyPrimaryItemService, ItemAliasResolver, RtsProjection}.php, app/Services/OrderEncode/LiveOrder.php, app/Http/Controllers/{OwnerPrivateController, OwnerPrivateSnapshotsController}.php, app/Console/Commands/OwnerPrivateWarm.php (a comment), config/owner_private.php, routes/console.php, resources/views/owner/{private, private-snapshot-show, _claude_action_modal_js}.blade.php, resources/views/item/{index, photo, _table_old, _table_order, _table_sales, _table_suppliers, _agg_cells}.blade.php, phpunit.xml, tests/Feature/OwnerPrivate/{SummaryDaysTestCase, SummaryLoadingTest}.php, tests/js/private-load.cjs, tests/Feature/Item/{ItemPageTest, SuppliersGroupTest}.php, qa/stories.md
+- SummaryDaysTest and WarmOnlyWhenAskedTest change in the middle of the branch (a9d1bcaa) and go back in 4ba8b57d, so the end result is no change. resources/views/item/_table_old.blade.php changes in 4b79d3c6, goes back in adf6ed5a, and changes on purpose in 638d70a5 (A9).
 - Specs 326 and 332 must be there first. Nothing in this change is for one site only.
-- **Likely conflicts:** qa/stories.md (the end of the file), phpunit.xml, and the eight hashes in SuppliersGroupTest if that site's /item page is different. In that case, check first that the old hashes match with the old view, then update them there. Don't copy Likha's hashes. **phpunit.xml must get both lines**, or tests could read each other's day files.
+- **Likely conflicts:** qa/stories.md (the end of the file), phpunit.xml, the eight hashes in SuppliersGroupTest and the one in ItemPageTest if that site's /item page is different. In that case, check first that the old hashes match with the old views, then update them there. Don't copy Likha's hashes. **phpunit.xml must get both lines**, or tests could read each other's day files.
 
 ## Not verified
 
-- **MySQL:** the isolation, two connections, the locking reads of two recomputes, a connection lost at the commit, the lock waits, and the opens were tested on a local **8.0.42** (the 334-2 section). **Not** on 8.4, with the live data and load, or with a database cache in the same connection. A query that MySQL really stops wasn't tested either (the tests use its error texts and codes). The fill's real statements that set its limit and put it back ran on 8.0.42 without an error, but no test read the values on the server.
+- **MySQL:** the isolation, two connections, the locking reads of two recomputes, a connection lost at the commit, the lock waits, and the opens were tested on a local **8.0.42** (the 334-2 section). For 334-3, the classes, the opens and two ranges at once ran again on it, with 0bece45d. After that, fba25292 changed only which reads join an update's list, without SQL, and it was only run on SQLite. **334-2's two-connection tests (isolation, `KILL` at the commit and lock waits) were not repeated:** 334-3 doesn't change the code they test, and their scratch files were gone. **Not** on 8.4, with the live data and load, or with a database cache in the same connection. A query that MySQL really stops wasn't tested either (the tests use its error texts and codes). The fill's real statements that set its limit and put it back ran on 8.0.42 without an error, but no test read the values on the server.
 - **Postgres, Redis and other stores:** the tests use SQLite, and the local MySQL runs also used a cache in memory. Real Redis or database-cache calls, evictions, locks or counters, and the two busy looks on a real server weren't run.
-- **Processes:** the recompute that waits ran as a real second process. Two real reading processes at the same time, or two app servers, weren't run. The order tests run one read inside the other in one process, and "killed" means that the code after the commit isn't run.
+- **Processes:** the recompute that waits ran as a real second process. In 334-3, two real processes read two ranges at once (on MySQL, with a shared file cache). Two that read the **same** range at the same time, two ranges without common days, more than two ranges, and two app servers weren't run. The order tests run one read inside the other in one process, and "killed" means that the code after the commit isn't run. **A6's two cases weren't run, as asked.** They follow from the code. A request that is really killed while it holds the range lock wasn't run either (A4).
 - **Files:** Linux permissions with two users, a full disk and a server crash while a file is being written. The tests use a folder that can't be created, a short write, and broken files. Nothing forces a finished file from memory to the disk before the rename. After a power loss, an incomplete file fails its checksum and is ignored.
-- **The pages:** a real browser (layout, scrolling, hidden tabs, back and forward) and a real screen reader. The code of /owner/private, /item and /item/photo ran in node (the timers with a clock that the test moves), and the preview wasn't checked by eye. That a computer that slept ends "Updated" within about 5 s follows from the code and wasn't tried. This includes where the reason next to Save Snapshot goes in the header on narrow screens.
-- **Live numbers for N4 and N5:** how long the first open takes on a live site, and how often an update of a range with today ends with "Newer changes" (no snapshot id), isn't known. Old tabs' own code wasn't run. What it does with a 503 comes from reading 548d702e.
+- **The pages:** a real browser (layout, scrolling, hidden tabs, back and forward) and a real screen reader. The code of /owner/private, /item and /item/photo ran in node (the timers with a clock that the test moves, so real browsers' slower timers in the background weren't tried), and the preview wasn't checked by eye. That a computer that slept ends "Updated" within about 5 s follows from the code and wasn't tried. This includes where the reason next to Save Snapshot goes in the header on narrow screens.
+- **Live numbers for N4 and N5:** how long the first open takes on a live site (also /item's up to 62 days), and how often a newer answer can't be saved there because another range read the same day, isn't known. **The limits of the live servers (PHP-FPM, web server, body, packets, memory and evictions) aren't known either.** Checks 7 and 8 print them. The commands for logs and counts were tried on made-up files on this computer. The `ps`, `/proc`, Redis, nginx and FPM ones need Linux, so only their syntax was checked. Old tabs' own code wasn't run. What it does with a 503 comes from reading 548d702e.
+- **The hash through Node:** the tests use the Node of this computer, which parses and writes JSON by the same standard as browsers. Other browsers weren't tried, and nor was a live PHP with other settings than `serialize_precision` -1 or 17.
 - **The full suite:** it wasn't run. The sizes with 150 pages are estimates. How often an alias change really leads to "Calculating..." on the larger site isn't known.
