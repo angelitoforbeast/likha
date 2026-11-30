@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Services\OrderEncode;
+
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Spec 327, amendment 1: ang anyo ng macro_output_purchase_events, para sa migration nito at sa PurchaseEvents::ready(). Ang
+ * table na kulang (hal. huminto ang migration bago ang lahat ng index) o iba ay hindi ginagamit. Basa lang: ang migration ang
+ * nagdadagdag ng kulang na index, at walang nagbubura o gumagawa ulit ng table.
+ * Ang susunod na pagbabago ng table ay sariling migration; ang naririto ay ang kailangan ng unang migration.
+ */
+class PurchaseEventsTable
+{
+    public const NAME = 'macro_output_purchase_events';
+
+    /** column => [type sa MySQL, type sa SQLite, puwedeng null] */
+    public const COLUMNS = [
+        'macro_output_id' => ['bigint unsigned', 'integer', false],
+        'page_id' => ['varchar(32)', 'varchar', false],
+        'value' => ['varchar(12)', 'varchar', true],
+        'event_time' => ['int unsigned', 'integer', false],
+        'state' => ['varchar(20)', 'varchar', false],
+        'next_at' => ['int unsigned', 'integer', true],
+        'attempts' => ['tinyint unsigned', 'integer', false],
+        'target' => ['varchar(16)', 'varchar', true],
+        'http_status' => ['smallint unsigned', 'integer', true],
+        'error_code' => ['varchar(40)', 'varchar', true],
+        'meta_code' => ['int unsigned', 'integer', true],
+        'meta_subcode' => ['int unsigned', 'integer', true],
+        'failed_at' => ['int unsigned', 'integer', true],
+        'sent_at' => ['timestamp', 'datetime', true],
+        'created_at' => ['timestamp', 'datetime', true],
+        'updated_at' => ['timestamp', 'datetime', true],
+    ];
+
+    /** Ang sweep (oras na; ang mga page na may naghihintay), at ang panel (ang mga bilang; ang mga failure). */
+    public const INDEXES = [
+        'macro_output_purchase_due_idx' => ['state', 'next_at'],
+        'macro_output_purchase_page_idx' => ['state', 'page_id', 'macro_output_id'],
+        'macro_output_purchase_count_idx' => ['state', 'event_time'],
+        'macro_output_purchase_failed_idx' => ['failed_at', 'page_id', 'error_code'],
+    ];
+
+    public static function complete(): bool
+    {
+        return Schema::hasTable(self::NAME) && self::problems() === [] && self::missingIndexes() === [];
+    }
+
+    /**
+     * Ang hindi naaayos ng ulit na takbo ng migration: kulang o ibang column, ibang primary key (ito ang bantay na isang beses
+     * lang naka-queue ang order), o index na may parehong pangalan pero ibang column.
+     * @return array<int, string>
+     */
+    public static function problems(): array
+    {
+        $out = self::columnProblems(Schema::getColumns(self::NAME), Schema::getConnection()->getDriverName());
+        $indexes = Schema::getIndexes(self::NAME);
+        $primary = collect($indexes)->firstWhere('primary', true);
+        if (($primary['columns'] ?? null) !== ['macro_output_id']) $out[] = 'the primary key is not (macro_output_id)';
+        foreach ($indexes as $i) {
+            $want = self::INDEXES[$i['name']] ?? null;
+            if ($want !== null && ($i['columns'] !== $want || $i['unique'])) {
+                $out[] = 'index ' . $i['name'] . ' is ' . ($i['unique'] ? 'unique and ' : '') . 'on (' . implode(', ', $i['columns']) . '), not (' . implode(', ', $want) . ')';
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return array<int, string> */
+    public static function missingIndexes(): array
+    {
+        return array_values(array_diff(array_keys(self::INDEXES), array_column(Schema::getIndexes(self::NAME), 'name')));
+    }
+
+    /**
+     * Ang mga column (Schema::getColumns) na kulang o iba. Ang lapad ng int ng lumang MySQL at MariaDB ("int(10) unsigned") ay
+     * hindi bahagi ng type. Sa ibang database (hal. Postgres) ang pangalan at null lang ang sinusuri.
+     * @return array<int, string>
+     */
+    public static function columnProblems(array $columns, string $driver): array
+    {
+        $have = [];
+        foreach ($columns as $c) $have[$c['name']] = $c;
+        $which = ['mysql' => 0, 'mariadb' => 0, 'sqlite' => 1][$driver] ?? null;
+        $out = [];
+        foreach (self::COLUMNS as $name => $want) {
+            if (!isset($have[$name])) {
+                $out[] = 'column ' . $name . ' is missing';
+                continue;
+            }
+            $type = preg_replace('/^((?:big|small|tiny)?int)\(\d+\)/', '$1', strtolower((string) $have[$name]['type']));
+            if ($which !== null && $type !== $want[$which]) $out[] = 'column ' . $name . ' is ' . $type . ', not ' . $want[$which];
+            if ((bool) $have[$name]['nullable'] !== $want[2] && $name !== 'macro_output_id') $out[] = 'column ' . $name . ($want[2] ? ' must allow null' : ' must not allow null');
+        }
+
+        return $out;
+    }
+}

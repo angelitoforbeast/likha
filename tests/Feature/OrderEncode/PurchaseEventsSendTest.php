@@ -383,12 +383,12 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
             '202 sent' => [[202, self::SENT], 'waiting', 'not_confirmed'],
             'redirect' => [[302, '', ['Location' => 'https://evil.example.test/']], 'failed', 'redirect'],
             'no answer' => [0, 'waiting', 'no_answer'],
-            '401' => [$err(401, 'unauthorized'), 'failed', 'unauthorized'],
-            '403 page_kept' => [$err(403, 'page_kept'), 'failed', 'page_kept'],
-            '404 page_not_found' => [$err(404, 'page_not_found'), 'failed', 'page_not_found'],
-            '404 unknown_host' => [$err(404, 'unknown_host'), 'failed', 'unknown_host'],
-            '404 html (no endpoint yet)' => [[404, '<html>'], 'failed', 'http_404'],
-            '409 app_not_connected' => [$err(409, 'app_not_connected'), 'failed', 'app_not_connected'],
+            '401' => [$err(401, 'unauthorized'), 'held', 'unauthorized'],
+            '403 page_kept' => [$err(403, 'page_kept'), 'held', 'page_kept'],
+            '404 page_not_found' => [$err(404, 'page_not_found'), 'held', 'page_not_found'],
+            '404 unknown_host' => [$err(404, 'unknown_host'), 'held', 'unknown_host'],
+            '404 html (no endpoint yet)' => [[404, '<html>'], 'held', 'http_404'],
+            '409 app_not_connected' => [$err(409, 'app_not_connected'), 'held', 'app_not_connected'],
             '409 in_progress' => [$err(409, 'in_progress'), 'waiting', 'in_progress'],
             '409 unknown' => [$err(409, 'other'), 'failed', 'http_409'],
             '422 validation' => [[422, ['message' => 'SENTINEL', 'errors' => ['psid' => ['SENTINEL']]]], 'failed', 'http_422'],
@@ -396,9 +396,9 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
             '422 page_not_sendable' => [$err(422, 'page_not_sendable'), 'failed', 'page_not_sendable'],
             '418 unknown' => [$err(418, 'fbp_test_page_key'), 'failed', 'http_418'],
             '408 unknown 4xx' => [[408, ''], 'failed', 'http_408'],
-            'error code of another type' => [$err(401, ['unauthorized']), 'failed', 'http_401'],
-            'a very long error code' => [$err(401, str_repeat('unauthorized', 50)), 'failed', 'http_401'],
-            'error as text' => [[401, ['error' => 'unauthorized']], 'failed', 'http_401'],
+            'error code of another type' => [$err(401, ['unauthorized']), 'held', 'http_401'],
+            'a very long error code' => [$err(401, str_repeat('unauthorized', 50)), 'held', 'http_401'],
+            'error as text' => [[401, ['error' => 'unauthorized']], 'held', 'http_401'],
             '429' => [[429, ''], 'waiting', 'http_429'],
             '500' => [[500, ''], 'waiting', 'http_500'],
             '503' => [[503, '<html>'], 'waiting', 'http_503'],
@@ -427,11 +427,15 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
         $row = $this->newOrder();
         $this->work();
 
+        // held (amendment 1): tinanggihan bago ang Meta; waiting, walang nagamit na subok, 30 minuto bago ang susunod.
+        $held = $state === 'held';
+        if ($held) $state = 'waiting';
         $e = $this->event($row);
-        $this->assertSame([$state, $code, 1], $this->outcome($row));
+        $this->assertSame([$state, $code, $held ? 0 : 1], $this->outcome($row));
         $this->assertSame([$meta, $sub], [$e->meta_code === null ? null : (int) $e->meta_code, $e->meta_subcode === null ? null : (int) $e->meta_subcode]);
         $this->assertSame($answer === 0 ? null : $answer[0], $e->http_status === null ? null : (int) $e->http_status);
-        $this->assertSame($state === 'waiting' ? 60 : null, $e->next_at === null ? null : $this->next($row));
+        $this->assertSame($state === 'waiting' ? ($held ? 1800 : 60) : null, $e->next_at === null ? null : $this->next($row));
+        $this->assertSame($held || str_starts_with($state, 'failed') ? now()->getTimestamp() : null, $e->failed_at === null ? null : (int) $e->failed_at);
         $this->assertCount(1, $this->seen, 'one call, no automatic retry, no second address');
     }
 

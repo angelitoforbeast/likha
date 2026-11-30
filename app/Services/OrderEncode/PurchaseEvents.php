@@ -3,9 +3,9 @@
 namespace App\Services\OrderEncode;
 
 use App\Jobs\SendPurchaseEvent;
+use App\Models\BotcakeChat;
 use App\Models\MacroOutput;
 use App\Models\PageSetting;
-use App\Services\Chatbot\GatewayFailover;
 use App\Services\Chatbot\GatewayProvider;
 use App\Services\Chatbot\Gateways;
 use App\Services\Chatbot\ForbeastSite;
@@ -15,7 +15,6 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 use Throwable;
 
@@ -30,12 +29,16 @@ use Throwable;
  * nakapirmi bago ang unang tawag; ang gateway ang nagtatanggal ng doble ayon sa order_ref, kaya ligtas ang ulit na may
  * parehong laman.
  *
+ * Amendment 1: ang 401, 403, 404 at 409 app_not_connected ay sinasagot ng gateway bago ito tumawag sa Meta. Hindi ito subok:
+ * naghihintay ang order at maaaring ipadala pagkatapos maayos ang page. Ang attempts ay ang mga tawag lang na maaaring umabot
+ * sa Meta (pati ang naputol), kaya ang tanggi pagkatapos ng isa noon ay pangwakas.
+ *
  * Walang PSID, pangalan, key, sagot o text ng Meta sa table, log, job o panel. Ang error ay iniuulat ayon sa lugar at klase
  * lang (fault): ang mensahe ng exception ng HTTP o database ay maaaring may laman ng tawag.
  */
 class PurchaseEvents
 {
-    public const TABLE = 'macro_output_purchase_events';
+    public const TABLE = PurchaseEventsTable::NAME;
     public const PROVIDER = 'meta';
     public const KEY = 'purchase_events';
 
@@ -53,6 +56,9 @@ class PurchaseEvents
     /** Ang mga estadong maaari pang tumawag. */
     public const OPEN = [self::QUEUED, self::WAITING, self::PAUSED, self::SENDING];
     public const STATES = [self::SENT, ...self::OPEN, self::SETUP, self::FAILED, self::NO_VALUE, self::NO_GATEWAY, self::OFF];
+
+    /** Ang mga tapos na estadong problema (may failed_at). Ang tinanggihang naghihintay ay may failed_at din. */
+    private const PROBLEMS = [self::SETUP, self::FAILED, self::NO_GATEWAY];
 
     /** Segundo mula sa pagkagawa ng row: ang mga ulit na tingin sa COD. */
     public const VALUE_CHECKS = [60, 300, 900, 3600];
@@ -73,6 +79,8 @@ class PurchaseEvents
     private const LOST_SECONDS = 1800;
     private const STALE_SECONDS = 600;
     private const SWEEP_LIMIT = 200;
+    /** Ilang page na tapos na ang pause ang sinusubukan kada takbo ng sweep (isang order bawat isa). */
+    private const TRIALS = 10;
 
     public const PAUSE_AFTER = 3;
     public const PAUSE_SECONDS = 1800;
@@ -82,6 +90,11 @@ class PurchaseEvents
     /** Ang mga code ng Meta na problema sa setup (ang gateway ay nagpapasa ng kahit anong numero ng Meta): permiso, at token. */
     private const META_PERMISSION = [3, 10];
     private const META_TOKEN = [102, 190];
+    /** Ang mga tanggi sa setup na sinasagot ng gateway bago ang Meta (401, 403, 404 at 409 app_not_connected). */
+    private const REFUSED = 'refused';
+    /** Ang mga error_code na problema sa setup ng page (para sa alert). */
+    private const SETUP_CODES = ['meta_permission', 'meta_token', 'unauthorized', 'page_kept', 'page_not_found', 'unknown_host', 'app_not_connected',
+        'http_401', 'http_403', 'http_404'];
     /** Ang mga code ng gateway na itinatabi; ang iba ay "http_<status>", kaya walang text ng sagot sa table. */
     private const CODES = ['unauthorized', 'page_kept', 'page_not_found', 'unknown_host', 'app_not_connected', 'page_not_connected', 'page_not_sendable', 'in_progress'];
     private const MAX_BODY = 65536;
@@ -186,11 +199,16 @@ class PurchaseEvents
         return 'purchase-events:fails:' . $pageId;
     }
 
-    /** Ang table ay naroon na (ang true lang ang tinatandaan, gaya ng TelesmsOrders::ready). */
+    private static function alertKey(string $pageId): string
+    {
+        return 'purchase-events:alert:' . $pageId . ':' . now('Asia/Manila')->toDateString();
+    }
+
+    /** Buo ang table, pati ang mga index (ang true lang ang tinatandaan, gaya ng TelesmsOrders::ready). */
     public static function ready(): bool
     {
         if (Cache::get(self::READY_KEY)) return true;
-        $ok = Schema::hasTable(self::TABLE);
+        $ok = PurchaseEventsTable::complete();
         if ($ok) Cache::put(self::READY_KEY, true, 600);
 
         return $ok;
@@ -261,8 +279,10 @@ class PurchaseEvents
         // Ang PSID ay sa page na ito lang, at ang address ang pumipili ng Meta app: ang page na nag-iba ng id, o ang tawag na
         // nasimulan na sa ibang address, page o reference, ay hindi na tatawagan. Mas mabuting may kulang kaysa dobleng bilang.
         $current = $this->pageId($page);
-        $target = substr(hash('sha256', $ref . "\n" . $s->page_id . "\n" . $to['url']), 0, 16);
-        if (($current !== '' && $current !== $s->page_id) || ($s->target !== null && $s->target !== $target)) {
+        // Unang 8: ang order_ref at page id; huling 8: ang address. Ang tinanggihan bago ang Meta ay ang unang 8 lang ang hawak,
+        // kaya puwede itong sumunod sa naitamang address.
+        $target = substr(hash('sha256', $ref . "\n" . $s->page_id), 0, 8) . substr(hash('sha256', $to['url']), 0, 8);
+        if (($current !== '' && $current !== $s->page_id) || ($s->target !== null && !str_starts_with($target, $s->target))) {
             $this->move($s, self::FAILED, ['error_code' => 'target_changed']);
 
             return;
@@ -279,7 +299,7 @@ class PurchaseEvents
             $s->value = $value;
         }
 
-        $this->call($s, $order, $page, $to, $target, (string) $ref);
+        $this->call($s, $order, $to, $target, (string) $ref);
     }
 
     /** Hindi pa handa ang COD: ang susunod na tingin, o tapos na pagkatapos ng huli. */
@@ -296,7 +316,7 @@ class PurchaseEvents
     }
 
     /** Ang puwesto, ang pause ng page, ang pagkuha ng row, ang tawag at ang resulta. */
-    private function call(object $s, MacroOutput $order, string $page, array $to, string $target, string $ref): void
+    private function call(object $s, MacroOutput $order, array $to, string $target, string $ref): void
     {
         $locks = [];
         try {
@@ -323,12 +343,13 @@ class PurchaseEvents
             if (!$this->move($s, self::SENDING, ['attempts' => $try, 'target' => $target, 'next_at' => self::now() + self::STALE_SECONDS])) return;
             $s->state = self::SENDING;
             $s->attempts = $try;
+            $s->target = $target;
 
             $answer = $this->post($to, (string) $s->page_id, [
                 'psid' => (string) $order->botcake_psid, 'value' => (string) $s->value, 'currency' => 'PHP',
                 'event_time' => (int) $s->event_time, 'order_ref' => $ref,
             ]);
-            $this->record($s, $answer, $page, $gate === 'trial');
+            $this->record($s, $answer, $gate === 'trial');
         } finally {
             foreach ($locks as $lock) {
                 try {
@@ -341,8 +362,9 @@ class PurchaseEvents
     }
 
     /**
-     * Ang puwesto (hindi naghihintay) at ang pause ng page. Pagkatapos ng pause, isang order lang ang sinusubukan (lock kada
-     * page); binabasa ulit ang pause pagkakuha ng lock, dahil maaaring katatapos lang ng naunang subok.
+     * Ang puwesto (hindi naghihintay) at ang pause ng page. Pagkatapos ng pause, isang order lang ang sinusubukan: binabasa
+     * ulit ang pause sa ilalim ng lock ng page, at inilalagay ang susunod na 30 minuto bago ang tawag. Kaya isang tawag lang
+     * kada page kada 30 minuto, anuman ang sagot (pati walang sagot), hanggang may tagumpay na mag-alis ng pause.
      * @param array<int, \Illuminate\Contracts\Cache\Lock> $locks ang mga nakuhang lock
      * @return string go | trial | PAUSED | WAITING (walang puwesto)
      */
@@ -363,12 +385,11 @@ class PurchaseEvents
         if (!$trial->get()) return self::PAUSED;
         $locks[] = $trial;
         $until = Cache::get(self::pauseKey($pageId));
+        if ($until === null) return 'go';
+        if ((int) $until > self::now()) return self::PAUSED;
+        Cache::put(self::pauseKey($pageId), self::now() + self::PAUSE_SECONDS, self::PAGE_STATE_SECONDS);
 
-        return match (true) {
-            $until === null => 'go',
-            (int) $until > self::now() => self::PAUSED,
-            default => 'trial',
-        };
+        return 'trial';
     }
 
     /**
@@ -387,28 +408,38 @@ class PurchaseEvents
     }
 
     /** Ang resulta: nakasulat lang kapag ang subok na ito pa rin ang hawak ng row. */
-    private function record(object $s, ?Response $res, string $page, bool $trial): void
+    private function record(object $s, ?Response $res, bool $trial): void
     {
         $a = self::read($res);
         $values = ['http_status' => $res?->status(), 'error_code' => $a['code'], 'meta_code' => $a['meta_code'], 'meta_subcode' => $a['meta_subcode']];
+        if ($a['result'] === self::REFUSED) {
+            // Walang naunang tawag na maaaring umabot sa Meta: hindi ito subok, at naghihintay ang order (ang attempts ay 0 ulit).
+            // Kung mayroon, pangwakas na: hindi alam kung naipadala na ang event.
+            if ((int) $s->attempts > 1) $this->move($s, self::SETUP, $values);
+            else $this->move($s, self::WAITING, ['attempts' => 0, 'target' => substr((string) $s->target, 0, 8), 'failed_at' => self::now(),
+                'next_at' => self::now() + self::PAUSE_SECONDS] + $values);
+            $this->setupFailed((string) $s->page_id, (string) $a['code'], $trial);
+
+            return;
+        }
         if ($a['result'] === 'retry') {
             $gap = self::RETRIES[(int) $s->attempts - 1] ?? null;
             $next = $gap === null ? null : self::now() + max($gap, self::retryAfter($res));
             if ($next === null || $next > (int) $s->event_time + self::MAX_AGE) $this->move($s, self::FAILED, $values);
-            else $this->move($s, self::WAITING, ['next_at' => $next] + $values);
+            else $this->move($s, self::WAITING, ['next_at' => $next, 'failed_at' => null] + $values);
 
             return;
         }
         $this->move($s, $a['result'], $values + ($a['result'] === self::SENT ? ['sent_at' => now()] : []));
         if ($a['result'] === self::SENT) $this->pageWorks((string) $s->page_id);
-        if ($a['result'] === self::SETUP) $this->setupFailed((string) $s->page_id, $page, (string) $a['code'], $trial);
+        if ($a['result'] === self::SETUP) $this->setupFailed((string) $s->page_id, (string) $a['code'], $trial);
     }
 
     /**
      * Ang sagot ng gateway (071), na hindi pinagkakatiwalaan: ang HTTP status, error.code, status, meta_code at meta_subcode lang,
      * sinuri ang uri at haba. Ang 200 na may status na "sent" lang ang sent. Ang ibang 2xx ay gaya ng nawalang sagot: ang ulit
      * na may parehong order_ref ay ligtas (ang naipadala na ay sinasagot ng gateway nang hindi tumatawag sa Meta).
-     * @return array{result: string, code: ?string, meta_code: ?int, meta_subcode: ?int} result: sent | failed | failed:setup | retry
+     * @return array{result: string, code: ?string, meta_code: ?int, meta_subcode: ?int} result: sent | failed | failed:setup | refused | retry
      */
     private static function read(?Response $res): array
     {
@@ -432,6 +463,8 @@ class PurchaseEvents
             if (in_array($meta, self::META_PERMISSION, true) || ($meta >= 200 && $meta <= 299)) return $out(self::SETUP, 'meta_permission', $meta, $sub);
         }
         if ($http === 409 && $code === 'in_progress') return $out('retry', $code);
+        // Sa 071, ang key, page at app ay sinusuri bago ang tawag sa Meta, at hindi ipinapasa ang status ng Meta.
+        if (in_array($http, [401, 403, 404], true) || ($http === 409 && $code === 'app_not_connected')) return $out(self::REFUSED, $code);
         if ($http === 429 || $http >= 500) return $out('retry', 'http_' . $http, $meta, $sub);
 
         return $out(self::FAILED, $code, $meta, $sub);
@@ -459,19 +492,19 @@ class PurchaseEvents
         }
     }
 
-    /** Ikatlong sunod na problema sa setup, o pumalyang subok pagkatapos ng pause: naka-pause ang page, at isang alert kada araw. */
-    private function setupFailed(string $pageId, string $page, string $cause, bool $trial): void
+    /**
+     * Ikatlong sunod na problema sa setup, o pumalyang subok pagkatapos ng pause: naka-pause ang page, at isang alert kada araw
+     * ng Manila. Ang alert ay tanda sa cache lang (ang oras at dahilan ng una sa araw), na binabasa ng banner (alerts): walang
+     * row sa page_settings, kaya walang nababasa ang feed ng events, ang failover o ang iba pang bumabasa ng settings.
+     */
+    private function setupFailed(string $pageId, string $cause, bool $trial): void
     {
         try {
             Cache::add(self::failsKey($pageId), 0, self::PAGE_STATE_SECONDS);
             $n = (int) Cache::increment(self::failsKey($pageId));
             if ($n < self::PAUSE_AFTER && !$trial) return;
             Cache::put(self::pauseKey($pageId), self::now() + self::PAUSE_SECONDS, self::PAGE_STATE_SECONDS);
-            $day = now('Asia/Manila')->toDateString();
-            if (!Cache::add('purchase-events:alert:' . $pageId . ':' . $day, 1, 2 * 86400)) return;
-            // Ang talaan ng alert ng may-ari (Bot Health at ang banner); walang bagong padala.
-            app(GatewayFailover::class)->alert($page, 'purchase_setup', 'Purchase events paused (replies are not affected): ' . self::cause($cause)
-                . '. Failed in a row: ' . $n, [], $day);
+            Cache::add(self::alertKey($pageId), ['at' => self::now(), 'cause' => $cause], 2 * 86400);
         } catch (Throwable $e) {
             self::fault('pause', $e);
         }
@@ -480,7 +513,7 @@ class PurchaseEvents
     /**
      * Kada minuto: ang nakapatay ay skipped:off, ang naputol na tawag at ang lampas na sa 6 na araw ay inaayos, saka hanggang
      * 200 ang naka-queue ulit: hanggang kalahati mula sa mga page na tapos na ang pause (isa kada page habang sinusubukan pa,
-     * kung hindi ay hati-hati), saka ang mga nawalang job, saka ang mga oras na. Ang kondisyonal na UPDATE ang bantay ng dalawang
+     * hanggang 10 page kada takbo; kung hindi ay hati-hati), saka ang mga nawalang job, saka ang mga oras na. Ang kondisyonal na UPDATE ang bantay ng dalawang
      * sabay na sweep.
      * @return array{queued: int, freed: int, failed: int, off: int}
      */
@@ -498,7 +531,7 @@ class PurchaseEvents
 
         foreach ($this->due(self::SENDING, $now, self::SWEEP_LIMIT) as $s) {
             if ((int) $s->attempts > count(self::RETRIES)) $out['failed'] += (int) $this->move($s, self::FAILED, ['error_code' => 'no_result']);
-            else $out['freed'] += (int) $this->move($s, self::WAITING, ['next_at' => $now]);
+            else $out['freed'] += (int) $this->move($s, self::WAITING, ['next_at' => $now, 'error_code' => 'no_result', 'failed_at' => null]);
         }
         foreach ($this->due(self::PAUSED, $now, self::SWEEP_LIMIT) as $s) $out['failed'] += (int) $this->move($s, self::FAILED, ['error_code' => 'too_old']);
 
@@ -506,10 +539,16 @@ class PurchaseEvents
         $left = self::SWEEP_LIMIT;
         $pages = $this->pages(self::PAUSED);
         $half = intdiv(self::SWEEP_LIMIT, 2);
+        $trials = self::TRIALS;
         foreach ($pages as $i => $p) {
             if ($half < 1) break;
             $until = Cache::get(self::pauseKey($p->page_id));
             if ($until !== null && (int) $until > $now) continue;
+            if ($until !== null) {
+                // Isang subok lang kada page: hindi habang may naka-queue o tumatawag pa (hal. abala ang worker).
+                if ($trials < 1 || DB::table(self::TABLE)->whereIn('state', [self::QUEUED, self::SENDING])->where('page_id', $p->page_id)->exists()) continue;
+                $trials--;
+            }
             $share = $until !== null ? 1 : max(1, intdiv($half, count($pages) - $i));
             $rows = DB::table(self::TABLE)->where('state', self::PAUSED)->where('page_id', $p->page_id)->orderBy('macro_output_id')->limit($share)->get();
             foreach ($rows as $s) {
@@ -565,7 +604,7 @@ class PurchaseEvents
         if (!$ids) return 0;
 
         return DB::table(self::TABLE)->whereIn('macro_output_id', $ids)->whereIn('state', $state !== null ? [$state] : [self::WAITING, self::PAUSED, self::QUEUED])
-            ->update(['state' => self::OFF, 'next_at' => null, 'updated_at' => now()]);
+            ->update(['state' => self::OFF, 'next_at' => null, 'failed_at' => null, 'updated_at' => now()]);
     }
 
     /** Bagong job kung hindi pa nagalaw ang row: ang next_at ay kasama sa bantay, kaya isang sweep lang ang nananalo. */
@@ -583,7 +622,7 @@ class PurchaseEvents
      */
     private function move(object $s, string $to, array $values = []): bool
     {
-        $values += in_array($to, self::OPEN, true) ? [] : ['next_at' => null];
+        if (!in_array($to, self::OPEN, true)) $values += ['next_at' => null, 'failed_at' => in_array($to, self::PROBLEMS, true) ? self::now() : null];
         $q = DB::table(self::TABLE)->where('macro_output_id', $s->macro_output_id)->where('state', $s->state)->where('attempts', $s->attempts);
         // Ang tawag ay kilala sa bilang ng subok nito; ang next_at ng nabasang row ay mula bago ang tawag.
         if ($s->state !== self::SENDING) $q->where('next_at', $s->next_at);
@@ -643,6 +682,9 @@ class PurchaseEvents
             'meta_permission' => 'Meta refused: the app has no permission for this page',
             'meta_token' => 'Meta refused: the page must be reconnected on the gateway',
             'unauthorized' => 'The gateway refused the page key',
+            'http_401' => 'The gateway address refused the key (HTTP 401)',
+            'http_403' => 'The gateway address refused the call (HTTP 403)',
+            'http_404' => 'The gateway address has no purchase events (HTTP 404)',
             'page_kept' => 'This page connection is kept, not used, on the gateway',
             'page_not_found' => 'The gateway does not know this page',
             'unknown_host' => 'The gateway address has no Meta app',
@@ -664,8 +706,47 @@ class PurchaseEvents
         };
     }
 
+    /** Ang mga failure mula $from, kada page at dahilan, pinakabago muna (failed_at: kailan pumalya, hindi kailan ginawa ang order). */
+    private static function failures(int $from, int $limit): \Illuminate\Support\Collection
+    {
+        return DB::table(self::TABLE)->where('failed_at', '>=', $from)->groupBy('page_id', 'error_code')
+            ->selectRaw('page_id, error_code, COUNT(*) AS n, MAX(failed_at) AS last_at')->orderByDesc('last_at')->limit($limit)->get();
+    }
+
     /**
-     * Ang mga bilang ng panel, sa cache nang 60 s: ayon sa event_time (oras ng order), huling 7 araw ng Manila kasama ngayon.
+     * Ang alert ng bawat page na naka-pause at may tanda ngayong araw ng Manila, para sa banner ng mga problema (ProblemsPanel):
+     * isa kada page. Ang since ay ang una sa araw, kaya ang Done ay hanggang sa susunod na araw. Hindi nagpapabagsak ng banner.
+     * @return array<int, array{page: string, text: string, since: string}>
+     */
+    public static function alerts(): array
+    {
+        try {
+            if (self::since() === null || !self::ready()) return [];
+            $orders = [];
+            foreach (self::failures(now('Asia/Manila')->startOfDay()->getTimestamp(), 500) as $f) {
+                if (in_array($f->error_code, self::SETUP_CODES, true)) $orders[$f->page_id] = ($orders[$f->page_id] ?? 0) + (int) $f->n;
+            }
+            $names = $orders ? BotcakeChat::pageMap() : [];
+            $out = [];
+            foreach ($orders as $id => $n) {
+                $id = (string) $id;
+                $mark = Cache::get(self::alertKey($id));
+                if (!is_array($mark) || !isset($names[$id]) || Cache::get(self::pauseKey($id)) === null) continue;
+                $out[] = ['page' => (string) $names[$id], 'since' => Carbon::createFromTimestamp((int) $mark['at'], 'Asia/Manila')->format('Y-m-d H:i:s'),
+                    'text' => 'Purchase events paused (replies are not affected): ' . self::cause((string) $mark['cause']) . '. Orders: ' . $n];
+            }
+
+            return $out;
+        } catch (Throwable $e) {
+            self::fault('banner', $e);
+
+            return [];
+        }
+    }
+
+    /**
+     * Ang mga bilang ng panel, sa cache nang 60 s: ayon sa event_time (oras ng order), huling 7 araw ng Manila kasama ngayon. Ang
+     * mga problema ay ayon sa failed_at (kailan pumalya).
      * @return array{since: ?string, pages_on: int, counts: array<string, array{today: int, week: int}>, oldest_wait: ?int, problems: array<int, array{page: string, cause: string, count: int, last: string}>}
      */
     public static function panel(): array
@@ -677,8 +758,7 @@ class PurchaseEvents
                 ->selectRaw('state, COUNT(*) AS week, SUM(CASE WHEN event_time >= ? THEN 1 ELSE 0 END) AS today, MIN(event_time) AS oldest', [$today->getTimestamp()])->get()->keyBy('state');
             $counts = [];
             foreach (self::STATES as $s) if (isset($rows[$s])) $counts[$s] = ['today' => (int) $rows[$s]->today, 'week' => (int) $rows[$s]->week];
-            $problems = DB::table(self::TABLE)->whereIn('state', [self::SETUP, self::FAILED, self::NO_GATEWAY])->where('event_time', '>=', $from)
-                ->groupBy('page_id', 'error_code')->selectRaw('page_id, error_code, COUNT(*) AS n, MAX(event_time) AS last_at')->orderByDesc('last_at')->limit(50)->get();
+            $problems = self::failures($from, 50);
             $setting = fn (string $provider, string $key) => PageSetting::where('provider', $provider)->where('key', $key)->where('active', true)
                 ->orderBy('id')->limit(2000)->get(['page_name', 'value', 'is_secret']);
             $names = [];

@@ -21,8 +21,10 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
 
     private int $id = 100000;
 
+    /** Ang failed_at ay ang event_time kapag hindi sinabi (para sa mga estadong problema). */
     private function row(array $over = []): void
     {
+        if (str_starts_with($over['state'] ?? '', 'failed')) $over += ['failed_at' => $over['event_time'] ?? now()->getTimestamp()];
         DB::table(PurchaseEvents::TABLE)->insert($over + ['macro_output_id' => ++$this->id, 'page_id' => self::PAGE_ID, 'value' => '998.00',
             'event_time' => now()->getTimestamp(), 'state' => 'sent', 'attempts' => 1, 'created_at' => now(), 'updated_at' => now()]);
     }
@@ -44,8 +46,8 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
         $this->row(['event_time' => $this->manila('2026-10-16 23:59:59')]); // labas na
         $this->row(['state' => 'waiting', 'event_time' => now()->getTimestamp() - 7500]);
         $this->row(['state' => 'paused', 'event_time' => now()->getTimestamp() - 60]);
-        $this->row(['state' => 'failed:setup', 'error_code' => 'meta_permission', 'event_time' => $this->manila('2026-10-23 09:30:00')]);
-        $this->row(['state' => 'failed:setup', 'error_code' => 'meta_permission', 'event_time' => $this->manila('2026-10-22 08:00:00')]);
+        $this->row(['state' => 'failed:setup', 'error_code' => 'meta_permission', 'event_time' => $this->manila('2026-10-23 09:30:00'), 'failed_at' => $this->manila('2026-10-23 09:31:00')]);
+        $this->row(['state' => 'failed:setup', 'error_code' => 'meta_permission', 'event_time' => $this->manila('2026-10-22 08:00:00'), 'failed_at' => $this->manila('2026-10-23 10:05:00')]);
         $this->row(['state' => 'failed', 'error_code' => 'page_not_found', 'page_id' => '2002', 'event_time' => $this->manila('2026-10-21 08:00:00')]);
         $this->row(['state' => 'skipped:off']);
 
@@ -56,7 +58,7 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
         $this->assertSame(['today' => 1, 'week' => 2], $p['counts']['failed:setup']);
         $this->assertSame(7500, $p['oldest_wait']);
         $this->assertSame([
-            ['page' => 'Page Uno', 'cause' => 'Meta refused: the app has no permission for this page', 'count' => 2, 'last' => '2026-10-23 09:30'],
+            ['page' => 'Page Uno', 'cause' => 'Meta refused: the app has no permission for this page', 'count' => 2, 'last' => '2026-10-23 10:05'],
             ['page' => 'Page Dos', 'cause' => 'The gateway does not know this page', 'count' => 1, 'last' => '2026-10-21 08:00'],
         ], $p['problems']);
         $r->assertSee('Purchase events')->assertSee('Sending since 2026-01-01 00:00')->assertSee('2 h 5 min')->assertSee('Page Dos');
@@ -135,14 +137,20 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
         $setup = self::meta(200);
         $setup[1] += ['psid' => $psid, 'error' => ['code' => 'fbp_SENTINELKEY', 'message' => 'SENTINEL-BODY']];
         $this->answers = [
-            [200, 'SENTINEL-BODY ' . $psid], [401, ['error' => ['code' => 'fbp_SENTINELKEY', 'message' => 'SENTINEL-BODY']]],
+            [200, 'SENTINEL-BODY ' . $psid], [422, ['error' => ['code' => 'fbp_SENTINELKEY', 'message' => 'SENTINEL-BODY']]],
             [418, ['error' => ['code' => 'SENTINEL-TRACE'], 'status' => $psid]],
             fn (Request $r) => throw new ConnectionException($leak($r)), fn (Request $r) => throw new \RuntimeException($leak($r)),
-            $setup, $setup, $setup,
+            [404, ['error' => ['code' => 'fbp_SENTINELKEY', 'message' => 'SENTINEL-BODY']]], $setup, $setup,
         ];
         $order = ['botcake_psid' => $psid, 'FULL NAME' => 'SENTINEL-NAME', 'fb_name' => 'SENTINEL-NAME', 'PHONE NUMBER' => 'SENTINEL-PHONE', 'ADDRESS' => 'SENTINEL-ADDRESS'];
         for ($i = 0; $i < 9; $i++) $this->send($this->newOrder($order));
         $this->assertCount(8, $this->seen, 'the ninth found the page paused');
+
+        \App\Models\BotcakeChat::forgetPageMap();
+        $alerts = PurchaseEvents::alerts();
+        $this->assertCount(1, $alerts);
+        app(\App\Services\Chatbot\ProblemsPanel::class)->warm();
+        $banner = app(\App\Services\Chatbot\ProblemsPanel::class)->panel();
 
         // Ang pumalyang database at cache habang nagpapadala.
         $bad = $this->newOrder($order);
@@ -156,13 +164,13 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
         $page = $this->actingAs($this->user())->get(self::URL)->assertOk()->getContent();
 
         $all = ['table' => json_encode(DB::table(PurchaseEvents::TABLE)->get()), 'logs' => $logs, 'payloads' => $payloads, 'page' => $page,
-            'alerts' => json_encode(PageSetting::where('key', 'auto_switch_alert')->get()->map->plainValue())];
-        $this->assertNotSame('[]', $all['alerts']);
+            'alerts' => json_encode($alerts) . json_encode($banner)];
+        $this->assertStringContainsString('Purchase events paused', $all['alerts']);
         foreach ($all as $where => $text) {
             foreach ($secrets as $s) $this->assertStringNotContainsString($s, (string) $text, $where);
         }
         $this->assertSame(['macro_output_id', 'page_id', 'value', 'event_time', 'state', 'next_at', 'attempts', 'target', 'http_status', 'error_code',
-            'meta_code', 'meta_subcode', 'sent_at', 'created_at', 'updated_at'], Schema::getColumnListing(PurchaseEvents::TABLE));
+            'meta_code', 'meta_subcode', 'failed_at', 'sent_at', 'created_at', 'updated_at'], Schema::getColumnListing(PurchaseEvents::TABLE));
     }
 
     public function test_s_327_6_2_a_fault_is_reported_by_its_place_and_class_only(): void
@@ -195,19 +203,26 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
 
                     return ['macro_output_id' => 1000000 + $i, 'page_id' => (string) (10000 + intdiv($i, 10) % 100), 'value' => '998.00', 'event_time' => $at, 'state' => $state,
                         'next_at' => in_array($state, ['waiting', 'paused'], true) ? $at + 6 * 86400 + 1 : null, 'attempts' => 1,
-                        'error_code' => str_starts_with($state, 'failed') ? 'http_422' : null];
+                        'error_code' => str_starts_with($state, 'failed') ? 'http_404' : null, 'failed_at' => str_starts_with($state, 'failed') ? $at + 60 : null];
                 }, $chunk));
             }
         });
+        // Isang page na naka-off (ang order nito ay sa page na walang setting): ang select ng sweep para rito ay kasama sa sukat.
+        $first = DB::table(PurchaseEvents::TABLE)->where('state', 'waiting')->min('macro_output_id');
+        DB::table('macro_output')->insert(['id' => $first, 'PAGE' => 'Page Off']);
+        Cache::put(PurchaseEvents::pauseKey('10050'), $now - 1, 600); // isang page na tapos na ang pause: ang tingin kung may subok na
         DB::statement('ANALYZE');
 
         DB::flushQueryLog();
         DB::enableQueryLog();
         PurchaseEvents::panel();
+        PurchaseEvents::alerts();
+        $this->assertGreaterThan(0, app(PurchaseEvents::class)->sweep()['off']);
+        config(['purchase_events.since' => '']);
         app(PurchaseEvents::class)->sweep();
         DB::disableQueryLog();
         $selects = array_values(array_filter(DB::getQueryLog(), fn ($q) => str_starts_with($q['query'], 'select') && str_contains($q['query'], 'from "' . PurchaseEvents::TABLE . '"')));
-        $this->assertGreaterThanOrEqual(6, count($selects));
+        $this->assertGreaterThanOrEqual(12, count($selects));
         foreach ($selects as $q) {
             $plan = collect(DB::select('EXPLAIN QUERY PLAN ' . $q['query'], $q['bindings']))->pluck('detail')->implode('; ');
             $this->assertMatchesRegularExpression('/USING (COVERING )?INDEX macro_output_purchase/', $plan, $q['query']);

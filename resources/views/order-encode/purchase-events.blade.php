@@ -2,7 +2,7 @@
   <x-slot name="heading">Order encode: Purchase events</x-slot>
 
   @php
-    $labels = ['sent' => 'Sent', 'queued' => 'Queued', 'waiting' => 'Waiting', 'paused' => 'Waiting (page paused)', 'sending' => 'Sending now',
+    $labels = ['sent' => 'Sent', 'queued' => 'Queued', 'waiting' => 'Waiting to try', 'paused' => 'Waiting (page paused)', 'sending' => 'Sending now',
       'failed:setup' => 'Failed: page setup', 'failed' => 'Failed', 'skipped:no_value' => 'Skipped: no clear COD',
       'skipped:no_gateway' => 'Skipped: no gateway', 'skipped:off' => 'Skipped: turned off'];
     $wait = $panel['oldest_wait'];
@@ -22,7 +22,7 @@
 
       <p class="text-sm text-gray-600">
         Each new chat order on a page with <b>meta.purchase_events = on</b> is sent once to the page's gateway, which reports it to
-        Meta as a Purchase. Counts are by the time the order was made (Manila).
+        Meta as a Purchase. Counts are by the time the order was made, and problems by the time they happened (Manila).
         @if ($panel['since']) Sending since {{ $panel['since'] }} (Manila). @else <b>Sending is off</b> (no go-live time, or it is in the future). @endif
       </p>
       <p class="mt-1 text-sm text-gray-600">
@@ -50,10 +50,10 @@
         </tbody>
       </table>
 
-      <h3 class="mt-4 mb-1 text-sm font-semibold text-gray-700">Pages with problems (last 7 days, newest first, up to 50)</h3>
+      <h3 class="mt-4 mb-1 text-sm font-semibold text-gray-700">Pages with problems (last 7 days, newest failure first, up to 50; waiting orders included)</h3>
       <table class="w-full table-fixed text-left text-sm" id="purchase-problems">
         <thead class="sticky top-0 z-10 border-b border-gray-200 bg-white text-gray-500">
-          <tr><th class="py-1 pr-3">Page</th><th class="py-1 pr-3">Cause</th><th class="w-20 py-1 pr-3">Orders</th><th class="w-36 py-1">Last order</th></tr>
+          <tr><th class="py-1 pr-3">Page</th><th class="py-1 pr-3">Cause</th><th class="w-20 py-1 pr-3">Orders</th><th class="w-36 py-1">Last failure</th></tr>
         </thead>
         <tbody>
           @forelse ($panel['problems'] as $p)

@@ -39,7 +39,7 @@ class ProblemsPanel
     /** Isang warning kada STORE_SECONDS kapag walang naimbak (hal. hindi tumatakbo ang scheduler). */
     public const MISSING_WARNED = 'chatbot:problems-panel:missing-warned';
     /** Ang mga pinagmulan, sa pagkakasunod ng mga linya (ang ayos sa loob ng isang kulay ay ito, gaya ng dati). */
-    public const PARTS = ['sends', 'meta', 'echoes', 'events', 'slow', 'quiet', 'ai', 'setup', 'same_ids', 'steal'];
+    public const PARTS = ['sends', 'meta', 'echoes', 'events', 'slow', 'quiet', 'ai', 'setup', 'same_ids', 'steal', 'purchases'];
     /** Ang karaniwan ng page sa oras na ito (huling USUAL_DAYS araw): hindi gaanong gumagalaw, kaya mas matagal ang cache. */
     public const USUAL_CACHE_SECONDS = 900;
     public const USUAL_DAYS = 7;
@@ -125,6 +125,9 @@ class ProblemsPanel
             'setup' => fn () => $this->setup($sending, $selling, $advertising),
             'same_ids' => fn () => $this->sameIds(),
             'steal' => fn () => $this->steal(),
+            // Spec 327: yellow (not urgent), one line per page. It has its own source and is never a row of the events feed.
+            'purchases' => fn () => array_map(fn ($a) => self::line($a['page'], 'yellow', $a['text'], [['Purchase events', '/order-encode/purchase-events']], $a['since']),
+                \App\Services\OrderEncode\PurchaseEvents::alerts()),
         ];
         foreach (self::PARTS as $name) $part($name, $sources[$name]);
         // Lahat ng pinagmulan ay pumalya at walang nauna: walang isinusulat (checking pa rin, hindi "walang problema").

@@ -3,8 +3,6 @@
 namespace Tests\Feature\OrderEncode;
 
 use App\Models\MacroOutput;
-use App\Models\PageSetting;
-use App\Services\Chatbot\GatewayFailover;
 use App\Services\OrderEncode\PurchaseEvents;
 use Carbon\Carbon;
 use Illuminate\Console\Scheduling\Schedule;
@@ -30,11 +28,12 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
         return (string) $this->event($row)->state;
     }
 
-    /** @return array<int, array> ang mga alert ng page */
+    /** @return array<int, array> ang mga alert ng page (ang binabasa ng banner) */
     private function alerts(string $page = self::PAGE): array
     {
-        return PageSetting::where('page_name', $page)->where('provider', 'chatbot')->where('key', GatewayFailover::ALERT_KEY)->orderBy('id')->get()
-            ->map(fn ($s) => json_decode((string) $s->plainValue(), true))->all();
+        \App\Models\BotcakeChat::forgetPageMap();
+
+        return array_values(array_filter(PurchaseEvents::alerts(), fn ($a) => $a['page'] === $page));
     }
 
     /** Isang row ng estado na walang order (para sa dami at sa mga query). */
@@ -191,14 +190,14 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
     {
         $this->pause();
         $this->assertCount(1, $this->alerts());
-        $alert = $this->alerts()[0];
-        $this->assertSame('purchase_setup', $alert['alert']);
-        $this->assertStringContainsString('3', $alert['error']);
-        $this->assertStringNotContainsString('SENTINEL', json_encode($alert));
+        $first = $this->alerts()[0];
+        $this->assertSame(['page' => self::PAGE, 'since' => '2026-10-23 10:20:00',
+            'text' => 'Purchase events paused (replies are not affected): Meta refused: the app has no permission for this page. Orders: 3'], $first);
 
+        $this->at(600);
         Cache::forget(PurchaseEvents::pauseKey(self::PAGE_ID)); // isa pang pause sa parehong araw
         $this->pause();
-        $this->assertCount(1, $this->alerts());
+        $this->assertSame([$first['since']], array_column($this->alerts(), 'since'), 'still the first one of the day');
         $this->secondPage();
         $this->answers = [self::meta(190)];
         for ($i = 0; $i < 3; $i++) $this->send($this->newOrder(['PAGE' => 'Page Dos'], '2002'));
@@ -206,20 +205,23 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
 
         Carbon::setTestNow(Carbon::parse('2026-10-24 00:00:01', 'Asia/Manila'));
         Cache::forget(PurchaseEvents::pauseKey(self::PAGE_ID));
+        $this->assertSame([], $this->alerts(), 'a new day starts without one');
         $this->pause();
-        $this->assertCount(2, $this->alerts());
+        $this->assertSame(['2026-10-24 00:00:01'], array_column($this->alerts(), 'since'));
     }
 
     public function test_s_327_5_4_temporary_failures_alert_nobody_and_an_alert_failure_changes_nothing(): void
     {
-        $this->answers = [0, [500, ''], [429, ''], self::meta(4), [401, '']];
+        $this->answers = [0, [500, ''], [429, ''], self::meta(4), [422, '']];
         for ($i = 0; $i < 5; $i++) $this->send($this->newOrder());
         $this->assertSame([], $this->alerts());
 
-        $broken = \Mockery::mock(GatewayFailover::class);
-        $broken->shouldReceive('alert')->once()->andThrow(new \RuntimeException('alert down'));
-        $this->app->instance(GatewayFailover::class, $broken);
+        $real = Cache::getFacadeRoot();
+        $store = \Mockery::mock($real)->makePartial();
+        $store->shouldReceive('add')->andReturnUsing(fn ($key, ...$a) => str_starts_with($key, 'purchase-events:alert:') ? throw new \RuntimeException('alert down') : $real->add($key, ...$a));
+        Cache::swap($store);
         $this->pause();
+        Cache::swap($real);
         $late = $this->newOrder();
         $this->send($late);
 
