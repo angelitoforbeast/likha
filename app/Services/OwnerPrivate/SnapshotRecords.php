@@ -76,14 +76,13 @@ class SnapshotRecords
     }
 
     /**
-     * A hash of the rows that stays the same on their way through the browser: PHP's JSON, JavaScript, and JSON again.
-     * That can change only how a whole number is written (1500.0 or 1500, -0.0 or 0) and the order of an object's
-     * keys. Every other difference gives another hash.
+     * A hash of the rows that stays the same on their way through the browser. PHP's JSON writes 1500.0 as 1500, so the
+     * rows are hashed as they are after it, and JavaScript can change the order of an object's keys, so these are
+     * sorted. Every other difference gives another hash.
      */
     public static function hash(array $rows): string
     {
         $same = function (mixed $v) use (&$same) {
-            if (is_float($v) && floor($v) === $v && abs($v) < 2 ** 53) return (int) $v;
             if (!is_array($v)) return $v;
             if (!array_is_list($v)) ksort($v, SORT_STRING);
 
