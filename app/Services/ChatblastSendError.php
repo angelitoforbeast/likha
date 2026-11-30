@@ -9,10 +9,10 @@ namespace App\Services;
  */
 class ChatblastSendError
 {
-    /** Ang reason ng invalid na token: laging aayusin ang page. */
+    /** Ang reason ng invalid na token. */
     public const TOKEN_INVALID = '/^(Token invalid|Stopped: token invalid)/';
 
-    private const TOKEN = 'Token is invalid';
+    public const TOKEN = 'Token is invalid';
     private const BLOCKED = 'Meta blocked the page from sending (#2022)';
     private const PERMISSION = "The page's Facebook permission is missing (pages_utility_messaging)";
     private const LIMIT = "Botcake's free message limit was reached";
