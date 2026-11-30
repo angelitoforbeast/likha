@@ -171,9 +171,11 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
         $name = fn (?int $id) => $id === null ? null : array_search($id, array_filter($this->ids, fn ($k) => !str_starts_with($k, 'row_'), ARRAY_FILTER_USE_KEY), true);
         $vars = fn (int $psid) => array_values(array_intersect_key(OrderVars::read(self::PAGE, (string) $psid), ['order_hold_reason' => 1, 'order_missing' => 1, 'order_encode_state' => 1]));
         $values = fn (string $reason, string $missing, string $state) => $hasMissing ? [$reason, $missing, $state] : [$reason, $state];
-        $macro = [self::MACRO . " (macro_output_id=?", true];
-        $run = [self::BY_PSID . " (psid=?)", true]; // the rows of one customer, then the run, the flow and the step among them
-        $psid = [self::BY_PSID . " (psid=? AND rowid<?)", true]; // no sort on SQLite; the plan MySQL picks is not checked here
+        $macro = ['INDEX ' . self::MACRO . " (macro_output_id=?", true];
+        $macroIds = ['COVERING INDEX ' . self::MACRO . " (macro_output_id=? AND rowid<?)", true]; // only the ids
+        $byId = ["INTEGER PRIMARY KEY (rowid=?)", true]; // then the rows by id
+        $run = ['INDEX ' . self::BY_PSID . " (psid=?)", true]; // the rows of one customer, then the run, the flow and the step among them
+        $psid = ['INDEX ' . self::BY_PSID . " (psid=? AND rowid<?)", true]; // no sort on SQLite; the plan MySQL picks is not checked here
 
         return [
             // OrderVars::read() (the newest live encode) and its hold reason (the newest live one that is done and has outputs).
@@ -210,10 +212,10 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
             'ofRun, another flow' => [fn () => $name(Upload::ofRun($this->run335(self::ANA, self::SAME_RUN, 6))?->id), 'ana_other_flow', [$run]],
             'ofRun, no match' => [fn () => $name(Upload::ofRun($this->run335(self::NEW, self::SAME_RUN))?->id), null, [$run]],
             // Conversation::build(): the customer's previous live order, and the last encode of the linked row (any mode).
-            'conversation, the messages after the previous order' => [fn () => $this->conversation(self::ANA, "una\nikalawa\nikatlo\nikaapat"), 'ikaapat', [$psid]],
+            'conversation, the messages after the previous order' => [fn () => $this->conversation(self::ANA, "una\nikalawa\nikatlo\nikaapat"), 'ikaapat', [$psid, $byId]],
             'conversation, no previous order' => [fn () => $this->conversation(self::NEW, "una\nikalawa"), "una\nikalawa", [$psid]],
-            'conversation, joined to the linked row' => [fn () => $this->conversation(self::ANA, "una\nikalawa\nikatlo\nikaapat", $row('ana')), "import\nikaapat", [$psid, $macro]],
-            'conversation, a linked row without an encode' => [fn () => $this->conversation(self::CARA, 'una', $row('cara')), 'una', [$psid, $macro]],
+            'conversation, joined to the linked row' => [fn () => $this->conversation(self::ANA, "una\nikalawa\nikatlo\nikaapat", $row('ana')), "import\nikaapat", [$psid, $byId, $macroIds, $byId]],
+            'conversation, a linked row without an encode' => [fn () => $this->conversation(self::CARA, 'una', $row('cara')), 'una', [$psid, $macroIds]],
         ];
     }
 
@@ -273,7 +275,7 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
             foreach ($queries as $i => $q) {
                 [$index, $inIdOrder] = $indexes[$i];
                 $plan = implode(' | ', array_map(fn ($r) => $r->detail, DB::select('EXPLAIN QUERY PLAN ' . $q['query'], $q['bindings'])));
-                $this->assertStringContainsString('SEARCH order_encodes USING INDEX ' . $index, $plan, "$what: $plan\n" . $q['query']);
+                $this->assertStringContainsString('SEARCH order_encodes USING ' . $index, $plan, "$what: $plan\n" . $q['query']);
                 if ($inIdOrder) $this->assertStringNotContainsString('TEMP B-TREE', $plan, "$what: the index gives the id order: $plan");
                 $plans[$plan] = true;
             }
