@@ -2290,7 +2290,7 @@ class OwnerPrivateController extends Controller
         // RTS% = rts / total, total = rts + delivered + in-transit (simple total denominator).
         $jntStatsMap = []; // "page_key||item_key||cod_int" → stats
         // Window end-60..end-1 (the selected date itself excluded): SummaryDays::need gives these days of the jnt
-        // part, each the old query for one submission day (through the indexed sender_norm), summed here as before.
+        // part, each the counts of one submission day (SummaryDays::jntQuery), summed here as before.
 
         try {
             $jntRows = [];
