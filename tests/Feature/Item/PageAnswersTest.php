@@ -11,7 +11,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class PageAnswersTest extends ItemPagesTestCase
 {
-    private const HOLD = ['body' => ['items' => [['item_name' => '1 x Held Item', 'total_hold' => 5], ['item_name' => '1 x Lamp', 'total_hold' => 2]]]];
+    private const HOLD = ['body' => ['ok' => true, 'items' => [['item_name' => '1 x Held Item', 'total_hold' => 5], ['item_name' => '1 x Lamp', 'total_hold' => 2]]]];
     private const LATER = 'Numbers as of 2026-11-29 10:00. They may have changed since.';
     private const PROFIT = 'Profit can be too high or too low until the update is complete.';
     private const MAPPINGS = 'J&T numbers may mix old and new page mappings until the update is complete.';
@@ -60,7 +60,7 @@ class PageAnswersTest extends ItemPagesTestCase
 
         // A date change waits: nothing of the old range stays, also not its HOLD, skipped pages or rows.
         foreach (['first' => [self::HOLD, ['release:h', 'release:a']], 'last' => [self::HOLD, ['release:a', 'release:h']]] as $when => [$hold, $order]) {
-            $new = ['body' => ['items' => [['item_name' => '1 x New Held', 'total_hold' => 9]]], 'hold' => 'h'];
+            $new = ['body' => ['ok' => true, 'items' => [['item_name' => '1 x New Held', 'total_hold' => 9]]], 'hold' => 'h'];
             $out = $run([self::fresh('A', null, 'id-1', $skipped), self::fresh('B', null, 'id-2', ['hold' => 'a', 'body' => ['rows' => [['item_name' => '1 x Fan']]]])], [$hold, $new], array_merge(['load', 'range:2026-11-01:2026-11-02', 'start'], $order));
             $this->assertSame([3, true], [$out[0]['vars']['skippedCount'], $out[0]['hasNumbers']]);
             $this->assertFalse($out[1]['hasNumbers'], 'as soon as the dates are others');
@@ -113,22 +113,125 @@ class PageAnswersTest extends ItemPagesTestCase
         preg_match_all('/x-if="([^"]*!itemGroups\(\)\.length[^"]*)"/', $html, $m);
         $this->assertNotEmpty($m[1]);
         foreach ($m[1] as $if) $this->assertStringContainsString('hasNumbers()', $if, '"No items in this list / category"');
-        $this->assertStringNotContainsString("'HOLD '+Number(row.hold||0)", $html);
-        $this->assertStringNotContainsString('x-text="Number(row.hold||0)', $html);
+        $this->assertStringNotContainsString('Number(row.hold||0)', $html);
         $this->assertStringContainsString('hasNumbers() ? uniqueItems().length + uniqueAliases().length', $html, 'the count of the filter');
     }
 
     public function test_S_334_8_8_hold_shows_dots_until_it_comes_and_never_a_zero_of_other_dates(): void
     {
         $html = $this->html('/item?layout=old');
-        $run = fn (array $hold, array $steps, array $answers) => $this->run_($html, ['answers' => $answers, 'named' => ['/item/data' => $hold], 'steps' => $steps, 'vars' => ['holdLoaded']]);
+        $run = fn (array $hold, array $steps, array $answers) => $this->run_($html, ['answers' => $answers, 'named' => ['/item/data' => $hold], 'steps' => $steps, 'vars' => ['holdState']]);
         $out = $run([self::HOLD + ['hold' => 'h']], ['load', 'release:h'], [self::fresh()]);
-        $this->assertSame([false, true], [$out[0]['vars']['holdLoaded'], $out[1]['vars']['holdLoaded']]);
+        $this->assertSame(['loading', 'loaded'], [$out[0]['vars']['holdState'], $out[1]['vars']['holdState']]);
         $out = $run([self::HOLD, self::HOLD + ['hold' => 'h']], ['load', 'range:2026-11-01:2026-11-02', 'load'], [self::fresh(), self::fresh()]);
-        $this->assertSame([true, false], [$out[0]['vars']['holdLoaded'], $out[2]['vars']['holdLoaded']]);
+        $this->assertSame(['loaded', 'loading'], [$out[0]['vars']['holdState'], $out[2]['vars']['holdState']]);
         $out = $run([self::HOLD, self::HOLD + ['hold' => 'h']], ['load', 'load'], [self::fresh(), self::fresh()]);
-        $this->assertTrue($out[1]['vars']['holdLoaded'], 'the same dates keep it');
-        $this->assertStringContainsString("holdLoaded ? Number(", $html);
+        $this->assertSame('loaded', $out[1]['vars']['holdState'], 'the same dates keep it');
+    }
+
+    // ── A 202 on a load of the same dates ────────────────────────────────
+
+    /** @return array<string, array{string}> */
+    public static function tables(): array
+    {
+        return ['/owner/private' => ['/owner/private']] + self::layouts();
+    }
+
+    #[DataProvider('tables')]
+    public function test_S_334_8_12_a_202_on_a_load_clears_the_numbers_of_the_same_dates(string $url): void
+    {
+        $html = $this->html($url);
+        $item = $url !== '/owner/private';
+        $vars = array_merge(['skippedCount', 'skippedPages', 'uniqueItems', 'sortedRows'], $item ? ['itemGroups', 'displayRows', 'ilOrderTotal'] : []);
+        $run = fn (array $answers, array $steps, array $hold = [self::HOLD, self::HOLD, self::HOLD]) => $this->run_($html, ['answers' => $answers, 'named' => ['/item/data' => $hold], 'steps' => $steps, 'vars' => $vars]);
+        $first = self::fresh('A', null, 'id-1', ['body' => ['skipped_count' => 3, 'skipped_pages' => ['X']]]);
+        $none = function (array $s, string $what) use ($item) {
+            $this->assertSame([[], 0, [], [], [], false, ''], [$s['names'], $s['vars']['skippedCount'], $s['vars']['skippedPages'], $s['vars']['uniqueItems'], $s['vars']['sortedRows'], $s['hasNumbers'], $s['snapshotUntil']], "$what: no rows, so no TOTAL either");
+            if ($item) $this->assertSame([[], [], 0], [$s['vars']['itemGroups'], $s['vars']['displayRows'], $s['vars']['ilOrderTotal']['items']], $what);
+        };
+        $copy = $item ? ['copy'] : [];
+
+        // While the load waits for any answer, the complete rows stay. After its 202 there are none, until the complete answer.
+        $out = $run([$first, self::calculating(3) + ['hold' => 'a'], self::calculating(4), self::fresh('B', null, 'id-2')], array_merge(['load', 'start', 'release:a', 'timers', 'timers']));
+        $this->assertSame([['A'], [], 3, '10:10'], [$out[1]['names'], $out[1]['rowSets'], $out[1]['vars']['skippedCount'], $out[1]['snapshotUntil']], 'it waits');
+        $none($out[2], 'the 202');
+        $this->assertSame([true, '(30% ready)', true, 'Snapshot: the numbers are still loading.'], [$out[2]['calculating'], $out[2]['progress'], $out[2]['loading'], $out[2]['snapshotWhy']]);
+        $this->assertSame($item ? 'Calculating… (30% ready)' : '', $out[2]['text']);
+        $none($out[3], 'the second 202');
+        $this->assertSame([['B'], true, '10:10', 0], [$out[4]['names'], $out[4]['hasNumbers'], $out[4]['snapshotUntil'], $out[4]['vars']['skippedCount']]);
+        if ($item) $this->assertEqualsCanonicalizing(['1 x Held Item', '1 x Lamp'], self::items($out[4]));
+
+        // After its 202, an error: nothing of the old rows comes back, and Try again works.
+        foreach ([['status' => 504, 'raw' => ''], ['reject' => true], ['status' => 503, 'raw' => 'The numbers are not ready yet.'], ['status' => 200, 'raw' => '<html>']] as $error) {
+            $out = $run([$first, self::calculating(3), $error, self::fresh('B', null, 'id-2')], array_merge(['load', 'load', 'timers'], $copy, ['retry']));
+            foreach (array_slice($out, 1, -1) as $i => $s) $none($s, "step $i");
+            $failed = $out[2];
+            $this->assertNotSame('', $failed['loadError']);
+            $this->assertSame([false, false, []], [$failed['calculating'], $failed['loading'], $failed['timers']]);
+            if ($item) {
+                $this->assertSame(['Could not load the numbers.', true], [$failed['text'], $failed['tryAgain']]);
+                $this->assertSame([[], ['The list is still loading.']], [$out[3]['copied'], $out[3]['alerts']]);
+            }
+            $this->assertSame([['B'], ''], [end($out)['names'], end($out)['loadError']]);
+        }
+        // Five minutes without progress after it: the same.
+        $out = $run(array_merge([$first], array_fill(0, 120, self::calculating(3))), ['load', 'load', 'pass:400']);
+        $none($out[2], 'five minutes');
+        $this->assertStringContainsString('no progress for 5 minutes', $out[2]['loadError']);
+
+        // A first 202 that comes after the limit ends the load: its rows stay, as after any failed load of the same dates.
+        $out = $run([$first, self::calculating(3) + ['hold' => 'a']], ['load', 'start', 'pass:301', 'release:a']);
+        $this->assertSame([['A'], 'Could not update. Numbers as of 2026-11-29 10:00.', true, ''], [$out[3]['names'], $out[3]['text'], $out[3]['tryAgain'], $out[3]['snapshotUntil']]);
+
+        // The 202 of an update check keeps the rows and says how old they are.
+        $out = $run([self::numbers('A', 'updating', '2026-11-29 09:00'), self::calculating(3), self::fresh('B', null, 'id-2')], ['load', 'timers', 'timers']);
+        $this->assertSame([['A'], [], 'Updating... numbers as of 2026-11-29 09:00', true], [$out[1]['names'], $out[1]['rowSets'], $out[1]['text'], $out[1]['hasNumbers']]);
+        $this->assertSame(['B'], $out[2]['names']);
+    }
+
+    #[DataProvider('layouts')]
+    public function test_S_334_8_14_an_editor_in_a_row_that_is_gone_never_stops_the_waiting(string $url): void
+    {
+        $html = $this->html($url);
+        foreach (['another range' => ['range:2026-11-01:2026-11-02'], 'the same dates' => []] as $what => $range) {
+            $out = $this->run_($html, ['answers' => [self::fresh(), self::calculating(3), self::calculating(4), self::fresh('B', null, 'id-2')], 'steps' => array_merge(['load', 'stock-edit:1 x Lamp'], $range, ['start', 'pass:3', 'pass:3']), 'vars' => ['stockEdit', 'editing']]);
+            $this->assertTrue($out[1]['vars']['editing'], 'the editor is on the screen');
+            $n = 2 + count($range);
+            $this->assertFalse($out[$n]['vars']['editing'], "$what: its row is gone");
+            $this->assertSame([3, 4], [$out[$n + 1]['fetches'], $out[$n + 2]['fetches']], $what);
+            $this->assertSame([['B'], true, 'lamp'], [$out[$n + 2]['names'], $out[$n + 2]['vars']['editing'], $out[$n + 2]['vars']['stockEdit']['key']], "$what: the editor is back with its row");
+        }
+        // As long as its row is there, nothing is replaced under it.
+        $out = $this->run_($html, ['answers' => [self::numbers('A', 'updating', '2026-11-29 09:00'), self::fresh('B')], 'steps' => ['load', 'stock-edit:1 x Lamp', 'pass:60']]);
+        $this->assertSame([['A'], 1], [$out[2]['names'], $out[2]['fetches']]);
+    }
+
+    // ── Stock ────────────────────────────────────────────────────────────
+
+    #[DataProvider('layouts')]
+    public function test_S_334_8_14_stock_that_could_not_be_loaded_is_named_and_is_never_nothing_urgent_or_an_endless_loading(string $url): void
+    {
+        $html = $this->html($url);
+        $ok = ['body' => ['ok' => true, 'items' => [], 'values' => [], 'stock_ready' => true]];
+        $evals = ['error' => 'stock.error', 'pending' => 'stockPending()'];
+        if (preg_match('/x-text="([^"]*To order now:[^"]*)"/', $html, $m)) $evals['total'] = str_replace('T.', 'ilOrderTotal().', html_entity_decode($m[1]));
+        $this->assertGreaterThan(0, preg_match_all('/x-text="([^"]*in this category\.[^"]*|[^"]*category na ito\.[^"]*)"/', $html, $m));
+        foreach ($m[1] as $i => $text) $evals["category $i"] = html_entity_decode($text);
+        $run = fn (array $stock, array $steps) => $this->run_($html, ['answers' => [self::fresh(), self::fresh(), self::fresh()], 'named' => ['/item/stock' => $stock, '/item/data' => [self::HOLD, self::HOLD, self::HOLD]], 'steps' => $steps, 'evals' => $evals]);
+
+        foreach ([['status' => 500, 'body' => ['message' => 'x']], ['reject' => true], ['status' => 200, 'raw' => '<html>']] as $bad) {
+            $out = $run([$ok, $bad, $ok + ['hold' => 's']], ['load', 'range:2026-11-01:2026-11-02', 'load', 'range:2026-11-03:2026-11-04', 'load', 'release:s']);
+            $failed = $out[2]['evals'];
+            $this->assertStringStartsWith('Could not load the stock', $failed['error']);
+            foreach ($failed as $k => $v) if (str_starts_with($k, 'category')) $this->assertSame($failed['error'], $v, 'not Loading… for ever');
+            if (isset($failed['total'])) {
+                $this->assertSame(['To order now: nothing urgent', 'To order now: stock unavailable', 'To order now: …', 'To order now: nothing urgent'],
+                    [$out[0]['evals']['total'], $failed['total'], $out[4]['evals']['total'], $out[5]['evals']['total']]);
+            }
+            // Other dates: the old error is gone while the stock loads.
+            $this->assertSame(['', true], [$out[4]['evals']['error'], $out[4]['evals']['pending']]);
+        }
+        $this->assertMatchesRegularExpression('/id="summaryStatus".*?x-text="stock\.error"/s', $html, 'it is on the screen, not only in a tooltip');
     }
 
     public function test_S_334_8_8_owner_private_clears_the_old_range_when_the_dates_change(): void
@@ -408,6 +511,76 @@ class PageAnswersTest extends ItemPagesTestCase
         $out = $this->run_($html, ['only' => '/owner/private/', 'answers' => [self::fresh(), self::fresh('Old') + ['hold' => 'a'], $ok, self::fresh('New', null, 'id-2')], 'steps' => ['load', 'start', 'edit', 'save', 'release:a', 'close']]);
         $this->assertSame([['A'], ''], [$out[4]['names'], $out[4]['snapshotUntil']]);
         $this->assertSame([['New'], 3, '10:10'], [end($out)['names'], end($out)['fetches'], end($out)['snapshotUntil']]);
+    }
+
+    #[DataProvider('pages')]
+    public function test_S_334_9_11_no_snapshot_is_saved_while_a_change_of_the_edit_window_is_being_saved(string $url): void
+    {
+        $html = $this->html($url);
+        $why = 'A change is being saved.';
+        $ok = ['status' => 200, 'body' => ['ok' => true]];
+        $run = fn (array $saves, array $steps, array $answers = []) => $this->run_($html, ['only' => '/owner/private/item-summary', 'answers' => array_merge([self::fresh()], $answers ?: [self::fresh('New', null, 'id-2'), self::fresh('New', null, 'id-3')]),
+            'named' => ['item-setting' => $saves, '/owner/private/snapshots' => [self::SAVED, self::SAVED]], 'steps' => $steps, 'vars' => ['changesSaving', 'reloadDue']]);
+
+        // Each of the three saves, from its start, also after the window is closed. A slow save has no time limit.
+        foreach (['rts', 'promo', 'cogs'] as $scope) {
+            $out = $run([$ok + ['hold' => 'a']], ['load', 'edit', "start-save:$scope", 'close', 'snapshot', 'pass:400', 'release:a', 'pass:1']);
+            $this->assertSame(['', ''], [$out[0]['snapshotWhy'], $out[1]['snapshotWhy']], 'an open window alone changes nothing');
+            foreach ([2, 3, 4, 5] as $i) $this->assertSame([$why, 1, 1], [$out[$i]['snapshotWhy'], ($out[$i]['vars']['changesSaving'] ?? null), $out[$i]['fetches']], "$scope, step $i");
+            $this->assertSame(['10:10', 0], [$out[2]['snapshotUntil'], $out[4]['posts']], 'the record is still there, but nothing is sent');
+            $this->assertSame(['', 'Snapshot: the numbers are still loading.', 0], [$out[6]['snapshotUntil'], $out[6]['snapshotWhy'], ($out[6]['vars']['changesSaving'] ?? null)], 'it may have been saved');
+            $this->assertSame([2, ['New'], '', '10:10'], [$out[7]['fetches'], $out[7]['names'], $out[7]['snapshotWhy'], $out[7]['snapshotUntil']], 'loaded again');
+            $this->assertStringNotContainsString('refresh', $out[7]['lastUrl']);
+        }
+
+        // Refused: nothing has changed, so the same numbers can be saved again, and nothing loads.
+        foreach ([['status' => 422, 'body' => ['message' => 'no']], ['status' => 419, 'body' => ['message' => 'CSRF token mismatch.']], ['status' => 403, 'raw' => '<html>'], ['status' => 200, 'body' => ['ok' => false]]] as $refused) {
+            $out = $run([$refused + ['hold' => 'a']], ['load', 'edit', 'start-save:rts', 'close', 'release:a', 'pass:60']);
+            $this->assertSame($why, $out[3]['snapshotWhy']);
+            $this->assertSame(['', '10:10', 0, 1], [$out[4]['snapshotWhy'], $out[4]['snapshotUntil'], ($out[4]['vars']['changesSaving'] ?? null), end($out)['fetches']]);
+        }
+        // Unknown: it may have been saved.
+        foreach ([['status' => 500, 'body' => ['message' => 'x']], ['status' => 502, 'raw' => '<html>'], ['status' => 200, 'raw' => '<html>'], ['reject' => true]] as $unknown) {
+            $out = $run([$unknown + ['hold' => 'a']], ['load', 'edit', 'start-save:cogs', 'close', 'release:a', 'pass:1']);
+            $this->assertSame([$why, '', 'Snapshot: the numbers are still loading.', 0], [$out[3]['snapshotWhy'], $out[4]['snapshotUntil'], $out[4]['snapshotWhy'], ($out[4]['vars']['changesSaving'] ?? null)]);
+            $this->assertSame([2, '10:10', ''], [$out[5]['fetches'], $out[5]['snapshotUntil'], $out[5]['snapshotWhy']]);
+        }
+
+        // Several at once, also for two rows: Save stays off until the last result, and the numbers load again only then.
+        $three = fn (array $a, array $b, array $c) => [$a + ['hold' => 'a'], $b + ['hold' => 'b'], $c + ['hold' => 'c']];
+        $steps = ['load', 'edit', 'start-save:rts', 'start-save:promo', 'close', 'edit-other', 'start-save:cogs', 'close'];
+        foreach ([['a', 'b', 'c'], ['c', 'b', 'a'], ['b', 'c', 'a']] as $order) {
+            $out = $run($three($ok, ['status' => 422, 'body' => ['message' => 'no']], ['reject' => true]), array_merge($steps, ["release:$order[0]", 'pass:60', "release:$order[1]", 'pass:60', "release:$order[2]", 'pass:1']));
+            $left = 3;
+            foreach ([8, 9, 10, 11] as $i) {
+                if (in_array($i, [8, 10], true)) $left--;
+                $this->assertSame([$why, $left, 1], [$out[$i]['snapshotWhy'], ($out[$i]['vars']['changesSaving'] ?? null), $out[$i]['fetches']], implode($order) . ", step $i");
+            }
+            $this->assertSame([0, 2, '10:10', ''], [($out[13]['vars']['changesSaving'] ?? null), $out[13]['fetches'], $out[13]['snapshotUntil'], $out[13]['snapshotWhy']], implode($order));
+        }
+        // All refused: the same numbers stay savable.
+        $no = ['status' => 422, 'body' => ['message' => 'no']];
+        $out = $run($three($no, $no, $no), array_merge($steps, ['release:a', 'release:b', 'release:c', 'pass:60']));
+        $this->assertSame([1, '10:10', ''], [end($out)['fetches'], end($out)['snapshotUntil'], end($out)['snapshotWhy']]);
+
+        // A window that is closed while another save goes on doesn't load in between. A window that is open again isn't
+        // reloaded under, and the numbers load when it closes.
+        $out = $run([$ok, $ok + ['hold' => 'b']], ['load', 'edit', 'start-save:rts', 'start-save:promo', 'close', 'pass:60', 'release:b', 'pass:1']);
+        $this->assertSame([1, 1, 2, ''], [$out[4]['fetches'], $out[5]['fetches'], $out[7]['fetches'], $out[7]['snapshotWhy']]);
+        $out = $run([$ok + ['hold' => 'a']], ['load', 'edit', 'start-save:rts', 'close', 'edit-other', 'release:a', 'pass:60', 'close', 'pass:1']);
+        $this->assertSame([1, 2, ''], [$out[6]['fetches'], $out[8]['fetches'], $out[8]['snapshotWhy']]);
+
+        // An answer to a load that began before the result never counts, whatever comes first. With a note at the same
+        // time, both have to end.
+        $out = $run([$ok + ['hold' => 's']], ['load', 'edit', 'start-save:rts', 'close', 'start', 'release:l', 'release:s', 'pass:1'], [self::fresh('During', null, 'id-x') + ['hold' => 'l'], self::fresh('New', null, 'id-2')]);
+        $this->assertSame([['During'], $why], [$out[5]['names'], $out[5]['snapshotWhy']]);
+        $this->assertSame([['New'], 3, '10:10', ''], [$out[7]['names'], $out[7]['fetches'], $out[7]['snapshotUntil'], $out[7]['snapshotWhy']]);
+        $out = $run([$ok + ['hold' => 's']], ['load', 'edit', 'start-save:rts', 'close', 'start', 'release:s', 'release:l', 'pass:1'], [self::fresh('During', null, 'id-x') + ['hold' => 'l'], self::fresh('New', null, 'id-2')]);
+        $this->assertSame([['New'], 3, ''], [$out[7]['names'], $out[7]['fetches'], $out[7]['snapshotWhy']]);
+        $out = $this->run_($html, ['only' => '/owner/private/item-summary', 'answers' => [self::fresh(), self::fresh('New', null, 'id-2')], 'named' => ['item-setting' => [$ok + ['hold' => 's']], '/owner/private/action' => [self::NOTE + ['hold' => 'n']]],
+            'steps' => ['load', 'edit', 'start-save:rts', 'close', 'start-note:my note', 'note-close', 'release:s', 'pass:60', 'release:n', 'pass:1']]);
+        $this->assertSame(['Snapshot: a note is being saved.', 1], [$out[7]['snapshotWhy'], $out[7]['fetches']]);
+        $this->assertSame([2, ''], [$out[9]['fetches'], $out[9]['snapshotWhy']]);
     }
 
     // ── /item/photo and the old layout after an error ────────────────────

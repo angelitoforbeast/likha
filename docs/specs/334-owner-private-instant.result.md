@@ -68,6 +68,18 @@ All findings are right, and each code fix has a test that fails on fb215763. H i
 4. **Pages (A1, A3, A7, A8):** one `hasNumbers()` for the complete answer of the selected range. A load of another range clears everything of the old one, also HOLD, stock and skipped pages. A clock counts visible time in 1 s steps, also during requests. After a note save, a delete or an unclear answer, earlier answers are ignored, the snapshot id is dropped, and the page loads again when no window is open. The edit window follows the same rule.
 5. **A9, A10:** as decided. A4 and A6 are only text.
 
+### Plan for amendment 334-4 (written before its code)
+
+I checked F1, F2, F5 and F6 in the code of d3c9eb2f first. **All four are right**, and each has tests that fail there.
+
+1. **F1:** a load's 202 clears the numbers right after its time-limit check. The question of an update (`pollUpdate`) stays as it is.
+2. **Found with F1, and caused by this work:** /item's stock and quote editors are inside a row and count as "editing", which pauses the waiting. After a date change (334-3) their row is gone, so nobody can close them and the page never asks again. F1 would do the same for the same dates. They count only while numbers are on the screen. What was typed comes back with the row.
+3. **F2:** one shared reader for both pages (`item/_hold_js`): only an `ok: true` answer with HTTP 2xx, whose `items` is a list of real names and whole numbers from 0. /item has the states `loading`, `loaded` and `failed`. An unknown HOLD is `null`, never 0. **After a failure, the older HOLD of the same dates is removed too.** That's simpler and safer than a label on each number. While the same dates load again, the known HOLD stays, as the rows do. /item/photo makes no list without a valid HOLD, and stops "Calculating..." as soon as HOLD has failed.
+4. **The other optional requests:** the only other one that this work affects is **stock**. 334-3 clears it on a date change, so a failure then makes "To order now" say "nothing urgent" and the category text say "Loading…" for ever. Both will name it. The rest are the same at 548d702e, and the result lists them.
+5. **F5:** a counter for the saves of the edit window, from their request until their result. After a result that may have saved, only A8's reload loads again (no extra load beside it). The inline row save (`save()`) has no caller on either page.
+6. **F6:** after it has the lock, the warm reads the range's entry again, and leaves the range out if it's gone.
+7. **Release checks:** rewritten as blocks to paste. A script checks each one here. None is run on a server.
+
 ## What shipped
 
 **Commits in order** (the Incepxion cherry-pick takes them in this order, after specs 326 and 332):

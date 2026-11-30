@@ -615,6 +615,172 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->assertNull($done(), 'and the list is gone after another 15 minutes');
     }
 
+    // ── The list of ranges changes while the warm works on the first one ──
+
+    private const FIRST = ['start_date' => '2026-10-30', 'end_date' => '2026-11-05'];
+    private const SECOND_LABEL = '2026-11-22|' . self::END;
+
+    private static function second(): array
+    {
+        return Cache::get('owner_private:days:done:' . md5(self::SECOND_LABEL)) ?? [];
+    }
+
+    /**
+     * Two ranges without common days are asked for, and the newer one is read first. $between runs during its read:
+     * after the warm has copied the list, and before it takes the second range's lock. Returns what the warm did.
+     */
+    private function between(callable $between): array
+    {
+        config(['owner_private.inline_seconds' => 0]);   // the warm reads the first range, not its request
+        $this->later(0, 1);
+        SummaryDays::adsChanged(['2026-11-02']);
+        $this->assertContains($this->open(self::FIRST)->getStatusCode(), [200, 202]);
+        $labels = array_keys(SummaryDays::wanted());
+        $this->assertSame(['2026-10-30|2026-11-05', self::SECOND_LABEL], $labels, 'the case itself');
+        $ran = false;
+        $this->after('ads_manager_reports', function () use ($between, &$ran) {
+            $ran = true;
+            $between();
+        });
+        $out = (new SummaryDays())->warm(240);
+        $this->assertTrue($ran, 'the case itself');
+
+        return $out;
+    }
+
+    public function test_S_334_9_12_a_web_read_between_the_warms_copy_of_the_list_and_the_lock_still_counts(): void
+    {
+        $this->seedDataset();
+        $query = self::views()['ceo-7'][1];
+        config(['owner_private.inline_seconds' => 0]);
+        $asked = $this->open($query)->assertStatus(202)->json('update.since');
+        $web = [];
+        $out = $this->between(function () use ($query, $asked, &$web) {
+            // A request reads the first days of the second range, then its time is over.
+            config(['owner_private.inline_seconds' => 0.5]);
+            $slow = true;
+            DB::listen(function ($q) use (&$slow) {
+                if (!$slow || !$q->bindings || !self::names($q->sql, ['ads_manager_reports']) || str_contains($q->sql, 'sqlite_master')) return;
+                $slow = false;
+                usleep(600_000);
+            });
+            $this->open($query + ['asked' => $asked])->assertStatus(202);
+            config(['owner_private.inline_seconds' => 0]);
+            $web = SummaryDays::wanted()[self::SECOND_LABEL]['reads'];
+        });
+        $this->assertNotEmpty($web, 'the case itself');
+        $this->assertSame(0, $out[self::SECOND_LABEL]['missing']);
+        $this->assertSame([], array_diff($web, self::second()['reads']), 'the reads of the request are in the list');
+        // A day that the request read, and one that the warm read, change again.
+        SummaryDays::ordersChanged([self::END]);
+        SummaryDays::touch(['jnt'], [self::END]);
+        $this->assertContains(Cache::get(self::entryKey('orders', self::END))['n'], $web, 'the case itself');
+        $this->save($this->body($this->assertNewer($this->open($query + ['asked' => $asked]), true)))->assertOk();
+        // A day that something else read after the start is still refused.
+        SummaryDays::adsChanged(['2026-11-25']);
+        (new SummaryDays())->load(['ads' => ['2026-11-25']], 60.0, PHP_INT_MAX);
+        $this->assertNewer($this->open($query + ['asked' => $asked]), false);
+    }
+
+    public function test_S_334_9_12_a_new_update_between_the_warms_copy_of_the_list_and_the_lock_is_the_one_that_is_read(): void
+    {
+        $query = $this->ready('ceo-7');
+        $ads = '2026-11-25';
+        $begin = function () use ($query): string {
+            $this->later(1);
+            SummaryDays::ordersChanged([self::END]);
+
+            return $this->open($query)->assertOk()->json('update.since');
+        };
+        // While the first update waits, another read makes a changed day current. Then a new update begins. $after runs
+        // between its start and the warm's lock.
+        $run = function (?callable $after = null) use ($query, $ads, $begin): array {
+            Cache::forget('owner_private:days:wanted');
+            $first = $begin();
+            $old = SummaryDays::wanted()[self::SECOND_LABEL];
+            $new = null;
+            $now = null;
+            $out = $this->between(function () use ($query, $ads, $after, &$new, &$now) {
+                SummaryDays::adsChanged([$ads]);
+                (new SummaryDays())->load(['ads' => [$ads]], 60.0, PHP_INT_MAX);
+                SummaryDays::ordersChanged([self::END]);
+                $new = $this->open($query)->assertOk()->json('update.since');
+                $now = SummaryDays::wanted()[self::SECOND_LABEL];
+                if ($after) $after();
+            });
+            $this->assertGreaterThan(SummaryDays::ticketOf($first), SummaryDays::ticketOf($new), 'the case itself');
+            $this->assertNotSame($old['key'], $now['key'], 'the case itself');
+            $this->assertIsArray($out[self::SECOND_LABEL]);
+
+            return [$first, $new, $now];
+        };
+
+        [$first, $new, $now] = $run();
+        $this->assertSame($now['from'], self::second()['from'], 'the start of the new update');
+        $this->assertArrayNotHasKey(self::SECOND_LABEL, SummaryDays::wanted(), 'one run has finished it');
+        SummaryDays::ordersChanged([self::END]);
+        $this->save($this->body($this->assertNewer($this->poll($query, $new), true, 'all of the new update')))->assertOk();
+        $this->assertNewer($this->poll($query, $first), true, 'the older tab has the same rows, all of the new update');
+
+        // A day that changes, or that others read, after the new update's start isn't part of it, under either id.
+        foreach ([
+            'changed, and not read' => fn () => SummaryDays::adsChanged([$ads]),
+            'read by others' => function () use ($ads) {
+                SummaryDays::adsChanged([$ads]);
+                (new SummaryDays())->load(['ads' => [$ads]], 60.0, PHP_INT_MAX);
+            },
+        ] as $what => $after) {
+            [$first, $new] = $run($after);
+            SummaryDays::ordersChanged([self::END]);
+            foreach ([$first, $new, '1.'] as $id) {
+                $res = $this->poll($query, $id);
+                if ($res->getStatusCode() === 200) $this->assertNull($res->json('update.snapshot'), "$what, $id");
+            }
+            $this->assertNewer($this->poll($query, $new), false, $what);
+        }
+    }
+
+    public function test_S_334_9_12_a_range_whose_update_ended_between_the_warms_copy_of_the_list_and_the_lock_is_left_out(): void
+    {
+        $query = $this->ready('ceo-7');
+        $this->later(1);
+        SummaryDays::ordersChanged([self::END]);
+        $since = $this->open($query)->assertOk()->json('update.since');
+        $done = null;
+        $read = null;
+        $out = $this->between(function () use (&$done, &$read) {
+            // Another run finishes the second range's update. (The first range is locked.) Then days change again.
+            $other = (new SummaryDays())->warm(240);
+            $this->assertSame('busy', $other['2026-10-30|2026-11-05']);
+            $this->assertGreaterThan(0, $other[self::SECOND_LABEL]['computed']);
+            $this->assertArrayNotHasKey(self::SECOND_LABEL, SummaryDays::wanted());
+            $done = self::second();
+            SummaryDays::touch(['orders', 'ads'], [self::END]);
+            $read = Cache::get(self::entryKey('orders', self::END))['n'];
+        });
+        $this->assertSame(['2026-10-30|2026-11-05'], array_keys($out), 'nothing is done for it');
+        $this->assertNotEmpty($done['reads']);
+        $this->assertSame([$done, $read], [self::second(), Cache::get(self::entryKey('orders', self::END))['n']]);
+        $this->assertArrayNotHasKey(self::SECOND_LABEL, SummaryDays::wanted(), 'and it isn\'t put back');
+        $this->assertNewer($this->poll($query, $since), true, 'the update that ended can still be saved');
+
+        // The update is over, but its range is still in the list: a request has read its last day. Its list stays.
+        Cache::flush();
+        config(['owner_private.inline_seconds' => 0]);
+        $asked = $this->open($query)->assertStatus(202)->json('update.since');
+        $out = $this->between(function () use ($query, $asked, &$done) {
+            config(['owner_private.inline_seconds' => 600]);
+            $this->open($query + ['asked' => $asked])->assertOk();
+            config(['owner_private.inline_seconds' => 0]);
+            $done = self::second();
+            SummaryDays::touch(['orders', 'ads'], [self::END]);
+        });
+        $this->assertSame(0, $out[self::SECOND_LABEL]['computed'] ?? 0, 'nothing is read for it');
+        $this->assertNotEmpty($done['reads']);
+        $this->assertSame($done, self::second());
+        $this->assertNewer($this->open($query + ['asked' => $asked]), true);
+    }
+
     public function test_S_334_9_7_without_the_servers_list_of_reads_nothing_newer_is_saved(): void
     {
         [$query, $since] = $this->changedToday();

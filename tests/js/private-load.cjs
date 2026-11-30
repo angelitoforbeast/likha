@@ -11,12 +11,14 @@
 // runs each timer at its own time, "expand" opens a row's note in the table, "save-note:<text>" saves an action note on
 // the first row and closes its window, "start-note:<text>" starts that save (the window stays open), "save-ceo:<text>"
 // and "save-claude:<text>" save those notes, "change-row" changes a row on the page, "start-init" is "init" without waiting for it, "click-again" presses Load again, "copy" and "copy-item:<name>" the copy
-// buttons. "timers" also moves the clock by the longest timer. The timer that counts the waiting time (runClock) isn't
+// buttons, "load-hold" presses Load HOLD again, "pick-list:<key>" picks a sourcing list, "load-list" loads the list of /item/photo, "stock-edit:<item>" opens the stock editor in its row, "start-save:<rts,
+// promo or cogs>" starts that save of the open edit window, "edit-other" opens the window for another row. "timers" also moves the clock by the longest timer. The timer that counts the waiting time (runClock) isn't
 // in timers: it is in counting.
 // Since the status lines of /item and /item/photo, more input: {component: "photoList"} (default "privateUI"), {only:
 // "item-summary"} (the answers are only for these addresses, others get {} or {others: ...}), {vars: [...]} (more
 // properties to record), {set: {...}} (properties set at the start), {named: {"/item/data": [{hold: "h", body}]}}
-// (answers for other addresses, in order).
+// (answers for other addresses, in order; also {raw} and {reject}), {evals: {name: "expression"}} (the page's own
+// expressions, evaluated with row and G = the first item, as its templates do).
 // No assertions here: the expected states live in the PHPUnit class that calls it.
 const fs = require('fs');
 const vm = require('vm');
@@ -59,7 +61,7 @@ const fetchStub = (url, options) => {
     const a = named[name].shift();
     const answer = () => {
       if (a.reject) throw new TypeError('Failed to fetch');
-      return { ok: (a.status || 200) < 300, status: a.status || 200, json: async () => a.body };
+      return { ok: (a.status || 200) < 300, status: a.status || 200, json: async () => (a.raw !== undefined ? JSON.parse(a.raw) : a.body) };
     };
     return a.hold ? new Promise((resolve) => { held[a.hold] = resolve; }).then(answer) : Promise.resolve().then(answer);
   }
@@ -102,7 +104,7 @@ vm.runInContext(main + '\n;self.__ui = ' + component + '();', page);
 const ui = page.__ui;
 ui.$nextTick = (fn) => fn && fn();
 for (const [k, v] of Object.entries(input.set || {})) {
-  if (k === 'holdMap') ui.loadHold = async () => {};   // keeps the HOLD items of the test
+  if (k === 'holdMap') { ui.loadHold = async () => {}; ui.holdState = 'loaded'; }   // keeps the HOLD items of the test
   ui[k] = v;
 }
 // Every value the page gives to rows and to loading, so an empty table or a spinner shows even for a moment.
@@ -112,8 +114,14 @@ for (const [name, log] of [['rows', (v) => rowSets.push(v.length)], ['loading', 
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 
+page.__eval = (expression) => {
+  const group = typeof ui.itemGroups === 'function' ? ui.itemGroups()[0] : undefined;
+  return vm.runInContext('(function (ui, row, G) { with (ui) { return (' + expression + '); } })', page)(ui, group, group);
+};
+
 const state = () => {
   const out = {
+  evals: Object.fromEntries(Object.entries(input.evals || {}).map(([k, v]) => [k, page.__eval(v)])),
   calculating: !!ui.calculating,
   progress: typeof ui.calcProgress === 'function' ? ui.calcProgress() : null,
   loadError: ui.loadError || '',
@@ -164,6 +172,16 @@ const state = () => {
     }
     if (step === 'save') await ui.submitScoped('rts');
     if (step === 'start-save') { ui.submitScoped('rts'); await settle(); }
+    if (step.startsWith('start-save:')) {
+      Object.assign(ui.edit, { comment: 'why', promo: 'NONE', unit_cost: '10' });
+      ui.submitScoped(step.slice(11));
+      await settle();
+    }
+    if (step === 'edit-other') ui.openEditModal({ page_name: 'Pahina Beta', item_name: '1 x Quillex Fan', orders: 3, price: 399, rts_pct: 20 }, null);
+    if (step.startsWith('pick-list:')) ui.setWorklist(step.slice(10));
+    if (step === 'load-list') { ui.loadAll(); await settle(); }
+    if (step === 'load-hold') { ui.loadHold(); await settle(); }
+    if (step.startsWith('stock-edit:')) ui.openStockEdit(step.slice(11), null);
     if (step === 'snapshot') await ui.saveSnapshot();
     if (step === 'close') await ui.closeEditModal();
     if (step === 'note') ui.openActionModal(ui.rows[0]);
