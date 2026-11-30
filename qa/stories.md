@@ -5419,3 +5419,22 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 | S-328.4.1 | happy | Add button, label, colour, exits and their labels, help text; IF left and THEN right from 1024 px, stacked below; variable chips go into the text box; the script and the server give the same ports | `ConditionSetEditorTest::test_S_328_4_1_*` | 2026-11-30 pass (full suite, b583b867) |
 | S-328.4.2 | happy | Switching THEN shows only its inputs; Done, Undo, Redo, Duplicate and a reload keep the rows; a duplicated box has working wires of its own | `ConditionSetEditorTest::test_S_328_4_2_*` | 2026-11-30 pass (full suite, b583b867) |
 | S-328.4.3 | edge | The card shows the own exits as labelled exits and the number of rows per field, in at most 4 summary lines | `ConditionSetEditorTest::test_S_328_4_3_*` | 2026-11-30 pass (full suite, b583b867) |
+
+## Slice 331 – Chatblast page-ready check reads less
+
+### S-331.1 Same answer, less reading (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-331.1.1 | happy | A page Ready by its test send, and one Ready by the passed check → Ready from reason() and states(), no query on botcake_messages | `ChatblastReadyReadTest::test_S_331_1_1_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.2 | happy | A real send is the only proof → Ready after one spelling lookup and one existence read; the same second counts, a second before does not; with no stored message, only the lookup | `test_S_331_1_2_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.3 | negative | Failed check, other flow ID, other field ID, none delivered → the same text, no query on botcake_messages. The settings screen still gets the last_send of a page with an X (the browser works out Ready again after Test clears it) | `test_S_331_1_3_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.4 | negative | Test rows, broadcasts, rows that were not sent and rows with no queued_at → never proof | `test_S_331_1_4_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.5 | edge | No setup, only a test or a check, the all-pages name → as before with no read; no botcake_messages table → no real send; a setup row with no time → any real send is proof | `test_S_331_1_5_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.6 | edge | Case, spaces at either end, repeated spaces, a tab → each counts in reason() and states() exactly where it did. With a collation like production's: accents, and a spelling that DISTINCT hides behind an equal one, as before. A page name of digits is bound as text | `test_S_331_1_6_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.7 | edge | 504 pages (setup × check × test × sends) on plain SQLite and on a collation like production's → reason() and states() give the answers of 30efeeca's code | `test_S_331_1_7_*`, `Support/BaseChatblastReady` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+
+### S-331.2 Load (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-331.2.1 | happy | 20 sends to one page with an empty cache → one lookup and one read; the next 20 within 60 s → none; after the cache expires → one of each again | `test_S_331_2_1_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.2.2 | edge | 31 pages → states() runs 2 queries on botcake_messages (also for the settings screen); no query has a function around page_name; SQLite searches the read through an index that starts with page_name | `test_S_331_2_2_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
