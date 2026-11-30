@@ -33,15 +33,19 @@ const CSS = `*{box-sizing:border-box}body{margin:0;font:14px system-ui;color:#11
 // Before the page's own scripts: later parts (and automatic Checks) wait until they are let through, and every call is listed.
 const HOLD = `(() => {
     const real = window.fetch.bind(window), waiting = [];
-    window.__t = {mode: {stats: 'hold', checks: 'hold', new_ads: 'hold', check: 'hold'}, calls: [],
+    window.__t = {mode: {stats: 'hold', checks: 'hold', new_ads: 'hold', check: 'hold', post: 'pass'}, answer: {}, calls: [], posts: [],
         set(mode) { Object.assign(this.mode, mode); for (const w of waiting.splice(0)) w(); }, waiting: () => waiting.length};
     window.fetch = async (u, o = {}) => {
+        if ((o.method || 'GET') === 'POST') __t.posts.push([new URL(u, location.href).pathname, o.body]);
+        // A person's Check again (POST /chatbot/check) that the server can't answer.
+        if ((o.method || 'GET') === 'POST' && new URL(u, location.href).pathname === '/chatbot/check' && __t.mode.post === 'fail') return new Response('{"message":"made-up failure"}', {status: 500});
         const q = new URL(u, location.href), what = q.pathname === '/chatbot/data/extra' ? q.searchParams.get('part') : q.pathname === '/chatbot/check' && (o.method || 'GET') === 'GET' ? 'check' : null;
         __t.calls.push(what || q.pathname + q.search);
         if (!what) return real(u, o);
         while (__t.mode[what] === 'hold') {
             await new Promise((ok, no) => { waiting.push(ok); o.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))); });
         }
+        if (__t.answer[what]) return new Response(JSON.stringify(__t.answer[what]), {status: 200, headers: {'Content-Type': 'application/json'}});
         return __t.mode[what] === 'fail' ? new Response('{"message":"made-up failure"}', {status: 500}) : real(u, o);
     };
 })();`;
@@ -157,7 +161,73 @@ async function main() {
     await toValues();
     await shot(phone, '337-5-phone-failed.png');
 
-    const errors = [page, failed, phone].flatMap(p => p.errors).filter(e => !/tailwind|alpine/i.test(e));
+    // 5. Amendment 1: an image-link editor and the text dialog are open while the Checks arrive (A3).
+    const result = (status, reasons = []) => ({status, reasons, warnings: [], notes: [], content: null, unchecked: 0, checked_at: '2026-12-01 08:00'});
+    const names = n => Array.from({length: n}, (_, i) => 'Perf Page ' + String(i + 1).padStart(3, '0'));
+    const ALL = names(180);
+    const canned = fn => JSON.stringify(Object.fromEntries(ALL.map((p, i) => [p, fn(i)])));
+    const edit = await open();
+    await edit.ev(`(() => { __t.answer.checks = ${canned(() => result('ok'))}; ${row(PAGE)}.querySelector('td[data-key="picture"] .cb-edit').click(); return true; })()`);
+    const box0 = await edit.ev(`(() => { const b = ${row(PAGE)}.querySelector('td[data-key="picture"] input'); window.__box = b; return {open: !!b, focus: document.activeElement === b}; })()`);
+    await edit.ev(`__t.set({checks: 'pass'})`);
+    await edit.waitFor(`${row(PAGE)}.querySelector('td[data-check]').innerText.includes('All values pass')`);
+    const box1 = await edit.ev(`({same: ${row(PAGE)}.querySelector('td[data-key="picture"] input') === window.__box, focus: document.activeElement === window.__box})`);
+    await edit.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+    await edit.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+    await sleep(500);
+    const box2 = await edit.ev(`({left: !!${row(PAGE)}.querySelector('td[data-key="picture"] input'), pencil: !!${row(PAGE)}.querySelector('td[data-key="picture"] .cb-edit')})`);
+    await edit.ev(`(() => { __t.posts.length = 0; ${row(PAGE)}.querySelector('td[data-key="picture"] .cb-edit').click(); return true; })()`);
+    await edit.send('Input.insertText', {text: 'https://example.test/after-the-check.jpg'});
+    await edit.waitFor(`__t.posts.some(([p, b]) => p === '/chatbot/cell' && b.includes('after-the-check'))`, 15000).catch(() => {});
+    const cellPosts = await edit.ev(`__t.posts.filter(([p]) => p === '/chatbot/cell').length`);
+    check('an image-link editor open while the Checks arrive: it stays, Escape closes it, and a new edit is saved', box0.open && box0.focus && box1.same && box1.focus && !box2.left && box2.pencil && cellPosts > 0, [box0, box1, box2, cellPosts]);
+    const dlg = await open();
+    await dlg.ev(`(() => { __t.answer.checks = ${canned(() => result('ok'))}; ${row(PAGE)}.querySelector('td[data-key="price"] .cb-edit').click(); return true; })()`);
+    await dlg.waitFor('!document.querySelector("#long").classList.contains("hidden")');
+    const d1 = await dlg.ev(`(() => { window.__r = ${row(PAGE)}; return document.activeElement.value; })()`);
+    await dlg.ev(`__t.set({checks: 'pass'})`);
+    await dlg.waitFor(`${row(PAGE)}.querySelector('td[data-check]').innerText.includes('All values pass')`);
+    const d2 = await dlg.ev(`({value: document.activeElement.value, id: document.activeElement.id, open: !document.querySelector('#long').classList.contains('hidden'), same: window.__r === ${row(PAGE)}})`);
+    check('the text dialog open while the Checks arrive: the dialog, its text, the focus and the row stay', d2.open && d2.value === d1 && d2.id === 'long-text' && d2.same, [d1, d2]);
+
+    // 6. Amendment 1: a person's Check fails, and then a save must be sent (A1).
+    const broken = await open();
+    await broken.ev(`(() => { __t.answer.checks = ${canned(() => result('ok'))}; __t.set({checks: 'pass', stats: 'pass', new_ads: 'pass'}); return true; })()`);
+    await broken.waitFor(`${row(PAGE)}.querySelector('td[data-check]').innerText.includes('Check again')`, 60000);
+    await broken.ev(`(() => { __t.mode.post = 'fail'; [...${row(PAGE)}.querySelectorAll('td[data-check] button')].find(b => b.textContent === 'Check again').click(); return true; })()`);
+    await broken.waitFor(`${row(PAGE)}.querySelector('td[data-check]').innerText.includes('Could not check')`, 15000).catch(() => {});
+    const err = await broken.ev(`(() => { const t = ${row(PAGE)}.querySelector('td[data-check]').innerText; __t.mode.post = 'pass'; __t.posts.length = 0; ${row('Perf Page 002')}.querySelector('td[data-key="price"] .cb-edit').click(); return t; })()`);
+    await broken.waitFor('!document.querySelector("#long").classList.contains("hidden")');
+    await broken.send('Input.insertText', {text: '7'});
+    await broken.waitFor(`__t.posts.some(([p]) => p === '/chatbot/cell')`, 15000).catch(() => {});
+    const sent = await broken.ev(`__t.posts.filter(([p]) => p === '/chatbot/cell').length`);
+    await broken.ev(`(() => { const q = document.querySelector('#f-q'); q.value = 'Page 17'; q.dispatchEvent(new Event('input', {bubbles: true})); return true; })()`);
+    await sleep(300);
+    const visibleRows = await broken.ev(`[...document.querySelectorAll('#cb-table tbody tr[data-page]')].filter(t => !t.hidden).length`);
+    check('a failed Check: its error and Check again are shown, the next save is sent, and search hides rows', err.includes('Could not check (500)') && err.includes('Check again') && sent > 0 && visibleRows === 10, [err, sent, visibleRows]);
+
+    // 7. Amendment 1: Select all during a reload with a Check filter on (A4).
+    const filter = await open();
+    await filter.ev(`(() => { __t.answer.checks = ${canned(i => i === 0 || i === 5 ? result('x', ['Missing: Price']) : result('ok'))}; __t.set({checks: 'pass', stats: 'pass', new_ads: 'pass'}); return true; })()`);
+    await filter.waitFor(`${row(PAGE)}.querySelector('td[data-check]').innerText.length > 0 && !${row(PAGE)}.querySelector('td[data-check]').innerText.includes('Calculating')`, 60000);
+    await filter.ev(`(() => { document.querySelector('button[aria-label="Filter Check"]').click(); return true; })()`);
+    await filter.ev(`(() => { for (let n = 0; n < 12; n++) { const l = [...document.querySelectorAll('#hf-list label')].find(x => x.querySelector('input').checked !== (x.textContent === 'x')); if (!l) break; l.querySelector('input').click(); } document.querySelector('#hf-close').click(); return true; })()`);
+    const listed = `[...document.querySelectorAll('#cb-table tbody tr[data-page]')].filter(t => !t.hidden && !t.classList.contains('ag-sub')).map(t => t.dataset.page)`;
+    await filter.waitFor(`(${listed}).length === 2`, 15000).catch(() => {});
+    const before7 = await filter.ev(listed);
+    // A pasted value is saved, which reloads the list; the parts are held back again.
+    await filter.ev(`(() => { __t.set({checks: 'hold', stats: 'hold', new_ads: 'hold'}); __t.calls.length = 0; const td = ${row(PAGE)}.querySelector('td[data-key="quantity"]'); td.click();
+        const data = new DataTransfer(); data.setData('text/plain', String(Date.now() % 90 + 2)); td.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); document.querySelector('#bar-save').click(); return true; })()`);
+    await filter.waitFor(`__t.calls.includes('checks') && ${row(PAGE)}.querySelector('td[data-check]').innerText.includes('Calculating')`, 60000);
+    const during7 = await filter.ev(listed);
+    await filter.ev(`document.querySelector('#sel-all').click()`);
+    await sleep(300);
+    const picked7 = await filter.ev(`({apply: document.querySelector('#bulk-apply').textContent, ticked: [...document.querySelectorAll('.cb-pick')].filter(b => b.checked).map(b => b.closest('tr').dataset.page)})`);
+    await shot(filter, '337-6-select-all-while-checks-load.png');
+    check('Select all during a reload with a Check filter on: only the pages that matched', JSON.stringify(before7) === JSON.stringify([ALL[0], ALL[5]]) && JSON.stringify(during7) === JSON.stringify(before7)
+        && picked7.apply === 'Apply to 2 selected' && JSON.stringify(picked7.ticked.sort()) === JSON.stringify([ALL[0], ALL[5]]), [before7, during7, picked7]);
+
+    const errors = [page, failed, phone, edit, dlg, broken, filter].flatMap(p => p.errors).filter(e => !/tailwind|alpine/i.test(e));
     check('no script errors', errors.length === 0, errors.slice(0, 3));
     cdp.close();
     stop();

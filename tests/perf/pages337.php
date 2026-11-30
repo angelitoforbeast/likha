@@ -124,19 +124,23 @@ $queries = [];
 DB::listen(function ($e) use (&$queries) { $queries[] = [$e->sql, $e->time, $e->bindings]; });
 
 // The new ads calculations of this process: [page, start, end], to see if two processes ever calculate one page at once.
+// $slow->s: how long a page takes that isn't in the cache of seen ads yet (a slow database, without its load).
 $calculated = new ArrayObject;
+$slow = (object) ['s' => 0.0];
 if ($new) {
-    $app->bind(AdGroups::class, fn ($app) => new class($app->make(PageSettings::class), $calculated) extends AdGroups
+    $app->bind(AdGroups::class, fn ($app) => new class($app->make(PageSettings::class), $calculated, $slow) extends AdGroups
     {
-        public function __construct(PageSettings $settings, private ArrayObject $calculated)
+        public function __construct(private PageSettings $own, private ArrayObject $calculated, private stdClass $slow)
         {
-            parent::__construct($settings);
+            parent::__construct($own);
         }
 
         public function newUnassignedWithin(string $page, Closure $beforeRead): int
         {
             $start = microtime(true);
             try {
+                if ($this->slow->s > 0 && !Cache::has('chatbot-adgroups:seen:v3:' . sha1($this->own->pageKey($page)))) usleep((int) ($this->slow->s * 1e6));
+
                 return parent::newUnassignedWithin($page, $beforeRead);
             } finally {
                 $this->calculated[] = [$page, $start, microtime(true)];
@@ -215,15 +219,24 @@ if ($cmd === 'worker') {
                 'ad_pages' => ['pages' => $adPages()],
                 'calculated' => ['list' => $calculated->exchangeArray([])],
                 'disconnect' => [DB::disconnect(), 'ok' => true],
+                // What a killed process leaves behind: the lock of each page, which nobody releases.
+                'lock' => ['ok' => array_map(fn ($p) => Cache::lock(App\Services\Chatbot\PagesNewAds::lockKey(app(PageSettings::class)->pageKey($p)), App\Services\Chatbot\PagesNewAds::LOCK_SECONDS)->get(), $in['pages'])],
                 'flush_status' => [DB::statement('FLUSH STATUS'), 'ok' => true],
                 'connections' => ['max' => (int) DB::selectOne("SHOW GLOBAL STATUS LIKE 'Max_used_connections'")->Value],
-                'request' => (function () use ($in, $request) {
+                'request' => (function () use ($in, $request, $slow) {
+                    $slow->s = (float) ($in['slow'] ?? 0);
+                    if ($in['hold'] ?? 0) {
+                        DB::select('SELECT 1'); // a request that hangs has its connection open
+                        usleep((int) ($in['hold'] * 1e6));
+                    }
                     $r = $request($in['what'], $in['pages'] ?? [], (float) ($in['delay'] ?? 0));
                     if (($in['disconnect'] ?? false)) DB::disconnect();
-                    $body = $in['what'] === 'new_ads' ? json_decode($r['body'], true) : null;
+                    // The browser's part needs the answers; of the list, only each page's name and Reply values.
+                    $body = in_array($in['what'], ['first', 'full'], true) ? null : json_decode($r['body']);
+                    $list = $in['what'] === 'first' ? array_map(fn ($x) => [$x['page'], $x['reply']], json_decode($r['body'], true)['rows']) : null;
                     unset($r['body']);
 
-                    return $r + ['answer' => $body];
+                    return $r + ['answer' => $body, 'list' => $list];
                 })(),
             });
         } catch (Throwable $e) {

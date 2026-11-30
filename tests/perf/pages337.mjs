@@ -1,13 +1,19 @@
 #!/usr/bin/env node
-// Spec 337: the speed and load runs of the chatbot pages list on the throwaway MySQL of tests/perf/pages336.php (made-up
-// data only; see that file for starting, seeding and removing it). The base code runs from its own folder (a worktree of
-// 4bb74a00 with its own vendor), and the new code from this project: two sets of PHP processes that share one database and
-// one cache, so a difference is only the code.
-//   node tests/perf/pages337.mjs speed <cold|expired|repeat> <rounds> [--base=folder]   adds rounds to the results file
-//   node tests/perf/pages337.mjs delay <rounds> [--base=folder]                         the first answer with a 5 s step
-//   node tests/perf/pages337.mjs people <count> [--base=folder]                         people opening the page at once
-//   node tests/perf/pages337.mjs report                                                 averages, maximums and counts
-// Run one at a time. It never gives a median: average, maximum, and how many took over 10, 30 and 60 s.
+// Spec 337 (amendment 1): the speed and load runs of the chatbot pages list on the throwaway MySQL of
+// tests/perf/pages336.php (made-up data only; see that file for starting, seeding and removing it). The base code runs from
+// its own folder (a worktree of 4bb74a00 with its own vendor), and the new code from this project: two sets of PHP
+// processes that share one database and one cache, so a difference is only the code.
+//
+// Each person runs the page's REAL ListParts, read from resources/views/chatbot/index.blade.php: its order, shuffle, waits,
+// tries, limits and aborts. Only the things around it are made here: the request goes to a PHP process, which goes on
+// working after the browser stops waiting (as PHP does), and the first 6 pages of the list count as "on the screen".
+//   node tests/perf/pages337.mjs one <cold|expired|repeat> <loads>
+//   node tests/perf/pages337.mjs five <cold|expired> <runs of five people> [--hold=stats|checks]   (--hold: that part takes 20 s more)
+//   node tests/perf/pages337.mjs slow <seconds per uncached page> <people> <runs>
+//   node tests/perf/pages337.mjs lock <runs>            two pages have a 25 s lock that nobody releases
+//   node tests/perf/pages337.mjs delay <rounds>         the first answer with a 5 s step
+//   node tests/perf/pages337.mjs report
+// Options: --base=folder. Run one at a time. It never gives a median: average, maximum, and how many took over 10, 30 and 60 s.
 import {spawn} from 'node:child_process';
 import {appendFileSync, existsSync, readFileSync} from 'node:fs';
 import {createInterface} from 'node:readline';
@@ -16,12 +22,22 @@ import {fileURLToPath} from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const work = join(root, 'storage', 'framework', 'testing', 'perf336');
-const results = join(work, 'results337.jsonl');
-const peopleResults = join(work, 'people337.jsonl');
+const results = join(work, 'runs337.jsonl');
 const args = process.argv.slice(2).filter(a => !a.startsWith('--'));
-const base = (process.argv.find(a => a.startsWith('--base=')) || '').slice(7) || join(root, 'storage', 'framework', 'testing', 'base337');
+const option = name => (process.argv.find(a => a.startsWith('--' + name + '=')) || '').slice(name.length + 3);
+const base = option('base') || join(root, 'storage', 'framework', 'testing', 'base337');
 const PHP = process.env.PHP || 'C:/Users/Forbeast/.config/herd/bin/php84/php.exe';
+const ON_SCREEN = 6, HOLD = 20, LIMIT_60 = 240;
 const started = [];
+
+// The page's own code, not a copy of it.
+const view = readFileSync(join(root, 'resources', 'views', 'chatbot', 'index.blade.php'), 'utf8');
+const block = name => {
+    const m = view.match(new RegExp('// ' + name + ':start([\\s\\S]*?)// ' + name + ':end'));
+    if (!m || m[1].includes('{{') || m[1].includes('@json')) throw new Error(name + ' cannot be read from the page');
+    return m[1];
+};
+const ListParts = new Function(block('late-cells') + block('list-parts') + '\nreturn ListParts;')();
 
 class Worker {
     constructor(code = '') {
@@ -45,166 +61,198 @@ class Worker {
     }
     async end() { this.p.stdin.end(); await new Promise(r => this.p.once('exit', r)); }
 }
-const make = async (n, code) => { const w = Array.from({length: n}, () => new Worker(code)); await Promise.all(w.map(x => x.ready)); return w; };
 process.on('exit', () => { for (const p of started) if (p.exitCode === null) p.kill(); });
 
-const batches = pages => Array.from({length: Math.ceil(pages.length / 5)}, (_, i) => pages.slice(i * 5, i * 5 + 5));
-const save = row => { appendFileSync(results, JSON.stringify(row) + '\n'); };
-const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
-
-/** Every new ads request of one person, one at a time, as the page sends them. */
-async function newAds(w, pages, request = (x, o) => x.do({do: 'request', what: 'new_ads', ...o})) {
-    const out = [];
-    let left = pages.map(p => ({p, asked: 0, at: 0}));
-    while (left.length) {
-        const now = Date.now(), ready = left.filter(x => x.at <= now).slice(0, 5);
-        if (!ready.length) { await new Promise(r => setTimeout(r, Math.max(1, Math.min(...left.map(x => x.at)) - now))); continue; }
-        const r = await request(w, {pages: ready.map(x => x.p)});
-        out.push(r);
-        for (const x of ready) {
-            const status = r.answer?.[x.p]?.status;
-            if (status === 'pending' && ++x.asked < 6) x.at = Date.now() + 5000; else { x.status = status; left = left.filter(y => y !== x); }
+/** PHP processes that take one request each, like PHP-FPM. A request waits for a free one (that wait counts as time). */
+class Pool {
+    static async make(n, code) {
+        const pool = new Pool();
+        pool.all = Array.from({length: n}, () => new Worker(code));
+        await Promise.all(pool.all.map(w => w.ready));
+        pool.free = [...pool.all];
+        pool.queue = [];
+        pool.reset();
+        return pool;
+    }
+    reset() { this.open = 0; this.most = 0; this.waited = 0; }
+    async request(cmd) {
+        if (!this.free.length) { this.waited++; await new Promise(r => this.queue.push(r)); }
+        const w = this.free.pop();
+        this.most = Math.max(this.most, ++this.open);
+        try {
+            return await w.do({do: 'request', disconnect: true, ...cmd});
+        } finally {
+            this.open--;
+            this.free.push(w);
+            this.queue.shift()?.();
         }
     }
-    return out;
+    /** Nothing is running any more, also not a request that its browser gave up on. */
+    async idle() { while (this.open || this.queue.length) await new Promise(r => setTimeout(r, 20)); }
+    async every(cmd) { return Promise.all(this.all.map(w => w.do(cmd))); }
+    async end() { await Promise.all(this.all.map(w => w.end())); }
 }
 
-async function speed(state, rounds) {
-    const [[old], [a, b]] = await Promise.all([make(1, base), make(2)]);
-    const pages = (await a.do({do: 'ad_pages'})).pages;
-    // Not counted: the classes are loaded, and the cache is filled.
-    await old.do({do: 'request', what: 'full'});
-    for (const what of ['first', 'full', 'stats', 'checks']) for (const w of [a, b]) await w.do({do: 'request', what});
-    for (const w of [a, b]) await newAds(w, pages);
-    for (const w of [old, a, b]) await w.do({do: 'keys'});
-    await a.do({do: 'prepare', state: 'cold'});
-    await old.do({do: 'request', what: 'full'});
-    await a.do({do: 'keys'});
-
-    const one = (w, what) => async () => [await w.do({do: 'request', what})];
-    const kinds = {
-        'base full': one(old, 'full'), 'new first': one(a, 'first'), 'new full': one(a, 'full'), 'new stats': one(a, 'stats'), 'new checks': one(a, 'checks'),
-        'new ads, all requests': () => newAds(a, pages),
-        'new, every value shown': async () => {
-            const t = performance.now();
-            const first = await a.do({do: 'request', what: 'first'});
-            const [stats, checks] = await Promise.all([a.do({do: 'request', what: 'stats'}), b.do({do: 'request', what: 'checks'})]);
-            const ads = await newAds(a, pages);
-            return Object.assign([first, stats, checks, ...ads], {wall: performance.now() - t});
+/** One person opens the page: the first list, then ListParts until no value says Calculating... (the missing Checks are not run). */
+async function person(pool, t0, opts) {
+    const now = () => performance.now() - t0, sent = [], answers = {};
+    let queueAt = null, done;
+    const first = await pool.request({what: 'first'});
+    const firstAt = now(), pages = first.list.map(([p]) => p), ad = first.list.filter(([, reply]) => reply === 'ad').map(([p]) => p);
+    const screen = new Set(pages.slice(0, ON_SCREEN)), shown = new Map();
+    const finished = new Promise(r => { done = r; });
+    const parts = ListParts.create({
+        ask: (part, names, signal) => {
+            sent.push([now(), part]);
+            return Promise.race([
+                pool.request({what: part, pages: names, ...(opts.hold === part ? {hold: HOLD} : {}), ...(opts.slow ? {slow: opts.slow} : {})}).then(r => {
+                    if (part === 'new_ads') for (const a of Object.values(r.answer || {})) answers[a.status] = (answers[a.status] || 0) + 1;
+                    return {ok: r.status === 200, status: r.status, data: r.answer};
+                }),
+                new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('aborted')))),
+            ]);
         },
-    };
-    const names = Object.keys(kinds);
-    // The order changes with every round, and a new run goes on from the rounds already saved.
-    const before = existsSync(results) ? readFileSync(results, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(r => r.state === state && r.kind === names[0]).length : 0;
-    for (let i = before; i < before + rounds; i++) {
-        for (let k = 0; k < names.length; k++) {
-            const kind = names[(i + k) % names.length];
-            await a.do({do: 'prepare', state});
-            const rows = await kinds[kind]();
-            if (rows.some(r => r.status !== 200)) throw new Error(kind + ': ' + JSON.stringify(rows.find(r => r.status !== 200)));
-            const statuses = rows.flatMap(r => Object.values(r.answer || {}).map(x => x.status));
-            save({state, kind, ms: rows.wall ?? sum(rows, 'ms'), queries: sum(rows, 'queries'), query_ms: sum(rows, 'query_ms'), rows: sum(rows, 'rows'), cache_calls: sum(rows, 'cache_calls'),
-                settings_calls: sum(rows, 'settings_calls'), settings_queries: sum(rows, 'settings_queries'), fill_locks: sum(rows, 'fill_locks'), peak_mb: Math.max(...rows.map(r => r.peak_mb)), kb: sum(rows, 'kb'),
-                requests: rows.length, not_ok: statuses.filter(s => s !== 'ok').length});
-            if (kind === 'new ads, all requests') for (const r of rows) save({state, kind: 'new ads, one request', ...Object.fromEntries(Object.entries(r).filter(([k2]) => k2 !== 'answer')), requests: 1, not_ok: 0});
-        }
-        process.stderr.write(`${state} round ${i + 1} (this run: ${i - before + 1} of ${rounds})\n`);
-    }
-    for (const w of [old, a, b]) await w.end();
+        sleep: ms => new Promise(r => setTimeout(r, ms)),
+        now, random: Math.random,
+        groups: () => p => screen.has(p) ? 0 : 1,
+        pages: () => pages,
+        queue: () => { queueAt ??= now(); },
+        got: (part, data) => { if (part === 'stats') return pages.some(p => !ListParts.of(data, p)); },
+        gotAds: p => shown.set(p, now()),
+        changed: () => {
+            const s = parts.state;
+            if (s.stats !== 'wait' && s.checks !== 'wait' && ![...s.ads.values()].includes('wait')) done();
+        },
+    });
+    parts.begin(ad)();
+    await finished;
+    const all = now(), s = parts.state;
+
+    return {first: firstAt, all, sent, answers, shown: Object.fromEntries(shown), queueAt, adPages: ad.length,
+        unavailable: [...s.ads.values()].filter(v => v === 'failed').length, failedParts: ['stats', 'checks'].filter(p => s[p] === 'failed'), gap: s.gap};
 }
+
+/** The most entries in any 60 s. */
+const in60 = times => { const t = [...times].sort((a, b) => a - b); let most = 0, from = 0; for (let i = 0; i < t.length; i++) { while (t[i] - t[from] >= 60000) from++; most = Math.max(most, i - from + 1); } return most; };
+
+async function setup(count) {
+    const old = await Pool.make(Math.max(1, count), base), pool = await Pool.make(count * 4), monitor = new Worker();
+    await monitor.ready;
+    // Not counted: the classes of every process are loaded, the caches are filled, and the keys of the new ads caches are kept.
+    await old.every({do: 'request', what: 'full'});
+    const ads = (await pool.all[0].do({do: 'ad_pages'})).pages;
+    for (const what of ['first', 'stats', 'checks']) await pool.every({do: 'request', what});
+    await pool.every({do: 'request', what: 'new_ads', pages: ads.slice(0, 5)});
+    await monitor.do({do: 'prepare', state: 'cold'});
+    await old.all[0].do({do: 'request', what: 'full'});
+    for (const w of [...old.all, ...pool.all]) await w.do({do: 'keys'});
+
+    return {old, pool, monitor};
+}
+
+/** One run: people open the page at the same moment. code: base (one full answer each) or new. */
+async function run({old, pool, monitor}, code, count, state, opts = {}) {
+    const use = code === 'base' ? old : pool;
+    await use.idle();
+    await monitor.do({do: 'prepare', state});
+    if (opts.lock) await monitor.do({do: 'lock', pages: opts.lock});
+    if (code === 'new') await pool.every({do: 'calculated'});
+    for (const w of [...old.all, ...pool.all]) await w.do({do: 'disconnect'});
+    use.reset();
+    await monitor.do({do: 'flush_status'});
+    const t0 = performance.now();
+    const people = await Promise.all(Array.from({length: count}, async () => {
+        if (code === 'new') return person(pool, t0, opts);
+        await old.request({what: 'full'});
+        const t = performance.now() - t0;
+        return {first: t, all: t};
+    }));
+    await use.idle();
+    const connections = (await monitor.do({do: 'connections'})).max - 1; // without the monitor's own
+    const row = {code, count, state, hold: opts.hold || '', slow: opts.slow || 0, lock: opts.lock ? opts.lock.length : 0, first: people.map(p => p.first), all: people.map(p => p.all),
+        most: use.most, connections, waitedForWorker: use.waited};
+    if (code === 'new') {
+        const calculated = (await pool.every({do: 'calculated'})).flatMap(r => r.list).sort((x, y) => x[1] - y[1]);
+        if (!calculated.length) throw new Error('no new ads calculation was recorded, so the overlaps prove nothing');
+        const overlaps = calculated.filter((x, i) => calculated.slice(0, i).some(y => y[0] === x[0] && y[2] > x[1])).length;
+        const answers = {};
+        for (const p of people) for (const [k, n] of Object.entries(p.answers)) answers[k] = (answers[k] || 0) + n;
+        const times = p => p.sent.map(([t]) => t);
+        Object.assign(row, {calculated: calculated.length, overlaps, answers, unavailable: people.map(p => p.unavailable), failedParts: people.flatMap(p => p.failedParts), gaps: people.filter(p => p.gap).length,
+            requests: people.map(p => p.sent.length), in60: Math.max(...people.map(p => in60(times(p)))), in60OneLogin: in60(people.flatMap(times)), queueStarted: people.filter(p => p.queueAt !== null).length,
+            ...(opts.lock ? {locked: people.map(p => opts.lock.map(x => p.shown[x] ?? null))} : {})});
+    }
+    appendFileSync(results, JSON.stringify(row) + '\n');
+    console.error(`${code} x${count} ${state}${row.hold ? ' hold ' + row.hold : ''}${row.slow ? ' slow ' + row.slow : ''}${row.lock ? ' lock' : ''}: first ${row.first.map(Math.round)}; all ${row.all.map(Math.round)}`
+        + (code === 'new' ? `; unavailable ${row.unavailable}; answers ${JSON.stringify(row.answers)}` : ''));
+}
+
+const compare = async (count, state, runs, opts = {}) => {
+    const all = await setup(count);
+    for (let i = 0; i < runs; i++) for (const code of i % 2 ? ['new', 'base'] : ['base', 'new']) await run(all, code, count, state, opts);
+    for (const p of [all.old, all.pool, all.monitor]) await p.end();
+};
+const only = async (count, state, runs, opts) => {
+    const all = await setup(count);
+    const ads = (await all.pool.all[0].do({do: 'ad_pages'})).pages;
+    for (let i = 0; i < runs; i++) await run(all, 'new', count, state, typeof opts === 'function' ? opts(ads) : opts);
+    for (const p of [all.old, all.pool, all.monitor]) await p.end();
+};
 
 async function delay(rounds) {
-    const [[old], [a]] = await Promise.all([make(1, base), make(1)]);
-    await old.do({do: 'request', what: 'full'});
-    await a.do({do: 'request', what: 'first'});
+    const all = await setup(1);
     for (let i = 0; i < rounds; i++) {
-        for (const [kind, w, what] of i % 2 ? [['new first', a, 'first'], ['base full', old, 'full']] : [['base full', old, 'full'], ['new first', a, 'first']]) {
+        for (const [code, pool, what] of i % 2 ? [['new', all.pool, 'first'], ['base', all.old, 'full']] : [['base', all.old, 'full'], ['new', all.pool, 'first']]) {
             for (const d of [0, 5]) {
-                await a.do({do: 'prepare', state: 'cold'});
-                const r = await w.do({do: 'request', what, delay: d});
-                save({state: 'cold, step of ' + d + ' s', kind, ...Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'answer')), requests: 1, not_ok: 0});
+                await all.monitor.do({do: 'prepare', state: 'cold'});
+                const t = performance.now();
+                await pool.request({what, delay: d});
+                const ms = performance.now() - t;
+                appendFileSync(results, JSON.stringify({code, count: 1, state: 'cold, a step of ' + d + ' s', hold: '', slow: 0, lock: 0, first: [ms], all: []}) + '\n');
             }
         }
-        process.stderr.write(`delay round ${i + 1} of ${rounds}\n`);
     }
-    for (const w of [old, a]) await w.end();
-}
-
-async function people(count) {
-    const monitor = (await make(1))[0];
-    const run = async (name, workers, person) => {
-        await monitor.do({do: 'prepare', state: 'cold'});
-        for (const w of workers) { await w.do({do: 'calculated'}).catch(() => {}); await w.do({do: 'disconnect'}); }
-        let open = 0, most = 0;
-        const request = async (w, o) => {
-            most = Math.max(most, ++open);
-            try { return await w.do({do: 'request', disconnect: true, ...o}); } finally { open--; }
-        };
-        await monitor.do({do: 'flush_status'});
-        const t = performance.now();
-        const times = await Promise.all(Array.from({length: count}, (_, i) => person(i, request, () => performance.now() - t)));
-        const total = performance.now() - t;
-        const max = (await monitor.do({do: 'connections'})).max;
-        const calculated = (await Promise.all(workers.map(w => w.do({do: 'calculated'}).catch(() => ({list: []}))))).flatMap(r => r.list).sort((x, y) => x[1] - y[1]);
-        const overlaps = calculated.filter((x, i) => calculated.slice(0, i).some(y => y[0] === x[0] && y[2] > x[1]));
-        // At the base there is no such count: every request calculates every page on its own.
-        if (name === 'new' && !calculated.length) throw new Error('no new ads calculation was recorded, so the overlaps prove nothing');
-        appendFileSync(peopleResults, JSON.stringify({name, first: times.map(x => x.first), all: times.map(x => x.all), most, connections: max - 1, calculated: calculated.length, overlaps: overlaps.length}) + '\n');
-        const show = v => v.map(x => Math.round(x));
-        console.log(`${name}, ${count} people, cold: first list ${show(times.map(x => x.first)).join(', ')} ms; every value ${show(times.map(x => x.all)).join(', ')} ms; total ${Math.round(total)} ms`);
-        console.log(`   most web requests at once: ${most}; most database connections at once: ${max - 1} (without the one that measures); new ads calculations: ${calculated.length} for `
-            + `${new Set(calculated.map(x => x[0])).size} pages; the same page at the same time: ${overlaps.length}`);
-        const statuses = {};
-        for (const x of times) for (const [k, n] of Object.entries(x.statuses || {})) statuses[k] = (statuses[k] || 0) + n;
-        if (Object.keys(statuses).length) console.log('   new ads answers: ' + JSON.stringify(statuses));
-    };
-    const olds = await make(count, base);
-    for (const w of olds) await w.do({do: 'request', what: 'full'});
-    await run('base full', olds, async (i, request, now) => { await request(olds[i], {what: 'full'}); const t = now(); return {first: t, all: t}; });
-    for (const w of olds) await w.end();
-
-    const news = await make(count * 2);
-    const pages = (await news[0].do({do: 'ad_pages'})).pages;
-    for (const w of news) for (const what of ['first', 'stats', 'checks']) await w.do({do: 'request', what});
-    await run('new', news, async (i, request, now) => {
-        const a = news[i * 2], b = news[i * 2 + 1], statuses = {};
-        await request(a, {what: 'first'});
-        const first = now();
-        await Promise.all([request(a, {what: 'stats'}), request(b, {what: 'checks'})]);
-        const got = await newAds(a, pages, (w, o) => request(w, {what: 'new_ads', ...o}));
-        for (const r of got) for (const v of Object.values(r.answer)) statuses[v.status] = (statuses[v.status] || 0) + 1;
-        return {first, all: now(), statuses};
-    });
-    for (const w of [...news, monitor]) await w.end();
+    for (const p of [all.old, all.pool, all.monitor]) await p.end();
 }
 
 function report() {
     const rows = existsSync(results) ? readFileSync(results, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
     const groups = new Map();
-    for (const r of rows) { const k = r.state + ' | ' + r.kind; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
-    const avg = (g, k) => sum(g, k) / g.length, f = v => Math.round(v).toLocaleString('en-US');
-    console.log('| Case | Code and request | Loads | Average ms | Maximum ms | Over 10 / 30 / 60 s | Queries | Query ms | Rows examined | Cache calls | Settings cache calls / queries / fill lock tries | Peak MB |');
-    console.log('|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const r of rows) {
+        const k = JSON.stringify([r.count + (r.count === 1 ? ' person' : ' people') + ', ' + r.state + (r.hold ? ', ' + r.hold + ' held for ' + HOLD + ' s' : '') + (r.slow ? ', ' + r.slow + ' s per uncached page' : '') + (r.lock ? ', two leftover locks' : ''), r.code]);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(r);
+    }
+    const f = v => Math.round(v).toLocaleString('en-US'), over = (ms, s) => ms.filter(v => v > s * 1000).length;
+    const line = ms => ms.length ? `${ms.length} | ${f(ms.reduce((a, b) => a + b, 0) / ms.length)} | ${f(Math.max(...ms))} | ${over(ms, 10)} / ${over(ms, 30)} / ${over(ms, 60)}` : null;
+    console.log('| Case | Code | What | Loads | Average ms | Maximum ms | Over 10 / 30 / 60 s |\n|---|---|---|---|---|---|---|');
     for (const [k, g] of groups) {
-        const over = s => g.filter(r => r.ms > s * 1000).length;
-        console.log(`| ${k} | ${g.length} | ${f(avg(g, 'ms'))} | ${f(Math.max(...g.map(r => r.ms)))} | ${over(10)} / ${over(30)} / ${over(60)} | ${f(avg(g, 'queries'))} | ${f(avg(g, 'query_ms'))} | ${f(avg(g, 'rows'))} | `
-            + `${f(avg(g, 'cache_calls'))} | ${f(avg(g, 'settings_calls'))} / ${f(avg(g, 'settings_queries'))} / ${f(avg(g, 'fill_locks'))} | ${f(Math.max(...g.map(r => r.peak_mb)))} |${sum(g, 'not_ok') ? ' not ok: ' + sum(g, 'not_ok') : ''}`);
-    }
-}
-
-function peopleReport() {
-    const runs = readFileSync(peopleResults, 'utf8').trim().split('\n').map(l => JSON.parse(l)), f = v => Math.round(v).toLocaleString('en-US');
-    for (const name of new Set(runs.map(r => r.name))) {
-        const g = runs.filter(r => r.name === name);
-        for (const what of ['first', 'all']) {
-            const ms = g.flatMap(r => r[what]), over = s => ms.filter(v => v > s * 1000).length;
-            console.log(`${name}, ${what === 'first' ? 'first list' : 'every value'}: ${g.length} runs, ${ms.length} loads, average ${f(ms.reduce((a, b) => a + b, 0) / ms.length)} ms, maximum ${f(Math.max(...ms))} ms, over 10/30/60 s: ${over(10)}/${over(30)}/${over(60)}`);
+        const [name, code] = JSON.parse(k);
+        for (const what of code === 'base' ? ['first'] : ['first', 'all']) {
+            const l = line(g.flatMap(r => r[what]));
+            if (l) console.log(`| ${name} | ${code} | ${code === 'base' ? 'full answer (the list and every value)' : what === 'first' ? 'first list' : 'every value'} | ${l} |`);
         }
-        console.log(`   most web requests at once ${Math.max(...g.map(r => r.most))}, most database connections at once ${Math.max(...g.map(r => r.connections))}, calculations ${g.map(r => r.calculated).join(', ')}, same page at the same time ${g.map(r => r.overlaps).join(', ')}`);
     }
+    console.log('\n| Case | Code | Runs | Most web requests at once | Most database connections at once | `pending` answers (all answers) | Pages `Unavailable` | Failed parts / gaps | Calculations, same page at the same time | Requests per person | Most extra requests in 60 s: one person / all on one login (limit ' + LIMIT_60 + ') |\n|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const [k, g] of groups) {
+        const [name, code] = JSON.parse(k), most = key => Math.max(...g.map(r => r[key] ?? 0)), total = key => g.reduce((a, r) => a + (r[key] ?? 0), 0);
+        if (g[0].most === undefined) continue;
+        const answers = {};
+        for (const r of g) for (const [s, n] of Object.entries(r.answers || {})) answers[s] = (answers[s] || 0) + n;
+        console.log(`| ${name} | ${code} | ${g.length} | ${most('most')} | ${most('connections')} | ` + (code === 'base' ? '- | - | - | - | - | - |'
+            : `${answers.pending || 0} (${JSON.stringify(answers)}) | ${g.flatMap(r => r.unavailable).reduce((a, b) => a + b, 0)} | ${g.flatMap(r => r.failedParts).length} / ${total('gaps')} | ${total('calculated')}, ${total('overlaps')} | `
+                + `${Math.min(...g.flatMap(r => r.requests))} to ${Math.max(...g.flatMap(r => r.requests))} | ${most('in60')} / ${most('in60OneLogin')} |`)
+            + (total('waitedForWorker') ? ' waited for a free process: ' + total('waitedForWorker') : ''));
+    }
+    const locked = rows.filter(r => r.locked);
+    if (locked.length) console.log('\nThe two pages with a leftover 25 s lock were shown after (ms): ' + locked.map(r => r.locked.map(p => p.map(v => v === null ? 'never' : f(v)).join(' and ')).join('; ')).join(' | '));
 }
 
-const [cmd, x, y] = args;
-const run = {speed: () => speed(x, Number(y)), delay: () => delay(Number(x)), people: () => people(Number(x)), report: async () => report(), 'people-report': async () => peopleReport()}[cmd];
-if (!run) { console.log('speed <cold|expired|repeat> <rounds> | delay <rounds> | people <count> | report | people-report'); process.exit(1); }
-run().then(() => process.exit(0), e => { console.error(e); process.exit(1); });
+const [cmd, x, y, z] = args;
+const run1 = {
+    one: () => compare(1, x, Number(y)), five: () => compare(5, x, Number(y), {hold: option('hold')}),
+    slow: () => only(Number(y), 'cold', Number(z), {slow: Number(x)}), lock: () => only(1, 'cold', Number(x), ads => ({lock: [ads[10], ads[40]]})),
+    delay: () => delay(Number(x)), report: async () => report(),
+}[cmd];
+if (!run1) { console.log('one <cold|expired|repeat> <loads> | five <cold|expired> <runs> [--hold=part] | slow <seconds> <people> <runs> | lock <runs> | delay <rounds> | report'); process.exit(1); }
+run1().then(() => process.exit(0), e => { console.error(e); process.exit(1); });
