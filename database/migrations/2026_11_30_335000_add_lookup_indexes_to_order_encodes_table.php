@@ -7,9 +7,12 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Spec 335: the two lookups of order_encodes that had no index and read the whole table (small in rows, large in size
- * because of its JSON columns), some of them while a chatbot reply waits: the encodes of a macro_output row, newest
- * first (an InnoDB index ends with the primary key, so one macro_output_id is already in id order), and the encodes of
- * a customer's flow run.
+ * because of its JSON columns), some of them while a chatbot reply waits: the encodes of a macro_output row and the
+ * encodes of a customer, newest first. An InnoDB index ends with the primary key, so one macro_output_id or one psid is
+ * already in id order; run_id is not in the second index because it would come before the id. A customer has few rows,
+ * so the rows of one flow run are found among them. This alone does not rule out a sort: for a query that also has
+ * id < ?, MySQL can combine the index with the primary key and sort whole rows with their JSON (error 1038 when one does
+ * not fit the sort buffer).
  *
  * On MySQL each index is built by its own statement, INPLACE with LOCK=NONE, so reads and writes go on while it builds.
  * A short lock_wait_timeout makes a build give up (and the migration fail, to be run again) instead of queueing every
@@ -21,7 +24,7 @@ return new class extends Migration
     /** Index name => its columns. */
     private const INDEXES = [
         'order_encodes_macro_output_id' => ['macro_output_id'],
-        'order_encodes_psid_run_id' => ['psid', 'run_id'],
+        'order_encodes_psid' => ['psid'],
     ];
 
     public function up(): void

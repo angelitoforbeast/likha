@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Spec 335, S-335.1: the migration that adds (macro_output_id) and (psid, run_id) to order_encodes. The results are
+ * Spec 335, S-335.1: the migration that adds (macro_output_id) and (psid) to order_encodes. The results are
  * checked on SQLite; the MySQL statements on a fake connection that records them and changes its own index list as
  * MySQL would (no statement reaches a database).
  */
@@ -18,9 +18,9 @@ class OrderEncodesIndexMigrationTest extends TestCase
 {
     private const FILE = '2026_11_30_335000_add_lookup_indexes_to_order_encodes_table.php';
     private const MACRO = 'order_encodes_macro_output_id';
-    private const RUN = 'order_encodes_psid_run_id';
+    private const PSID = 'order_encodes_psid';
     private const CREATE_MACRO = 'CREATE INDEX order_encodes_macro_output_id ON order_encodes (macro_output_id) ALGORITHM=INPLACE LOCK=NONE';
-    private const CREATE_RUN = 'CREATE INDEX order_encodes_psid_run_id ON order_encodes (psid, run_id) ALGORITHM=INPLACE LOCK=NONE';
+    private const CREATE_PSID = 'CREATE INDEX order_encodes_psid ON order_encodes (psid) ALGORITHM=INPLACE LOCK=NONE';
     private const SHORT = 'SET SESSION lock_wait_timeout = 10';
     private const RESTORE = 'SET SESSION lock_wait_timeout = 31536000';
 
@@ -60,7 +60,7 @@ class OrderEncodesIndexMigrationTest extends TestCase
         $this->migration()->up();
 
         $after = $this->indexes();
-        $this->assertSame([self::MACRO => 'macro_output_id', self::RUN => 'psid,run_id'], array_diff_key($after, $before), 'exactly the two new indexes');
+        $this->assertSame([self::MACRO => 'macro_output_id', self::PSID => 'psid'], array_diff_key($after, $before), 'exactly the two new indexes');
         $this->assertSame($before, array_intersect_key($after, $before), 'the old indexes stay');
 
         $this->migration()->up();
@@ -72,7 +72,7 @@ class OrderEncodesIndexMigrationTest extends TestCase
         $this->createTable();
         Schema::table('order_encodes', function (Blueprint $t) {
             $t->index('macro_output_id', 'by_hand_macro');
-            $t->index(['psid', 'run_id'], 'by_hand_run');
+            $t->index('psid', 'by_hand_psid');
         });
         $before = $this->indexes();
 
@@ -83,7 +83,7 @@ class OrderEncodesIndexMigrationTest extends TestCase
 
     public function test_S_335_1_2_a_run_that_stopped_halfway_adds_only_the_missing_index(): void
     {
-        foreach ([[self::MACRO, ['macro_output_id']], [self::RUN, ['psid', 'run_id']]] as [$name, $columns]) {
+        foreach ([[self::MACRO, ['macro_output_id']], [self::PSID, ['psid']]] as [$name, $columns]) {
             Schema::dropIfExists('order_encodes');
             $this->createTable();
             Schema::table('order_encodes', fn (Blueprint $t) => $t->index($columns, $name));
@@ -92,7 +92,7 @@ class OrderEncodesIndexMigrationTest extends TestCase
 
             $indexes = $this->indexes();
             $this->assertSame('macro_output_id', $indexes[self::MACRO] ?? null, "with $name there already");
-            $this->assertSame('psid,run_id', $indexes[self::RUN] ?? null, "with $name there already");
+            $this->assertSame('psid', $indexes[self::PSID] ?? null, "with $name there already");
         }
     }
 
@@ -101,14 +101,14 @@ class OrderEncodesIndexMigrationTest extends TestCase
         $this->createTable();
         Schema::table('order_encodes', function (Blueprint $t) {
             $t->index(['macro_output_id', 'status'], 'longer');
+            $t->index(['psid', 'run_id'], 'longer_psid');
             $t->index(['run_id', 'psid'], 'other_order');
-            $t->index('psid', 'shorter');
         });
 
         $this->migration()->up();
 
         $this->assertSame('macro_output_id', $this->indexes()[self::MACRO] ?? null);
-        $this->assertSame('psid,run_id', $this->indexes()[self::RUN] ?? null);
+        $this->assertSame('psid', $this->indexes()[self::PSID] ?? null);
     }
 
     public function test_S_335_1_2_without_the_table_up_and_down_do_nothing(): void
@@ -124,23 +124,26 @@ class OrderEncodesIndexMigrationTest extends TestCase
     public function test_S_335_1_3_down_removes_only_the_two_named_indexes_and_can_run_twice(): void
     {
         $this->createTable();
-        Schema::table('order_encodes', fn (Blueprint $t) => $t->index(['psid', 'run_id'], 'by_hand_run'));
+        Schema::table('order_encodes', function (Blueprint $t) {
+            $t->index('psid', 'by_hand_psid');
+            $t->index(['psid', 'run_id'], 'order_encodes_psid_run_id');
+        });
         $before = $this->indexes();
         $this->migration()->up();
         $this->assertArrayHasKey(self::MACRO, $this->indexes());
-        $this->assertArrayNotHasKey(self::RUN, $this->indexes(), 'the index made by hand already covers it');
+        $this->assertArrayNotHasKey(self::PSID, $this->indexes(), 'the index made by hand already covers it');
 
         $this->migration()->down();
-        $this->assertSame($before, $this->indexes(), 'the index made by hand stays');
+        $this->assertSame($before, $this->indexes(), 'the indexes made by hand stay');
         $this->migration()->down();
         $this->assertSame($before, $this->indexes());
 
         // Both ours: both go.
-        Schema::table('order_encodes', fn (Blueprint $t) => $t->dropIndex('by_hand_run'));
+        Schema::table('order_encodes', fn (Blueprint $t) => $t->dropIndex('by_hand_psid'));
         $this->migration()->up();
-        $this->assertArrayHasKey(self::RUN, $this->indexes());
+        $this->assertArrayHasKey(self::PSID, $this->indexes());
         $this->migration()->down();
-        $this->assertSame(array_diff_key($before, ['by_hand_run' => 1]), $this->indexes());
+        $this->assertSame(array_diff_key($before, ['by_hand_psid' => 1]), $this->indexes());
     }
 
     // ---- MySQL: the statements, on a fake connection ---------------------------------------------------------------
@@ -163,7 +166,7 @@ class OrderEncodesIndexMigrationTest extends TestCase
         $fake = $this->fakeMysql(['PRIMARY' => ['id'], 'order_encodes_page_created' => ['page', 'created_at']]);
 
         $this->migration()->up();
-        $this->assertSame([self::SHORT, self::CREATE_MACRO, self::CREATE_RUN, self::RESTORE], $fake->statements);
+        $this->assertSame([self::SHORT, self::CREATE_MACRO, self::CREATE_PSID, self::RESTORE], $fake->statements);
         $this->assertSame(31536000, $fake->wait);
 
         // A second run finds both and builds nothing.
@@ -175,7 +178,7 @@ class OrderEncodesIndexMigrationTest extends TestCase
     public function test_S_335_1_4_mysql_puts_back_the_lock_wait_when_a_build_fails_and_the_next_run_finishes(): void
     {
         foreach ([self::CREATE_MACRO => [self::SHORT, self::CREATE_MACRO, self::RESTORE],
-            self::CREATE_RUN => [self::SHORT, self::CREATE_MACRO, self::CREATE_RUN, self::RESTORE]] as $fails => $expected) {
+            self::CREATE_PSID => [self::SHORT, self::CREATE_MACRO, self::CREATE_PSID, self::RESTORE]] as $fails => $expected) {
             $fake = $this->fakeMysql(['PRIMARY' => ['id']]);
             $fake->failOn = $fails;
 
@@ -191,8 +194,8 @@ class OrderEncodesIndexMigrationTest extends TestCase
 
             $fake->failOn = null;
             $this->migration()->up();
-            $this->assertSame([['macro_output_id'], ['psid', 'run_id']], [$fake->indexes[self::MACRO]['columns'], $fake->indexes[self::RUN]['columns']]);
-            $this->assertSame([self::MACRO, self::RUN], $fake->built, 'each was built once');
+            $this->assertSame([['macro_output_id'], ['psid']], [$fake->indexes[self::MACRO]['columns'], $fake->indexes[self::PSID]['columns']]);
+            $this->assertSame([self::MACRO, self::PSID], $fake->built, 'each was built once');
             $this->assertSame(31536000, $fake->wait);
         }
     }
@@ -210,8 +213,8 @@ class OrderEncodesIndexMigrationTest extends TestCase
 
     public function test_S_335_1_4_mysql_down_puts_back_the_lock_wait_when_a_drop_fails(): void
     {
-        $fake = $this->fakeMysql(['PRIMARY' => ['id'], self::MACRO => ['macro_output_id'], self::RUN => ['psid', 'run_id']]);
-        $fake->failOn = 'ALTER TABLE order_encodes DROP INDEX order_encodes_psid_run_id, ALGORITHM=INPLACE, LOCK=NONE';
+        $fake = $this->fakeMysql(['PRIMARY' => ['id'], self::MACRO => ['macro_output_id'], self::PSID => ['psid']]);
+        $fake->failOn = 'ALTER TABLE order_encodes DROP INDEX order_encodes_psid, ALGORITHM=INPLACE, LOCK=NONE';
 
         $error = null;
         try {
@@ -230,17 +233,17 @@ class OrderEncodesIndexMigrationTest extends TestCase
     public function test_S_335_1_2_mysql_compares_the_whole_visible_columns_of_an_index(): void
     {
         // Equal under other names: nothing is built.
-        $fake = $this->fakeMysql(['PRIMARY' => ['id'], 'a' => ['macro_output_id'], 'b' => ['psid', 'run_id']]);
+        $fake = $this->fakeMysql(['PRIMARY' => ['id'], 'a' => ['macro_output_id'], 'b' => ['psid']]);
         $this->migration()->up();
         $this->assertSame([self::SHORT, self::RESTORE], $fake->statements);
 
-        // Longer, in another order, a prefix of run_id, invisible, or an expression: not equal, so both are built.
-        $fake = $this->fakeMysql(['PRIMARY' => ['id'], 'longer' => ['macro_output_id', 'status'], 'other_order' => ['run_id', 'psid'], 'shorter' => ['psid']]);
-        $fake->indexes['prefix'] = ['columns' => ['psid', 'run_id'], 'sub_part' => 4];
+        // Longer, in another order, a prefix of a column, invisible, or an expression: not equal, so both are built.
+        $fake = $this->fakeMysql(['PRIMARY' => ['id'], 'longer' => ['macro_output_id', 'status'], 'longer_psid' => ['psid', 'run_id'], 'other_order' => ['run_id', 'psid']]);
+        $fake->indexes['prefix'] = ['columns' => ['psid'], 'sub_part' => 4];
         $fake->indexes['hidden'] = ['columns' => ['macro_output_id'], 'visible' => 'NO'];
         $fake->indexes['expression'] = ['columns' => [null]];
         $this->migration()->up();
-        $this->assertSame([self::SHORT, self::CREATE_MACRO, self::CREATE_RUN, self::RESTORE], $fake->statements);
+        $this->assertSame([self::SHORT, self::CREATE_MACRO, self::CREATE_PSID, self::RESTORE], $fake->statements);
     }
 
     public function test_S_335_1_2_mysql_without_the_table_runs_no_statement(): void
@@ -255,15 +258,16 @@ class OrderEncodesIndexMigrationTest extends TestCase
 
     public function test_S_335_1_3_mysql_down_drops_only_the_named_indexes_online(): void
     {
-        $fake = $this->fakeMysql(['PRIMARY' => ['id'], 'by_hand_run' => ['psid', 'run_id'], self::MACRO => ['macro_output_id'], self::RUN => ['psid', 'run_id']]);
+        $fake = $this->fakeMysql(['PRIMARY' => ['id'], 'by_hand_psid' => ['psid'], 'order_encodes_psid_run_id' => ['psid', 'run_id'],
+            self::MACRO => ['macro_output_id'], self::PSID => ['psid']]);
 
         $this->migration()->down();
 
         $this->assertSame([self::SHORT,
             'ALTER TABLE order_encodes DROP INDEX order_encodes_macro_output_id, ALGORITHM=INPLACE, LOCK=NONE',
-            'ALTER TABLE order_encodes DROP INDEX order_encodes_psid_run_id, ALGORITHM=INPLACE, LOCK=NONE',
+            'ALTER TABLE order_encodes DROP INDEX order_encodes_psid, ALGORITHM=INPLACE, LOCK=NONE',
             self::RESTORE], $fake->statements);
-        $this->assertSame(['PRIMARY', 'by_hand_run'], array_keys($fake->indexes));
+        $this->assertSame(['PRIMARY', 'by_hand_psid', 'order_encodes_psid_run_id'], array_keys($fake->indexes));
 
         $fake->statements = [];
         $this->migration()->down();

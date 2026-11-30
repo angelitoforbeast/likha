@@ -28,7 +28,7 @@ use Illuminate\Support\Facades\DB;
 class OrderEncodesReadsTest extends UploadEncodeTestCase
 {
     private const MACRO = 'order_encodes_macro_output_id';
-    private const RUN = 'order_encodes_psid_run_id';
+    private const BY_PSID = 'order_encodes_psid';
     private const FLOW = 5;
     private const ANA = self::PSID;   // several encodes of her row
     private const BEN = 7002;         // the same run id as Ana
@@ -172,8 +172,8 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
         $vars = fn (int $psid) => array_values(array_intersect_key(OrderVars::read(self::PAGE, (string) $psid), ['order_hold_reason' => 1, 'order_missing' => 1, 'order_encode_state' => 1]));
         $values = fn (string $reason, string $missing, string $state) => $hasMissing ? [$reason, $missing, $state] : [$reason, $state];
         $macro = [self::MACRO . " (macro_output_id=?", true];
-        $run = [self::RUN . " (psid=? AND run_id=?)", true];
-        $psid = [self::RUN . " (psid=?)", false]; // the rows of one customer, then a sort
+        $run = [self::BY_PSID . " (psid=?)", true]; // the rows of one customer, then the run, the flow and the step among them
+        $psid = [self::BY_PSID . " (psid=? AND rowid<?)", true]; // no sort on SQLite; the plan MySQL picks is not checked here
 
         return [
             // OrderVars::read() (the newest live encode) and its hold reason (the newest live one that is done and has outputs).
@@ -293,6 +293,6 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
         $this->assertCount(1, $queries);
 
         $plan = implode(' | ', array_map(fn ($r) => $r->detail, DB::select('EXPLAIN QUERY PLAN ' . $queries[0]['query'], $queries[0]['bindings'])));
-        $this->assertMatchesRegularExpression('/SEARCH order_encodes USING INDEX (' . self::RUN . '|order_encodes_page_created) \(/', $plan);
+        $this->assertMatchesRegularExpression('/SEARCH order_encodes USING INDEX (' . self::BY_PSID . '|order_encodes_page_created) \(/', $plan);
     }
 }
