@@ -63,6 +63,18 @@
     </table>
   </div>
 
+  <h2>1c. A change is being saved</h2>
+  <p>An RTS, promo or cost save of the edit window is still going on, also after the window was closed. Save Snapshot is off until its result is clear or unknown.</p>
+  <div class="page">
+    <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span><span class="off">Save Snapshot</span><small>A change is being saved.</small></div>
+    <div class="status"><span>Updated 2026-11-29 10:07</span></div>
+    <table>
+      <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
+      <tr><td>Pahina Alpha</td><td>1 x Zorblat Lamp</td><td>₱41,250</td><td>312</td><td>246</td></tr>
+      <tr class="total"><td>TOTAL</td><td></td><td>₱41,250</td><td>312</td><td>246</td></tr>
+    </table>
+  </div>
+
   <h2>2. Updating</h2>
   <p>Every day is saved, but some days were changed or are old, or Refresh was clicked. The last saved numbers show at once. The page asks every 5 seconds. It replaces all of them once, when the new ones are complete, and then stops asking.</p>
   <div class="page">
@@ -127,7 +139,7 @@
   </div>
 
   <h2>5. A day never had numbers</h2>
-  <p>As now: no rows and no totals until every day has numbers. The status line is empty. It also looks like this while an item alias (Item Type) has changed and some days of the range have its new groups and others the old ones, because those days can't be added up.</p>
+  <p>No rows and no totals until every day has numbers, also when the numbers of the same dates were on the screen before this load. The status line is empty. It also looks like this while an item alias (Item Type) has changed and some days of the range have its new groups and others the old ones, because those days can't be added up.</p>
   <div class="page">
     <div class="bar"><b>Summary</b><span>2026-08-01</span><span>2026-08-30</span><span>Refresh</span><span class="off">Save Snapshot</span><small>Snapshot: the numbers are still loading.</small></div>
     <div class="status"></div>
@@ -162,6 +174,21 @@
     <div class="status"><span class="failed">Could not load the numbers.</span><button type="button">Try again</button></div>
   </div>
 
+  <h2>7b. /item when HOLD or the stock could not be loaded</h2>
+  <p>The complete numbers can still be used and saved. HOLD is never 0 when it isn't known. Items that only have HOLD aren't in the list, and nothing is copied until HOLD is there. The last two lines are "To order now" without the stock, and while it loads.</p>
+  <div class="page">
+    <div class="status"><span>Updated 2026-11-29 10:07</span> <span class="failed">HOLD unavailable (HTTP 500). Items that only have HOLD are not shown.</span><button type="button">Load HOLD again</button></div>
+    <div class="status"><span>Updated 2026-11-29 10:07</span> <span class="failed">Could not load the stock (HTTP 500). Refresh the page.</span></div>
+    <div class="status"><span class="failed">Could not load the numbers.</span><button type="button">Try again</button> <span class="failed">HOLD unavailable (no answer from the server). Items that only have HOLD are not shown.</span><button type="button">Load HOLD again</button></div>
+    <table>
+      <tr><th>Item</th><th>HOLD</th><th>Orders</th></tr>
+      <tr><td>1 x Zorblat Lamp</td><td>HOLD unavailable</td><td>312</td></tr>
+      <tr><td>2 x Quillex Fan (while HOLD loads)</td><td>HOLD …</td><td>187</td></tr>
+      <tr><td class="only" colspan="3">To order now: stock unavailable</td></tr>
+      <tr><td class="only" colspan="3">To order now: …</td></tr>
+    </table>
+  </div>
+
   <h2>8. /item/photo</h2>
   <p>A note above the list. Without complete rows, so with all of these notes except the last one, there is no list.</p>
   <div class="page">
@@ -169,6 +196,7 @@
     <div class="note">The list could not be loaded (no progress for 5 minutes). Load the page again.</div>
     <div class="note">The list could not be loaded (HTTP 504). Load the page again.</div>
     <div class="note">The list could not be loaded (no answer from the server). Load the page again.</div>
+    <div class="note">The list could not be loaded (HOLD unavailable: HTTP 500). Load the page again.</div>
     <div class="note">This list may be old (numbers as of 2026-11-29 09:41). Load the page again in a minute.</div>
   </div>
 </main>
