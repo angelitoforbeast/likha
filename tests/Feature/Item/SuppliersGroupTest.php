@@ -21,14 +21,14 @@ class SuppliersGroupTest extends ItemTestCase
      * Muling na-pin nang palitan ang mensahe ng Primary Items recompute ("ties skipped" → "tie(s) resolved"); iyon lang ang diff. Muling na-pin nang idagdag sa expand partial (owner._private_expand_inline, kasama sa /item) ang delivery label, ang "Walang ad id" at ang "Total ng page (ayon sa order)" na linya ang tanda ng campaign na walang spend sa range, at ang RTS / DEL / INT na cell (owner._ad_rdt_cell), naka-$data. kaya walang epekto sa /item; iyon lang ang diff. Muling na-pin (spec 246) nang ipasa ng ads table ng expand ang level nito (visibleCampaignsCols('ads'), 2 o 4 na lugar kada render); iyon lang ang diff, ang /item ay walang column na may tab. Muling na-pin (spec 254, lahat ng walo) nang idagdag ang switcher ng creative preview sa modal ng /item (ang template ng "N different creatives" at ang creativeModal.pick); iyon lang ang diff: sa view ng 078a87e0 ay lumalabas pa rin ang lumang walong hash. Muling na-pin (spec 334, lahat ng walo) nang mag-load lang ulit ang edit window pagkatapos ng save (closeEditModal at submitScoped, at ang pagsara sa labas ng window), lumagay ang status line ng mga numero at ang load() na may bilang at error (saved=1, updText, canTryAgain), at ma-save lang ang snapshot kapag bago ang mga numero (snapshotWhy); iyon lang ang diff: sa view ng 548d702e ay lumalabas pa rin ang lumang walong hash.
      */
     private const BASE = [
-        'default.ceo'              => '7889e6a0d5c9bedbc3f804612976a0b57de65454', // muling na-pin (lahat): pinanggalingan ng stock sa To order at sa script
-        'default.ceo_as_marketing' => '9c9ca5c0d4e2bb7d07fdb0854ff282daf434f24e',
-        'default.marketing'        => 'b288446f04de8bc05adc7becedbf9567e0dcde9b',
-        'default.marketing_oic'    => '6f9d75076ff514dfe0670f67c977348c838c4a85', // muling na-pin: may supplier work na ang Marketing - OIC
-        'old.ceo'                  => '89fe7d7bb229e80d9cd11f4d39ad143edd8392de', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
-        'old.ceo_as_marketing'     => '08223dda03e6c62b0bdd9f6fa4ca8d72e95a6950',
-        'old.marketing'            => '5f93143ca2dcb412b87e63525752979b5eae0a01',
-        'old.marketing_oic'        => 'ad9df56cd2a1a70ba855f696fc2b029484193c48', // muling na-pin: table na may suppliers para sa Marketing - OIC
+        'default.ceo'              => '4ba817e6f6d2efd55792c14ad23fb1b1b78fa431', // muling na-pin (lahat): pinanggalingan ng stock sa To order at sa script
+        'default.ceo_as_marketing' => '62f4057952fc8dc17197f459f5fe1a26e3e74cf2',
+        'default.marketing'        => 'df3978112c4a5b4205795b726ce525334396eca2',
+        'default.marketing_oic'    => '7e4e3ed56be4b4d80f18babe449b980fddd57545', // muling na-pin: may supplier work na ang Marketing - OIC
+        'old.ceo'                  => 'c80b54b5ab3f89abf4b4ad1330a371f12fdf7a65', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
+        'old.ceo_as_marketing'     => '7e7bfb96c0e52eeefd95d8bbc5976174423bff7e',
+        'old.marketing'            => 'c74c2a4c6ce35d4ce38f5059b257939d54f9e9e1',
+        'old.marketing_oic'        => 'a6c05020494bd557a8ae6e9f13466615aec38477', // muling na-pin: table na may suppliers para sa Marketing - OIC
     ];
 
     protected function setUp(): void
