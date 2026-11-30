@@ -12,6 +12,7 @@
       // When fresh rows are no longer fresh (freshAt), and the server's record for a snapshot of them: its id, its end
       // (snapAt, shown as snapUntil), and the rows as they were sent (text). ageTimer looks at both times.
       freshAt:0, snapId:'', snapAt:0, snapUntil:'', snapRows:'', ageTimer:null,
+      watched:false,   // watchPage() listens only once, also when init() runs twice
 
       // A new load: any older one, and its asking, stops.
       loadNumbers(forQs, forceRefreshFlag){
@@ -206,7 +207,6 @@
         window.addEventListener('pageshow', e => { if (e.persisted) { this.watchAge(); this.load(); } });
         document.addEventListener('visibilitychange', () => this.watchAge());
       },
-      watched:false,
       stopLoading(){
         this.loadSeq++;
         clearTimeout(this.pollTimer); this.pollTimer = null;
@@ -230,6 +230,6 @@
         if (JSON.stringify(this.rows, (k, v) => k.startsWith('_') ? undefined : v) === this.snapRows) return true;
         await this.load();
         if (this.snapshotWhy() === '') return true;
-        this.saveMsg = 'Your note came after these numbers, so they are loading again. Save when the line says "Updated".';
+        if (this.updState === 'updating' || this.calculating) this.saveMsg = 'Your note came after these numbers, so they are loading again. Save when the line says "Updated".';
         return false;
       },

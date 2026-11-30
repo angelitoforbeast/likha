@@ -294,6 +294,9 @@ class ItemStatusLineTest extends ItemTestCase
         $out = $run([self::fresh(), $noteSaved, self::numbers('A', 'updating', '2026-11-29 10:00'), $withNote, self::SAVED], ['load', 'save-note:my note', 'snapshot', 'timers', 'snapshot']);
         $this->assertSame([1, 'Your note came after these numbers, so they are loading again. Save when the line says "Updated".'], [$out[2]['posts'], $out[2]['saveMsg']]);
         $this->assertSame('id-2', end($out)['postBodies'][1]['snapshot']);
+        // When that load fails, it doesn't say that they are loading.
+        $out = $run([self::fresh(), $noteSaved, ['status' => 504, 'raw' => '']], ['load', 'save-note:my note', 'snapshot']);
+        $this->assertSame([1, '', 'Could not update. Numbers as of 2026-11-29 10:00.', 'Snapshot: only when the line says "Updated".'], [$out[2]['posts'], $out[2]['saveMsg'], $out[2]['text'], $out[2]['snapshotWhy']]);
     }
 
     public function test_S_334_5_6_item_saves_a_snapshot_only_from_fresh_rows_of_the_selected_range(): void
