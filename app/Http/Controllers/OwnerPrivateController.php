@@ -1865,22 +1865,23 @@ class OwnerPrivateController extends Controller
             } finally {
                 if ($mine) $lock->release();
             }
-            if ($loaded['missing']) {
-                SummaryDays::want($rangeLabel, $need);
-                return response()->json([
-                    'status'     => 'calculating',
-                    'ready'      => $loaded['ready'],
-                    'total'      => $loaded['total'],
-                    'start_date' => $startDate,
-                    'end_date'   => $endDate,
-                ], 202);
-            }
         } else {
             // Callers that wait for one answer (the /item pages) get every missing day computed now, as before.
             $loaded = $summaryDays->load($need, null);
         }
-        // Recent days older than fresh_minutes: served now, read again by the warm.
-        if ($loaded['stale']) SummaryDays::want($rangeLabel, $need);
+        // A day was missing, or is older than fresh_minutes (served now): the warm takes the range. A missing day read
+        // above asks too, so a J&T or projection read that failed there is done by the next run. Asked only after the
+        // reads, so the warm does not repeat the ones in progress. A complete, fresh open asks for nothing.
+        if ($loaded['cold'] || $loaded['stale']) SummaryDays::want($rangeLabel, $need);
+        if ($async && $loaded['missing']) {
+            return response()->json([
+                'status'     => 'calculating',
+                'ready'      => $loaded['ready'],
+                'total'      => $loaded['total'],
+                'start_date' => $startDate,
+                'end_date'   => $endDate,
+            ], 202);
+        }
         $dayParts = $loaded['parts'];
 
         // ── Enrich anchors with proceed_orders + COD range (per date, per page) ───
