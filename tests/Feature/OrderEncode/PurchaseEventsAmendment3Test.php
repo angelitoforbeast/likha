@@ -301,6 +301,29 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
         $this->assertSame([['sent', null, 1], 1], [$this->outcome($row), count($this->seen)]);
     }
 
+    /** @return array<string, array{0: string, 1: array, 2: int}> ang abala, ang resulta, ilang tawag */
+    public static function early(): array
+    {
+        $sent = ['sent', null, 1];
+
+        return ['the sweep' => ['sweep', $sent, 1], 'a duplicate job' => ['job', $sent, 1], 'both switches off then on' => ['switches', ['skipped:off', null, 0], 0],
+            'an address change' => ['address', $sent, 1], 'a page id change and back' => ['page', ['failed', 'target_changed', 0], 0],
+            'a page pause and its trial' => ['pause', $sent, 1], 'an emptied cache' => ['cache', $sent, 1]];
+    }
+
+    #[DataProvider('early')]
+    public function test_s_327_a4_t_a_process_stopped_before_sending_is_saved_makes_at_most_one_call_after_any_disturbance(string $what, array $outcome, int $calls): void
+    {
+        DB::statement("CREATE TRIGGER fail_claim BEFORE UPDATE ON " . PurchaseEvents::TABLE . " WHEN NEW.state = 'sending' BEGIN SELECT RAISE(ABORT, 'write lost'); END");
+        $row = $this->newOrder();
+        $this->work();
+        DB::statement('DROP TRIGGER fail_claim');
+        $this->assertSame([['queued', null, 0], 0], [$this->outcome($row), count($this->seen)]);
+        $this->disturb($row, $what);
+
+        $this->assertSame([$outcome, $calls], [$this->outcome($row), count($this->seen)]);
+    }
+
     public function test_s_327_a3_2_there_is_no_call_inside_an_open_transaction_which_could_lose_sending(): void
     {
         $row = $this->newOrder();
@@ -443,7 +466,7 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
         }
         $this->assertSame([true, true], [$o['curl'][CURLOPT_FRESH_CONNECT] ?? null, $o['curl'][CURLOPT_FORBID_REUSE] ?? null]);
         $this->assertSame([false, false, 5, 60], [$o['allow_redirects'], $o['expect'] ?? null, $o['connect_timeout'], $o['timeout']]);
-        $this->assertSame('1.1', (string) ($o['version'] ?? '1.1'));
+        $this->assertSame('1.1', $this->seen[0]->toPsrRequest()->getProtocolVersion()); // ang tahasang setting: test_s_327_a4_t_the_calls_are_pinned…
         $this->assertFalse(isset($o['stream']) && $o['stream']);
     }
 

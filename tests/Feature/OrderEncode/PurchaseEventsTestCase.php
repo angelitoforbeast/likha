@@ -23,7 +23,10 @@ use Illuminate\Support\Facades\Schema;
  * Tatlong bantay sa bawat test (amendment 2 at 3), na nagpapabagsak nito kahit sinalo ng app ang error:
  * - ang eksaktong URL lang na pinayagan ng test ($allowed) ang puwedeng tawagin;
  * - ang order ay naka-save na "sending" bago ang bawat tawag;
- * - walang ikalawang tawag ang order na nakakuha ng sagot na hindi "hawak" (ang kilalang tanggi bago ang Meta, o 404 na walang code).
+ * - ang order ay kilala sa id nito (at sa PSID, page, halaga at oras nito, hindi sa reference lang). Walang ikalawang tawag
+ *   pagkatapos ng sagot na hindi "hawak": ang kilalang tanggi bago ang Meta, o ang eksaktong sagot ng gateway na walang ganitong
+ *   route (hanggang 64 KB). Ang pinapayagang ulit ay pagkalipas ng 30 minuto, parehong laman, at (pagkatapos ng walang route) sa
+ *   eksaktong parehong address lang.
  */
 abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
 {
@@ -45,8 +48,8 @@ abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
     protected bool $openAi = false;
     /** @var array<int, string> ang mga tawag na hindi pinayagan, at ang mga paglabag sa dalawang bantay ng tawag */
     protected array $strays = [];
-    /** @var array<string, bool> ang mga order_ref na hindi na puwedeng tawagan */
-    private array $closed = [];
+    /** @var array<int, array{closed: bool, lock: ?string, body: array, at: int}> ang huling tawag ng bawat order, ayon sa id */
+    private array $calls = [];
     /** Ilang naka-queue na job ang napatakbo na (sunod-sunod, gaya ng queue). */
     private int $ran = 0;
     private int $nextPsid = 8000;
@@ -117,26 +120,74 @@ abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
     private function answer(Request $r)
     {
         $this->seen[] = $r;
-        $ref = (string) $r['order_ref'];
-        if (isset($this->closed[$ref])) $this->strays[] = 'a second call for ' . $ref . ' after an answer that does not hold it';
-        $state = $this->event((int) preg_replace('/\D+/', '', $ref))?->state;
-        if ($state !== 'sending') $this->strays[] = 'called ' . $ref . ' while it is ' . var_export($state, true) . ', not sending';
+        $id = $this->check($r);
         $a = count($this->answers) > 1 ? array_shift($this->answers) : $this->answers[0];
-        $this->closed[$ref] = true; // pati kapag walang sagot o may exception
         if ($a instanceof \Closure) $a = $a($r);
         if ($a === 0) throw new ConnectionException('cURL error 28: timed out for ' . $r->url());
-        if (self::holds($a)) unset($this->closed[$ref]);
+        $rule = self::holds($a, $r->url());
+        if ($id !== null && $rule !== null) {
+            $this->calls[$id]['closed'] = false;
+            if ($rule === 'no_route') $this->calls[$id]['lock'] = $r->url();
+        }
 
         return Http::response($a[1] ?? null, $a[0], $a[2] ?? []);
     }
 
-    /** Ang sagot na puwedeng sundan ng isa pang tawag: isinulat dito nang hiwalay sa app, mula sa 071 at sa amendment 3. */
-    private static function holds(array $a): bool
+    /** Ang mga bantay ng isang tawag (nakatala sa $strays). @return ?int ang id ng order, o null kapag hindi kilala */
+    private function check(Request $r): ?int
     {
-        $code = is_array($a[1] ?? null) && is_array($a[1]['error'] ?? null) ? ($a[1]['error']['code'] ?? null) : null;
-        $known = [[401, 'unauthorized'], [403, 'page_kept'], [404, 'page_not_found'], [404, 'unknown_host'], [409, 'app_not_connected']];
+        $body = $r->data();
+        if (!preg_match('/\A(?:likha|incepxion)-order-([1-9][0-9]*)\z/', (string) ($body['order_ref'] ?? ''), $m)) {
+            $this->strays[] = 'a reference that is not an order: ' . var_export($body['order_ref'] ?? null, true);
 
-        return in_array([$a[0], $code], $known, true) || $a[0] === 404;
+            return null;
+        }
+        $id = (int) $m[1];
+        $order = DB::table('macro_output')->where('id', $id)->first();
+        $event = $this->event($id);
+        if (!$order || !$event || (string) $order->botcake_psid !== (string) ($body['psid'] ?? '') || (string) $event->value !== ($body['value'] ?? null)
+            || (int) $event->event_time !== ($body['event_time'] ?? null) || !str_contains($r->url(), '/v1/pages/' . $event->page_id . '/purchase-events')) {
+            $this->strays[] = 'the data of another order was sent as order ' . $id;
+        }
+        if ($event?->state !== 'sending') $this->strays[] = 'called order ' . $id . ' while it is ' . var_export($event?->state, true) . ', not sending';
+        $last = $this->calls[$id] ?? null;
+        if ($last !== null) {
+            if ($last['closed']) $this->strays[] = 'a second call for order ' . $id . ' after an answer that does not hold it';
+            elseif (now()->getTimestamp() < $last['at'] + 1800) $this->strays[] = 'a second call for order ' . $id . ' within 30 minutes';
+            if ($last['lock'] !== null && $last['lock'] !== $r->url()) $this->strays[] = 'order ' . $id . ' moved to another address';
+            if ($last['body'] !== $body) $this->strays[] = 'order ' . $id . ' was sent again with other data';
+        }
+        // Sarado na agad: pati kapag walang sagot o may exception.
+        $this->calls[$id] = ['closed' => true, 'lock' => $last['lock'] ?? null, 'body' => $last['body'] ?? $body, 'at' => now()->getTimestamp()];
+
+        return $id;
+    }
+
+    /**
+     * Ang sagot na puwedeng sundan ng isa pang tawag: isinulat dito nang hiwalay sa app, mula sa 071 at sa mga amendment.
+     * @return ?string coded | no_route | null (wala nang tawag)
+     */
+    private static function holds(array $a, string $url): ?string
+    {
+        $text = is_string($a[1] ?? null) ? $a[1] : (string) json_encode($a[1] ?? null);
+        if (strlen($text) > 65536) return null;
+        $json = json_decode($text, true);
+        $code = is_array($json) && is_array($json['error'] ?? null) ? ($json['error']['code'] ?? null) : null;
+        if (in_array([$a[0], $code], [[401, 'unauthorized'], [403, 'page_kept'], [404, 'page_not_found'], [404, 'unknown_host'], [409, 'app_not_connected']], true)) return 'coded';
+
+        return $a[0] === 404 && $text === self::noRoute($url)[1] ? 'no_route' : null;
+    }
+
+    /** Ang eksaktong sagot ng Laravel ng gateway (v12.69.3, walang debug) kapag wala itong route na ito. @return array{0: int, 1: string} */
+    protected static function noRoute(string $url): array
+    {
+        return [404, "{\n    \"message\": \"The route " . ltrim((string) parse_url($url, PHP_URL_PATH), '/') . " could not be found.\"\n}"];
+    }
+
+    /** Ang sagot na iyon para sa anumang tinawag na URL. */
+    protected static function notLive(): \Closure
+    {
+        return fn (Request $r) => self::noRoute($r->url());
     }
 
     protected function setting(string $provider, string $key, string $value, bool $secret = false, string $page = self::PAGE): void
