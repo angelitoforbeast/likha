@@ -1,0 +1,190 @@
+<?php
+
+namespace Tests\Feature\OwnerPrivate;
+
+use App\Services\ItemAliasResolver;
+use App\Services\OwnerPrivate\DayFiles;
+use App\Services\OwnerPrivate\SummaryDays;
+use Illuminate\Cache\Events\CacheEvent;
+use Illuminate\Cache\Events\ForgettingKey;
+use Illuminate\Cache\Events\RetrievingKey;
+use Illuminate\Cache\Events\RetrievingManyKeys;
+use Illuminate\Cache\Events\WritingKey;
+use Illuminate\Cache\Events\WritingManyKeys;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Spec 334, S-334.6: an open with every day saved is fast, makes no heavy query, and uses a fixed number of cache
+ * calls and file reads, however many rows the days have. With OWNER_PRIVATE_334_SPEED=full it runs on more data than
+ * spec 326 was measured on (60 pages, 477,000 orders, 368,000 parcels, 4,000 ad spend rows; some minutes) and prints
+ * the times; otherwise on a small share of the same data.
+ */
+class InstantSpeedTest extends SavedDaysTestCase
+{
+    private const RUNS = 20;
+
+    private function full(): bool
+    {
+        return getenv('OWNER_PRIVATE_334_SPEED') === 'full';
+    }
+
+    /** $pages pages × 66 days × $perDay orders, about 3 of 4 with a parcel (in batches). */
+    private function seedBig(int $pages, int $perDay): void
+    {
+        Schema::table('macro_output', function ($t) {
+            $t->index('ts_date');
+            $t->index('waybill');
+        });
+        Schema::table('from_jnts', function ($t) {
+            $t->index('waybill_number');
+            $t->index('submission_time');
+        });
+        $days = self::days();
+        $insert = function (string $table, array &$rows, int $size) {
+            foreach (array_chunk($rows, $size) as $chunk) DB::table($table)->insert($chunk);
+            $rows = [];
+        };
+        $seq = 0;
+        for ($p = 0; $p < $pages; $p++) {
+            $name = sprintf('Pahina %03d', $p);
+            DB::table('page_sender_mappings')->insert(['PAGE' => $name, 'SENDER_NAME' => "Sender $p"]);
+            $orders = $parcels = $ads = $primary = [];
+            DB::beginTransaction();
+            foreach ($days as $i => $day) {
+                $item = '1 x Item ' . ($p % 20);
+                for ($o = 0; $o < $perDay; $o++) {
+                    $seq++;
+                    $it = $o % 10 < 8 ? $item : '2 x Item ' . ($o % 7);
+                    $shipped = $o % 4 !== 0;
+                    $orders[] = ['PAGE' => $name, 'ITEM_NAME' => $it, 'STATUS' => $shipped ? 'Proceed' : 'Pending', 'COD' => (string) (399 + 100 * ($o % 5)), 'waybill' => $shipped ? "W$seq" : null, 'ts_date' => $day];
+                    if ($shipped) {
+                        $parcels[] = ['waybill_number' => "W$seq", 'sender' => "Sender $p", 'item_name' => $it, 'cod' => (string) (399 + 100 * ($o % 5)),
+                            'status' => ['Delivered', 'Returned', 'In Transit', 'Delivered'][$seq % 4], 'submission_time' => date('Y-m-d', strtotime("$day +1 day")) . ' 09:00:00'];
+                    }
+                }
+                $ads[] = ['day' => $day, 'page_name' => $name, 'amount_spent_php' => (string) (1000 + $i)];
+                $primary[] = ['ts_date' => $day, 'page_label' => $name, 'page_key' => strtolower($name), 'primary_item' => $item,
+                    'primary_item_key' => ItemAliasResolver::normalize($item), 'primary_orders' => $perDay, 'total_orders_all' => $perDay, 'primary_mode_cod' => 599];
+                if (count($orders) >= 4000) {
+                    $insert('macro_output', $orders, 900);
+                    $insert('from_jnts', $parcels, 900);
+                }
+            }
+            $insert('macro_output', $orders, 900);
+            $insert('from_jnts', $parcels, 900);
+            $insert('ads_manager_reports', $ads, 500);
+            $insert('daily_page_primary_item', $primary, 500);
+            DB::commit();
+        }
+        DB::table('fee_settings')->insert([
+            'setting_key' => 'shipping_fee_per_order', 'setting_value' => 35, 'effective_date' => '2026-01-01',
+            'host_scope' => 'likha', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    public function test_S_334_6_1_an_open_with_every_day_saved_takes_under_two_seconds_and_reads_nothing_heavy(): void
+    {
+        ini_set('memory_limit', '4G');
+        Storage::fake('local');
+        config(['owner_private.files' => true]);
+        $this->seedBig(60, $this->full() ? 122 : 4);
+        $query = self::views()['ceo-30'][1];
+        $t = microtime(true);
+        $this->summary('CEO', $query)->assertOk();
+        $cold = microtime(true) - $t;
+        $full = self::normal($this->summary('CEO', $query)->assertOk()->json());
+        $this->assertCount(60, $full['rows']);
+
+        $report = [sprintf('rows: macro_output %d, from_jnts %d, ads %d; first compute %.2f s', DB::table('macro_output')->count(), DB::table('from_jnts')->count(), DB::table('ads_manager_reports')->count(), $cold)];
+        $files = Storage::disk('local')->files('owner-private-days');
+        $report[] = sprintf('files: %d, %.1f KB in all; per part: %s', count($files), array_sum(array_map(fn ($f) => Storage::disk('local')->size($f), $files)) / 1024, implode(', ', array_map(
+            fn ($p) => $p . ' ' . round(array_sum(array_map(fn ($f) => str_contains($f, "-$p-") ? Storage::disk('local')->size($f) : 0, $files)) / 1024) . ' KB', SummaryDays::PARTS)));
+
+        $measure = function (string $what, ?callable $before, string $state) use ($query, $full, &$report) {
+            $times = [];
+            for ($i = 0; $i < self::RUNS; $i++) {
+                if ($before) $before();
+                $res = null;
+                $t = microtime(true);
+                $heavy = $this->heavy(function () use (&$res, $query) { $res = $this->open($query); });
+                $times[] = microtime(true) - $t;
+                $this->assertSame([], $heavy, $what);
+                $this->assertSame($state, $res->assertOk()->json('update.state'), $what);
+                if ($i === 0) $this->assertEquals($full, self::normal($res->json()), $what);
+            }
+            $this->assertLessThan(2.0, max($times), $what);
+            $report[] = sprintf('%s: average %.3f s, max %.3f s, %d runs', $what, array_sum($times) / count($times), max($times), count($times));
+        };
+        $measure('saved and fresh, from the cache', null, 'fresh');
+        SummaryDays::touchAll(SummaryDays::PARTS);
+        $measure('saved and changed, from the cache', null, 'updating');
+        $measure('with the cache emptied, from the files', fn () => Cache::flush(), 'updating');
+
+        if ($this->full()) fwrite(STDERR, "\n" . implode("\n", $report) . "\n");
+    }
+
+    /** The cache calls and the file reads of $fn. Keys that aren't of spec 334 (e.g. other caches of the page) are left out. */
+    private function calls(callable $fn): array
+    {
+        $calls = ['many' => 0, 'get' => 0, 'write' => 0];
+        $on = true;
+        $count = function (string $kind) use (&$calls, &$on) {
+            return function (CacheEvent $e) use ($kind, &$calls, &$on) {
+                $key = property_exists($e, 'keys') ? (string) ($e->keys[0] ?? '') : (string) $e->key;
+                if ($on && str_starts_with($key, 'owner_private:day')) $calls[$kind]++;
+            };
+        };
+        Event::listen(RetrievingManyKeys::class, $count('many'));
+        Event::listen(RetrievingKey::class, $count('get'));
+        foreach ([WritingKey::class, WritingManyKeys::class, ForgettingKey::class] as $class) Event::listen($class, $count('write'));
+        $reads = DayFiles::$reads;
+        $fn();
+        $on = false;
+
+        return $calls + ['files' => DayFiles::$reads - $reads];
+    }
+
+    public function test_S_334_6_2_an_open_uses_a_fixed_number_of_cache_calls_and_file_reads(): void
+    {
+        Storage::fake('local');
+        config(['owner_private.files' => true]);
+        $query = self::views()['ceo-30'][1];
+        $seen = [];
+        $this->seedBig(3, 2);
+        foreach ([3, 40] as $pages) {
+            if ($pages === 40) {
+                for ($p = 3; $p < 40; $p++) {
+                    foreach (self::days() as $day) {
+                        DB::table('macro_output')->insert(['PAGE' => "Extra $p", 'ITEM_NAME' => "1 x Item $p", 'STATUS' => 'Proceed', 'COD' => '599', 'waybill' => "X$p$day", 'ts_date' => $day]);
+                    }
+                }
+                SummaryDays::touchAll(SummaryDays::PARTS);
+                SummaryDays::want(self::DEFAULT_LABEL, SummaryDays::need(self::START, self::END));
+                $this->warm();
+                Cache::forget('owner_private:days:wanted');
+            } else {
+                $this->summary('CEO', $query)->assertOk();
+            }
+            Cache::forget('owner_private:days:wanted');
+            $open = fn () => $this->open($query)->assertOk();
+            $s = ['fresh' => $this->calls($open)];
+            SummaryDays::touchAll(SummaryDays::PARTS);
+            $s['changed'] = $this->calls($open);
+            Cache::flush();
+            $s['files'] = $this->calls($open);
+            $seen[$pages] = $s;
+            SummaryDays::want(self::DEFAULT_LABEL, SummaryDays::need(self::START, self::END));
+            $this->warm();
+        }
+
+        $this->assertSame($seen[3], $seen[40], 'the same for 3 and for 40 pages');
+        // The marks and the entries are one call each. An open that asks reads and writes the list of ranges.
+        $this->assertSame(['many' => 2, 'get' => 0, 'write' => 0, 'files' => 0], $seen[3]['fresh']);
+        $this->assertSame(['many' => 2, 'get' => 1, 'write' => 1, 'files' => 0], $seen[3]['changed']);
+        $this->assertSame(['many' => 2, 'get' => 1, 'write' => 1, 'files' => 150], $seen[3]['files']);
+    }
+}

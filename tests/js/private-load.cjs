@@ -1,7 +1,12 @@
 // Runner only: reads a render of /owner/private (argument 1), takes the inline script that defines privateUI(), and
 // runs the component's load() against the fetch answers given on stdin as JSON ({answers: [{status, body} | {status,
-// raw} | {reject: true}], steps: ["load" | "timers" | "retry"]}). After each step it records the state the page shows
-// from: calculating, calcProgress(), loadError, rows, loading, and whether the page reloaded. Prints the records.
+// raw} | {reject: true}], steps: [...]}). An answer with {hold: "a"} waits for the step "release:a". After each step it
+// records the state the page shows from: calculating, calcProgress(), loadError, rows, loading, whether the page
+// reloaded, and since spec 334 the status line, every value given to rows and loading, and the saves. The steps:
+// "load" (awaited), "start" (a load that isn't awaited), "timers" (runs the waiting timers), "retry", "refresh",
+// "init", "range:<from>:<to>", "edit" (opens the RTS edit window), "save" and "start-save" (its Save button), "close",
+// "note" and "note-close" (the action note window), "hide" and "show" (the tab), "leave" and "return" (the page),
+// "release:<name>". Prints the records.
 // No assertions here: the expected states live in the PHPUnit class that calls it.
 const fs = require('fs');
 const vm = require('vm');
@@ -14,23 +19,34 @@ if (!main) { process.stderr.write('no privateUI script in ' + process.argv[2]); 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const answers = input.answers.slice();
 const urls = [];
+const posts = [];
+const held = {};
+const listeners = {};
 const timers = [];
 let reloaded = false;
+let scrolls = 0;
+let rowSets = [];
+let loadingSets = [];
 
 const noop = () => {};
 const element = () => ({ addEventListener: noop, querySelector: () => null, querySelectorAll: () => [], classList: { add: noop, remove: noop, toggle: noop, contains: () => false }, style: {}, dataset: {} });
-const fetchStub = (url) => {
-  urls.push(String(url));
+const fetchStub = (url, options) => {
+  if (String(url).includes('column-settings')) return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+  (options && options.method === 'POST' ? posts : urls).push(String(url));
   const a = answers.shift() || { status: 200, body: { rows: [] } };
-  if (a.reject) return Promise.reject(new TypeError('Failed to fetch'));
-  return Promise.resolve({
-    ok: a.status >= 200 && a.status < 300,
-    status: a.status,
-    json: async () => (a.raw !== undefined ? JSON.parse(a.raw) : a.body),
-  });
+  const answer = () => {
+    if (a.reject) throw new TypeError('Failed to fetch');
+    return {
+      ok: a.status >= 200 && a.status < 300,
+      status: a.status,
+      json: async () => (a.raw !== undefined ? JSON.parse(a.raw) : a.body),
+    };
+  };
+  if (a.hold) return new Promise((resolve) => { held[a.hold] = resolve; }).then(answer);
+  return Promise.resolve().then(answer);
 };
 const page = {
-  window: { location: { search: '', pathname: '/owner/private', href: '', reload: () => { reloaded = true; } }, addEventListener: noop, matchMedia: () => ({ matches: false, addEventListener: noop }), innerWidth: 1366 },
+  window: { location: { search: '', pathname: '/owner/private', href: '', reload: () => { reloaded = true; } }, addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); }, scrollTo: () => { scrolls++; }, matchMedia: () => ({ matches: false, addEventListener: noop }), innerWidth: 1366 },
   document: { addEventListener: noop, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: element, body: element(), documentElement: element() },
   localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
   history: { replaceState: noop },
@@ -41,6 +57,7 @@ const page = {
   setInterval: () => 0, clearInterval: noop,
   ResizeObserver: class { observe() {} disconnect() {} }, MutationObserver: class { observe() {} disconnect() {} },
   navigator: {}, alert: noop, confirm: () => true,
+  FormData: class { constructor() { this.d = {}; } append(k, v) { this.d[k] = v; } get(k) { return this.d[k]; } },
 };
 page.self = page;
 page.location = page.window.location;
@@ -51,8 +68,15 @@ vm.createContext(page);
 vm.runInContext(main + '\n;self.__ui = privateUI();', page);
 const ui = page.__ui;
 ui.$nextTick = (fn) => fn && fn();
+// Every value the page gives to rows and to loading, so an empty table or a spinner shows even for a moment.
+for (const [name, log] of [['rows', (v) => rowSets.push(v.length)], ['loading', (v) => loadingSets.push(!!v)]]) {
+  let value = ui[name];
+  Object.defineProperty(ui, name, { get: () => value, set: (v) => { value = v; log(v); }, enumerable: true, configurable: true });
+}
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 
-const state = () => ({
+const state = () => {
+  const out = {
   calculating: !!ui.calculating,
   progress: typeof ui.calcProgress === 'function' ? ui.calcProgress() : null,
   loadError: ui.loadError || '',
@@ -62,18 +86,46 @@ const state = () => ({
   fetches: urls.length,
   lastUrl: urls[urls.length - 1] || '',
   timers: timers.filter((t) => t.fn).map((t) => t.ms),
-});
+  text: typeof ui.updText === 'function' ? ui.updText() : null,
+  tryAgain: ui.updState === 'failed',
+  names: (ui.rows || []).map((r) => r.page_name),
+  urls: urls.slice(),
+  posts: posts.length,
+  saveMsg: ui.saveMsg || '',
+  editOpen: !!(ui.edit && ui.edit.open),
+  scrolls, rowSets, loadingSets,
+  };
+  rowSets = [];
+  loadingSets = [];
+  return out;
+};
 
 (async () => {
   const out = [];
   for (const step of input.steps) {
     if (step === 'load') await ui.load();
     if (step === 'retry') await ui.retryLoad();
+    if (step === 'start') { ui.load(); await settle(); }
+    if (step === 'refresh') await ui.forceRefresh();
+    if (step === 'init') await ui.init();
+    if (step.startsWith('range:')) [, ui.startDate, ui.endDate] = step.split(':');
+    if (step === 'edit') {
+      ui.openEditModal({ page_name: 'Pahina Alpha', item_name: '1 x Zorblat Lamp', orders: 3, price: 599, rts_pct: 25 }, 'rts');
+      ui.edit.comment = 'why';
+    }
+    if (step === 'save') await ui.submitScoped('rts');
+    if (step === 'start-save') { ui.submitScoped('rts'); await settle(); }
+    if (step === 'close') await ui.closeEditModal();
+    if (step === 'note') ui.openActionModal(ui.rows[0]);
+    if (step === 'note-close') ui.actionModal.open = false;
+    if (step === 'hide' || step === 'show') page.document.hidden = step === 'hide';
+    if (step === 'leave') { (listeners.pagehide || []).forEach((fn) => fn({})); await settle(); }
+    if (step === 'return') { (listeners.pageshow || []).forEach((fn) => fn({ persisted: true })); await settle(); }
+    if (step.startsWith('release:')) { held[step.slice(8)](); await settle(); }
     if (step === 'timers') {
       const due = timers.filter((t) => t.fn);
       due.forEach((t) => { const fn = t.fn; t.fn = null; out.push({ ran: t.ms }); fn(); });
-      await new Promise((r) => setImmediate(r));
-      await new Promise((r) => setImmediate(r));
+      await settle();
     }
     out.push(state());
   }

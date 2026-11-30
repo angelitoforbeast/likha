@@ -1,0 +1,350 @@
+<?php
+
+namespace Tests\Feature\OwnerPrivate;
+
+use App\Services\OwnerPrivate\SummaryDays;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Spec 334, S-334.1: item-summary answers from the saved numbers of every day at once, says whether they are
+ * updating and since when, and never shows old numbers as up to date. The numbers are compared with the spec 326
+ * fixtures and with a full new computation.
+ */
+class SavedDaysTest extends SavedDaysTestCase
+{
+    public function test_S_334_1_1_saved_numbers_show_at_once_and_the_warm_reads_only_the_changed_day(): void
+    {
+        $query = $this->ready();
+        $this->later(2);
+        $this->changeNov28Orders();
+        SummaryDays::ordersChanged([self::END]);
+
+        $res = null;
+        $this->assertSame([], $this->heavy(function () use (&$res, $query) { $res = $this->open($query); }), 'no heavy query');
+        $res->assertOk();
+        $this->assertEquals(self::fixture('ceo-30'), self::normal($res->json()), 'the saved numbers');
+        $this->assertSame('updating', $res->json('update.state'));
+        $this->assertSame('2026-11-29 10:00', $res->json('update.as_of'));
+        $this->assertSame([self::DEFAULT_LABEL], array_keys(SummaryDays::wanted()));
+        $since = $res->json('update.since');
+
+        // Until the warm has read the day, the page's asking gets a small answer without rows.
+        $this->assertSame([], $this->heavy(function () use (&$res, $query, $since) { $res = $this->poll($query, $since); }));
+        $res->assertStatus(202);
+        $this->assertSame('updating', $res->json('status'));
+        $this->assertSame('2026-11-29 10:00', $res->json('update.as_of'));
+        $this->assertNull($res->json('rows'));
+        $this->assertSame([self::START, self::END], [$res->json('start_date'), $res->json('end_date')]);
+        $this->assertSame($res->json('total') - 2, $res->json('ready'), 'the orders and the projection of Nov 28 are to be read');
+
+        $lines = null;
+        $heavy = $this->heavy(function () use (&$lines) { $lines = $this->warm(); });
+        $this->assertStringContainsString(self::DEFAULT_LABEL . ': 2 read, 0 missing', $lines[0]);
+        $this->assertSame([], array_values(array_diff(self::dates($heavy), [self::END, self::TODAY])), 'only Nov 28 (and the open end of its range)');
+        foreach ($heavy as [$sql]) $this->assertStringNotContainsString('ads_manager_reports', $sql);
+
+        $res = $this->poll($query, $since)->assertOk();
+        $this->assertEquals(self::fixture('ceo-30-nov28-import'), self::normal($res->json()), 'the new numbers');
+        $this->assertEquals($this->fullCompute($query), self::normal($res->json()));
+        $this->assertSame('fresh', $res->json('update.state'));
+        $this->assertSame('2026-11-29 10:02', $res->json('update.updated_at'));
+    }
+
+    public function test_S_334_1_2_a_fresh_open_is_one_request_that_reads_and_asks_for_nothing(): void
+    {
+        $query = $this->ready();
+        $this->later(5);
+
+        $res = null;
+        $this->assertSame([], $this->heavy(function () use (&$res, $query) { $res = $this->open($query); }));
+        $res->assertOk();
+        $this->assertSame('fresh', $res->json('update.state'));
+        $this->assertSame('2026-11-29 10:00', $res->json('update.updated_at'));
+        $this->assertNull($res->json('update.as_of'));
+        $this->assertSame('hit', $res->json('_cache'));
+        $this->assertEquals(self::fixture('ceo-30'), self::normal($res->json()));
+        $this->assertSame([], SummaryDays::wanted());
+    }
+
+    public function test_S_334_1_3_todays_saved_numbers_show_first_and_are_updated_afterwards(): void
+    {
+        $query = $this->ready('ceo-30-today');
+        $this->addTodayOrders();
+
+        // Within today_seconds they are up to date.
+        $this->later(2);
+        $this->assertSame('fresh', $this->open($query)->assertOk()->json('update.state'));
+        $this->assertSame([], SummaryDays::wanted());
+
+        $this->later(1);
+        $res = null;
+        $this->assertSame([], $this->heavy(function () use (&$res, $query) { $res = $this->open($query); }));
+        $this->assertEquals(self::fixture('ceo-30-today'), self::normal($res->assertOk()->json()));
+        $this->assertSame(['updating', '2026-11-29 10:00'], [$res->json('update.state'), $res->json('update.as_of')]);
+
+        $heavy = $this->heavy(fn () => $this->warm());
+        $this->assertSame([], array_values(array_diff(self::dates($heavy), [self::TODAY, '2026-11-30'])), 'only today is read');
+        $res = $this->poll($query, $res->json('update.since'))->assertOk();
+        $this->assertEquals(self::fixture('ceo-30-today-later'), self::normal($res->json()));
+        $this->assertSame(['fresh', '2026-11-29 10:03'], [$res->json('update.state'), $res->json('update.updated_at')]);
+    }
+
+    public function test_S_334_1_3_today_without_saved_numbers_is_calculated_under_the_range_lock(): void
+    {
+        $query = $this->ready('ceo-30-today');
+        foreach (['orders', 'ads'] as $part) Cache::forget(self::entryKey($part, self::TODAY));
+
+        // Another request holds the range: this one starts no second read.
+        $lock = SummaryDays::lock(self::DEFAULT_LABEL . '|' . self::TODAY);
+        $this->assertTrue($lock->get());
+        $res = null;
+        $this->assertSame([], $this->heavy(function () use (&$res, $query) { $res = $this->open($query); }));
+        $this->assertSame('calculating', $res->assertStatus(202)->json('status'));
+        $lock->release();
+
+        $this->assertEquals(self::fixture('ceo-30-today'), self::normal($this->open($query)->assertOk()->json()));
+    }
+
+    public function test_S_334_1_4_one_day_that_never_had_numbers_shows_calculating_and_no_totals(): void
+    {
+        $query = $this->ready();
+        config(['owner_private.inline_seconds' => 0]);
+
+        foreach (['orders' => '2026-11-03', 'ads' => self::END, 'jnt' => '2026-10-05', 'projection' => self::START] as $part => $day) {
+            Cache::forget(self::entryKey($part, $day));
+            SummaryDays::ordersChanged(['2026-11-20']);   // a changed day doesn't make it ready either
+            $res = $this->open($query)->assertStatus(202);
+            $this->assertSame('calculating', $res->json('status'), $part);
+            $this->assertNull($res->json('rows'), $part);
+            $this->assertSame($res->json('total') - 1, $res->json('ready'), "$part: only the day without numbers counts");
+            $this->assertSame('calculating', $this->poll($query, '1')->assertStatus(202)->json('status'), "$part: also while the page asks");
+            $this->warm();
+            $this->assertEquals(self::fixture('ceo-30'), self::normal($this->open($query)->assertOk()->json()), $part);
+        }
+    }
+
+    public function test_S_334_1_5_after_a_mapping_change_the_old_jnt_numbers_show_as_updating_never_as_up_to_date(): void
+    {
+        $query = $this->ready();
+        DB::table('page_sender_mappings')->insert(['PAGE' => 'Pahina Beta', 'SENDER_NAME' => 'Beta Sender']);   // an exact duplicate: counted twice
+
+        $res = null;
+        $this->assertSame([], $this->heavy(function () use (&$res, $query) { $res = $this->open($query); }));
+        $this->assertEquals(self::fixture('ceo-30'), self::normal($res->assertOk()->json()));
+        $this->assertSame(['updating', '2026-11-29 10:00'], [$res->json('update.state'), $res->json('update.as_of')]);
+
+        $this->assertStringContainsString(': 60 read, 0 missing', $this->warm()[0], 'the J&T days only');
+        $new = $this->poll($query, $res->json('update.since'))->assertOk();
+        $this->assertSame('fresh', $new->json('update.state'));
+        $this->assertNotEquals(self::fixture('ceo-30'), self::normal($new->json()));
+        $this->assertEquals($this->fullCompute($query), self::normal($new->json()));
+    }
+
+    public function test_S_334_1_5_mappings_that_cannot_be_read_never_prove_that_the_jnt_numbers_are_current(): void
+    {
+        $query = $this->ready();
+        $down = true;
+        DB::connection()->beforeExecuting(function ($sql) use (&$down) {
+            if ($down && str_contains($sql, 'page_sender_mappings') && str_contains($sql, 'order by')) throw new \RuntimeException('busy');
+        });
+
+        $res = $this->open($query)->assertOk();
+        $this->assertSame('updating', $res->json('update.state'));
+        $this->assertEquals(self::fixture('ceo-30'), self::normal($res->json()));
+        // What was read while they couldn't be read isn't current later either, even when it is unreadable again.
+        $this->warm();
+        $this->assertSame('updating', $this->open($query)->assertOk()->json('update.state'));
+        $down = false;
+        $this->assertSame('updating', $this->open($query)->assertOk()->json('update.state'));
+        $this->warm();
+        $this->assertSame('fresh', $this->open($query)->assertOk()->json('update.state'));
+    }
+
+    public function test_S_334_1_6_several_ranges_and_two_tabs_each_get_their_own_new_numbers_from_one_read(): void
+    {
+        $this->ready();
+        $thirty = self::views()['ceo-30'][1];
+        $seven = self::views()['ceo-7'][1];
+        $this->summary('CEO', $seven)->assertOk();
+        Cache::forget('owner_private:days:wanted');
+        $this->changeNov28Orders();
+        SummaryDays::ordersChanged([self::END]);
+
+        $tabs = [
+            'first tab'  => [$thirty, $this->open($thirty)->assertOk()->json('update.since')],
+            'second tab' => [$thirty, $this->open($thirty)->assertOk()->json('update.since')],
+            'seven days' => [$seven, $this->open($seven)->assertOk()->json('update.since')],
+        ];
+        $this->assertCount(2, SummaryDays::wanted(), 'one entry per range');
+        $line = $this->warm()[0];
+        $this->assertStringContainsString('2 read', $line);
+        $this->assertStringContainsString('0 read', $line, 'the second range finds the day already read');
+
+        foreach ($tabs as $tab => [$query, $since]) {
+            $res = $this->poll($query, $since)->assertOk();
+            $this->assertSame([$query['start_date'], $query['end_date']], [$res->json('start_date'), $res->json('end_date')], $tab);
+            $this->assertSame('fresh', $res->json('update.state'), $tab);
+            $this->assertEquals($this->fullCompute($query), self::normal($res->json()), $tab);
+        }
+    }
+
+    public function test_S_334_1_6_a_day_marked_again_does_not_hold_back_the_new_numbers_of_the_update(): void
+    {
+        $query = $this->ready();
+        $this->changeNov28Orders();
+        SummaryDays::ordersChanged([self::END]);
+        $since = $this->open($query)->assertOk()->json('update.since');
+        $this->later(1);
+        $this->warm();
+        SummaryDays::ordersChanged([self::END]);   // changed again before the page asks
+
+        $res = $this->poll($query, $since)->assertOk();
+        $this->assertEquals(self::fixture('ceo-30-nov28-import'), self::normal($res->json()), 'the complete new numbers');
+        $this->assertSame(['updating', '2026-11-29 10:01'], [$res->json('update.state'), $res->json('update.as_of')], 'but not as up to date');
+
+        // The page goes on with the newer answer's since.
+        $this->assertGreaterThan((int) $since, (int) $res->json('update.since'));
+        $this->poll($query, $res->json('update.since'))->assertStatus(202);
+        $this->warm();
+        $this->assertSame('fresh', $this->poll($query, $res->json('update.since'))->assertOk()->json('update.state'));
+    }
+
+    public function test_S_334_1_6_the_time_is_the_oldest_of_the_days_that_need_an_update(): void
+    {
+        $query = $this->ready();
+        $this->later(4);
+        SummaryDays::adsChanged(['2026-11-20']);
+        $this->open($query)->assertOk();
+        $this->warm();                                  // Nov 20's ad spend is of 10:04, the rest of 10:00
+        $this->later(4);
+        $this->assertSame('2026-11-29 10:04', $this->open($query)->assertOk()->json('update.updated_at'));
+
+        SummaryDays::adsChanged(['2026-11-20']);
+        $res = $this->open($query)->assertOk();
+        $this->assertSame(['updating', '2026-11-29 10:04'], [$res->json('update.state'), $res->json('update.as_of')]);
+        SummaryDays::adsChanged(['2026-11-21']);
+        $this->assertSame('2026-11-29 10:00', $this->open($query)->assertOk()->json('update.as_of'));
+    }
+
+    /** @return array<string, array{string, string, int}> the table that fails, the part that reads it, the warm's exit code */
+    public static function failingReads(): array
+    {
+        return [
+            'J&T counts (the warm goes on)' => ['from_jnts', 'jnt', 0],
+            'ad spend (the warm stops)'     => ['ads_manager_reports', 'ads', 1],
+        ];
+    }
+
+    #[DataProvider('failingReads')]
+    public function test_S_334_1_7_a_failed_read_keeps_the_old_numbers_and_says_so_until_it_is_tried_again(string $table, string $part, int $exit): void
+    {
+        $query = $this->ready('ceo-7');
+        $down = false;
+        $this->failing($table, $down);
+        SummaryDays::touch([$part], ['2026-11-25']);
+        $first = $this->open($query)->assertOk();
+
+        $down = true;
+        $this->warm($exit);
+        $down = false;
+        $failed = $this->poll($query, $first->json('update.since'))->assertStatus(202);
+        $this->assertSame('failed', $failed->json('status'));
+        $this->assertSame('2026-11-29 10:00', $failed->json('update.as_of'));
+        $this->assertNull($failed->json('rows'));
+
+        // "Try again": the old numbers, updating again, and the earlier failure no longer counts.
+        $again = $this->open($query)->assertOk();
+        $this->assertSame('updating', $again->json('update.state'));
+        $this->assertEquals(self::fixture('ceo-7'), self::normal($again->json()));
+        $this->assertSame('updating', $this->poll($query, $again->json('update.since'))->assertStatus(202)->json('status'));
+        $this->warm();
+        $this->assertSame('fresh', $this->poll($query, $again->json('update.since'))->assertOk()->json('update.state'));
+    }
+
+    public function test_S_334_1_7_todays_numbers_are_never_new_after_a_failed_read(): void
+    {
+        $query = $this->ready('ceo-30-today');
+        $this->addTodayOrders();
+        $this->later(3);
+        $down = true;
+        $this->failing('macro_output', $down);
+        $since = $this->open($query)->assertOk()->json('update.since');
+        $this->warm(1);
+
+        $this->assertSame('failed', $this->poll($query, $since)->assertStatus(202)->json('status'));
+        $res = $this->open($query)->assertOk();
+        $this->assertSame(['updating', '2026-11-29 10:00'], [$res->json('update.state'), $res->json('update.as_of')]);
+        $this->assertEquals(self::fixture('ceo-30-today'), self::normal($res->json()));
+    }
+
+    public function test_S_334_1_7_a_failed_jnt_or_projection_read_uses_the_saved_numbers_and_saves_no_empty_ones(): void
+    {
+        $query = $this->ready('ceo-7');
+        $down = true;
+        $this->failing('from_jnts', $down);   // the J&T counts and the projection both read it
+        SummaryDays::touch(['jnt', 'projection'], ['2026-11-25']);
+        $this->open($query)->assertOk();
+        $this->assertNotEmpty($this->warnings(fn () => $this->warm()));
+
+        // Neither the background nor any caller replaces or hides the saved columns.
+        foreach ([['async' => 1], []] as $extra) {
+            $res = $this->summary('CEO', $query + $extra)->assertOk();
+            $this->assertEquals(self::fixture('ceo-7'), self::normal($res->json()));
+            $this->assertSame('updating', $res->json('update.state'));
+        }
+    }
+
+    public function test_S_334_1_7_without_saved_numbers_a_failed_jnt_read_leaves_the_whole_columns_empty_and_is_not_new(): void
+    {
+        $query = $this->ready('ceo-7');
+        $down = false;
+        $this->failing('from_jnts', $down);
+        // Every J&T day but one is saved: the sum of the others would look like a total.
+        Cache::forget(self::entryKey('jnt', '2026-11-10'));
+        $down = true;
+
+        foreach (['/owner/private' => ['async' => 1], 'the /item pages' => []] as $who => $extra) {
+            $res = $this->summary('CEO', $query + $extra)->assertOk();
+            $this->assertNotEmpty($res->json('rows'), $who);
+            foreach ($res->json('rows') as $row) $this->assertNull($row['jnt_total'], "$who: {$row['page_key']}");
+            $this->assertSame(['failed', '2026-11-29 10:00'], [$res->json('update.state'), $res->json('update.as_of')], $who);
+            $this->assertArrayHasKey('2026-11-22|2026-11-28', SummaryDays::wanted(), $who);
+            $this->assertNull(Cache::get(self::entryKey('jnt', '2026-11-10')), "$who: nothing empty is kept");
+        }
+
+        $down = false;
+        $this->assertEquals(self::fixture('ceo-7'), self::normal($this->open($query)->assertOk()->json()));
+    }
+
+    public function test_S_334_5_4_the_item_pages_answer_from_the_saved_numbers_and_ask_for_the_update(): void
+    {
+        $query = $this->ready();
+        $this->changeNov28Orders();
+        SummaryDays::ordersChanged([self::END]);
+
+        // The requests of /item and /item/photo (no async), also the forced refresh of /item.
+        foreach (['open' => [], 'forced refresh' => ['refresh' => 1]] as $what => $extra) {
+            Cache::forget('owner_private:days:wanted');
+            $res = null;
+            $this->assertSame([], $this->heavy(function () use (&$res, $query, $extra) { $res = $this->summary('CEO', $query + $extra); }), $what);
+            $res->assertOk();
+            $this->assertEquals(self::fixture('ceo-30'), self::normal($res->json()), $what);
+            $this->assertSame('updating', $res->json('update.state'), $what);
+            $this->assertSame([self::DEFAULT_LABEL], array_keys(SummaryDays::wanted()), $what);
+        }
+        // Only fields outside the rows were added.
+        $this->assertSame(
+            ['update'],
+            array_values(array_diff(array_keys($res->json()), array_keys(self::fixture('ceo-30')), ['cached_at', '_cache']))
+        );
+
+        // A day without numbers: computed on the request, as before, even with no time for the page's own reads.
+        config(['owner_private.inline_seconds' => 0]);
+        $this->warm();
+        Cache::forget(self::entryKey('ads', '2026-11-20'));
+        $res = $this->summary('CEO', $query)->assertOk();
+        $this->assertSame('miss', $res->json('_cache'));
+        $this->assertEquals(self::fixture('ceo-30-nov28-import'), self::normal($res->json()));
+    }
+}

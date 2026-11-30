@@ -297,10 +297,10 @@ abstract class SummaryDaysTestCase extends MacroOutputTestCase
         return $this->getJson('/owner/private/item-summary?' . http_build_query($query));
     }
 
-    /** The payload without what changes per call (cached_at, _cache), floats to 6 decimals, keys sorted. */
+    /** The payload without what changes per call (cached_at, _cache, and update: how new the numbers are), floats to 6 decimals, keys sorted. */
     protected static function normal(array $payload): array
     {
-        unset($payload['cached_at'], $payload['_cache']);
+        unset($payload['cached_at'], $payload['_cache'], $payload['update']);
         $walk = function ($v) use (&$walk) {
             if (is_float($v)) return round($v, 6);
             if (!is_array($v)) return $v;
