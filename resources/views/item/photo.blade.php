@@ -296,7 +296,8 @@
         // + jnt/hold>0 items, para sa range. No-image muna sa itaas.
         // Habang may araw na walang numero (202), walang listahan: nagtatanong ulit kada 3 s, kapareho ng limitasyon ng
         // /item (isang timer, ang pinakabagong load lang, hindi sa nakatagong tab, 5 minuto na walang usad). Wala ring
-        // listahan kapag hindi kumpleto ang sagot: hindi ito ginagawa mula sa mga HOLD item lang.
+        // listahan kapag hindi kumpleto ang sagot, o kapag hindi nakuha ang HOLD: hindi ito ginagawa mula sa isa lang.
+@include('item._hold_js')
         async loadAll(again){
           const seq = again ? again.seq : ++this.listSeq;
           if (seq !== this.listSeq) return;
@@ -318,8 +319,17 @@
                 if (r.status === 202) return Object.assign({}, j, { calculating: true });
                 return j && Array.isArray(j.rows) ? j : { error: 'it has no rows' };
               }).catch(() => ({ error: 'no answer from the server' }));
+            const hold = again ? again.hold : this.fetchHold(range);
+            // Kapag pumalya ang HOLD, walang magiging listahan: hindi na nagtatanong.
+            if (!again) hold.then(h => {
+              if (!h.error || seq !== this.listSeq || !this.loading) return;
+              this.listSeq++;
+              clearTimeout(this.listTimer);
+              noList('HOLD unavailable: ' + h.error);
+              this.loading = false;
+              this.stopClock();
+            });
             const others = again ? again.others : Promise.all([
-              fetch('{{ route('item.data') }}?date_range=' + encodeURIComponent(range), {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
               fetch('{{ route('item.images') }}', {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
               @if($canSupplierWork)
               fetch('{{ route('item.suppliers') }}', {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
@@ -334,7 +344,7 @@
             if (opJ.error) return noList(opJ.error);
             if (opJ.calculating) {
               if (this.waitIsOver()) return noList('no progress for 5 minutes');
-              const next = { seq, others, seen: String(opJ.ready), since: (again && again.since) || (opJ.update && opJ.update.since) || '' };
+              const next = { seq, hold, others, seen: String(opJ.ready), since: (again && again.since) || (opJ.update && opJ.update.since) || '' };
               if (again && again.seen !== next.seen) this.startClock();   // may usad
               waiting = true;
               this.listNote = 'Calculating...' + (opJ.total > 0 ? ' (' + Math.floor(100 * opJ.ready / opJ.total) + '% ready)' : '') + '. The list shows when it is complete.';
@@ -351,7 +361,9 @@
               ask();
               return;
             }
-            const [holdJ, imgJ, supJ, qJ] = await others;
+            const { map: holdMap } = await hold;
+            if (seq !== this.listSeq) return;
+            const [imgJ, supJ, qJ] = await others;
             if (seq !== this.listSeq) return;
             this.listNote = '';
             if (opJ.update && opJ.update.state !== 'fresh') {
@@ -359,7 +371,6 @@
             }
             const qMap = (qJ && qJ.quotes) ? qJ.quotes : {};   // item_key → [{id, supplier, price, moq, link}]
             this.supplierList = (qJ && qJ.suppliers) ? qJ.suppliers : [];
-            const holdMap = {}; (holdJ.items || []).forEach(it => holdMap[it.item_name] = Number(it.total_hold||0));
             const imgMap  = (imgJ && imgJ.images) ? imgJ.images : {};
             const supMap  = (supJ && supJ.suppliers) ? supJ.suppliers : {}; // item_key → [{supplier, unit_cost, order_date}]
             // Union keyed by lowercased name → display name + hold.

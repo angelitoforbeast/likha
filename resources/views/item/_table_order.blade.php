@@ -38,12 +38,12 @@
     @if(!empty($canSupplierWork))
     <template x-if="worklist.list !== 'lahat' && !itemGroups().length && hasNumbers() && !(rows.length === 0 && loading)">
       <tr class="il-empty-row"><td :colspan="ilOrderColspan()"
-          x-text="worklist.error ? worklist.error : (worklist.loading || !worklist.loaded || !holdLoaded ? 'Loading…' : 'No items in this list.')"></td></tr>
+          x-text="worklist.error ? worklist.error : (worklist.loading || !worklist.loaded ? 'Loading…' : holdEmptyText('No items in this list.'))"></td></tr>
     </template>
     @endif
     <template x-if="categoryFilter !== '' && categoryColVisible() && (!canSupplierWork || worklist.list === 'lahat') && !itemGroups().length && hasNumbers() && !(rows.length === 0 && loading)">
       <tr class="il-empty-row"><td :colspan="ilOrderColspan()"
-          x-text="!stock.loaded ? 'Loading…' : 'No items in this category.'"></td></tr>
+          x-text="!stock.loaded ? (stock.error || 'Loading…') : holdEmptyText('No items in this category.')"></td></tr>
     </template>
     <template x-if="rows.length === 0 && loading">
       <tr class="il-empty-row"><td :colspan="ilOrderColspan()"><span class="spin" style="margin-right:6px;"></span>Loading…</td></tr>
@@ -65,8 +65,8 @@
             </template>
             <div class="il-item-main">
               <div class="il-name" x-text="G.item_name"></div>
-              <template x-if="G.hold > 0">
-                <div class="il-sub" title="Pieces ordered by customers, not shipped yet" x-text="num(G.hold) + ' on hold'"></div>
+              <template x-if="G.hold !== 0">
+                <div class="il-sub" title="Pieces ordered by customers, not shipped yet" x-text="holdState === 'loaded' ? num(G.hold) + ' on hold' : 'HOLD ' + holdText(G.hold)"></div>
               </template>
             </div>
           </div>
@@ -166,7 +166,7 @@
         <tr class="il-total">
           <td :colspan="ilOrderColspan()" class="il-c-wide" style="text-align:left;padding-left:10px;"
               title="Shown items whose next step is red (Find a supplier, Order now): how many, how many pieces to order, and the estimated cost">
-            <span x-text="T.items ? 'To order now: ' + num(T.items) + (T.items === 1 ? ' item · ' : ' items · ') + num(T.pcs) + ' pcs' : 'To order now: nothing urgent'"></span>
+            <span x-text="!stock.loaded ? 'To order now: ' + (stock.error ? 'stock unavailable' : '…') : T.items ? 'To order now: ' + num(T.items) + (T.items === 1 ? ' item · ' : ' items · ') + num(T.pcs) + ' pcs' : 'To order now: nothing urgent'"></span>
             @if($effectiveIsCEO)
             <span x-show="T.items && T.peso !== null" x-text="' · ≈ ₱' + num(Math.round(T.peso))"></span>
             @endif

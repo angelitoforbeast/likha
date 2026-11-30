@@ -58,13 +58,13 @@
           {{-- Walang natira sa napiling sourcing list (CEO LANG). --}}
           <template x-if="worklist.list !== 'lahat' && !itemGroups().length && hasNumbers() && !(rows.length === 0 && loading)">
             <tr><td :colspan="cols.length + 2" style="text-align:center;padding:36px;color:#94a3b8;font-size:13px;"
-                    x-text="worklist.error ? worklist.error : (worklist.loading || !worklist.loaded || !holdLoaded ? 'Loading…' : 'Walang item sa listahang ito.')"></td></tr>
+                    x-text="worklist.error ? worklist.error : (worklist.loading || !worklist.loaded ? 'Loading…' : holdEmptyText('Walang item sa listahang ito.'))"></td></tr>
           </template>
           @endif
           {{-- Walang natira sa napiling category (lahat ng role; kung walang sourcing list na sumasagot na). --}}
           <template x-if="categoryFilter !== '' && categoryColVisible() && (!canSupplierWork || worklist.list === 'lahat') && !itemGroups().length && hasNumbers() && !(rows.length === 0 && loading)">
             <tr><td :colspan="cols.length + 2" style="text-align:center;padding:36px;color:#94a3b8;font-size:13px;"
-                    x-text="!stock.loaded ? 'Loading…' : 'Walang item sa category na ito.'"></td></tr>
+                    x-text="!stock.loaded ? (stock.error || 'Loading…') : holdEmptyText('Walang item sa category na ito.')"></td></tr>
           </template>
 
           <template x-if="rows.length === 0 && loading">
@@ -107,7 +107,7 @@
                     <span class="item-sq item-sq-empty">🖼</span>
                   </template>
                   <span class="item-name" x-text="row.item_name"></span>
-                  <span class="item-hold" x-text="'HOLD '+(holdLoaded ? Number(row.hold||0).toLocaleString() : '…')"></span>
+                  <span class="item-hold" x-text="'HOLD '+holdText(row.hold)"></span>
                 </div>
                 @if(!empty($canSupplierWork))
                 {{-- Extra info ng napiling sourcing list — CEO LANG, habang may napiling chip. Lahat x-text (escaped). --}}

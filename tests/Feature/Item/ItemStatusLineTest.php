@@ -230,7 +230,7 @@ class ItemStatusLineTest extends ItemPagesTestCase
             [['reject' => true], 'The list could not be loaded (no answer from the server). Load the page again.'],
         ];
         foreach ($cases as [$answer, $note]) {
-            $out = $this->run_($html, ['component' => 'photoList', 'vars' => ['listNote'], 'answers' => [$answer], 'steps' => ['init']]);
+            $out = $this->run_($html, ['component' => 'photoList', 'vars' => ['listNote'], 'others' => ['ok' => true, 'items' => []], 'answers' => [$answer], 'steps' => ['init']]);
             $this->assertSame($note, $out[0]['vars']['listNote']);
             $this->assertSame(1, $out[0]['fetches']);
             $this->assertStringContainsString('saved=1', $out[0]['lastUrl']);

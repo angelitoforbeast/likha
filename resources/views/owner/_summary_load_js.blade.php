@@ -14,8 +14,9 @@
       // (snapAt, shown as snapUntil; snapEnded: it is over), and the rows as they were sent (text). ageTimer looks at
       // both times.
       freshAt:0, snapId:'', snapAt:0, snapUntil:'', snapEnded:false, snapRows:'', ageTimer:null,
-      // How many notes are being saved, and whether the numbers must load again because something was saved here.
-      notesSaving:0, reloadDue:false,
+      // How many notes, and how many changes of the edit window, are being saved, and whether the numbers must load
+      // again because something was saved here.
+      notesSaving:0, changesSaving:0, reloadDue:false,
       watched:false,   // watchPage() listens only once, also when init() runs twice
 
 @include('owner._waiting_clock_js')
@@ -36,7 +37,8 @@
       },
 
       // Asks for the numbers (seq = the load it belongs to):
-      // - 202: "Calculating…", and the same question again in 3 s. It stops after 5 minutes without progress.
+      // - 202: "Calculating…" without any numbers, also when those of the same range were on the screen: nothing says
+      //   how old they are. The same question again in 3 s. It stops after 5 minutes without progress.
       // - 200: complete numbers show at once. If they are updating, pollUpdate() asks until one complete new answer is
       //   there, and then no more. Both use the one pollTimer.
       async askNumbers(forQs, seq, forceRefreshFlag){
@@ -58,6 +60,7 @@
             try { c = await r.json(); } catch (e) { c = {}; }
             if (seq !== this.loadSeq) return;
             if (this.waitIsOver()) throw new Error('no progress for 5 minutes');
+            if (this.shownQs) this.clearNumbers();
             const seen = String(c.ready);
             if (this.calcSeen !== '' && seen !== this.calcSeen) this.startClock();   // progress
             this.calcSeen = seen;
@@ -194,10 +197,12 @@
         return this.calcTotal > 0 ? `(${Math.floor(100 * this.calcReady / this.calcTotal)}% ready)` : '';
       },
 
-      // An open edit or note window (or row edit, or /item's stock or quote editor) works on the table: its rows aren't replaced under it.
+      // An open edit or note window (or row edit, or /item's stock or quote editor) works on the table: its rows aren't
+      // replaced under it. The stock and quote editors are in a row: without numbers they aren't on the screen, so nobody
+      // could close them.
       editing(){
         return this.editIdx >= 0 || this.edit.open || Object.keys(this).some(k => k.endsWith('Modal') && this[k] && this[k].open === true)
-          || ['stockEdit', 'quoteForm'].some(k => this[k] && this[k].key);
+          || (this.shownQs !== '' && ['stockEdit', 'quoteForm'].some(k => this[k] && this[k].key));
       },
 
       waitForUpdate(seq){
@@ -282,16 +287,17 @@
 
       // Something was saved on this page. An answer to a question from before now may not have it, so it doesn't count
       // any more (also the one that an update waits for), and nothing on the screen can be saved as a snapshot. The
-      // numbers load again as soon as no window is open.
+      // numbers load again as soon as no window is open and nothing else is being saved.
       changedHere(){
         this.loadSeq++;
         this.snapId = ''; this.reloadDue = true;
         this.stopClock();
         this.reloadSoon();
       },
+      savingHere(){ return this.notesSaving + this.changesSaving > 0; },
       reloadSoon(){
         clearTimeout(this.pollTimer);
-        this.pollTimer = setTimeout(() => this.waitPaused() || this.notesSaving ? this.reloadSoon() : this.load(), 600);
+        this.pollTimer = setTimeout(() => this.waitPaused() || this.savingHere() ? this.reloadSoon() : this.load(), 600);
       },
 
       // Why a snapshot can't be saved now, or ''. It is kept for good, so its rows must be complete, of the selected
@@ -300,6 +306,7 @@
       snapshotWhy(){
         if (this.loadError) return 'Snapshot: there are no numbers to save.';
         if (this.notesSaving) return 'Snapshot: a note is being saved.';
+        if (this.changesSaving) return 'A change is being saved.';
         if (this.loading || this.calculating || this.reloadDue || !this.shownQs) return 'Snapshot: the numbers are still loading.';
         if (this.shownQs !== this.rangeQs()) return 'Snapshot: the rows are not of the selected dates.';
         if (this.snapId) return '';

@@ -162,12 +162,15 @@ class ItemPageTest extends ItemTestCase
         $src = str_replace("\r\n", "\n", file_get_contents(resource_path('views/item/_table_old.blade.php')));
         // Muling na-pin: ang supplier-work gates ($canSupplierWork) ang tanging binago. Muling na-pin (spec 334), apat na
         // kondisyon lang: walang "No data" pagkatapos ng error (loadError), walang "Walang item" bago ang kumpletong
-        // sagot (hasNumbers, dalawang lugar), at "…" ang HOLD habang wala pa ito (holdLoaded).
-        $this->assertSame('9b91470285d6a322c5b2b1ac29fb9829912071fe', sha1($src));
+        // sagot (hasNumbers, dalawang lugar), at hindi 0 ang HOLD na hindi alam (holdText). Muli (spec 334): sinasabi ng
+        // dalawang walang-laman na teksto kung naglo-load o pumalya ang HOLD (holdEmptyText) o ang stock (stock.error).
+        $this->assertSame('5fe179fe5da72d92cf1e1504caf054edd09c01cf', sha1($src));
         $before = strtr($src, [
             '<template x-if="rows.length === 0 && !loading && !loadError">' => '<template x-if="rows.length === 0 && !loading">',
             '!itemGroups().length && hasNumbers() && !(' => '!itemGroups().length && !(',
-            "'HOLD '+(holdLoaded ? Number(row.hold||0).toLocaleString() : '…')" => "'HOLD '+Number(row.hold||0).toLocaleString()",
+            "'HOLD '+holdText(row.hold)" => "'HOLD '+Number(row.hold||0).toLocaleString()",
+            "!worklist.loaded ? 'Loading…' : holdEmptyText('Walang item sa listahang ito.'))" => "!worklist.loaded || !holdLoaded ? 'Loading…' : 'Walang item sa listahang ito.')",
+            "!stock.loaded ? (stock.error || 'Loading…') : holdEmptyText('Walang item sa category na ito.')" => "!stock.loaded ? 'Loading…' : 'Walang item sa category na ito.'",
         ]);
         $this->assertSame('b49b85147ff9ceabe62515237e48072e8fbc1c90', sha1($before), 'iyon lang ang binago');
     }

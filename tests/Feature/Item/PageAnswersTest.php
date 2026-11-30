@@ -324,7 +324,7 @@ class PageAnswersTest extends ItemPagesTestCase
     public function test_S_334_8_9_slow_requests_count_in_the_five_minutes_of_item_photo(): void
     {
         $html = $this->html('/item/photo');
-        $run = fn (array $answers, array $steps) => $this->run_($html, ['component' => 'photoList', 'vars' => ['listNote', 'items'], 'answers' => $answers, 'steps' => $steps]);
+        $run = fn (array $answers, array $steps) => $this->run_($html, ['component' => 'photoList', 'vars' => ['listNote', 'items'], 'others' => ['ok' => true, 'items' => []], 'answers' => $answers, 'steps' => $steps]);
         $steps = ['start-init'];
         for ($i = 0; $i < 4; $i++) array_push($steps, 'pass:90', "release:s$i", 'pass:3');
         $out = $run(self::slow(self::calculating(4), 10), array_merge($steps, ['pass:600']));

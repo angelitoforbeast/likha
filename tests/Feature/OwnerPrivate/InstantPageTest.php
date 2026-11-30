@@ -314,9 +314,9 @@ class InstantPageTest extends SummaryDaysTestCase
             $out = $this->page([$now, $unclear, $now], ['load', 'edit', 'save', 'close']);
             $this->assertSame(2, end($out)['fetches']);
         }
-        // Closed while the save was on its way: the numbers load when it is done.
-        $out = $this->page([$now, $ok + ['hold' => 'a'], self::numbers(['Saved'], 'fresh', '2026-11-29 10:07')], ['load', 'edit', 'start-save', 'close', 'release:a']);
-        $this->assertSame(1, $out[3]['fetches']);
+        // Closed while the save was on its way: the numbers load soon after it is done (S-334.5.8).
+        $out = $this->page([$now, $ok + ['hold' => 'a'], self::numbers(['Saved'], 'fresh', '2026-11-29 10:07')], ['load', 'edit', 'start-save', 'close', 'release:a', 'pass:1']);
+        $this->assertSame([1, 1], [$out[3]['fetches'], $out[4]['fetches']]);
         $this->assertSame([2, ['Saved']], [end($out)['fetches'], end($out)['names']]);
     }
 
@@ -329,7 +329,7 @@ class InstantPageTest extends SummaryDaysTestCase
             $close = substr($source, strpos($source, 'async closeEditModal(){'), 400);
             $close = substr($close, 0, strpos($close, "\n      },"));
             $this->assertStringNotContainsString('load(true)', $close, $view);
-            $this->assertStringContainsString('e.saved = true', $source, $view);
+            $this->assertStringContainsString('e.saved = e.open;', $source, $view);
             $this->assertStringContainsString('await this.load(true);', $source, "$view: the Refresh button still forces");
         }
     }

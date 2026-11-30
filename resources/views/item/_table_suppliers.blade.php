@@ -166,13 +166,13 @@
           {{-- Walang natira sa napiling sourcing list (CEO LANG). --}}
           <template x-if="worklist.list !== 'lahat' && !itemGroups().length && hasNumbers() && !(rows.length === 0 && loading)">
             <tr><td :colspan="fitCols.length + 2 + splSpan()" style="text-align:center;padding:36px;color:#94a3b8;font-size:13px;"
-                    x-text="worklist.error ? worklist.error : (worklist.loading || !worklist.loaded || !holdLoaded ? 'Loading…' : 'Walang item sa listahang ito.')"></td></tr>
+                    x-text="worklist.error ? worklist.error : (worklist.loading || !worklist.loaded ? 'Loading…' : holdEmptyText('Walang item sa listahang ito.'))"></td></tr>
           </template>
           @endif
           {{-- Walang natira sa napiling category (lahat ng role; kung walang sourcing list na sumasagot na). --}}
           <template x-if="categoryFilter !== '' && categoryColVisible() && (!canSupplierWork || worklist.list === 'lahat') && !itemGroups().length && hasNumbers() && !(rows.length === 0 && loading)">
             <tr><td :colspan="fitCols.length + 2 + splSpan()" style="text-align:center;padding:36px;color:#94a3b8;font-size:13px;"
-                    x-text="!stock.loaded ? 'Loading…' : 'Walang item sa category na ito.'"></td></tr>
+                    x-text="!stock.loaded ? (stock.error || 'Loading…') : holdEmptyText('Walang item sa category na ito.')"></td></tr>
           </template>
 
           <template x-if="rows.length === 0 && loading">
@@ -215,7 +215,7 @@
                     <span class="item-sq item-sq-empty">🖼</span>
                   </template>
                   <span class="item-name" :title="row.item_name" x-text="row.item_name"></span>
-                  <span class="item-hold" x-text="'HOLD '+(holdLoaded ? Number(row.hold||0).toLocaleString() : '…')"></span>
+                  <span class="item-hold" x-text="'HOLD '+holdText(row.hold)"></span>
                   {{-- Walang kahit isang quote at walang kahit isang PO: isang maliit na babala, hindi pulang band.
                        Kapag sumagot na ang dalawang listahan lang — bago noon, hindi pa alam. --}}
                   <template x-if="splReady() && splNone(row.item_name)">

@@ -90,6 +90,7 @@ class HoldAnswerTest extends ItemPagesTestCase
         foreach ($state['evals'] as $k => $text) {
             if (str_starts_with($k, 'hold')) {
                 $n++;
+                if (($state['vars']['itemGroups'] ?? null) === []) continue;   // no item, so no cell
                 $this->assertStringContainsString($hold, (string) $text, "$what: $k");
                 if ($hold !== '2') $this->assertDoesNotMatchRegularExpression('/\d/', (string) $text, "$what: $k is never a number");
             } elseif ($empty !== null) {
@@ -195,12 +196,12 @@ class HoldAnswerTest extends ItemPagesTestCase
         }
         // Both fail, with the same dates and with others: no item, and both are named. HOLD alone makes no list.
         foreach ([[], ['range:2026-11-01:2026-11-02']] as $range) {
-            $out = $this->item($html, [$bad, $bad], array_merge(['load'], $range, ['load']), ['answers' => [$rows, ['status' => 504, 'raw' => '']]]);
+            $out = $this->item($html, [$bad, $bad], array_merge(['load'], $range, ['load', 'pass:1']), ['answers' => [$rows, ['status' => 504, 'raw' => '']]]);
             $same = !$range;
             $this->assertSame($same ? 'Could not update. Numbers as of 2026-11-29 10:00.' : 'Could not load the numbers.', end($out)['text']);
             $this->assertCount($same ? 2 : 0, self::holds(end($out)));
             $this->assertFailed(end($out), 'HTTP 500', 'both');
-            $out = $this->item($html, [self::HOLD, self::HOLD], array_merge(['load'], $range, ['load']), ['answers' => [$rows, ['status' => 504, 'raw' => '']]]);
+            $out = $this->item($html, [self::HOLD, self::HOLD], array_merge(['load'], $range, ['load', 'pass:1']), ['answers' => [$rows, ['status' => 504, 'raw' => '']]]);
             $this->assertSame([$same ? 3 : 0, 'loaded', ''], [count(self::holds(end($out))), end($out)['vars']['holdState'], end($out)['vars']['holdNote']], 'only the summary fails');
         }
     }
@@ -215,7 +216,7 @@ class HoldAnswerTest extends ItemPagesTestCase
         $this->assertStringContainsString("1 x Lamp\tHOLD 0", $out[2]['copied'][1]);
 
         // What /item/data really sends, also names that look like numbers, odd characters and no name at all.
-        foreach (['1 x Lamp', '123', '0', "Ñandú \"x\" 'y' 🪭", '__proto__', ''] as $i => $name) $this->order($name, 'Page A', "W$i");
+        foreach (['1 x Lamp', '123', '0', "Ñandú \"x\" 'y' 🪭", ' 1 x  Two  Spaces ', ''] as $i => $name) $this->order($name, 'Page A', "W$i");
         $this->order('1 x Lamp', 'Page B', 'W99');
         $real = $this->getJson('/item/data')->assertOk()->json();
         $out = $this->item($html, [['body' => $real]], ['load']);
@@ -247,12 +248,19 @@ class HoldAnswerTest extends ItemPagesTestCase
         $out = $run([self::calculating(3), $summary], [$bad], ['start-init', 'pass:60']);
         $failed(end($out), $note('HTTP 500'), 'calculating');
         $this->assertSame(1, end($out)['fetches'], 'nothing more is asked for');
-        // It fails between two questions: the next 202 ends it.
-        $out = $run([self::calculating(3), self::calculating(4), $summary], [$bad + ['hold' => 'h']], ['start-init', 'release:h', 'pass:3', 'pass:60']);
-        $failed(end($out), $note('HTTP 500'), 'between two questions');
-        $this->assertSame(2, end($out)['fetches']);
-        // Both fail: the error of the summary, and no list.
-        foreach ($run([['status' => 504, 'raw' => '']], [$bad], ['init', 'pass:60']) as $s) $failed($s, 'The list could not be loaded (HTTP 504). Load the page again.', 'both');
+        // It fails between two questions, and while the next one is on its way, whose answer then doesn't count.
+        $out = $run([self::calculating(3), $summary], [$bad + ['hold' => 'h']], ['start-init', 'release:h', 'pass:60']);
+        foreach ([1, 2] as $i) $failed($out[$i], $note('HTTP 500'), 'between two questions');
+        $this->assertSame(1, end($out)['fetches']);
+        $out = $run([self::calculating(3), $summary + ['hold' => 'a']], [$bad + ['hold' => 'h']], ['start-init', 'pass:3', 'release:h', 'release:a', 'pass:60']);
+        foreach ([2, 3, 4] as $i) $failed($out[$i], $note('HTTP 500'), 'during the next question');
+        // Both fail: the first error stays, and there is no list.
+        $error = ['status' => 504, 'raw' => ''];
+        $text = 'The list could not be loaded (HTTP 504). Load the page again.';
+        $out = $run([$error], [$bad + ['hold' => 'h']], ['start-init', 'release:h']);
+        foreach ($out as $s) $failed($s, $text, 'both, the summary first');
+        $out = $run([$error + ['hold' => 'a']], [$bad], ['start-init', 'release:a']);
+        foreach ($out as $s) $failed($s, $note('HTTP 500'), 'both, HOLD first');
         // Only the summary fails.
         foreach ($run([['reject' => true]], [self::HOLD], ['init', 'pass:60']) as $s) $failed($s, 'The list could not be loaded (no answer from the server). Load the page again.', 'the summary');
 

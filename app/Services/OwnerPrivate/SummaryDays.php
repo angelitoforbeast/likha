@@ -1254,7 +1254,9 @@ class SummaryDays
     /**
      * The scheduled warm: only the ranges a page asked for (wanted()), one range at a time under a lock per range (a
      * range a request is computing is skipped, and the next run takes it), missing days first, then the changed and old
-     * ones of its update. When none is left to read, the range leaves the list.
+     * ones of its update. When none is left to read, the range leaves the list. While the ranges before it are read, a
+     * range's update can end, another one can begin, and requests can add their reads to it. So its entry is taken from
+     * the list again once its lock is held: from then on, no other reads can be added.
      *
      * @return array<string, array{computed:int, missing:int}|string>
      */
@@ -1262,7 +1264,7 @@ class SummaryDays
     {
         $deadline = microtime(true) + $seconds;
         $out = [];
-        foreach (self::wanted() as $label => $entry) {
+        foreach (array_keys(self::wanted()) as $label) {
             $left = $deadline - microtime(true);
             if ($left <= 0) break;
             $lock = self::lock($label);
@@ -1271,6 +1273,8 @@ class SummaryDays
                 continue;
             }
             try {
+                $entry = self::wanted()[$label] ?? null;
+                if ($entry === null) continue;
                 $need = (array) $entry['need'];
                 // Without an id (also when the code before this asked), the update begins now.
                 $update = $entry['since'] ?? $this->load($need, 0.0)['id'];

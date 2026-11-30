@@ -2874,6 +2874,7 @@
         } else { return; }
 
         let saved = true;   // unless the answer refuses it: after no answer or an unclear one, it may have been saved
+        this.changesSaving++;   // until the result, also when the window is closed: no snapshot meanwhile
         try {
           const r = await fetch('{{ route('owner.private.item-setting.save') }}', {
             method:'POST',
@@ -2897,10 +2898,10 @@
           this._setScopeError(scope, 'Network error: ' + ex.message);
         } finally {
           e.savingRts = e.savingPromo = e.savingCogs = false;
+          this.changesSaving--;
           if (saved) {
+            e.saved = e.open;   // closing the window loads again, else changedHere() does
             this.changedHere();
-            e.saved = true;
-            if (!e.open) { e.saved = false; this.load(); }   // the window was closed while this was saving
           }
         }
       },
@@ -2952,7 +2953,7 @@
         this.edit.open = false;
         if (!this.edit.saved) return;
         this.edit.saved = false;
-        await this.load();
+        if (!this.savingHere()) await this.load();   // else after the last result, see changedHere()
       },
 
       async save(){

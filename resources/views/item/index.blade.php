@@ -793,6 +793,9 @@
     <span x-text="updNote()" style="color:#b45309;"></span>
     <button type="button" x-show="canLoadAgain()" x-cloak @click="retryLoad()" style="margin-left:8px;padding:0 10px;border:1px solid #475569;border-radius:6px;background:#fff;color:#475569;cursor:pointer;">Load again</button>
     <button type="button" x-show="canTryAgain()" x-cloak @click="retryLoad()" style="margin-left:8px;padding:0 10px;border:1px solid #b91c1c;border-radius:6px;background:#fff;color:#b91c1c;cursor:pointer;">Try again</button>
+    <span x-text="holdNote()" style="color:#b91c1c;font-weight:600;"></span>
+    <button type="button" x-show="holdState === 'failed'" x-cloak @click="loadHold()" style="margin-left:8px;padding:0 10px;border:1px solid #b91c1c;border-radius:6px;background:#fff;color:#b91c1c;cursor:pointer;">Load HOLD again</button>
+    <span x-text="stock.error" style="color:#b91c1c;font-weight:600;"></span>
   </div>
 
   <!-- Selected item pills -->
@@ -1572,7 +1575,8 @@
       stockEdit: { key:null, mode:null, lead:'', safety:'', newCat:'', saving:false, error:'' },   // isang editor lang kada bukas (supKey)
       _photoTarget: null,     // item_name na kasalukuyang ina-upload-an ng photo
       holdMap: {},            // item_name → HOLD count (jnt/hold logic; drives item universe)
-      holdLoaded: false,      // true kapag nakuha na ang holdMap (bago noon, "…" ang HOLD, hindi 0)
+      holdState: 'loading',   // loading | loaded | failed: sa loaded lang may alam na HOLD (holdMap); sa iba, hindi ito 0
+      holdError: '',          // bakit failed
       holdRange: '',          // ang mga petsa ng holdMap
       copyState: '',          // '' | item_name | '__all' — para sa "✓ Copied" feedback
       photoModal: { open:false, url:'', name:'' }, // lightbox popup ng item photo (imbes na bagong tab)
@@ -2310,6 +2314,7 @@
         } else { return; }
 
         let saved = true;   // unless the answer refuses it: after no answer or an unclear one, it may have been saved
+        this.changesSaving++;   // until the result, also when the window is closed: no snapshot meanwhile
         try {
           const r = await fetch('{{ route('owner.private.item-setting.save') }}', {
             method:'POST',
@@ -2333,10 +2338,10 @@
           this._setScopeError(scope, 'Network error: ' + ex.message);
         } finally {
           e.savingRts = e.savingPromo = e.savingCogs = false;
+          this.changesSaving--;
           if (saved) {
+            e.saved = e.open;   // closing the window loads again, else changedHere() does
             this.changedHere();
-            e.saved = true;
-            if (!e.open) { e.saved = false; this.load(); }   // the window was closed while this was saving
           }
         }
       },
@@ -2360,7 +2365,7 @@
         this.edit.open = false;
         if (!this.edit.saved) return;
         this.edit.saved = false;
-        await this.load();
+        if (!this.savingHere()) await this.load();   // else after the last result, see changedHere()
       },
 
       async save(){
@@ -3121,9 +3126,11 @@
         // UNIVERSE = UNION:
         //   (a) LAHAT ng owner/private items (may running page — kahit 0 hold), +
         //   (b) jnt/hold items na >0 ang hold (kahit walang running page).
+        // hold: null = hindi alam (naglo-load o pumalya ang HOLD), hindi 0.
+        const noHold = this.holdState === 'loaded' ? 0 : null;
         const uni = {}; // lowerKey → { name, hold, pages }
         for (const k in pagesByItem) {
-          uni[k] = { name: pagesByItem[k].name, hold: 0, pages: pagesByItem[k].pages };
+          uni[k] = { name: pagesByItem[k].name, hold: noHold, pages: pagesByItem[k].pages };
         }
         for (const name in this.holdMap) {
           const hold = Number(this.holdMap[name] || 0);
@@ -3225,24 +3232,24 @@
         return out;
       },
 
+@include('item._hold_js')
       // Fetch per-item HOLD counts (jnt/hold logic) para sa item universe.
       // Same date range as the metrics (this.startDate..endDate).
       async loadHold(){
         const req = this._holdReq = (this._holdReq || 0) + 1;   // luma/naunang sagot = huwag gamitin
-        try{
-          const range = (this.startDate && this.endDate) ? (this.startDate + ' to ' + this.endDate) : '';
-          if (range !== this.holdRange) { this.holdMap = {}; this.holdLoaded = false; this.holdRange = range; }   // sa ibang petsa ang luma
-          const u = new URL('{{ route('item.data') }}', location.origin);
-          if (range) u.searchParams.set('date_range', range);
-          const res = await fetch(u, {headers:{'Accept':'application/json'}});
-          const j = await res.json();
-          if (req !== this._holdReq) return;
-          const map = {};
-          if (j && j.items) for (const it of j.items) map[it.item_name] = it.total_hold;
-          this.holdMap = map;
-          this.holdLoaded = true;
-        }catch(e){ /* walang hold data — magpapakita pa rin ang toolbar */ }
+        const range = (this.startDate && this.endDate) ? (this.startDate + ' to ' + this.endDate) : '';
+        // Sa ibang petsa ang luma, o hindi alam. Sa parehong petsa, nananatili ang alam na HOLD hanggang sa sagot.
+        if (range !== this.holdRange || this.holdState !== 'loaded') { this.holdMap = {}; this.holdState = 'loading'; this.holdRange = range; }
+        const hold = await this.fetchHold(range);
+        if (req !== this._holdReq) return;
+        this.holdMap = hold.map || {};
+        this.holdState = hold.map ? 'loaded' : 'failed';
+        this.holdError = hold.error || '';
       },
+      // Ang HOLD sa isang cell, kung bakit walang laman ang listahan, at ang linya sa itaas ng table kapag pumalya ito.
+      holdText(hold){ return this.holdState === 'loaded' ? Number(hold || 0).toLocaleString() : (this.holdState === 'failed' ? 'unavailable' : '…'); },
+      holdEmptyText(text){ return this.holdState === 'loaded' ? text : (this.holdState === 'failed' ? 'HOLD unavailable' : 'Loading…'); },
+      holdNote(){ return this.holdState === 'failed' ? 'HOLD unavailable (' + this.holdError + '). Items that only have HOLD are not shown.' : ''; },
 
       // ── Item photo (upload / view) ────────────────────────────────────────
       pickItemPhoto(name){
@@ -3354,7 +3361,7 @@
         const range = this.startDate + '|' + this.endDate;
         if (range !== this.stock.range) {   // sa ibang petsa ang luma: gaya ng unang load
           this.stock.items = {}; this.stock.values = {}; this.stock.start = null;
-          this.stock.ready = false; this.stock.meta = null; this.stock.loaded = false;
+          this.stock.ready = false; this.stock.meta = null; this.stock.loaded = false; this.stock.error = '';
           this.stock.range = range;
         }
         this.stock.loading = true;
@@ -3964,9 +3971,10 @@
       },
       // Itago ang row kung hindi kasama sa napiling listahan (base key = supKey). Lahat / hindi-CEO = ipakita lahat.
       // Habang may napiling list: HOLD 0 na row (hal. "1 x" na may page pero walang hold) = itago din.
+      // Kapag pumalya ang HOLD, hindi alam kung 0 ito: manatili ang row.
       worklistKeep(name, hold){
         if (!this.canSupplierWork || this.worklist.list === 'lahat') return true;
-        if (!(Number(hold) > 0)) return false;
+        if (!(Number(hold) > 0) && this.holdState !== 'failed') return false;
         const it = this.worklist.byKey[this.supKey(name)];
         return !!it && it.list === this.worklist.list;
       },
@@ -4109,10 +4117,16 @@
         cv.getContext('2d').drawImage(img, 0, 0);
         return await new Promise(res => cv.toBlob(res, 'image/png'));
       },
+      // Bakit hindi pa makopya ang isang item o ang listahan, o ''.
+      copyWhy(){
+        if (!this.hasNumbers() || this.holdState === 'loading') return 'The list is still loading.';
+        return this.holdState === 'failed' ? 'HOLD unavailable. Press "Load HOLD again" first.' : '';
+      },
       // Per-row: actual image (image/png) + text (name + HOLD). Messenger → larawan;
       // text field / Sheets → name + hold.
       async copyItem(name, hold){
-        if (!this.holdLoaded) { alert('The list is still loading.'); return; }
+        const why = this.copyWhy();
+        if (why) { alert(why); return; }
         const text = name + '\tHOLD ' + Number(hold || 0).toLocaleString();
         const url  = this.itemImages[name] || '';
         const html = '<div><b>' + this._escHtml(name) + '</b> — HOLD ' + Number(hold || 0).toLocaleString()
@@ -4137,7 +4151,8 @@
       // Copy-all: TSV (Item / HOLD / Image URL) + HTML table na may thumbnails.
       // Sheets → rows/columns; Messenger/Docs → table na may larawan.
       async copyAllItems(){
-        if (!this.hasNumbers() || !this.holdLoaded) { alert('The list is still loading.'); return; }
+        const why = this.copyWhy();
+        if (why) { alert(why); return; }
         const groups = this.itemGroups();
         const lines = ['Item\tHOLD\tImage URL'];
         let rows = '<tr><th>Item</th><th>HOLD</th><th>Picture</th></tr>';

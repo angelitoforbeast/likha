@@ -626,7 +626,9 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
     }
 
     /**
-     * Two ranges without common days are asked for, and the newer one is read first. $between runs during its read:
+     * Two ranges are asked for, and the newer one is read first. They only share J&T days (each range has the 60 days to
+     * its end), which are saved before and not read here: a read of one of them would stop the save. $between runs
+     * during the read of the first one:
      * after the warm has copied the list, and before it takes the second range's lock. Returns what the warm did.
      */
     private function between(callable $between): array
@@ -648,12 +650,22 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         return $out;
     }
 
+    /** The first range is saved, and the second one says "Calculating…"; returns its query and update. */
+    private function calculating(): array
+    {
+        config(['owner_private.inline_seconds' => 600]);
+        $this->open(self::FIRST)->assertOk();
+        Cache::forget('owner_private:days:wanted');
+        config(['owner_private.inline_seconds' => 0]);
+        $query = self::views()['ceo-7'][1];
+
+        return [$query, $this->open($query)->assertStatus(202)->json('update.since')];
+    }
+
     public function test_S_334_9_12_a_web_read_between_the_warms_copy_of_the_list_and_the_lock_still_counts(): void
     {
         $this->seedDataset();
-        $query = self::views()['ceo-7'][1];
-        config(['owner_private.inline_seconds' => 0]);
-        $asked = $this->open($query)->assertStatus(202)->json('update.since');
+        [$query, $asked] = $this->calculating();
         $web = [];
         $out = $this->between(function () use ($query, $asked, &$web) {
             // A request reads the first days of the second range, then its time is over.
@@ -755,7 +767,7 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
             $this->assertGreaterThan(0, $other[self::SECOND_LABEL]['computed']);
             $this->assertArrayNotHasKey(self::SECOND_LABEL, SummaryDays::wanted());
             $done = self::second();
-            SummaryDays::touch(['orders', 'ads'], [self::END]);
+            SummaryDays::touch(['orders'], [self::END]);
             $read = Cache::get(self::entryKey('orders', self::END))['n'];
         });
         $this->assertSame(['2026-10-30|2026-11-05'], array_keys($out), 'nothing is done for it');
@@ -766,8 +778,7 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
 
         // The update is over, but its range is still in the list: a request has read its last day. Its list stays.
         Cache::flush();
-        config(['owner_private.inline_seconds' => 0]);
-        $asked = $this->open($query)->assertStatus(202)->json('update.since');
+        [$query, $asked] = $this->calculating();
         $out = $this->between(function () use ($query, $asked, &$done) {
             config(['owner_private.inline_seconds' => 600]);
             $this->open($query + ['asked' => $asked])->assertOk();

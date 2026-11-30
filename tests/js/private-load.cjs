@@ -116,6 +116,7 @@ const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) =
 
 page.__eval = (expression) => {
   const group = typeof ui.itemGroups === 'function' ? ui.itemGroups()[0] : undefined;
+  if (!group && /\b(row|G)\./.test(expression)) return null;   // no row, so its template isn't shown
   return vm.runInContext('(function (ui, row, G) { with (ui) { return (' + expression + '); } })', page)(ui, group, group);
 };
 
@@ -219,6 +220,7 @@ const state = () => {
         await settle();
       }
       moved = end;
+      await settle();
     }
     if (step === 'leave') { (listeners.pagehide || []).forEach((fn) => fn({})); await settle(); }
     if (step === 'return') { (listeners.pageshow || []).forEach((fn) => fn({ persisted: true })); await settle(); }
