@@ -42,8 +42,9 @@ class OwnerPrivateSnapshotsController extends Controller
             // Validated as array — Laravel auto-encodes to JSON sa MySQL.
             'payload'       => 'required|array',
         ]);
-        // A snapshot is kept for good. It can be saved for 10 minutes from a complete, fresh answer of item-summary,
-        // and only with its rows, range and filters, as the server recorded them (spec 334). What is read live and
+        // A snapshot is kept for good. It can be saved for 10 minutes from a complete answer of item-summary that is
+        // fresh or all of one finished update, and only with its rows, range and filters, as the server recorded them
+        // (spec 334). What is read live and
         // isn't in the rows (the fees and the columns that the page shows) is still the page's own.
         $record = SnapshotRecords::find((int) Auth::id(), $request->input('snapshot'));
         // The rows as they were sent: the request middleware would trim their texts and make the empty ones null.
@@ -54,8 +55,8 @@ class OwnerPrivateSnapshotsController extends Controller
         ];
         $why = match (true) {
             !$request->has('snapshot') => 'Reload this page first, then save again.',
-            $record === null => 'These numbers can no longer be saved (only for 10 minutes after they were loaded as "Updated"). Press Refresh, and save when the line says "Updated".',
-            $record['view'] !== $view || !is_array($rows) || SnapshotRecords::hash($rows) !== $record['rows'] => 'This is not what was loaded. Press Refresh, and save when the line says "Updated".',
+            $record === null => 'These numbers can no longer be saved: that works for 10 minutes after they came. Press "Load again", and save when the button is on.',
+            $record['view'] !== $view || !is_array($rows) || SnapshotRecords::hash($rows) !== $record['rows'] => 'These are not the numbers that were loaded. Press "Load again", and save when the button is on.',
             default => null,
         };
         if ($why !== null) return response()->json(['ok' => false, 'message' => 'Snapshot not saved. ' . $why], 422);
@@ -63,7 +64,7 @@ class OwnerPrivateSnapshotsController extends Controller
         // of some numbers (and the order of keys) in rows, but nothing in a text. rows stays for the code before this.
         $payload = [
             'rows' => $rows, 'rows_json' => json_encode($rows, JSON_THROW_ON_ERROR), 'start_date' => $view['start'], 'end_date' => $view['end'], 'partial_date' => $view['partial'],
-            'view_as' => $view['view_as'], 'update' => ['updated_at' => $record['updated_at'], 'sent_at' => $record['sent_at']],
+            'view_as' => $view['view_as'], 'update' => array_filter(['updated_at' => $record['updated_at'], 'sent_at' => $record['sent_at'], 'note' => $record['note'] ?? null]),
         ] + $validated['payload'];
 
         // partial_date column may be missing kung hindi pa na-migrate yung db.

@@ -160,8 +160,16 @@ class ItemPageTest extends ItemTestCase
         // sha1 ng resources/views/item/_table_old.blade.php sa d9606c8 (hindi ginagalaw ng 006).
         // LF muna ang line endings para pareho ang hash kahit CRLF ang checkout (Windows).
         $src = str_replace("\r\n", "\n", file_get_contents(resource_path('views/item/_table_old.blade.php')));
-        // Muling na-pin: ang supplier-work gates ($canSupplierWork) ang tanging binago.
-        $this->assertSame('b49b85147ff9ceabe62515237e48072e8fbc1c90', sha1($src));
+        // Muling na-pin: ang supplier-work gates ($canSupplierWork) ang tanging binago. Muling na-pin (spec 334), apat na
+        // kondisyon lang: walang "No data" pagkatapos ng error (loadError), walang "Walang item" bago ang kumpletong
+        // sagot (hasNumbers, dalawang lugar), at "…" ang HOLD habang wala pa ito (holdLoaded).
+        $this->assertSame('9b91470285d6a322c5b2b1ac29fb9829912071fe', sha1($src));
+        $before = strtr($src, [
+            '<template x-if="rows.length === 0 && !loading && !loadError">' => '<template x-if="rows.length === 0 && !loading">',
+            '!itemGroups().length && hasNumbers() && !(' => '!itemGroups().length && !(',
+            "'HOLD '+(holdLoaded ? Number(row.hold||0).toLocaleString() : '…')" => "'HOLD '+Number(row.hold||0).toLocaleString()",
+        ]);
+        $this->assertSame('b49b85147ff9ceabe62515237e48072e8fbc1c90', sha1($before), 'iyon lang ang binago');
     }
 
     public function test_item_views_have_no_x_html(): void

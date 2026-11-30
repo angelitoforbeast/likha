@@ -374,8 +374,11 @@ class PageAnswersTest extends ItemPagesTestCase
         }
 
         // It waits for an open window, a hidden tab and another note that is still being saved.
-        $out = $this->notes($html, [self::fresh(), self::withNote()], [self::NOTE], ['load', 'save-note:my note', 'note', 'pass:60', 'note-close', 'pass:1']);
-        $this->assertSame([1, 2], [$out[3]['fetches'], $out[5]['fetches']]);
+        // (The saved note's window closes by itself after 0.5 s; the next one opens before the numbers load again.)
+        $out = $this->notes($html, [self::fresh(), self::withNote()], [self::NOTE], ['load', 'save-note:my note', 'pass:0.55', 'note', 'pass:60', 'note-close', 'pass:1']);
+        $this->assertSame([1, 2], [$out[4]['fetches'], $out[6]['fetches']]);
+        $out = $this->notes($html, [self::fresh(), self::withNote()], [self::NOTE, self::NOTE + ['hold' => 'n']], ['load', 'save-note:my note', 'start-note:my note', 'note-close', 'pass:60', 'release:n', 'pass:1']);
+        $this->assertSame([1, 2, '10:10'], [$out[4]['fetches'], $out[6]['fetches'], $out[6]['snapshotUntil']]);
         $out = $this->notes($html, [self::fresh(), self::withNote()], [self::NOTE], ['load', 'save-note:my note', 'hide', 'pass:60', 'show', 'pass:1']);
         $this->assertSame([1, 2], [$out[3]['fetches'], $out[5]['fetches']]);
         // Leaving the page ends it, and a load by hand takes its place.

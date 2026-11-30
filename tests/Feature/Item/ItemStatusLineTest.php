@@ -17,7 +17,7 @@ class ItemStatusLineTest extends ItemPagesTestCase
         $states = [
             'fresh'    => 'Updated 2026-11-29 10:00',
             'updating' => 'Updating... numbers as of 2026-11-29 10:00',
-            'newer'    => 'Numbers as of 2026-11-29 10:00. Newer changes: press Refresh.',
+            'newer'    => 'Numbers as of 2026-11-29 10:00. Newer changes came afterwards.',
             'failed'   => 'Could not update. Numbers as of 2026-11-29 10:00.',
         ];
         foreach ($states as $state => $text) {
@@ -78,11 +78,12 @@ class ItemStatusLineTest extends ItemPagesTestCase
         $this->assertSame(1, end($out)['fetches']);
 
         // Without progress it stops after 5 minutes and says so; progress starts the time again.
-        $answers = array_merge(array_fill(0, 100, self::calculating(4)), array_fill(0, 101, self::calculating(5)));
+        // (The 100th question, at 297 s, finds progress. The one that would come at 597 s doesn't start any more.)
+        $answers = array_merge(array_fill(0, 99, self::calculating(4)), array_fill(0, 110, self::calculating(5)));
         $out = $this->run_($html, ['answers' => $answers, 'steps' => array_merge(['load'], array_fill(0, 205, 'timers'))]);
-        $this->assertSame([true, ''], [$out[199]['calculating'], $out[199]['loadError']]);
+        $this->assertSame([true, '', 199], [$out[198]['calculating'], $out[198]['loadError'], $out[198]['fetches']]);
         $last = end($out);
-        $this->assertSame([false, 'no progress for 5 minutes', [], [], 201, true], [$last['calculating'], $last['loadError'], $last['timers'], $last['names'], $last['fetches'], $url === '/owner/private' || $last['tryAgain']]);
+        $this->assertSame([false, 'no progress for 5 minutes', [], [], 199, true], [$last['calculating'], $last['loadError'], $last['timers'], $last['names'], $last['fetches'], $url === '/owner/private' || $last['tryAgain']]);
     }
 
     public function test_S_334_8_6_item_shows_no_items_with_zeros_while_numbers_are_missing(): void
@@ -161,7 +162,7 @@ class ItemStatusLineTest extends ItemPagesTestCase
         }
         $out = $this->run_($html, ['answers' => [self::fresh(), ['status' => 504, 'raw' => '']], 'steps' => ['load', 'load']]);
         $this->assertSame(['', 'Profit can be too high or too low until the update is complete.'], [$out[0]['note'], $out[1]['note']]);
-        $this->assertSame(['10:10', '', 'Snapshot: only when the line says "Updated".'], [$out[0]['snapshotUntil'], $out[1]['snapshotUntil'], $out[1]['snapshotWhy']]);
+        $this->assertSame(['10:10', '', 'Snapshot: only when the update is complete.'], [$out[0]['snapshotUntil'], $out[1]['snapshotUntil'], $out[1]['snapshotWhy']]);
         $out = $this->run_($html, ['answers' => [self::calculating(1), ['status' => 504, 'raw' => '']], 'steps' => ['load', 'range:2026-11-01:2026-11-02', 'load']]);
         $this->assertSame(['', ''], [$out[0]['note'], end($out)['note']], 'there are no numbers');
         $this->assertSame(1, preg_match('/<div id="summaryStatus"[^>]*>.*?<\/div>/s', $html, $m));
@@ -188,33 +189,10 @@ class ItemStatusLineTest extends ItemPagesTestCase
         // Then it ends, without a request.
         $out = $run([self::fresh()], ['load', 'wait:599', 'wait:2', 'snapshot']);
         $this->assertSame('', $out[1]['snapshotWhy']);
-        $this->assertSame(['Snapshot: these numbers can no longer be saved. Press Refresh first.', ''], [$out[2]['snapshotWhy'], $out[2]['snapshotUntil']]);
+        $this->assertSame(['Snapshot: these numbers can no longer be saved. Press Load again first.', ''], [$out[2]['snapshotWhy'], $out[2]['snapshotUntil']]);
         $this->assertSame([0, 1, []], [$out[3]['posts'], $out[3]['fetches'], $out[3]['timers']]);
         $out = $run([self::numbers('A', 'fresh', '2026-11-29 10:00')], ['load', 'snapshot']);
-        $this->assertSame(['Snapshot: these numbers can no longer be saved. Press Refresh first.', 0], [$out[0]['snapshotWhy'], $out[1]['posts']], 'without an id');
-    }
-
-    #[DataProvider('pages')]
-    public function test_S_334_9_6_after_a_note_was_saved_on_the_page_its_numbers_load_first(string $url): void
-    {
-        $html = $this->html($url);
-        $run = fn (array $answers, array $steps) => $this->run_($html, ['only' => '/owner/private/', 'answers' => $answers, 'steps' => $steps]);
-        $noteSaved = ['status' => 200, 'body' => ['ok' => true, 'comment' => 'my note', 'updated_by' => 'me', 'updated_at' => 'now']];
-        $withNote = self::fresh('A', null, 'id-2', ['body' => ['rows' => [['action_comment' => 'my note']]]]);
-
-        $out = $run([self::fresh(), $noteSaved, $withNote, self::SAVED], ['load', 'save-note:my note', 'snapshot']);
-        $this->assertSame([1, 2], [$out[1]['fetches'], $out[2]['fetches']], 'one normal load, only when a snapshot is saved');
-        $this->assertStringNotContainsString('refresh', $out[2]['lastUrl']);
-        $sent = end($out)['postBodies'][1];
-        $this->assertSame(['id-2', $withNote['body']['rows']], [$sent['snapshot'], $sent['payload']['rows']], 'the note is in the snapshot, in the rows that the server sent');
-
-        // When some day needs an update first, nothing is saved, and the page says why.
-        $out = $run([self::fresh(), $noteSaved, self::numbers('A', 'updating', '2026-11-29 10:00'), $withNote, self::SAVED], ['load', 'save-note:my note', 'snapshot', 'timers', 'snapshot']);
-        $this->assertSame([1, 'Your note came after these numbers, so they are loading again. Save when the line says "Updated".'], [$out[2]['posts'], $out[2]['saveMsg']]);
-        $this->assertSame('id-2', end($out)['postBodies'][1]['snapshot']);
-        // When that load fails, it doesn't say that they are loading.
-        $out = $run([self::fresh(), $noteSaved, ['status' => 504, 'raw' => '']], ['load', 'save-note:my note', 'snapshot']);
-        $this->assertSame([1, '', 'Could not update. Numbers as of 2026-11-29 10:00.', 'Snapshot: only when the line says "Updated".'], [$out[2]['posts'], $out[2]['saveMsg'], $out[2]['text'], $out[2]['snapshotWhy']]);
+        $this->assertSame(['Snapshot: these numbers can no longer be saved. Press Load again first.', 0], [$out[0]['snapshotWhy'], $out[1]['posts']], 'without an id');
     }
 
     public function test_S_334_5_6_item_saves_a_snapshot_only_from_fresh_rows_of_the_selected_range(): void
@@ -226,7 +204,7 @@ class ItemStatusLineTest extends ItemPagesTestCase
 
         foreach ([
             '' => [[$fresh], ['load']],
-            'Snapshot: only when the line says "Updated".' => [[self::numbers('A', 'updating', '2026-11-29 10:00')], ['load']],
+            'Snapshot: only when the update is complete.' => [[self::numbers('A', 'updating', '2026-11-29 10:00')], ['load']],
             'Snapshot: the rows are not of the selected dates.' => [[$fresh], ['load', 'range:2026-11-01:2026-11-02']],
             'Snapshot: there are no numbers to save.' => [[$fresh, ['reject' => true]], ['load', 'range:2026-11-01:2026-11-02', 'load']],
             'Snapshot: the numbers are still loading.' => [[$fresh, $fresh + ['hold' => 'a']], ['load', 'start']],
@@ -248,9 +226,8 @@ class ItemStatusLineTest extends ItemPagesTestCase
             [self::numbers('A', 'updating', '2026-11-29 10:00'), 'This list may be old (numbers as of 2026-11-29 10:00). Load the page again in a minute.'],
             [self::numbers('A', 'newer', '2026-11-29 10:00'), 'This list may be old (numbers as of 2026-11-29 10:00). Load the page again in a minute.'],
             [self::numbers('A', 'failed', '2026-11-29 10:00'), 'This list may be old (numbers as of 2026-11-29 10:00). Load the page again in a minute.'],
-            [['status' => 504, 'raw' => '<html>'], 'Some items could not be loaded, so this list may not be complete. Load the page again.'],
-            [['reject' => true], 'Some items could not be loaded, so this list may not be complete. Load the page again.'],
-            [['status' => 500, 'body' => ['message' => 'Server Error']], 'Some items could not be loaded, so this list may not be complete. Load the page again.'],
+            [['status' => 504, 'raw' => '<html>'], 'The list could not be loaded (HTTP 504). Load the page again.'],
+            [['reject' => true], 'The list could not be loaded (no answer from the server). Load the page again.'],
         ];
         foreach ($cases as [$answer, $note]) {
             $out = $this->run_($html, ['component' => 'photoList', 'vars' => ['listNote'], 'answers' => [$answer], 'steps' => ['init']]);
@@ -283,15 +260,15 @@ class ItemStatusLineTest extends ItemPagesTestCase
         $out = $run([self::calculating(4), self::fresh()], array_merge(['init', 'hide'], array_fill(0, 120, 'timers'), ['show', 'timers']));
         $this->assertSame(1, $out[121]['fetches']);
         $this->assertContains('1 x Lamp', $names(end($out)));
-        $out = $run(array_fill(0, 101, self::calculating(4)), array_merge(['init'], array_fill(0, 105, 'timers')));
-        $note = 'The list could not be made, because some numbers are still missing. Load the page again in a minute.';
-        $this->assertSame([[], $note, true, false, [], 101], [$names(end($out)), end($out)['vars']['listNote'], end($out)['vars']['listMissing'], end($out)['loading'], end($out)['timers'], end($out)['fetches']]);
+        $out = $run(array_fill(0, 110, self::calculating(4)), array_merge(['init'], array_fill(0, 105, 'timers')));
+        $note = fn (string $why) => "The list could not be loaded ($why). Load the page again.";
+        $this->assertSame([[], $note('no progress for 5 minutes'), true, false, [], 100], [$names(end($out)), end($out)['vars']['listNote'], end($out)['vars']['listMissing'], end($out)['loading'], end($out)['timers'], end($out)['fetches']]);
         foreach ([
-            [[['status' => 503, 'raw' => 'The numbers are not ready yet.']], ['init']],
-            [[self::calculating(4), ['status' => 504, 'raw' => '']], ['init', 'timers']],
-        ] as [$answers, $steps]) {
+            'HTTP 503' => [[['status' => 503, 'raw' => 'The numbers are not ready yet.']], ['init']],
+            'HTTP 504' => [[self::calculating(4), ['status' => 504, 'raw' => '']], ['init', 'timers']],
+        ] as $why => [$answers, $steps]) {
             $out = $run($answers, $steps);
-            $this->assertSame([[], $note, true, false], [$names(end($out)), end($out)['vars']['listNote'], end($out)['vars']['listMissing'], end($out)['loading']]);
+            $this->assertSame([[], $note($why), true, false], [$names(end($out)), end($out)['vars']['listNote'], end($out)['vars']['listMissing'], end($out)['loading']]);
         }
         $this->assertStringContainsString('x-show="!loading && !listMissing && filtered().length===0"', $html, 'it doesn\'t say that there are no items');
     }

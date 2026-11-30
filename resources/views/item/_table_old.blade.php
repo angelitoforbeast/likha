@@ -48,7 +48,7 @@
         </thead>
         <tbody class="msg-tbody">
 
-          <template x-if="rows.length === 0 && !loading">
+          <template x-if="rows.length === 0 && !loading && !loadError">
             <tr><td :colspan="cols.length + 2" style="text-align:center;padding:48px;color:#94a3b8;font-size:13px;">
               No data for selected date.
             </td></tr>
@@ -56,13 +56,13 @@
 
           @if(!empty($canSupplierWork))
           {{-- Walang natira sa napiling sourcing list (CEO LANG). --}}
-          <template x-if="worklist.list !== 'lahat' && !itemGroups().length && !(rows.length === 0 && loading)">
+          <template x-if="worklist.list !== 'lahat' && !itemGroups().length && hasNumbers() && !(rows.length === 0 && loading)">
             <tr><td :colspan="cols.length + 2" style="text-align:center;padding:36px;color:#94a3b8;font-size:13px;"
                     x-text="worklist.error ? worklist.error : (worklist.loading || !worklist.loaded || !holdLoaded ? 'Loading…' : 'Walang item sa listahang ito.')"></td></tr>
           </template>
           @endif
           {{-- Walang natira sa napiling category (lahat ng role; kung walang sourcing list na sumasagot na). --}}
-          <template x-if="categoryFilter !== '' && categoryColVisible() && (!canSupplierWork || worklist.list === 'lahat') && !itemGroups().length && !(rows.length === 0 && loading)">
+          <template x-if="categoryFilter !== '' && categoryColVisible() && (!canSupplierWork || worklist.list === 'lahat') && !itemGroups().length && hasNumbers() && !(rows.length === 0 && loading)">
             <tr><td :colspan="cols.length + 2" style="text-align:center;padding:36px;color:#94a3b8;font-size:13px;"
                     x-text="!stock.loaded ? 'Loading…' : 'Walang item sa category na ito.'"></td></tr>
           </template>
@@ -107,7 +107,7 @@
                     <span class="item-sq item-sq-empty">🖼</span>
                   </template>
                   <span class="item-name" x-text="row.item_name"></span>
-                  <span class="item-hold" x-text="'HOLD '+Number(row.hold||0).toLocaleString()"></span>
+                  <span class="item-hold" x-text="'HOLD '+(holdLoaded ? Number(row.hold||0).toLocaleString() : '…')"></span>
                 </div>
                 @if(!empty($canSupplierWork))
                 {{-- Extra info ng napiling sourcing list — CEO LANG, habang may napiling chip. Lahat x-text (escaped). --}}

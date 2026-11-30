@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
- * Spec 334: the server's own record of each complete, fresh answer of item-summary that a user can save as a snapshot,
- * for SECONDS after it was sent. A snapshot is kept for good, so what the browser says about its rows doesn't count:
+ * Spec 334: the server's own record of each answer of item-summary that a user can save as a snapshot, for SECONDS
+ * after it was sent: a complete one that is fresh, or whose changed days are all of one finished update ($note says so). A snapshot is kept for good, so what the browser says about its rows doesn't count:
  * the saved ones must be the rows, range and filters of a record of the same user. It can be saved during that time also
  * when newer orders come, and it keeps the time of its numbers.
  *
@@ -30,15 +30,16 @@ class SnapshotRecords
      * @param array{start: string, end: string, partial: ?string, view_as: string} $view the exact range and filters
      * @param array<string, array<string, array{0: int, 1: ?int}>> $reads each day's ticket and time (SummaryDays::load)
      * @param array $rows the rows as they are sent
+     * @param string|null $note what the snapshot says about its numbers
      * @return array{id: string, until: string, seconds: int}|null
      */
-    public static function add(int $user, array $view, array $reads, ?string $updatedAt, array $rows): ?array
+    public static function add(int $user, array $view, array $reads, ?string $updatedAt, array $rows, ?string $note = null): ?array
     {
         $now = Carbon::now(self::TZ);
         $id = Str::random(40);
         $record = [
             'ends' => $now->timestamp + self::SECONDS, 'view' => $view, 'days' => $reads,
-            'updated_at' => $updatedAt, 'sent_at' => $now->format('Y-m-d H:i'), 'rows' => self::hash($rows),
+            'updated_at' => $updatedAt, 'note' => $note, 'sent_at' => $now->format('Y-m-d H:i'), 'rows' => self::hash($rows),
         ];
         try {
             $lock = Cache::lock(self::key($user) . ':lock', 10);

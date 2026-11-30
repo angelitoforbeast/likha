@@ -162,6 +162,10 @@ class DayFilesTest extends SavedDaysTestCase
             'a family without its label' => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], ['f' => ['lamp' => ['lampfamily']]] + self::DAY_ROWS)],
             'earlier main items with a short run' => [fn (self $t) => $t->putFile('before', '2026-11-28', [], ['h' => ['pahina alpha' => ['lamp', [[599, '2026-11-01']]]], 'a' => 'x', 'm' => []])],
             'earlier main items with a wrong date' => [fn (self $t) => $t->putFile('before', '2026-11-28', [], ['h' => ['pahina alpha' => ['lamp', [[599, 'yesterday', '2026-11-01']]]], 'a' => 'x', 'm' => []])],
+            'J&T without its mapping fingerprint' => [function (self $t) {
+                $lines = explode("\n", Storage::disk('local')->get(self::file('jnt', '2026-11-27')));
+                Storage::disk('local')->put(self::file('jnt', '2026-11-27'), json_encode(array_diff_key(json_decode($lines[0], true), ['mp' => 1])) . "\n" . $lines[1]);
+            }],
             'J&T rows by name'        => [fn (self $t) => $t->putFile('jnt', '2026-11-27', [], ['a' => [1, 2, 3, 4, 5, 6, 7]])],
             'a projection without its parts'  => [fn (self $t) => $t->putFile('projection', '2026-11-28', [], ['b' => []])],
             'a projection with a short count' => [fn (self $t) => $t->putFile('projection', '2026-11-28', [], ['b' => ['k' => [599 => ['orders' => 1]]], 'x' => [], 'l' => []])],
@@ -278,7 +282,7 @@ class DayFilesTest extends SavedDaysTestCase
             $this->assertMatchesRegularExpression('#^owner-private-days/v2-(orders|ads|jnt|projection|before)-\d{4}-\d{2}-\d{2}\.json$#', $f);
             $lines = explode("\n", Storage::disk('local')->get($f));
             $this->assertCount(2, $lines, $f);
-            $this->assertSame(['v', 'part', 'day', 't', 'n', 'at', 'sum'], array_keys(json_decode($lines[0], true)), $f);
+            $this->assertSame(array_merge(['v', 'part', 'day', 't', 'n', 'at', 'sum'], str_contains($f, '-jnt-') ? ['mp'] : []), array_keys(json_decode($lines[0], true)), $f);
             $this->assertIsArray(json_decode($lines[1], true), $f);
         }
 

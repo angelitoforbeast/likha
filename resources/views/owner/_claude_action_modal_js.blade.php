@@ -47,23 +47,13 @@
         const m = this.{{ $m }};
         m.saving = true; m.error = null; m.saved = null;
         try {
-          const r = await fetch('{{ $saveRoute }}', {
-            method:'POST',
-            headers:{
-              'Content-Type':'application/json',
-              'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '',
-              'Accept':'application/json',
-            },
-            body: JSON.stringify({
-              page_key: m.page_key,
-              ts_date:  m.ts_date,
-              action:   m.action || '',
-              reason:   m.reason || '',
-            }),
+          const j = await this.postNote('{{ $saveRoute }}', {
+            page_key: m.page_key,
+            ts_date:  m.ts_date,
+            action:   m.action || '',
+            reason:   m.reason || '',
           });
-          const j = await r.json();
-          if (!r.ok || !j.ok) throw new Error(j.message || ('HTTP '+r.status));
-          // I-reflect sa row in place (walang full reload).
+          // I-reflect sa row in place, hanggang ma-load ulit ang mga numero.
           if (m._row) {
             m._row.{{ $note }}_action = j.{{ $note }}_action || null;
             m._row.{{ $note }}_reason = j.{{ $note }}_reason || null;

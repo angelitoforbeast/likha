@@ -67,7 +67,7 @@
 {{-- HOLD sa item level = jnt/hold value (row.hold), para tugma sa badge (hindi
      yung owner/private hold_units snapshot na iba ang source). --}}
 <template x-if="col.id==='hold'">
-  <span style="color:#7c2d12;font-weight:700;" x-text="Number(row.hold||0).toLocaleString()"></span>
+  <span style="color:#7c2d12;font-weight:700;" x-text="holdLoaded ? Number(row.hold||0).toLocaleString() : '…'"></span>
 </template>
 {{-- RTS / DEL / INT sa item level = aggregate ng page values (ratio-of-sums):
      summed counts, % = cnt ÷ summed jnt_total. Kaparehong stacked layout ng page

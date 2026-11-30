@@ -327,12 +327,12 @@
           <span style="font-size:10px;color:#94a3b8;">
             <span x-text="selectedItems.length + selectedAliases.length" style="color:#2563eb;font-weight:700;"></span>
             <span> / </span>
-            <span x-text="uniqueItems().length + uniqueAliases().length"></span>
+            <span x-text="hasNumbers() ? uniqueItems().length + uniqueAliases().length : '…'"></span>
           </span>
         </div>
         <div style="overflow-y:auto;flex:1;padding:4px;">
           <template x-if="visibleAliases().length === 0 && visibleItems().length === 0">
-            <div style="text-align:center;color:#94a3b8;font-size:11px;padding:20px;">No items match.</div>
+            <div style="text-align:center;color:#94a3b8;font-size:11px;padding:20px;" x-text="hasNumbers() ? 'No items match.' : 'Loading…'"></div>
           </template>
 
           {{-- Alias (family) groups — isang check = LAHAT ng item names sa family --}}
@@ -2488,7 +2488,7 @@
       },
 
       async saveSnapshot(){
-        if (this.savingSnapshot || this.snapshotWhy() || !await this.snapshotReady()) return;
+        if (this.savingSnapshot || this.snapshotWhy() || !this.snapshotReady()) return;
         if (!this.rows || this.rows.length === 0) {
           if (!confirm('Walang rows na visible ngayon — save anyway as an empty snapshot?')) return;
         }
@@ -2721,22 +2721,12 @@
         const m = this.actionModal;
         m.saving = true; m.error = null; m.saved = null;
         try {
-          const r = await fetch('{{ route('owner.private.action.save') }}', {
-            method:'POST',
-            headers:{
-              'Content-Type':'application/json',
-              'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '',
-              'Accept':'application/json',
-            },
-            body: JSON.stringify({
-              page_key: m.page_key,
-              ts_date:  m.ts_date,
-              comment:  m.comment || '',
-            }),
+          const j = await this.postNote('{{ route('owner.private.action.save') }}', {
+            page_key: m.page_key,
+            ts_date:  m.ts_date,
+            comment:  m.comment || '',
           });
-          const j = await r.json();
-          if (!r.ok || !j.ok) throw new Error(j.message || ('HTTP '+r.status));
-          // Reflect into the row in place (no full reload).
+          // Reflect into the row in place, until the numbers have loaded again.
           if (m._row) {
             m._row.action_comment = j.comment || null;
             m._row.action_by      = j.updated_by || null;
@@ -2908,6 +2898,7 @@
         } finally {
           e.savingRts = e.savingPromo = e.savingCogs = false;
           if (saved) {
+            this.changedHere();
             e.saved = true;
             if (!e.open) { e.saved = false; this.load(); }   // the window was closed while this was saving
           }

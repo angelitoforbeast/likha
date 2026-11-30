@@ -514,12 +514,12 @@
           <span style="font-size:10px;color:#94a3b8;">
             <span x-text="selectedItems.length + selectedAliases.length" style="color:#2563eb;font-weight:700;"></span>
             <span> / </span>
-            <span x-text="uniqueItems().length + uniqueAliases().length"></span>
+            <span x-text="hasNumbers() ? uniqueItems().length + uniqueAliases().length : '…'"></span>
           </span>
         </div>
         <div style="overflow-y:auto;flex:1;padding:4px;">
           <template x-if="visibleAliases().length === 0 && visibleItems().length === 0">
-            <div style="text-align:center;color:#94a3b8;font-size:11px;padding:20px;">No items match.</div>
+            <div style="text-align:center;color:#94a3b8;font-size:11px;padding:20px;" x-text="hasNumbers() ? 'No items match.' : 'Loading…'"></div>
           </template>
 
           {{-- Alias (family) groups — isang check = LAHAT ng item names sa family --}}
@@ -1572,7 +1572,8 @@
       stockEdit: { key:null, mode:null, lead:'', safety:'', newCat:'', saving:false, error:'' },   // isang editor lang kada bukas (supKey)
       _photoTarget: null,     // item_name na kasalukuyang ina-upload-an ng photo
       holdMap: {},            // item_name → HOLD count (jnt/hold logic; drives item universe)
-      holdLoaded: false,      // true kapag nakuha na ang holdMap
+      holdLoaded: false,      // true kapag nakuha na ang holdMap (bago noon, "…" ang HOLD, hindi 0)
+      holdRange: '',          // ang mga petsa ng holdMap
       copyState: '',          // '' | item_name | '__all' — para sa "✓ Copied" feedback
       photoModal: { open:false, url:'', name:'' }, // lightbox popup ng item photo (imbes na bagong tab)
 
@@ -1981,7 +1982,7 @@
       },
 
       async saveSnapshot(){
-        if (this.savingSnapshot || this.snapshotWhy() || !await this.snapshotReady()) return;
+        if (this.savingSnapshot || this.snapshotWhy() || !this.snapshotReady()) return;
         if (!this.rows || this.rows.length === 0) {
           if (!confirm('No rows are visible right now — save anyway as an empty snapshot?')) return;
         }
@@ -2156,22 +2157,12 @@
         const m = this.actionModal;
         m.saving = true; m.error = null; m.saved = null;
         try {
-          const r = await fetch('{{ route('owner.private.action.save') }}', {
-            method:'POST',
-            headers:{
-              'Content-Type':'application/json',
-              'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '',
-              'Accept':'application/json',
-            },
-            body: JSON.stringify({
-              page_key: m.page_key,
-              ts_date:  m.ts_date,
-              comment:  m.comment || '',
-            }),
+          const j = await this.postNote('{{ route('owner.private.action.save') }}', {
+            page_key: m.page_key,
+            ts_date:  m.ts_date,
+            comment:  m.comment || '',
           });
-          const j = await r.json();
-          if (!r.ok || !j.ok) throw new Error(j.message || ('HTTP '+r.status));
-          // Reflect into the row in place (no full reload).
+          // Reflect into the row in place, until the numbers have loaded again.
           if (m._row) {
             m._row.action_comment = j.comment || null;
             m._row.action_by      = j.updated_by || null;
@@ -2343,6 +2334,7 @@
         } finally {
           e.savingRts = e.savingPromo = e.savingCogs = false;
           if (saved) {
+            this.changedHere();
             e.saved = true;
             if (!e.open) { e.saved = false; this.load(); }   // the window was closed while this was saving
           }
@@ -3116,8 +3108,8 @@
       // Kaya lumalabas pati ang item na may hold PERO walang running page (para
       // alam kung meron pang tumatakbong page). Sorted by HOLD desc.
       itemGroups(){
-        // Habang may araw na walang numero (o may error), walang item: magmumukhang zero ang order ng mga HOLD item (spec 334).
-        if (this.calculating || this.loadError) return [];
+        // Hangga't wala ang kumpletong sagot ng napiling petsa, walang item: magmumukhang zero ang order ng mga HOLD item (spec 334).
+        if (!this.hasNumbers()) return [];
         // Igrupo ang owner/private page rows by normalized item name (+ display name).
         const pagesByItem = {}; // lowerKey → { name, pages }
         for (const row of this.sortedRows()) {
@@ -3239,6 +3231,7 @@
         const req = this._holdReq = (this._holdReq || 0) + 1;   // luma/naunang sagot = huwag gamitin
         try{
           const range = (this.startDate && this.endDate) ? (this.startDate + ' to ' + this.endDate) : '';
+          if (range !== this.holdRange) { this.holdMap = {}; this.holdLoaded = false; this.holdRange = range; }   // sa ibang petsa ang luma
           const u = new URL('{{ route('item.data') }}', location.origin);
           if (range) u.searchParams.set('date_range', range);
           const res = await fetch(u, {headers:{'Accept':'application/json'}});
@@ -3358,6 +3351,12 @@
       // ── Stock / DOI / order qty / category / item value (/item/stock, lahat ng role) ──
       async loadStock(){
         const req = ++this.stock._req;   // luma/naunang sagot = huwag gamitin
+        const range = this.startDate + '|' + this.endDate;
+        if (range !== this.stock.range) {   // sa ibang petsa ang luma: gaya ng unang load
+          this.stock.items = {}; this.stock.values = {}; this.stock.start = null;
+          this.stock.ready = false; this.stock.meta = null; this.stock.loaded = false;
+          this.stock.range = range;
+        }
         this.stock.loading = true;
         try{
           const u = new URL('{{ route('item.stock') }}', location.origin);
@@ -4113,6 +4112,7 @@
       // Per-row: actual image (image/png) + text (name + HOLD). Messenger → larawan;
       // text field / Sheets → name + hold.
       async copyItem(name, hold){
+        if (!this.holdLoaded) { alert('The list is still loading.'); return; }
         const text = name + '\tHOLD ' + Number(hold || 0).toLocaleString();
         const url  = this.itemImages[name] || '';
         const html = '<div><b>' + this._escHtml(name) + '</b> — HOLD ' + Number(hold || 0).toLocaleString()
@@ -4137,6 +4137,7 @@
       // Copy-all: TSV (Item / HOLD / Image URL) + HTML table na may thumbnails.
       // Sheets → rows/columns; Messenger/Docs → table na may larawan.
       async copyAllItems(){
+        if (!this.hasNumbers() || !this.holdLoaded) { alert('The list is still loading.'); return; }
         const groups = this.itemGroups();
         const lines = ['Item\tHOLD\tImage URL'];
         let rows = '<tr><th>Item</th><th>HOLD</th><th>Picture</th></tr>';

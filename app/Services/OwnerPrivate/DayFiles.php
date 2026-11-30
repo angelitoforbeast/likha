@@ -101,7 +101,8 @@ class DayFiles
         try {
             $path = $this->path($version, $part, $day);
             $body = json_encode($entry['rows'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
-            $head = ['v' => $version, 'part' => $part, 'day' => $day, 't' => $entry['t'], 'n' => $entry['n'], 'at' => $entry['at'], 'sum' => md5($body)];
+            $head = ['v' => $version, 'part' => $part, 'day' => $day, 't' => $entry['t'], 'n' => $entry['n'], 'at' => $entry['at'], 'sum' => md5($body)]
+                + array_intersect_key($entry, ['mp' => 1]);   // J&T: the fingerprint of its sender mappings
             $dir = dirname($path);
             if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) throw new \RuntimeException('the folder can\'t be made');
             $tmp = $path . '.tmp-' . Str::random(16);
@@ -177,8 +178,9 @@ class DayFiles
         if (!is_string($h['sum'] ?? null) || !hash_equals($h['sum'], md5($lines[1]))) return null;
         $rows = json_decode($lines[1], true);
         if (!is_array($rows) || !self::shapeOk($part, $rows)) return null;
+        if ($part === 'jnt' && !is_string($h['mp'] ?? null)) return null;
 
-        return ['v' => $version, 't' => $h['t'], 'n' => $h['n'], 'at' => $h['at'], 'rows' => $rows];
+        return ['v' => $version, 't' => $h['t'], 'n' => $h['n'], 'at' => $h['at'], 'rows' => $rows] + ($part === 'jnt' ? ['mp' => $h['mp']] : []);
     }
 
     /** Whether the rows have the shape that SummaryDays gives this part. */

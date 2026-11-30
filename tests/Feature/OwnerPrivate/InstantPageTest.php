@@ -116,7 +116,7 @@ class InstantPageTest extends SummaryDaysTestCase
         ], ['load', 'timers', 'timers', 'timers', 'refresh', 'timers']);
 
         foreach ([$second, $third, $hour] as $s) {
-            $this->assertSame([['Newer'], 'Numbers as of 2026-11-29 10:05. Newer changes: press Refresh.'], [$s['names'], $s['text']]);
+            $this->assertSame([['Newer'], 'Numbers as of 2026-11-29 10:05. Newer changes came afterwards.'], [$s['names'], $s['text']]);
             $this->assertSame([2, []], [$s['fetches'], $s['timers']], 'nothing more is asked');
             $this->assertFalse($s['tryAgain']);
         }
@@ -181,16 +181,17 @@ class InstantPageTest extends SummaryDaysTestCase
     {
         $polls = 5 * 60 * 1000 / self::POLL;
         $answers = [self::numbers(['Old'], 'updating', '2026-11-29 10:00')];
-        for ($i = 0; $i < $polls - 1; $i++) $answers[] = self::waiting(4);
-        $answers[] = self::waiting(5);   // progress just in time
-        for ($i = 0; $i < $polls; $i++) $answers[] = self::waiting(5);
+        for ($i = 0; $i < $polls - 2; $i++) $answers[] = self::waiting(4);
+        $answers[] = self::waiting(5);   // progress just in time, at 295 s
+        for ($i = 0; $i < $polls - 1; $i++) $answers[] = self::waiting(5);
+        $answers[] = self::numbers(['Too late'], 'fresh', '2026-11-29 10:20');   // at 595 s nothing new starts
         $out = $this->page($answers, array_merge(['load'], array_fill(0, count($answers), 'timers')));
 
-        $before = $out[count($out) - 3];
-        $this->assertSame('Updating... numbers as of 2026-11-29 10:00', $before['text']);
+        $before = $out[2 * $polls - 2];
+        $this->assertSame(['Updating... numbers as of 2026-11-29 10:00', 2 * $polls - 1], [$before['text'], $before['fetches']]);
         $last = end($out);
         $this->assertSame('Could not update. Numbers as of 2026-11-29 10:00.', $last['text']);
-        $this->assertSame([['Old'], [], count($answers)], [$last['names'], $last['timers'], $last['fetches']]);
+        $this->assertSame([['Old'], [], count($answers) - 1], [$last['names'], $last['timers'], $last['fetches']]);
     }
 
     public function test_S_334_5_1_a_reload_or_refresh_of_the_same_range_that_fails_keeps_its_numbers(): void
@@ -360,11 +361,12 @@ class InstantPageTest extends SummaryDaysTestCase
         $this->assertSame('id-1', $sent['snapshot'], 'the server\'s record says how new its numbers are');
         $this->assertSame($fresh['body']['rows'], $sent['payload']['rows']);
 
-        $notFresh = 'Snapshot: only when the line says "Updated".';
+        $notFresh = 'Snapshot: only when the update is complete.';
+        $newer = 'Snapshot: some of these numbers changed outside their update. Press Load again first.';
         $cases = [
             'before the first load' => [[], [], 'Snapshot: the numbers are still loading.'],
             'updating'   => [[self::numbers(['Old'], 'updating', '2026-11-29 10:00')], ['load'], $notFresh],
-            'newer'      => [[self::numbers(['Old'], 'updating', '2026-11-29 10:00'), self::numbers(['N'], 'newer', '2026-11-29 10:00')], ['load', 'timers'], $notFresh],
+            'newer'      => [[self::numbers(['Old'], 'updating', '2026-11-29 10:00'), self::numbers(['N'], 'newer', '2026-11-29 10:00')], ['load', 'timers'], $newer],
             'failed'     => [[self::numbers(['Old'], 'failed', '2026-11-29 10:00')], ['load'], $notFresh],
             'a failed reload' => [[$fresh, ['status' => 500, 'body' => []]], ['load', 'load'], $notFresh],
             'an old server'   => [[['status' => 200, 'body' => ['rows' => []]]], ['load'], $notFresh],
@@ -401,8 +403,8 @@ class InstantPageTest extends SummaryDaysTestCase
         $this->assertStringContainsString('x-text="updText()"', $line);
         $this->assertStringContainsString('Try again', $line);
         $this->assertStringContainsString('@click="retryLoad()"', $line);
-        $script = substr($html, strpos($html, 'updText(){'), 1100);
-        foreach (['Updating... numbers as of ', 'Could not update. Numbers as of ', 'Updated ', '. Newer changes: press Refresh.', '. They may have changed since.'] as $text) {
+        $script = substr($html, strpos($html, 'updText(){'), 1700);
+        foreach (['Updating... numbers as of ', 'Could not update.', 'Updated ', '. Newer changes came afterwards.', '. They may have changed since.'] as $text) {
             $this->assertStringContainsString($text, $script);
         }
     }

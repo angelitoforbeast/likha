@@ -1816,6 +1816,10 @@ class OwnerPrivateController extends Controller
         if ($bypassCache) {
             foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
         }
+        // The update that this question is about, or a new one.
+        $updateId = fn (string $name) => $async && SummaryDays::isUpdate($v = $request->input($name)) ? $v : null;
+        $since = $updateId('since');
+        $asked = $since ?? $updateId('asked');
         $summaryDays = app(SummaryDays::class);
         $loaded = $summaryDays->load($need, 0.0, null, $strict);
         $cold = $loaded['cold'];
@@ -1827,23 +1831,23 @@ class OwnerPrivateController extends Controller
             $inline = (float) config('owner_private.inline_seconds', 5);
             if ($inline > 0 && $lock->get()) {
                 try {
+                    // Its reads belong to the update that is going on for this range, if there is one.
+                    $entry = SummaryDays::wanted()[$rangeLabel] ?? [];
+                    $mine = $loaded['mine'];
                     $loaded = $summaryDays->load($need, $inline, null, $strict);
+                    SummaryDays::ran($rangeLabel, $entry, $loaded, array_merge($mine, $loaded['mine']));
                 } finally {
                     $lock->release();
                 }
             }
         }
-        // The update that this question is about, or a new one.
-        $updateId = fn (string $name) => $async && SummaryDays::isUpdate($v = $request->input($name)) ? $v : null;
-        $since = $updateId('since');
-        $asked = $since ?? $updateId('asked');
         $update = SummaryDays::status($loaded, $asked);
         $waiting = $asked === null ? null : SummaryDays::waiting($loaded, $asked);
         // A new update: a day has no numbers, was changed or is too old. A past day read above asks too. An update that goes on: while a day still waits.
         // When it is over, nothing is asked for, also when a day has changed again: background work is only for an
         // open, a Refresh or a save. Asked only after the reads, so the warm does not repeat the ones in progress.
         $reads = $asked === null ? ($coldPast || $loaded['stale']) : $waiting['days'] > 0;
-        if ($reads || $loaded['missing'] || $loaded['failed']) SummaryDays::want($rangeLabel, $need, $asked ?? $loaded['id']);
+        if ($reads || $loaded['missing'] || $loaded['failed']) SummaryDays::want($rangeLabel, $need, $asked ?? $loaded['id'], $loaded['seen']);
         $notYet = fn (string $status, int $ready) => response()->json([
             'status'     => $status,
             'ready'      => $ready,
@@ -2950,16 +2954,19 @@ class OwnerPrivateController extends Controller
         $cacheState = $bypassCache ? 'refresh' : ($loaded['computed'] > 0 ? 'miss' : 'hit');
 
         $payload = $this->withDaysRunning($payload);
-        // Only the CEO saves snapshots, from a page that keeps the id, and only a complete, fresh answer (spec 334). It
-        // took time to build, so its age is looked at again.
+        // Only the CEO saves snapshots, from a page that keeps the id (spec 334), and only a complete answer that is
+        // fresh, or whose numbers all belong to one finished update. It took time to build, so its age is looked at again.
         $update['fresh_for'] = SummaryDays::status($loaded, $asked)['fresh_for'];
-        $update['snapshot'] = $isCEO && !$strict && $update['state'] === 'fresh' && $update['fresh_for'] !== 0
+        $newer = $update['state'] === 'newer';
+        $update['snapshot'] = $isCEO && !$strict
+            && ($newer ? SummaryDays::isOneUpdate($rangeLabel, $loaded, (string) $asked) : $update['state'] === 'fresh' && $update['fresh_for'] !== 0)
             ? SnapshotRecords::add(
                 (int) Auth::id(),
                 ['start' => $startDate, 'end' => $endDate, 'partial' => $partialDate, 'view_as' => $viewAs],
                 $loaded['reads'],
-                $update['updated_at'],
-                $payload['rows']
+                min(array_filter([$update['as_of'], $update['updated_at']]) ?: [null]),   // the oldest one
+                $payload['rows'],
+                $newer ? 'Newer changes came afterwards' : null
             )
             : null;
 

@@ -433,7 +433,7 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         Carbon::setTestNow(Carbon::parse(self::NOW, 'Asia/Manila')->addHours(23)->addMinutes(59));
         [$line, $skips] = $this->fillAndSkips();
         $this->assertSame([3, $skipped], [$count, $skips]);
-        $this->assertStringContainsString('0 left, 1 skipped', $line);
+        $this->assertStringContainsString('every other day has numbers, 1 skipped after a time limit', $line);
         $this->at(50);
         $on = false;
         [$line] = $this->fillAndSkips();
@@ -470,13 +470,13 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         // The other limits count too: here the system gets busy after one step.
         $this->quiet(1);
         [$line, $skips] = $this->fillAndSkips();
-        $this->assertStringContainsString('stopped (the test says so): 0 read, 149 left, 2 skipped', $line);
+        $this->assertStringContainsString('stopped (the test says so): 0 read, 148 left, 2 skipped', $line);
         $this->assertSame([4, []], [$count, $skips]);
         $this->quiet();
 
         // The next run tries two others, also of another part.
         [$line, $skips] = $this->fillAndSkips();
-        $this->assertStringContainsString('0 read, 147 left, 4 skipped', $line);
+        $this->assertStringContainsString('0 read, 146 left, 4 skipped', $line);
         $this->assertCount(2, $skips);
         $on = false;
 
@@ -486,7 +486,7 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         $this->quiet(2);
         [$line, $skips] = $this->fillAndSkips();
         $this->assertStringContainsString('stopped (the test says so): 0 read, 150 left, 1 skipped', $line);
-        $this->assertSame(['owner-private:fill skips orders ' . self::START . ' for 24 hours: its read reached its time limit'], $skips);
+        $this->assertSame(['owner-private:fill skips orders ' . self::START . ' for 23 hours: its read reached its time limit'], $skips);
     }
 
     public function test_S_334_4_4_without_a_limit_there_is_no_read(): void

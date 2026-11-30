@@ -11,8 +11,8 @@
 // runs each timer at its own time, "expand" opens a row's note in the table, "save-note:<text>" saves an action note on
 // the first row and closes its window, "start-note:<text>" starts that save (the window stays open), "save-ceo:<text>"
 // and "save-claude:<text>" save those notes, "change-row" changes a row on the page, "start-init" is "init" without waiting for it, "click-again" presses Load again, "copy" and "copy-item:<name>" the copy
-// buttons. "timers" also moves the clock by the longest timer. The 1 s timer that counts the waiting time isn't in
-// timers: it is in counting.
+// buttons. "timers" also moves the clock by the longest timer. The timer that counts the waiting time (runClock) isn't
+// in timers: it is in counting.
 // Since the status lines of /item and /item/photo, more input: {component: "photoList"} (default "privateUI"), {only:
 // "item-summary"} (the answers are only for these addresses, others get {} or {others: ...}), {vars: [...]} (more
 // properties to record), {set: {...}} (properties set at the start), {named: {"/item/data": [{hold: "h", body}]}}
@@ -86,7 +86,7 @@ const page = {
   console: { log: noop, warn: noop, error: noop, info: noop },
   URLSearchParams, URL, Date: Clock, Math, JSON, Object, Array, Number, String, Set, Map, Promise, RegExp, Intl, Error, TypeError, isNaN, isFinite, parseFloat, parseInt,
   fetch: fetchStub,
-  setTimeout: (fn, ms) => { timers.push({ fn, ms, at: Clock.now() + (ms || 0) }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
+  setTimeout: (fn, ms) => { timers.push({ fn, ms, at: Clock.now() + (ms || 0), clock: String(fn).includes('runClock') }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
   setInterval: () => 0, clearInterval: noop,
   ResizeObserver: class { observe() {} disconnect() {} }, MutationObserver: class { observe() {} disconnect() {} },
   navigator: { clipboard: { writeText: async (t) => { copied.push(String(t)); } } }, alert: (m) => { alerts.push(String(m)); }, confirm: () => true, encodeURIComponent,
@@ -122,8 +122,8 @@ const state = () => {
   reloaded,
   fetches: urls.length,
   lastUrl: urls[urls.length - 1] || '',
-  timers: timers.filter((t) => t.fn && t.ms !== 1000).map((t) => t.ms),
-  counting: timers.filter((t) => t.fn && t.ms === 1000).length,
+  timers: timers.filter((t) => t.fn && !t.clock).map((t) => t.ms),
+  counting: timers.filter((t) => t.fn && t.clock).length,
   hasNumbers: typeof ui.hasNumbers === 'function' ? ui.hasNumbers() : null,
   copied: copied.slice(),
   text: typeof ui.updText === 'function' ? ui.updText() : null,
@@ -215,7 +215,13 @@ const state = () => {
     if (step === 'timers' || step.startsWith('wait:')) {
       const due = timers.filter((t) => t.fn && (step === 'timers' || t.ms <= 5000));
       moved += step === 'timers' ? Math.max(0, ...due.map((t) => t.ms || 0)) : 1000 * Number(step.slice(5));
-      due.forEach((t) => { const fn = t.fn; t.fn = null; out.push({ ran: t.ms }); fn(); });
+      due.forEach((t) => {
+        const fn = t.fn;
+        if (!fn) return;   // another one of them has cleared it
+        t.fn = null;
+        if (!t.clock) out.push({ ran: t.ms });
+        fn();
+      });
       await settle();
     }
     out.push(state());

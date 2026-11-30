@@ -26,6 +26,10 @@ use Illuminate\Support\Str;
  * What the page computes from them (windows, as-of RTS/COGS/fees) still runs on every request, so the numbers are the
  * ones a full compute gives on the same inputs.
  *
+ * A "newer" answer (see status()) can be kept as a snapshot only when all its numbers belong to one finished update,
+ * as the server's own list of its reads says: isOneUpdate(). Each saved J&T day also has the fingerprint of the sender
+ * mappings it was counted with, so that an answer can say when they differ.
+ *
  * A saved day never meets newer data of the same kind (spec 334). Its orders are kept with its main items
  * (daily_page_primary_item), read in one transaction, and with the groups (aliases) of its item names. The main items
  * give the anchors, the dates of the range and the streak; the streak's days before the range are a fifth, light part:
@@ -86,8 +90,17 @@ class SummaryDays
     /** After this long (seconds) that commit is over, or its process has ended, and the next read makes a new mark. */
     private const OPEN_SECONDS = 300;
     private const SKIP = 'owner_private:days:skip:';
-    /** How long (seconds) owner-private:fill leaves out a day whose read reached its time limit. */
-    private const SKIP_SECONDS = 86_400;
+    /**
+     * How long (seconds) owner-private:fill leaves out a day whose read reached its time limit: less than a day, so
+     * that the next night's run, at the same time, tries it again.
+     */
+    private const SKIP_SECONDS = 82_800;
+    /** After this many days that reached the limit alone, the database is too slow now, and the run ends. */
+    private const SKIPS_PER_RUN = 2;
+    private const DONE = 'owner_private:days:done:';
+    private const DONE_ONCE = 'owner_private:days:done-once:';
+    /** The longest time (seconds) for an update, from its start, and for its list of reads after that (see ran()). */
+    private const DONE_SECONDS = 900;
     /** Seconds (one year). Anything that runs out earlier or later only causes another read. */
     private const KEEP = 31_536_000;
     // A failure of these leaves their columns empty instead of failing the page, as before spec 326.
@@ -102,6 +115,10 @@ class SummaryDays
     /** For the fill's later steps: part => true (read one day at a time), and part => day => true (skipped). */
     private array $oneByOne = [];
     private array $skipped = [];
+    /** How many days this run has skipped. */
+    private int $skips = 0;
+    /** The tickets of the reads of the last load(). */
+    private array $mine = [];
 
     // ── Writers ──────────────────────────────────────────────────────────
 
@@ -247,7 +264,10 @@ class SummaryDays
      * - as_of:    the oldest time of the stale days (timestamp or null); updated: the oldest time of the days that
      *             still have an age limit, or the newest time of all days when all are final; fresh_until: when the
      *             first of those limits is reached (timestamp; null = none has one);
-     * - reads:    part => day => [ticket, time] of every day that has numbers;
+     * - reads:    part => day => [ticket, time] of every day that has numbers; mine: the tickets of this call's reads;
+     * - empty:    the parts (of BEST_EFFORT) that are empty because their read failed. The times don't cover them;
+     * - mixed_mappings: whether J&T days were counted with different sender mappings;
+     * - failed_at: the ticket of the last failed read of any of the days;
      * - seen:     the highest ticket known: a read that starts later has a higher one; highest: that of the days;
      * - id:       the id of an update that begins now: its ticket, and the days that are missing or stale now or will
      *             be too old within UPDATE_SECONDS (else the update could end with days that just got too old);
@@ -258,6 +278,7 @@ class SummaryDays
     {
         self::notInTransaction();
         $started = microtime(true);
+        $this->mine = [];
         $here = [];   // part => day => true: read by this call
         $marks = $this->marks($need);
         $entries = $this->newerFiles($this->saved($need), $marks);
@@ -335,6 +356,10 @@ class SummaryDays
             ARRAY_FILTER_USE_KEY
         );
         $s['missing'] = array_diff_key($s['missing'], $empty);
+        if ($empty) {
+            $shown = self::judge(array_diff_key($need, $empty), $entries, $marks, $strict, $here);
+            $s = ['as_of' => $shown['as_of'], 'updated' => $shown['updated'], 'fresh_until' => $shown['fresh_until']] + $s;
+        }
         $parts = $reads = [];
         foreach ($need as $p => $days) {
             $parts[$p] = [];
@@ -353,6 +378,9 @@ class SummaryDays
         return [
             'parts'    => $parts,
             'reads'    => $reads,
+            'mine'     => $this->mine,
+            'empty'    => array_values(array_intersect(self::BEST_EFFORT, array_keys($empty))),
+            'mixed_mappings' => !isset($empty['jnt']) && count($s['mappings']) > 1,
             'cold'     => $cold,
             'cold_past' => $coldPast,
             'failed'   => (bool) $empty,
@@ -368,7 +396,8 @@ class SummaryDays
     /**
      * What the page is told: how new the numbers are (times as Y-m-d H:i, Manila), and the id of its update ($asked;
      * null = a new one begins now). Fresh numbers have an id of their own: their update is over, and any later one is
-     * another. fresh_for is how long (seconds) they can be called up to date, without a limit null.
+     * another. fresh_for is how long (seconds) they can be called up to date, without a limit null. empty and
+     * mixed_mappings: see load().
      * - fresh: up to date;
      * - updating: days have no numbers, or changed or old ones are being read again;
      * - newer: that update is over, and some day has changed (or become too old) again since;
@@ -393,7 +422,42 @@ class SummaryDays
                 : max(0, $loaded['fresh_until'] - Carbon::now(self::TZ)->timestamp),
             'ready'      => $loaded['ready'] - count($loaded['tickets']),
             'total'      => $loaded['total'],
+            'empty'      => $loaded['empty'],
+            'mixed_mappings' => $loaded['mixed_mappings'],
         ];
+    }
+
+    /**
+     * Whether all numbers of a "newer" answer belong to one finished update of the range, although some days have
+     * changed again since. The page says which update it waited for ($asked), so that proves nothing: an old or
+     * made-up one could combine the reads of two updates. The server's own list (see ran()) says which reads the last
+     * finished update made and at which ticket it started. Each part-day must
+     * - be one of these reads (it may have changed after it), or
+     * - have been read before the start and still be current, so it has been current the whole time.
+     * So a day that changed and wasn't read by this update, a day that something else read in the meantime or later,
+     * and the rows of an update that isn't over are all refused. Nor may anything be missing, have failed since the
+     * start, be past its age limit, or have old alias groups or different sender mappings.
+     */
+    public static function isOneUpdate(string $label, array $loaded, string $asked): bool
+    {
+        $done = Cache::get(self::DONE . md5($label));
+        if (!is_array($done) || $loaded['missing'] || $loaded['failed'] || $loaded['regrouped'] || $loaded['mixed_mappings']) return false;
+        if ($loaded['failed_at'] > $done['from']) return false;
+        if ($loaded['fresh_until'] !== null && Carbon::now(self::TZ)->timestamp > $loaded['fresh_until']) return false;
+        $changed = [];
+        foreach ($loaded['tickets'] as [$n, , $p, $d]) {
+            if ($n <= self::ticketOf($asked)) return false;
+            $changed[$p][$d] = true;
+        }
+        $reads = array_flip($done['reads']);
+        foreach ($loaded['reads'] as $p => $days) {
+            foreach ($days as $d => [$n, $at]) {
+                if ($at === null || isset($reads[$n])) continue;   // null: the part's tables are not there
+                if ($n > $done['from'] || isset($changed[$p][$d])) return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -531,13 +595,15 @@ class SummaryDays
         $mixed = $old && count($prints) > 1;
 
         $s = ['missing' => [], 'stale' => [], 'as_of' => null, 'updated' => null, 'seen' => $marks['ticket'], 'highest' => 0,
-            'tickets' => [], 'due' => [], 'regrouped' => $old && !$mixed, 'old_groups' => $mixed ? $old : [], 'fresh_until' => null];
+            'tickets' => [], 'due' => [], 'regrouped' => $old && !$mixed, 'old_groups' => $mixed ? $old : [], 'fresh_until' => null,
+            'failed_at' => 0, 'mappings' => []];
         $limited = $newest = null;
         foreach ($need as $p => $days) {
             foreach ($days as $d) {
                 $e = $entries[$p][$d] ?? null;
                 $failedAt = $marks['failed'][$p][$d] ?? 0;
                 $s['seen'] = max($s['seen'], $failedAt, $e['n'] ?? 0);
+                $s['failed_at'] = max($s['failed_at'], $failedAt);
                 $s['highest'] = max($s['highest'], $e['n'] ?? 0);
                 if ($e === null || ($mixed && isset($old[$p][$d]))) {
                     $s['missing'][$p][] = $s['due'][$p][] = $d;
@@ -552,6 +618,7 @@ class SummaryDays
                     continue;
                 }
                 $newest = max($newest ?? 0, $e['at']);
+                if ($p === 'jnt') $s['mappings'][$e['mp']] = true;
                 $limit = self::ageLimit($d, $e['at'], $today);
                 if ($limit !== null) {
                     $limited = min($limited ?? PHP_INT_MAX, $e['at']);
@@ -622,7 +689,7 @@ class SummaryDays
             foreach ($days as $d) {
                 $e = $got[self::entryKey($p, $d)] ?? null;
                 $ok = is_array($e) && ($e['v'] ?? null) === self::VERSION && is_int($e['n'] ?? null) && is_int($e['at'] ?? null)
-                    && is_array($e['rows'] ?? null) && array_key_exists('t', $e);
+                    && is_array($e['rows'] ?? null) && array_key_exists('t', $e) && ($p !== 'jnt' || is_string($e['mp'] ?? null));
                 if (!$ok) $e = null;
                 else $this->fromCache[$p][$d] = true;
                 if ($e === null || $newest) {
@@ -664,7 +731,7 @@ class SummaryDays
     private function read(string $part, array $run, array &$entries): ?int
     {
         // The order matters: first the marks, then the ticket, then the data (see the class comment).
-        $proof = $this->marksForRead($part, $run);
+        [$proof, $mappings] = $this->marksForRead($part, $run);
         $ticket = $this->ticket(max(array_map(fn ($d) => $entries[$part][$d]['n'] ?? 0, $run)));
         $at = Carbon::now(self::TZ)->timestamp;
         try {
@@ -688,6 +755,13 @@ class SummaryDays
         }
         $new = [];
         foreach ($run as $d) $new[$d] = ['v' => self::VERSION, 't' => $proof[$d], 'n' => $ticket, 'at' => $at, 'rows' => $rows[$d] ?? []];
+        if ($part === 'jnt') {
+            // If the sender mappings changed around the query, it isn't known which ones it saw.
+            $sure = $mappings !== null && self::mappingsPrint() === $mappings;
+            $mark = $sure ? ['mp' => $mappings] : ['t' => null, 'mp' => '?' . self::newToken()];
+            foreach ($run as $d) $new[$d] = array_merge($new[$d], $mark);
+        }
+        $this->mine[] = $ticket;
         foreach ($this->save($part, $new) as $d => $e) $entries[$part][$d] = $e;
 
         return count($run);
@@ -1075,9 +1149,9 @@ class SummaryDays
      * keep the range on the list. Of two updates, the newer one stays: it has every day the older one still waits for.
      * Two that began at the same ticket (nothing was read between them) become one with the days of both.
      */
-    public static function want(string $label, array $need, ?string $update = null): void
+    public static function want(string $label, array $need, ?string $update = null, int $seen = 0): void
     {
-        self::changeWanted(function (array $w) use ($label, $need, $update) {
+        self::changeWanted(function (array $w) use ($label, $need, $update, $seen) {
             $old = $w[$label]['since'] ?? null;
             if ($update !== null && $old !== null && $old !== $update) {
                 [$a, $b] = [self::ticketOf($old), self::ticketOf($update)];
@@ -1089,8 +1163,46 @@ class SummaryDays
                 }
             }
 
-            return [$label => ['need' => $need, 'at' => Carbon::now(self::TZ)->timestamp, 'since' => $update]] + $w;
+            // The same update goes on, or another one starts now.
+            $now = Carbon::now(self::TZ)->timestamp;
+            $own = isset($w[$label]['key']) && $update === $old
+                ? array_intersect_key($w[$label], ['key' => 1, 'from' => 1, 'on' => 1, 'reads' => 1])
+                : ['key' => self::newToken(), 'from' => $seen, 'on' => $now, 'reads' => []];
+
+            return [$label => ['need' => $need, 'at' => $now, 'since' => $update] + $own] + $w;
         });
+    }
+
+    /**
+     * After a run that worked on the update of this entry of wanted() (as it was when the run began, under the range's
+     * lock), with the tickets of its reads: whether the update is over. If it isn't, its entry keeps the tickets for
+     * the next run. If this run's reads ended it, its start and all its reads are kept for DONE_SECONDS, see
+     * isOneUpdate(). That happens once for each key, also when an old entry comes back, so no later read can join them.
+     * Not when the reads of others ended the update, because then something may have changed since, and not when it
+     * took longer than DONE_SECONDS. Everything in it is the server's own, also when the page's id is made up.
+     */
+    public static function ran(string $label, array $entry, array $loaded, array $mine): bool
+    {
+        $over = !$loaded['missing'] && !$loaded['failed'] && self::waiting($loaded, (string) ($entry['since'] ?? ''))['days'] === 0;
+        $key = $entry['key'] ?? null;
+        if (!$mine || !is_string($key)) return $over;
+        $add = fn (array $reads) => array_values(array_unique(array_merge($reads, $mine)));
+        if (!$over) {
+            self::changeWanted(fn (array $w) => ($w[$label]['key'] ?? null) === $key
+                ? [$label => ['reads' => $add($w[$label]['reads'])] + $w[$label]] + $w
+                : $w);
+
+            return false;
+        }
+        try {
+            if (Carbon::now(self::TZ)->timestamp - $entry['on'] <= self::DONE_SECONDS && Cache::add(self::DONE_ONCE . $key, 1, 4 * self::DONE_SECONDS)) {
+                Cache::put(self::DONE . md5($label), ['from' => $entry['from'], 'reads' => $add($entry['reads'])], self::DONE_SECONDS);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('owner_private days: the reads of an update were not kept: ' . $e->getMessage());
+        }
+
+        return true;
     }
 
     /** This update of the range is over. Another one that was asked for meanwhile stays. */
@@ -1156,7 +1268,7 @@ class SummaryDays
                 $update = $entry['since'] ?? $this->load($need, 0.0)['id'];
                 $r = $this->load($need, $left, $update);
                 $out[$label] = ['computed' => $r['computed'], 'missing' => $r['total'] - $r['ready']];
-                if (!$r['missing'] && !$r['failed'] && self::waiting($r, $update)['days'] === 0) self::answered($label, $update);
+                if (self::ran($label, ['since' => $update] + $entry, $r, $r['mine'])) self::answered($label, $update);
             } finally {
                 $lock->release();
             }
@@ -1178,7 +1290,8 @@ class SummaryDays
      * while no other heavy read is going on.
      *
      * When a read reaches its time limit, the next steps read that part one day at a time. A day that reaches it alone
-     * is skipped, for the rest of the run (this object) and for SKIP_SECONDS, so that it can't block the others.
+     * is skipped, for the rest of the run (this object) and for SKIP_SECONDS, so that it can't block the others. After
+     * SKIPS_PER_RUN of them, the run ends.
      *
      * Returns how many days it read, how many are left without the skipped ones, how many are skipped, and why it
      * can't go on (null = it can).
@@ -1213,7 +1326,7 @@ class SummaryDays
                     if (count($run) > 1) return $end(0, $left);
                     $this->skip($p, $run[0]);
 
-                    return ['skipped' => $skipped + 1] + $end(0, $left - 1);
+                    return ['skipped' => $skipped + 1] + $end(0, $left - 1, ++$this->skips >= self::SKIPS_PER_RUN ? 'two days reached their time limit alone' : null);
                 } finally {
                     $this->until = null;
                     self::endReading($reading);
@@ -1242,7 +1355,7 @@ class SummaryDays
         } catch (\Throwable) {
             // Then only this run leaves it out.
         }
-        Log::info("owner-private:fill skips $part $day for 24 hours: its read reached its time limit");
+        Log::info("owner-private:fill skips $part $day for 23 hours: its read reached its time limit");
     }
 
     /** The days (part => days) that the fill doesn't skip. */
@@ -1336,9 +1449,10 @@ class SummaryDays
 
     /**
      * Of every part-day of $need, in one cache call: its current proof (null = nothing can prove it) and the ticket of
-     * its last failed read; the ticket counter; and the present aliases (one light lookup, read after the marks).
+     * its last failed read; the ticket counter; the present aliases (one light lookup, read after the marks); and with
+     * J&T days the fingerprint of the sender mappings.
      *
-     * @return array{proof: array, failed: array, ticket: int, aliases: ItemAliasResolver}
+     * @return array{proof: array, failed: array, ticket: int, aliases: ItemAliasResolver, mappings: ?string}
      */
     private function marks(array $need): array
     {
@@ -1348,9 +1462,10 @@ class SummaryDays
         }
         $got = Cache::many(array_keys($keys));
         $epoch = self::epoch();
-        $out = ['proof' => [], 'failed' => [], 'ticket' => (int) ($got[self::TICKET] ?? 0), 'aliases' => new ItemAliasResolver()];
+        $out = ['proof' => [], 'failed' => [], 'ticket' => (int) ($got[self::TICKET] ?? 0), 'aliases' => new ItemAliasResolver(), 'mappings' => null];
         foreach ($need as $p => $days) {
-            $base = [$epoch, $p === 'jnt' ? self::mappingsPrint() : ''];
+            if ($p === 'jnt') $out['mappings'] = self::mappingsPrint();
+            $base = [$epoch, $p === 'jnt' ? $out['mappings'] : ''];
             foreach ($days as $d) {
                 $all = $base;
                 foreach (self::markKeys($p, $d) as $k) $all[] = $got[$k] ?? null;
@@ -1383,7 +1498,9 @@ class SummaryDays
      * The proofs to read these days under. Missing marks are made first, in one call, and so are open ones whose time
      * is over. Even if that replaces a mark that a writer has just set, nothing old can look current: the new one is
      * random too, only reads that start after it get it, and the writer's data was already there. An open mark that is
-     * not over stays, so nothing proves what is read now.
+     * not over stays, so nothing proves what is read now. Also returns the fingerprint of the sender mappings (J&T).
+     *
+     * @return array{0: array, 1: ?string}
      */
     private function marksForRead(string $part, array $run): array
     {
@@ -1393,7 +1510,9 @@ class SummaryDays
         foreach ($keys as $k) if (($got[$k] ?? null) === null || self::isOver((string) $got[$k])) $new[$k] = self::newToken();
         if ($new) Cache::putMany($new, self::KEEP);
 
-        return $this->marks([$part => $run])['proof'][$part];
+        $marks = $this->marks([$part => $run]);
+
+        return [$marks['proof'][$part], $marks['mappings']];
     }
 
     /** Whether an open mark is so old that its commit can't be going on any more. */

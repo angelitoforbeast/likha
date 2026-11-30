@@ -511,7 +511,7 @@
   </span>
   {{-- Spec 334: the time of the numbers, which can be older than the save. Older snapshots don't have it. --}}
   @if(!empty($payload['update']['updated_at']))
-    <span class="item">Numbers as of <strong>{{ $payload['update']['updated_at'] }}</strong></span>
+    <span class="item">Numbers as of <strong>{{ $payload['update']['updated_at'] }}</strong>@if(!empty($payload['update']['note'])) ({{ $payload['update']['note'] }})@endif</span>
   @endif
   <span class="item">💾 <strong>{{ $snapshot->user_email ?? '—' }}</strong></span>
   <span class="item">📊 <strong>{{ count($rows) }}</strong> row{{ count($rows) !== 1 ? 's' : '' }}</span>
