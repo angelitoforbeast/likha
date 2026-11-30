@@ -197,6 +197,21 @@ class ChatblastFailedPercentTest extends ChatblastTestCase
         $this->assertSame([['page' => 'Page Beta', 'count' => 8], ['page' => 'Page Alpha', 'count' => 2]], $this->service()->screen()['unreachable']);
     }
 
+    public function test_S_330_1_5_a_percentage_just_under_the_limit_never_shows_as_10(): void
+    {
+        foreach ([[994, 10000, '9.9%'], [995, 10000, '9.9%'], [999, 10000, '9.9%'], [99999, 1000000, '9.9%'], [1000, 10000, '10.0%'], [3, 30, '10.0%'],
+            [7, 70, '10.0%'], [1001, 10000, '10.0%'], [1005, 10000, '10.1%']] as [$failed, $tries, $shown]) {
+            $this->assertSame($shown, ChatblastNeedsSetup::percent($failed, $tries), "$failed of $tries");
+            $this->assertSame($failed / $tries >= ChatblastNeedsSetup::FAIL_RATE, (float) $shown >= 10.0, "$failed of $tries: 10.0% or more only at the limit");
+        }
+
+        // 51 sa 511 = 9.98%: hindi Fix now, kaya hindi 10.0%.
+        $this->rows('Page Alpha', 'sent', 460, now()->subHours(2));
+        $this->failed('Page Alpha', 51, now()->subHours(3));
+        $this->failed('Page Alpha', 40, now()->subHours(30));
+        $this->assertSame(['Watch', '24 h: 51 of 511 failed (9.9%) · 460 sent'], [$this->pages()['Page Alpha']['status'], $this->pages()['Page Alpha']['lines'][0]]);
+    }
+
     // S-330.2 Status
 
     public function test_S_330_2_1_one_page_for_each_status_and_each_limit_at_its_edge(): void
@@ -243,7 +258,7 @@ class ChatblastFailedPercentTest extends ChatblastTestCase
 
     public function test_S_330_2_2_an_invalid_token_or_5_of_5_in_the_last_hour_is_fix_now(): void
     {
-        $this->rows('Page Token', 'sent', 200, now()->subHours(2));
+        $this->rows('Page Token', 'sent', 200, now()->subHours(51));
         $this->rows('Page Token', 'failed', 1, now()->subHours(50), ['reason' => 'Token invalid (HTTP 401); fix the token on /page-settings']);
         $this->rows('Page Stopped', 'failed', 1, now()->subHours(50), ['reason' => 'Stopped: token invalid']);
         $this->rows('Page Hour', 'sent', 95, now()->subHours(2));
@@ -338,6 +353,68 @@ class ChatblastFailedPercentTest extends ChatblastTestCase
         $this->assertSame(['window_days' => 3, 'pages' => 4, 'rows' => $list, 'unreachable' => $unreachable], $json);
     }
 
+    private const TOKEN_REASON = 'Token invalid (HTTP 401); fix the token on /page-settings';
+
+    public function test_S_330_2_7_an_invalid_token_is_fix_now_only_until_a_message_is_sent_after_its_newest_failure(): void
+    {
+        $token = fn (string $page, $at, array $more = []) => $this->rows($page, 'failed', 1, $at, $more + ['reason' => self::TOKEN_REASON]);
+        $at = now()->subHours(30);
+        $token('Sent a second later', $at);
+        $this->rows('Sent a second later', 'sent', 1, $at->copy()->addSecond());
+        $token('Same second', $at);
+        $this->rows('Same second', 'sent', 1, $at);
+        $token('Sent before', $at);
+        $this->rows('Sent before', 'sent', 1, $at->copy()->subSecond());
+        // Bumagsak ulit ang token pagkatapos ng huling naipadala: ang pinakabagong bagsak ang batayan, anuman ang ayos ng pagkagawa.
+        $token('Failed again', now()->subHours(2));
+        $token('Failed again', now()->subHours(40));
+        $this->rows('Failed again', 'sent', 300, now()->subHours(3));
+        // Mas naunang ginawa ang row pero ngayon lang bumagsak sa retry (updated_at).
+        $token('Retried', now()->subHours(40), ['updated_at' => now()->subHour()->toDateTimeString()]);
+        $this->rows('Retried', 'sent', 300, now()->subHours(3));
+        $token('Never sent', now()->subHours(60));
+        // Hindi ito naipadalang mensahe: ang hindi tiyak, at ang test.
+        $token('Only unknown', now()->subHours(40));
+        $this->rows('Only unknown', 'unknown', 9, now()->subHours(3));
+        $this->rows('Only unknown', 'sent', 9, now()->subHours(3), ['is_test' => true]);
+        // Naipadala noong nakaraang mensahe (mas maagang created_at) pagkatapos ng bagsak: ang sent_at ang batayan.
+        $token('Sent late', now()->subHours(40));
+        $this->rows('Sent late', 'sent', 1, now()->subHours(50), ['sent_at' => now()->subHours(3)->toDateTimeString()]);
+        // Bumagsak ang token, naipadala, saka ibang error: hindi na dahil sa token.
+        $token('Another error later', now()->subHours(60));
+        $this->rows('Another error later', 'sent', 1, now()->subHours(50));
+        $this->failed('Another error later', 1, now()->subHours(40));
+
+        $this->assertEquals([
+            'Sent a second later' => 'Recovered', 'Same second' => 'Fix now', 'Sent before' => 'Fix now', 'Failed again' => 'Fix now', 'Retried' => 'Fix now',
+            'Never sent' => 'Fix now', 'Only unknown' => 'Fix now', 'Sent late' => 'Recovered', 'Another error later' => 'Not enough data',
+        ], $this->statuses());
+    }
+
+    public function test_S_330_2_8_after_a_send_the_other_status_rules_apply_and_the_old_list_still_has_the_page(): void
+    {
+        $names = ['Rate', 'Hour', 'Few', 'Watched', 'Back', 'Quiet'];
+        foreach ($names as $page) {
+            $this->rows($page, 'failed', 1, now()->subHours(60), ['reason' => self::TOKEN_REASON]);
+            $this->rows($page, 'sent', 200, now()->subHours(50));
+        }
+        $this->failed('Rate', 1, now()->subHours(3));
+        $this->rows('Rate', 'sent', 9, now()->subHours(2));
+        $this->rows('Hour', 'sent', 95, now()->subHours(2));
+        $this->failed('Hour', 5, now()->subMinutes(10));
+        $this->failed('Few', 1, now()->subHours(3));
+        $this->failed('Watched', 1, now()->subHours(3));
+        $this->rows('Watched', 'sent', 10, now()->subHours(2));
+        $this->rows('Back', 'sent', 10, now()->subHours(2));
+        $this->failed('Quiet', 1, now()->subHours(40));
+
+        $this->assertEquals(['Rate' => 'Fix now', 'Hour' => 'Fix now', 'Few' => 'Not enough data', 'Watched' => 'Watch', 'Back' => 'Recovered', 'Quiet' => 'Not enough data'], $this->statuses());
+        // Ang listahan at ang JSON ay may dating patakaran sa token: bawat page na may ganitong bagsak sa 3 araw.
+        $this->assertEqualsCanonicalizing($names, array_column($this->service()->list(), 'page'));
+        $this->actingAs($this->user());
+        $this->assertEqualsCanonicalizing($names, array_column($this->getJson('/chatblast/needs-setup.json')->assertOk()->json('rows'), 'page'));
+    }
+
     // S-330.3 Error
 
     private const HISTORY = 'Open History for this page to see the error.';
@@ -414,6 +491,32 @@ class ChatblastFailedPercentTest extends ChatblastTestCase
         $recovered = mb_substr($box, mb_strpos($box, 'Recovered (1)'));
         $this->assertStringContainsString('Meta blocked the page from sending (#2022). The page is sending again.', $recovered);
         $this->assertStringNotContainsString('Check the page in Meta Business Support', $recovered);
+    }
+
+    public function test_S_330_3_4_the_token_is_the_main_error_while_it_makes_the_page_fix_now(): void
+    {
+        $blocked = '{"message":"(#2022) a"}';
+        $seed = function (string $page, $tokenAt, $sentAt) use ($blocked) {
+            $this->rows($page, 'failed', 1, $tokenAt, ['reason' => self::TOKEN_REASON]);
+            $this->rows($page, 'sent', 2, $sentAt);
+            $this->failed($page, 14, now()->subHours(5), $blocked);
+        };
+        // Mas marami ang ibang error, at sa 24 oras pa; Fix now rin sana ang page dahil dito.
+        $seed('Token newest', now()->subHours(4), now()->subHours(6));
+        $seed('Token in 3 days', now()->subHours(50), now()->subHours(60));
+        // May naipadala na pagkatapos ng token: ang karaniwang patakaran.
+        $seed('Token fixed', now()->subHours(50), now()->subHours(6));
+        // Ang karaniwang patakaran ay puwede pa ring pumili ng token, pero walang gagawin ang Recovered.
+        $this->rows('Token back', 'failed', 1, now()->subHours(50), ['reason' => self::TOKEN_REASON]);
+        $this->rows('Token back', 'sent', 9, now()->subHours(2));
+
+        $shown = array_map(fn ($p) => [$p['status'], $p['error'], $p['action']], $this->pages());
+        $token = ['Fix now', 'Token is invalid', "Fix the token in the page's settings, then test it."];
+        $this->assertEquals([
+            'Token newest' => $token, 'Token in 3 days' => $token,
+            'Token fixed' => ['Fix now', 'Meta blocked the page from sending (#2022)', 'Check the page in Meta Business Support. Sending again does not fix it.'],
+            'Token back' => ['Recovered', 'Token is invalid', null],
+        ], $shown);
     }
 
     public function test_S_330_3_3_nothing_of_the_stored_answer_reaches_the_screen(): void
