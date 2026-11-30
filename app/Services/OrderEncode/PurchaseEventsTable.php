@@ -18,27 +18,36 @@ class PurchaseEventsTable
     public const COLUMNS = [
         'macro_output_id' => ['bigint unsigned', 'integer', false],
         'page_id' => ['varchar(32)', 'varchar', false],
+        'page_name' => ['varchar(255)', 'varchar', false],
         'value' => ['varchar(12)', 'varchar', true],
         'event_time' => ['int unsigned', 'integer', false],
         'state' => ['varchar(20)', 'varchar', false],
         'next_at' => ['int unsigned', 'integer', true],
-        'attempts' => ['tinyint unsigned', 'integer', false],
+        'attempts' => ['smallint unsigned', 'integer', false],
         'target' => ['varchar(16)', 'varchar', true],
         'http_status' => ['smallint unsigned', 'integer', true],
         'error_code' => ['varchar(40)', 'varchar', true],
         'meta_code' => ['int unsigned', 'integer', true],
         'meta_subcode' => ['int unsigned', 'integer', true],
         'failed_at' => ['int unsigned', 'integer', true],
+        'again_at' => ['int unsigned', 'integer', true],
+        'trial_at' => ['int unsigned', 'integer', true],
         'sent_at' => ['timestamp', 'datetime', true],
         'created_at' => ['timestamp', 'datetime', true],
         'updated_at' => ['timestamp', 'datetime', true],
     ];
 
-    /** Ang sweep (oras na; ang mga page na may naghihintay), at ang panel (ang mga bilang; ang mga failure). */
+    /**
+     * Ang sweep (oras na; ang mga naka-pause ng page; ang mga pangalan; ang dagdag na job; ang mga subok), at ang panel (ang mga
+     * bilang; ang mga failure).
+     */
     public const INDEXES = [
         'macro_output_purchase_due_idx' => ['state', 'next_at'],
         'macro_output_purchase_page_idx' => ['state', 'page_id', 'macro_output_id'],
-        'macro_output_purchase_count_idx' => ['state', 'event_time'],
+        'macro_output_purchase_name_idx' => ['state', 'page_name', 'macro_output_id'],
+        'macro_output_purchase_again_idx' => ['again_at'],
+        'macro_output_purchase_trial_idx' => ['trial_at', 'page_id'],
+        'macro_output_purchase_count_idx' => ['state', 'event_time', 'failed_at'],
         'macro_output_purchase_failed_idx' => ['failed_at', 'page_id', 'error_code'],
     ];
 

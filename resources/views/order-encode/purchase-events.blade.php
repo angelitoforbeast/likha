@@ -3,7 +3,7 @@
 
   @php
     $labels = ['sent' => 'Sent', 'queued' => 'Queued', 'waiting' => 'Waiting to try', 'paused' => 'Waiting (page paused)', 'sending' => 'Sending now',
-      'failed:setup' => 'Failed: page setup', 'failed' => 'Failed', 'skipped:no_value' => 'Skipped: no clear COD',
+      'failed:unconfirmed' => 'Not confirmed', 'failed:setup' => 'Failed: page setup', 'failed' => 'Failed', 'skipped:no_value' => 'Skipped: no clear COD',
       'skipped:no_gateway' => 'Skipped: no gateway', 'skipped:off' => 'Skipped: turned off'];
     $wait = $panel['oldest_wait'];
   @endphp
@@ -21,8 +21,8 @@
       </div>
 
       <p class="text-sm text-gray-600">
-        Each new chat order on a page with <b>meta.purchase_events = on</b> is sent once to the page's gateway, which reports it to
-        Meta as a Purchase. Counts are by the time the order was made, and problems by the time they happened (Manila).
+        Each new chat order on a page with <b>meta.purchase_events = on</b> is sent to the page's gateway, which reports it to
+        Meta as a Purchase. If it isn't clear that Meta got it, it is never sent again. Counts are by the time the order was made, and problems by the time they happened (Manila).
         @if ($panel['since']) Sending since {{ $panel['since'] }} (Manila). @else <b>Sending is off</b> (no go-live time, or it is in the future). @endif
       </p>
       <p class="mt-1 text-sm text-gray-600">
@@ -30,6 +30,12 @@
         Oldest waiting order:
         <b>@if ($wait === null)None waiting @elseif ($wait >= 86400){{ intdiv($wait, 86400) }} d {{ intdiv($wait % 86400, 3600) }} h @elseif ($wait >= 3600){{ intdiv($wait, 3600) }} h {{ intdiv($wait % 3600, 60) }} min @else{{ intdiv($wait, 60) }} min @endif</b>
       </p>
+      @if ($panel['unconfirmed'])
+        <p class="mt-1 text-sm text-gray-600" id="purchase-unconfirmed">
+          Not confirmed: <b>{{ $panel['unconfirmed']['today'] }}</b> today, <b>{{ $panel['unconfirmed']['week'] }}</b> in the last 7 days,
+          last at <b>{{ $panel['unconfirmed']['last'] }}</b>. May or may not have been counted. Not sent again.
+        </p>
+      @endif
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">

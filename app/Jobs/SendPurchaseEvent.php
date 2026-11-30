@@ -19,7 +19,10 @@ class SendPurchaseEvent implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, RestoresMissingDefaults;
 
     public int $timeout = 90;
-    /** Ang job na naiwan ng napatay na worker ay pinapatakbo ulit; kondisyonal ang bawat sulat, kaya ligtas. */
+    /**
+     * Ang job na naiwan ng napatay na worker ay pinapatakbo ulit ng queue, pero hindi ito tumatawag ulit: naka-save na ang
+     * "sending" bago ang tawag, at ang queued lang ang tinatawagan (amendment 3).
+     */
     public int $tries = 3;
 
     public function __construct(public int $rowId)
