@@ -18,8 +18,12 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Spec 327: ang base ng mga test ng Purchase event. Fake na gateway (walang totoong tawag: ang hindi inaasahang tawag ay
- * nagpapabagsak ng test), at ang job ay pinapatakbo ng test.
+ * Spec 327: ang base ng mga test ng Purchase event. Fake na gateway (walang totoong tawag), at ang job ay pinapatakbo ng test.
+ *
+ * Tatlong bantay sa bawat test (amendment 2 at 3), na nagpapabagsak nito kahit sinalo ng app ang error:
+ * - ang eksaktong URL lang na pinayagan ng test ($allowed) ang puwedeng tawagin;
+ * - ang order ay naka-save na "sending" bago ang bawat tawag;
+ * - walang ikalawang tawag ang order na nakakuha ng sagot na hindi "hawak" (ang kilalang tanggi bago ang Meta, o 404 na walang code).
  */
 abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
 {
@@ -35,10 +39,16 @@ abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
     protected array $seen = [];
     /** Ang mga option ng huling tawag (ang timeout at redirect). */
     protected array $options = [];
-    /** @var array<int, string> ang mga tawag na hindi sa purchase-events */
+    /** @var array<int, string> ang eksaktong URL na puwedeng tawagin ng test */
+    protected array $allowed = [self::POST_URL];
+    /** Puwedeng tumawag sa fake na OpenAI (ang encode); kung hindi, pumapalya ang test. */
+    protected bool $openAi = false;
+    /** @var array<int, string> ang mga tawag na hindi pinayagan, at ang mga paglabag sa dalawang bantay ng tawag */
     protected array $strays = [];
-    /** @var array<int, int> */
-    private array $ran = [];
+    /** @var array<string, bool> ang mga order_ref na hindi na puwedeng tawagan */
+    private array $closed = [];
+    /** Ilang naka-queue na job ang napatakbo na (sunod-sunod, gaya ng queue). */
+    private int $ran = 0;
     private int $nextPsid = 8000;
 
     protected function setUp(): void
@@ -67,14 +77,28 @@ abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
     {
         Carbon::setTestNow();
         parent::tearDown();
-        $this->assertSame([], $this->strays, 'an unexpected HTTP call was made');
+        $this->assertSame([], $this->strays, 'a call that is not allowed');
     }
 
     /** A new fake OpenAI swaps the whole HTTP factory: the fake gateway is put back on it. */
     protected function gpt(array $answers = []): void
     {
+        $this->openAi = true;
         parent::gpt($answers);
         $this->fakeGateway();
+    }
+
+    protected function liveOrder(string $cxd, array $over = [], int $psid = self::PSID, ?string $runId = null, string $page = self::PAGE): \App\Models\OrderEncode
+    {
+        $this->openAi = true;
+
+        return parent::liveOrder($cxd, $over, $psid, $runId, $page);
+    }
+
+    /** Pinapayagan ang purchase-events ng page na ito sa address na ito. */
+    protected function allow(string $base, string $pageId = self::PAGE_ID): void
+    {
+        $this->allowed[] = $base . '/v1/pages/' . $pageId . '/purchase-events';
     }
 
     private function fakeGateway(): void
@@ -82,8 +106,8 @@ abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
         Http::preventStrayRequests();
         Http::fake(function (Request $r, array $options) {
             $this->options = $options;
-            if (str_starts_with($r->url(), 'https://api.openai.com/')) return null;
-            if (str_ends_with($r->url(), '/purchase-events')) return $this->answer($r);
+            if ($this->openAi && in_array($r->url(), ['https://api.openai.com/v1/chat/completions', 'https://api.openai.com/v1/responses'], true)) return null;
+            if ($r->method() === 'POST' && in_array($r->url(), $this->allowed, true)) return $this->answer($r);
             $this->strays[] = $r->method() . ' ' . $r->url();
 
             return Http::response([], 500);
@@ -93,11 +117,26 @@ abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
     private function answer(Request $r)
     {
         $this->seen[] = $r;
+        $ref = (string) $r['order_ref'];
+        if (isset($this->closed[$ref])) $this->strays[] = 'a second call for ' . $ref . ' after an answer that does not hold it';
+        $state = $this->event((int) preg_replace('/\D+/', '', $ref))?->state;
+        if ($state !== 'sending') $this->strays[] = 'called ' . $ref . ' while it is ' . var_export($state, true) . ', not sending';
         $a = count($this->answers) > 1 ? array_shift($this->answers) : $this->answers[0];
+        $this->closed[$ref] = true; // pati kapag walang sagot o may exception
         if ($a instanceof \Closure) $a = $a($r);
         if ($a === 0) throw new ConnectionException('cURL error 28: timed out for ' . $r->url());
+        if (self::holds($a)) unset($this->closed[$ref]);
 
         return Http::response($a[1] ?? null, $a[0], $a[2] ?? []);
+    }
+
+    /** Ang sagot na puwedeng sundan ng isa pang tawag: isinulat dito nang hiwalay sa app, mula sa 071 at sa amendment 3. */
+    private static function holds(array $a): bool
+    {
+        $code = is_array($a[1] ?? null) && is_array($a[1]['error'] ?? null) ? ($a[1]['error']['code'] ?? null) : null;
+        $known = [[401, 'unauthorized'], [403, 'page_kept'], [404, 'page_not_found'], [404, 'unknown_host'], [409, 'app_not_connected']];
+
+        return in_array([$a[0], $code], $known, true) || $a[0] === 404;
     }
 
     protected function setting(string $provider, string $key, string $value, bool $secret = false, string $page = self::PAGE): void
@@ -134,13 +173,17 @@ abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
         return $row;
     }
 
-    /** Pinapatakbo ang mga naka-queue na job na hindi pa napapatakbo, mula sa payload nito (gaya ng worker). */
-    protected function work(): int
+    /**
+     * Pinapatakbo ang mga naka-queue na job na hindi pa napapatakbo, sunod-sunod, mula sa payload nito (gaya ng worker).
+     * $calls: tumitigil pagkatapos ng ganito karaming tawag (ang mabagal na mga worker).
+     */
+    protected function work(?int $calls = null): int
     {
         $n = 0;
-        foreach (Queue::pushed(SendPurchaseEvent::class) as $job) {
-            if (in_array(spl_object_id($job), $this->ran, true)) continue;
-            $this->ran[] = spl_object_id($job);
+        $stop = $calls === null ? PHP_INT_MAX : count($this->seen) + $calls;
+        foreach (array_slice(Queue::pushed(SendPurchaseEvent::class)->values()->all(), $this->ran) as $job) {
+            if (count($this->seen) >= $stop) break;
+            $this->ran++;
             app()->call([unserialize(serialize($job)), 'handle']);
             $n++;
         }
