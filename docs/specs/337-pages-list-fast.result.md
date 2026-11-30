@@ -1,6 +1,6 @@
 # Result: spec 337 chatbot pages list shows first
 
-**Status:** done except S-337.5 (the saved prints), which stopped under the spec's own rule (pending the reviewer's full test run and decision; nothing released, and nothing checked on a server)
+**Status:** done except S-337.5 (the saved prints), which stopped under the spec's own rule. **Amendment 1 (the last section) fixes the findings of two reviews and corrects this result; where they differ, it is right.** Pending the reviewer's full test run and decision; nothing released, and nothing checked on a server
 **Date:** 2026-12-01
 **Branch:** `fix/337-pages-list-fast` (cut from 4bb74a00, pushed)
 
@@ -25,7 +25,7 @@ Build:
 
 ## What shipped
 
-**Short version:** everything except the saved prints (S-337.5) is built. The first list now takes about 1.1 s cold on this computer, where the base's full answer took 6.9 s. **Some things are slower:** with the New ads caches expired, or on a repeat load, the time until *every* value is shown is longer than at the base. When five people open a cold page together, it is about twice as long (see S-337.6). None of this shows what makes production slow.
+**Short version (first round, 1da8ae58; see Amendment 1 for the current numbers and the fixes):** everything except the saved prints (S-337.5) is built. The first list takes about 1.1 s cold on this computer, where the base's full answer took 6.9 s. The reviews of this round found bugs that the tests hadn't caught (A1 to A4 and others). **The five-person numbers below came from a separate copy of the request loop, not from the page.** None of this shows what makes production slow.
 
 Product code (no product file changed after 5ead26f8):
 - **`ChatbotController`**: `?first=1` leaves out the four keys and the steps that make them, and adds `later: true`. Without it, the answer is the same as before. `extra()` is the new route's method: the access check, the part (422), then the page names (422), inside the part timer and one settings snapshot. `newAdsPages()` accepts 1 to 5 different listed pages by `pageKey()`. Text that isn't valid UTF-8 also gets 422.
@@ -84,7 +84,7 @@ Restore and undo write through `set()`, `deactivate()` or `undoAdd()`. No code r
 |---|---|
 | S-337.1 (1.1 to 1.5) | pass. **Not tested in a browser:** saving after the parts have failed |
 | S-337.2 (2.1 to 2.6) and the part log | pass, with the real MySQL limit |
-| S-337.3 (3.1 to 3.7) | pass in Node on the page's real code. **Not tested:** an open filter menu during a late part, or the Check filter in a browser. No client-side sort uses the four values |
+| S-337.3 (3.1 to 3.7) | pass in Node on the page's real code. **Not tested:** an open filter menu during a late part, or the Check filter in a browser. No client-side sort uses the four values | **Correction: 3.5 and 3.6 passed only against stubs. On the whole page of this round, A3 and A4 (Amendment 1) failed.**
 | S-337.4 (4.1 to 4.5) | pass |
 | S-337.5 (5.1 to 5.4) | **stopped: not built, not tested** (above) |
 | S-337.6 (6.1 to 6.4) | measured (below) |
@@ -185,7 +185,7 @@ Except for the loads and maximums, the numbers are averages. When a kind makes s
 
 **A step delayed by 5 s** (3 cold loads each): the base's full answer went from 6,913 ms to 11,956 ms on average (maximum 12,047 ms, 3 of 3 over 10 s, none over 30 s). **The new first answer went from 1,091 ms to 5,810 ms** (maximum 5,811 ms, none over 10 s), so it grew by 4.7 s, less than the delay. The two delays that were timed, 0 and 5 s, were measured in turn. The order of the base and the new code changed every round.
 
-**Five people at once, cold** (4 runs; 20 loads for each code version, each person with their own PHP processes):
+**Five people at once, cold** (4 runs; 20 loads for each code version, each person with their own PHP processes): **Correction: these numbers came from a separate copy of the request loop in the script, not from the page's `ListParts`. Amendment 1 replaces them, and also the "every value shown" and "new ads" numbers in the table above.**
 
 | | Average | Maximum | Over 10 / 30 / 60 s |
 |---|---|---|---|
@@ -248,13 +248,13 @@ S-337.1 to S-337.6 were added to `qa/stories.md` as slice 337. S-337.5 is marked
 
 ## Rulings
 
-- **New ads start after the first answers of stats and checks,** whether they succeed or fail. The retry after 5 s runs on its own. Waiting for it would let one failed part hold up another. Because of this, the new ads can start before a failed part is retried, and a retry can overlap a new ads request. A part that never answers would still hold them up, as the order in the spec requires.
-- **A pending page is tried 6 times in all** (5 times again after the first). The spec has both "asked again … at most 6 times" and, in case 3.3, "tried at most 6 times", and 6 in all is within both.
+- **New ads start after the first answers of stats and checks,** whether they succeed or fail. The retry after 5 s runs on its own. Waiting for it would let one failed part hold up another. Because of this, the new ads can start before a failed part is retried, and a retry can overlap a new ads request. A part that never answers would still hold them up, as the order in the spec requires. **Changed by Amendment 1 (A5): or after 15 s.**
+- **A pending page is tried 6 times in all** (5 times again after the first). The spec has both "asked again … at most 6 times" and, in case 3.3, "tried at most 6 times", and 6 in all is within both. **Changed by Amendment 1 (A6): the waits are 1, 2, 4, 8 and 12 s, and an answer that finishes another page uses no try.**
 - **A `failed` new ads page is also tried once more, on its own.** While a timeout is remembered (60 s), it gets `failed` straight away. So a Retry in that time doesn't start a new calculation.
 - **After a 401, 403, 419 or 429, no more new ads requests are sent** for that load. The remaining pages become `Unavailable` until someone presses Retry. Requests of other parts that are already open still finish.
 - **A page added or removed between the answers:** a page that's missing from `stats` is shown as `Unavailable`. A page that's missing from `checks` counts as having no saved Check. A batch with a page that's no longer listed gets 422 and nothing is calculated; each page in it is then tried alone.
 - **A person's Check that isn't finished when a newer load starts** is dropped, because it may be from before a save. The page is checked again with a GET and shows `Checking…` in the meantime. A saved result never replaces it.
-- **The Check filter:** while `checks` has no good answer, a page without a Check always stays in the list, every kind of Check can be picked, and the count says how many pages are shown because their Check isn't known. When the Checks arrive, the list is filtered again, but not while someone is typing or has the focus in the table. In that case, it happens after the focus leaves. Rows that no longer match are then hidden, so the list can move. No client-side sort uses the four values.
+- **The Check filter:** while `checks` has no good answer, a page without a Check always stays in the list, every kind of Check can be picked, and the count says how many pages are shown because their Check isn't known. When the Checks arrive, the list is filtered again, but not while someone is typing or has the focus in the table. In that case, it happens after the focus leaves. Rows that no longer match are then hidden, so the list can move. No client-side sort uses the four values. **Changed by Amendment 1 (A4): the last known kind still filters during a reload, and Select all skips pages whose kind isn't known.**
 - **If a reload fails,** waiting values become `Unavailable`, and Retry still works. Values that are already shown stay, with the present error message. If some Checks were still missing, the whole Check part counts as failed. A load that's replaced by a newer one ends with the newer one, so code that waits for it gets the newest list.
 - **A person switches a page to Ad-based:** its count is requested, where at the base it stayed blank until a reload. `not_ad` shows no badge, as for a Page-based page. The select keeps its value until the next list.
 - **Throttle:** 240 a minute per user for the whole new route. A load with 60 Ad-based pages makes 14 requests, plus retries.
@@ -268,15 +268,15 @@ S-337.1 to S-337.6 were added to `qa/stories.md` as slice 337. S-337.5 is marked
 ## Merge danger
 
 - **Risk:** the chatbot pages screen, and `PageSettings`, which the live chatbot also uses. Its normal reads make no extra cache call or query. The snapshot is off unless the list opens it. This part is tested with a still and a slow clock, nested use, an exception, rollbacks and a second request.
-- **Release steps, in this order:** put the new files in place together, build the route cache again (`php artisan route:cache`) if the site uses one, clear the compiled views (`php artisan view:clear`), then reload PHP-FPM. **The route cache matters:** the new page uses the name `chatbot.data.extra`. With an old route cache, `/chatbot/pages` fails with a 500 until it is built again. Keep that window short. There is no migration. The usual restart of queue workers and the scheduler isn't needed for this to work, because the saved settings format and locks didn't change, but it keeps all processes on the same code.
+- **Release steps:** corrected. **See "Release and revert" in Amendment 1. Every queue worker, Horizon, the sequence senders and any long-running scheduler or other PHP process must be restarted, on release and on revert; the first version of this result wrongly said that this wasn't needed.** The route cache must still be rebuilt, but the page no longer needs the new route name (B14). There is no migration.
 - **Old and new code together:** an old tab uses `/chatbot/data` without `first` and gets the full answer. A new tab on an old server gets an answer without `later`, uses it, and never calls the new route. During a partial release, a new tab can get the first answer and then reach an old server. The parts then show `Unavailable` (after one retry for a 404 or 500), and the list still works. An old tab that gets the full answer also waits for everything, as before.
-- **Old processes writing settings:** this can't make a saved print wrong, because no print is saved. Old workers raise the generation and delete the page's settings cache as before. A snapshot can still show a value that is older than another process's write, until its request ends (seconds, or longer if the request is slow). At the base, the same could happen for up to 2 s. Only the list screen uses it.
+- **Old processes writing settings:** this can't make a saved print wrong, because no print is saved. Old workers raise the generation and delete the page's settings cache as before. A snapshot can still show a value that is older than another process's write, until its request ends (seconds, or longer if the request is slow). At the base, the same could happen for up to 2 s. Only the list screen uses it. **But a process that mixes old and new classes fails with `Call to undefined method`: see Amendment 1.**
 - **A cleared Redis:** the next loads are cold. Locks and timeout marks disappear, so two processes can calculate the same page at the same time. The number is still right, because it isn't cached. Settings are read from the database again. The present caches behave as before.
 - **First load after the release:** no new cached values have to be built, so the first answer is like any other. If Redis was also cleared, it is cold (about 1.1 s in the local runs), and the parts then fill their present caches. Saved Checks keep working, because the prints are unchanged.
-- **Most work one person can start:** for a load: one list request, one stats, one checks, and one new ads request at a time, with at most 5 pages each, plus the retries (which can overlap). Then come at most two Checks at a time, as today. Aborting a request in the browser doesn't stop PHP on the server, so fast reloads can overlap. The new route allows at most 240 requests a minute per user, counting every part. `data()` has no throttle, as before. Each checks request still runs the whole-site prints (about 1 s and 866,400 rows in the local runs), and no lock limits how many run together. At the base, every full load ran them too. One page's New ads runs in only one process at a time, unless a lock is lost or lasts longer than 25 s.
-- **Five people:** in the local runs, at most 10 web requests and 10 database connections ran at once (5 at the base). With retries or Checks, there can be more. **Every value took 14.7 s on average (base 7.9 s), and all 20 loads took over 10 s.** Before the release, check that PHP-FPM and MySQL have room for the extra requests. This wasn't checked on production.
-- **Reverting:** revert 5ead26f8 and 6e31254f together, and the later test, script and document commits if they should go too. The tests in 09b34a46 and 4bf8f416 depend on them, so revert those as well, or the suite will fail. Then rebuild the route cache, clear the compiled views and reload PHP-FPM. Open new tabs then get the full answer on their next load, without `later`. Parts that are still open show `Unavailable` if their route is gone. Nothing in the cache needs to be deleted: the New ads lock ends within 25 s, and the timeout mark and the log marks within 60 s.
-- **Incepxion cherry-pick:** pick the commits in order from 4c044df2. `git diff 4bb74a00 b474d72a` (the local `release/incx-b7` branch, not the running site) shows that every product file that this branch changes, plus `ChatbotPageCheck`, `ResponseSpeed` and `PagesListTimerTest`, is the same there. Of the files compared, only `qa/stories.md` differs, so expect a conflict only there. The cherry-pick itself wasn't tried, and the tests weren't run there. The files are the nine product files in the list below, the four test files (one changed), the five files in `tests/perf`, the spec, this result, the screenshots and the stories. Check again before the pick if that branch moves. The same release and restart steps apply there.
+- **Most work one person can start:** for a load: one list request, one stats, one checks, and one new ads request at a time, with at most 5 pages each, plus the retries (which can overlap). Then come at most two Checks at a time, as today. Aborting a request in the browser doesn't stop PHP on the server, so fast reloads can overlap. The new route allows at most 240 requests a minute per user, counting every part. `data()` has no throttle, as before. Each checks request still runs the whole-site prints (about 1 s and 866,400 rows in the local runs), and no lock limits how many run together. At the base, every full load ran them too. One page's New ads runs in only one process at a time, unless a lock is lost or lasts longer than 25 s. **Amendment 1 has the new limits: a third request can run beside stats and checks after 15 s, and the browser stops waiting after 60 s or 120 s while PHP goes on.**
+- **Five people:** the first round's numbers came from a copy of the request loop. Amendment 1 has the current numbers: at most 10 web requests and 10 database connections at once (5 at the base), and every value at 4.9 s on average cold (base 8.0 s). Before the release, check that PHP-FPM and MySQL have room. This wasn't checked on production.
+- **Reverting:** see "Release and revert" in Amendment 1. The product commits to revert, newest first, are 37fd51d8, c8b17203, 5ead26f8 and 6e31254f, with the tests that depend on them.
+- **Incepxion cherry-pick:** pick the commits in order from 4c044df2. `git diff 4bb74a00 b474d72a` (the local `release/incx-b7` branch, not the running site) shows that every product file that this branch changes, plus `ChatbotPageCheck`, `ResponseSpeed` and `PagesListTimerTest`, is the same there. Of the files compared, only `qa/stories.md` differs, so expect a conflict only there. The cherry-pick itself wasn't tried, and the tests weren't run there. The files are the nine product files in the list below, the four test files (one changed), the five files in `tests/perf`, the spec, this result, the screenshots and the stories. Check again before the pick if that branch moves. The same release and restart steps apply there. **Amendment 1 adds commits: pick to the end of the branch, and use the corrected restart steps there too.**
 - **Check after release (read-only):** a person opens the Chatbot pages list once, as usual. If the list takes 10 s or more, the **spec 336 read command in its result works as it is**, because the line and its message are the same. It wasn't run again for this spec. In its output, `chat_stats`, `check_prints`, `cached_checks` and `new_ads` show 0 for a first answer, and so does `ad_based_pages`. A missing line can also mean a shorter load, another line in the last 60 s, or a log level above `warning`. A slow part has its own line. This command prints only its own small JSON, which holds the part's name, numbers, status counts and maybe an exception class. It wasn't run on a real log:
 
 ```bash
@@ -302,34 +302,259 @@ tail -qc 300000000 $(ls -tr storage/logs/laravel*.log | tail -2) | grep -aoE 'Ch
 - Saving after the parts have failed, an open filter menu, and the Check filter in a real browser. A real restart or Redis clear in the middle of a load.
 - `csv:import`, and whether production has pages with two spellings.
 
+## Amendment 1
+
+Two independent reviews of 1da8ae58 led to `337-amendment-1.md`. **Built and tested; nothing released.** Where this section and an earlier one differ, this one is right. S-337.5 is still stopped, and `ChatbotPageCheck` is unchanged. Product commits: **c8b17203** (section C, the server) and **37fd51d8** (sections A and B, the page). No product file changed after 37fd51d8.
+
+### What was wrong, and is it real?
+
+All four A findings are real. On the unchanged page of 1da8ae58, run as a whole, this happened:
+- **A1:** after one failed Check, the page threw `Cannot read properties of undefined (reading 'map')` and the cell stayed on `Checking…`. **The next save sent 0 POSTs.** Search threw the same error and hid no row.
+- **A2:** a person's failed Check blocked the saved result and the queue.
+- **A3:** after Escape, Enter or leaving the box, the text box stayed. Typing in it crashed its own handler (`Cannot read properties of null (reading 'timer')`), so nothing was saved.
+- **A4:** with a Check filter on, a reload showed all 6 pages instead of 2, so Select all and paste would have taken all 6.
+
+The other findings that were to be tested first (A5, A6, B7, C15) failed on the old code too, and so did B8 to B14, C16 and C17. No finding turned out to be wrong.
+
+### How the tests changed
+
+**The first tests didn't run the page.** They ran parts of its script against stubs. That is why they passed while the page was broken, and **why 3.5 and 3.6 had only been shown against stubs.** `tests/js/pages-screen.cjs` is a small DOM for Node. It runs the **whole** script of the page (no function replaced), with the real `chatbot-paste.js` and `chatbot-adgroups.js`, on the server's own HTML and its own `?first=1` row. It has bubbling, focus, the `blur` that Chrome sends when a focused element is removed, and a fake clock. Every request waits for the test's answer. It has no layout: the test gives the sizes, and rows are built without `IntersectionObserver`. `PagesScreenTest` and `PagesScreenPartsTest` use it. The 19 block tests stay, for what they cover, and follow the new names and waits.
+
+| Tests | Runs | Red on 1da8ae58 |
+|---|---|---|
+| `PagesScreenTest` (A1 to A4) | 12 | 11. The other is the check that the harness runs the page: it opens the list, loads the parts and saves an edit |
+| `PagesScreenPartsTest` (A5 to B14, and the one-line changes) | 37 | 24 of the first 31. The other 7 check what must stay: a failure at 10 s or sooner is retried (2), a new load ends the old limits (there were none), and four one-line changes. The last 6 runs were added after the fixes, for gaps that the mutation runs found, and were not run on 1da8ae58 |
+| `PagesListFastTest` (section C added: 5) | 25 | C15, C16 and C17. The two C18 tests there are the missing proof and were green |
+| `PageSettingsSnapshotTest` (C18 added: 1) | 9 | none of the added ones: `once()` was already right |
+| `PagesListFastScriptTest` | 19 | not applicable. Two values changed: its harness has the new names (the shuffle is fixed there), and the waits of S-337.3.3 are now 1, 2, 4, 8 and 12 s. The first answer in that test finishes another page, so it uses no try |
+
+**A false red, corrected:** the first two versions of the "a pending answer uses no try" test did not show the fault. The first passed on the old page. The second failed on the old page and on the fixed page alike, because it asked for its page at most 6 times. I had already called it red. With 120 pages, it passes on the fixed page, and on the real old page it fails because the page is given up after 6 tries. The B12 test (focus) also had a mistake: it saved the row that it watched. Its final version is red on the old page.
+
+**One-line changes (mutations).** I put 54 small changes into the product code, one at a time, and ran the tests (nearly all change one line). The reviews named ten that no test caught (R1 to R10). Every one of them is now caught (R6 was also tried with one guard removed at a time: each guard makes the other unnecessary, so one alone has no effect; with both removed, it is caught):
+
+| Change | Caught by |
+|---|---|
+| R1: an older list's lost connection marks the newer load as failed | `B10`, and `M_an_older_lists_lost_connection` |
+| R2: a replaced Check run is still used | `M_the_late_answer_of_a_replaced_check_run` (added) |
+| R3: an old load's queue still starts Checks | `M_a_replaced_check_run_is_not_used_and_the_queue…` |
+| R4: the queue includes a person's page | `A2`, and `M_a_persons_check…` |
+| R5: the queue runs more than once for a load | `M_the_queue_runs_once…` (added) |
+| R6: the delayed start of an old load | `M_only_one_new_ads_request…` |
+| R7: two pumps in one run | `B9` |
+| R8: a page called `constructor` | `M_names…` (added). Without the own-key check, `constructor` is still refused, because it is a function. A page called `__proto__` would show `undefined`, so the test uses both. In the accept rule, `constructor` alone was enough to accept a wrong answer |
+| R9: a late answer for a page made Page-based | `B9` |
+| R10: a page missing from stats keeps its old number | `M_a_page_missing…` (added) |
+
+In the full run, 46 of the 54 changes were caught. Three of the other 8 have no effect: the two single guards of R6, and "a timeout is retried", because a timeout (120 s) is always past the 10 s in which a retry is allowed. The other 5 could be seen by staff: R8 (twice), R10, the queue starting during a person's New ads Retry (B8), and the line of a Retry without the focus (B11). Four tests were added, and the five changes were tried again: **all 5 are caught.** R2 and R5 had been missed in a first run and got their tests before the full run.
+
+### What changed, for each item
+
+| Item | What changed |
+|---|---|
+| A1 | `fillCheck()` treats a Check without a `status` as no result: it shows the error and `Check again`. A good HTTP answer without a status counts as failed. |
+| A2 | When a Check fails in the current load, its page leaves `mine` and loses its old result, so a good saved Check or the queue can fill it. A Check that is running or succeeded keeps its priority. |
+| A3 | `paintCheck()` never writes over a `null` signature. |
+| A4 | `kinds` keeps each page's last known kind from before `checks.clear()`. It only filters while `checks` isn't `ok`, and is never shown. Select all and Ctrl+A take only pages whose kind is known and matches. The range, Copy, Paste and the header box use `listed`, the rows shown by the last render. A Ctrl+A that skips pages keeps its exact pages (`sel.only`). A late part or a reload clears a range if it would cover other pages; ticked pages stay. A filter that a person changes works as at base. |
+| A5 | New ads start after both first answers or after 15 s, once. Stats and checks stop at 120 s (the request is aborted, `Unavailable`, Retry, no automatic retry). Only a failure within 10 s is retried by itself. A New ads request stops at 60 s and counts as a failed answer. The timers of an old load do nothing. |
+| A6 | Waits of 1, 2, 4, 8 and 12 s (27 s in all). The numbers are beside `LOCK_SECONDS` and in `ListParts`, and a test reads the real page and compares them with the 25 s. Pages are shuffled inside each group (screen, filtered list, rest), fixed for the load; the most-asked pages still go first inside a batch. A `pending` page keeps its try if the same answer finished another page (`ok` or `not_ad`). **It always ends:** each answer either finishes a page (and that job is removed), or uses a try or the one retry of every page that was asked. There are finitely many of both, unless a person starts new jobs. The test tries 25 random mixes of answers, plus a server that finishes only one page in each answer. The retry of a failed page stays at 5 s. |
+| B7 | `ListParts.good()`: if the list has rows, an answer must be an object with at least one listed page as its own key. A page missing from a good `stats` shows `Unavailable`, and the stats Retry line says "of some pages". |
+| B8 | `state.hold`: 401, 403 and 419 hold the automatic Checks for the whole load (a good Retry doesn't release them). 429 holds them until a person's New ads Retry has finished. Held pages say `Unavailable` with `Check again`, not `Calculating...`. |
+| B9 | An answer is used only if the page's job is the same object as when the request was sent. |
+| B10 | A separate status line (`list-lost`) below the notice, so the caller's message stays. It goes away with the next good list. An older load's error shows nothing. An answer with an HTTP error keeps its present notice. |
+| B11 | After Retry, its line says "Check: Calculating..." and keeps the focus. When the part is done and the focus is still there, the line says "loaded." until the focus leaves. While a list loads, the Retry buttons in the box and in the rows are disabled, with "The list is loading: Retry works again after that." |
+| B12 | `Calculating...` until the page's own Check starts, then `Checking…`. A repaint keeps the list closed by Escape, and the focus returns to the same control (`data-chk`). While that control doesn't exist, the cell has the focus. |
+| B13 | No re-filter while a pointer is pressed. After it is released, the re-filter runs after the click. This also covers a part that arrives during a press. |
+| B14 | `data-extra-url` is `route('chatbot.data')` plus `/extra`. A test compares it with `route('chatbot.data.extra')`. **An old route cache no longer breaks the screen.** The new route would still give a 404, and the parts would show `Unavailable`. |
+| C15 | The counting is inside `quiet()` and only for `new_ads`. A status that isn't text isn't counted. |
+| C16 | `PagesNewAds::of()` runs `preload()` first. If it fails, every page is `failed`, no lock is taken and nothing is calculated. Only the class is reported. The 3 s now include `preload()`. |
+| C17 | Both sides use `pageKey(Str::trim($name))`. Two listed pages that match the same name give 422. |
+| C18 | Tests for `once()` in a rolled-back transaction, for a timeout without a limit, and for `{}` against `[]` (the raw JSON text). |
+
+### Rulings
+
+- **Filter and cells:** a range or Select all uses the rows on the screen, also while the new filter waits for the focus to leave. Select all also checks the current filter, so a row that no longer matches but is still shown isn't taken. Shift+click makes a normal range over the rows shown.
+- **"Known kind":** once `checks` is `ok`, a page without a Check is `Not checked`, as at base, and that is remembered as its kind.
+- **A stats answer with missing pages** is accepted, and its Retry asks for all of stats. Pages that have values keep them in the meantime. If that Retry fails, all the numbers become `Unavailable`, as in the spec.
+- **Retry of stats or checks by a person** can have one automatic retry too, if it fails within 10 s.
+- **After a 120 s timeout, PHP may still be working,** so a person's Retry can run a second copy of the same request. `checks` has no lock.
+- **The 15 s start** doesn't wait for a retry. If stats and checks are both slow, New ads run beside them, so one person can have three requests open, and more with a retry or an automatic Check.
+- **If a person switches a page to Ad-based before New ads start,** its job is asked for when they start.
+- **A 401, 403 or 419 hold stays after a failed reload.** The next good list clears it.
+
+### Measurements (section E)
+
+**Made-up data on one computer. This does not show that the 50 s loads on production are fixed, or what causes them.** Same data and MySQL 8.0.42 as before (port 3336, own data folder, 1.2 GB; about 160 GB of free disk). Warm PHP processes called the controller directly, without middleware, a web server, network or browser. The cache and locks are files, not Redis. Base and new took turns, in changing order (the runs for new code only, with slow pages and leftover locks, did not). Nothing else of mine ran. The other suite run had ended at 06:37 (its last line says `exit=1`; it isn't mine, and I didn't read the rest). The runs started at 06:59. Other programs may have been active.
+
+**The numbers of the first result for five people, and its "every value" numbers, came from a separate copy of the request loop in the script, not from the page.** The script now reads the page's own `list-parts` block from the Blade file and runs it, with its order, shuffle, waits, tries, limits and aborts. Only its surroundings are made: the first 6 pages of the list count as "on the screen" (2 of them are Ad-based), and the missing-Check queue starts but its Checks aren't run. **They aren't part of any number.** As in PHP, a request that the browser gave up on goes on in its process. Each person had 4 processes, and no request waited for a free one. The base has no separate parts, so its "every value" is its full answer. In the runs with a held part, only the new code's part was held. In the runs with slow pages, the new code waits (`usleep`) before a page that isn't in the cache of seen ads; this takes the time, but not the load, of a slow database, and doesn't reach the 10 s limit.
+
+| Case | Code | What | Loads | Average ms | Maximum ms | Over 10 / 30 / 60 s |
+|---|---|---|---|---|---|---|
+| One person, cold | base | full answer | 20 | 6,952 | 7,364 | 0 / 0 / 0 |
+| | new | first list | 20 | **1,140** | **1,351** | 0 / 0 / 0 |
+| | new | every value | 20 | 6,882 | 7,763 | 0 / 0 / 0 |
+| One person, expired | base | full answer | 20 | 6,297 | 6,638 | 0 / 0 / 0 |
+| | new | first list | 20 | **715** | **820** | 0 / 0 / 0 |
+| | new | every value | 20 | **6,813** | 7,146 | 0 / 0 / 0 |
+| One person, repeat | base | full answer | 20 | 1,369 | 2,421 | 0 / 0 / 0 |
+| | new | first list | 20 | **701** | **745** | 0 / 0 / 0 |
+| | new | every value | 20 | **1,883** | 1,945 | 0 / 0 / 0 |
+| **Five people, cold** | base | full answer | 20 | **8,022** | 8,439 | 0 / 0 / 0 |
+| | new | first list | 20 | 1,326 | 1,614 | 0 / 0 / 0 |
+| | new | **every value** | 20 | **4,870** | 5,703 | 0 / 0 / 0 |
+| **Five people, expired** | base | full answer | 20 | **7,484** | 7,651 | 0 / 0 / 0 |
+| | new | first list | 20 | 746 | 821 | 0 / 0 / 0 |
+| | new | **every value** | 20 | **4,598** | 4,956 | 0 / 0 / 0 |
+| Five people, cold, stats held 20 s | base (nothing held) | full answer | 20 | 8,159 | 8,527 | 0 / 0 / 0 |
+| | new | first list | 20 | 1,441 | 1,518 | 0 / 0 / 0 |
+| | new | every value | 20 | 21,728 | 21,775 | 20 / 0 / 0 |
+| Five people, cold, checks held 20 s | base (nothing held) | full answer | 20 | 8,287 | 8,745 | 0 / 0 / 0 |
+| | new | first list | 20 | 1,133 | 1,440 | 0 / 0 / 0 |
+| | new | every value | 20 | 23,063 | 23,242 | 20 / 0 / 0 |
+| One person, cold, 1.5 s per uncached page | new | first list | 3 | 1,166 | 1,232 | 0 / 0 / 0 |
+| | new | every value | 3 | 98,105 | 98,230 | 3 / 3 / 3 |
+| Five people, cold, 1.5 s per uncached page | new | first list | 15 | 1,226 | 1,345 | 0 / 0 / 0 |
+| | new | every value | 15 | 22,727 | 23,150 | 15 / 0 / 0 |
+| One person, cold, 4 s per uncached page | new | first list | 2 | 1,162 | 1,216 | 0 / 0 / 0 |
+| | new | every value | 2 | 249,247 | 249,297 | 2 / 2 / 2 |
+| Five people, cold, 4 s per uncached page | new | first list | 10 | 1,667 | 1,844 | 0 / 0 / 0 |
+| | new | every value | 10 | 53,554 | 54,682 | 10 / 10 / 0 |
+| One person, cold, two leftover 25 s locks | new | first list | 3 | 1,139 | 1,270 | 0 / 0 / 0 |
+| | new | every value | 3 | 34,691 | 35,080 | 3 / 3 / 0 |
+| One person, cold, a step of 0 s / 5 s | base | full answer | 3 + 3 | 6,760 / 11,822 | 7,004 / 11,949 | 0 / 0 / 0; 3 / 0 / 0 |
+| | new | first list | 3 + 3 | 982 / 5,867 | 1,144 / 5,878 | 0 / 0 / 0 for both |
+
+The first list takes 2 s or less on average and 5 s or less at most in every case except the 5 s step (5,867 ms on average, 5,878 ms at most: it includes the 5 s).
+
+**Load, by case** (the extra requests are stats, checks and New ads; the list itself has no throttle):
+
+| Case (new code) | Runs | Most web requests at once (base) | Most database connections at once (base) | `pending` answers / all answers | Pages `Unavailable` | Calculations / same page at the same time | Extra requests per person | Most extra requests in any 60 s: one person / everyone on one login |
+|---|---|---|---|---|---|---|---|---|
+| One person, cold / expired / repeat | 20 each | 2 (1) | 2 (1) | 0 / 1,200 each | 0 | 1,200 / 0 each | 14 | 14 / 14 |
+| Five people, cold | 4 | 10 (5) | 10 (5) | 82 / 1,282 | 0 | 1,200 / 0 | 15 to 21 | 21 / 92 |
+| Five people, expired | 4 | 10 (5) | 9 (5) | 90 / 1,290 | 0 | 1,200 / 0 | 15 to 20 | 20 / 92 |
+| Five people, stats held 20 s | 4 | 10 (5) | 10 (5) | 75 / 1,275 | 0 | 1,200 / 0 | 14 to 20 | 20 / 87 |
+| Five people, checks held 20 s | 4 | 10 (5) | 10 (5) | 88 / 1,288 | 0 | 1,200 / 0 | 14 to 20 | 20 / 89 |
+| One person, 1.5 s a page | 3 | 2 | 2 | 249 / 429 | 0 | 180 / 0 | 33 | 21 / 21 |
+| Five people, 1.5 s a page | 3 | 10 | 10 | 194 / 1,094 | 0 | 900 / 0 | 16 to 20 | 20 / 92 |
+| One person, 4 s a page | 2 | 2 | 2 | 440 / 560 | 0 | 120 / 0 | 62 | 17 / 17 |
+| Five people, 4 s a page | 2 | 10 | 10 | 399 / 999 | 0 | 600 / 0 | 22 to 24 | 24 / 119 |
+| Two leftover locks, one person | 3 | 2 | 2 | 41 / 221 | 0 | 180 / 0 | 27 | 27 / 27 |
+
+No part failed, and no page was missing from a stats answer. The step runs recorded only times, not these counts. Connections were counted with `Max_used_connections`, without the one that measured. Before each run, every process closed its connection.
+
+- **Target met:** with five people on a cold list, every value took **4,870 ms** on average, and the base **8,022 ms** in the same runs (expired: 4,598 and 7,484 ms). Before this amendment, every value took 14,695 ms in the older measurement; that script wasn't the page's code, so the two don't compare exactly. It isn't a promise for production. The shuffle lets people work on different pages, and the short first waits pick up each other's results sooner. I didn't measure their shares.
+- **Goals met:** no page `Unavailable` and no page calculated twice at the same time, in any run. The overlap check is based on when each calculation started and ended in each process.
+- **The 240 limit:** the most was 119 in 60 s, for five people on one login. The count includes stats, checks and New ads, but **not the missing-Check queue** (another route), later reloads, or retries by people. Many people or fast reloads on one login could still reach it.
+- **Slower than the base:** for one person, every value is slower when expired (6,813 against 6,297 ms) and on a repeat load (1,883 against 1,369 ms). Cold, it's about the same (6,882 against 6,952 ms). The likely cause is the many small New ads requests. I didn't measure that on its own.
+- **A held part** takes about its 20 s plus the rest, and the total follows it: the page waits for it but shows all other values. New ads start at 15 s. The 120 s limit wasn't reached in these runs; the tests cover it.
+- **Slow pages:** for one person, each page has to wait for the page before it: 60 × 1.5 s = 90 s (measured 98 s), and 60 × 4 s = 240 s (249 s). The other 8 to 9 s include the first list, stats, checks, and the real calculations, whose times weren't measured separately. The list is usable in the meantime (first list at about 1.2 s). I didn't time the base with slow pages; it also calculates them one after another, inside its one answer, before it shows the list. For five people, everyone shares the pages: 23 s and 54 s.
+- **Leftover locks:** both pages recovered without Retry in 3 of 3 runs, 34.1 to 35.1 s after opening. That fits the last try, 27 s after the first one (the one before it, after 15 s, was too early). The lock lasts 25 s. **The margin is about 2 s.** A lock that starts later than the first try, or a clock that is off by more, could use it up. This is the sum that the amendment sets.
+- Every case ran on the product code of 37fd51d8.
+
+The other speed numbers in the earlier sections, the plans and the settings reads, are from 1da8ae58 and weren't repeated. Section E didn't ask for them. The changes that touch them are small (`preload()` in New ads runs inside `of()`), but the numbers are older than the code.
+
+**The real MySQL limit** (`pages337.php limits`, run again on 37fd51d8): a page with 1 ms left → `failed` in 22 ms. The limits sent were 10,000, then 1, then DEFAULT. A separate query gave error 3024, and `isTimeout()` was true. Right after that, the failed page was still `failed` and the other page gave `ok`. When the mark was cleared, both gave `ok`. After a result, a timeout and an exception, the session limit was 0. After the exception, the lock was free.
+
+**Browser** (`browser337.mjs`, Chrome installed here, no outside hosts): **18 of 18 passed**. The four new checks:
+- an image-link editor open while the Checks arrive: it stays, Escape closes it, and a new edit is sent
+- the text dialog open while the Checks arrive: the dialog, its text, the focus and the row stay
+- a failed Check: its error and `Check again` are shown, the next save is sent, and search hides rows
+- Select all during a reload with a Check filter on: only the 2 matching pages (`337-6-select-all-while-checks-load.png`)
+
+Two notes:
+- The first run stopped at an older check. The data has no saved Checks, and under B12 a cell says `Calculating...` until its own Check starts, so the check waited for text that never changes. It now gets a made-up good answer for `checks`, and so do the four new checks.
+- The saved screenshots (337-1 to 337-6) show only made-up data and the same stand-in styles as before. I looked at all six.
+
+### Release and revert (this corrects Merge danger)
+
+**The earlier result said that restarting workers wasn't needed. That was wrong.** New `ChatbotFields` calls `PageSettings::once()`, which old `PageSettings` doesn't have. A long-running process that has loaded one of these classes from before the release and loads the other after it gets `Call to undefined method`. In `RunChatbotContentCheck`, that error is caught for each page, so **every content check can be skipped while the job counts as successful**. A revert has the same problem the other way round.
+
+**On release, and again on revert, after all files are in place:**
+1. Rebuild the route cache if the site uses one, and run `php artisan view:clear`.
+2. Reload PHP-FPM. **This needs the owner's approval, which hasn't been given.**
+3. Restart every queue worker and Horizon, with that site's own release procedure.
+4. Restart the sequence senders, and any scheduler or other PHP process that runs for a long time.
+
+This document names no server commands that a site's procedure doesn't have. Use that site's own procedure for each step.
+
+**Remaining risk:** while the files are being swapped, a process can load a mix of old and new files, including the two classes above. A request in that moment can fail, and a content check can be skipped with no error. Steps 2 to 4 end it, but they don't repair a check that was already skipped. It doesn't depend on the route cache: the page no longer needs the new route name (B14). But with an old route cache, `/chatbot/data/extra` doesn't exist yet, and the parts show `Unavailable`.
+
+**Revert:** revert the product commits from newest to oldest (37fd51d8, c8b17203, 5ead26f8 and 6e31254f), together with the test commits that depend on them (from 09b34a46 on), and then do the steps above. New tabs then get the full answer. No cache needs to be cleared.
+
+**Incepxion:** pick the commits in order from 4c044df2 to the end. Its local branch was the same as ours for every product file at 1da8ae58 (see above). I didn't compare it again or try the pick. The same steps apply there, with Incepxion's own procedure.
+
+### Known limits
+
+- **No 10 s limit** on the page list, `preload()` or the settings read in `adBased()`. Only the reads that the New ads calculation makes are limited.
+- **A `seen:v3` entry can be built from an old `page_id`.** The calculation uses the request's snapshot, so the `page_id` can be as old as the request. The entry is kept for up to 120 s.
+- **`checks` has no lock.** Several people, or one who reloads fast, can run the whole-site prints at the same time. When a browser aborts a request or stops waiting for it, **PHP goes on working.**
+- **`withBudget()` resets the limit to `DEFAULT`,** not to the value before it. **Limits inside limits aren't restored:** after the inner one ends, the outer one is gone. Only the manual MySQL script checks this reset. No automatic test does.
+- **The leftover lock has a margin of about 2 s** (above).
+- **The whole-page tests have no layout, no `IntersectionObserver` and no real pointer.** The browser checks cover some of that, but not the click on a moving row (B13), the disabled Retry (B11) or the lost connection (B10). In Chrome, B13 depends on the click coming right after `pointerup`.
+
+### Not verified (amendment 1)
+
+- Production, Redis, real network timeouts, proxies (502 and 504 are made-up answers), PHP-FPM, Horizon and the restart steps. Other browsers, phones, and screen readers for the new lines.
+- The full test suite. The other suite run isn't mine, and I didn't read it. Incepxion's tests, or a cherry-pick. The mutation runs used only the tests of this spec (and for the server changes only one file each).
+- A real failing network in the browser. The missing-Check queue's load. Sessions and middleware under load.
+- The last 6 runs added to `PagesScreenPartsTest` were not run on 1da8ae58. The mutation runs show that each catches a fault.
+- A base run with slow pages or a leftover lock (the base has no lock for New ads).
+
+### Mistakes, blocks and clean-up (amendment 1)
+
+- **No permission check, classifier, hook or "no verdict" message blocked or denied anything.**
+- **The mutation script was stopped by my own 150 s time limit, and left one change in the page file.** I found it in `git status` right away, restored the file with `git checkout` and checked that it was the same as 37fd51d8, before anything was run or committed. That run's R6 result wasn't used. The script then ran without a limit and restored every file itself.
+- **Wrong claims that I corrected:** the "no try" test that I called red, but that also failed on the fixed page (above). And the "row" mistakes in the B12 test.
+- **Other mistakes:** a test store had a property name that already exists (a fatal error in my test only). The first browser run stopped at an old check (above). I wrote an expected wait that ignored the new rule about finished pages. In each case I changed only tests or scripts.
+- **Nothing else of mine ran during the timing.** The other suite run had ended. The mutation runs and the data setup came before it. During the measurements, I only waited and wrote text. While the mutation script ran and changed the page file, I also set up the data and the base worktree; neither uses that file.
+- **Left alone:** `storage/logs/laravel.log`, the compiled views and `storage/framework/testing/disks`, which were there before (see point 1 of the task). They didn't get in the way.
+- **Clean-up:** I checked the data folder of my MySQL before I shut it down ("Normal shutdown"). Its data, the test cache and the base worktree are deleted. Ports 3336, 8337 and 9377 are closed. The MySQL on 3306 was never used. Helper scripts, and copies of the results of the mutations and measurements, are in the session's scratchpad.
+
+### Tests on the product commit
+
+On the product code of **37fd51d8** (no product file changed after it), each file in its own process, one at a time. The full suite was not run.
+
+| Tests | Files | Tests | Assertions | Skipped | Failed |
+|---|---|---|---|---|---|
+| `tests/Feature/PageSettings` | 21 | 218 | 4,019 | 0 | 0 |
+| `tests/Feature/Chatblast` | 224 | 2,635 | 85,530 | 2 | 0 |
+
+These include the new tests (`PagesScreenTest` 12, `PagesScreenPartsTest` 37, `PagesListFastTest` 25, `PagesListFastScriptTest` 19 and `PageSettingsSnapshotTest` 9 runs), `PagesListTimerTest` and `ChatbotDataSpeedTest`. Some files report PHPUnit deprecations. The base was not run to compare. The 18 related files in other folders from the first round weren't run again.
+
 ### git diff 4bb74a00940624b846dbeb69b946d1cdb7a7f4b7 --stat
 
 ```
- app/Http/Controllers/ChatbotController.php              | 122 +++++++++--
- app/Services/Chatbot/AdGroups.php                       |  31 ++-
+ app/Http/Controllers/ChatbotController.php              | 128 +++++++-
+ app/Services/Chatbot/AdGroups.php                       |  31 +-
  app/Services/Chatbot/NewAdsTooSlow.php                  |   8 +
- app/Services/Chatbot/PagesListTimer.php                 |  55 ++++-
- app/Services/Chatbot/PagesNewAds.php                    | 106 ++++++++++
+ app/Services/Chatbot/PagesListTimer.php                 |  62 +++-
+ app/Services/Chatbot/PagesNewAds.php                    | 118 ++++++++
  app/Services/ChatbotFields.php                          |   3 +-
- app/Services/PageSettings.php                           |  63 +++++-
+ app/Services/PageSettings.php                           |  63 +++-
  docs/specs/337-1-held-back.png                          | Bin 0 -> 62781 bytes
- docs/specs/337-2-typing-when-ads-arrive.png             | Bin 0 -> 50009 bytes
+ docs/specs/337-2-typing-when-ads-arrive.png             | Bin 0 -> 55889 bytes
  docs/specs/337-3-failed.png                             | Bin 0 -> 61713 bytes
  docs/specs/337-4-phone-held-back.png                    | Bin 0 -> 21612 bytes
  docs/specs/337-5-phone-failed.png                       | Bin 0 -> 25239 bytes
- docs/specs/337-pages-list-fast.md                       | 101 +++++++++
- docs/specs/337-pages-list-fast.result.md                | 335 +++++++++++++++++++++++++++++
- qa/stories.md                                           |  54 +++++
- resources/views/chatbot/index.blade.php                 | 413 +++++++++++++++++++++++++++++++-----
+ docs/specs/337-6-select-all-while-checks-load.png       | Bin 0 -> 53607 bytes
+ docs/specs/337-amendment-1.md                           |  83 +++++
+ docs/specs/337-pages-list-fast.md                       | 101 +++++++
+ docs/specs/337-pages-list-fast.result.md                | 560 ++++++++++++++++++++++++++++++++++
+ qa/stories.md                                           |  66 ++++
+ resources/views/chatbot/index.blade.php                 | 579 +++++++++++++++++++++++++++++++----
  routes/web.php                                          |   1 +
- tests/Feature/Chatblast/PagesListFastScriptTest.php     | 593 +++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/Feature/Chatblast/PagesListFastTest.php           | 644 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/Feature/Chatblast/PagesListFastScriptTest.php     | 595 ++++++++++++++++++++++++++++++++++++
+ tests/Feature/Chatblast/PagesListFastTest.php           | 771 +++++++++++++++++++++++++++++++++++++++++++++++
  tests/Feature/Chatblast/PagesListTimerTest.php          |   9 +-
- tests/Feature/PageSettings/PageSettingsSnapshotTest.php | 282 +++++++++++++++++++++++++
- tests/perf/browser337.mjs                               | 169 +++++++++++++++
- tests/perf/pages337.mjs                                 | 210 ++++++++++++++++++
- tests/perf/pages337.php                                 | 349 ++++++++++++++++++++++++++++++
- tests/perf/prints337.php                                |  66 ++++++
- tests/perf/serve337.php                                 |  49 +++++
- 26 files changed, 3589 insertions(+), 74 deletions(-)
+ tests/Feature/Chatblast/PagesScreenPartsTest.php        | 918 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/Feature/Chatblast/PagesScreenTest.php             | 375 +++++++++++++++++++++++
+ tests/Feature/Chatblast/PagesScreenTestCase.php         |  83 +++++
+ tests/Feature/PageSettings/PageSettingsSnapshotTest.php | 302 +++++++++++++++++++
+ tests/js/pages-screen.cjs                               | 387 ++++++++++++++++++++++++
+ tests/perf/browser337.mjs                               | 242 +++++++++++++++
+ tests/perf/pages337.mjs                                 | 258 ++++++++++++++++
+ tests/perf/pages337.php                                 | 362 ++++++++++++++++++++++
+ tests/perf/prints337.php                                |  66 ++++
+ tests/perf/serve337.php                                 |  49 +++
+ 32 files changed, 6131 insertions(+), 89 deletions(-)
 ```
