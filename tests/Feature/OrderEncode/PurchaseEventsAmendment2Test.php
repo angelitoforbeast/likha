@@ -389,6 +389,24 @@ class PurchaseEventsAmendment2Test extends PurchaseEventsTestCase
         }
     }
 
+    public function test_s_327_a2_11_no_new_trial_is_chosen_before_one_with_no_place_has_run_even_when_it_is_not_due_yet(): void
+    {
+        $this->pausedPages(3, 1, $this->now() - 1);
+        $this->answers = [self::NOT_FOUND];
+        // Ang subok ng unang page ay walang nakuhang puwesto 20 segundo pagkatapos ng sweep: hindi pa ito oras sa susunod na sweep.
+        $this->table()->where('page_id', '5001')->update(['state' => 'waiting', 'trial_at' => $this->now(), 'next_at' => $this->now() + 80]);
+        $this->at(60);
+        app(PurchaseEvents::class)->sweep();
+        $this->assertSame([0, 1], [$this->pushed(), $this->table()->whereNotNull('trial_at')->count()]);
+
+        $this->at(120);
+        $this->sweep();
+        $this->assertStringEndsWith('/pages/5001/purchase-events', $this->seen[0]->url());
+        $this->at(180);
+        $this->sweep();
+        $this->assertCount(3, $this->seen);
+    }
+
     // ---- 12: ang go-live ----
 
     /** @return array<string, array{0: mixed, 1: bool}> */
