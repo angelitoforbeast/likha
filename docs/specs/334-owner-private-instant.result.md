@@ -1,6 +1,6 @@
 # Result: spec 334 /owner/private shows its last saved numbers at once, then updates them
 
-**Status:** done (nothing merged or deployed; MySQL, Redis and a real browser not checked)
+**Status:** amendment 334-1 in progress
 **Date:** 2026-11-30
 **Branch:** `feat/334-owner-private-instant` (cut from 548d702e)
 
@@ -283,6 +283,34 @@ The fingerprint and the light lookup came from a query log of an open. The other
 - **`tests/js/private-load.cjs`:** more steps and recorded values. Its earlier ones are unchanged.
 
 ## Rulings
+
+### Amendment 334-1 (word for word)
+
+Amendment 334-1: an independent review of 334 (70f2c9b6) found a wrong-number bug and other problems to fix. Continue in C:\mira\mira\projects\likha-wt334, on the same branch, with the same working rules. Don't touch likha-rel-b3 or likha-incx-rel-b3: tests are running there. Save this amendment word for word under Rulings in the result, without naming anyone. For each item, check the code yourself and write the failing test first. If a finding is wrong, say why and give your evidence instead of changing the code.
+
+**Must be fixed**
+1. **Numbers from different times are combined (blocker).** The summary combines saved orders and ads with the live `daily_page_primary_item` rows (OwnerPrivateController around 1807-1851, the streak check at 423-437 and 1994, and the `$slice['orders']` fallback at 2020). An old day can then show today's main item, price, included dates or order count with old ads and proceed. Each saved day must hold everything that day's answer needs, from one time. Save its main-item rows with its orders, in the same read and after its marks, and check their shape. Use these saved rows for the anchors, range rows and streak check of every saved day. If the streak check or an anchor needs days outside the range, find a consistent source for them too, and explain it. Any other data the answer still reads live must be listed in the result, with the reason it can't mix times. If one can, fix it the same way. Every writer of that table must mark the affected days: check LiveOrder, `SupplyRefreshPrimaryItems`, `RecomputePrimaryItemsForAliases`, OwnerPrivateController:3522 and any other. Once updated, every number must still equal a full calculation, and the spec 326 scenarios must give the same bytes. Test with the real recompute-then-mark steps: a page with new orders but no saved ones, a changed main item, a changed COD, a changed alias, and a streak that crosses the range's start. For each, the first answer must equal the earlier complete answer, and the updated one a full calculation.
+2. **Old days become "Updated" for good (SummaryDays 284-287).** A day may skip the age limit only if it was read after it had left the recheck window. Otherwise it uses fresh_minutes, so it's read once more. Test a day first read inside the window and opened after it leaves, with newer days in the range.
+3. **/item and /item/photo show old numbers without saying so.** /item needs a lasting status line from `update` on every load, including when a part failed. /item/photo needs a short note when its list may be old. Neither has to ask for updates by itself. Keep the existing fields.
+4. **Save snapshot can permanently save old or mixed numbers (private.blade.php 2617-2665 and 542; item/index.blade.php 1985 and 768).** Allow saving only when the shown rows are fully up to date, belong to the selected range and aren't loading. Otherwise the button is disabled and says why. If the server accepts a snapshot, it must also refuse one that says its numbers aren't up to date. Use only the existing save request and no migration, and explain what the server can and can't prove.
+5. **An open page must not keep re-reading in the background.** The owner wants background work only because he opened the page. After an open, Refresh or save, the page asks until it has **one** complete new answer. Then it stops, even if a day has changed again. If newer changes exist, it says `Numbers as of <time>. Newer changes: press Refresh.`, using the oldest time as the spec says. The next open, Refresh or save starts one new update. If no complete answer arrives within 5 minutes without progress, show the failed state as now. Test constant changes for over 15 minutes and count every background read.
+6. **An open tab from before the release** shows "Refreshed from database" over saved old numbers after Refresh. If the server can tell an old tab's Refresh from a new one (for example, a parameter that only the new page sends), an old tab's Refresh must still wait for a full new read, as it does today, within the present limits. If not, say why. Keep the reload step in Merge danger either way.
+7. **`Updated <time>`** must not claim that all the numbers are newer than they are. Show the oldest read time among the days that still have an age limit. If every day is final, show the newest time.
+9. **An older cache entry can return after a newer file was saved** (SummaryDays 393-398 and 311-318). After a skipped or refused cache write, remove the older entry. If that fails too, the next read must compare the cache and file before it uses either. Test both.
+11. **The fill has no limit on one query.** Give each of its SELECTs a time limit (on MySQL, a per-query hint or a session limit that's put back afterwards), well below the 900 s lock. A step's total must also stay below it. Stop cleanly when a limit is reached. Don't change the other reads' limits. Remove the advice to run the fill by hand before this is fixed.
+12. **`OWNER_PRIVATE_FILL=off` and `no` turn it on.** Read both settings with FILTER_VALIDATE_BOOL. Any value it doesn't know means off for the fill, and for the files it means the default.
+
+**Also**
+- 8 (file users): no code change. Make the pre-release check clear: the web, worker and scheduler users, the umask, and the folder's owner. Say what happens if they differ.
+- 10 (an order on two days counted twice in the projection, from before this spec): don't change it here. Put it in the result as a known problem, with a small test that shows it happens, if that's cheap. Include a bounded, read-only count to run before release.
+- Revert: deleting only the files isn't enough before a second release. Raise VERSION or remove both the v2 cache entries and the files. Update Merge danger.
+- If v2's saved shape changes, VERSION can stay v2, because v2 was never released. Say so.
+
+**Rules:** no migration, table, package, route or permission. Run your own tests, all the related folders and the spec 326 byte-for-byte comparison, but not the full suite. Run nothing in parallel, because other work is using this computer. Measure the speed again (S-334.6), since saved days now hold more data: give the average, the maximum, and how many took over 10, 30 and 60 s, with no medians, plus the size of the files. Update the stories, the preview and the result. Commit and push only feat/334-owner-private-instant. Leave nothing running.
+
+**Report:** each item (fixed, with its test, or not needed, with evidence), the final commit, the test counts, the speed and sizes, any change in what the owner or staff see, and anything not verified. If one of these needs an owner decision, stop and report it instead of choosing for them.
+
+### My rulings
 
 - Ruling: `Updated <time>` is the newest time of the day parts used. The spec doesn't say which time this is, and the newest one moves forward after an update. Cost if wrong: other fresh days can be up to 15 minutes older than the line says. Days over 60 days old can be older still. To use the oldest one, change `newest` in `judge()`.
 - Ruling: a saved day's time is when its read starts, not when it ends. Its numbers are from that moment at the latest. Cost: a slow read uses up some of its 120 s or 15 minutes.
