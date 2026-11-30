@@ -2029,10 +2029,10 @@
       // Kung bakit hindi puwedeng mag-save ng snapshot, o ''. Permanente ito, kaya dapat bago ang mga numero at sa napiling
       // petsa (spec 334). Tinitingnan din ito ng server.
       snapshotWhy(){
-        if (this.loadError) return 'Save Snapshot: there are no numbers to save.';
-        if (this.loading || !this.shownQs) return 'Save Snapshot: the numbers are still loading.';
-        if (this.shownQs !== this.rangeQs()) return 'Save Snapshot: the rows are not of the selected dates.';
-        return this.updState === 'fresh' ? '' : 'Save Snapshot works only when the line says "Updated".';
+        if (this.loadError) return 'Snapshot: there are no numbers to save.';
+        if (this.loading || !this.shownQs) return 'Snapshot: the numbers are still loading.';
+        if (this.shownQs !== this.rangeQs()) return 'Snapshot: the rows are not of the selected dates.';
+        return this.updState === 'fresh' ? '' : 'Snapshot: only when the line says "Updated".';
       },
       async saveSnapshot(){
         if (this.savingSnapshot || this.snapshotWhy()) return;

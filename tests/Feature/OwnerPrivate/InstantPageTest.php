@@ -359,18 +359,18 @@ class InstantPageTest extends SummaryDaysTestCase
         $this->assertSame(['state' => 'fresh', 'since' => '500'], $sent['update']);
         $this->assertSame(['state' => 'fresh', 'updated_at' => '2026-11-29 10:07'], $sent['payload']['update'], 'the snapshot keeps how new its numbers are');
 
-        $notFresh = 'Save Snapshot works only when the line says "Updated".';
+        $notFresh = 'Snapshot: only when the line says "Updated".';
         $cases = [
-            'before the first load' => [[], [], 'Save Snapshot: the numbers are still loading.'],
+            'before the first load' => [[], [], 'Snapshot: the numbers are still loading.'],
             'updating'   => [[self::numbers(['Old'], 'updating', '2026-11-29 10:00')], ['load'], $notFresh],
             'newer'      => [[self::numbers(['Old'], 'updating', '2026-11-29 10:00'), self::numbers(['N'], 'newer', '2026-11-29 10:00')], ['load', 'timers'], $notFresh],
             'failed'     => [[self::numbers(['Old'], 'failed', '2026-11-29 10:00')], ['load'], $notFresh],
             'a failed reload' => [[$fresh, ['status' => 500, 'body' => []]], ['load', 'load'], $notFresh],
             'an old server'   => [[['status' => 200, 'body' => ['rows' => []]]], ['load'], $notFresh],
-            'calculating'     => [[['status' => 202, 'body' => ['status' => 'calculating', 'ready' => 1, 'total' => 2]]], ['load'], 'Save Snapshot: the numbers are still loading.'],
-            'loading'         => [[$fresh, $fresh + ['hold' => 'a']], ['load', 'start'], 'Save Snapshot: the numbers are still loading.'],
-            'another range chosen' => [[$fresh], ['load', 'range:2026-11-01:2026-11-02'], 'Save Snapshot: the rows are not of the selected dates.'],
-            'a load error'    => [[['status' => 500, 'body' => []]], ['load'], 'Save Snapshot: there are no numbers to save.'],
+            'calculating'     => [[['status' => 202, 'body' => ['status' => 'calculating', 'ready' => 1, 'total' => 2]]], ['load'], 'Snapshot: the numbers are still loading.'],
+            'loading'         => [[$fresh, $fresh + ['hold' => 'a']], ['load', 'start'], 'Snapshot: the numbers are still loading.'],
+            'another range chosen' => [[$fresh], ['load', 'range:2026-11-01:2026-11-02'], 'Snapshot: the rows are not of the selected dates.'],
+            'a load error'    => [[['status' => 500, 'body' => []]], ['load'], 'Snapshot: there are no numbers to save.'],
         ];
         foreach ($cases as $what => [$answers, $steps, $why]) {
             $out = $this->page($answers, array_merge($steps ?: ['hide'], ['snapshot']));

@@ -2624,10 +2624,10 @@
       // Why a snapshot can't be saved now, or ''. It is kept for good, so it needs up-to-date numbers of the selected
       // dates (spec 334). The server checks them again.
       snapshotWhy(){
-        if (this.loadError) return 'Save Snapshot: there are no numbers to save.';
-        if (this.loading || this.calculating || !this.shownQs) return 'Save Snapshot: the numbers are still loading.';
-        if (this.shownQs !== this.rangeQs()) return 'Save Snapshot: the rows are not of the selected dates.';
-        return this.updState === 'fresh' ? '' : 'Save Snapshot works only when the line says "Updated".';
+        if (this.loadError) return 'Snapshot: there are no numbers to save.';
+        if (this.loading || this.calculating || !this.shownQs) return 'Snapshot: the numbers are still loading.';
+        if (this.shownQs !== this.rangeQs()) return 'Snapshot: the rows are not of the selected dates.';
+        return this.updState === 'fresh' ? '' : 'Snapshot: only when the line says "Updated".';
       },
       async saveSnapshot(){
         if (this.savingSnapshot || this.snapshotWhy()) return;

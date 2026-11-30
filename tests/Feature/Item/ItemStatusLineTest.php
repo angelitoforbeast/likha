@@ -119,14 +119,14 @@ class ItemStatusLineTest extends ItemTestCase
         $fresh = self::numbers('A', 'fresh', '2026-11-29 10:00');
         $ok = ['status' => 200, 'body' => ['ok' => true, 'id' => 1, 'view_url' => '/x']];
         $out = $this->run_($html, ['only' => null, 'answers' => [], 'steps' => ['snapshot']]);
-        $this->assertSame(['Save Snapshot: the numbers are still loading.', 0], [$out[0]['snapshotWhy'], $out[0]['posts']]);
+        $this->assertSame(['Snapshot: the numbers are still loading.', 0], [$out[0]['snapshotWhy'], $out[0]['posts']]);
 
         foreach ([
             '' => [[$fresh], ['load']],
-            'Save Snapshot works only when the line says "Updated".' => [[self::numbers('A', 'updating', '2026-11-29 10:00')], ['load']],
-            'Save Snapshot: the rows are not of the selected dates.' => [[$fresh], ['load', 'range:2026-11-01:2026-11-02']],
-            'Save Snapshot: there are no numbers to save.' => [[$fresh, ['reject' => true]], ['load', 'range:2026-11-01:2026-11-02', 'load']],
-            'Save Snapshot: the numbers are still loading.' => [[$fresh, $fresh + ['hold' => 'a']], ['load', 'start']],
+            'Snapshot: only when the line says "Updated".' => [[self::numbers('A', 'updating', '2026-11-29 10:00')], ['load']],
+            'Snapshot: the rows are not of the selected dates.' => [[$fresh], ['load', 'range:2026-11-01:2026-11-02']],
+            'Snapshot: there are no numbers to save.' => [[$fresh, ['reject' => true]], ['load', 'range:2026-11-01:2026-11-02', 'load']],
+            'Snapshot: the numbers are still loading.' => [[$fresh, $fresh + ['hold' => 'a']], ['load', 'start']],
         ] as $why => [$answers, $steps]) {
             $out = $this->run_($html, ['answers' => $answers, 'steps' => $steps]);
             $this->assertSame($why, end($out)['snapshotWhy']);
