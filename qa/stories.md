@@ -5418,3 +5418,48 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 | S-328.4.1 | happy | Add button, label, colour, exits and their labels, help text; IF left and THEN right from 1024 px, stacked below; variable chips go into the text box; the script and the server give the same ports | `ConditionSetEditorTest::test_S_328_4_1_*` | 2026-11-30 pass (full suite, b583b867) |
 | S-328.4.2 | happy | Switching THEN shows only its inputs; Done, Undo, Redo, Duplicate and a reload keep the rows; a duplicated box has working wires of its own | `ConditionSetEditorTest::test_S_328_4_2_*` | 2026-11-30 pass (full suite, b583b867) |
 | S-328.4.3 | edge | The card shows the own exits as labelled exits and the number of rows per field, in at most 4 summary lines | `ConditionSetEditorTest::test_S_328_4_3_*` | 2026-11-30 pass (full suite, b583b867) |
+
+## Slice 330 – Chatblast sent, failed and percentage per page
+
+Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = failed and field_mismatch without the customers Meta can't reach.
+
+### S-330.1 Numbers (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-330.1.1 | happy | Sent, failed, unreachable, unknown and field_mismatch rows of a page → `24 h: 14 of 16 failed (87.5%) · 2 sent` and `3 days: 48 of 66 failed (72.7%) · 18 sent`, plus `· 4 can't be reached · 2 not confirmed` when there are any | `test_S_330_1_1_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.1.2 | edge | Test rows and rows never tried (skipped, ready, queued, sending, no_psid, cancelled, no_config) are in neither number; broadcasts count like any other message (no query filters by kind); "PAGE  ALPHA " and "page alpha" are one page | `test_S_330_1_2_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.1.3 | edge | Exactly 24 h and exactly 3 days old is in, one second older is out, also when "now" has microseconds; `no tries`, `0%`, `<0.1%`, `0.1%`, `9.9%`, `10.0%`, 99.96% → `99.9%`, `100%` | `test_S_330_1_3_*` (2 tests) | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.1.4 | edge | #551 and #100 in the flow or the write step → in the tries and in "can't be reached", never in failed; a page with only these is not shown | `test_S_330_1_4_*` | 2026-11-30 pass (full suite, dcf8d721) |
+
+### S-330.2 Status (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-330.2.1 | happy | One page for each status; 4 and 5 tries; 9.9% and 10%; 4 of 4 and 5 of 5 in the last hour; a send in the same second as the failure is not "after", one second later is; a row created earlier but failed again later counts by its updated_at | `test_S_330_2_1_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.2.2 | edge | An invalid token (even from 50 hours ago, with 200 sends since) and 5 of 5 failed in the last hour (5% in 24 h) → Fix now; an unreachable customer in that hour → not "all failed" | `test_S_330_2_2_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.2.3 | edge | 36% over 3 days, no failure in 24 h and sends after the last failure → Recovered; 14 of 16 failed in 24 h with a send after the last failure → Fix now | `test_S_330_2_3_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.2.4 | edge | An old failure, then only unreachable customers or unknown results (2 or 20 of them) → Not enough data | `test_S_330_2_4_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.2.5 | edge | 1 of 10 in 24 h, 1 of 510 in 3 days → not in `list()`, shown as Fix now | `test_S_330_2_5_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.2.6 | unchanged | `list()`, `unreachable()` and needs-setup.json → the same rows, order and shape as 30efeeca | `test_S_330_2_6_*` (also passes on 30efeeca) | 2026-11-30 pass (full suite, dcf8d721) |
+
+### S-330.3 Error (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-330.3.1 | happy | Each row of the error table → its label and action: in a JSON string, an array or the reason, in the flow, write or read step; the first match wins; no steps, or steps that are not a list → no error in the build | `test_S_330_3_1_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.3.2 | edge | The most common error of 24 h wins over a more common one of 3 days; none in 24 h → the 3 days; a tie → the newest failure; Recovered → the label and "The page is sending again.", no action | `test_S_330_3_2_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.3.3 | negative | Made-up customer data, a token, a URL, HTML and a 13-digit number in an answer or a reason → none of it on either screen or in the cached data; a successful read-back answer (whole or cut) is not an error; a page name with HTML is escaped | `test_S_330_3_3_*` | 2026-11-30 pass (full suite, dcf8d721) |
+
+### S-330.4 Screen (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-330.4.1 | happy | Both screens: the box is closed; "no page to fix now" is calm, with no red and no alert; "1 page to fix" and "2 pages to fix" are red; the other counts leave out the zeros; a page that fails and is not set up is in both counts; two reasons of one page are one page | `test_S_330_4_1_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.4.2 | happy | Fix now, Not enough data, Watch, then the closed lists Recovered (1) and Not set up (1); the order within a status, with a page without tries last; times, "none in 3 days", one "Open settings" for each page, the new text; "Fix" and "goes away" are gone | `test_S_330_4_2_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.4.3 | edge | Nothing to show → no box; only unreachable customers → no box, and the "can't be reached" line is as before; History has neither | `test_S_330_4_3_*` (also passes on 30efeeca) | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.4.4 | edge | A button with aria-expanded and two details lists, all with a visible focus; a long name or reason breaks, with no fixed width and no table; the status is a word | `test_S_330_4_4_*` | 2026-11-30 pass (full suite, dcf8d721) |
+
+### S-330.5 Database load (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-330.5.1 | happy | One build → 5 queries for 1 page and for 30 pages, the same as before; 2,000 failed rows, many in the same second → read 1,000 at a time, each counted once | `test_S_330_5_1_*` (2 tests) | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.5.2 | edge | Every query on botcake_messages → `created_at >= ?`, never older than 3 days, no function in WHERE, grouped by the plain page_name; `steps` only where status is failed or field_mismatch | `test_S_330_5_2_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.5.3 | edge | A second view within 60 s → none of these queries. The lock is held: the last result is used until 10 minutes; without one, 10 waits of 200 ms and then the page without the box (503 for the JSON), or the result if it arrives. A failed build: the page still opens, and nothing tries again for 60 s | `test_S_330_5_3_*` (4 tests) | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.5.4 | negative | The old shape (or text, or another version) under the old or the new key → never read as the new shape; the old key is never written | `test_S_330_5_4_*` | 2026-11-30 pass (full suite, dcf8d721) |
