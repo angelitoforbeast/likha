@@ -5467,3 +5467,21 @@ Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = fail
 | S-330.5.2 | edge | Every query on botcake_messages → `created_at >= ?`, never older than 3 days, no function in WHERE, grouped by the plain page_name; `steps` only where status is failed or field_mismatch | `test_S_330_5_2_*` | 2026-11-30 pass (full suite, dcf8d721) |
 | S-330.5.3 | edge | A second view within 60 s → none of these queries. The lock is held: the last result is used until 10 minutes; without one, 10 waits of 200 ms and then the page without the box (503 for the JSON), or the result if it arrives. A failed build: the page still opens, and nothing tries again for 60 s | `test_S_330_5_3_*` (4 tests) | 2026-11-30 pass (full suite, dcf8d721) |
 | S-330.5.4 | negative | The old shape (or text, or another version) under the old or the new key → never read as the new shape; the old key is never written | `test_S_330_5_4_*` | 2026-11-30 pass (full suite, dcf8d721) |
+## Slice 331 – Chatblast page-ready check reads less
+
+### S-331.1 Same answer, less reading (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-331.1.1 | happy | A page Ready by its test send, and one Ready by the passed check → Ready from reason() and states(), no query on botcake_messages | `ChatblastReadyReadTest::test_S_331_1_1_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.2 | happy | A real send is the only proof → Ready after one spelling lookup and one existence read; the same second counts, a second before does not; with no stored message, only the lookup | `test_S_331_1_2_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.3 | negative | Failed check, other flow ID, other field ID, none delivered → the same text, no query on botcake_messages. The settings screen still gets the last_send of a page with an X (the browser works out Ready again after Test clears it) | `test_S_331_1_3_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.4 | negative | Test rows, broadcasts, rows that were not sent and rows with no queued_at → never proof | `test_S_331_1_4_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.5 | edge | No setup, only a test or a check, the all-pages name → as before with no read; no botcake_messages table → no real send; a setup row with no time → any real send is proof | `test_S_331_1_5_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.6 | edge | Case, spaces at either end, repeated spaces, a tab → each counts in reason() and states() exactly where it did. With a collation like production's: accents, and a spelling that DISTINCT hides behind an equal one, as before. A page name of digits is bound as text | `test_S_331_1_6_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.1.7 | edge | 504 pages (setup × check × test × sends) on plain SQLite and on a collation like production's → reason() and states() give the answers of 30efeeca's code | `test_S_331_1_7_*`, `Support/BaseChatblastReady` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+
+### S-331.2 Load (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-331.2.1 | happy | 20 sends to one page with an empty cache → one lookup and one read; the next 20 within 60 s → none; after the cache expires → one of each again | `test_S_331_2_1_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
+| S-331.2.2 | edge | 31 pages → states() runs 2 queries on botcake_messages (also for the settings screen); no query has a function around page_name; SQLite searches the read through an index that starts with page_name | `test_S_331_2_2_*` | 2026-11-30 pass (Chatblast folder, 77b1263d) |
