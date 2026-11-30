@@ -155,6 +155,20 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
         $this->assertSame(['waiting', 'no_answer', 2], $this->outcome($row));
     }
 
+    public function test_s_327_3_2_a_late_worker_does_not_end_a_newer_call_that_is_still_running(): void
+    {
+        $row = $this->newOrder();
+        $this->answers = [function () use ($row) {
+            // Ang ikalawang subok ay nasa tawag pa nito (parehong estado, ibang bilang) nang sumagot ang una.
+            DB::table(PurchaseEvents::TABLE)->where('macro_output_id', $row->id)->where('state', 'sending')->update(['attempts' => 2]);
+
+            return [422, ['message' => 'late']];
+        }];
+        $this->send($row);
+
+        $this->assertSame(['sending', null, 2], $this->outcome($row));
+    }
+
     public function test_s_327_3_3_a_changed_cod_or_key_keeps_the_same_event(): void
     {
         $this->answers = [0, [200, self::SENT]];

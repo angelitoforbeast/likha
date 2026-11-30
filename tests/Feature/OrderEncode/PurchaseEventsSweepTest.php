@@ -331,6 +331,12 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
 
         $this->assertSame(250, DB::table(PurchaseEvents::TABLE)->where('state', 'skipped:off')->whereNull('next_at')->count());
         $this->assertSame([0, 'sent'], [$this->pushed(), $this->outcome(100999)[0]]);
+
+        // Ang naputol na tawag ay hindi na rin inuulit habang nakapatay; ang tumatakbo pa ay hindi ginagalaw.
+        $this->raw(101001, ['state' => 'sending', 'attempts' => 1]);
+        $this->raw(101002, ['state' => 'sending', 'attempts' => 1, 'next_at' => now()->getTimestamp() + 1]);
+        app(PurchaseEvents::class)->sweep();
+        $this->assertSame(['skipped:off', 'sending'], [$this->outcome(101001)[0], $this->outcome(101002)[0]]);
     }
 
     public function test_s_327_5_6_the_sweep_runs_every_minute_and_does_not_overlap(): void
