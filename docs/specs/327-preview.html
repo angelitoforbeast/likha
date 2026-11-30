@@ -31,7 +31,7 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
 
       <p class="text-sm text-gray-600">
         Each new chat order on a page with <b>meta.purchase_events = on</b> is sent once to the page's gateway, which reports it to
-        Meta as a Purchase. Counts are by the time the order was made (Manila).
+        Meta as a Purchase. Counts are by the time the order was made, and problems by the time they happened (Manila).
          Sending since 2026-12-15 00:00 (Manila).       </p>
       <p class="mt-1 text-sm text-gray-600">
         Pages on: <b>12</b>.
@@ -52,7 +52,7 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
               <td class="py-1 pr-3">2890</td>
             </tr>
                       <tr class="border-b">
-              <td class="py-1 pr-3">Waiting</td>
+              <td class="py-1 pr-3">Waiting to try</td>
               <td class="py-1 pr-3">6</td>
               <td class="py-1 pr-3">6</td>
             </tr>
@@ -84,16 +84,16 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
                   </tbody>
       </table>
 
-      <h3 class="mt-4 mb-1 text-sm font-semibold text-gray-700">Pages with problems (last 7 days, newest first, up to 50)</h3>
+      <h3 class="mt-4 mb-1 text-sm font-semibold text-gray-700">Pages with problems (last 7 days, newest failure first, up to 50; waiting orders included)</h3>
       <table class="w-full table-fixed text-left text-sm" id="purchase-problems">
         <thead class="sticky top-0 z-10 border-b border-gray-200 bg-white text-gray-500">
-          <tr><th class="py-1 pr-3">Page</th><th class="py-1 pr-3">Cause</th><th class="w-20 py-1 pr-3">Orders</th><th class="w-36 py-1">Last order</th></tr>
+          <tr><th class="py-1 pr-3">Page</th><th class="py-1 pr-3">Cause</th><th class="w-20 py-1 pr-3">Orders</th><th class="w-36 py-1">Last failure</th></tr>
         </thead>
         <tbody>
                       <tr class="border-b align-top">
               <td class="py-1 pr-3 break-words">Sample Glow Shop</td>
-              <td class="py-1 pr-3 break-words">Meta refused: the app has no permission for this page</td>
-              <td class="py-1 pr-3">5</td>
+              <td class="py-1 pr-3 break-words">The gateway address has no purchase events (HTTP 404)</td>
+              <td class="py-1 pr-3">14</td>
               <td class="py-1 whitespace-nowrap">2026-12-18 09:42</td>
             </tr>
                       <tr class="border-b align-top">
@@ -104,8 +104,8 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
             </tr>
                       <tr class="border-b align-top">
               <td class="py-1 pr-3 break-words">Sample Tools PH</td>
-              <td class="py-1 pr-3 break-words">The page has no gateway address or no key of its own</td>
-              <td class="py-1 pr-3">3</td>
+              <td class="py-1 pr-3 break-words">Meta refused: the app has no permission for this page</td>
+              <td class="py-1 pr-3">5</td>
               <td class="py-1 whitespace-nowrap">2026-12-16 11:20</td>
             </tr>
                   </tbody>
@@ -128,7 +128,7 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
 
       <p class="text-sm text-gray-600">
         Each new chat order on a page with <b>meta.purchase_events = on</b> is sent once to the page's gateway, which reports it to
-        Meta as a Purchase. Counts are by the time the order was made (Manila).
+        Meta as a Purchase. Counts are by the time the order was made, and problems by the time they happened (Manila).
          <b>Sending is off</b> (no go-live time, or it is in the future).       </p>
       <p class="mt-1 text-sm text-gray-600">
         Pages on: <b>0</b>.
@@ -147,10 +147,10 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
                   </tbody>
       </table>
 
-      <h3 class="mt-4 mb-1 text-sm font-semibold text-gray-700">Pages with problems (last 7 days, newest first, up to 50)</h3>
+      <h3 class="mt-4 mb-1 text-sm font-semibold text-gray-700">Pages with problems (last 7 days, newest failure first, up to 50; waiting orders included)</h3>
       <table class="w-full table-fixed text-left text-sm" id="purchase-problems">
         <thead class="sticky top-0 z-10 border-b border-gray-200 bg-white text-gray-500">
-          <tr><th class="py-1 pr-3">Page</th><th class="py-1 pr-3">Cause</th><th class="w-20 py-1 pr-3">Orders</th><th class="w-36 py-1">Last order</th></tr>
+          <tr><th class="py-1 pr-3">Page</th><th class="py-1 pr-3">Cause</th><th class="w-20 py-1 pr-3">Orders</th><th class="w-36 py-1">Last failure</th></tr>
         </thead>
         <tbody>
                       <tr><td colspan="4" class="py-2 text-gray-500">No problems in the last 7 days.</td></tr>
