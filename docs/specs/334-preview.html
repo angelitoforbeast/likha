@@ -22,6 +22,8 @@
   .status { box-sizing: border-box; min-height: 28px; padding: 4px 16px; font-size: 12px; line-height: 20px; color: #475569; }
   .status .failed { color: #b91c1c; font-weight: 600; }
   .status button, .error button { margin-left: 8px; padding: 0 10px; border: 1px solid #b91c1c; border-radius: 6px; background: #fff; color: #b91c1c; font: inherit; }
+  .status .profit { color: #b45309; }
+  .status button.again { border-color: #475569; color: #475569; }
   table { width: 100%; border-collapse: collapse; }
   th { background: #1e293b; color: #e2e8f0; text-align: right; padding: 6px 12px; font-size: 11px; white-space: nowrap; }
   td { text-align: right; padding: 7px 12px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
@@ -34,12 +36,12 @@
 <body>
 <main>
   <h1>/owner/private: the status line in each state</h1>
-  <p>This is a static preview. All numbers and names are made up. New are the line between the dark bar and the table, which keeps its height in every state, so the table doesn't move, and the reason next to Save Snapshot (CEO only) when it's off. Times are in Manila time.</p>
+  <p>This is a static preview. All numbers and names are made up. New are the line between the dark bar and the table, which keeps its height in every state, so the table doesn't move, and Save Snapshot (CEO only): the time until it can be saved, or the reason why not. Times are in Manila time.</p>
 
   <h2>1. Fresh</h2>
-  <p>Every day is saved and up to date. It takes one request and reads nothing. The time is the oldest one among the days that can still change, or the newest one if all days are final. Only in this state can a snapshot be saved.</p>
+  <p>Every day is saved and up to date. It takes one request and reads nothing. The time is the oldest one among the days that can still change, or the newest one if all days are final. These numbers can be saved as a snapshot for 10 minutes, also when newer orders come.</p>
   <div class="page">
-    <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span><span>Save Snapshot</span></div>
+    <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span><span>Save Snapshot (until 10:17)</span></div>
     <div class="status"><span>Updated 2026-11-29 10:07</span></div>
     <table>
       <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
@@ -49,11 +51,23 @@
     </table>
   </div>
 
+  <h2>1b. Fresh numbers whose time is over</h2>
+  <p>When the server's limit for these numbers has passed (2 minutes with today, else 15), the line no longer says "Updated". The page does this by itself and asks for nothing. "Load again" is a normal load. They can still be saved until their 10 minutes are over. After that, the reason is "Snapshot: these numbers can no longer be saved. Press Refresh first."</p>
+  <div class="page">
+    <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span><span>Save Snapshot (until 10:17)</span></div>
+    <div class="status"><span>Numbers as of 2026-11-29 10:07. They may have changed since.</span><button type="button" class="again">Load again</button></div>
+    <table>
+      <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
+      <tr><td>Pahina Alpha</td><td>1 x Zorblat Lamp</td><td>₱41,250</td><td>312</td><td>246</td></tr>
+      <tr class="total"><td>TOTAL</td><td></td><td>₱41,250</td><td>312</td><td>246</td></tr>
+    </table>
+  </div>
+
   <h2>2. Updating</h2>
   <p>Every day is saved, but some days were changed or are old, or Refresh was clicked. The last saved numbers show at once. The page asks every 5 seconds. It replaces all of them once, when the new ones are complete, and then stops asking.</p>
   <div class="page">
     <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span><span class="off">Save Snapshot</span><small>Snapshot: only when the line says "Updated".</small></div>
-    <div class="status"><span>Updating... numbers as of 2026-11-29 09:41</span></div>
+    <div class="status"><span>Updating... numbers as of 2026-11-29 09:41</span> <span class="profit">Profit can be too high or too low until the update is complete.</span></div>
     <table>
       <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
       <tr><td>Pahina Alpha</td><td>1 x Zorblat Lamp</td><td>₱40,600</td><td>305</td><td>240</td></tr>
@@ -66,7 +80,7 @@
   <p>The page has its one new answer and stops, and nothing more is read. Refresh, a new load or a save starts one new update.</p>
   <div class="page">
     <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span><span class="off">Save Snapshot</span><small>Snapshot: only when the line says "Updated".</small></div>
-    <div class="status"><span>Numbers as of 2026-11-29 10:05. Newer changes: press Refresh.</span></div>
+    <div class="status"><span>Numbers as of 2026-11-29 10:05. Newer changes: press Refresh.</span> <span class="profit">Profit can be too high or too low until the update is complete.</span></div>
     <table>
       <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
       <tr><td>Pahina Alpha</td><td>1 x Zorblat Lamp</td><td>₱41,100</td><td>310</td><td>245</td></tr>
@@ -79,7 +93,7 @@
   <p>A read failed, the request failed, or there was no progress for 5 minutes. The numbers stay. "Try again" loads normally.</p>
   <div class="page">
     <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span><span class="off">Save Snapshot</span><small>Snapshot: only when the line says "Updated".</small></div>
-    <div class="status"><span class="failed">Could not update. Numbers as of 2026-11-29 09:41.</span><button type="button">Try again</button></div>
+    <div class="status"><span class="failed">Could not update. Numbers as of 2026-11-29 09:41.</span> <span class="profit">Profit can be too high or too low until the update is complete.</span><button type="button">Try again</button></div>
     <table>
       <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
       <tr><td>Pahina Alpha</td><td>1 x Zorblat Lamp</td><td>₱40,600</td><td>305</td><td>240</td></tr>
@@ -111,18 +125,22 @@
   </div>
 
   <h2>7. /item</h2>
-  <p>The same line, on every load. /item doesn't ask for updates by itself, so it says what to do. Its Save Snapshot follows the same rule.</p>
+  <p>/item uses the same script as /owner/private: the same line, "Calculating…", one update, times and snapshots. Its line also says "Calculating…" and the load error. While it is calculating, its table says "Loading…" and has no items, so no HOLD item looks like it has zero orders.</p>
   <div class="page">
     <div class="status"><span>Updated 2026-11-29 10:07</span></div>
-    <div class="status"><span>Updating... numbers as of 2026-11-29 09:41. Load again in a minute for the new ones.</span></div>
-    <div class="status"><span>Numbers as of 2026-11-29 10:05. Newer changes: press Refresh.</span></div>
-    <div class="status"><span class="failed">Could not update. Numbers as of 2026-11-29 09:41.</span><button type="button">Try again</button></div>
+    <div class="status"><span>Numbers as of 2026-11-29 10:07. They may have changed since.</span><button type="button" class="again">Load again</button></div>
+    <div class="status"><span>Updating... numbers as of 2026-11-29 09:41</span> <span class="profit">Profit can be too high or too low until the update is complete.</span></div>
+    <div class="status"><span>Numbers as of 2026-11-29 10:05. Newer changes: press Refresh.</span> <span class="profit">Profit can be too high or too low until the update is complete.</span></div>
+    <div class="status"><span class="failed">Could not update. Numbers as of 2026-11-29 09:41.</span> <span class="profit">Profit can be too high or too low until the update is complete.</span><button type="button">Try again</button></div>
+    <div class="status"><span>Calculating… (64% ready)</span></div>
     <div class="status"><span class="failed">Could not load the numbers.</span><button type="button">Try again</button></div>
   </div>
 
   <h2>8. /item/photo</h2>
-  <p>A note above the list, only when it may be old or not complete.</p>
+  <p>A note above the list. While days are missing (the first two notes) there is no list.</p>
   <div class="page">
+    <div class="note">Calculating... (64% ready). The list shows when it is complete.</div>
+    <div class="note">The list could not be made, because some numbers are still missing. Load the page again in a minute.</div>
     <div class="note">This list may be old (numbers as of 2026-11-29 09:41). Load the page again in a minute.</div>
     <div class="note">Some items could not be loaded, so this list may not be complete. Load the page again.</div>
   </div>
