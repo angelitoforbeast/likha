@@ -75,7 +75,8 @@ class PageSettingsGrid
 
         $info = $this->info(array_keys($rows));
         // Ang huling totoong padala kada page: ang page ay "nasubukan" kapag ito o ang Send test ay pagkatapos ng setup.
-        $ready = app(ChatblastReady::class)->states();
+        // Kasama ang page na may X: ang browser ang nagkukuwenta ulit ng Ready kapag nawala ang X, gamit ang last_send na ito.
+        $ready = app(ChatblastReady::class)->states(true);
         foreach ($rows as $pk => &$row) {
             $row['info'] = $this->rowInfo($row['cells'], $info, $pk) + ['orders' => $orders[$pk]['orders'] ?? 0, 'last_send' => $ready[$pk]['last_send'] ?? null];
         }

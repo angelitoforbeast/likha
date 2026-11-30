@@ -6,7 +6,6 @@ use App\Models\BotcakeMessage;
 use App\Models\PageSetting;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -40,10 +39,13 @@ class ChatblastReady
     }
 
     /**
-     * Ang kalagayan ng bawat page na may alinman sa setup: tatlong query lang (settings, test_ok, huling totoong padala).
+     * Ang kalagayan ng bawat page na may alinman sa setup: isang query ng settings at, kung may page na ang sagot ay
+     * nakasalalay sa totoong padala, dalawa sa botcake_messages (mga baybay, saka ang huling padala ng mga page na iyon).
+     * Ang last_send ng ibang page ay null. $screen (page settings): kasama ang page na may ibang dahilan, dahil ang browser
+     * ang nagkukuwenta ulit ng Ready kapag nawala ang X nito, at ang last_send ay mula pa sa pagbukas ng page.
      * @return array<string, array{changed: ?string, test_ok: ?string, last_send: ?string, tested: bool, blocker: ?string}> pageKey => ...
      */
-    public function states(): array
+    public function states(bool $screen = false): array
     {
         $out = [];
         PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', [...self::CONFIG, 'test_ok', ...self::CHECK_KEYS])
@@ -56,18 +58,13 @@ class ChatblastReady
             });
         if (!$out) return [];
 
-        // Wala pang botcake_messages (hal. bago ang migrate ng chatblast): walang totoong padala. Ang oras ng totoong padala
-        // ay ang pagka-queue nito (bago basahin ng sender ang setup), hindi ang pagkatapos: ang ipinadala habang nagbabago
-        // ang setup ay hindi bilang para sa bagong setup.
-        // A broadcast (spec 263) may send another flow: it is not the proof that the page's own setup works.
-        $sent = !Schema::hasTable('botcake_messages') ? collect() : BotcakeMessage::where('status', 'sent')->where('is_test', false)->where('kind', '<>', Broadcast::KIND)->whereNotNull('queued_at')
-            ->selectRaw('page_name, MAX(queued_at) AS last')->groupBy('page_name')->get();
-        foreach ($sent as $row) {
-            $pk = $this->settings->pageKey((string) $row->page_name);
-            if (!isset($out[$pk])) continue;
-            $last = Carbon::parse($row->last)->format('Y-m-d H:i:s');
-            $out[$pk]['last_send'] = max($out[$pk]['last_send'] ?? '', $last);
-        }
+        // Ang sagot muna nang walang totoong padala; hinahanap lang ang padala ng page na mababago nito ang sagot.
+        $need = array_filter($out, function ($s) use ($screen) {
+            $why = self::blocker($s);
+
+            return $s['changed'] !== null && ($screen ? $why !== null : $why === self::NOT_TESTED);
+        });
+        foreach ($this->lastSends(array_keys($need)) as $pk => $last) $out[$pk]['last_send'] = $last;
 
         foreach ($out as $pk => $s) {
             $out[$pk]['blocker'] = self::blocker($s);
@@ -79,8 +76,8 @@ class ChatblastReady
     }
 
     /**
-     * Para sa isang page (sender, Send test). Naka-cache nang 60 s kada page: ang MAX(queued_at) ay sumusuri sa mga
-     * naipadalang row sa bawat padala. Binubura ng PageSettings ang cache kapag nagbago ang setup, ang test_ok o ang check.
+     * Para sa isang page (sender, Send test). Naka-cache nang 60 s kada page: tinatanong ito sa bawat padala, at
+     * maaaring kailanganin ang mga naipadalang row. Binubura ng PageSettings ang cache kapag nagbago ang setup, ang test_ok o ang check.
      */
     public function tested(string $page): bool
     {
@@ -120,14 +117,72 @@ class ChatblastReady
         foreach ($rows as $r) self::add($s, $r);
         if ($s['changed'] === null) return self::NOT_TESTED;
 
-        // Ayon sa pageKey (gaya ng states() at ng build): ang page_name ng row ay ang baybay ng PAGE sa order, na maaaring
-        // iba-iba (hal. "Page Uno" at "PAGE UNO"); ang eksaktong tugma ay magpapaikot sa row (ready → tinanggihan → ready).
-        $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
-        $last = !Schema::hasTable('botcake_messages') ? null : BotcakeMessage::where('status', 'sent')->where('is_test', false)->where('kind', '<>', Broadcast::KIND)->whereNotNull('queued_at')
-            ->whereRaw("LOWER($trim(page_name)) = ?", [$this->settings->pageKey($page)])->max('queued_at');
-        $s['last_send'] = $last ? Carbon::parse($last)->format('Y-m-d H:i:s') : null;
+        // Ang totoong padala ay hinahanap lang kapag ito na lang ang makakapagpa-Ready sa page. Sapat na ang isa mula sa
+        // pagbabago ng setup (kasama ang parehong segundo); ang setup na walang oras ay napapatunayan ng kahit anong padala.
+        $why = self::blocker($s);
+        if ($why !== self::NOT_TESTED || !Schema::hasTable('botcake_messages')) return $why;
+        $names = $this->spellings([$this->settings->pageKey($page)], fn (string $n) => mb_strtolower(trim($n, ' '), 'UTF-8'));
+        $sent = $names && $this->sends($names)->when($s['changed'] !== '', fn ($q) => $q->where('queued_at', '>=', $s['changed']))->exists();
 
-        return self::blocker($s);
+        return $sent ? null : $why;
+    }
+
+    /**
+     * Ang huling totoong padala ng mga page na ito, ayon sa pageKey ng baybay ng row. Wala pang botcake_messages (hal. bago
+     * ang migrate ng chatblast): walang totoong padala.
+     * @return array<string, string> pageKey => oras
+     */
+    private function lastSends(array $keys): array
+    {
+        if (!$keys || !Schema::hasTable('botcake_messages')) return [];
+        $names = $this->spellings($keys, fn (string $n) => $this->settings->pageKey($n));
+        if (!$names) return [];
+
+        $wanted = array_flip($keys);
+        $out = [];
+        foreach ($this->sends($names)->selectRaw('page_name, MAX(queued_at) AS last')->groupBy('page_name')->get() as $row) {
+            $pk = $this->settings->pageKey((string) $row->page_name);
+            if (isset($wanted[$pk])) $out[$pk] = max($out[$pk] ?? '', Carbon::parse($row->last)->format('Y-m-d H:i:s'));
+        }
+
+        return $out;
+    }
+
+    /**
+     * Ang mga totoong padala ng mga baybay na ito. Ang oras ng padala ay ang pagka-queue nito (bago basahin ng sender ang
+     * setup), hindi ang pagkatapos: ang ipinadala habang nagbabago ang setup ay hindi bilang para sa bagong setup.
+     * A broadcast (spec 263) may send another flow: it is not the proof that the page's own setup works.
+     */
+    private function sends(array $names)
+    {
+        return BotcakeMessage::whereIn('page_name', $names)->where('status', 'sent')->where('is_test', false)
+            ->where('kind', '<>', Broadcast::KIND)->whereNotNull('queued_at');
+    }
+
+    /**
+     * Ang mga page_name ng mga page na ito para sa "page_name IN (...)", na nagagamit ang index na nagsisimula sa page_name
+     * (walang function sa column). Ang page_name ng row ay ang baybay ng PAGE sa order, na maaaring iba-iba (hal. "Page Uno"
+     * at "PAGE UNO"); ang eksaktong tugma ay magpapaikot sa row (ready → tinanggihan → ready). Kaya kasama ang bawat
+     * nakatalang baybay na ang key ($keyOf) ay isa sa mga page; ang DISTINCT ay nababasa mula sa index lang. Sa MySQL, isa
+     * lang ang ibinabalik nito sa mga baybay na pareho sa collation (case, accent, espasyo sa dulo), kaya kasama rin ang key
+     * mismo, pati ang may kasindaming espasyo sa unahan ng mga nakatala: ang collation ang tumutugma sa iba.
+     * @return array<int, string> walang laman kapag wala pang row
+     */
+    private function spellings(array $keys, \Closure $keyOf): array
+    {
+        $wanted = array_flip($keys);
+        $names = $pads = [];
+        foreach (BotcakeMessage::query()->distinct()->pluck('page_name') as $n) {
+            $n = (string) $n;
+            if (isset($wanted[$keyOf($n)])) $names[] = $n;
+            $pads[strspn($n, ' ')] = true;
+        }
+        // Laging text: ang key na puro digit ay nagiging int kapag key ng array.
+        foreach (array_keys($pads) as $pad) {
+            foreach ($keys as $key) $names[] = str_repeat(' ', $pad) . $key;
+        }
+
+        return array_values(array_unique($names, SORT_STRING));
     }
 
     private static function blank(): array
