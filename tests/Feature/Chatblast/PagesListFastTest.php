@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
 use RuntimeException;
 use Tests\Feature\Chatblast\Support\BaseChatbotData;
 use Throwable;
@@ -532,6 +533,28 @@ class PagesListFastTest extends ChatblastTestCase
         $this->part($part, $pages)->assertOk();
         $this->assertCount(3, $this->lines);
         $this->assertStringNotContainsString('Page Uno', json_encode($this->lines));
+    }
+
+    public function test_S_337_timer_the_first_answer_has_the_same_steps_and_zero_for_those_that_did_not_run(): void
+    {
+        $this->pages();
+        $context = function (string $url): array {
+            $this->cold();
+            $timer = new PagesListTimer;
+            $this->app->instance(PagesListTimer::class, $timer);
+            $this->getJson($url)->assertOk();
+
+            return (new ReflectionMethod($timer, 'context'))->invoke($timer, null);
+        };
+        $full = $context('/chatbot/data');
+        $first = $context('/chatbot/data?first=1');
+        $this->assertSame(PagesListTimer::STEPS, array_keys($first['steps']));
+        $this->assertSame(array_keys($full), array_keys($first));
+        foreach (['chat_stats', 'check_prints', 'cached_checks', 'new_ads'] as $step) {
+            $this->assertGreaterThan(0, $full['steps'][$step]['ms'], $step);
+            $this->assertEquals([0, 0, 0], [$first['steps'][$step]['ms'], $first['steps'][$step]['queries'], $first['steps'][$step]['query_ms']], $step);
+        }
+        $this->assertSame([3, 3], [$full['pages'], $first['pages']]);
     }
 
     public function test_S_337_timer_an_exception_passes_through_with_only_its_class_and_a_failing_log_changes_nothing(): void
