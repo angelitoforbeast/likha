@@ -481,6 +481,16 @@ class PurchaseEventsAmendment4Test extends PurchaseEventsTestCase
         $this->assertSame(['sent', 3], [$this->event($late)->state, (int) Cache::get('purchase-events:fails:' . self::PAGE_ID)], 'nothing is cleared');
     }
 
+    public function test_s_327_a4_3_a_second_insert_of_the_same_order_changes_nothing_and_queues_no_job(): void
+    {
+        $row = $this->newOrder();
+        $before = (array) $this->event($row);
+        $this->at(5);
+        PurchaseEvents::created($row, self::PAGE_ID);
+
+        $this->assertSame([1, 1, $before], [$this->pushed(), $this->table()->count(), (array) $this->event($row)]);
+    }
+
     public function test_s_327_a4_3_a_deadlock_inside_a_transaction_is_never_tried_again(): void
     {
         Sleep::fake();
