@@ -540,7 +540,8 @@
     @if(!empty($effectiveIsCEO))
       <button id="saveSnapshotBtn"
               @click="saveSnapshot()"
-              :disabled="savingSnapshot || loading"
+              :disabled="savingSnapshot || snapshotWhy() !== ''"
+              aria-describedby="snapshotWhy"
               title="Save current /owner/private view as a snapshot (frozen capture, viewable later)"
               style="background:#1e293b;color:#c4b5fd;border:1px solid #475569;
                      border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;
@@ -548,6 +549,7 @@
         <span x-show="!savingSnapshot">📸 Save Snapshot</span>
         <span x-show="savingSnapshot">Saving…</span>
       </button>
+      <span id="snapshotWhy" x-show="snapshotWhy()" x-text="snapshotWhy()" style="font-size:11px;color:#cbd5e1;"></span>
       <a href="{{ route('owner.private.snapshots.index') }}"
          title="Browse saved snapshots archive"
          style="background:#1e293b;color:#a5b4fc;border:1px solid #475569;
@@ -2071,10 +2073,10 @@
       // Spec 326: the server answers 202 while the range's days are still being read (calculating, with how many
       // are ready); an HTTP error, a timeout or an unreadable answer is loadError, never an empty table.
       calculating:false, calcReady:0, calcTotal:0, loadError:'', loadSeq:0, pollTimer:null,
-      // Spec 334: how new the rows on the screen are (fresh | updating | failed, and their times), which query they
-      // belong to (shownQs), and the waiting for their update: the server's since, how often to ask, the last
-      // progress and how long there has been none (ms).
-      updState:'', updAsOf:'', updAt:'', shownQs:'', updSince:'', updEvery:5000, updReady:'', updWaited:0,
+      // Spec 334: how new the rows on the screen are (fresh | updating | newer | failed, and their times), which query
+      // they belong to (shownQs), and the waiting for their update: its id (since, and calcSince while it says
+      // "Calculating…"), how often to ask, the last progress and how long there has been none (ms).
+      updState:'', updAsOf:'', updAt:'', shownQs:'', updSince:'', calcSince:'', updEvery:5000, updReady:'', updWaited:0,
       ev:{ item_value:'', rts_pct:'', comment:'' },
       saving:false, saveMsg:'',
 
@@ -2338,8 +2340,8 @@
       // ── Load ─────────────────────────────────────────────────────────────
       // Spec 326: async=1 lets the server answer 202 while a day of the range never had numbers; load() then shows
       // "Calculating…" and asks again every 3 s (pollSeq = the load it belongs to; a newer load stops it).
-      // Spec 334: with numbers for every day they show at once. If they are updating, pollUpdate() asks until the
-      // complete new ones are there. Both use the one pollTimer.
+      // Spec 334: with numbers for every day they show at once. If they are updating, pollUpdate() asks until one
+      // complete new answer is there, and then no more. Both use the one pollTimer.
       async load(forceRefreshFlag, pollSeq){
         const seq = pollSeq || ++this.loadSeq;
         if (seq !== this.loadSeq) return;
@@ -2350,23 +2352,18 @@
         if (this.startDate && this.endDate && this.startDate > this.endDate) {
           const t = this.startDate; this.startDate = this.endDate; this.endDate = t;
         }
-        // Persist range + CEO view toggle in URL so refresh restores it.
-        // view_as only added when 'marketing' (default 'ceo' for CEO viewers;
-        // ignored server-side for non-CEO).
-        const qsObj = { start_date: this.startDate, end_date: this.endDate };
-        if (this.embedItem) qsObj.item = this.embedItem; // panatilihin ang ?item= prefilter sa URL
-        if (this.isCeoView && this.viewAs === 'marketing') qsObj.view_as = 'marketing';
-        // partial_date — only added when explicitly set by user (opt-in 1D override)
-        if (this.partialDate) qsObj.partial_date = this.partialDate;
         // refresh=1 bypasses the server-side cache for this single request.
         // History-replaced URL does NOT include refresh — kasi nagdadagdag lang
         // siya ng noise sa visible address bar.
-        const qs = new URLSearchParams(qsObj);
-        const wantedQs = qs.toString();
+        const wantedQs = this.rangeQs();
+        const qs = new URLSearchParams(wantedQs);
         history.replaceState(null,'','?'+wantedQs);
         if (wantedQs !== this.shownQs) this.updState = '';   // the line is about the rows of another range
         if (forceRefreshFlag) qs.set('refresh', '1');
         qs.set('async', '1');
+        qs.set('saved', '1');   // this page says how old its numbers are, so the server may send saved ones
+        if (!pollSeq) this.calcSince = '';
+        if (this.calcSince) qs.set('asked', this.calcSince);   // still the same update while it says "Calculating…"
         try{
           const r = await fetch('{{ route('owner.private.item-summary') }}?'+qs.toString());
           if (seq !== this.loadSeq) return;
@@ -2377,6 +2374,7 @@
             this.calculating = true;
             this.calcReady = Number(c.ready || 0);
             this.calcTotal = Number(c.total || 0);
+            this.calcSince = this.calcSince || (c.update && c.update.since) || '';
             this.rows = [];
             this.shownQs = ''; this.updState = '';
             this.pollTimer = setTimeout(() => this.load(false, seq), 3000);
@@ -2388,10 +2386,9 @@
           if (seq !== this.loadSeq) return;
           this.calculating = false;
           this.showNumbers(j, wantedQs);
-          this.updEvery = 5000;
           if (this.updState === 'updating') this.waitForUpdate(seq);
-          // Show cache freshness in the save banner kapag may explicit refresh. While updating, the status line says it.
-          if (forceRefreshFlag && this.updState !== 'updating' && this.updState !== 'failed') {
+          // Show cache freshness in the save banner kapag may explicit refresh. Until it is done, the status line says it.
+          if (forceRefreshFlag && (this.updState === 'fresh' || !this.updState)) {
             this.saveMsg = j._cache === 'hit' ? '✓ Cache hit (already fresh)' : '✓ Refreshed from database';
             setTimeout(() => { this.saveMsg = ''; }, 4000);
           }
@@ -2407,6 +2404,17 @@
           }
         }
         finally{ if (seq === this.loadSeq) this.loading=false; }
+      },
+
+      // The address of the selected range, kept in the address bar so that a reload restores it. view_as is only added
+      // when 'marketing' (default 'ceo' for CEO viewers; ignored server-side for non-CEO).
+      rangeQs(){
+        const qsObj = { start_date: this.startDate, end_date: this.endDate };
+        if (this.embedItem) qsObj.item = this.embedItem; // panatilihin ang ?item= prefilter sa URL
+        if (this.isCeoView && this.viewAs === 'marketing') qsObj.view_as = 'marketing';
+        // partial_date — only added when explicitly set by user (opt-in 1D override)
+        if (this.partialDate) qsObj.partial_date = this.partialDate;
+        return new URLSearchParams(qsObj).toString();
       },
 
       // Puts a complete answer on the screen, with the query it belongs to.
@@ -2429,6 +2437,7 @@
         if (this.calculating || this.loadError) return '';
         if (this.updState === 'updating') return 'Updating... numbers as of ' + this.updAsOf;
         if (this.updState === 'failed') return 'Could not update. Numbers as of ' + (this.updAsOf || this.updAt) + '.';
+        if (this.updState === 'newer') return 'Numbers as of ' + this.updAsOf + '. Newer changes: press Refresh.';
         return this.updState === 'fresh' && this.updAt ? 'Updated ' + this.updAt : '';
       },
 
@@ -2443,14 +2452,15 @@
       },
 
       // Asks whether the update of the rows on the screen is done. They stay as they are until the complete new ones
-      // come. When it fails, or makes no progress for 5 minutes, they stay and the line says so. A hidden tab and an
+      // come. Then it stops, also when a day has changed again ("newer"): the server reads only for an open, a Refresh or
+      // a save, once each. When it fails, or makes no progress for 5 minutes, they stay and the line says so. A hidden tab and an
       // open edit window ask for nothing, and that time doesn't count.
       async pollUpdate(seq){
         if (seq !== this.loadSeq) return;
         this.pollTimer = null;
         if (document.hidden || this.editing()) return this.waitForUpdate(seq);
         try {
-          const r = await fetch('{{ route('owner.private.item-summary') }}?'+this.shownQs+'&async=1&since='+encodeURIComponent(this.updSince));
+          const r = await fetch('{{ route('owner.private.item-summary') }}?'+this.shownQs+'&async=1&saved=1&since='+encodeURIComponent(this.updSince));
           const j = await r.json();
           if (seq !== this.loadSeq) return;
           if (r.status === 202 && j.status !== 'failed') {
@@ -2460,10 +2470,7 @@
             if (this.updWaited < 5 * 60 * 1000) return this.waitForUpdate(seq);
           } else if (r.status === 200) {
             if (this.editing()) return this.waitForUpdate(seq);
-            this.showNumbers(j, this.shownQs);
-            if (this.updState !== 'updating') return;
-            this.updEvery = 15000;   // some day keeps changing: ask less often
-            return this.waitForUpdate(seq);
+            return this.showNumbers(j, this.shownQs);
           }
         } catch (e) {
           console.error(e);
@@ -2614,8 +2621,16 @@
         return 'https://www.facebook.com/plugins/post.php?href=' + encoded + '&width=380&show_text=true';
       },
 
+      // Why a snapshot can't be saved now, or ''. It is kept for good, so it needs up-to-date numbers of the selected
+      // dates (spec 334). The server checks them again.
+      snapshotWhy(){
+        if (this.loadError) return 'Save Snapshot: there are no numbers to save.';
+        if (this.loading || this.calculating || !this.shownQs) return 'Save Snapshot: the numbers are still loading.';
+        if (this.shownQs !== this.rangeQs()) return 'Save Snapshot: the rows are not of the selected dates.';
+        return this.updState === 'fresh' ? '' : 'Save Snapshot works only when the line says "Updated".';
+      },
       async saveSnapshot(){
-        if (this.savingSnapshot) return;
+        if (this.savingSnapshot || this.snapshotWhy()) return;
         if (!this.rows || this.rows.length === 0) {
           if (!confirm('Walang rows na visible ngayon — save anyway as an empty snapshot?')) return;
         }
@@ -2645,6 +2660,7 @@
             view_as:       this.viewAs || 'ceo',
             breakeven_target_pct: window.__BREAKEVEN_PCT__ ?? 5,
             fees:          window.__FEES__ ?? null,
+            update:        { state: this.updState, updated_at: this.updAt },
           };
           const r = await fetch('{{ route('owner.private.snapshots.save') }}', {
             method: 'POST',
@@ -2660,6 +2676,7 @@
               view_as:       this.viewAs || 'ceo',
               rows_count:    this.rows.length,
               skipped_count: this.skippedCount,
+              update:        { state: this.updState, since: this.updSince },
               payload:       payload,
             }),
           });

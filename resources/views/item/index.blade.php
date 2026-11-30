@@ -767,7 +767,8 @@
     @if(!empty($effectiveIsCEO))
       <button id="saveSnapshotBtn"
               @click="saveSnapshot()"
-              :disabled="savingSnapshot || loading"
+              :disabled="savingSnapshot || snapshotWhy() !== ''"
+              aria-describedby="snapshotWhy"
               title="Save current /owner/private view as a snapshot (frozen capture, viewable later)"
               style="background:#1e293b;color:#c4b5fd;border:1px solid #475569;
                      border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;
@@ -775,12 +776,20 @@
         <span x-show="!savingSnapshot">📸 Save Snapshot</span>
         <span x-show="savingSnapshot">Saving…</span>
       </button>
+      <span id="snapshotWhy" x-show="snapshotWhy()" x-text="snapshotWhy()" style="font-size:11px;color:#cbd5e1;"></span>
       <a href="{{ route('owner.private.snapshots.index') }}"
          title="Browse saved snapshots archive"
          style="background:#1e293b;color:#a5b4fc;border:1px solid #475569;
                 border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;
                 cursor:pointer;margin-left:4px;text-decoration:none;">📂 Snapshots</a>
     @endif
+  </div>
+
+  {{-- Spec 334: kung gaano kabago ang mga numero. Laging nasa page at hindi nagbabago ang taas, kaya hindi gumagalaw ang
+       table at nababasa ng screen reader ang pagbabago. Hindi ito humihingi ng update mag-isa. --}}
+  <div id="summaryStatus" role="status" aria-live="polite" style="flex:none;box-sizing:border-box;min-height:28px;padding:4px 16px;font-size:12px;line-height:20px;color:#475569;">
+    <span x-text="updText()" :style="canTryAgain() ? 'color:#b91c1c;font-weight:600;' : ''"></span>
+    <button type="button" x-show="canTryAgain()" x-cloak @click="retryLoad()" style="margin-left:8px;padding:0 10px;border:1px solid #b91c1c;border-radius:6px;background:#fff;color:#b91c1c;cursor:pointer;">Try again</button>
   </div>
 
   <!-- Selected item pills -->
@@ -1454,6 +1463,9 @@
       })(),
 
       rows:[], loading:false, editIdx:-1, editRow:null,
+      // Spec 334: gaano kabago ang mga row (fresh | updating | newer | failed, at ang mga oras), kaninong petsa ang mga ito
+      // (shownQs), ang since ng server, at ang bilang ng load (ang sagot ng mas lumang load ay hindi na binabasa).
+      updState:'', updAsOf:'', updAt:'', updSince:'', shownQs:'', loadError:'', loadSeq:0,
       ev:{ item_value:'', rts_pct:'', comment:'' },
       saving:false, saveMsg:'',
 
@@ -1798,7 +1810,8 @@
 
       // ── Load ─────────────────────────────────────────────────────────────
       async load(forceRefreshFlag){
-        this.loading=true; this.editIdx=-1; this.saveMsg='';
+        const seq = ++this.loadSeq;
+        this.loading=true; this.editIdx=-1; this.saveMsg=''; this.loadError='';
         // Normalize: if start > end, swap before query
         if (this.startDate && this.endDate && this.startDate > this.endDate) {
           const t = this.startDate; this.startDate = this.endDate; this.endDate = t;
@@ -1827,6 +1840,9 @@
         const qs = new URLSearchParams(qsObj);
         history.replaceState(null,'','?'+qs.toString());
         if (forceRefreshFlag) qs.set('refresh', '1');
+        qs.set('saved', '1');   // sinasabi ng page kung gaano kaluma ang numero, kaya puwede ang naka-save (spec 334)
+        const wantedQs = this.rangeQs();
+        if (wantedQs !== this.shownQs) this.updState = '';   // sa ibang petsa ang linya
         // Item universe = HOLD items (jnt/hold) + sourcing worklists (CEO view lang) —
         // sabay sa mabigat na item-summary fetch (hindi na hinihintay).
         this.loadHold();
@@ -1834,8 +1850,13 @@
         if (this.canSupplierWork) this.loadWorklist();
         try{
           const r = await fetch('{{ route('owner.private.item-summary') }}?'+qs.toString());
+          if (!r.ok) throw new Error('HTTP ' + r.status);
           const j = await r.json();
+          if (seq !== this.loadSeq) return;
           this.rows = j.rows||[];
+          const u = j.update || {};
+          this.shownQs = wantedQs;
+          this.updState = u.state || ''; this.updAsOf = u.as_of || ''; this.updAt = u.updated_at || ''; this.updSince = u.since || '';
           this.skippedCount = j.skipped_count || 0;
           this.skippedPages = j.skipped_pages || [];
           this.isSingleDate = !!j.is_single_date;
@@ -1843,17 +1864,40 @@
           // Sync UI toggle with server's echoed mode (CEO only).
           if (j.is_ceo && j.view_as) this.viewAs = j.view_as;
           // Show cache freshness in the save banner kapag may explicit refresh.
-          if (forceRefreshFlag) {
-            // Spec 334: ang naka-save na numero muna ang sagot; ang bago ay binabasa sa background.
-            const old = j.update && j.update.state !== 'fresh' ? j.update : null;
-            this.saveMsg = old
-              ? (old.state === 'failed' ? 'Could not update. Numbers as of ' + old.as_of + '.' : 'Updating... numbers as of ' + old.as_of + '. Load again in a minute for the new ones.')
-              : (j._cache === 'hit' ? '✓ Cache hit (already fresh)' : '✓ Refreshed from database');
-            setTimeout(() => { this.saveMsg = ''; }, old ? 12000 : 4000);
+          // Spec 334: kapag naka-save pa ang numero, ang status line ang nagsasabi.
+          if (forceRefreshFlag && (this.updState === 'fresh' || !this.updState)) {
+            this.saveMsg = j._cache === 'hit' ? '✓ Cache hit (already fresh)' : '✓ Refreshed from database';
+            setTimeout(() => { this.saveMsg = ''; }, 4000);
           }
-        }catch(e){ console.error(e); }
-        finally{ this.loading=false; }
+        }catch(e){
+          console.error(e);
+          if (seq !== this.loadSeq) return;
+          if (wantedQs === this.shownQs) {
+            this.updState = 'failed';   // parehong petsa: mananatili ang mga numero
+          } else {
+            this.rows = []; this.shownQs = ''; this.updState = ''; this.loadError = e.message || 'error';
+          }
+        }
+        finally{ if (seq === this.loadSeq) this.loading=false; }
       },
+
+      // Ang mga petsa at view ng mga row (hindi ang tab o layout: hindi nila binabago ang mga numero).
+      rangeQs(){
+        const o = { start_date: this.startDate, end_date: this.endDate, partial_date: this.partialDate || '' };
+        if (this.isCeoView && this.viewAs === 'marketing') o.view_as = 'marketing';
+        return new URLSearchParams(o).toString();
+      },
+
+      // Ang status line (spec 334). Ang mga oras ay galing sa server, Manila time.
+      updText(){
+        if (this.loadError) return 'Could not load the numbers.';
+        if (this.updState === 'updating') return 'Updating... numbers as of ' + this.updAsOf + '. Load again in a minute for the new ones.';
+        if (this.updState === 'newer') return 'Numbers as of ' + this.updAsOf + '. Newer changes: press Refresh.';
+        if (this.updState === 'failed') return 'Could not update. Numbers as of ' + (this.updAsOf || this.updAt) + '.';
+        return this.updState === 'fresh' && this.updAt ? 'Updated ' + this.updAt : '';
+      },
+      canTryAgain(){ return this.updState === 'failed' || this.loadError !== ''; },
+      retryLoad(){ return this.load(); },
 
       // ── Force refresh — user-triggered cache bypass + reload ──────────────
       // Used by the "🔄 Refresh" header button. Sends ?refresh=1 sa data fetch
@@ -1982,8 +2026,16 @@
         return 'https://www.facebook.com/plugins/post.php?href=' + encoded + '&width=380&show_text=true';
       },
 
+      // Kung bakit hindi puwedeng mag-save ng snapshot, o ''. Permanente ito, kaya dapat bago ang mga numero at sa napiling
+      // petsa (spec 334). Tinitingnan din ito ng server.
+      snapshotWhy(){
+        if (this.loadError) return 'Save Snapshot: there are no numbers to save.';
+        if (this.loading || !this.shownQs) return 'Save Snapshot: the numbers are still loading.';
+        if (this.shownQs !== this.rangeQs()) return 'Save Snapshot: the rows are not of the selected dates.';
+        return this.updState === 'fresh' ? '' : 'Save Snapshot works only when the line says "Updated".';
+      },
       async saveSnapshot(){
-        if (this.savingSnapshot) return;
+        if (this.savingSnapshot || this.snapshotWhy()) return;
         if (!this.rows || this.rows.length === 0) {
           if (!confirm('No rows are visible right now — save anyway as an empty snapshot?')) return;
         }
@@ -2013,6 +2065,7 @@
             view_as:       this.viewAs || 'ceo',
             breakeven_target_pct: window.__BREAKEVEN_PCT__ ?? 5,
             fees:          window.__FEES__ ?? null,
+            update:        { state: this.updState, updated_at: this.updAt },
           };
           const r = await fetch('{{ route('owner.private.snapshots.save') }}', {
             method: 'POST',
@@ -2028,6 +2081,7 @@
               view_as:       this.viewAs || 'ceo',
               rows_count:    this.rows.length,
               skipped_count: this.skippedCount,
+              update:        { state: this.updState, since: this.updSince },
               payload:       payload,
             }),
           });

@@ -94,7 +94,7 @@ const state = () => {
   lastUrl: urls[urls.length - 1] || '',
   timers: timers.filter((t) => t.fn).map((t) => t.ms),
   text: typeof ui.updText === 'function' ? ui.updText() : null,
-  tryAgain: ui.updState === 'failed',
+  tryAgain: typeof ui.canTryAgain === 'function' ? ui.canTryAgain() : ui.updState === 'failed',
   names: (ui.rows || []).map((r) => r.page_name),
   urls: urls.slice(),
   posts: posts.length,

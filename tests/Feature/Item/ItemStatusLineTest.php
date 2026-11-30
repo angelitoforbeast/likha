@@ -97,7 +97,11 @@ class ItemStatusLineTest extends ItemTestCase
         $this->assertSame($states['updating'], str_replace('09:00', '10:00', $out[1]['text']));
         $this->assertSame('Could not update. Numbers as of 2026-11-29 09:00.', $out[2]['text']);
         $out = $this->run_($html, ['answers' => [$fresh, ['reject' => true]], 'steps' => ['load', 'range:2026-11-01:2026-11-02', 'load']]);
-        $this->assertSame('Could not load the numbers of these dates. The rows are of other dates.', end($out)['text']);
+        $this->assertSame(['Could not load the numbers.', [], true], [end($out)['text'], end($out)['names'], end($out)['tryAgain']], 'rows of other dates never stay');
+        $out = $this->run_($html, ['answers' => [$fresh, ['status' => 500, 'body' => ['message' => 'Server Error']]], 'steps' => ['load', 'load']]);
+        $this->assertSame(['Could not update. Numbers as of 2026-11-29 10:00.', ['A']], [end($out)['text'], end($out)['names']], 'an error is never an empty table');
+        $out = $this->run_($html, ['answers' => [$fresh, ['status' => 504, 'raw' => ''], $fresh], 'steps' => ['load', 'load', 'retry']]);
+        $this->assertSame('Updated 2026-11-29 10:00', end($out)['text'], 'Try again');
         $out = $this->run_($html, ['answers' => [['reject' => true]], 'steps' => ['load']]);
         $this->assertSame('Could not load the numbers.', $out[0]['text']);
 
@@ -120,7 +124,8 @@ class ItemStatusLineTest extends ItemTestCase
         foreach ([
             '' => [[$fresh], ['load']],
             'Save Snapshot works only when the line says "Updated".' => [[self::numbers('A', 'updating', '2026-11-29 10:00')], ['load']],
-            'Save Snapshot: the rows are not of the selected dates.' => [[$fresh, ['reject' => true]], ['load', 'range:2026-11-01:2026-11-02', 'load']],
+            'Save Snapshot: the rows are not of the selected dates.' => [[$fresh], ['load', 'range:2026-11-01:2026-11-02']],
+            'Save Snapshot: there are no numbers to save.' => [[$fresh, ['reject' => true]], ['load', 'range:2026-11-01:2026-11-02', 'load']],
             'Save Snapshot: the numbers are still loading.' => [[$fresh, $fresh + ['hold' => 'a']], ['load', 'start']],
         ] as $why => [$answers, $steps]) {
             $out = $this->run_($html, ['answers' => $answers, 'steps' => $steps]);

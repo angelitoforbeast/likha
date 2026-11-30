@@ -50,6 +50,9 @@
       Mga item na nasa <b>/item</b> (sa range na iyon). I-<b>click</b> ang row para maging aktibo, tapos <b>Ctrl+V</b> para i-paste ang larawan doon — o pindutin ang <b>Upload</b>. Walang photo = nasa itaas.
     </div>
 
+    {{-- Spec 334: kapag maaaring luma o kulang ang listahan. Laging nasa page, para mabasa ng screen reader. --}}
+    <div role="status" aria-live="polite" x-text="listNote" style="min-height:18px;font-size:12px;line-height:18px;color:#b45309;"></div>
+
     <div class="ph-status" x-show="loading">Naglo-load ng items…</div>
 
     {{-- ROW layout: isang <tr> kada item. Same id ('card-<slug>') para gumana pa rin
@@ -200,6 +203,7 @@
         deletingItem: null,
         supplierList: [],   // existing suppliers (id, name) para sa quote dropdown — CEO lang
         photoModal: { open:false, url:'', name:'', copied:null, msg:'' },   // popup + auto-copy
+        listNote: '',   // kapag maaaring luma o kulang ang listahan (spec 334)
         sortKey: 'default',   // default | photo | item | hold | po | quote
         sortDir: 'asc',
 
@@ -284,12 +288,12 @@
         // Buuin ang SAME universe as /item: union ng owner/private running items
         // + jnt/hold>0 items, para sa range. No-image muna sa itaas.
         async loadAll(){
-          this.loading = true;
+          this.loading = true; this.listNote = '';
           try {
             const range = this.startDate + ' to ' + this.endDate;
             const [holdJ, opJ, imgJ, supJ, qJ] = await Promise.all([
               fetch('{{ route('item.data') }}?date_range=' + encodeURIComponent(range), {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
-              fetch('{{ route('owner.private.item-summary') }}?start_date=' + this.startDate + '&end_date=' + this.endDate, {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
+              fetch('{{ route('owner.private.item-summary') }}?saved=1&start_date=' + this.startDate + '&end_date=' + this.endDate, {headers:{Accept:'application/json'}}).then(r=>r.ok ? r.json() : {}).catch(()=>({})),
               fetch('{{ route('item.images') }}', {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
               @if($canSupplierWork)
               fetch('{{ route('item.suppliers') }}', {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
@@ -299,6 +303,11 @@
               Promise.resolve({}),
               @endif
             ]);
+            if (!opJ.rows) {
+              this.listNote = 'Some items could not be loaded, so this list may not be complete. Load the page again.';
+            } else if (opJ.update && opJ.update.state !== 'fresh') {
+              this.listNote = 'This list may be old (numbers as of ' + opJ.update.as_of + '). Load the page again in a minute.';
+            }
             const qMap = (qJ && qJ.quotes) ? qJ.quotes : {};   // item_key → [{id, supplier, price, moq, link}]
             this.supplierList = (qJ && qJ.suppliers) ? qJ.suppliers : [];
             const holdMap = {}; (holdJ.items || []).forEach(it => holdMap[it.item_name] = Number(it.total_hold||0));
