@@ -3116,7 +3116,7 @@
       // Kaya lumalabas pati ang item na may hold PERO walang running page (para
       // alam kung meron pang tumatakbong page). Sorted by HOLD desc.
       itemGroups(){
-        // Habang may araw na walang numero (o hindi na-load), walang item: magmumukhang zero ang order ng mga HOLD item (spec 334).
+        // Habang may araw na walang numero (o may error), walang item: magmumukhang zero ang order ng mga HOLD item (spec 334).
         if (this.calculating || this.loadError) return [];
         // Igrupo ang owner/private page rows by normalized item name (+ display name).
         const pagesByItem = {}; // lowerKey → { name, pages }
