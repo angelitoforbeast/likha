@@ -1,6 +1,6 @@
 # Result: spec 330 Chatblast "Needs setup": sent, failed and the percentage of each page
 
-**Status:** done (waiting for the reviewer's check; not looked at in a browser; no EXPLAIN on MySQL; nothing deployed)
+**Status:** done, with amendment 1 (`330-chatblast-failed-percent.amendment-1.md`). Still open: a full suite with amendment 1, EXPLAIN on MySQL, and the real screens. Nothing deployed.
 **Date:** 2026-11-30
 **Branch:** `feat/330-chatblast-failed-percent` (cut from 30efeeca)
 
@@ -29,7 +29,7 @@ Build:
 
 ## What shipped
 
-Commits: 669ce31a (spec, template), 358d394c (plan), b5825a8b (red tests), dcf8d721 (code and preview), then this result and the stories.
+Commits: 669ce31a (spec, template), 358d394c (plan), b5825a8b (red tests), dcf8d721 (code and preview), f22f5182 (result and stories). Amendment 1: 8600a9c6 (the amendment and its red tests), b665f1d9 (code), then this result and the stories.
 
 - **`ChatblastNeedsSetup`**
   - New `screen()` returns `['box' => … or null, 'unreachable' => […]]`, both from one build. The two screens use only this. `list()` and `unreachable()` give what they gave before, and the JSON still uses them.
@@ -40,6 +40,11 @@ Commits: 669ce31a (spec, template), 358d394c (plan), b5825a8b (red tests), dcf8d
 - **`ChatblastSendError`** (new, 72 lines): the error table only, as `label()` and `action()`.
 - **Partial:** `needs-setup.blade.php` is the box, and the new `needs-setup-page.blade.php` is one page in it. The script and the "can't be reached" line are unchanged.
 - **Controllers:** `ChatblastController::page()` and `PageSettingController::index()` call `screen()` once instead of `list()` and `unreachable()`.
+- **Amendment 1:**
+  - The build now keeps the newest updated_at of each page's token failures, from the same rows it already reads. The token makes a page Fix now only while the newest sent_at is not later than that time, so the same second stays Fix now. No sent message also stays Fix now.
+  - While it does, the page's main error is `Token is invalid` with its action. Otherwise the normal rules apply to the status and the error.
+  - `percent()` shows 9.9% at most while the limit is not reached, so 10.0% or more always means it is.
+  - `list()`, `unreachable()`, the JSON, the queries, the cache (same key, version and shape) and the Blade did not change.
 - **Broadcasts as today:** no query filters by `kind`. Broadcast rows (not test) count in their page's tries, failures, sent and unreachable. Case 1.2 pins this.
 
 ## Evidence per done-when item
@@ -52,6 +57,15 @@ Commits: 669ce31a (spec, template), 358d394c (plan), b5825a8b (red tests), dcf8d
 - On dcf8d721 all 26 pass: 1.1 to 1.4 (5 tests), 2.1 to 2.6 (6), 3.1 to 3.3 (3), 4.1 to 4.4 (4), and 5.1 to 5.4 (8: 2 for 5.1 and 4 for 5.3).
 - 4.4 checks markup and classes only (button, `aria-expanded`, details, focus classes, text that can break, no fixed width, status words). No browser was used.
 - **Extra check for 2.6:** a throwaway test ran the 30efeeca class and the new class on the same 150 random datasets: names in several spellings, every reason, unreachable answers, limits at the exact second, test rows and broadcasts. `list()` and `unreachable()` were identical every time, including the order. 139 datasets had a list and 98 had unreachable customers. This was on sqlite, not MySQL.
+
+**Amendment 1:**
+- **Red first:** 4 new tests (1.5, 2.7, 2.8 and 3.4). On dcf8d721's code, all 4 failed, each for its own rule: 9.95% shown as `10.0%`, a page that has sent since shown as Fix now (2.7 and 2.8), and the more common error shown instead of the token (3.4). The other 26 passed.
+- **Case 2.2** showed the old rule: 200 sends after the token failure. Its sends are now before the failure, so the page is still Fix now. No other test showed the old rule, and no other expected value changed. 2.6 still passes with its old-rule list.
+- **On b665f1d9:** `ChatblastFailedPercentTest` has 30 tests and 417 assertions, and all pass.
+- **Altered copies:** I ran the tests on 8 altered copies: the same second counted as "after"; the token failure read last used instead of the newest; any newer failure counted as the token's; a token that never stops counting; the most common error shown over the token; the token shown after a send too; 9.95% shown as `10.0%`; exactly 10% shown as `9.9%`. At first, the second one passed every test. Case 2.7 now has a row that was created earlier but failed later than another one, and all 8 fail at least one test. I added that row after the code, so it was not part of the red run.
+- **2.6 again:** the 30efeeca class and the new class gave identical `list()` and `unreachable()` on 150 new random datasets (sqlite), with 740 token failure rows in them.
+- **Chatblast tests** (the `Chatblast*` test classes in `tests/Feature/Chatblast`, which include the two files above): 282 tests, 2001 assertions, no failures, none skipped.
+- **The full suite was not run again.** The table below is for dcf8d721, without amendment 1. The other tests in that folder, such as the chatbot and broadcast ones, and the page settings tests in other folders were not run again either.
 
 **2. Full suite** (`php -d memory_limit=4G vendor/bin/phpunit --log-junit …`, Herd PHP 8.4, this worktree):
 
@@ -80,68 +94,99 @@ I ran the base suite myself. It started right after the spec commit, before any 
 - The count does not depend on the number of pages. It does depend on the number of failed rows: chunks mean 1 more query for each full 1,000 failed (or field_mismatch) rows. An exact multiple also needs a last, empty read. With fewer than 1,000 field_mismatch rows, a build stays within "at most 2 more" up to 2,999 failed rows in 3 days. See the rulings.
 - `steps` is now read for every failed and field_mismatch row of the 3 days, because the error label needs it. Before, it was read only for the failed rows with the two "was not sent / was not written" reasons, all at once.
 
-Changed queries (placeholders only):
+**Every query of one build, in order** (MySQL quoting). The SQL comes from a real build on sqlite, with the quotes changed to backticks. Query 1 is from the framework's MySQL grammar, because it differs by database. Amendment 1 changed none of them. The two indexes that matter:
+- **A** = `botcake_messages_status_created_at_index` (status, created_at)
+- **B** = `botcake_messages_created_at_index` (created_at)
+
+`<since>` below is now minus 3 days, in Manila time and whole seconds.
+
+Query 1, unchanged. It does not read `botcake_messages`, so it uses none of its indexes:
 
 ```sql
--- failed rows, then the same for field_mismatch (replaces the single read of candidate rows with their steps)
-select "id", "page_name", "reason", "steps", "created_at", "updated_at" from "botcake_messages"
-where "status" = ? and "is_test" = ? and "created_at" >= ?
-order by "created_at" asc, "id" asc limit 1000
-
--- the next chunk: created_at >= the last row's created_at
-select "id", "page_name", "reason", "steps", "created_at", "updated_at" from "botcake_messages"
-where "status" = ? and "is_test" = ? and "created_at" >= ? and ("created_at" > ? or "id" > ?)
-order by "created_at" asc, "id" asc limit 1000
-
--- sent and unknown for the three time ranges (replaces the two queries for tries)
-select page_name, status, COUNT(*) AS d3, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS d1,
-       SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS h1, MAX(sent_at) AS last_sent
-from "botcake_messages" where "created_at" >= ? and "is_test" = ? and "status" in (?, ?)
-group by "page_name", "status"
+select exists (select 1 from information_schema.tables where table_schema = schema()
+  and table_name = 'botcake_messages' and table_type in ('BASE TABLE', 'SYSTEM VERSIONED')) as `exists`
 ```
 
-Not changed: the grouped `no_config` / `failed` / `field_mismatch` query. It has `created_at >= ?` too, and case 5.2 checks all of them.
+Query 2, unchanged. **Should use A** (a range for each of the three statuses); B is also acceptable. "Using temporary" is expected, because of the grouping. Values: `<since>`, `no_config`, `failed`, `field_mismatch`, 0, `failed`, `The flow was not sent (HTTP%`, `The custom field was not written%`:
 
-**Indexes:** the present ones look like enough, and none was added. `(status, created_at)` serves the chunk reads: one status, a range of created_at, and InnoDB keeps the id at the end of the index, so the order should need no sort. The grouped query can use `(status, created_at)` or `(created_at)`, as today. It still reads each matching row for `is_test`, `page_name` and now `sent_at`. **I did not run EXPLAIN on MySQL** (no server access). The read-only check below covers it.
+```sql
+select page_name, status, reason, COUNT(*) AS n, MAX(created_at) AS latest from `botcake_messages`
+where `created_at` >= ? and `status` in (?, ?, ?) and `is_test` = ?
+  and (`status` != ? or `reason` is null or not (`reason` like ? or `reason` like ?))
+group by `page_name`, `status`, `reason`
+```
 
-**4. Preview:** `docs/specs/330-preview.html`, made from the real partial and the real service, with made-up data. It has four frames: closed with pages to fix, opened, opened at 375 px, and the calm heading. The opened frames show Fix now (three pages), Not enough data, Watch, Recovered and Not set up. The styles are Tailwind's values for the partial's classes, written by hand in the file, so it needs no network. The real screens load Tailwind from its CDN, so small differences are possible. The opened frames have one extra script that clicks the heading and opens the two lists. **I did not look at it in a browser.** The built-in browser cannot open local files. I did not publish the page or start a server, because neither is in the allowed commands. The look, the phone width and the keyboard still need a check on a real screen.
+Query 3, the failed rows, and query 4, the same for field_mismatch. New: they replace the one read of candidate rows with their `steps`. **Both should use A**, with no "Using filesort". B would also be in the right order, but it reads every row of the 3 days, so it is not the plan we want. Never PRIMARY. Values: `failed` (query 4: `field_mismatch`), 0, `<since>`:
+
+```sql
+select `id`, `page_name`, `reason`, `steps`, `created_at`, `updated_at` from `botcake_messages`
+where `status` = ? and `is_test` = ? and `created_at` >= ?
+order by `created_at` asc, `id` asc limit 1000
+```
+
+Query 3 or 4 again, only after a full chunk of 1,000 rows. **Should use A**, with no "Using filesort", and never PRIMARY. Values: the status, 0, the last row's created_at (twice), the last row's id:
+
+```sql
+select `id`, `page_name`, `reason`, `steps`, `created_at`, `updated_at` from `botcake_messages`
+where `status` = ? and `is_test` = ? and `created_at` >= ? and (`created_at` > ? or `id` > ?)
+order by `created_at` asc, `id` asc limit 1000
+```
+
+Query 5, sent and unknown. New: it replaces the two queries for tries. **Should use A** (a range for each of the two statuses); B is also acceptable, because most rows of the 3 days can be sent. "Using temporary" is expected. Values: now minus 24 h, now minus 1 hour, `<since>`, 0, `sent`, `unknown`:
+
+```sql
+select page_name, status, COUNT(*) AS d3, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS d1,
+       SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS h1, MAX(sent_at) AS last_sent
+from `botcake_messages` where `created_at` >= ? and `is_test` = ? and `status` in (?, ?)
+group by `page_name`, `status`
+```
+
+For queries 2 to 5, a bad plan is `type` ALL (the whole table) or `index` (a whole index). For queries 2 and 5, also look for a key that starts with page_name, such as `botcake_messages_page_name_status_sent_at_index`. MySQL could choose one for the grouping and read all the rows through it. The old grouped queries had the same risk.
+
+**Indexes:** the present ones look like enough, and none was added. In InnoDB, the id is at the end of A, so the order of queries 3 and 4 should need no sort. Queries 2 to 5 also read each matching row for the columns that are not in the index. **I did not run EXPLAIN on MySQL** (no server access), so the indexes above are what the queries should use, not what I saw.
+
+**4. Preview:** `docs/specs/330-preview.html`, made from the real partial and the real service, with made-up data. It has four frames: closed with pages to fix, opened, opened at 375 px, and the calm heading. The opened frames show Fix now (three pages), Not enough data, Watch, Recovered and Not set up. The styles are Tailwind's values for the partial's classes, written by hand in the file, so it needs no network. The real screens load Tailwind from its CDN, so small differences are possible. The opened frames have one extra script that clicks the heading and opens the two lists. **I did not look at it in a browser.** It was later looked at in one during the review of f22f5182: the desktop frames and the top part of the phone frame. Amendment 1 does not change it: its token page has no sent message, none of its percentages is near 10%, and the Blade is the same. That is from reading the file; I did not make it again. The built-in browser cannot open local files. I did not publish the page or start a server, because neither is in the allowed commands. The rest of the phone view, the keyboard and the real screens still need a check.
 
 **5. `git diff 30efeeca --stat`** (no migration and no unrelated file):
 
 ```
  app/Http/Controllers/ChatblastController.php                  |   7 +-
  app/Http/Controllers/PageSettingController.php                |   4 +-
- app/Services/ChatblastNeedsSetup.php                          | 399 ++++++++++++++++----
+ app/Services/ChatblastNeedsSetup.php                          | 403 ++++++++++++++----
  app/Services/ChatblastSendError.php                           |  72 ++++
+ docs/specs/330-chatblast-failed-percent.amendment-1.md        |  23 +
  docs/specs/330-chatblast-failed-percent.md                    |  98 +++++
- docs/specs/330-chatblast-failed-percent.result.md             | 179 +++++++++
- docs/specs/330-preview.html                                   | 512 +++++++++++++++++++++++++
- qa/stories.md                                                 |  45 +++
+ docs/specs/330-chatblast-failed-percent.result.md             | 225 ++++++++++
+ docs/specs/330-preview.html                                   | 512 +++++++++++++++++++++++
+ qa/stories.md                                                 |  49 +++
  resources/views/chatblast/partials/needs-setup-page.blade.php |  16 +
  resources/views/chatblast/partials/needs-setup.blade.php      |  60 ++-
- tests/Feature/Chatblast/ChatblastFailedPercentTest.php        | 799 ++++++++++++++++++++++++++++++++++++++++
+ tests/Feature/Chatblast/ChatblastFailedPercentTest.php        | 904 ++++++++++++++++++++++++++++++++++++++++
  tests/Feature/Chatblast/ChatblastNeedsSetupTest.php           |  14 +-
- 12 files changed, 2099 insertions(+), 106 deletions(-)
+ 13 files changed, 2281 insertions(+), 106 deletions(-)
 ```
 
 **6. Stories:** `qa/stories.md`, `## Slice 330 – Chatblast sent, failed and percentage per page`.
 
-**7. Pushed:** branch `feat/330-chatblast-failed-percent`. The last commit (this result and the stories) is in the report, because a commit cannot contain its own hash. The code is dcf8d721.
+**7. Pushed:** branch `feat/330-chatblast-failed-percent`. The last commit (this result and the stories) is in the report, because a commit cannot contain its own hash. The code is dcf8d721 plus b665f1d9.
 
-**Commands outside the allowed list:** simple shell file and wait commands, and PHP one-off scripts for exact-match edits, the plan text, the junit comparison and the check that the preview has every style. Throwaway phpunit tests in the git-ignored `storage/logs` measured the queries, compared the old and new classes and made the preview. The altered copies ran through a throwaway `--bootstrap` file. All of these files are deleted. Nothing touched a server, and no real outside service was called.
+**Commands outside the allowed list:** simple shell file and wait commands, and PHP one-off scripts for exact-match edits, the plan text, the junit comparison and the check that the preview has every style. Throwaway phpunit tests in the git-ignored `storage/logs` measured the queries, compared the old and new classes and made the preview. The altered copies ran through a throwaway `--bootstrap` file. For amendment 1, I used the same kinds of scripts and throwaway tests, plus `--list-tests` to count the chatblast tests. After the first push, one `git fetch` of this branch compared the commits. All of the throwaway files are deleted. Nothing touched a server, and no real outside service was called.
 
 ## Story changes
 
 - New slice 330 in `qa/stories.md`.
+- Amendment 1: new cases S-330.1.5, S-330.2.7, S-330.2.8 and S-330.3.4. S-330.2.2 now has its sends before the token failure.
 - `ChatblastNeedsSetupTest`: four older tests now look for the new box. No rule of `list()` changed.
   - S-084.3 and S-110.6: "no box" is now checked by the box's id, because the old heading text is gone everywhere. The counts in the heading are now "1 not set up" and "2 not set up".
   - S-139.1 and S-271.A1: the heading is "Chatblast problems: no page to fix now" with "1 not set up". The "nothing starts open" check now looks for an `open` attribute on section, div and details tags. It used to look for the text " open" anywhere, and the new text says "only opens".
 
 ## Rulings
 
+Amendment 1 replaces the ruling on the invalid token and part of the one on percentages (both marked below). The others are accepted.
+
 - Ruling: exactly 100% is written `100%`, not `100.0%`. The spec says "one decimal" with `0%` as the exception, but it also writes `100%` as the end of the scale, next to `10.0%` — cost if wrong: one line in `percent()` and its test.
-- Ruling: with no tries, the line is `24 h: 0 of 0 failed (no tries) · 0 sent`. Anything above zero but under 0.1% is `<0.1%`, also 0.07%, which would round to 0.1% — cost if wrong: one line. Rounding can also show `10.0%` for 9.95% to 9.99%, which is not Fix now, because the limit uses the exact numbers.
-- Ruling: the "present rule" for an invalid token has no 24 h limit. One such row from the last 3 days makes the page Fix now, even if the token was fixed and the page has sent many messages since (case 2.2 pins this). Its main error can also be another one, if that is more common — cost if wrong: such a page stays red for up to 3 days, which is one of the complaints in "Why". A limit such as "and no message sent after it" is a small change, but it would change a settled rule. **Please confirm this one.**
+- Ruling: with no tries, the line is `24 h: 0 of 0 failed (no tries) · 0 sent`. Anything above zero but under 0.1% is `<0.1%`, also 0.07%, which would round to 0.1% — cost if wrong: one line. **Changed by amendment 1:** 9.95% to 9.99% shows as `9.9%`, on both number lines.
+- **Replaced by amendment 1:** the invalid token made a page Fix now for up to 3 days, even after the page had sent again. Now a message sent after the newest token failure ends that. The old list and the JSON keep their own token rule, so they can still have a page that is not Fix now in the box.
 - Ruling: an answer that says `success: true` is not an error, and neither is a 2xx read-back answer that was cut off. The read-back answer holds the customer's own saved fields, so "(#777)" in a customer's text would show as a Meta error. An answer that says `success: false` is always read — cost if wrong: an error inside an answer that says it succeeded shows as `Other send error` or the field label.
 - Ruling: the `(#2022)` and `(#<number>)` rules do not need the closing bracket, because stored answers can be cut. A number with more than 6 digits never matches, not even partly — cost if wrong: none found.
 - Ruling: on a tie, "newest" is the newest updated_at (as for `Last failed`), then the highest id — cost if wrong: only which of two equally common errors is shown.
@@ -156,20 +201,21 @@ Not changed: the grouped `no_config` / `failed` / `field_mismatch` query. It has
 ## Merge danger
 
 - **Migration, setting, package, route, permission:** none. The sender, the page-ready check, History and Retry failed are unchanged. The screens only read.
-- **How to revert:** `git revert` of dcf8d721, then b5825a8b (its tests need the code). There is no data to undo. As usual, the release must clear the compiled views.
+- **How to revert:** to undo everything, `git revert` b665f1d9, 8600a9c6, dcf8d721 and b5825a8b, in that order (the tests need the code). To undo only amendment 1, revert b665f1d9, then 8600a9c6 (this also removes the amendment file); the token and 9.95% rules above then go back to how they were. There is no data to undo. As usual, the release must clear the compiled views.
 - **Cached data on release:** the new code never reads or writes the old key (`chatblast:needs-setup`), which expires within 60 s. The first view after the release builds the new key (`chatblast:problems`). There is no last result yet, so requests that arrive during that build wait up to 2 s and may show the page without the box once. While old and new PHP workers both run, each version builds its own key at most once a minute.
 - **Cached data on revert:** the old code reads only the old key, so it builds its own list at once. The new keys expire by themselves (result 10 minutes, lock 2 minutes, failed mark 1 minute). Nothing needs to be cleared.
+- **If dcf8d721 is released before amendment 1:** the cached shape is the same, so a result with the old token rule can show until the next build. That is usually within 60 s, or at most 10 minutes if builds fail. The same goes for reverting only amendment 1.
 - **If a build stops without releasing the lock** (for example, PHP is killed): for up to 2 minutes, the others show the last result, if it is under 10 minutes old. If there is none, each view waits 2 s and shows no box.
 - **Database load:** a build has the same number of queries and runs at most about once a minute (a build longer than the 2-minute lock could overlap another). Before, requests that found the cache empty at the same time each built it. A build now reads the `steps` of more failed rows (see item 3). During a large outage, that is the heaviest part.
-- **What staff will see:** the red "Needs setup (N pages)" becomes "Chatblast problems: N pages to fix", or a calm "no page to fix now". Each Send failed page has a status, its 24 h and 3-day numbers, the main error, what to do, and the last failed and last sent times. Recovered and Not set up are closed lists. "Fix" becomes "Open settings" and goes to the same place. A page that is Fix now only because of the 24 h numbers is new in the box, and it is not in needs-setup.json. A Recovered page can stay in its closed list for up to 3 days. After a token is fixed, its page stays Fix now for up to 3 days (see the rulings).
+- **What staff will see:** the red "Needs setup (N pages)" becomes "Chatblast problems: N pages to fix", or a calm "no page to fix now". Each Send failed page has a status, its 24 h and 3-day numbers, the main error, what to do, and the last failed and last sent times. Recovered and Not set up are closed lists. "Fix" becomes "Open settings" and goes to the same place. A page that is Fix now only because of the 24 h numbers is new in the box, and it is not in needs-setup.json. A Recovered page can stay in its closed list for up to 3 days. After a token is fixed, its page stops being Fix now because of the token at the first build after a message is sent. It is still in the box with its normal status, such as Recovered, until its token failures are more than 3 days old.
 - **Files the Incepxion cherry-pick touches:**
   - Changed: `app/Services/ChatblastNeedsSetup.php`, `app/Http/Controllers/ChatblastController.php`, `app/Http/Controllers/PageSettingController.php`, `resources/views/chatblast/partials/needs-setup.blade.php`, `tests/Feature/Chatblast/ChatblastNeedsSetupTest.php`, `qa/stories.md`.
-  - New: `app/Services/ChatblastSendError.php`, `resources/views/chatblast/partials/needs-setup-page.blade.php`, `tests/Feature/Chatblast/ChatblastFailedPercentTest.php`, and the three `docs/specs/330-*` files.
+  - New: `app/Services/ChatblastSendError.php`, `resources/views/chatblast/partials/needs-setup-page.blade.php`, `tests/Feature/Chatblast/ChatblastFailedPercentTest.php`, and the four `docs/specs/330-*` files.
   - I did not look at Incepxion's code. `qa/stories.md` is the likeliest conflict. Check that its two controllers still call `list()` and `unreachable()` as 30efeeca does, and that its table has the `(status, created_at)` index. Nothing in the code is site-specific.
 - **Read-only check after the release** (use the app's own database connection, so the times match. `<now>` is the Manila time of the view, `<3 days ago>` is 3 days before it, and `<24 h ago>` is 24 hours before it):
   1. Run EXPLAIN only, on the chunk read. It should use `(status, created_at)`, with no "Using filesort" and nowhere near the whole table in `rows`:
      `EXPLAIN SELECT id, page_name, reason, steps, created_at, updated_at FROM botcake_messages WHERE status = 'failed' AND is_test = 0 AND created_at >= '<3 days ago>' ORDER BY created_at, id LIMIT 1000;`
-     Run EXPLAIN on the grouped query above as well, with real times. It should use an index that has created_at, not a scan of the whole table (`type` ALL).
+     Then run EXPLAIN on the other queries in item 3, with their values filled in. Item 3 gives the index each should use and what a bad plan looks like.
   2. Count the failed rows. This shows how many chunks one build reads:
      `SELECT /*+ MAX_EXECUTION_TIME(15000) */ status, COUNT(*) FROM botcake_messages WHERE status IN ('failed','field_mismatch') AND created_at >= '<3 days ago>' GROUP BY status;`
   3. Open /chatblast and /chatblast/page-settings. The heading and numbers should be the same on both when opened within a minute, and the box should be closed. Open it and the two lists, also on a phone and with the keyboard. Click nothing that sends.

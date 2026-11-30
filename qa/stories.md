@@ -5430,16 +5430,19 @@ Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = fail
 | S-330.1.2 | edge | Test rows and rows never tried (skipped, ready, queued, sending, no_psid, cancelled, no_config) are in neither number; broadcasts count like any other message (no query filters by kind); "PAGE  ALPHA " and "page alpha" are one page | `test_S_330_1_2_*` | 2026-11-30 pass (full suite, dcf8d721) |
 | S-330.1.3 | edge | Exactly 24 h and exactly 3 days old is in, one second older is out, also when "now" has microseconds; `no tries`, `0%`, `<0.1%`, `0.1%`, `9.9%`, `10.0%`, 99.96% → `99.9%`, `100%` | `test_S_330_1_3_*` (2 tests) | 2026-11-30 pass (full suite, dcf8d721) |
 | S-330.1.4 | edge | #551 and #100 in the flow or the write step → in the tries and in "can't be reached", never in failed; a page with only these is not shown | `test_S_330_1_4_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.1.5 | edge | 9.95% to 9.99% → `9.9%`, and the page is not Fix now; exactly 10% → `10.0%`; 10.0% or more only when the limit is reached | `test_S_330_1_5_*` | 2026-11-30 pass (chatblast tests only, b665f1d9) |
 
 ### S-330.2 Status (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-330.2.1 | happy | One page for each status; 4 and 5 tries; 9.9% and 10%; 4 of 4 and 5 of 5 in the last hour; a send in the same second as the failure is not "after", one second later is; a row created earlier but failed again later counts by its updated_at | `test_S_330_2_1_*` | 2026-11-30 pass (full suite, dcf8d721) |
-| S-330.2.2 | edge | An invalid token (even from 50 hours ago, with 200 sends since) and 5 of 5 failed in the last hour (5% in 24 h) → Fix now; an unreachable customer in that hour → not "all failed" | `test_S_330_2_2_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.2.2 | edge | An invalid token (even from 50 hours ago, with 200 sends before it and none after) and 5 of 5 failed in the last hour (5% in 24 h) → Fix now; an unreachable customer in that hour → not "all failed" | `test_S_330_2_2_*` | 2026-11-30 pass (chatblast tests only, b665f1d9) |
 | S-330.2.3 | edge | 36% over 3 days, no failure in 24 h and sends after the last failure → Recovered; 14 of 16 failed in 24 h with a send after the last failure → Fix now | `test_S_330_2_3_*` | 2026-11-30 pass (full suite, dcf8d721) |
 | S-330.2.4 | edge | An old failure, then only unreachable customers or unknown results (2 or 20 of them) → Not enough data | `test_S_330_2_4_*` | 2026-11-30 pass (full suite, dcf8d721) |
 | S-330.2.5 | edge | 1 of 10 in 24 h, 1 of 510 in 3 days → not in `list()`, shown as Fix now | `test_S_330_2_5_*` | 2026-11-30 pass (full suite, dcf8d721) |
 | S-330.2.6 | unchanged | `list()`, `unreachable()` and needs-setup.json → the same rows, order and shape as 30efeeca | `test_S_330_2_6_*` (also passes on 30efeeca) | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.2.7 | edge | A token failure, then a message sent one second later → the token no longer makes the page Fix now; sent in the same second, sent before it, no sent message in the 3 days, only unknown results or a test send after it, failed again after the last send, or a retried row (by updated_at) → Fix now; a send counts by its sent_at | `test_S_330_2_7_*` | 2026-11-30 pass (chatblast tests only, b665f1d9) |
+| S-330.2.8 | edge | A message was sent after the token failure → the other rules give Fix now (10%, or 5 of 5 in the last hour), Not enough data, Watch or Recovered; `list()` and the JSON still have each page | `test_S_330_2_8_*` | 2026-11-30 pass (chatblast tests only, b665f1d9) |
 
 ### S-330.3 Error (P1)
 | Case | Type | Given / When / Then | Test | Last run |
@@ -5447,6 +5450,7 @@ Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = fail
 | S-330.3.1 | happy | Each row of the error table → its label and action: in a JSON string, an array or the reason, in the flow, write or read step; the first match wins; no steps, or steps that are not a list → no error in the build | `test_S_330_3_1_*` | 2026-11-30 pass (full suite, dcf8d721) |
 | S-330.3.2 | edge | The most common error of 24 h wins over a more common one of 3 days; none in 24 h → the 3 days; a tie → the newest failure; Recovered → the label and "The page is sending again.", no action | `test_S_330_3_2_*` | 2026-11-30 pass (full suite, dcf8d721) |
 | S-330.3.3 | negative | Made-up customer data, a token, a URL, HTML and a 13-digit number in an answer or a reason → none of it on either screen or in the cached data; a successful read-back answer (whole or cut) is not an error; a page name with HTML is escaped | `test_S_330_3_3_*` | 2026-11-30 pass (full suite, dcf8d721) |
+| S-330.3.4 | edge | The token makes the page Fix now → `Token is invalid` and its action, even when another error is more common; sent after the token failure → the normal rule (Recovered: the label only) | `test_S_330_3_4_*` | 2026-11-30 pass (chatblast tests only, b665f1d9) |
 
 ### S-330.4 Screen (P1)
 | Case | Type | Given / When / Then | Test | Last run |
