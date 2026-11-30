@@ -694,6 +694,99 @@ class PagesScreenPartsTest extends PagesScreenTestCase
         $this->assertSame(array_fill(0, 4, 'All values pass'), $got['all']);
     }
 
+    public function test_S_337_M_names_that_every_object_has_are_not_taken_from_it(): void
+    {
+        $got = $this->screen(<<<'JS'
+            const S = start();
+            await shown(S, 'A', '__proto__', 'constructor');
+            await part(S, 'stats').answer(stats(5, 'A'));
+            await part(S, 'checks').answer({A: good});
+            await S.advance(50);
+            const missing = ['__proto__', 'constructor'].map(p => [S.today(p), S.check(p).slice(0, 8)]);
+
+            // The only listed page has such a name: any other answer is a failed part.
+            const T = start();
+            await shown(T, 'constructor');
+            await part(T, 'stats').answer({message: 'maintenance'});
+            await T.advance(5000);
+            await part(T, 'stats').answer({message: 'maintenance'});
+            await T.advance(50);
+            out({missing, only: T.today('constructor'), line: T.q('#list-parts').textContent.startsWith('Chats today and Last chat: Unavailable')});
+            JS);
+        $this->assertSame([['Unavailable', 'Checking'], ['Unavailable', 'Checking']], $got['missing']);
+        $this->assertSame(['Unavailable', true], [$got['only'], $got['line']]);
+    }
+
+    public function test_S_337_M_a_page_missing_from_a_newer_stats_answer_never_keeps_its_old_number(): void
+    {
+        $got = $this->screen(<<<'JS'
+            const S = start();
+            await shown(S, 'A', 'Z');
+            await ready(S, all(good, 'A', 'Z'), 'A', 'Z');
+            const before = S.today('A');
+            S.cell('Z', 'price').click();
+            S.paste(S.cell('Z', 'price'), '1');
+            await S.advance(50);
+            S.$('bar-save').click();
+            await S.settle();
+            await S.one('/chatbot/cells').answer({saved: 1, unchanged: 0, skipped: 0, pages: 1, undo: [{page_name: 'Z', key: 'price', value: '100'}]});
+            await S.one('/chatbot/data').answer(list('A', 'Z'));
+            await S.advance(50);
+            const kept = S.today('A');
+            await part(S, 'stats').answer(stats(9, 'Z'));
+            await S.advance(50);
+            out({before, kept, A: S.today('A'), Z: S.today('Z'), retry: S.qa('#list-parts button').map(b => b.getAttribute('data-part'))});
+            JS);
+        $this->assertSame(['1', '1', 'Unavailable', '9', ['stats']], array_values($got));
+    }
+
+    public function test_S_337_M_the_queue_waits_for_a_persons_new_ads_retry_when_checks_arrives_during_it(): void
+    {
+        $got = $this->screen(<<<'JS'
+            const S = start();
+            await shown(S, row('A', 'ad'), 'B');
+            await part(S, 'stats').answer(stats(1, 'A', 'B'));
+            await part(S, 'checks').answer({}, 500);
+            await S.advance(50);
+            await part(S, 'new_ads').answer({}, 429);
+            await S.advance(5000);
+            await part(S, 'checks').answer({}, 500);
+            await S.advance(50);
+            S.row('A').querySelector('[data-retry]').click();
+            await S.settle();
+            S.qa('#list-parts button').find(b => b.getAttribute('data-part') === 'checks').click();
+            await S.settle();
+            await part(S, 'checks').answer({A: good, B: null});
+            await S.advance(50);
+            const during = S.open('/chatbot/check').length;
+            await part(S, 'new_ads').answer({A: ok(1)});
+            await S.advance(50);
+            out({during, after: S.open('/chatbot/check').map(s => s.page)});
+            JS);
+        $this->assertSame([0, ['B']], array_values($got));
+    }
+
+    public function test_S_337_B11_the_line_of_a_retry_is_there_also_without_the_focus(): void
+    {
+        $got = $this->screen(<<<'JS'
+            const S = start();
+            await shown(S, 'A');
+            await part(S, 'stats').answer(stats(1, 'A'));
+            await part(S, 'checks').answer({}, 500);
+            await S.advance(5000);
+            await part(S, 'checks').answer({}, 500);
+            await S.advance(50);
+            S.qa('#list-parts button')[0].click(); // without moving the focus
+            await S.settle();
+            const line = S.q('#list-parts [data-line="checks"]');
+            const during = [line?.textContent ?? null, line?.getAttribute('tabindex') ?? null, S.$('list-parts').classList.contains('hidden')];
+            await part(S, 'checks').answer(all(good, 'A'));
+            await S.advance(50);
+            out({during, after: [S.$('list-parts').textContent, S.$('list-parts').classList.contains('hidden')]});
+            JS);
+        $this->assertSame([['Check: Calculating...', '-1', false], ['', true]], array_values($got));
+    }
+
     public function test_S_337_M_the_late_answer_of_a_replaced_check_run_does_not_touch_the_run_that_replaced_it(): void
     {
         $got = $this->screen(<<<'JS'
