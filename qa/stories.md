@@ -5578,3 +5578,57 @@ Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = fail
 | S-336.4.1 | happy | The queries and cache store calls are those of 2d2a3531's code, in the same order; only a slow request adds one `add`. The time: at most 2% or 50 ms more on average | `test_S_336_4_1_*` and `tests/perf/pages336.php cost` | 2026-11-30 (the result of spec 336) |
 | S-336.4.2 | happy | 180 pages (60 Ad-based) on a throwaway MySQL: a cold load, a second one within 120 s, and one after the caches expire → the full numbers of each | `tests/perf/pages336.php load` | 2026-11-30 (the result of spec 336) |
 | S-336.4.3 | happy | The query count of the spec 207 test with Ad-based pages; the timer's query counts equal those of a listener for the whole call | `test_S_336_4_3_*` and the result of spec 336 | 2026-11-30 (the result of spec 336) |
+## Slice 337 – Chatbot pages list shows first
+
+### S-337.1 The list shows first (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-337.1.1 | happy | `?first=1` with Ad-based and Page-based pages → today's rows without `today`, `last_chat`, `check` and `ad_new`, in the same order, plus `later: true`. No query or cache key of stats, prints, saved checks or new ads | `PagesListFastTest::test_S_337_1_1_*` | 2026-12-01 pass |
+| S-337.1.2 | happy | Without `first` → the bytes of the base code, cold and warm; the spec 207 JSON is unchanged | `test_S_337_1_2_*`, `ChatbotDataSpeedTest` | 2026-12-01 pass |
+| S-337.1.3 | happy | Every part held back → the table can be used, and the four values say `Calculating...` | `PagesListFastScriptTest::test_S_337_1_3_*`, `tests/perf/browser337.mjs` | 2026-12-01 pass |
+| S-337.1.4 | negative | Every part fails → the list and filters still work, the values say `Unavailable`, and no Check runs by itself. Saving is checked while the parts are held back, not after they fail | `test_S_337_1_4_*` (Node), `browser337.mjs` | 2026-12-01 pass; saving after a failure not tested in a browser |
+| S-337.1.5 | edge | No page, 180 pages, unusual page names; another value of `first` gives the full answer | `test_S_337_1_5_*` | 2026-12-01 pass |
+
+### S-337.2 The later parts (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-337.2.1 | happy | The three parts and the first answer together → the full answer | `test_S_337_2_1_*` | 2026-12-01 pass |
+| S-337.2.2 | happy | 0 new ads, some, Page-based, and changed to Page-based in between → `ok` with the number, or `not_ad` | `test_S_337_2_2_*` | 2026-12-01 pass |
+| S-337.2.3 | negative | No access, signed out, a bad part, 0 or 6 names, a repeated, non-text, unlisted or broken name → the present status or 422, and nothing is calculated. No outside call | `test_S_337_2_3_*` (2) | 2026-12-01 pass |
+| S-337.2.4 | edge | A second request while the first calculates a page → `pending`; a stuck lock ends by itself; a failing lock or cache → `failed`, nothing calculated | `test_S_337_2_4_*` (3 runs), and five people in `tests/perf/pages337.mjs people 5` | 2026-12-01 pass; 4 runs, no page calculated twice at once |
+| S-337.2.5 | edge | No page starts from 3 s; 10 s for all reads of a page; a timeout is `failed`, kept for 60 s, and never saved as a missing table; the real MySQL limit and its reset | `test_S_337_2_5_*` (3), `tests/perf/pages337.php limits` | 2026-12-01 pass |
+| S-337.2.6 | edge | An ad group or setting that changes between parts → the next load is right, and no count is cached | `test_S_337_2_6_*` | 2026-12-01 pass |
+| S-337 log | edge | A part of 10 s or more → one line per part every 60 s with only the allowed fields; an exception's class only; a failed log changes nothing. The timer line of the first answer shows 0 for the steps that didn't run | `PagesListFastTest::test_S_337_timer_*` (5 runs) | 2026-12-01 pass |
+
+### S-337.3 The browser's order and late answers (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-337.3.1 | happy | The table, then stats and checks, then new ads (at most 5 pages a request, one at a time, visible first), then only the missing Checks; long names make smaller requests | `PagesListFastScriptTest::test_S_337_3_1_*` (2), `browser337.mjs` (order) | 2026-12-01 pass |
+| S-337.3.2 | negative | `checks` fails → no automatic Check until a good answer after Retry | `test_S_337_3_2_*` | 2026-12-01 pass |
+| S-337.3.3 | edge | A pending page: 6 tries in all, 5 s apart, then `Unavailable`; Retry asks only that page. 401, 403, 419 and 429 aren't retried automatically and show a message | `test_S_337_3_3_*` (5 runs) | 2026-12-01 pass |
+| S-337.3.4 | edge | Two loads in every possible order of answers, with and without aborted requests, errors and retries → only the newer one shows. A person's Check is never replaced by an older saved one | `test_S_337_3_4_*` (4) | 2026-12-01 pass |
+| S-337.3.5 | edge | Typing, focus, the Ad groups panel, the ticked page and scroll stay while the parts arrive; each part paints only its own cells. An open filter menu wasn't tested | `test_S_337_3_5_*` (2), `browser337.mjs` | 2026-12-01 pass; open filter menu not tested |
+| S-337.3.6 | edge | The Check filter keeps pages without a value visible and says so; no sort uses the four values | `test_S_337_3_6_*` | 2026-12-01 pass (Node; not in a browser) |
+| S-337.3.7 | edge | An old tab with the new server; a new tab with an old server (no `later`) uses the full answer and never calls the new route | `test_S_337_3_7_*` (2) | 2026-12-01 pass |
+
+### S-337.4 One settings snapshot (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-337.4.1 | happy | The clock passes 2 s between steps and pages → the same settings reads, queries and lock tries as with a still clock | `PageSettingsSnapshotTest::test_S_337_4_1_*` (2), `PagesListFastTest::test_S_337_4_1_*`, `pages337.php waits` | 2026-12-01 pass |
+| S-337.4.2 | happy | None, some or all of the settings in the cache → the same values | `test_S_337_4_2_*` | 2026-12-01 pass |
+| S-337.4.3 | edge | Another process holds the fill lock → no wait for a page that `preload()` found, and one wait for a page it didn't find | `test_S_337_4_3_*`, `pages337.php waits` | 2026-12-01 pass |
+| S-337.4.4 | negative | A result, an exception, a refusal, nested and repeated use → the snapshot ends, and another request never sees it | `test_S_337_4_4_*`, `PagesListFastTest::test_S_337_4_1_*` | 2026-12-01 pass |
+| S-337.4.5 | edge | A write or `forget()` during a snapshot, then a commit or rollback → the present rules, and nothing rolled back stays | `test_S_337_4_5_*` (2) | 2026-12-01 pass |
+
+### S-337.5 The same prints, without reading the history each time (P2) – STOPPED, not built
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-337.5.1 to S-337.5.4 | happy, edge | Stopped by the spec's own rule: a write to another spelling of a page doesn't clear the saved print. The proof and options are in the result of spec 337 | `tests/perf/prints337.php` (the proof only) | not built, not tested |
+
+### S-337.6 Speed and load (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-337.6.1 | happy | 180 pages on a throwaway MySQL: the base and the new answers, cold, expired and repeat, 20 rounds each → averages, maximums, and counts over 10, 30 and 60 s | `tests/perf/pages337.mjs speed`, `report` | 2026-12-01 (the result of spec 337) |
+| S-337.6.2 | happy | The first answer: 2 s or less on average and 5 s at most, on this computer, in each case | `pages337.mjs report` | 2026-12-01 met |
+| S-337.6.3 | edge | A 5 s step adds only that delay; five people never calculate one page twice at once | `pages337.mjs delay 3`, `people 5` | 2026-12-01 met; every value is slower for five people (the result) |
+| S-337.6.4 | edge | The final SQL and plans of the first answer | `pages337.php explain` | 2026-12-01 (the result of spec 337) |
