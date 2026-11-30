@@ -196,6 +196,21 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         $this->assertStringContainsString('0 left', $this->fill());
     }
 
+    public function test_S_334_4_2_a_step_that_cannot_be_saved_ends_the_run_instead_of_being_read_again(): void
+    {
+        $this->seedDataset();
+        config(['owner_private.save_wait' => 0]);
+        $lock = Cache::lock('owner_private:days:save:orders', 60);
+        $this->assertTrue($lock->get());
+        $line = null;
+        $heavy = $this->heavy(function () use (&$line) { $line = $this->fill(['--seconds' => 20], 1); });
+        $this->assertStringContainsString('failed: the orders days could not be saved', $line);
+        $this->assertSame(['2026-10-30', '2026-11-01', '2026-11-02'], self::dates($heavy), 'one step');
+        $this->assertSame(150, $this->missing());
+        $lock->release();
+        $this->assertStringContainsString('150 read, 0 left', $this->fill());
+    }
+
     public function test_S_334_4_2_what_counts_as_busy(): void
     {
         config(['owner_private.fill_max_queries' => 6, 'owner_private.fill_max_jobs' => 5]);

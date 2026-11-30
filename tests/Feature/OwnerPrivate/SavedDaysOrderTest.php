@@ -3,6 +3,7 @@
 namespace Tests\Feature\OwnerPrivate;
 
 use App\Services\OwnerPrivate\SummaryDays;
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Cache\Events\RetrievingKey;
 use Illuminate\Cache\Events\WritingManyKeys;
 use Illuminate\Support\Facades\Cache;
@@ -287,6 +288,27 @@ class SavedDaysOrderTest extends SavedDaysTestCase
         $res = $this->open($query)->assertOk();
         $this->assertSame('updating', $res->json('update.state'));
         $this->assertSame($res->json('update.total') - 30, $res->json('update.ready'));
+    }
+
+    public function test_S_334_2_3_numbers_read_without_a_mark_are_never_current(): void
+    {
+        $query = $this->ready();
+        // The cache drops the day's mark as soon as a read has made it, so the read has none, and later there is none.
+        $mark = 'owner_private:daytok:ads:' . self::ADS_DAY;
+        Cache::forget($mark);
+        $drops = 0;
+        Event::listen(KeyWritten::class, function ($e) use ($mark, &$drops) {
+            if ($e->key === $mark && ++$drops) Cache::forget($mark);
+        });
+        $this->open($query)->assertOk();
+        $this->assertStringContainsString(': 1 read', $this->warm()[0]);
+        $this->assertSame(1, $drops);
+        $this->assertNull(Cache::get($mark));
+
+        $this->addSpend(5000);   // a change whose mark is lost as well
+        $res = $this->open($query)->assertOk();
+        $this->assertSame('updating', $res->json('update.state'));
+        $this->assertNull(Cache::get(self::entryKey('ads', self::ADS_DAY))['t']);
     }
 
     public function test_S_334_2_3_a_mark_the_cache_refused_makes_every_day_be_read_again(): void

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spec 334 status line</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e2e8f0; color: #0f172a; font-family: system-ui, "Segoe UI", sans-serif; font-size: 13px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 4px; }
+  p { margin: 0 0 8px; color: #334155; line-height: 1.5; }
+  .page { background: #fff; border: 1px solid #94a3b8; overflow-x: auto; }
+  .bar { background: #1e293b; color: #e2e8f0; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .bar b { margin-right: auto; }
+  .bar span { border: 1px solid #475569; border-radius: 6px; padding: 3px 9px; font-size: 12px; }
+  /* The same style as the line in private.blade.php. */
+  .status { box-sizing: border-box; min-height: 28px; padding: 4px 16px; font-size: 12px; line-height: 20px; color: #475569; }
+  .status .failed { color: #b91c1c; font-weight: 600; }
+  .status button, .error button { margin-left: 8px; padding: 0 10px; border: 1px solid #b91c1c; border-radius: 6px; background: #fff; color: #b91c1c; font: inherit; }
+  table { width: 100%; border-collapse: collapse; }
+  th { background: #1e293b; color: #e2e8f0; text-align: right; padding: 6px 12px; font-size: 11px; white-space: nowrap; }
+  td { text-align: right; padding: 7px 12px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  tr.total td { font-weight: 700; background: #f1f5f9; }
+  td.only { text-align: center !important; padding: 40px; color: #64748b; white-space: normal; }
+  td.error { color: #b91c1c; }
+</style>
+</head>
+<body>
+<main>
+  <h1>/owner/private: the status line in each state</h1>
+  <p>This is a static preview. All numbers and names are made up. Only the line between the dark bar and the table is new, and it keeps its height in every state, so the table doesn't move. Times are in Manila time.</p>
+
+  <h2>1. Fresh</h2>
+  <p>Every day is saved and up to date. It takes one request and reads nothing.</p>
+  <div class="page">
+    <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span></div>
+    <div class="status"><span>Updated 2026-11-29 10:07</span></div>
+    <table>
+      <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
+      <tr><td>Pahina Alpha</td><td>1 x Zorblat Lamp</td><td>₱41,250</td><td>312</td><td>246</td></tr>
+      <tr><td>Pahina Beta</td><td>2 x Quillex Fan</td><td>₱28,900</td><td>187</td><td>151</td></tr>
+      <tr class="total"><td>TOTAL</td><td></td><td>₱70,150</td><td>499</td><td>397</td></tr>
+    </table>
+  </div>
+
+  <h2>2. Updating</h2>
+  <p>Every day is saved, but some days were changed or are old, or Refresh was clicked. The last saved numbers show at once. The page asks every 5 seconds and replaces all of them once, when the new ones are complete.</p>
+  <div class="page">
+    <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span></div>
+    <div class="status"><span>Updating... numbers as of 2026-11-29 09:41</span></div>
+    <table>
+      <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
+      <tr><td>Pahina Alpha</td><td>1 x Zorblat Lamp</td><td>₱40,600</td><td>305</td><td>240</td></tr>
+      <tr><td>Pahina Beta</td><td>2 x Quillex Fan</td><td>₱28,400</td><td>183</td><td>148</td></tr>
+      <tr class="total"><td>TOTAL</td><td></td><td>₱69,000</td><td>488</td><td>388</td></tr>
+    </table>
+  </div>
+
+  <h2>3. The update failed</h2>
+  <p>A read failed, the request failed, or there was no progress for 5 minutes. The numbers stay. "Try again" loads normally.</p>
+  <div class="page">
+    <div class="bar"><b>Summary</b><span>2026-10-30</span><span>2026-11-28</span><span>Refresh</span></div>
+    <div class="status"><span class="failed">Could not update. Numbers as of 2026-11-29 09:41.</span><button type="button">Try again</button></div>
+    <table>
+      <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
+      <tr><td>Pahina Alpha</td><td>1 x Zorblat Lamp</td><td>₱40,600</td><td>305</td><td>240</td></tr>
+      <tr><td>Pahina Beta</td><td>2 x Quillex Fan</td><td>₱28,400</td><td>183</td><td>148</td></tr>
+      <tr class="total"><td>TOTAL</td><td></td><td>₱69,000</td><td>488</td><td>388</td></tr>
+    </table>
+  </div>
+
+  <h2>4. A day never had numbers</h2>
+  <p>As now: no rows and no totals until every day has numbers. The status line is empty.</p>
+  <div class="page">
+    <div class="bar"><b>Summary</b><span>2026-08-01</span><span>2026-08-30</span><span>Refresh</span></div>
+    <div class="status"></div>
+    <table>
+      <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
+      <tr><td class="only" colspan="5">Calculating… (64% ready)</td></tr>
+    </table>
+  </div>
+
+  <h2>5. The first load failed and there is nothing to show</h2>
+  <p>As now: the error is in the table, and numbers of another range never stay. The status line is empty.</p>
+  <div class="page">
+    <div class="bar"><b>Summary</b><span>2026-08-01</span><span>2026-08-30</span><span>Refresh</span></div>
+    <div class="status"></div>
+    <table>
+      <tr><th>Page</th><th>Item</th><th>Adspent</th><th>Orders</th><th>Proceed</th></tr>
+      <tr><td class="only error" colspan="5">Could not load the summary (HTTP 504, the server took too long). <button type="button">Try again</button></td></tr>
+    </table>
+  </div>
+</main>
+</body>
+</html>

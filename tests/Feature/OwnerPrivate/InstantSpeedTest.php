@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Storage;
 /**
  * Spec 334, S-334.6: an open with every day saved is fast, makes no heavy query, and uses a fixed number of cache
  * calls and file reads, however many rows the days have. With OWNER_PRIVATE_334_SPEED=full it runs on more data than
- * spec 326 was measured on (60 pages, 477,000 orders, 368,000 parcels, 4,000 ad spend rows; some minutes) and prints
+ * spec 326 was measured on (60 pages, 491,000 orders, 368,000 parcels, 3,960 ad spend rows; some minutes) and prints
  * the times; otherwise on a small share of the same data.
  */
 class InstantSpeedTest extends SavedDaysTestCase
@@ -91,7 +91,7 @@ class InstantSpeedTest extends SavedDaysTestCase
         ini_set('memory_limit', '4G');
         Storage::fake('local');
         config(['owner_private.files' => true]);
-        $this->seedBig(60, $this->full() ? 122 : 4);
+        $this->seedBig(60, $this->full() ? 124 : 4);
         $query = self::views()['ceo-30'][1];
         $t = microtime(true);
         $this->summary('CEO', $query)->assertOk();

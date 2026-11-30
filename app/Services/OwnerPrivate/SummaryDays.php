@@ -686,6 +686,10 @@ class SummaryDays
                     self::endReading($reading);
                 }
                 if ($n === null) return ['read' => 0, 'left' => $left, 'stop' => "failed: the $p read"];
+                // Days that were read but not saved would be read again by every next step.
+                if ($n > 0 && in_array(null, $this->saved([$p => $run])[$p], true)) {
+                    return ['read' => $n, 'left' => $left, 'stop' => "failed: the $p days could not be saved"];
+                }
                 if ($n > 0) return ['read' => $n, 'left' => $left - $n, 'stop' => null];
                 $left -= count($missing[$p]);   // the part's tables are not there
             }
