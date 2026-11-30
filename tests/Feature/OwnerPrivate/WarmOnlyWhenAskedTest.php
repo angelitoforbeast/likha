@@ -50,12 +50,6 @@ class WarmOnlyWhenAskedTest extends SummaryDaysTestCase
         return $lines;
     }
 
-    /** The day has no numbers any more (since spec 334 a changed day still has its saved ones). */
-    private function forget(string $part, string $day): void
-    {
-        $this->assertTrue(Cache::forget("owner_private:day:v2:$part:$day"), "$part $day was saved");
-    }
-
     private function later(int $minutes, int $seconds = 0): void
     {
         Carbon::setTestNow(Carbon::now()->addMinutes($minutes)->addSeconds($seconds));
@@ -136,7 +130,7 @@ class WarmOnlyWhenAskedTest extends SummaryDaysTestCase
         $query = $this->ready();
 
         foreach (['/owner/private' => ['async' => 1], 'the /item pages' => []] as $who => $extra) {
-            $this->forget('ads', '2026-11-20');
+            SummaryDays::touch(['ads'], ['2026-11-20']);
             $this->assertSame('miss', $this->summary('CEO', $query + $extra)->assertOk()->json('_cache'), $who);
             $this->assertSame([self::DEFAULT_LABEL], array_keys(SummaryDays::wanted()), $who);
             Cache::forget('owner_private:days:wanted');
@@ -144,7 +138,7 @@ class WarmOnlyWhenAskedTest extends SummaryDaysTestCase
 
         // Not read on the request: the answer is 202 and the range is asked for too.
         config(['owner_private.inline_seconds' => 0]);
-        $this->forget('ads', '2026-11-20');
+        SummaryDays::touch(['ads'], ['2026-11-20']);
         $this->open($query)->assertStatus(202);
         $this->assertSame([self::DEFAULT_LABEL], array_keys(SummaryDays::wanted()));
     }
@@ -155,7 +149,7 @@ class WarmOnlyWhenAskedTest extends SummaryDaysTestCase
         // Every day but one is read again later, so only Nov 20's ad spend is old.
         $this->later((int) config('owner_private.fresh_minutes'), 1);
         foreach (SummaryDays::need(self::START, self::END) as $part => $days) {
-            foreach ($days as $d) if ($part !== 'ads' || $d !== '2026-11-20') $this->forget($part, $d);
+            SummaryDays::touch([$part], $part === 'ads' ? array_diff($days, ['2026-11-20']) : $days);
         }
         $this->summary('CEO', $query)->assertOk();
 
@@ -171,17 +165,16 @@ class WarmOnlyWhenAskedTest extends SummaryDaysTestCase
         $this->assertSame([], SummaryDays::wanted());
     }
 
-    public function test_S_332_1_3_today_asks_by_age_since_spec_334_and_the_days_before_recheck_days_do_not(): void
+    public function test_S_332_1_3_today_and_the_days_before_recheck_days_do_not_ask_by_age(): void
     {
-        // Today was read on the request itself when older than today_seconds. Now its saved numbers show and it is
-        // asked for, like any other old day.
+        // Today is read on the request itself when older than today_seconds.
         $this->seedDataset();
         [, $today] = self::views()['ceo-30-today'];
         $this->summary('CEO', $today)->assertOk();
         Cache::forget('owner_private:days:wanted');
         $this->later(3);
-        $this->assertSame('hit', $this->open($today)->assertOk()->json('_cache'));
-        $this->assertSame([self::DEFAULT_LABEL . '|' . self::TODAY], array_keys(SummaryDays::wanted()));
+        $this->assertSame('miss', $this->open($today)->assertOk()->json('_cache'));
+        $this->assertSame([], SummaryDays::wanted());
 
         // A range whose days are all before recheck_days is kept until touched.
         $old = ['start_date' => '2026-08-01', 'end_date' => '2026-08-03'];

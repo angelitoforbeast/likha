@@ -97,6 +97,7 @@ class InstantPageTest extends SummaryDaysTestCase
             $this->assertStringContainsString('async=1', $s['lastUrl']);
             $this->assertStringNotContainsString('refresh', $s['lastUrl']);
         }
+        foreach ($done['urls'] as $url) $this->assertStringContainsString('saved=1', $url, 'the server gives saved numbers only to a page that can say how old they are');
         $this->assertSame(['New', 'Newer'], $done['names']);
         $this->assertSame([2], $done['rowSets'], 'replaced once, never emptied');
         $this->assertSame([], $done['loadingSets']);
@@ -105,19 +106,42 @@ class InstantPageTest extends SummaryDaysTestCase
         $this->assertSame([4, 0, false], [$done['fetches'], $done['scrolls'], $done['reloaded']]);
     }
 
-    public function test_S_334_5_1_numbers_that_changed_again_show_and_the_page_goes_on_asking_with_their_since(): void
+    public function test_S_334_5_1_after_one_complete_new_answer_the_page_stops_asking_also_when_a_day_changed_again(): void
     {
-        [, $second, $third] = $this->page([
+        [, $second, $third, $hour, $again, $done] = $this->page([
             self::numbers(['Old'], 'updating', '2026-11-29 10:00', '100'),
-            self::numbers(['Newer'], 'updating', '2026-11-29 10:05', '200'),
+            self::numbers(['Newer'], 'newer', '2026-11-29 10:05', '100'),
+            self::numbers(['Newer'], 'updating', '2026-11-29 10:05', '300'),
             self::numbers(['Newest'], 'fresh', '2026-11-29 10:06'),
-        ], ['load', 'timers', 'timers']);
+        ], ['load', 'timers', 'timers', 'timers', 'refresh', 'timers']);
 
-        $this->assertSame([['Newer'], 'Updating... numbers as of 2026-11-29 10:05'], [$second['names'], $second['text']]);
-        $this->assertCount(1, $second['timers']);
-        $this->assertGreaterThan(self::POLL, $second['timers'][0], 'less often when days keep changing');
-        $this->assertStringContainsString('since=200', $third['lastUrl']);
-        $this->assertSame([['Newest'], 'Updated 2026-11-29 10:06', []], [$third['names'], $third['text'], $third['timers']]);
+        foreach ([$second, $third, $hour] as $s) {
+            $this->assertSame([['Newer'], 'Numbers as of 2026-11-29 10:05. Newer changes: press Refresh.'], [$s['names'], $s['text']]);
+            $this->assertSame([2, []], [$s['fetches'], $s['timers']], 'nothing more is asked');
+            $this->assertFalse($s['tryAgain']);
+        }
+        $this->assertStringContainsString('refresh=1', $again['urls'][2]);
+        $this->assertSame('Updating... numbers as of 2026-11-29 10:05', $again['text'], 'Refresh starts one new update');
+        $this->assertSame(['Updated 2026-11-29 10:06', []], [$done['text'], $done['timers']]);
+    }
+
+    public function test_S_334_5_1_calculating_and_the_update_after_it_ask_with_one_number(): void
+    {
+        $calculating = fn (string $since) => ['status' => 202, 'body' => ['status' => 'calculating', 'ready' => 4, 'total' => 10, 'update' => ['since' => $since]]];
+        [$first, , , $updating, $done] = $this->page([
+            $calculating('100'), $calculating('100'), $calculating('777'),
+            self::numbers(['Old'], 'updating', '2026-11-29 10:00', '100'),
+            self::numbers(['New'], 'newer', '2026-11-29 10:03', '100'),
+        ], ['load', 'timers', 'timers', 'timers', 'timers']);
+        $this->assertStringNotContainsString('asked', $first['lastUrl']);
+        foreach (array_slice($done['urls'], 1, 3) as $url) $this->assertStringContainsString('asked=100', $url);
+        $this->assertSame('Updating... numbers as of 2026-11-29 10:00', $updating['text']);
+        $this->assertStringContainsString('since=100', $done['lastUrl']);
+        $this->assertStringNotContainsString('asked', $done['lastUrl']);
+        $this->assertSame([], $done['timers']);
+        // A new load starts a new one.
+        $out = $this->page([$calculating('100'), $calculating('200')], ['load', 'load']);
+        $this->assertStringNotContainsString('asked', end($out)['lastUrl']);
     }
 
     public function test_S_334_5_1_fresh_numbers_are_one_request(): void
@@ -324,6 +348,46 @@ class InstantPageTest extends SummaryDaysTestCase
         $this->assertSame([['New'], 'Updated 2026-11-29 10:09'], [$done['names'], $done['text']]);
     }
 
+    public function test_S_334_5_6_a_snapshot_is_saved_only_from_fresh_rows_of_the_selected_range(): void
+    {
+        $fresh = self::numbers(['Now'], 'fresh', '2026-11-29 10:07', '500');
+        $ok = ['status' => 200, 'body' => ['ok' => true, 'id' => 1, 'view_url' => '/x']];
+
+        $out = $this->page([$fresh, $ok], ['load', 'snapshot']);
+        $this->assertSame(['', 1], [$out[0]['snapshotWhy'], $out[1]['posts']]);
+        $sent = $out[1]['postBodies'][0];
+        $this->assertSame(['state' => 'fresh', 'since' => '500'], $sent['update']);
+        $this->assertSame(['state' => 'fresh', 'updated_at' => '2026-11-29 10:07'], $sent['payload']['update'], 'the snapshot keeps how new its numbers are');
+
+        $notFresh = 'Save Snapshot works only when the line says "Updated".';
+        $cases = [
+            'before the first load' => [[], [], 'Save Snapshot: the numbers are still loading.'],
+            'updating'   => [[self::numbers(['Old'], 'updating', '2026-11-29 10:00')], ['load'], $notFresh],
+            'newer'      => [[self::numbers(['Old'], 'updating', '2026-11-29 10:00'), self::numbers(['N'], 'newer', '2026-11-29 10:00')], ['load', 'timers'], $notFresh],
+            'failed'     => [[self::numbers(['Old'], 'failed', '2026-11-29 10:00')], ['load'], $notFresh],
+            'a failed reload' => [[$fresh, ['status' => 500, 'body' => []]], ['load', 'load'], $notFresh],
+            'an old server'   => [[['status' => 200, 'body' => ['rows' => []]]], ['load'], $notFresh],
+            'calculating'     => [[['status' => 202, 'body' => ['status' => 'calculating', 'ready' => 1, 'total' => 2]]], ['load'], 'Save Snapshot: the numbers are still loading.'],
+            'loading'         => [[$fresh, $fresh + ['hold' => 'a']], ['load', 'start'], 'Save Snapshot: the numbers are still loading.'],
+            'another range chosen' => [[$fresh], ['load', 'range:2026-11-01:2026-11-02'], 'Save Snapshot: the rows are not of the selected dates.'],
+            'a load error'    => [[['status' => 500, 'body' => []]], ['load'], 'Save Snapshot: there are no numbers to save.'],
+        ];
+        foreach ($cases as $what => [$answers, $steps, $why]) {
+            $out = $this->page($answers, array_merge($steps ?: ['hide'], ['snapshot']));
+            $this->assertSame([$why, 0], [end($out)['snapshotWhy'], end($out)['posts']], $what);
+        }
+    }
+
+    public function test_S_334_5_6_the_button_is_disabled_and_says_why_on_both_pages(): void
+    {
+        foreach (['owner/private', 'item/index'] as $view) {
+            $source = file_get_contents(resource_path("views/$view.blade.php"));
+            $this->assertStringContainsString(':disabled="savingSnapshot || snapshotWhy() !== \'\'"', $source, $view);
+            $this->assertStringContainsString('aria-describedby="snapshotWhy"', $source, $view);
+            $this->assertSame(1, preg_match('/<span id="snapshotWhy"[^>]*x-text="snapshotWhy\(\)"/', $source), "$view: the reason is on the screen, not only in a tooltip");
+        }
+    }
+
     public function test_S_334_5_3_the_status_line_is_english_and_announced_politely(): void
     {
         $html = $this->html();
@@ -336,8 +400,8 @@ class InstantPageTest extends SummaryDaysTestCase
         $this->assertStringContainsString('x-text="updText()"', $line);
         $this->assertStringContainsString('Try again', $line);
         $this->assertStringContainsString('@click="retryLoad()"', $line);
-        $script = substr($html, strpos($html, 'updText(){'), 600);
-        foreach (['Updating... numbers as of ', 'Could not update. Numbers as of ', 'Updated '] as $text) {
+        $script = substr($html, strpos($html, 'updText(){'), 700);
+        foreach (['Updating... numbers as of ', 'Could not update. Numbers as of ', 'Updated ', '. Newer changes: press Refresh.'] as $text) {
             $this->assertStringContainsString($text, $script);
         }
     }
@@ -347,9 +411,6 @@ class InstantPageTest extends SummaryDaysTestCase
         $item = file_get_contents(resource_path('views/item/index.blade.php'));
         $this->assertStringContainsString('this.rows = j.rows||[];', $item);
         $this->assertStringNotContainsString("qs.set('async'", $item);
-        // After Refresh, /item doesn't say "Refreshed" while it shows the old numbers.
-        $this->assertStringContainsString("j.update && j.update.state !== 'fresh'", $item);
-        $this->assertStringContainsString('Updating... numbers as of ', $item);
         $photo = file_get_contents(resource_path('views/item/photo.blade.php'));
         $this->assertStringContainsString('(opJ.rows || []).forEach', $photo);
         $this->assertStringNotContainsString('async=1', $photo);

@@ -93,9 +93,10 @@ abstract class SavedDaysTestCase extends SummaryDaysTestCase
         Carbon::setTestNow(Carbon::now()->addMinutes($minutes)->addSeconds($seconds));
     }
 
+    /** The request of /owner/private. saved=1: the page can say how old its numbers are (a tab from before spec 334 can't). */
     protected function open(array $query, string $role = 'CEO'): \Illuminate\Testing\TestResponse
     {
-        return $this->summary($role, $query + ['async' => 1]);
+        return $this->summary($role, $query + ['async' => 1, 'saved' => 1]);
     }
 
     /** The page's own asking while its numbers are updating. */

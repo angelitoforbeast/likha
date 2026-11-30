@@ -4,6 +4,7 @@ namespace Tests\Feature\OwnerPrivate;
 
 use App\Console\Commands\OwnerPrivateFill;
 use App\Console\Commands\OwnerPrivateWarm;
+use App\Services\OwnerPrivate\QueryLimit;
 use App\Services\OwnerPrivate\QuietCheck;
 use App\Services\OwnerPrivate\SummaryDays;
 use Illuminate\Console\Scheduling\Schedule;
@@ -289,5 +290,130 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         $this->assertSame('5 4 * * *', $this->scheduled()[0]->expression);
         config(['owner_private.fill_time' => 'at night']);
         $this->assertSame('15 3 * * *', $this->scheduled()[0]->expression, 'a wrong time is the default one');
+    }
+
+    public function test_S_334_4_4_every_select_of_a_step_has_a_time_limit_that_is_put_back(): void
+    {
+        $this->assertLessThanOrEqual(120, (int) config('owner_private.fill_query_seconds'));
+        $this->assertLessThanOrEqual(450, (int) config('owner_private.fill_step_seconds') + (int) config('owner_private.fill_query_seconds'), 'a step, also with a last query that reaches its limit, is well below the 900 s of the locks');
+
+        $this->seedDataset();
+        $limits = new class {
+            public array $log = [];
+        };
+        $this->app->bind(QueryLimit::class, fn () => new class($limits) extends QueryLimit {
+            public function __construct(private object $limits)
+            {
+            }
+
+            protected function set(int $ms): mixed
+            {
+                $this->limits->log[] = ['set', $ms, DB::transactionLevel()];
+
+                return 'the old limit';
+            }
+
+            protected function restore(mixed $old): void
+            {
+                $this->limits->log[] = ['restore', $old, DB::transactionLevel()];
+            }
+        });
+        $seen = [];
+        DB::listen(function ($q) use (&$seen, $limits) {
+            if (self::names($q->sql, self::HEAVY) && $q->bindings && !str_contains($q->sql, 'sqlite_master')) $seen[] = [end($limits->log)[0] ?? 'none', DB::transactionLevel()];
+        });
+        $this->assertStringContainsString('0 left', $this->fill());
+        $this->assertNotEmpty($seen);
+        foreach ($seen as [$state, $level]) {
+            $this->assertSame('set', $state, 'every heavy SELECT of the fill runs under the limit');
+            $this->assertSame(1, $level, 'in a transaction: after a lost connection it is never run again without the limit');
+        }
+        $this->assertSame('restore', end($limits->log)[0], 'and the old limit is back');
+        $this->assertSame(array_fill(0, count($limits->log) / 2, ['set', 1000 * config('owner_private.fill_query_seconds'), 1]), array_values(array_filter($limits->log, fn ($l) => $l[0] === 'set')));
+        foreach (array_filter($limits->log, fn ($l) => $l[0] === 'restore') as $l) $this->assertSame('the old limit', $l[1]);
+
+        // No other read is limited.
+        $limits->log = [];
+        SummaryDays::touchAll(SummaryDays::PARTS);
+        $this->open(self::views()['ceo-30'][1]);
+        $this->warm();
+        Cache::flush();
+        $this->summary('CEO', self::views()['ceo-7'][1])->assertOk();
+        $this->assertSame([], $limits->log);
+    }
+
+    public function test_S_334_4_4_the_limits_of_each_database(): void
+    {
+        $sql = fn (string $driver) => QueryLimit::statements($driver, 60_000);
+        $this->assertSame(['SELECT @@SESSION.max_execution_time AS v', 'SET SESSION max_execution_time = 60000', 1], $sql('mysql'));
+        $this->assertSame(['SELECT @@SESSION.max_statement_time AS v', 'SET SESSION max_statement_time = 60', 1], $sql('mariadb'));
+        $this->assertSame(['SHOW statement_timeout', "SET statement_timeout = '60000ms'", 1], $sql('pgsql'));
+        $this->assertNull($sql('sqlite'));
+    }
+
+    public function test_S_334_4_4_a_limit_ends_the_run_cleanly(): void
+    {
+        $this->seedDataset();
+        // One query takes too long: MySQL ends it with error 3024.
+        foreach (['macro_output' => [150, 0], 'ads_manager_reports' => [120, 30], 'from_jnts' => [90, 30]] as $table => [$left, $read]) {
+            $on = true;
+            DB::connection()->beforeExecuting(function ($sql, $bindings) use ($table, &$on) {
+                if (!$on || !$bindings || !self::names($sql, [$table]) || str_contains($sql, 'sqlite_master')) return;
+                throw new \RuntimeException('Query execution was interrupted, maximum statement execution time exceeded');
+            });
+            $line = null;
+            $warned = $this->warnings(function () use (&$line) { $line = $this->fill(); });
+            $on = false;
+            unset($on);
+            $this->assertStringContainsString('stopped (a read reached its time limit)', $line, $table);
+            $this->assertSame([], $warned, "$table: not an error");
+            $this->assertSame($left, $this->missing(), $table);
+        }
+
+        // Every query is short, but the step as a whole is too long.
+        config(['owner_private.fill_step_seconds' => 0]);
+        $this->assertStringContainsString('stopped (a read reached its time limit)', $this->fill());
+        config(['owner_private.fill_step_seconds' => 240]);
+
+        // Without a limit there is no read.
+        $this->app->bind(QueryLimit::class, fn () => new class extends QueryLimit {
+            protected function set(int $ms): mixed
+            {
+                throw new \RuntimeException('not allowed');
+            }
+        });
+        $line = null;
+        $this->assertSame([], array_filter($this->heavy(function () use (&$line) { $line = $this->fill([], 1); }), fn ($q) => $q[1]));
+        $this->assertStringContainsString('failed', $line);
+    }
+
+    public function test_S_334_4_5_only_a_real_yes_turns_the_fill_on_and_a_wrong_value_leaves_the_files_on(): void
+    {
+        $read = function (string $name, ?string $value): array {
+            $old = [$_ENV[$name] ?? null, $_SERVER[$name] ?? null, getenv($name)];
+            unset($_ENV[$name], $_SERVER[$name]);
+            putenv($name);
+            if ($value !== null) $_ENV[$name] = $_SERVER[$name] = $value;
+            try {
+                return require base_path('config/owner_private.php');
+            } finally {
+                unset($_ENV[$name], $_SERVER[$name]);
+                if ($old[0] !== null) $_ENV[$name] = $old[0];
+                if ($old[1] !== null) $_SERVER[$name] = $old[1];
+                if ($old[2] !== false) putenv("$name=$old[2]");
+            }
+        };
+        foreach (['true', '(true)', '1', 'on', 'yes', 'YES', 'On'] as $v) {
+            $this->assertTrue($read('OWNER_PRIVATE_FILL', $v)['fill_enabled'], $v);
+            $this->assertTrue($read('OWNER_PRIVATE_FILES', $v)['files'], $v);
+        }
+        foreach (['false', '0', 'off', 'no', 'NO', 'Off'] as $v) {
+            $this->assertFalse($read('OWNER_PRIVATE_FILL', $v)['fill_enabled'], $v);
+            $this->assertFalse($read('OWNER_PRIVATE_FILES', $v)['files'], $v);
+        }
+        foreach ([null, 'nope', 'disabled', 'tru', '2', 'enabled'] as $v) {
+            $this->assertFalse($read('OWNER_PRIVATE_FILL', $v)['fill_enabled'], var_export($v, true));
+            $this->assertTrue($read('OWNER_PRIVATE_FILES', $v)['files'], var_export($v, true));
+        }
     }
 }

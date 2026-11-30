@@ -98,10 +98,11 @@ class SummaryDaysTest extends SummaryDaysTestCase
         $this->changeNov28Orders();
         SummaryDays::ordersChanged([self::END]);   // what the macro and Likha imports do with their touched dates
 
-        // The open shows the saved numbers (spec 334), and the warm reads what changed.
-        $this->assertSame([], $this->heavyQueries(fn () => $this->summary($role, $query + ['async' => 1])->assertOk()));
-        $heavy = $this->heavyQueries(fn () => $this->warm());
-        $res = $this->summary($role, $query + ['async' => 1])->assertOk();
+        $res = null;
+        $heavy = $this->heavyQueries(function () use (&$res, $role, $query) {
+            $res = $this->summary($role, $query + ['async' => 1]);
+        });
+        $res->assertOk();
         $this->assertNotEmpty($heavy);
         // The orders and the projection of Nov 28 (macro_output, joined to from_jnts for its status); no ad spend,
         // no J&T counts (page_sender_mappings), no other day.
@@ -192,15 +193,14 @@ class SummaryDaysTest extends SummaryDaysTestCase
         $this->assertEquals(self::fixture('ceo-30-today'), self::normal($res->assertOk()->json()));
         if ($heavy) $this->assertReadsOnly(self::TODAY, $heavy, 'only today may be read on the request');
 
-        // Two more orders today, nobody touches: after the today TTL an open asks for today (it shows the saved
-        // numbers first, spec 334), and the warm reads it again.
+        // Two more orders today, nobody touches: after the today TTL the request reads today again.
         $this->addTodayOrders();
         $this->assertLessThanOrEqual(180, (int) config('owner_private.today_seconds'));
         Carbon::setTestNow(Carbon::now()->addMinutes(3));
-        $this->assertSame([], $this->heavyQueries(fn () => $this->summary($role, $query + ['async' => 1])->assertOk()));
-        $heavy = $this->heavyQueries(fn () => $this->artisan('owner-private:warm')->assertSuccessful());
+        $heavy = $this->heavyQueries(function () use (&$res, $role, $query) {
+            $res = $this->summary($role, $query + ['async' => 1]);
+        });
         $this->assertReadsOnly(self::TODAY, $heavy, 'today is read again after the TTL');
-        $res = $this->summary($role, $query + ['async' => 1]);
         $this->assertEquals(self::fixture('ceo-30-today-later'), self::normal($res->assertOk()->json()));
     }
 }

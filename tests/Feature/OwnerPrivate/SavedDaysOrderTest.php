@@ -3,6 +3,7 @@
 namespace Tests\Feature\OwnerPrivate;
 
 use App\Services\OwnerPrivate\SummaryDays;
+use Illuminate\Cache\Events\ForgettingKey;
 use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Cache\Events\RetrievingKey;
 use Illuminate\Cache\Events\WritingManyKeys;
@@ -53,7 +54,7 @@ class SavedDaysOrderTest extends SavedDaysTestCase
     /** Reads the day when it needs it, as the warm does. */
     private function read(): array
     {
-        return (new SummaryDays())->load($this->adsNeed(), 60.0, true);
+        return (new SummaryDays())->load($this->adsNeed(), 60.0, PHP_INT_MAX);
     }
 
     public function test_S_334_2_1_a_slow_reader_that_started_first_never_replaces_the_newer_result(): void
@@ -180,8 +181,11 @@ class SavedDaysOrderTest extends SavedDaysTestCase
 
         $this->assertSame([self::ADS_DAY], (new SummaryDays())->load($this->adsNeed(), 0.0)['stale']['ads']);
         $res = $this->poll($query, $since)->assertOk();
-        $this->assertSame('updating', $res->json('update.state'), 'never up to date');
-        $this->assertStringContainsString(': 1 read', $this->warm()[0], 'read again');
+        $this->assertSame('newer', $res->json('update.state'), 'never up to date');
+        $this->assertStringContainsString('nothing to do', $this->warm()[0], 'one update per open');
+        $res = $this->open($query)->assertOk();
+        $this->assertSame('updating', $res->json('update.state'));
+        $this->assertStringContainsString(': 1 read', $this->warm()[0], 'read again after the next open');
         $res = $this->poll($query, $res->json('update.since'))->assertOk();
         $this->assertSame('fresh', $res->json('update.state'));
         $this->assertEquals($this->fullCompute($query), self::normal($res->json()));
@@ -213,7 +217,7 @@ class SavedDaysOrderTest extends SavedDaysTestCase
         // The projection is marked while the ad spend, read before it, is being read: its own read starts later and is current.
         $this->after('ads_manager_reports', fn () => SummaryDays::touch(['projection'], [self::ADS_DAY]));
 
-        $this->assertSame([], (new SummaryDays())->load($need, 60.0, true)['stale']);
+        $this->assertSame([], (new SummaryDays())->load($need, 60.0, PHP_INT_MAX)['stale']);
     }
 
     public function test_S_334_2_3_refresh_shows_the_old_numbers_and_reads_every_day_of_its_range_again(): void
@@ -228,7 +232,7 @@ class SavedDaysOrderTest extends SavedDaysTestCase
         $this->assertSame(['updating', '2026-11-29 10:00', 'refresh'], [$res->json('update.state'), $res->json('update.as_of'), $res->json('_cache')]);
 
         $total = array_sum(array_map('count', SummaryDays::need(self::START, self::END)));
-        $this->assertSame(150, $total);
+        $this->assertSame(151, $total, '30 days of orders, ads and projection, 60 of J&T, and the main items before the range');
         $this->assertStringContainsString(": $total read, 0 missing", $this->warm()[0]);
         $new = $this->poll($query, $res->json('update.since'))->assertOk();
         $this->assertSame('fresh', $new->json('update.state'));
@@ -329,5 +333,70 @@ class SavedDaysOrderTest extends SavedDaysTestCase
         $res = $this->poll($query, $res->json('update.since'))->assertOk();
         $this->assertSame('fresh', $res->json('update.state'));
         $this->assertEquals($this->fullCompute($query), self::normal($res->json()));
+    }
+
+    public function test_S_334_2_4_after_a_cache_write_that_failed_the_older_entry_is_removed(): void
+    {
+        $this->ready();
+        $before = $this->spend();
+        $this->addSpend(5000);
+        SummaryDays::adsChanged([self::ADS_DAY]);
+        $down = true;
+        Event::listen(WritingManyKeys::class, function ($e) use (&$down) {
+            if ($down && str_contains((string) ($e->keys[0] ?? ''), ':day:v2:ads')) throw new \RuntimeException('too big');
+        });
+        $this->assertNotEmpty($this->warnings(fn () => $this->read()));
+        $down = false;
+
+        $this->assertNull(Cache::get(self::entryKey('ads', self::ADS_DAY)), 'the older entry is gone');
+        $this->assertEquals($before + 5000, $this->fileSpend());
+        $l = (new SummaryDays())->load($this->adsNeed(), 0.0);
+        $this->assertSame([], $l['stale'], 'the newer file is used, and it is current');
+        $this->assertEquals($before + 5000, array_sum(array_map('floatval', $l['parts']['ads'][self::ADS_DAY])));
+    }
+
+    public function test_S_334_2_4_when_the_older_entry_cannot_be_removed_the_newer_file_is_used(): void
+    {
+        $this->ready();
+        $before = $this->spend();
+        // Old by age only: the older entry's marks stay the current ones.
+        $this->later(16);
+        $this->addSpend(5000);
+        $down = true;
+        Event::listen(WritingManyKeys::class, function ($e) use (&$down) {
+            if ($down && str_contains((string) ($e->keys[0] ?? ''), ':day:v2:ads')) throw new \RuntimeException('read only');
+        });
+        Event::listen(ForgettingKey::class, function ($e) use (&$down) {
+            if ($down && str_contains($e->key, ':day:v2:ads')) throw new \RuntimeException('read only');
+        });
+        $this->assertNotEmpty($this->warnings(fn () => $this->read()));
+        $down = false;
+        $this->assertEquals($before, $this->spend(), 'the older entry is still there');
+        $this->assertEquals($before + 5000, $this->fileSpend());
+
+        // Whatever the clock says, the older entry is never used, nor called current.
+        foreach ([0, -20, 60] as $minutes) {
+            $this->later($minutes);
+            $l = (new SummaryDays())->load($this->adsNeed(), 0.0);
+            $this->assertEquals($before + 5000, array_sum(array_map('floatval', $l['parts']['ads'][self::ADS_DAY])), "$minutes minutes");
+            $this->assertSame([self::ADS_DAY], $l['stale']['ads'], 'it is read again');
+        }
+        $this->read();
+        $this->assertEquals($before + 5000, $this->spend());
+    }
+
+    public function test_S_334_2_4_a_save_that_stopped_between_the_file_and_the_cache_gives_the_newer_file(): void
+    {
+        $this->ready();
+        $older = Cache::get(self::entryKey('ads', self::ADS_DAY));
+        $before = $this->spend();
+        $this->addSpend(5000);
+        SummaryDays::adsChanged([self::ADS_DAY]);
+        $this->read();
+        Cache::forever(self::entryKey('ads', self::ADS_DAY), $older);   // as if the process had ended before its cache write
+
+        $l = (new SummaryDays())->load($this->adsNeed(), 0.0);
+        $this->assertEquals($before + 5000, array_sum(array_map('floatval', $l['parts']['ads'][self::ADS_DAY])));
+        $this->assertSame([], $l['stale']);
     }
 }

@@ -6,20 +6,25 @@
 // "load" (awaited), "start" (a load that isn't awaited), "timers" (runs the waiting timers), "retry", "refresh",
 // "init", "range:<from>:<to>", "edit" (opens the RTS edit window), "save" and "start-save" (its Save button), "close",
 // "note" and "note-close" (the action note window), "hide" and "show" (the tab), "leave" and "return" (the page),
-// "release:<name>". Prints the records.
+// "snapshot" (its button's click), "release:<name>". Prints the records.
+// Since the status lines of /item and /item/photo, more input: {component: "photoList"} (default "privateUI"), {only:
+// "item-summary"} (the answers are only for these addresses, others get {}), {vars: [...]} (more properties to record).
 // No assertions here: the expected states live in the PHPUnit class that calls it.
 const fs = require('fs');
 const vm = require('vm');
 
 const html = fs.readFileSync(process.argv[2], 'utf8');
 const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-const main = scripts.find((s) => s.includes('function privateUI'));
-if (!main) { process.stderr.write('no privateUI script in ' + process.argv[2]); process.exit(1); }
-
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const component = input.component || 'privateUI';
+const main = scripts.find((s) => s.includes('function ' + component));
+if (!main) { process.stderr.write('no ' + component + ' script in ' + process.argv[2]); process.exit(1); }
+
 const answers = input.answers.slice();
 const urls = [];
 const posts = [];
+const postBodies = [];
+const alerts = [];
 const held = {};
 const listeners = {};
 const timers = [];
@@ -32,7 +37,9 @@ const noop = () => {};
 const element = () => ({ addEventListener: noop, querySelector: () => null, querySelectorAll: () => [], classList: { add: noop, remove: noop, toggle: noop, contains: () => false }, style: {}, dataset: {} });
 const fetchStub = (url, options) => {
   if (String(url).includes('column-settings')) return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+  if (input.only && !String(url).includes(input.only)) return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
   (options && options.method === 'POST' ? posts : urls).push(String(url));
+  if (options && options.method === 'POST' && typeof options.body === 'string') postBodies.push(JSON.parse(options.body));
   const a = answers.shift() || { status: 200, body: { rows: [] } };
   const answer = () => {
     if (a.reject) throw new TypeError('Failed to fetch');
@@ -56,7 +63,7 @@ const page = {
   setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
   setInterval: () => 0, clearInterval: noop,
   ResizeObserver: class { observe() {} disconnect() {} }, MutationObserver: class { observe() {} disconnect() {} },
-  navigator: {}, alert: noop, confirm: () => true,
+  navigator: {}, alert: (m) => { alerts.push(String(m)); }, confirm: () => true, encodeURIComponent,
   FormData: class { constructor() { this.d = {}; } append(k, v) { this.d[k] = v; } get(k) { return this.d[k]; } },
 };
 page.self = page;
@@ -65,7 +72,7 @@ page.window.localStorage = page.localStorage;
 page.window.document = page.document;
 page.window.history = page.history;
 vm.createContext(page);
-vm.runInContext(main + '\n;self.__ui = privateUI();', page);
+vm.runInContext(main + '\n;self.__ui = ' + component + '();', page);
 const ui = page.__ui;
 ui.$nextTick = (fn) => fn && fn();
 // Every value the page gives to rows and to loading, so an empty table or a spinner shows even for a moment.
@@ -91,6 +98,10 @@ const state = () => {
   names: (ui.rows || []).map((r) => r.page_name),
   urls: urls.slice(),
   posts: posts.length,
+  postBodies: postBodies.slice(),
+  alerts: alerts.slice(),
+  snapshotWhy: typeof ui.snapshotWhy === 'function' ? ui.snapshotWhy() : null,
+  vars: Object.fromEntries((input.vars || []).map((k) => [k, typeof ui[k] === 'function' ? ui[k]() : ui[k]])),
   saveMsg: ui.saveMsg || '',
   editOpen: !!(ui.edit && ui.edit.open),
   scrolls, rowSets, loadingSets,
@@ -115,6 +126,7 @@ const state = () => {
     }
     if (step === 'save') await ui.submitScoped('rts');
     if (step === 'start-save') { ui.submitScoped('rts'); await settle(); }
+    if (step === 'snapshot') await ui.saveSnapshot();
     if (step === 'close') await ui.closeEditModal();
     if (step === 'note') ui.openActionModal(ui.rows[0]);
     if (step === 'note-close') ui.actionModal.open = false;

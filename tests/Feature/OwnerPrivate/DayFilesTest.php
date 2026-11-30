@@ -26,6 +26,13 @@ class DayFilesTest extends SavedDaysTestCase
         config(['owner_private.files' => true]);
     }
 
+    /** The rows of one right orders day. */
+    private const DAY_ROWS = [
+        'o' => [['pahina alpha', '1 x Zorblat Lamp', 3, 1, 599, 599]],
+        'p' => [['pahina alpha', 'Pahina Alpha', '1 x Zorblat Lamp', '1xzorblatlamp', 3, 599, 0]],
+        'a' => 'x', 'm' => ['1xzorblatlamp' => '1xzorblatlamp'], 'f' => [],
+    ];
+
     private static function file(string $part, string $day): string
     {
         return self::DIR . "/v2-$part-$day.json";
@@ -47,7 +54,7 @@ class DayFilesTest extends SavedDaysTestCase
     public function test_S_334_3_1_with_the_cache_emptied_the_first_open_shows_the_files_numbers_and_then_the_new_ones(): void
     {
         $query = $this->ready();
-        $this->assertCount(150, Storage::disk('local')->files(self::DIR));
+        $this->assertCount(151, Storage::disk('local')->files(self::DIR));
         $this->later(2);
         $this->changeNov28Orders();
         SummaryDays::ordersChanged([self::END]);
@@ -61,7 +68,7 @@ class DayFilesTest extends SavedDaysTestCase
         $this->assertSame([self::DEFAULT_LABEL], array_keys(SummaryDays::wanted()));
         $this->poll($query, $res->json('update.since'))->assertStatus(202);
 
-        $this->assertStringContainsString(': 150 read, 0 missing', $this->warm()[0]);
+        $this->assertStringContainsString(': 151 read, 0 missing', $this->warm()[0]);
         $new = $this->poll($query, $res->json('update.since'))->assertOk();
         $this->assertEquals(self::fixture('ceo-30-nov28-import'), self::normal($new->json()));
         $this->assertSame(['fresh', '2026-11-29 10:02'], [$new->json('update.state'), $new->json('update.updated_at')]);
@@ -106,7 +113,7 @@ class DayFilesTest extends SavedDaysTestCase
         DB::table('macro_output')->insert(['PAGE' => 'Piña "Café" \\ / 1', 'ITEM_NAME' => "1 x Ñ\t₱ 😀", 'STATUS' => 'Proceed', 'COD' => '0', 'waybill' => 'W-1', 'ts_date' => '2026-11-20']);
         SummaryDays::touch(SummaryDays::PARTS, ['2026-11-20']);
         $need = SummaryDays::need(self::START, self::END, self::TODAY);
-        (new SummaryDays())->load($need, 60.0, true);
+        (new SummaryDays())->load($need, 60.0, PHP_INT_MAX);
 
         $files = new DayFiles();
         $n = 0;
@@ -145,7 +152,16 @@ class DayFilesTest extends SavedDaysTestCase
             'no time'                 => [$put(['at' => 0])],
             'rows as text'            => [$put([], '"rows"')],
             'a row that is a list'    => [$put([], ['pahina alpha' => [1]])],
-            'orders with a short row' => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], [['pahina alpha', '1 x Zorblat Lamp', 3]])],
+            'orders as a list'        => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], [['pahina alpha', '1 x Zorblat Lamp', 3, 1, 599, 599]])],
+            'orders with a short row' => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], ['o' => [['pahina alpha', '1 x Zorblat Lamp', 3]]] + self::DAY_ROWS)],
+            'orders without main items' => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], array_diff_key(self::DAY_ROWS, ['p' => 1]))],
+            'a main item with a short row' => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], ['p' => [['pahina alpha', 'Pahina Alpha', 'Lamp']]] + self::DAY_ROWS)],
+            'a main item that is a list' => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], ['p' => [['pahina alpha', 'Pahina Alpha', ['x'], 'lamp', 3, 599, 0]]] + self::DAY_ROWS)],
+            'orders without their aliases' => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], array_diff_key(self::DAY_ROWS, ['a' => 1]))],
+            'an order whose name has no group' => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], ['m' => []] + self::DAY_ROWS)],
+            'a family without its label' => [fn (self $t) => $t->putFile('orders', '2026-11-28', [], ['f' => ['lamp' => ['lampfamily']]] + self::DAY_ROWS)],
+            'earlier main items with a short run' => [fn (self $t) => $t->putFile('before', '2026-11-28', [], ['h' => ['pahina alpha' => ['lamp', [[599, '2026-11-01']]]], 'a' => 'x', 'm' => []])],
+            'earlier main items with a wrong date' => [fn (self $t) => $t->putFile('before', '2026-11-28', [], ['h' => ['pahina alpha' => ['lamp', [[599, 'yesterday', '2026-11-01']]]], 'a' => 'x', 'm' => []])],
             'J&T rows by name'        => [fn (self $t) => $t->putFile('jnt', '2026-11-27', [], ['a' => [1, 2, 3, 4, 5, 6, 7]])],
             'a projection without its parts'  => [fn (self $t) => $t->putFile('projection', '2026-11-28', [], ['b' => []])],
             'a projection with a short count' => [fn (self $t) => $t->putFile('projection', '2026-11-28', [], ['b' => ['k' => [599 => ['orders' => 1]]], 'x' => [], 'l' => []])],
@@ -162,11 +178,16 @@ class DayFilesTest extends SavedDaysTestCase
 
         $res = null;
         $warned = $this->warnings(function () use (&$res, $query) { $res = $this->open($query); });
-        $this->assertSame('calculating', $res->assertStatus(202)->json('status'), 'a day without numbers, never wrong ones');
+        if (str_contains((string) $this->dataName(), 'earlier main items')) {
+            $this->assertEquals(self::fixture('ceo-1'), self::normal($res->assertOk()->json()), 'a light read, so nothing waits');
+        } else {
+            $this->assertSame('calculating', $res->assertStatus(202)->json('status'), 'a day without numbers, never wrong ones');
+        }
         $this->assertCount($warnings, $warned, implode("\n", $warned));
 
         // The day is read and its file is right again.
         $this->warm();
+        $this->assertCount(0, $this->warnings(fn () => $this->open($query)->assertOk()));
         Cache::flush();
         $this->assertEquals(self::fixture('ceo-1'), self::normal($this->open($query)->assertOk()->json()));
     }
@@ -254,7 +275,7 @@ class DayFilesTest extends SavedDaysTestCase
         $names = Storage::disk('local')->files(self::DIR);
         $this->assertNotEmpty($names);
         foreach ($names as $f) {
-            $this->assertMatchesRegularExpression('#^owner-private-days/v2-(orders|ads|jnt|projection)-\d{4}-\d{2}-\d{2}\.json$#', $f);
+            $this->assertMatchesRegularExpression('#^owner-private-days/v2-(orders|ads|jnt|projection|before)-\d{4}-\d{2}-\d{2}\.json$#', $f);
             $lines = explode("\n", Storage::disk('local')->get($f));
             $this->assertCount(2, $lines, $f);
             $this->assertSame(['v', 'part', 'day', 't', 'n', 'at', 'sum'], array_keys(json_decode($lines[0], true)), $f);
@@ -288,7 +309,7 @@ class DayFilesTest extends SavedDaysTestCase
             $disk->put(self::DIR . '/' . $f, 'x');
         }
         touch($disk->path(self::DIR . '/v2-ads-2026-11-28.json.tmp-old'), time() - 7200);
-        $keep = array_merge([self::file('ads', $edge), self::DIR . '/v2-ads-2026-11-28.json.tmp-new'], array_filter($disk->files(self::DIR), fn ($f) => preg_match('#/v2-(orders|ads|jnt|projection)-2026-(09|10|11)-\d\d\.json$#', $f)));
+        $keep = array_merge([self::file('ads', $edge), self::DIR . '/v2-ads-2026-11-28.json.tmp-new'], array_filter($disk->files(self::DIR), fn ($f) => preg_match('#/v2-(orders|ads|jnt|projection|before)-2026-(09|10|11)-\d\d\.json$#', $f)));
         sort($keep);
 
         SummaryDays::adsChanged([self::END]);
