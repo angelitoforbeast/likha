@@ -5549,3 +5549,32 @@ Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = fail
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-333.6.1 | happy | `prints($page)` → the same prints as with the old filter, with a plain page_name filter; the whole-site form has the same SQL | `ImageFlowSavesTest::test_s_333_6_1_*` | 2026-11-30 pass (related folders, bd115266) |
+## Slice 336 – Pages list timer
+
+### S-336.1 Same answer (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-336.1.1 | happy | A fast request, cold and warm, with Ad-based and Page-based pages, two gateway addresses and a known comment permission, and a user without access → the JSON, status and headers of 2d2a3531's code (for no access, the same 403), and no line | `PagesListTimerTest::test_S_336_1_1_*` | 2026-11-30 pass (related files, b76789a4) |
+| S-336.1.2 | happy | A slow request (fake clock) → the same answer and one `warning` line; 9,999 ms gives no line, 10,000 ms gives one | `test_S_336_1_2_*` (2 runs) | 2026-11-30 pass (related files, b76789a4) |
+| S-336.1.3 | edge | A second slow request 59 s later → no line; at 61 s → a line. The cache add fails → the same answer and the line | `test_S_336_1_3_*` | 2026-11-30 pass (related files, b76789a4) |
+| S-336.1.4 | negative | An exception → the same object reaches the caller, the listeners are gone, and a slow request logs only its class (an anonymous class without its file path). The log channel or the clock fails, or the listeners can't be read → the same answer, and no listener is left | `test_S_336_1_4_*` (2) | 2026-11-30 pass (related files, b76789a4) |
+
+### S-336.2 Right numbers (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-336.2.1 | happy | Known clock moves, queries and cache calls → each in its own step; a step inside another is taken out of the outer one; the steps and the unexplained time add up to the total. The controller uses every step, and the app's real keys get the right family | `test_S_336_2_1_*` (2) | 2026-11-30 pass (related files, b76789a4) |
+| S-336.2.2 | happy | 0, 1 and 5 pages, Page-based and Ad-based → the sum, the longest page, and the pages over 100 ms and over 1 s (exactly 100 ms or 1 s is not over) | `test_S_336_2_2_*` | 2026-11-30 pass (related files, b76789a4) |
+| S-336.2.3 | edge | Other listeners and a second connection → each query once, and only inside the request. `Cache::many` on the array, file and database stores, and on a store that goes through another one → each key once | `test_S_336_2_3_*` (5 runs) | 2026-11-30 pass (related files, b76789a4) |
+| S-336.2.4 | edge | Two requests in one process, the same timer used again, and a listener added while it measures → no shared numbers, and the other listeners stay in their order | `test_S_336_2_4_*` | 2026-11-30 pass (related files, b76789a4) |
+
+### S-336.3 Privacy (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-336.3.1 | negative | Sentinel secrets in page names, page IDs, values, cache keys and values, SQL, bindings and an exception message → none is in the context or in the line written to a real file; only allowed names, numbers and the exception's class | `test_S_336_3_1_*` | 2026-11-30 pass (related files, b76789a4) |
+
+### S-336.4 Cost and findings (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-336.4.1 | happy | The queries and cache store calls are those of 2d2a3531's code, in the same order; only a slow request adds one `add`. The time: at most 2% or 50 ms more on average | `test_S_336_4_1_*` and `tests/perf/pages336.php cost` | 2026-11-30 (the result of spec 336) |
+| S-336.4.2 | happy | 180 pages (60 Ad-based) on a throwaway MySQL: a cold load, a second one within 120 s, and one after the caches expire → the full numbers of each | `tests/perf/pages336.php load` | 2026-11-30 (the result of spec 336) |
+| S-336.4.3 | happy | The query count of the spec 207 test with Ad-based pages; the timer's query counts equal those of a listener for the whole call | `test_S_336_4_3_*` and the result of spec 336 | 2026-11-30 (the result of spec 336) |
