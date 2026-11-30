@@ -7,9 +7,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Spec 326, S-326.2.1: the J&T counts of /owner/private join from_jnts to page_sender_mappings through the indexed,
+ * Spec 326, S-326.2.1: the J&T counts of /owner/private match from_jnts to page_sender_mappings on the stored,
  * pre-normalised from_jnts.sender_norm (LOWER(TRIM(COALESCE(sender,'')))) instead of LOWER(TRIM()) on every row, and
- * count exactly what the old join counted, on senders in mixed case and with spaces (the seeded dataset).
+ * count exactly what the old join counted, on senders in mixed case and with spaces (the seeded dataset). Since spec
+ * 332 the read starts from the dates, not from the sender index: its SQL and plan are in JntDateFirstTest.
  */
 class JntSenderIndexTest extends SummaryDaysTestCase
 {
@@ -65,25 +66,15 @@ class JntSenderIndexTest extends SummaryDaysTestCase
         return $out;
     }
 
-    public function test_S_326_2_1_the_jnt_stats_query_uses_the_sender_index_and_counts_as_the_old_join(): void
+    public function test_S_326_2_1_the_jnt_stats_query_uses_the_stored_sender_and_counts_as_the_old_join(): void
     {
         $this->seedDataset();
         $this->assertTrue(Schema::hasColumn('from_jnts', 'sender_norm'), 'the migration adds from_jnts.sender_norm');
 
         $q = SummaryDays::jntQuery(self::FROM, self::TO);
-        $this->assertMatchesRegularExpression('/["`]?fj["`]?\.["`]?sender_norm["`]? = LOWER\(TRIM\(COALESCE\(psm\.`SENDER_NAME`/', $q->toSql(), 'the join is on the stored, normalised sender');
+        $this->assertMatchesRegularExpression('/fj\.sender_norm\s+AS sender_key/', $q->toSql(), 'the groups carry the stored, normalised sender');
+        $this->assertMatchesRegularExpression('/["`]?j["`]?\.["`]?sender_key["`]? = LOWER\(TRIM\(COALESCE\(psm\.`SENDER_NAME`/', $q->toSql(), 'and are joined on it');
         $this->assertStringNotContainsString("LOWER(TRIM(COALESCE(fj.sender,'')))", $q->toSql());
-
-        $sql = $q->toRawSql();
-        if (DB::getDriverName() === 'mysql') {
-            $plan = array_map(fn ($r) => (array) $r, DB::select('EXPLAIN ' . $sql));
-            $fj = array_values(array_filter($plan, fn ($r) => ($r['table'] ?? '') === 'fj'))[0];
-            $this->assertNotSame('ALL', $fj['type'], 'from_jnts is not scanned whole');
-            $this->assertNotEmpty($fj['key'], 'from_jnts is read through an index');
-        } else {
-            $plan = implode("\n", array_map(fn ($r) => (string) ((array) $r)['detail'], DB::select('EXPLAIN QUERY PLAN ' . $sql)));
-            $this->assertMatchesRegularExpression('/SEARCH fj USING (COVERING )?INDEX idx_from_jnts_sender_norm_submission/', $plan, $plan);
-        }
 
         // Grouped by day here, summed over the window: the same counts as the old join.
         $new = self::byKey($q->get());
