@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Spec 327 preview: Purchase events</title>
+<style>
+*{box-sizing:border-box}body{font-family:ui-sans-serif,system-ui,sans-serif;margin:0;padding:16px;background:#f3f4f6;color:#111827;line-height:1.5}
+main{max-width:1000px;margin:0 auto}h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 8px}.note{color:#4b5563;font-size:14px;margin:0}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:16px}.card>div{height:auto!important}
+.card p{margin:0}.card .mt-1{margin-top:.25rem}.card h3{margin:1rem 0 .25rem;font-size:14px;color:#374151}
+.flex{display:flex}.flex-wrap{flex-wrap:wrap}.flex-col{flex-direction:column}.gap-2{gap:.5rem}.mb-2{margin-bottom:.5rem}.pb-2{padding-bottom:.5rem}
+.text-sm{font-size:.875rem}.text-left{text-align:left}.text-gray-500{color:#6b7280}.text-gray-600{color:#4b5563}.text-gray-700{color:#374151}.text-white{color:#fff}
+.border{border:1px solid #d1d5db}.border-b{border-bottom:1px solid #e5e7eb}.rounded{border-radius:.25rem}.bg-white{background:#fff}.bg-blue-500{background:#3b82f6}
+.px-3{padding-left:.75rem;padding-right:.75rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}.pr-3{padding-right:.75rem}
+a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:collapse}th{font-weight:600}td,th{vertical-align:top}
+.w-20{width:5rem}.w-24{width:6rem}.w-28{width:7rem}.w-36{width:9rem}.break-words{overflow-wrap:break-word}.whitespace-nowrap{white-space:nowrap}
+</style></head>
+<body><main>
+<h1>Order encode: Purchase events</h1>
+<p class="note">Spec 327. The site's real view (order-encode/purchase-events) filled with made-up data. Nothing is loaded from outside, the links do nothing, and the site's menu is left out.</p>
+<h2>With made-up data</h2>
+<div class="card">
+<div class="flex flex-col" style="height: calc(100vh - 10rem)">
+    <div class="sticky top-0 z-20 border-b border-gray-200 bg-white pb-2">
+      <div class="mb-2 flex flex-wrap gap-2 text-sm">
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">Sheet compare</a>
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">All pages (vs final order)</a>
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">Address notes</a>
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">Forbeast sends</a>
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">TeleSMS calls</a>
+        <a href="#" class="rounded bg-blue-500 px-3 py-1 text-white">Purchase events</a>
+      </div>
+
+      <p class="text-sm text-gray-600">
+        Each new chat order on a page with <b>meta.purchase_events = on</b> is sent once to the page's gateway, which reports it to
+        Meta as a Purchase. Counts are by the time the order was made (Manila).
+         Sending since 2026-12-15 00:00 (Manila).       </p>
+      <p class="mt-1 text-sm text-gray-600">
+        Pages on: <b>12</b>.
+        Oldest waiting order:
+        <b>2 h 5 min </b>
+      </p>
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <table class="w-full table-fixed text-left text-sm" id="purchase-counts">
+        <thead class="sticky top-0 z-10 border-b border-gray-200 bg-white text-gray-500">
+          <tr><th class="py-1 pr-3">State</th><th class="w-24 py-1 pr-3">Today</th><th class="w-28 py-1 pr-3">Last 7 days</th></tr>
+        </thead>
+        <tbody>
+                      <tr class="border-b">
+              <td class="py-1 pr-3">Sent</td>
+              <td class="py-1 pr-3">412</td>
+              <td class="py-1 pr-3">2890</td>
+            </tr>
+                      <tr class="border-b">
+              <td class="py-1 pr-3">Waiting</td>
+              <td class="py-1 pr-3">6</td>
+              <td class="py-1 pr-3">6</td>
+            </tr>
+                      <tr class="border-b">
+              <td class="py-1 pr-3">Waiting (page paused)</td>
+              <td class="py-1 pr-3">9</td>
+              <td class="py-1 pr-3">14</td>
+            </tr>
+                      <tr class="border-b">
+              <td class="py-1 pr-3">Failed: page setup</td>
+              <td class="py-1 pr-3">3</td>
+              <td class="py-1 pr-3">5</td>
+            </tr>
+                      <tr class="border-b">
+              <td class="py-1 pr-3">Failed</td>
+              <td class="py-1 pr-3">1</td>
+              <td class="py-1 pr-3">4</td>
+            </tr>
+                      <tr class="border-b">
+              <td class="py-1 pr-3">Skipped: no clear COD</td>
+              <td class="py-1 pr-3">2</td>
+              <td class="py-1 pr-3">11</td>
+            </tr>
+                      <tr class="border-b">
+              <td class="py-1 pr-3">Skipped: no gateway</td>
+              <td class="py-1 pr-3">0</td>
+              <td class="py-1 pr-3">3</td>
+            </tr>
+                  </tbody>
+      </table>
+
+      <h3 class="mt-4 mb-1 text-sm font-semibold text-gray-700">Pages with problems (last 7 days, newest first, up to 50)</h3>
+      <table class="w-full table-fixed text-left text-sm" id="purchase-problems">
+        <thead class="sticky top-0 z-10 border-b border-gray-200 bg-white text-gray-500">
+          <tr><th class="py-1 pr-3">Page</th><th class="py-1 pr-3">Cause</th><th class="w-20 py-1 pr-3">Orders</th><th class="w-36 py-1">Last order</th></tr>
+        </thead>
+        <tbody>
+                      <tr class="border-b align-top">
+              <td class="py-1 pr-3 break-words">Sample Glow Shop</td>
+              <td class="py-1 pr-3 break-words">Meta refused: the app has no permission for this page</td>
+              <td class="py-1 pr-3">5</td>
+              <td class="py-1 whitespace-nowrap">2026-12-18 09:42</td>
+            </tr>
+                      <tr class="border-b align-top">
+              <td class="py-1 pr-3 break-words">Sample Home Finds with a very long page name that wraps onto more than one line in the table</td>
+              <td class="py-1 pr-3 break-words">The page is not connected to the Meta app of its address</td>
+              <td class="py-1 pr-3">3</td>
+              <td class="py-1 whitespace-nowrap">2026-12-17 16:05</td>
+            </tr>
+                      <tr class="border-b align-top">
+              <td class="py-1 pr-3 break-words">Sample Tools PH</td>
+              <td class="py-1 pr-3 break-words">The page has no gateway address or no key of its own</td>
+              <td class="py-1 pr-3">3</td>
+              <td class="py-1 whitespace-nowrap">2026-12-16 11:20</td>
+            </tr>
+                  </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<h2>Empty, with the site switch off</h2>
+<div class="card">
+<div class="flex flex-col" style="height: calc(100vh - 10rem)">
+    <div class="sticky top-0 z-20 border-b border-gray-200 bg-white pb-2">
+      <div class="mb-2 flex flex-wrap gap-2 text-sm">
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">Sheet compare</a>
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">All pages (vs final order)</a>
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">Address notes</a>
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">Forbeast sends</a>
+        <a href="#" class="rounded border px-3 py-1 text-gray-700">TeleSMS calls</a>
+        <a href="#" class="rounded bg-blue-500 px-3 py-1 text-white">Purchase events</a>
+      </div>
+
+      <p class="text-sm text-gray-600">
+        Each new chat order on a page with <b>meta.purchase_events = on</b> is sent once to the page's gateway, which reports it to
+        Meta as a Purchase. Counts are by the time the order was made (Manila).
+         <b>Sending is off</b> (no go-live time, or it is in the future).       </p>
+      <p class="mt-1 text-sm text-gray-600">
+        Pages on: <b>0</b>.
+        Oldest waiting order:
+        <b>None waiting </b>
+      </p>
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <table class="w-full table-fixed text-left text-sm" id="purchase-counts">
+        <thead class="sticky top-0 z-10 border-b border-gray-200 bg-white text-gray-500">
+          <tr><th class="py-1 pr-3">State</th><th class="w-24 py-1 pr-3">Today</th><th class="w-28 py-1 pr-3">Last 7 days</th></tr>
+        </thead>
+        <tbody>
+                      <tr><td colspan="3" class="py-2 text-gray-500">No orders in these days.</td></tr>
+                  </tbody>
+      </table>
+
+      <h3 class="mt-4 mb-1 text-sm font-semibold text-gray-700">Pages with problems (last 7 days, newest first, up to 50)</h3>
+      <table class="w-full table-fixed text-left text-sm" id="purchase-problems">
+        <thead class="sticky top-0 z-10 border-b border-gray-200 bg-white text-gray-500">
+          <tr><th class="py-1 pr-3">Page</th><th class="py-1 pr-3">Cause</th><th class="w-20 py-1 pr-3">Orders</th><th class="w-36 py-1">Last order</th></tr>
+        </thead>
+        <tbody>
+                      <tr><td colspan="4" class="py-2 text-gray-500">No problems in the last 7 days.</td></tr>
+                  </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</main></body>
+</html>

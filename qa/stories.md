@@ -5549,3 +5549,52 @@ Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = fail
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-333.6.1 | happy | `prints($page)` → the same prints as with the old filter, with a plain page_name filter; the whole-site form has the same SQL | `ImageFlowSavesTest::test_s_333_6_1_*` | 2026-11-30 pass (related folders, bd115266) |
+
+## Slice 327 – Purchase events through the gateway
+
+### S-327.1 Which orders count (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-327.1.1 | happy | A new row from Upload to macro (Insert, or Update with no open row) or from the live Encode order → one event, queued once. Both sheet imports, `csv:import` and a staff edit → none. Only `LiveOrder` starts an event, in two places | `PurchaseEventsOrdersTest::test_s_327_1_1_*` (7) | 2026-11-30 pass |
+| S-327.1.2 | edge | The same run again, an update or re-encode of an open row, a retry that finds its row, a second order not accepted, shadow mode → no new event. A later order is a new row and a new event | `PurchaseEventsOrdersTest::test_s_327_1_2_*` (4) | 2026-11-30 pass |
+| S-327.1.3 | negative | No PSID, or a PSID or page id that is not 1-32 ASCII digits or is 0 → no state and no job. A run with no page id uses the page's own; a page with none has no event | `PurchaseEventsOrdersTest::test_s_327_1_3_*` (2) | 2026-11-30 pass |
+
+### S-327.2 The two switches (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-327.2.1 | happy | Site off → no row, job, call or query. Site on and page off → only the cached settings read (0 queries when warm) | `PurchaseEventsOrdersTest::test_s_327_2_1_*` | 2026-11-30 pass |
+| S-327.2.2 | edge | Each mix of the switches, an unreadable or future time, a row from before go-live → sent only when both are on. Turned off after queueing, or off and on again between two tries → `skipped:off` and never sent | `PurchaseEventsOrdersTest::test_s_327_2_2_*` (3), `PurchaseEventsSweepTest::test_s_327_2_2_*` | 2026-11-30 pass |
+| S-327.2.3 | negative | No table yet (code first, then the migration, also run twice), or a failing queue, service or cache → the order is made as before. `down()` drops only its table | `PurchaseEventsOrdersTest::test_s_327_2_3_*` (2) | 2026-11-30 pass |
+
+### S-327.3 One event per order (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-327.3.1 | happy | The exact URL, headers and body of the gateway's contract, 5 s to connect and 60 s in total, no redirect; the address and key of message sends, whichever bot replies, and only the page's own key | `PurchaseEventsSendTest::test_s_327_3_1_*` (4) | 2026-11-30 pass |
+| S-327.3.2 | edge | Two dispatches, two workers, a job run again after 200 → one call. A job killed before its result is saved → the same data again after 10 minutes. A late answer never changes a newer call, finished or still running | `PurchaseEventsSendTest::test_s_327_3_2_*` (5) | 2026-11-30 pass |
+| S-327.3.3 | edge | The COD or the key changes → the same event. The page id, address, route, gateway or site changes after the first call → failed (`target_changed`), no call. Before it, a new address is used and a new page id is not | `PurchaseEventsSendTest::test_s_327_3_3_*` (3) | 2026-11-30 pass |
+| S-327.3.4 | negative | The same row id on both sites → two references. A missing, unknown or unclear site name → nothing is sent | `PurchaseEventsSendTest::test_s_327_3_4_*` | 2026-11-30 pass |
+| S-327.3.5 | edge | A rolled-back order, nested transactions, an exception after the row is made → an event only after the outer commit. The job holds only the order id; its time limit is over 60 s and under `retry_after` | `PurchaseEventsOrdersTest::test_s_327_3_5_*` (2) | 2026-11-30 pass |
+
+### S-327.4 Value and time (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-327.4.1 | edge | 46 COD formats (₱, PHP, commas, decimals, zero, negative, blank, words, ranges, two prices, `1,29`, 3 decimals, too many digits, full-width and Arabic digits, bad UTF-8) → the exact decimal, or not ready | `PurchaseEventsSendTest::test_s_327_4_1_*` | 2026-11-30 pass |
+| S-327.4.2 | happy | The COD is ready at once, or at 1, 5, 15 or 60 minutes, or never (`skipped:no_value`). It is saved before the first call and then never changes | `PurchaseEventsSendTest::test_s_327_4_2_*` (3), `test_s_327_3_3_a_changed_cod_*` | 2026-11-30 pass |
+| S-327.4.3 | edge | Manila midnight, a database session in another time zone, exactly 6 days old (sent) and older (not sent), a clock a little ahead | `PurchaseEventsSendTest::test_s_327_4_3_*` (3) | 2026-11-30 pass |
+
+### S-327.5 Answers, retries, pauses and the sweep (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-327.5.1 | edge | 44 answers (each one in the contract, no answer, bad JSON, a redirect, wrongly typed or very long codes, each Meta code group) and any other client error → the right state and next try, one call each. Message sends build the same request as before | `PurchaseEventsSendTest::test_s_327_5_1_*` (3) | 2026-11-30 pass |
+| S-327.5.2 | edge | Retries after 1, 5 and 30 minutes and 2, 6 and 12 hours (7 calls at most, with the same data), the 6-day limit, and a valid, invalid or very long Retry-After | `PurchaseEventsSendTest::test_s_327_5_2_*` (3) | 2026-11-30 pass |
+| S-327.5.3 | edge | Three setup failures in a row pause only that page for 30 minutes. Its orders wait without using a try, up to 6 days. Then one order is tried, also with two workers. Success releases the rest, a failure pauses it again, and failed orders are never resent. If the cache fails, there is no call and the order waits | `PurchaseEventsSweepTest::test_s_327_5_3_*` (6) | 2026-11-30 pass |
+| S-327.5.4 | edge | One alert per page per Manila day, without customer data. None for temporary failures. A failed alert changes nothing | `PurchaseEventsSweepTest::test_s_327_5_4_*` (2) | 2026-11-30 pass |
+| S-327.5.5 | edge | Two calls at once; a third job puts its order back at once and uses no try. A place left by a killed worker expires | `PurchaseEventsSweepTest::test_s_327_5_5_*` (2) | 2026-11-30 pass |
+| S-327.5.6 | edge | Lost jobs, interrupted calls, at most 200 orders per run (shared, so no page holds up the others), two sweeps in a row, the site off, every minute | `PurchaseEventsSweepTest::test_s_327_5_6_*` (6) | 2026-11-30 pass |
+
+### S-327.6 Panel and privacy (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-327.6.1 | happy | The site switch, pages on, counts by Manila day, the oldest waiting order, up to 50 problem lines, the empty state, long and hostile names. The same access answer as the TeleSMS page. The page switch takes only on or off | `PurchaseEventsPageTest::test_s_327_6_1_*` (5) | 2026-11-30 pass |
+| S-327.6.2 | negative | Made-up secrets in the order, key, answers and client exceptions → in none of the table, logs, job payloads, alerts or panel. A fault reports only its place and class | `PurchaseEventsPageTest::test_s_327_6_2_*` (2) | 2026-11-30 pass |
+| S-327.6.3 | edge | 500,000 made-up rows → every query of the panel and the sweep uses an index (SQLite); the panel's numbers are kept for 60 s | `PurchaseEventsPageTest::test_s_327_6_3_*` (2) | 2026-11-30 pass |
