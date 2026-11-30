@@ -192,10 +192,10 @@ is on is read each time. A static preview with made-up data is in `docs/specs/32
    - Some checks have limits. "Two workers at once" runs the second worker inside the first one's fake call. "Two sweeps at once"
      are run one after another. The tests don't use two real database connections. Failed-job records weren't created:
      the job payload holds only the order id, and `run()` catches its own errors.
-2. **Related tests: no failures, so there was nothing to compare with the base.** At 9f2977af, all of `tests/Feature/OrderEncode`
-   passed (1,648 tests; this covers LiveOrder, Upload, FlowEncode, the Runner, both imports and TelesmsOrders).
-   `tests/Feature/PageSettings` passed (209), and so did the 22 Chatblast and Botcake test files that use the gateway code, or
-   are the queued-job compatibility test (346). The code under `app/` hasn't changed since then. The only later changes are
+2. **Related tests: no failures, so there was nothing to compare with the base.** On the final code (5409a938), all of `tests/Feature/OrderEncode`
+   passed (1,649 tests; this covers LiveOrder, Upload, FlowEncode, the Runner, both imports and TelesmsOrders).
+   At 9f2977af, `tests/Feature/PageSettings` passed (209), and so did the 22 Chatblast and Botcake test files that use the gateway code, or
+   are the queued-job compatibility test (346). The code under `app/` hasn't changed since 9f2977af. The only later changes are
    two test edits (one new test and one longer one), the stories, the result and the preview. PHPUnit reports 46 of its own
    deprecations for the OrderEncode folder; two of the new files showed none when run alone. The full suite wasn't run.
 3. **The order paths** are under Plan. The request, answers, SQL, plans and limits are above.
@@ -279,8 +279,8 @@ that changes (3.3); and the sweep sharing its 200 orders (5.6).
 **Nothing sends when it's released. Switching it on needs separate approval for each item in the last list.**
 
 - **Incepxion:** every existing app, config and test-setup file changed here is identical at 2d2a3531 and 6ae5949b. `git merge-tree`
-  showed no conflict for the code and tests, but ran before the stories were added. **Expect a conflict in `qa/stories.md`**
-  (added at the end): the two sites already differ there. Keep both. The new docs don't exist there. Incepxion's branch wasn't
+  onto 6ae5949b (base 2d2a3531, final code, stories and docs) showed **no conflict**. `qa/stories.md`, the only changed file that
+  already differs between the sites, merges automatically. This was a three-way merge preview, not a cherry-pick. The new docs don't exist there. Incepxion's branch wasn't
   changed, and the tests weren't run on it.
 - **Order of release:** code or migration first, on either site. Without the table, nothing is queued and orders work as before.
   With the table and old code, nothing uses it. Only "the table exists" is cached (10 minutes), so if it's dropped while
