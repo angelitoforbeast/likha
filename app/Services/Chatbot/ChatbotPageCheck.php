@@ -100,7 +100,8 @@ class ChatbotPageCheck
      */
     public function prints(?string $page = null): array
     {
-        $scoped = fn () => $page === null ? PageSetting::query() : $this->settings->pageQuery($page);
+        $base = $page === null ? PageSetting::query() : $this->settings->pageQuery($page);
+        $scoped = fn () => $base->clone();
         $pages = [];
         foreach ($scoped()->whereIn('provider', [ChatbotFields::PROVIDER, 'botcake', ForbeastPageSetup::PROVIDER])->selectRaw('page_name, MAX(id) AS max_id, MAX(replaced_at) AS max_replaced')->groupBy('page_name')->get() as $r) {
             $pk = $this->settings->pageKey((string) $r->page_name);

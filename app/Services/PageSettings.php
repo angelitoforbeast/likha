@@ -4,15 +4,19 @@ namespace App\Services;
 
 use App\Models\BotcakeChat;
 use App\Models\PageSetting;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 
 /**
  * Basa at sulat ng page_settings. Isang ACTIVE row kada page + provider + key: ang bagong value ay pumapalit
  * (ang luma ay active = false + replaced_at, naiiwan bilang history). Ang page ay inihahambing trim at
- * case-insensitive, gaya ng macro_output.PAGE.
+ * case-insensitive, gaya ng macro_output.PAGE: hinahanap sa mga naitalang baybay nito (spellings()), hindi sa function sa
+ * column, para magamit ang index ng page_name.
  */
 class PageSettings
 {
@@ -92,8 +96,162 @@ class PageSettings
 
     public function pageQuery(string $page)
     {
-        $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
-        return PageSetting::whereRaw("LOWER($trim(page_name)) = ?", [$this->pageKey($page)]);
+        return PageSetting::whereIn('page_name', $this->spellings([$this->pageKey($page)]));
+    }
+
+    /**
+     * Ang mga value ng page_name na hahanapin (IN) para sa mga page key na ito: ang parehong mga row ng
+     * LOWER(TRIM(page_name)) = key, pero nagagamit ang index (page_name, provider, key, active) (spec 333). Binabasa ang mga
+     * baybay sa bawat tawag at hindi itinatago: ang page na idinagdag o pinalitan ng pangalan ng ibang proseso ay kita agad.
+     * @param array<int, string> $keys gaya ng pageKey()
+     * @return array<int, string>
+     */
+    public function spellings(array $keys): array
+    {
+        return self::matching(self::storedNames()->pluck('page_name')->all(), $keys);
+    }
+
+    /** Ang collation ng page_name sa MySQL: pareho ang malaki at maliit na titik, ang may accent at wala, at ang espasyo sa dulo. */
+    private static function collated(): bool
+    {
+        return in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
+    }
+
+    /**
+     * Ang basa ng mga naitalang baybay: ang page_name lang, mula sa index nito. Sa MySQL, ang mga nagsisimula sa espasyo lang:
+     * iyon lang ang hindi nakikita ng collation sa "page_name = key".
+     */
+    private static function storedNames(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('page_settings')->select('page_name')->when(self::collated(), fn ($q) => $q->where('page_name', 'like', ' %'))->groupBy('page_name');
+    }
+
+    /**
+     * Ang mga hahanapin para sa mga key, mula sa mga naitalang baybay. MySQL: ang key mismo, at ang key na may kasindaming
+     * espasyo sa harap ng mga naitala. SQLite at Postgres (walang ganoong collation): ang mga baybay na tugma sa PHP.
+     * @param array<int, string> $stored
+     * @param array<int, int|string> $keys
+     * @return array<int, string>
+     */
+    private static function matching(array $stored, array $keys): array
+    {
+        $keys = array_map('strval', array_values($keys)); // ang key na puro numero ay text din, hindi numero
+        if (!self::collated()) {
+            $want = array_flip($keys);
+
+            return array_values(array_filter(array_map('strval', $stored), fn ($name) => isset($want[self::fold($name)])));
+        }
+        $out = $keys;
+        foreach (array_unique(array_map(fn ($name) => strspn((string) $name, ' '), $stored)) as $spaces) {
+            if ($spaces > 0) foreach ($keys as $key) $out[] = str_repeat(' ', $spaces) . $key;
+        }
+
+        return array_values(array_unique($out, SORT_STRING));
+    }
+
+    /**
+     * Ang LOWER(TRIM(name)) ng database, sa PHP. Ang TRIM ay espasyo lang. Ang LOWER ng SQLite ay ASCII lang (ang Postgres ay
+     * hindi); ang SQLite ay ang database ng tests, kaya ang NBSP nito ay gaya ng sa MySQL: kapareho ng espasyo.
+     */
+    private static function fold(string $name): string
+    {
+        return DB::getDriverName() === 'pgsql' ? mb_strtolower(trim($name, ' '), 'UTF-8')
+            : rtrim(str_replace("\u{00A0}", ' ', strtolower(trim($name, ' '))), ' ');
+    }
+
+    /**
+     * Ang mga active na row ng mga page, ayon sa id. Iisang query sa karaniwan: ang mga row sa malamang na baybay (ang
+     * ibinigay na pangalan at ang key), at kasama nito (UNION ALL, null ang id) ang basa ng mga naitalang baybay. Kapag may
+     * iba pang tugma, isang query pa para sa mga iyon.
+     * @param array<int, string> $pages
+     * @return Collection<int, object{id: int, provider: string, key: string, value: ?string, is_secret: mixed, page_name: string}>
+     */
+    private function activeRows(array $pages): Collection
+    {
+        $cols = ['id', 'provider', 'key', 'value', 'is_secret'];
+        $keys = array_map(fn ($p) => $this->pageKey($p), $pages);
+        $likely = self::matching(self::collated() ? [] : array_unique(array_merge(array_map(fn ($p) => $this->normPage($p), $pages), $keys)), $keys);
+        $read = fn (array $names) => DB::table('page_settings')->select([...$cols, 'page_name'])->whereIn('page_name', $names)->where('active', true);
+
+        $names = self::storedNames()->select([...array_map(fn ($c) => DB::raw('null as ' . DB::getQueryGrammar()->wrap($c)), $cols), 'page_name']);
+        [$stored, $rows] = $read($likely)->unionAll($names)->get()->partition(fn ($r) => $r->id === null);
+        $more = array_values(array_diff(self::matching($stored->pluck('page_name')->all(), $keys), $likely));
+        if ($more) $rows = $rows->concat($read($more)->get());
+
+        return $rows->sortBy(fn ($r) => (int) $r->id)->values();
+    }
+
+    /** Isang row sa map ng page: [value gaya ng nasa table, is_secret, row id]. */
+    private static function cell(object $r): array
+    {
+        return [$r->value, (bool) $r->is_secret, (int) $r->id];
+    }
+
+    /** Ang agwat ng mga subok sa lock na hawak ng iba (millisecond). */
+    private const LOCK_STEP = 50;
+    /** Ang lock ng nagpupuno ng cache ng page: ang buhay nito, at ang pinakamatagal na hintay sa resulta nito (segundo). */
+    private const FILL_SECONDS = 5;
+    private const FILL_WAIT = 2;
+    /** Ang lock ng manunulat ng isang page at key: ang buhay nito, at ang pinakamatagal na hintay dito (segundo). */
+    private const WRITE_SECONDS = 10;
+    private const WRITE_WAIT = 5;
+
+    /**
+     * Kunin ang lock, nang hanggang $wait segundo. Ang null ay walang lock at tuloy pa rin ang tumawag: hindi binitawan ng iba,
+     * pumalya ang lock store (iniuulat lang), o may sagot na ang $done, na tinatanong pagkatapos ng bawat subok. May $done at
+     * nakuha ang lock: ibinabalik pa rin ang lock. Ang totoong orasan at ang bilang ng tulog ang hangganan, hindi ang now().
+     */
+    private static function take(string $name, int $seconds, int $wait, ?\Closure $done = null): ?Lock
+    {
+        $until = microtime(true) + $wait;
+        for ($slept = 0; ; $slept += self::LOCK_STEP) {
+            $lock = null;
+            $busy = false;
+            try {
+                $lock = Cache::lock($name, $seconds);
+                if (!$lock->get()) [$lock, $busy] = [null, true];
+            } catch (\Throwable $e) {
+                report($e);
+                $lock = null;
+            }
+            try {
+                if (($done !== null && $done()) || !$busy) return $lock;
+            } catch (\Throwable $e) {
+                self::release($lock);
+                throw $e;
+            }
+            if ($slept + self::LOCK_STEP > $wait * 1000 || microtime(true) + self::LOCK_STEP / 1000 > $until) return null;
+            Sleep::for(self::LOCK_STEP)->milliseconds();
+        }
+    }
+
+    /** Bitawan ang lock. Ang palya ay iniuulat lang: matatapos ito sa sarili nitong buhay. */
+    private static function release(?Lock $lock): void
+    {
+        try {
+            $lock?->release();
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * Isang manunulat kada page, provider at key (spec 333): ang lock ay hawak mula bago basahin ang kasalukuyang row
+     * hanggang pagkatapos ng commit, kaya ang pangalawa ay nakikita na ang isinulat ng una, kahit bago pa lang ang page o
+     * ang key. Kapag hindi nakuha ang lock, o may bukas nang transaction (doon ay walang naghihintay habang may hawak na
+     * row), ang row at gap lock ng MySQL sa binabasa ng set() ang pumipigil sa pangalawang active na row.
+     */
+    private function oneWriter(string $page, string $provider, string $key, \Closure $write): array
+    {
+        $lock = DB::transactionLevel() > 0 ? null
+            : self::take('page-settings:write:' . sha1(implode("\0", [$this->pageKey($page), $provider, $key])), self::WRITE_SECONDS, self::WRITE_WAIT);
+        try {
+            // Bago ang transaction: ang unang karaniwang basa sa loob nito ang nagtatakda ng nakikita nito (MySQL), at dapat
+            // itong pagkatapos ng hintay sa lock ng row.
+            return $write($this->spellings([$this->pageKey($page)]));
+        } finally {
+            self::release($lock);
+        }
     }
 
     /**
@@ -164,8 +322,8 @@ class PageSettings
         $value    = trim($value);
         $secret   = $secret || in_array($provider . '.' . $key, self::SECRET_KEYS, true);
 
-        $res = DB::transaction(function () use ($page, $provider, $key, $value, $secret, $userId, $source) {
-            $current = $this->pageQuery($page)->where('provider', $provider)->where('key', $key)
+        $res = $this->oneWriter($page, $provider, $key, fn (array $names) => DB::transaction(function () use ($names, $page, $provider, $key, $value, $secret, $userId, $source) {
+            $current = PageSetting::whereIn('page_name', $names)->where('provider', $provider)->where('key', $key)
                 ->where('active', true)->lockForUpdate()->orderByDesc('id')->get();
 
             $head = $current->first();
@@ -178,7 +336,9 @@ class PageSettings
             }
 
             // Ang unang naitalang baybay ng page ang ginagamit, para iisa ang pangalan sa listahan.
-            $name = $this->pageQuery($page)->orderBy('id')->value('page_name') ?? $this->normPage($page);
+            // Ang MIN(id) muna (mula sa index ng page), hindi ORDER BY id LIMIT 1, na maaaring maging basa ng buong table ayon sa id.
+            $first = PageSetting::whereIn('page_name', $names)->min('id');
+            $name = $first === null ? $this->normPage($page) : PageSetting::whereKey($first)->value('page_name');
 
             $setting = PageSetting::create([
                 'page_name'  => $name,
@@ -205,7 +365,7 @@ class PageSettings
             }
 
             return ['status' => $status, 'setting' => $setting];
-        });
+        }));
         // Spec 316: ang cache ng pangalang ibinigay ay binubura rin, at pati sa "unchanged" (walang sulat, walang saved event):
         // ang model ay ang naitalang baybay lang ang binubura, at ang ulit na set ay laging nagpapagaling ng lumang cache.
         self::forget($page);
@@ -298,7 +458,8 @@ class PageSettings
     /**
      * Ang mga active na setting ng page: provider.key => [value gaya ng nasa table (ang secret ay naka-encrypt pa rin, at
      * sa memory lang binubuksan), is_secret, row id], ayon sa id. Mula sa memo (hanggang MEMO_TTL), saka sa cache (ang map at
-     * ang generation sa iisang Cache::many), saka sa isang query. Ang cache ay tinatanggap lang kapag pareho ang generation;
+     * ang generation sa iisang Cache::many), saka sa isang query, na ginagawa ng iisang proseso kada page (fill(), spec 333;
+     * sa loob ng bukas na transaction ay walang hintay). Ang cache ay tinatanggap lang kapag pareho ang generation;
      * ang bagong map ay inilalagay sa generation na nabasa BAGO ang query, at hindi kailanman mula sa loob ng bukas na
      * transaction (ang snapshot nito ay maaaring mas luma sa commit ng ibang sulat): memo lang doon.
      * @return array<string, array{0: ?string, 1: bool, 2: int}>
@@ -309,20 +470,59 @@ class PageSettings
         $hit = $this->memo[$pk] ?? null;
         if ($hit !== null && microtime(true) - $hit[0] < self::MEMO_TTL) return $hit[1];
 
-        $key = self::cacheKey($page);
-        $got = Cache::many([$key, self::genKey($page)]);
-        $gen = (int) ($got[self::genKey($page)] ?? 0);
-        $map = self::entry($got[$key] ?? null, $gen);
-        if ($map === null) {
-            $map = [];
-            foreach ($this->pageQuery($page)->where('active', true)->orderBy('id')->get(['id', 'provider', 'key', 'value', 'is_secret']) as $s) {
-                $map[strtolower($s->provider) . '.' . strtolower($s->key)] = [$s->getRawOriginal('value'), (bool) $s->is_secret, (int) $s->id];
-            }
-            if (DB::transactionLevel() === 0) Cache::put($key, ['g' => $gen, 'm' => $map], self::CACHE_TTL);
-        }
-        $this->memo[$pk] = [microtime(true), $map];
+        [$map] = self::cached($page);
+        $keep = true;
+        if ($map === null) [$map, $keep] = DB::transactionLevel() > 0 ? [$this->read($page), true] : $this->fill($page);
+        if ($keep) $this->memo[$pk] = [microtime(true), $map];
 
         return $map;
+    }
+
+    /** @return array{0: ?array, 1: int} ang naka-cache na map (null kapag wala o iba ang generation) at ang generation ngayon */
+    private static function cached(string $page): array
+    {
+        $got = Cache::many([self::cacheKey($page), self::genKey($page)]);
+        $gen = (int) ($got[self::genKey($page)] ?? 0);
+
+        return [self::entry($got[self::cacheKey($page)] ?? null, $gen), $gen];
+    }
+
+    /** Ang map ng page mula sa database. */
+    private function read(string $page): array
+    {
+        $map = [];
+        foreach ($this->activeRows([$page]) as $r) $map[strtolower($r->provider) . '.' . strtolower($r->key)] = self::cell($r);
+
+        return $map;
+    }
+
+    /**
+     * Walang naka-cache na map: ang may hawak ng lock ng page ang nagbabasa at naglalagay, at ang iba ay kumukuha ng resulta
+     * nito. Hanggang FILL_WAIT segundo ang hintay; pagkatapos nito (patay o mabagal ang may hawak), o kapag pumalya ang lock
+     * store, sariling basa. Ang cache ay tinitingnan ulit pagkatapos ng bawat subok sa lock: maaaring tapos na ang iba, at ang
+     * generation doon ang nabasa bago ang query. Kapag may sulat habang nagbabasa (iba na ang generation), ang nabasa ay sagot
+     * lang ng tawag na ito, na nauna sa sulat: wala sa cache at wala sa memo.
+     * @return array{0: array, 1: bool} ang map, at kung puwede ito sa memo
+     */
+    private function fill(string $page): array
+    {
+        $map = null;
+        $gen = 0;
+        $lock = self::take('page-settings:fill:' . sha1($this->pageKey($page)), self::FILL_SECONDS, self::FILL_WAIT, function () use ($page, &$map, &$gen) {
+            [$map, $gen] = self::cached($page);
+
+            return $map !== null;
+        });
+        try {
+            if ($map !== null) return [$map, true];
+            $map = $this->read($page);
+            if ((int) Cache::get(self::genKey($page)) !== $gen) return [$map, false];
+            Cache::put(self::cacheKey($page), ['g' => $gen, 'm' => $map], self::CACHE_TTL);
+
+            return [$map, true];
+        } finally {
+            self::release($lock);
+        }
     }
 
     /** Ang map ng naka-cache na laman, o null kapag wala o iba ang generation. */
@@ -336,17 +536,19 @@ class PageSettings
      * isang basa sa cache para sa lahat (ang map at ang generation ng bawat page), at isang query para sa mga wala pa roon,
      * sa parehong laman ng map(). Ang page na walang nakitang row sa iisang query ay iniiwan sa map() (ang sariling query
      * nito), para walang page na mukhang walang settings dahil lang sa ibang pagkakasulat ng pangalan. Ang nabasa sa query ay
-     * sa memo lang (ang request na ito), hindi sa cache: ang set() na pumasok habang binabasa ang lahat ng page ay hindi dapat
-     * matakpan ng lumang map nang 10 minuto.
+     * sa memo lang (ang request na ito), hindi sa cache, kaya walang lock: ang set() na pumasok habang binabasa ang lahat ng
+     * page ay hindi dapat matakpan ng lumang map nang 10 minuto.
      * @param array<int, string> $pages
      */
     public function preload(array $pages): void
     {
         $byKey = [];
         $gens = [];
+        $names = [];
         foreach ($pages as $p) {
             $byKey[self::cacheKey($p)] = $this->pageKey($p);
             $gens[self::cacheKey($p)] = self::genKey($p);
+            $names[self::cacheKey($p)] ??= (string) $p;
         }
         if (!$byKey) return;
         $now = microtime(true);
@@ -355,19 +557,15 @@ class PageSettings
         foreach ($byKey as $ck => $pk) {
             $map = self::entry($got[$ck] ?? null, (int) ($got[$gens[$ck]] ?? 0));
             if ($map !== null) $this->memo[$pk] = [$now, $map];
-            else $missing[$pk] = $ck;
+            else $missing[$pk] = $names[$ck];
         }
         if (!$missing) return;
 
-        $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
         $maps = [];
-        foreach (array_chunk(array_keys($missing), 500) as $chunk) {
-            $rows = PageSetting::selectRaw("LOWER($trim(page_name)) AS pk, id, provider, " . DB::getQueryGrammar()->wrap('key') . ', value, is_secret')
-                ->whereRaw("LOWER($trim(page_name)) IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk)
-                ->where('active', true)->orderBy('id')->get();
-            foreach ($rows as $s) {
-                $pk = mb_strtolower((string) $s->pk, 'UTF-8');
-                if (isset($missing[$pk])) $maps[$pk][strtolower($s->provider) . '.' . strtolower($s->key)] = [$s->getRawOriginal('value'), (bool) $s->is_secret, (int) $s->id];
+        foreach (array_chunk(array_values($missing), 500) as $chunk) {
+            foreach ($this->activeRows($chunk) as $r) {
+                $pk = mb_strtolower(trim((string) $r->page_name, ' '), 'UTF-8');
+                if (isset($missing[$pk])) $maps[$pk][strtolower($r->provider) . '.' . strtolower($r->key)] = self::cell($r);
             }
         }
         foreach ($maps as $pk => $map) $this->memo[$pk] = [$now, $map];

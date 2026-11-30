@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\PageSettings;
 use App\Support\NavAccess;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -411,7 +412,7 @@ class AdsDailyOutputController extends Controller
 
     /**
      * page_settings (chatbot, picture): ang main flow picture ng bawat page na may bisa sa pagitan ng $from at $to
-     * (created_at <= $to at hindi pa napalitan bago $from), luma muna.
+     * (created_at <= $to at hindi pa napalitan bago $from), luma muna. Ang page ay sa mga naitalang baybay nito (spec 333).
      *
      * @param  string[]  $pages  lowercase
      * @return array<string, array<int, array{0: string, 1: ?string, 2: string}>> page => [[created_at, replaced_at, value], ...]
@@ -427,7 +428,7 @@ class AdsDailyOutputController extends Controller
             ->where('provider', 'chatbot')
             ->where('key', 'picture')
             ->where('is_secret', false)
-            ->whereRaw('LOWER(TRIM(page_name)) IN ('.implode(', ', array_fill(0, count($pages), '?')).')', $pages)
+            ->whereIn('page_name', app(PageSettings::class)->spellings($pages))
             ->where('created_at', '<=', $to)
             ->where(fn ($w) => $w->whereNull('replaced_at')->orWhere('replaced_at', '>', $from))
             ->orderBy('created_at')

@@ -31,7 +31,11 @@ class OldPageSettingsReads extends PageSettings
         return $map;
     }
 
-    /** Ang inilalagay ng preload() sa memo: page key => map. */
+    /**
+     * Ang inilalagay ng preload() sa memo: page key => map. Iisa ang kaibahan sa 30efeeca: ang page na puro numero ang pangalan
+     * ay text ang binding dito (strval). Dati ay numero ito (ang key ng array ay nagiging int), kaya walang nakikita ang
+     * preload() at ang get() ang nagbabasa ng page: pareho ang sagot ng get(), ibang query lang.
+     */
     public function oldPreload(array $pages): array
     {
         $missing = [];
