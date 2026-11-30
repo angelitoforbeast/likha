@@ -268,6 +268,33 @@ Added to qa/stories.md: slice 335, with S-335.1.1 to 1.4 and S-335.2.1 to 2.3. C
 
    Whichever is chosen, run it on MySQL 8.4 with rows larger than the sort buffer before any release.
 
+10. **Amendment 335-2**, word for word. It answers Ruling 9.
+
+    > Amendment 335-2. Good catch: 335 is on hold and won't be released as it is. Continue in C:\mira\mira\projects\likha-wt335 (at 65a951d1). Save this amendment word for word under Rulings, without naming anyone. This changes the spec's "no query change" rule **only for the reads listed below**. Keep every other rule.
+    >
+    > **Fix:** use your suggestion. Make each affected read in two steps: first get only the ids (so any sort works on small values), then load those rows by primary key without any ORDER BY or sort in SQL, and put them in id order in PHP. Don't use FORCE INDEX, a session setting, or a larger sort buffer.
+    >
+    > 1. **Q8, `Conversation::build()`:** get the newest earlier id with the same conditions, then load that row with find(). Return the same row and fields as today. If the row is deleted between the two steps, act as if there were no earlier order. Say whether the old code had a similar gap.
+    > 2. **Q7, `Conversation::base()`:** get up to 20 ids in the same order, then load the rows by id and put them in that order before the same `input.fields` check. Keep memory use about the same or lower. If you can stop at the first matching row without loading all 20, do that only if it keeps the result and the code stays simple (for example, small chunks).
+    > 3. **LiveFeed `amounts()`:** the same kind of fix, with the same results, output order and ties. Don't add one query per row. Use bounded chunks for `IN` lists. Keep the JSON value that it selects out of the sort.
+    > 4. **Look for every other order_encodes read that could now use one of the new indexes and sort rows that include JSON or other large columns** (including AddressQuestion, supersede(), newer(), NotesBuilder, the final report, Q9, and Incepxion's code). For each, give file:line, whether a reply, an encode or only a screen uses it, its MySQL plan with and without the new indexes, and whether it can give error 1038. Fix only those that can newly fail because of these indexes, in the same way. If you would have to change more than 4 product files, stop and report the list before building.
+    > 5. **Don't change the two indexes:** `(macro_output_id)` and `(psid)`.
+    >
+    > **Tests**
+    > - Red first. For each changed read, compare it with a tests-only copy of the old read on seeded data: no match, one match, several, ties where they can happen, deleted rows, other modes, pages and psids, null fields, and missing JSON. The results must be identical. Check the SQL: the step that sorts must select only small columns (ids and sort columns), and the step that loads rows has no ORDER BY. Check the number of queries, too: a fixed number, not one per row (apart from bounded chunks).
+    > - Run the tests on Likha. On Incepxion, use the same copy-and-restore method in likha-incx-rel-b3 (16106bd7). Every product file you copy must apply to its code: **check each file's differences between the two sites first. If Likha's version can't simply be copied over, use the cherry-pick in a new throwaway worktree of your own at 6ae5949b instead, and remove that worktree at the end.** Don't use the b4 folders. Say exactly what each site was tested with.
+    > - **On MySQL** (your same throwaway setup, 256 KB sort buffer): run the real app methods, not only the SQL, for Q7, Q8, LiveFeed and anything else you fix. Use rows of 300 KB and 1 MB, and compare with no new indexes, then with both final indexes. They must return the same results without 1038. Report the plans and times: average, maximum, and how many took over 10, 30 and 60 s, never a median. Include the size boundary and an everyday customer. Use a MySQL 8.4 only if it's already installed here (no downloads). Otherwise, write "not verified on 8.4". Only touch your own server and delete only its own folder.
+    >
+    > **Update** the result, stories, merge danger and release notes:
+    > - **The code must be live on every process before the indexes are built.** Old code with the new indexes can fail with 1038.
+    > - **Likha:** deploy the code first, check that every worker was restarted, then run only this migration by hand.
+    > - **Incepxion's hook would run the migration during the deploy:** after the checkout, while the workers it stops are stopped, and while others may still run old code. Read it as data only (what we know: lines 51-58 pause Horizon and stop chatbot-ai, botcake-send and botcake-reply; line 62 checks out the code; line 71 migrates; lines 77-78 resume the workers). List which processes could still run old code at that point (php-fpm, encode, Astra, sequence-send, default workers). Propose the safest two-release order: release 1 has only the query changes, and release 2, after a restart check, adds only the migration. Set up your commits so that they can be released separately that way: one commit with the query changes and their tests (it must work without the indexes), and the migration in its own commits. If the migration commits come first in history, say exactly which commits to pick for each release, and test release 1 without the migration.
+    > - **Reverting:** drop the indexes **before** reverting the code.
+    >
+    > Commit and push only fix/335-order-encodes-index. Plain messages, no attribution lines. If a permission check denies a command, stop that part and report its exact text. Never get the same result another way.
+    >
+    > **Report:** the commits and their release order, `git diff 65a951d1 --stat`, the full list from item 4, the results on both sites and on MySQL (including whether any 1038 is left), what isn't verified, and confirmation of the clean-up. Leave nothing running.
+
 ## Merge danger
 
 **Do not release this before Ruling 9 is decided.** With the indexes in place, uploads, encodes and the live screen can fail with error 1038 on large rows. Creating the indexes is enough for that: no app code needs to change. The steps below are for after the queries are fixed and checked on MySQL 8.4. If the indexes are already there and 1038 appears, dropping them (see "Indexes only") takes those plans away, but the slow reads come back.
