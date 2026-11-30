@@ -327,30 +327,26 @@ class SummaryDays
 
     /**
      * The J&T stats query of itemSummary with the submission day added to its groups, so a window is the sum of its
-     * days. The sender match goes through from_jnts.sender_norm (indexed with submission_time) when the column is
-     * there: the same value LOWER(TRIM(COALESCE(sender,''))) the old join computed on every row.
+     * days. It starts from the dates (spec 332): from_jnts alone is read over the submission_time range (indexed) and
+     * grouped by day, normalised sender, item and COD, and only those groups are joined to the sender mappings. A
+     * group is repeated by every mapping row of its sender, duplicates included, as each parcel was, so the counts are
+     * the ones of the plain join. The sender is from_jnts.sender_norm when the column is there, else the same value
+     * LOWER(TRIM(COALESCE(sender,''))). submission_time is a datetime, so the range needs no DATE() check.
      */
     public static function jntQuery(string $from, string $to): Builder
     {
-        $norm = Schema::hasColumn('from_jnts', 'sender_norm');
+        $sender = Schema::hasColumn('from_jnts', 'sender_norm') ? 'fj.sender_norm' : "LOWER(TRIM(COALESCE(fj.sender,'')))";
         $jntCodClean = "CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
 
-        return DB::table('from_jnts as fj')
-            ->join('page_sender_mappings as psm', function ($join) use ($norm) {
-                $join->on(
-                    $norm ? 'fj.sender_norm' : DB::raw("LOWER(TRIM(COALESCE(fj.sender,'')))"),
-                    '=',
-                    DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))")
-                );
-            })
-            ->where(fn ($q) => self::whereDayIn($q, 'fj.submission_time', 'DATE(fj.submission_time)', $from, $to))
+        $parcels = DB::table('from_jnts as fj')
+            ->where('fj.submission_time', '>=', $from)
+            ->where('fj.submission_time', '<', date('Y-m-d', strtotime($to . ' +1 day')))
             ->whereRaw("TRIM(COALESCE(fj.sender,'')) != ''")
             ->whereRaw("TRIM(COALESCE(fj.item_name,'')) != ''")
             ->whereNotNull('fj.status')
-            ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
             ->selectRaw("
                 DATE(fj.submission_time)                AS d,
-                LOWER(TRIM(COALESCE(psm.`PAGE`,'')))    AS page_key,
+                $sender                                 AS sender_key,
                 LOWER(TRIM(COALESCE(fj.item_name,'')))  AS item_key,
                 ROUND($jntCodClean)                     AS cod_val,
                 COUNT(*) AS total,
@@ -363,7 +359,22 @@ class SummaryDays
                 SUM(CASE WHEN LOWER(fj.status) LIKE '%delivered%' THEN 1 ELSE 0 END) AS del_cnt,
                 SUM(CASE WHEN LOWER(fj.status) LIKE '%transit%'   THEN 1 ELSE 0 END) AS transit_cnt
             ")
-            ->groupByRaw("DATE(fj.submission_time), LOWER(TRIM(COALESCE(psm.`PAGE`,''))) , LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND($jntCodClean)");
+            ->groupByRaw("DATE(fj.submission_time), $sender, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND($jntCodClean)");
+
+        return DB::query()->fromSub($parcels, 'j')
+            ->join('page_sender_mappings as psm', 'j.sender_key', '=', DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))"))
+            ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
+            ->selectRaw("
+                j.d                                     AS d,
+                LOWER(TRIM(COALESCE(psm.`PAGE`,'')))    AS page_key,
+                j.item_key                              AS item_key,
+                j.cod_val                               AS cod_val,
+                SUM(j.total)       AS total,
+                SUM(j.rts_cnt)     AS rts_cnt,
+                SUM(j.del_cnt)     AS del_cnt,
+                SUM(j.transit_cnt) AS transit_cnt
+            ")
+            ->groupByRaw("j.d, LOWER(TRIM(COALESCE(psm.`PAGE`,''))), j.item_key, j.cod_val");
     }
 
     /** Each day: [page_key, item_key, cod_val, total, rts_cnt, del_cnt, transit_cnt]. */
