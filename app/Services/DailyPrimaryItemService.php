@@ -364,8 +364,27 @@ class DailyPrimaryItemService
             unset($u);
         }
 
+        // The rows of the scope by day, with what /owner/private keeps of them. The read locks them, so it sees the rows
+        // that are really replaced, also when another recompute of the same days has just ended.
+        $cols = ['page_key', 'page_label', 'primary_item', 'primary_item_key', 'primary_orders', 'primary_mode_cod'];
+        if (Schema::hasColumn('daily_page_primary_item', 'is_tie')) $cols[] = 'is_tie';
+        $stored = function () use ($filter, $cols): array {
+            $q = DB::table('daily_page_primary_item')->orderBy('ts_date')->orderBy('page_key')->lockForUpdate();
+            if (isset($filter['range'])) $q->whereBetween('ts_date', $filter['range']);
+            elseif (isset($filter['dates'])) $q->whereIn('ts_date', $filter['dates']);
+            $out = [];
+            foreach ($q->get(['ts_date', ...$cols]) as $r) {
+                $out[substr((string) $r->ts_date, 0, 10)][] = array_map(fn ($c) => $r->$c === null ? null : (string) $r->$c, $cols);
+            }
+
+            return $out;
+        };
+        $changed = [];
+
         // ---- Persist: delete the scope + insert the resolved primaries ---
-        DB::transaction(function () use ($filter, $toUpsert) {
+        DB::transaction(function () use ($filter, $toUpsert, $stored, &$changed) {
+            $before = $stored();
+
             // 1) Wipe everything that falls inside our scope first — then re-insert
             //    only the resolved slices. This guarantees vanished slices (no orders
             //    left on that page-day) leave no stale row behind.
@@ -383,7 +402,17 @@ class DailyPrimaryItemService
                     DB::table('daily_page_primary_item')->insert($chunk);
                 }
             }
+
+            $after = $stored();
+            $changed = array_values(array_filter(
+                array_keys($before + $after),
+                fn ($d) => ($before[$d] ?? []) !== ($after[$d] ?? [])
+            ));
         });
+        // /owner/private keeps these rows with the orders of their day (spec 334). Every writer of this table comes
+        // through here, so here its saved days are marked as changed: only the days whose rows really changed (the
+        // nightly refresh writes the same rows again), and only after the commit.
+        \App\Services\OwnerPrivate\SummaryDays::touch(['orders'], $changed);
 
         // ---- Backfill page_item_settings.mode_cod_int for NULL rows --------
         // Uses freshly-computed daily_page_primary_item.primary_mode_cod as the

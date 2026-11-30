@@ -253,7 +253,10 @@ class RtsProjection
      * naka-save na rate, para maitago bawat araw at mapagsama sa rowsFromDayParts(). Ang waybill na nasa ibang araw din ay
      * hiwalay (x): sa range, ang pinakaunang araw nito lang ang bibilang, gaya ng iisang pagbasa ng rows() (ts_date, id).
      *
-     * @return array{b: array, x: array, l: array} b = itemKey => [presyo => bilang], x = waybill => [k, c, r, l], l = labels
+     * Spec 334: kasama ang alias na ginamit sa pag-grupo (a = fingerprint ng lahat, m = bawat pangalan ng araw => ang key
+     * nito), para hindi mapagsama ang mga araw na magkaiba ang alias.
+     *
+     * @return array{b: array, x: array, l: array, a: string, m: array} b = itemKey => [presyo => bilang], x = waybill => [k, c, r, l], l = labels
      */
     public function dayPart(string $day): array
     {
@@ -279,10 +282,13 @@ class RtsProjection
         $x = [];
         $labels = [];
         $seen = [];
+        $m = [];
         foreach ($q->cursor() as $o) {
             if (isset($seen[$o->waybill])) continue;
             $seen[$o->waybill] = true;
 
+            $n = ItemAliasResolver::normalize((string) $o->ITEM_NAME);
+            $m[$n] ??= $aliases->keyOf($n);
             $key = self::itemKey((string) $o->PAGE, (string) $o->ITEM_NAME, $aliases);
             $label = ['page' => trim((string) $o->PAGE), 'item' => trim((string) $o->ITEM_NAME)];
             $cod = self::price($o->COD);
@@ -299,7 +305,7 @@ class RtsProjection
             unset($r);
         }
 
-        return ['b' => $b, 'x' => $x, 'l' => $labels];
+        return ['b' => $b, 'x' => $x, 'l' => $labels, 'a' => $aliases->print(), 'm' => $m];
     }
 
     /**

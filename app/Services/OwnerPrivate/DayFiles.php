@@ -2,6 +2,7 @@
 
 namespace App\Services\OwnerPrivate;
 
+use App\Services\ItemAliasResolver;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -67,6 +68,24 @@ class DayFiles
             $this->warn('failed: ' . $e->getMessage());
 
             return null;
+        }
+    }
+
+    /** The ticket of the day's file from its first line alone, or 0. Only get() says whether the file is right. */
+    public function ticket(string $version, string $part, string $day): int
+    {
+        if (!self::keeps($day)) return 0;
+        self::$reads++;
+        try {
+            $path = $this->path($version, $part, $day);
+            $f = is_file($path) ? @fopen($path, 'r') : false;
+            if ($f === false) return 0;
+            $head = json_decode((string) fgets($f, 4096), true);
+            fclose($f);
+
+            return is_array($head) && is_int($head['n'] ?? null) ? $head['n'] : 0;
+        } catch (\Throwable) {
+            return 0;
         }
     }
 
@@ -169,10 +188,11 @@ class DayFiles
         $lists = fn (int $size) => array_is_list($rows) && self::all($rows, fn ($r) => is_array($r) && array_is_list($r) && count($r) === $size && self::all($r, $plain));
 
         return match ($part) {
-            'orders'     => $lists(6),
+            'orders'     => self::ordersOk($rows),
             'ads'        => self::all($rows, $plain),
             'jnt'        => $lists(7),
             'projection' => self::projectionOk($rows),
+            'before'     => self::beforeOk($rows),
             default      => false,
         };
     }
@@ -184,8 +204,39 @@ class DayFiles
         return true;
     }
 
+    private static function list(mixed $v, int $size): bool
+    {
+        return is_array($v) && array_is_list($v) && count($v) === $size && self::all($v, fn ($x) => $x === null || is_scalar($x));
+    }
+
+    /** The aliases the rows were grouped by: the fingerprint of all, and the group of each name. */
+    private static function aliasesOk(array $rows): bool
+    {
+        return is_string($rows['a'] ?? null) && is_array($rows['m'] ?? null) && self::all($rows['m'], fn ($k) => is_string($k));
+    }
+
+    private static function ordersOk(array $rows): bool
+    {
+        if (!self::aliasesOk($rows) || !is_array($rows['o'] ?? null) || !is_array($rows['p'] ?? null) || !is_array($rows['f'] ?? null)) return false;
+        $grouped = fn ($item) => isset($rows['m'][ItemAliasResolver::normalize((string) $item)]);
+
+        return array_is_list($rows['o']) && self::all($rows['o'], fn ($r) => self::list($r, 6) && $grouped($r[1]))
+            && array_is_list($rows['p']) && self::all($rows['p'], fn ($r) => self::list($r, 7) && is_string($r[0]) && is_string($r[2]) && is_string($r[3]) && $grouped($r[2]))
+            && self::all($rows['f'], fn ($f) => self::list($f, 2) && is_string($f[0]) && is_string($f[1]));
+    }
+
+    private static function beforeOk(array $rows): bool
+    {
+        $day = fn ($d) => is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d);
+        $run = fn ($r) => self::list($r, 3) && ($r[0] === null || is_int($r[0])) && $day($r[1]) && $day($r[2]) && $r[1] <= $r[2];
+
+        return self::aliasesOk($rows) && is_array($rows['h'] ?? null)
+            && self::all($rows['h'], fn ($h) => is_array($h) && array_is_list($h) && count($h) === 2 && is_string($h[0]) && is_array($h[1]) && array_is_list($h[1]) && self::all($h[1], $run));
+    }
+
     private static function projectionOk(array $rows): bool
     {
+        if (!self::aliasesOk($rows)) return false;
         if (!is_array($rows['b'] ?? null) || !is_array($rows['x'] ?? null) || !is_array($rows['l'] ?? null)) return false;
         $count = fn ($c) => is_array($c) && array_keys($c) === self::COUNTS && self::all($c, fn ($v) => is_int($v) || is_float($v) || is_bool($v));
         $label = fn ($l) => is_array($l) && is_string($l['page'] ?? null) && is_string($l['item'] ?? null);

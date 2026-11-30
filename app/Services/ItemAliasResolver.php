@@ -23,9 +23,53 @@ class ItemAliasResolver
 
     private bool $loaded = false;
 
-    public function __construct()
+    private ?string $print = null;
+
+    /** @param array<string, array{string, string}>|null $map what families() gave earlier; null = the present mappings */
+    public function __construct(?array $map = null)
     {
-        $this->load();
+        if ($map === null) {
+            $this->load();
+
+            return;
+        }
+        $this->loaded = true;
+        foreach ($map as $n => [$key, $label]) {
+            $this->keyMap[$n] = $key;
+            $this->labelMap[$n] = $label;
+        }
+    }
+
+    /** A fingerprint of all the mappings: two resolvers with the same one group every name in the same way. */
+    public function print(): string
+    {
+        if ($this->print !== null) return $this->print;
+        $all = $this->families(null);
+        ksort($all, SORT_STRING);
+
+        return $this->print = md5(serialize($all));
+    }
+
+    /** canonicalKey() of a name that is already normalized. */
+    public function keyOf(string $normalized): string
+    {
+        return $this->keyMap[$normalized] ?? $normalized;
+    }
+
+    /**
+     * The mappings that decide which names belong to these canonical keys (null = all mappings): normalized name =>
+     * [canonical key, label]. A resolver made from them gives the same answer for every name of these families, and
+     * none of these keys for any other name.
+     */
+    public function families(?array $keys): array
+    {
+        $keys = $keys === null ? null : array_flip($keys);
+        $out = [];
+        foreach ($this->keyMap as $n => $key) {
+            if ($keys === null || isset($keys[$key]) || isset($keys[$n])) $out[$n] = [$key, $this->labelMap[$n]];
+        }
+
+        return $out;
     }
 
     /**

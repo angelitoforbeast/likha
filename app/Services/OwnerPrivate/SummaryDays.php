@@ -3,6 +3,7 @@
 namespace App\Services\OwnerPrivate;
 
 use App\Models\AppSetting;
+use App\Services\ItemAliasResolver;
 use App\Services\RtsProjection;
 use Carbon\Carbon;
 use Illuminate\Contracts\Cache\Lock;
@@ -22,8 +23,14 @@ use Illuminate\Support\Str;
  * - ads:        ads_manager_reports spend per (day, page);
  * - jnt:        from_jnts × page_sender_mappings counts per (submission day, page, item, COD);
  * - projection: RtsProjection's per-order counts per order day.
- * What the page computes from them (anchor item, streak, as-of RTS/COGS/fees, windows) still runs on every request on
- * the small tables, so the numbers are the ones a full compute gives on the same inputs.
+ * What the page computes from them (windows, as-of RTS/COGS/fees) still runs on every request, so the numbers are the
+ * ones a full compute gives on the same inputs.
+ *
+ * A saved day never meets newer data of the same kind (spec 334). Its orders are kept with its main items
+ * (daily_page_primary_item), read in one transaction, and with the groups (aliases) of its item names. The main items
+ * give the anchors, the dates of the range and the streak; the streak's days before the range are a fifth, light part:
+ * - before:     for each page, the last main item before the range's first day and the days it was that item.
+ * Days that were grouped by different aliases are never combined, see judge().
  *
  * The saved numbers of a day show at once, also when they are old or the day was changed; they are only called up to
  * date while two things hold (spec 334). Else the answer says "updating", and the background reads the day again.
@@ -31,11 +38,15 @@ use Illuminate\Support\Str;
  *   (touchAll()), a value in app_settings for a mark that could not be saved, and for J&T the fingerprint of the sender
  *   mappings. A missing mark proves nothing, so a lost cache can only cause another read. Each read takes its marks
  *   right before its data, so a mark set during the read leaves the day marked.
- * - They are not too old: `today_seconds` for today and later, `fresh_minutes` for a past day within `recheck_days` of
- *   today, which covers the writers that do not touch (the J&T status tracker, the encoders); older days have no limit.
+ * - They are not too old: `today_seconds` for today and later, `fresh_minutes` for a past day, which covers the writers
+ *   that do not touch (the J&T status tracker, the encoders). Only a day that was read after it had left the last
+ *   `recheck_days` is final and has no limit.
  *
  * Only a day that never had numbers is read for a request that waits. Changed and old days are read in the background
- * (owner-private:warm) after an open asked for its range. With no page open nothing is read (spec 332).
+ * (owner-private:warm), once for each open, Refresh or reload after a save: an update begins at a ticket, reads each
+ * day that needed it then once, and is over, also when a day has changed (again). Nothing more is read until the next
+ * open. Its ticket and days are one short text (update id), which the page sends back, so nothing has to be kept.
+ * A page that can't say how old its numbers are (no saved=1: a tab from before spec 334) never gets changed ones.
  *
  * Results stay in order by a ticket that each read takes right before its data. Under a lock, a result is saved only
  * over one with a lower ticket, and never over a current one when its own proof is not current. Each saved day is in
@@ -43,7 +54,13 @@ use Illuminate\Support\Str;
  */
 class SummaryDays
 {
-    public const PARTS = ['orders', 'ads', 'jnt', 'projection'];
+    public const PARTS = ['orders', 'ads', 'jnt', 'projection', 'before'];
+    /** The parts with names that were grouped by the aliases of their time. */
+    private const GROUPED = ['orders', 'projection', 'before'];
+    /** The time (seconds) an update may take; the page waits this long for progress. */
+    private const UPDATE_SECONDS = 300;
+    /** A streak goes back at most this many days from its anchor day. */
+    public const STREAK_DAYS = 400;
 
     private const TZ = 'Asia/Manila';
     // Bumped when what a part stores changes shape, so old entries are never read as new ones.
@@ -66,6 +83,10 @@ class SummaryDays
 
     private array $memo = [];
     private ?DayFiles $files = null;
+    /** part => day => true: the entries that the last saved() took from the cache. */
+    private array $fromCache = [];
+    /** While a step of owner-private:fill reads: when it must start no more queries (microtime). */
+    private ?float $until = null;
 
     // ── Writers ──────────────────────────────────────────────────────────
 
@@ -107,17 +128,33 @@ class SummaryDays
     private static function mark(array $marks): void
     {
         if (!$marks) return;
+        // Before the commit, a read would take the new mark and still get the old rows.
+        if (DB::transactionLevel() > 0) {
+            DB::afterCommit(fn () => self::saveMarks($marks));
+        } else {
+            self::saveMarks($marks);
+        }
+    }
+
+    private static function saveMarks(array $marks): void
+    {
         try {
             if (Cache::putMany($marks, self::KEEP)) return;
             $why = 'the cache refused them';
         } catch (\Throwable $e) {
             $why = $e->getMessage();
         }
+        self::trustNothing('marks not saved (' . $why . ')', array_keys($marks));
+    }
+
+    /** Nothing saved so far counts as current any more: each day is read again after an open. */
+    private static function trustNothing(string $why, array $keys): void
+    {
         try {
             AppSetting::set(self::EPOCH, self::newToken());
-            Log::warning('owner_private days marks not saved, so every saved day will be read again: ' . $why);
+            Log::warning("owner_private days $why, so every saved day will be read again");
         } catch (\Throwable $e) {
-            Log::error('owner_private days marks not saved (' . implode(', ', array_keys($marks)) . '): ' . $why . '; ' . $e->getMessage());
+            Log::error("owner_private days $why: " . implode(', ', $keys) . '; ' . $e->getMessage());
         }
     }
 
@@ -125,7 +162,8 @@ class SummaryDays
 
     /**
      * The days of each part item-summary reads for a range, as in itemSummary: orders and ads over the load range
-     * (extended to the partial date), the projection over start..end, the J&T counts over end-60..end-1.
+     * (extended to the partial date), the projection over start..end, the J&T counts over end-60..end-1, and the main
+     * items before the first day.
      *
      * @return array<string, list<string>>
      */
@@ -139,6 +177,7 @@ class SummaryDays
             'ads'        => self::span($loadStart, $loadEnd),
             'jnt'        => self::span(date('Y-m-d', strtotime($endDate . ' -60 days')), date('Y-m-d', strtotime($endDate . ' -1 day'))),
             'projection' => self::span($startDate, $endDate),
+            'before'     => [$loadStart],
         ];
     }
 
@@ -153,36 +192,59 @@ class SummaryDays
     // ── Reading ──────────────────────────────────────────────────────────
 
     /**
-     * The parts a range needs, from what is saved. With a budget (seconds; null = no limit, 0 = read nothing), the days
-     * that never had numbers are read while it lasts, today first. With $update, the changed and old days are too,
-     * today last, so that it is still fresh at the end. The budget is checked between runs of days. Returns:
+     * The parts a range needs, from what is saved. With a budget (seconds; null = no limit, 0 = read nothing heavy),
+     * the days that never had numbers are read while it lasts, today first. With $update (an update id, or only its
+     * ticket: all stale days), so are the days of the update that have not been read since it began, today last, so
+     * that it is still fresh at the end. The budget is checked between runs of days. The light part, the main items before the range, is read at
+     * once when it is missing. With $strict, for a page that can't say how old its numbers are, a changed day and an
+     * old today count as missing. Returns:
      * - parts:    part => day => rows, for every day that has numbers. When a J&T or projection read failed and a day
      *             of that part never had numbers, all its days are empty: some of them would look like a total;
      * - missing:  part => days without numbers (the numbers can't be shown yet);
      * - stale:    part => days whose numbers are changed or too old (to be read in the background);
-     * - cold:     whether a day was missing when the call began, even if it was read (or failed) here;
+     * - cold:     whether a day was missing when the call began, even if it was read (or failed) here; cold_past: the
+     *             same for the days before today;
      * - failed:   whether a part is empty because its read failed;
      * - ready / total: counts of part-days with numbers; computed: part-days read from the database on this call;
-     * - as_of:    the oldest time of the stale days; newest: the newest time of all days (timestamps or null);
-     * - seen:     the highest ticket known: a read that starts later has a higher one;
-     * - tickets:  of each stale day, its ticket and the ticket of its last failed read (see waiting()).
+     * - as_of:    the oldest time of the stale days (timestamp or null); updated: the oldest time of the days that
+     *             still have an age limit, or the newest time of all days when all are final;
+     * - seen:     the highest ticket known: a read that starts later has a higher one; highest: that of the days;
+     * - id:       the id of an update that begins now: its ticket, and the days that are missing or stale now or will
+     *             be too old within UPDATE_SECONDS (else the update could end with days that just got too old);
+     * - tickets:  of each stale day: its ticket, the ticket of its last failed read, part, day (see waiting());
+     * - aliases:  the present aliases; regrouped: whether the days were grouped by older ones (see aliases()).
      */
-    public function load(array $need, ?float $budget, bool $update = false): array
+    public function load(array $need, ?float $budget, int|string|null $update = null, bool $strict = false): array
     {
         $started = microtime(true);
         $marks = $this->marks($need);
-        $entries = $this->saved($need);
-        $s = self::judge($need, $entries, $marks);
+        $entries = $this->newerFiles($this->saved($need), $marks);
+        $s = self::judge($need, $entries, $marks, $strict);
+        if (isset($s['missing']['before'])) {
+            $this->read('before', $s['missing']['before'], $entries);
+            $marks = $this->marks($need);
+            $s = self::judge($need, $entries, $marks, $strict);
+        }
         $cold = (bool) $s['missing'];
+        $coldPast = (bool) array_filter($s['missing'], fn ($days) => min($days) < self::dayOf(Carbon::now(self::TZ)->timestamp));
         $computed = 0;
         $failed = [];
+        // An update reads each day once, also when it changes again in the meantime.
+        $again = [];
+        if ($update !== null) {
+            [$since, $days] = is_int($update) ? [$update, null] : (self::parseUpdate($update, $need) ?? [0, null]);
+            foreach ($days ?? $s['stale'] as $p => $list) {
+                $again[$p] = array_values(array_filter($list, fn ($d) => isset($entries[$p][$d]) && $entries[$p][$d]['at'] !== null
+                    && $entries[$p][$d]['n'] <= $since && !in_array($d, $s['missing'][$p] ?? [], true)));
+            }
+        }
+        $again = array_filter($again);
 
-        if (($budget === null || $budget > 0) && ($cold || ($update && $s['stale']))) {
+        if (($budget === null || $budget > 0) && ($cold || $again)) {
             $today = Carbon::now(self::TZ)->toDateString();
             $past = fn (array $list) => array_map(fn ($days) => array_values(array_filter($days, fn ($d) => $d < $today)), $list);
             $late = fn (array $list) => array_map(fn ($days) => array_values(array_filter($days, fn ($d) => $d >= $today)), $list);
-            $rounds = [$late($s['missing']), $past($s['missing'])];
-            if ($update) array_push($rounds, $past($s['stale']), $late($s['stale']));
+            $rounds = [$late($s['missing']), $past($s['missing']), $past($again), $late($again)];
             $reading = self::startReading();
             try {
                 foreach ($rounds as $list) {
@@ -205,7 +267,7 @@ class SummaryDays
             }
             // A mark set during the reads counts.
             $marks = $this->marks($need);
-            $s = self::judge($need, $entries, $marks);
+            $s = self::judge($need, $entries, $marks, $strict);
         }
 
         // A failed read with no saved numbers to fall back on: its columns are empty on this answer.
@@ -214,9 +276,10 @@ class SummaryDays
         $parts = [];
         foreach ($need as $p => $days) {
             $parts[$p] = [];
+            $without = array_flip($s['missing'][$p] ?? []);
             foreach ($days as $d) {
                 if (isset($empty[$p])) $parts[$p][$d] = [];
-                elseif (isset($entries[$p][$d])) $parts[$p][$d] = $entries[$p][$d]['rows'];
+                elseif (isset($entries[$p][$d]) && !isset($without[$d])) $parts[$p][$d] = $entries[$p][$d]['rows'];
             }
         }
         $total = array_sum(array_map('count', $need));
@@ -224,74 +287,244 @@ class SummaryDays
         return [
             'parts'    => $parts,
             'cold'     => $cold,
+            'cold_past' => $coldPast,
             'failed'   => (bool) $empty,
             'ready'    => $total - array_sum(array_map('count', $s['missing'])),
             'total'    => $total,
             'computed' => $computed,
+            'aliases'  => $marks['aliases'],
+            'need'     => $need,
+            'id'       => $s['seen'] . '.' . self::packDays($need, $s['due']),
         ] + $s;
     }
 
-    /** What the page is told: how new the numbers are (times as Y-m-d H:i, Manila), and the ticket to ask again with. */
-    public static function status(array $loaded): array
+    /**
+     * What the page is told: how new the numbers are (times as Y-m-d H:i, Manila), and the id of its update ($asked;
+     * null = a new one begins now).
+     * - fresh: up to date;
+     * - updating: changed or old days are being read again;
+     * - newer: that update is over, and some day has changed (or become too old) again since;
+     * - failed: a part is empty because its read failed.
+     */
+    public static function status(array $loaded, ?string $asked = null): array
     {
         $time = fn (?int $at) => $at === null ? null : Carbon::createFromTimestamp($at, self::TZ)->format('Y-m-d H:i');
-        $state = $loaded['failed'] ? 'failed' : ($loaded['stale'] ? 'updating' : 'fresh');
+        $state = match (true) {
+            $loaded['failed']      => 'failed',
+            $loaded['stale'] === [] => 'fresh',
+            default                => $asked !== null && self::waiting($loaded, $asked)['days'] === 0 ? 'newer' : 'updating',
+        };
 
         return [
             'state'      => $state,
-            'as_of'      => $state === 'fresh' ? null : $time($loaded['as_of'] ?? $loaded['newest']),
-            'updated_at' => $time($loaded['newest']),
-            'since'      => (string) $loaded['seen'],   // text: JavaScript has no exact numbers of this size
+            'as_of'      => $state === 'fresh' ? null : $time($loaded['as_of'] ?? $loaded['updated']),
+            'updated_at' => $time($loaded['updated']),
+            'since'      => $asked ?? $loaded['id'],
             'ready'      => $loaded['ready'] - count($loaded['tickets']),
             'total'      => $loaded['total'],
         ];
     }
 
     /**
-     * Whether an update that began at the ticket $since is still going on: how many days that need it have not been
-     * read since (days = 0: the new numbers are complete, even if a day was marked again in the meantime), and whether
-     * the read of one of them failed since.
+     * Whether an update is still going on: how many of its days still need a read and have not been read since it
+     * began (days = 0: the new numbers are complete, even if a day has changed in the meantime), and whether the read
+     * of one of them failed since.
      *
      * @return array{days: int, failed: bool}
      */
-    public static function waiting(array $loaded, int $since): array
+    public static function waiting(array $loaded, string $update): array
     {
-        $left = array_filter($loaded['tickets'], fn ($t) => $t[0] <= $since);
+        [$since, $days] = self::parseUpdate($update, $loaded['need']) ?? [0, null];
+        $in = $days === null ? null : array_map('array_flip', $days);
+        $left = array_filter($loaded['tickets'], fn ($t) => $t[0] <= $since && ($in === null || isset($in[$t[2]][$t[3]])));
 
         return ['days' => count($left), 'failed' => (bool) array_filter($left, fn ($t) => $t[1] > $since)];
     }
 
-    /** Which days have no numbers, which need a new read, and what is known of the times and the tickets. */
-    private static function judge(array $need, array $entries, array $marks): array
+    /** Whether a page's text is an update id (or only a ticket). */
+    public static function isUpdate(mixed $text): bool
     {
-        $now = Carbon::now(self::TZ);
-        $today = $now->toDateString();
-        $recheckFrom = $now->copy()->subDays((int) config('owner_private.recheck_days', 60))->toDateString();
-        $freshFor = 60 * (int) config('owner_private.fresh_minutes', 15);
-        $todayFor = (int) config('owner_private.today_seconds', 120);
+        return is_string($text) && preg_match('/^\d{1,18}(\.[A-Za-z0-9_-]*)?$/D', $text) === 1;
+    }
 
-        $s = ['missing' => [], 'stale' => [], 'as_of' => null, 'newest' => null, 'seen' => $marks['ticket'], 'tickets' => []];
+    /** The ticket an update began at. */
+    public static function ticketOf(string $update): int
+    {
+        return (int) explode('.', $update)[0];
+    }
+
+    /** The ticket and the days (part => days) of an update id. Days that don't fit $need: null, all that need a read. */
+    private static function parseUpdate(string $update, array $need): ?array
+    {
+        if (!self::isUpdate($update)) return null;
+        $bytes = base64_decode(strtr(explode('.', $update)[1] ?? '', '-_', '+/'), true);
+        $total = array_sum(array_map('count', $need));
+        if ($bytes === false || strlen($bytes) !== intdiv($total + 7, 8)) return [self::ticketOf($update), null];
+        $out = [];
+        $i = 0;
+        foreach ($need as $p => $days) {
+            foreach ($days as $d) {
+                if (ord($bytes[$i >> 3]) >> ($i & 7) & 1) $out[$p][] = $d;
+                $i++;
+            }
+        }
+
+        return [self::ticketOf($update), $out];
+    }
+
+    /** One bit per part-day of $need, in its order, as text that fits in an address. */
+    private static function packDays(array $need, array $due): string
+    {
+        $bytes = array_fill(0, intdiv(array_sum(array_map('count', $need)) + 7, 8), 0);
+        $i = 0;
+        foreach ($need as $p => $days) {
+            $in = array_flip($due[$p] ?? []);
+            foreach ($days as $d) {
+                if (isset($in[$d])) $bytes[$i >> 3] |= 1 << ($i & 7);
+                $i++;
+            }
+        }
+
+        return rtrim(strtr(base64_encode(implode('', array_map('chr', $bytes))), '+/', '-_'), '=');
+    }
+
+    /**
+     * The aliases for an answer from these days. While a change of the aliases has not reached any of them, they are
+     * the ones of the anchor day: they know every name of its main items, and the answer looks up nothing else. Else
+     * they are the present ones, which group the days' names in the same way as they were.
+     */
+    public static function aliases(array $loaded, string $anchorDate): ItemAliasResolver
+    {
+        return $loaded['regrouped']
+            ? new ItemAliasResolver($loaded['parts']['orders'][$anchorDate]['f'] ?? [])
+            : $loaded['aliases'];
+    }
+
+    /**
+     * The first day of the unbroken run of days up to $anchorDate on which the page's main item was the anchor's, at
+     * its price (rounded, at most ₱1 apart; a day without a price counts). Days without a row don't break it. It goes
+     * back at most STREAK_DAYS: through the saved days of the range, then through the part "before". Null when the
+     * anchor day itself isn't that item.
+     *
+     * @param array<string, array{item_key: string, cod_int: ?int}> $days the page's main items of the saved days
+     * @param array{0: string, 1: list<array{0: ?int, 1: string, 2: string}>}|null $before the page's rows of "before"
+     */
+    public static function streakStart(array $days, ?array $before, string $anchorKey, ?int $anchorCod, string $anchorDate): ?string
+    {
+        if (($days[$anchorDate]['item_key'] ?? null) !== $anchorKey) return null;
+        $same = fn (?int $cod) => $anchorCod === null || $cod === null || abs($cod - $anchorCod) <= 1;
+        $earliest = date('Y-m-d', strtotime($anchorDate . ' -' . self::STREAK_DAYS . ' days'));
+
+        $start = $anchorDate;
+        krsort($days, SORT_STRING);
+        foreach ($days as $d => $day) {
+            if ($d >= $anchorDate) continue;
+            if ($d < $earliest) return $start;
+            if ($day['item_key'] !== $anchorKey || !$same($day['cod_int'])) return $start;
+            $start = $d;
+        }
+        if ($before === null || $before[0] !== $anchorKey) return $start;
+        foreach ($before[1] as [$cod, $from, $to]) {
+            if ($to < $earliest || !$same($cod)) break;
+            $start = max($from, $earliest);
+        }
+
+        return $start;
+    }
+
+    /**
+     * Which days have no numbers, which need a new read, and what is known of the times and the tickets.
+     *
+     * Days whose names the present aliases group differently need a new read. They still show together while all days
+     * have the same old aliases (regrouped): that is the earlier complete answer. Once some days have other aliases,
+     * the days with the old groups can't be used: their keys don't fit the others, and they count as missing. A change
+     * of the aliases that doesn't touch a day's names changes nothing for it.
+     */
+    private static function judge(array $need, array $entries, array $marks, bool $strict = false): array
+    {
+        $now = Carbon::now(self::TZ)->timestamp;
+        $today = self::dayOf($now);
+
+        $prints = [];
+        $old = [];
+        foreach (array_intersect_key($need, array_flip(self::GROUPED)) as $p => $days) {
+            foreach ($days as $d) {
+                $e = $entries[$p][$d] ?? null;
+                if ($e === null || $e['at'] === null) continue;
+                $prints[$e['rows']['a']] = true;
+                if (!self::grouped($p, $e, $marks['aliases'])) $old[$p][$d] = true;
+            }
+        }
+        $mixed = $old && count($prints) > 1;
+
+        $s = ['missing' => [], 'stale' => [], 'as_of' => null, 'updated' => null, 'seen' => $marks['ticket'], 'highest' => 0,
+            'tickets' => [], 'due' => [], 'regrouped' => $old && !$mixed];
+        $limited = $newest = null;
         foreach ($need as $p => $days) {
             foreach ($days as $d) {
                 $e = $entries[$p][$d] ?? null;
                 $failedAt = $marks['failed'][$p][$d] ?? 0;
                 $s['seen'] = max($s['seen'], $failedAt, $e['n'] ?? 0);
-                if ($e === null) {
-                    $s['missing'][$p][] = $d;
+                $s['highest'] = max($s['highest'], $e['n'] ?? 0);
+                if ($e === null || ($mixed && isset($old[$p][$d]))) {
+                    $s['missing'][$p][] = $s['due'][$p][] = $d;
                     continue;
                 }
                 if ($e['at'] === null) continue;   // the part's tables are not there: empty, nothing to read
-                $limit = $d >= $today ? $todayFor : ($d >= $recheckFrom ? $freshFor : null);
-                $age = $now->timestamp - $e['at'];
-                $s['newest'] = max($s['newest'] ?? 0, $e['at']);
-                if (self::proves($e, $marks['proof'][$p][$d]) && ($limit === null || ($age <= $limit && $age >= -300))) continue;
+                $changed = !self::proves($e, $marks['proof'][$p][$d]) || isset($old[$p][$d]);
+                $tooOld = self::tooOld($d, $e['at'], $now);
+                if ($changed || $tooOld || self::tooOld($d, $e['at'], $now + self::UPDATE_SECONDS)) $s['due'][$p][] = $d;
+                if ($strict && ($changed || ($tooOld && $d >= $today))) {
+                    $s['missing'][$p][] = $d;
+                    continue;
+                }
+                $newest = max($newest ?? 0, $e['at']);
+                if (self::ageLimit($d, $e['at'], $today) !== null) $limited = min($limited ?? PHP_INT_MAX, $e['at']);
+                if (!$changed && !$tooOld) continue;
                 $s['stale'][$p][] = $d;
-                $s['tickets'][] = [$e['n'], $failedAt];
+                $s['tickets'][] = [$e['n'], $failedAt, $p, $d];
                 $s['as_of'] = min($s['as_of'] ?? PHP_INT_MAX, $e['at']);
             }
         }
+        $s['updated'] = $limited ?? $newest;
 
         return $s;
+    }
+
+    /** Whether the aliases group the names of a saved day as they were grouped when it was read. */
+    private static function grouped(string $part, array $entry, ItemAliasResolver $aliases): bool
+    {
+        if (!in_array($part, self::GROUPED, true) || $entry['rows']['a'] === $aliases->print()) return true;
+        foreach ($entry['rows']['m'] as $name => $key) {
+            if ($aliases->keyOf((string) $name) !== $key) return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * How long (seconds) the numbers of a day that were read at $at are up to date; null = for good. A day is final
+     * only when it had already left the last recheck_days at that time: until then it could still change unmarked.
+     */
+    private static function ageLimit(string $day, int $at, string $today): ?int
+    {
+        if ($day >= $today) return (int) config('owner_private.today_seconds', 120);
+
+        return $day < self::dayOf($at - 86400 * (int) config('owner_private.recheck_days', 60))
+            ? null : 60 * (int) config('owner_private.fresh_minutes', 15);
+    }
+
+    private static function tooOld(string $day, int $at, int $now): bool
+    {
+        $limit = self::ageLimit($day, $at, self::dayOf($now));
+
+        return $limit !== null && ($now - $at > $limit || $now - $at < -300);
+    }
+
+    /** The date in Manila (always 8 hours ahead of UTC) at this time. */
+    private static function dayOf(int $at): string
+    {
+        return gmdate('Y-m-d', $at + 8 * 3600);
     }
 
     /** Whether an entry was read under the current proof. No proof (null) proves nothing. */
@@ -307,12 +540,14 @@ class SummaryDays
         foreach ($need as $p => $days) foreach ($days as $d) $keys[] = self::entryKey($p, $d);
         $got = $keys ? Cache::many($keys) : [];
         $out = [];
+        $this->fromCache = [];
         foreach ($need as $p => $days) {
             foreach ($days as $d) {
                 $e = $got[self::entryKey($p, $d)] ?? null;
                 $ok = is_array($e) && ($e['v'] ?? null) === self::VERSION && is_int($e['n'] ?? null) && is_int($e['at'] ?? null)
                     && is_array($e['rows'] ?? null) && array_key_exists('t', $e);
                 if (!$ok) $e = null;
+                else $this->fromCache[$p][$d] = true;
                 if ($e === null || $newest) {
                     $f = $this->files()->get(self::VERSION, $p, $d);
                     if ($f !== null && ($e === null || $f['n'] > $e['n'])) $e = $f;
@@ -322,6 +557,26 @@ class SummaryDays
         }
 
         return $out;
+    }
+
+    /**
+     * Where a cache entry is not up to date, its file may be newer: the cache write after the file's may have failed,
+     * or its process may have ended. The newer of the two is used (first only the file's first line is read).
+     */
+    private function newerFiles(array $entries, array $marks): array
+    {
+        $now = Carbon::now(self::TZ)->timestamp;
+        foreach ($this->fromCache as $p => $days) {
+            foreach (array_keys($days) as $d) {
+                $e = $entries[$p][$d];
+                if (self::proves($e, $marks['proof'][$p][$d]) && !self::tooOld($d, $e['at'], $now) && self::grouped($p, $e, $marks['aliases'])) continue;
+                if ($this->files()->ticket(self::VERSION, $p, $d) <= $e['n']) continue;
+                $f = $this->files()->get(self::VERSION, $p, $d);
+                if ($f !== null && $f['n'] > $e['n']) $entries[$p][$d] = $f;
+            }
+        }
+
+        return $entries;
     }
 
     /**
@@ -338,6 +593,7 @@ class SummaryDays
         try {
             $rows = $this->compute($part, $run);
         } catch (\Throwable $e) {
+            if ($this->until !== null && QueryLimit::reached($e)) throw $e;   // not a failure: the fill stops here
             try {
                 Cache::putMany(array_fill_keys(array_map(fn ($d) => self::failKey($part, $d), $run), $ticket), 3600);
             } catch (\Throwable) {
@@ -390,23 +646,53 @@ class SummaryDays
                 }
             }
             $put = [];
+            $filed = [];
             foreach ($write as $d => $e) {
                 if (microtime(true) - $locked > self::SAVE_SECONDS / 3) break;
-                $this->files()->put(self::VERSION, $part, $d, $e);
+                if ($this->files()->put(self::VERSION, $part, $d, $e)) $filed[$d] = true;
                 $put[self::entryKey($part, $d)] = $e;
             }
-            $ok = $put && microtime(true) - $locked <= self::SAVE_SECONDS / 2 && Cache::putMany($put, self::KEEP);
-            if ($write && (!$ok || count($put) < count($write))) {
-                Log::warning("owner_private {$part} days not all saved: " . ($ok ? 'the save takes too long' : 'it took too long or the cache refused them'));
-                foreach ($write as $d => $e) {
-                    if (!$ok || !isset($put[self::entryKey($part, $d)])) $out[$d] = ['t' => null] + $e;
+            $why = null;
+            try {
+                if (count($put) < count($write) || microtime(true) - $locked > self::SAVE_SECONDS / 2) $why = 'the save takes too long';
+                if ($put && microtime(true) - $locked <= self::SAVE_SECONDS / 2) {
+                    if (!Cache::putMany($put, self::KEEP)) [$put, $why] = [[], 'the cache refused them'];
+                } else {
+                    $put = [];
                 }
+            } catch (\Throwable $e) {
+                [$put, $why] = [[], $e->getMessage()];
+            }
+            $lost = array_filter($write, fn ($d) => !isset($put[self::entryKey($part, $d)]), ARRAY_FILTER_USE_KEY);
+            if ($lost) {
+                Log::warning("owner_private {$part} days not all saved: $why");
+                foreach ($lost as $d => $e) if (!isset($filed[$d])) $out[$d] = ['t' => null] + $e;
+                $this->dropOlder($part, array_keys(array_intersect_key($lost, $filed)));
             }
 
             return $out;
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * The files of these days are newer than their cache entries, because the cache write failed. The older entries
+     * are removed, so they don't come back. When that fails too, nothing saved counts as current any more, and for an
+     * entry that isn't current, load() looks at its file first (newerFiles).
+     */
+    private function dropOlder(string $part, array $days): void
+    {
+        if (!$days) return;
+        $keys = array_map(fn ($d) => self::entryKey($part, $d), $days);
+        try {
+            foreach ($keys as $k) Cache::forget($k);
+            if (!array_filter(Cache::many($keys), fn ($e) => $e !== null)) return;
+            $why = 'they are still there';
+        } catch (\Throwable $e) {
+            $why = $e->getMessage();
+        }
+        self::trustNothing("older $part entries not removed ($why)", $keys);
     }
 
     /**
@@ -432,18 +718,49 @@ class SummaryDays
     {
         $from = $run[0];
         $to = $run[count($run) - 1];
-
-        return match ($part) {
+        $read = fn () => match ($part) {
             'orders'     => $this->orders($from, $to),
             'ads'        => $this->ads($from, $to),
             'jnt'        => $this->hasTables(['from_jnts', 'page_sender_mappings']) ? $this->jnt($from, $to) : null,
             'projection' => $this->hasTables(['from_jnts', 'macro_output']) ? $this->projection($run) : null,
+            'before'     => array_combine($run, array_map(fn ($d) => $this->before($d), $run)),
         };
+        if ($this->until !== null) {
+            $ms = 1000 * max(1, (int) config('owner_private.fill_query_seconds', 60));
+
+            return self::oneRead(fn () => app(QueryLimit::class)->run($read, $ms, $this->until));
+        }
+
+        return in_array($part, ['orders', 'before'], true) ? self::oneRead($read) : $read();
+    }
+
+    /**
+     * Runs several queries that all see the database as it was at the first one (MySQL's and Postgres' REPEATABLE
+     * READ; asked for, in case the default was changed). Nothing is written in it.
+     */
+    private static function oneRead(callable $read): mixed
+    {
+        if (DB::transactionLevel() > 0) return $read();
+        $driver = DB::getDriverName();
+        $level = 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ';
+        if (in_array($driver, ['mysql', 'mariadb'], true)) DB::statement($level);   // for the next transaction only
+
+        return DB::transaction(function () use ($read, $driver, $level) {
+            if ($driver === 'pgsql') DB::statement($level);
+
+            return $read();
+        });
     }
 
     // ── The parts (the queries of itemSummary before spec 326, per day) ──
 
-    /** macro_output by (day, page, item) — itemSummary's statRows. Each row: [page_key, item_raw, orders_live, proceed_orders, max_cod, min_cod]. */
+    /**
+     * Each day, all of one time (see compute()):
+     * - o: macro_output by (page, item) — itemSummary's statRows: [page_key, item_raw, orders_live, proceed_orders, max_cod, min_cod];
+     * - p: the main items (daily_page_primary_item): [page_key, page_label, primary_item, primary_item_key, primary_orders, primary_mode_cod, is_tie];
+     * - a, m: the fingerprint of the aliases, and the group (canonical key) of every item name of o and p;
+     * - f: the aliases of the families of the main items (ItemAliasResolver::families).
+     */
     private function orders(string $from, string $to): array
     {
         $driver = DB::getDriverName();
@@ -494,13 +811,74 @@ class SummaryDays
             ")
             ->groupByRaw("$dateExpr, $pageKey, $itemTrim")
             ->get();
+        $tie = Schema::hasColumn('daily_page_primary_item', 'is_tie');
+        $main = DB::table('daily_page_primary_item')
+            ->whereBetween('ts_date', [$from, $to])
+            ->get(array_merge(['ts_date', 'page_key', 'page_label', 'primary_item', 'primary_item_key', 'primary_orders', 'primary_mode_cod'], $tie ? ['is_tie'] : []));
+        $aliases = new ItemAliasResolver();
 
-        $out = [];
+        $out = array_fill_keys(self::span($from, $to), ['o' => [], 'p' => []]);
         foreach ($rows as $r) {
-            $out[substr((string) $r->d, 0, 10)][] = [$r->page_key, $r->item_raw, $r->orders_live, $r->proceed_orders, $r->max_cod, $r->min_cod];
+            $out[substr((string) $r->d, 0, 10)]['o'][] = [$r->page_key, $r->item_raw, $r->orders_live, $r->proceed_orders, $r->max_cod, $r->min_cod];
         }
+        foreach ($main as $r) {
+            $out[substr((string) $r->ts_date, 0, 10)]['p'][] = [
+                (string) $r->page_key, $r->page_label, (string) $r->primary_item, (string) $r->primary_item_key,
+                $r->primary_orders, $r->primary_mode_cod, $tie ? $r->is_tie : 0,
+            ];
+        }
+        foreach ($out as &$day) {
+            $day['a'] = $aliases->print();
+            $day['m'] = [];
+            foreach (array_merge(array_column($day['o'], 1), array_column($day['p'], 2)) as $item) {
+                $n = ItemAliasResolver::normalize((string) $item);
+                $day['m'][$n] = $aliases->keyOf($n);
+            }
+            $keys = array_column($day['p'], 3);
+            foreach (array_column($day['p'], 2) as $item) $keys[] = $aliases->canonicalKey($item);
+            $day['f'] = $aliases->families($keys);
+        }
+        unset($day);
 
         return $out;
+    }
+
+    /**
+     * The main items of the STREAK_DAYS before $day, as much as a streak can need:
+     * - h: page_key => [item key of its last row, the days it was that item without a break, newest first, as
+     *   [rounded price or null, first day, last day] for each run of days in a row with the same price];
+     * - a, m: as in orders(), for the names of these rows.
+     */
+    private function before(string $day): array
+    {
+        $date = fn (string $d, int $days) => date('Y-m-d', strtotime("$d $days days"));
+        $rows = DB::table('daily_page_primary_item')
+            ->whereBetween('ts_date', [$date($day, -self::STREAK_DAYS), $date($day, -1)])
+            ->orderByDesc('ts_date')
+            ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key', 'primary_mode_cod']);
+        $aliases = new ItemAliasResolver();
+        $h = $m = $ended = [];
+        foreach ($rows->cursor() as $r) {
+            $pk = (string) $r->page_key;
+            if (isset($ended[$pk])) continue;
+            $h[$pk] ??= [(string) $r->primary_item_key, []];
+            if ($h[$pk][0] !== (string) $r->primary_item_key) {
+                $ended[$pk] = true;
+                continue;
+            }
+            $n = ItemAliasResolver::normalize((string) $r->primary_item);
+            $m[$n] ??= $aliases->keyOf($n);
+            $d = substr((string) $r->ts_date, 0, 10);
+            $cod = $r->primary_mode_cod === null ? null : (int) round((float) $r->primary_mode_cod);
+            $last = count($h[$pk][1]) - 1;
+            if ($last >= 0 && $h[$pk][1][$last][0] === $cod && $h[$pk][1][$last][1] === $date($d, 1)) {
+                $h[$pk][1][$last][1] = $d;
+            } else {
+                $h[$pk][1][] = [$cod, $d, $d];
+            }
+        }
+
+        return ['h' => $h, 'a' => $aliases->print(), 'm' => $m];
     }
 
     /** ads_manager_reports spend by (day, page) — itemSummary's adsRows. Each day: page_key => adspent. */
@@ -599,19 +977,57 @@ class SummaryDays
 
     // ── Background ───────────────────────────────────────────────────────
 
-    /** A page opened this range and found a day that is missing, changed or old: the warm takes it. */
-    public static function want(string $label, array $need): void
+    /**
+     * A page opened this range and found a day that is missing, changed or old: the warm takes it. $update is the id of
+     * this update (null = it begins when the warm takes it). The page's later questions give the same id, so they only
+     * keep the range on the list. Of two updates, the newer one stays: it has every day the older one still waits for.
+     * Two that began at the same ticket (nothing was read between them) become one with the days of both.
+     */
+    public static function want(string $label, array $need, ?string $update = null): void
+    {
+        self::changeWanted(function (array $w) use ($label, $need, $update) {
+            $old = $w[$label]['since'] ?? null;
+            if ($update !== null && $old !== null && $old !== $update) {
+                [$a, $b] = [self::ticketOf($old), self::ticketOf($update)];
+                if ($a > $b) {
+                    $update = $old;
+                } elseif ($a === $b) {
+                    [$x, $y] = [self::parseUpdate($old, $need)[1] ?? null, self::parseUpdate($update, $need)[1] ?? null];
+                    $update = $x === null || $y === null ? (string) $a : $a . '.' . self::packDays($need, array_merge_recursive($x, $y));
+                }
+            }
+
+            return [$label => ['need' => $need, 'at' => Carbon::now(self::TZ)->timestamp, 'since' => $update]] + $w;
+        });
+    }
+
+    /** This update of the range is over. Another one that was asked for meanwhile stays. */
+    private static function answered(string $label, string $update): void
+    {
+        self::changeWanted(function (array $w) use ($label, $update) {
+            $now = $w[$label]['since'] ?? null;
+            if ($now === null || $now === $update || self::ticketOf($now) < self::ticketOf($update)) unset($w[$label]);
+
+            return $w;
+        });
+    }
+
+    private static function changeWanted(callable $change): void
     {
         try {
-            $w = self::wanted();
-            $w[$label] = ['need' => $need, 'at' => Carbon::now(self::TZ)->timestamp];
-            Cache::forever(self::WANTED, $w);
+            $lock = Cache::lock(self::WANTED . ':lock', 10);
+            $mine = self::waitFor($lock, 2);
+            try {
+                Cache::forever(self::WANTED, $change(self::wanted()));
+            } finally {
+                if ($mine) $lock->release();
+            }
         } catch (\Throwable $e) {
             Log::warning('owner_private days want failed: ' . $e->getMessage());
         }
     }
 
-    /** The ranges asked for in the last wanted_minutes, newest first: label => ['need' => ..., 'at' => ...]. */
+    /** The ranges asked for in the last wanted_minutes whose update isn't over, newest first: label => ['need', 'at', 'since']. */
     public static function wanted(): array
     {
         $w = Cache::get(self::WANTED, []);
@@ -625,7 +1041,8 @@ class SummaryDays
 
     /**
      * The scheduled warm: only the ranges a page asked for (wanted()), one range at a time under a lock per range (a
-     * range a request is computing is skipped, and the next run takes it), missing days first then changed and old ones.
+     * range a request is computing is skipped, and the next run takes it), missing days first, then the changed and old
+     * ones of its update. When none is left to read, the range leaves the list.
      *
      * @return array<string, array{computed:int, missing:int}|string>
      */
@@ -642,8 +1059,12 @@ class SummaryDays
                 continue;
             }
             try {
-                $r = $this->load((array) $entry['need'], $left, true);
+                $need = (array) $entry['need'];
+                // Without an id (also when the code before this asked), the update begins now.
+                $update = $entry['since'] ?? $this->load($need, 0.0)['id'];
+                $r = $this->load($need, $left, $update);
                 $out[$label] = ['computed' => $r['computed'], 'missing' => $r['total'] - $r['ready']];
+                if (!$r['missing'] && !$r['failed'] && self::waiting($r, $update)['days'] === 0) self::answered($label, $update);
             } finally {
                 $lock->release();
             }
@@ -673,7 +1094,7 @@ class SummaryDays
         if (!$lock->get()) return ['read' => 0, 'left' => null, 'stop' => 'a page is reading this range'];
         try {
             $entries = $this->saved($need);
-            $missing = self::judge($need, $entries, ['ticket' => 0, 'failed' => [], 'proof' => array_map(fn ($days) => array_fill_keys($days, null), $need)])['missing'];
+            $missing = self::judge($need, $entries, $this->marks($need))['missing'];
             $left = array_sum(array_map('count', $missing));
             foreach (self::PARTS as $p) {
                 if (empty($missing[$p])) continue;
@@ -681,8 +1102,14 @@ class SummaryDays
                 $reading = self::startReading(true);
                 if ($reading === null) return ['read' => 0, 'left' => $left, 'stop' => 'another read is going on'];
                 try {
+                    $this->until = microtime(true) + (int) config('owner_private.fill_step_seconds', 240);
                     $n = $this->read($p, $run, $entries);
+                } catch (\Throwable $e) {
+                    if (!QueryLimit::reached($e)) throw $e;
+
+                    return ['read' => 0, 'left' => $left, 'stop' => 'a read reached its time limit'];
                 } finally {
+                    $this->until = null;
                     self::endReading($reading);
                 }
                 if ($n === null) return ['read' => 0, 'left' => $left, 'stop' => "failed: the $p read"];
@@ -778,25 +1205,26 @@ class SummaryDays
 
     /**
      * Of every part-day of $need, in one cache call: its current proof (null = nothing can prove it) and the ticket of
-     * its last failed read; and the ticket counter.
+     * its last failed read; the ticket counter; and the present aliases (one light lookup, read after the marks).
      *
-     * @return array{proof: array, failed: array, ticket: int}
+     * @return array{proof: array, failed: array, ticket: int, aliases: ItemAliasResolver}
      */
     private function marks(array $need): array
     {
-        $keys = [self::TICKET];
+        $keys = [self::TICKET => true];
         foreach ($need as $p => $days) {
-            $keys[] = self::genKey($p);
-            foreach ($days as $d) array_push($keys, self::tokKey($p, $d), self::failKey($p, $d));
+            foreach ($days as $d) $keys += array_flip(self::markKeys($p, $d)) + [self::failKey($p, $d) => true];
         }
-        $got = Cache::many($keys);
+        $got = Cache::many(array_keys($keys));
         $epoch = self::epoch();
-        $out = ['proof' => [], 'failed' => [], 'ticket' => (int) ($got[self::TICKET] ?? 0)];
+        $out = ['proof' => [], 'failed' => [], 'ticket' => (int) ($got[self::TICKET] ?? 0), 'aliases' => new ItemAliasResolver()];
         foreach ($need as $p => $days) {
-            $base = [$got[self::genKey($p)] ?? null, $epoch, $p === 'jnt' ? self::mappingsPrint() : ''];
+            $base = [$epoch, $p === 'jnt' ? self::mappingsPrint() : ''];
             foreach ($days as $d) {
-                $all = [...$base, $got[self::tokKey($p, $d)] ?? null];
-                $out['proof'][$p][$d] = in_array(null, $all, true) ? null : implode('.', $all);
+                $all = $base;
+                foreach (self::markKeys($p, $d) as $k) $all[] = $got[$k] ?? null;
+                $proof = in_array(null, $all, true) ? null : implode('.', $all);
+                $out['proof'][$p][$d] = $proof !== null && $p === 'before' ? md5($proof) : $proof;   // it has over 400 marks
                 $out['failed'][$p][$d] = (int) ($got[self::failKey($p, $d)] ?? 0);
             }
         }
@@ -804,14 +1232,33 @@ class SummaryDays
         return $out;
     }
 
-    /** The proofs to read these days under. Missing marks are made first; add() never replaces a writer's mark. */
+    /**
+     * The marks a part-day depends on: those of its part and its own. "before" holds the main items of the days before
+     * it, so it also depends on the marks of their orders, which every change of a main item replaces.
+     */
+    private static function markKeys(string $part, string $day): array
+    {
+        $keys = [self::genKey($part), self::tokKey($part, $day)];
+        if ($part === 'before') {
+            $keys[] = self::genKey('orders');
+            for ($i = self::STREAK_DAYS; $i >= 1; $i--) $keys[] = self::tokKey('orders', date('Y-m-d', strtotime("$day -$i days")));
+        }
+
+        return $keys;
+    }
+
+    /**
+     * The proofs to read these days under. Missing marks are made first, in one call. Even if that replaces a mark that
+     * a writer has just set, nothing old can look current: the new one is random too, only reads that start after it
+     * get it, and the writer's data was already there.
+     */
     private function marksForRead(string $part, array $run): array
     {
-        $keys = array_merge([self::genKey($part)], array_map(fn ($d) => self::tokKey($part, $d), $run));
+        $keys = array_values(array_unique(array_merge(...array_map(fn ($d) => self::markKeys($part, $d), $run))));
         $got = Cache::many($keys);
-        foreach ($keys as $k) {
-            if (($got[$k] ?? null) === null) Cache::add($k, self::newToken(), self::KEEP);
-        }
+        $new = [];
+        foreach ($keys as $k) if (($got[$k] ?? null) === null) $new[$k] = self::newToken();
+        if ($new) Cache::putMany($new, self::KEEP);
 
         return $this->marks([$part => $run])['proof'][$part];
     }

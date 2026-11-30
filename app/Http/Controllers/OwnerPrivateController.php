@@ -1701,12 +1701,17 @@ class OwnerPrivateController extends Controller
         // else is read live below, so a save of RTS / COGS / fees / notes needs no invalidation. The whole payload is
         // no longer cached: its one global version was bumped every few seconds, so it never held.
         // When every day has saved numbers, also old or changed ones, they are the answer, nothing heavy is read, and
-        // `update` says how new they are (spec 334); owner-private:warm then reads the days that need it. ?refresh=1
-        // marks every day of the range as changed. async=1 (the /owner/private page): when days without numbers are
-        // left after owner_private.inline_seconds, the answer is 202 "calculating" and the warm finishes them. With
-        // since=<update.since of an earlier answer>, the answer is a small 202 until the new numbers are complete.
+        // `update` says how new they are (spec 334); owner-private:warm then reads the days that need it, once. ?refresh=1
+        // marks every day of the range as changed.
+        // - saved=1: the page shows `update`. Without it (a tab from before spec 334), changed days count as missing.
+        // - async=1 (the /owner/private page): when days without numbers are left after owner_private.inline_seconds,
+        //   the answer is 202 "calculating" and the warm finishes them.
+        // - since or asked=<update.since of an earlier answer> (with async=1): the same update goes on, no new one
+        //   begins. With since, the page has numbers: a small 202 until the new ones are complete. With asked, it has
+        //   none yet ("calculating"): the saved ones as soon as every day has some.
         $bypassCache = (bool) $request->boolean('refresh');
         $async = (bool) $request->boolean('async');
+        $strict = !$request->boolean('saved');
 
         $phTz = new \DateTimeZone('Asia/Manila');
         $today = (new \DateTime('now', $phTz))->format('Y-m-d');
@@ -1795,6 +1800,63 @@ class OwnerPrivateController extends Controller
         // SF_M (PROF(1D)-M lang) — walang 422: kapag wala, null lang ang -M column.
         $shippingFeeM = FeeSetting::getRate('shipping_fee_per_order_m', $host, $date);
 
+        // ── The heavy reads, per day (spec 326) ─────────────────────────────
+        // Orders and ad spend over $loadStart..$loadEnd, the projection over the range, the J&T counts over
+        // end-60..end-1, the main items before the range (SummaryDays::need). What is saved comes first, also for
+        // today; nothing heavy is read for it. Each day's main items are saved with its orders, so nothing of
+        // daily_page_primary_item is read here: it can already be newer than the saved orders and ad spend.
+        $need = SummaryDays::need($startDate, $endDate, $partialDate);
+        $rangeLabel = SummaryDays::label($startDate, $endDate, $partialDate);
+        if ($bypassCache) {
+            foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
+        }
+        $summaryDays = app(SummaryDays::class);
+        $loaded = $summaryDays->load($need, 0.0, null, $strict);
+        $cold = $loaded['cold'];
+        $coldPast = $loaded['cold_past'];
+        if ($cold && $async) {
+            // Some day never had numbers. One computation per range at a time: when the warm (or another open) is on
+            // it, just report.
+            $lock = SummaryDays::lock($rangeLabel);
+            $inline = (float) config('owner_private.inline_seconds', 5);
+            if ($inline > 0 && $lock->get()) {
+                try {
+                    $loaded = $summaryDays->load($need, $inline, null, $strict);
+                } finally {
+                    $lock->release();
+                }
+            }
+        } elseif ($cold) {
+            // Callers that wait for one answer (the /item pages) get every day without numbers computed now, as before.
+            $loaded = $summaryDays->load($need, null, null, $strict);
+        }
+        // The update that this question is about, or a new one.
+        $updateId = fn (string $name) => $async && SummaryDays::isUpdate($v = $request->input($name)) ? $v : null;
+        $since = $updateId('since');
+        $asked = $since ?? $updateId('asked');
+        $update = SummaryDays::status($loaded, $asked);
+        $waiting = $asked === null ? null : SummaryDays::waiting($loaded, $asked);
+        // A new update: a day has no numbers, was changed or is too old. A past day read above asks too. An update that goes on: while a day still waits.
+        // When it is over, nothing is asked for, also when a day has changed again: background work is only for an
+        // open, a Refresh or a save. Asked only after the reads, so the warm does not repeat the ones in progress.
+        $reads = $asked === null ? ($coldPast || $loaded['stale']) : $waiting['days'] > 0;
+        if ($reads || $loaded['missing'] || $loaded['failed']) SummaryDays::want($rangeLabel, $need, $asked ?? $loaded['id']);
+        $notYet = fn (string $status, int $ready) => response()->json([
+            'status'     => $status,
+            'ready'      => $ready,
+            'total'      => $loaded['total'],
+            'start_date' => $startDate,
+            'end_date'   => $endDate,
+            'update'     => $update,
+        ], 202);
+        if ($async && $loaded['missing']) return $notYet('calculating', $loaded['ready']);
+        if ($since !== null && ($loaded['failed'] || $waiting['days'] > 0)) {
+            // The page has complete numbers and waits for the new ones: nothing until they are complete, and never
+            // columns that are empty because their read failed.
+            return $notYet($loaded['failed'] || $waiting['failed'] ? 'failed' : 'updating', $loaded['ready'] - $waiting['days']);
+        }
+        $dayParts = $loaded['parts'];
+
         // ── ANCHOR PRIMARY ITEMS ─────────────────────────────────────────────
         // Anchor on END_DATE by default. Kapag may $partialDate at nasa future
         // ng $endDate, anchor doon — para yung page roster pareho ng kung
@@ -1804,14 +1866,17 @@ class OwnerPrivateController extends Controller
         $anchorDate = ($partialDate !== null && $partialDate > $endDate)
             ? $partialDate
             : $endDate;
-        $anchorRows = DB::table('daily_page_primary_item')
-            ->where('ts_date', $anchorDate)
-            ->get([
-                'page_label', 'page_key', 'primary_item', 'primary_item_key',
-                'primary_orders', 'total_orders_all', 'primary_mode_cod',
-                'second_item', 'second_orders',
-                ...(Schema::hasColumn('daily_page_primary_item', 'is_tie') ? ['is_tie'] : []),
-            ]);
+        // Galing sa naka-save na mga araw (p ng orders part), kasabay ng mga order nila (spec 334).
+        $mainRows = []; // ts_date → rows
+        foreach ($dayParts['orders'] as $d => $day) {
+            foreach ($day['p'] as [$pk, $pageLabel, $item, $itemKey, $itemOrders, $modeCod, $isTie]) {
+                $mainRows[$d][] = (object) [
+                    'ts_date' => $d, 'page_key' => $pk, 'page_label' => $pageLabel, 'primary_item' => $item,
+                    'primary_item_key' => $itemKey, 'primary_orders' => $itemOrders, 'primary_mode_cod' => $modeCod, 'is_tie' => $isTie,
+                ];
+            }
+        }
+        $anchorRows = $mainRows[$anchorDate] ?? [];
 
         // Excluded pages (managed via /jnt/supply/excluded-pages) — never participate in profit compute
         $excludedSet = array_flip(SupplyExcludedPage::excludedSet());
@@ -1827,15 +1892,11 @@ class OwnerPrivateController extends Controller
         $primaryByPage = $anchorByPage;
 
         // ── RANGE PRIMARY ITEMS (for mixed-primary flag + included-slice filter) ───
-        // Only needed when start != end; but we always query it (cheap, indexed by ts_date).
+        // Only needed when start != end; but we always use it.
         // Extended to $loadEnd so partial_date data (if outside main range) is loaded too.
-        $rangePrimaryRows = DB::table('daily_page_primary_item')
-            ->whereBetween('ts_date', [$loadStart, $loadEnd])
-            ->get([
-                'ts_date', 'page_key', 'primary_item_key', 'primary_orders', 'primary_mode_cod',
-            ]);
+        $rangePrimaryRows = array_merge(...array_values($mainRows));
 
-        // rangeByPage[page_key][ts_date] = ['item_key','orders','mode_cod']
+        // rangeByPage[page_key][ts_date] = ['item_key','orders','mode_cod','cod_int' (rounded, null = no price)]
         $rangeByPage         = [];
         $distinctItemsByPage = []; // page_key → [item_key => true]
         foreach ($rangePrimaryRows as $r) {
@@ -1846,72 +1907,22 @@ class OwnerPrivateController extends Controller
                 'item_key' => $ik,
                 'orders'   => (int)$r->primary_orders,
                 'mode_cod' => $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : 0.0,
+                'cod_int'  => $r->primary_mode_cod !== null ? (int) round((float)$r->primary_mode_cod) : null,
             ];
             $distinctItemsByPage[$pk][$ik] = true;
         }
 
-        // ── The heavy reads, per day (spec 326) ─────────────────────────────
-        // Orders and ad spend over $loadStart..$loadEnd, the projection over the range, the J&T counts over
-        // end-60..end-1 (SummaryDays::need). What is saved comes first, also for today; nothing heavy is read for it.
-        $need = SummaryDays::need($startDate, $endDate, $partialDate);
-        $rangeLabel = SummaryDays::label($startDate, $endDate, $partialDate);
-        if ($bypassCache) {
-            foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
-        }
-        $summaryDays = app(SummaryDays::class);
-        $loaded = $summaryDays->load($need, 0.0);
-        $cold = $loaded['cold'];
-        if ($cold && $async) {
-            // Some day never had numbers. One computation per range at a time: when the warm (or another open) is on
-            // it, just report.
-            $lock = SummaryDays::lock($rangeLabel);
-            $inline = (float) config('owner_private.inline_seconds', 5);
-            if ($inline > 0 && $lock->get()) {
-                try {
-                    $loaded = $summaryDays->load($need, $inline);
-                } finally {
-                    $lock->release();
-                }
-            }
-        } elseif ($cold) {
-            // Callers that wait for one answer (the /item pages) get every day without numbers computed now, as before.
-            $loaded = $summaryDays->load($need, null);
-        }
-        // A day had no numbers, was changed or is too old: the warm takes the range. A day read above asks too, so a
-        // J&T or projection read that failed there is done by the next run. Asked only after the reads, so the warm
-        // does not repeat the ones in progress. A complete, fresh open asks for nothing.
-        if ($cold || $loaded['stale'] || $loaded['failed']) SummaryDays::want($rangeLabel, $need);
-        $update = SummaryDays::status($loaded);
-        $notYet = fn (string $status, int $ready) => response()->json([
-            'status'     => $status,
-            'ready'      => $ready,
-            'total'      => $loaded['total'],
-            'start_date' => $startDate,
-            'end_date'   => $endDate,
-            'update'     => $update,
-        ], 202);
-        if ($async && $loaded['missing']) return $notYet('calculating', $loaded['ready']);
-        $since = $request->input('since');
-        if ($async && is_string($since) && ctype_digit($since)) {
-            // The page has complete numbers and waits for the new ones: nothing until they are complete, and never
-            // columns that are empty because their read failed.
-            $waiting = SummaryDays::waiting($loaded, (int) $since);
-            if ($loaded['failed'] || $waiting['days'] > 0) {
-                return $notYet($loaded['failed'] || $waiting['failed'] ? 'failed' : 'updating', $loaded['ready'] - $waiting['days']);
-            }
-        }
-        $dayParts = $loaded['parts'];
-
         // ── Enrich anchors with proceed_orders + COD range (per date, per page) ───
         // macro_output grouped by (date, page_key, raw item label) — SummaryDays' orders
-        // part — so we can canonicalize via ItemAliasResolver below: aliased variants
-        // collapse into one canonical bucket, matching the alias-aware primary_item_key
-        // stored in daily_page_primary_item.
+        // part — with the canonical key of each item label, from the aliases at the time of that
+        // day's read: aliased variants collapse into one canonical bucket, matching the
+        // alias-aware primary_item_key that is saved with them.
         $statRows = [];
-        foreach ($dayParts['orders'] as $d => $dayRows) {
-            foreach ($dayRows as [$pk, $itemRaw, $ordersLive, $proceed, $maxCod, $minCod]) {
+        foreach ($dayParts['orders'] as $d => $day) {
+            foreach ($day['o'] as [$pk, $itemRaw, $ordersLive, $proceed, $maxCod, $minCod]) {
                 $statRows[] = (object) [
-                    'd' => $d, 'page_key' => $pk, 'item_raw' => $itemRaw, 'orders_live' => $ordersLive,
+                    'd' => $d, 'page_key' => $pk, 'orders_live' => $ordersLive,
+                    'item_key' => $day['m'][\App\Services\ItemAliasResolver::normalize((string)$itemRaw)],
                     'proceed_orders' => $proceed, 'max_cod' => $maxCod, 'min_cod' => $minCod,
                 ];
             }
@@ -1920,15 +1931,15 @@ class OwnerPrivateController extends Controller
         // statByKeyDate[page_key||canonical_item_key][date] = aggregated stats
         // Canonical key collapses aliased variants (e.g. "II" + "VII" → same family);
         // on hosts with zero mappings, canonical == raw normalized key → unchanged.
-        $aliases = new \App\Services\ItemAliasResolver();
+        // The aliases that fit these days: not the present ones when a change hasn't reached any of them.
+        $aliases = SummaryDays::aliases($loaded, $anchorDate);
         $rtsSetByMap = $this->rtsSetByMap($date, $aliases);
         $rtsProj = $this->projectedRtsFromDays($dayParts['projection']);
         $analystRts = (new \App\Services\AnalystRts())->all();
         $analystAcc = $this->analystAccuracy();
         $statByKeyDate = [];
         foreach ($statRows as $s) {
-            $canonKey = $aliases->canonicalKey((string)$s->item_raw);
-            $k = (string)$s->page_key.'||'.$canonKey;
+            $k = (string)$s->page_key.'||'.$s->item_key;
             $d = (string)$s->d;
             if (!isset($statByKeyDate[$k][$d])) {
                 $statByKeyDate[$k][$d] = (object)[
@@ -1991,7 +2002,8 @@ class OwnerPrivateController extends Controller
 
             // Walk back from $anchorDate (= partial_date if set & > end_date,
             // else end_date) para consistent yung roster check sa anchor lookup.
-            $streakStart = $this->resolveAnchorStreakStart($pk, $anchorKey, $anchorCodInt, $anchorDate);
+            // Saved days lang, at ang naka-save na main items bago ang range (spec 334).
+            $streakStart = SummaryDays::streakStart($perDate, $dayParts['before'][$loadStart]['h'][$pk] ?? null, $anchorKey, $anchorCodInt, $anchorDate);
             if ($streakStart === null) continue; // anchor primary not found at $anchorDate for this page
 
             $metricsFrom = $streakStart < $startDate ? $startDate : $streakStart;
@@ -2008,7 +2020,7 @@ class OwnerPrivateController extends Controller
                 if ($d > $loadEnd)    continue;                  // beyond effective main range (= partial_date kapag set & > end_date)
                 if ($slice['item_key'] !== $anchorKey) continue; // defensive: tie/different day
                 // Price-based anchor: also skip days where mode_cod differs from
-                // anchor's by > ₱1 (rounded). Matches resolveAnchorStreakStart logic.
+                // anchor's by > ₱1 (rounded). Matches SummaryDays::streakStart.
                 if ($anchorCodInt !== null && $slice['mode_cod'] !== null) {
                     $sliceCodInt = (int) round((float) $slice['mode_cod']);
                     if (abs($sliceCodInt - $anchorCodInt) > 1) continue;
