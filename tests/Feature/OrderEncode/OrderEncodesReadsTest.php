@@ -140,7 +140,7 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
     }
 
     /**
-     * The reads, with what each must find and the index its plan must use. "in id order": the index alone gives the
+     * The reads, with what each must find and the index and columns its plan must search. "in id order": the index alone gives the
      * newest row, with no sort step. An id is written as the name it was seeded with.
      * @return array<string, array{0: \Closure, 1: mixed, 2: array<int, array{0: string, 1: bool}>}>
      */
@@ -149,9 +149,9 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
         $row = fn (string $name) => $this->ids["row_$name"];
         $name = fn (?int $id) => $id === null ? null : array_search($id, array_filter($this->ids, fn ($k) => !str_starts_with($k, 'row_'), ARRAY_FILTER_USE_KEY), true);
         $vars = fn (int $psid) => array_values(array_intersect_key(OrderVars::read(self::PAGE, (string) $psid), ['order_hold_reason' => 1, 'order_missing' => 1, 'order_encode_state' => 1]));
-        $macro = [self::MACRO, true];
-        $run = [self::RUN, true];
-        $psid = [self::RUN, false];
+        $macro = [self::MACRO . " (macro_output_id=?", true];
+        $run = [self::RUN . " (psid=? AND run_id=?)", true];
+        $psid = [self::RUN . " (psid=?)", false]; // the rows of one customer, then a sort
 
         return [
             // OrderVars::read() (the newest live encode) and basis() (the newest live one that is done and has outputs).
@@ -170,12 +170,12 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
             'busy, no encode' => [fn () => FlowEncode::busy($row('cara')), false, [$macro]],
             'busy, running' => [fn () => FlowEncode::busy($row('dan')), true, [$macro]],
             // FlowHook::hasNode(): this customer, run, flow and step.
-            'hasNode, found without a macro_output_id' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n9'), true, [$psid]],
-            'hasNode, the same run id of another customer' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n3'), false, [$psid]],
-            'hasNode, the same run id without a customer' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n12'), false, [$psid]],
-            'hasNode, shadow only' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n7'), false, [$psid]],
-            'hasNode, another flow' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n11'), false, [$psid]],
-            'hasNode, another run' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, 'ffff0000'), 'n9'), false, [$psid]],
+            'hasNode, found without a macro_output_id' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n9'), true, [$run]],
+            'hasNode, the same run id of another customer' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n3'), false, [$run]],
+            'hasNode, the same run id without a customer' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n12'), false, [$run]],
+            'hasNode, shadow only' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n7'), false, [$run]],
+            'hasNode, another flow' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, self::SAME_RUN), 'n11'), false, [$run]],
+            'hasNode, another run' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, 'ffff0000'), 'n9'), false, [$run]],
             'hasNode, no run id' => [fn () => app(FlowHook::class)->hasNode($this->run335(self::ANA, null), 'n9'), false, []],
             // Upload::ofRun(): the newest upload of this run with a row, of any step or of one step.
             'ofRun, several uploads' => [fn () => $name(Upload::ofRun($this->run335(self::ANA, self::SAME_RUN))?->id), 'ana_second', [$run]],
@@ -184,10 +184,10 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
             'ofRun, the same run id of another customer' => [fn () => $name(Upload::ofRun($this->run335(self::BEN, self::SAME_RUN))?->id), 'ben_upload', [$run]],
             'ofRun, another flow' => [fn () => $name(Upload::ofRun($this->run335(self::ANA, self::SAME_RUN, 6))?->id), 'ana_other_flow', [$run]],
             'ofRun, no match' => [fn () => $name(Upload::ofRun($this->run335(self::NEW, self::SAME_RUN))?->id), null, [$run]],
-            // Conversation::build(): the customer's previous order, and the last encode of the linked row.
+            // Conversation::build(): the customer's previous live order, and the last encode of the linked row (any mode).
             'conversation, the messages after the previous order' => [fn () => $this->conversation(self::ANA, "una\nikalawa\nikatlo\nikaapat"), 'ikaapat', [$psid]],
             'conversation, no previous order' => [fn () => $this->conversation(self::NEW, "una\nikalawa"), "una\nikalawa", [$psid]],
-            'conversation, joined to the linked row' => [fn () => $this->conversation(self::ANA, "una\nikalawa\nikatlo\nikaapat", $row('ana')), "shadow\nikaapat", [$psid, $macro]],
+            'conversation, joined to the linked row' => [fn () => $this->conversation(self::ANA, "una\nikalawa\nikatlo\nikaapat", $row('ana')), "import\nikaapat", [$psid, $macro]],
             'conversation, a linked row without an encode' => [fn () => $this->conversation(self::CARA, 'una', $row('cara')), 'una', [$psid, $macro]],
         ];
     }
@@ -248,7 +248,7 @@ class OrderEncodesReadsTest extends UploadEncodeTestCase
             foreach ($queries as $i => $q) {
                 [$index, $inIdOrder] = $indexes[$i];
                 $plan = implode(' | ', array_map(fn ($r) => $r->detail, DB::select('EXPLAIN QUERY PLAN ' . $q['query'], $q['bindings'])));
-                $this->assertMatchesRegularExpression('/SEARCH order_encodes USING INDEX ' . $index . ' \(/', $plan, "$what: $plan\n" . $q['query']);
+                $this->assertStringContainsString('SEARCH order_encodes USING INDEX ' . $index, $plan, "$what: $plan\n" . $q['query']);
                 if ($inIdOrder) $this->assertStringNotContainsString('TEMP B-TREE', $plan, "$what: the index gives the id order: $plan");
                 $plans[$plan] = true;
             }
