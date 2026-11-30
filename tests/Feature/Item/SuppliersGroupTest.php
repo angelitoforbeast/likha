@@ -18,17 +18,17 @@ class SuppliersGroupTest extends ItemTestCase
     /**
      * sha1 ng normalised render ng item.index, galing sa base commit (bago ang anumang pagbabago).
      * Key: <layout>.<viewer>. Ang old.ceo ay ikinukumpara sa orihinal na table ng CEO, pagkatapos tanggalin ang link nito sa toolbar at ang salitang pinapanatili nito sa address.
-     * Muling na-pin nang palitan ang mensahe ng Primary Items recompute ("ties skipped" → "tie(s) resolved"); iyon lang ang diff. Muling na-pin nang idagdag sa expand partial (owner._private_expand_inline, kasama sa /item) ang delivery label, ang "Walang ad id" at ang "Total ng page (ayon sa order)" na linya ang tanda ng campaign na walang spend sa range, at ang RTS / DEL / INT na cell (owner._ad_rdt_cell), naka-$data. kaya walang epekto sa /item; iyon lang ang diff. Muling na-pin (spec 246) nang ipasa ng ads table ng expand ang level nito (visibleCampaignsCols('ads'), 2 o 4 na lugar kada render); iyon lang ang diff, ang /item ay walang column na may tab. Muling na-pin (spec 254, lahat ng walo) nang idagdag ang switcher ng creative preview sa modal ng /item (ang template ng "N different creatives" at ang creativeModal.pick); iyon lang ang diff: sa view ng 078a87e0 ay lumalabas pa rin ang lumang walong hash.
+     * Muling na-pin nang palitan ang mensahe ng Primary Items recompute ("ties skipped" → "tie(s) resolved"); iyon lang ang diff. Muling na-pin nang idagdag sa expand partial (owner._private_expand_inline, kasama sa /item) ang delivery label, ang "Walang ad id" at ang "Total ng page (ayon sa order)" na linya ang tanda ng campaign na walang spend sa range, at ang RTS / DEL / INT na cell (owner._ad_rdt_cell), naka-$data. kaya walang epekto sa /item; iyon lang ang diff. Muling na-pin (spec 246) nang ipasa ng ads table ng expand ang level nito (visibleCampaignsCols('ads'), 2 o 4 na lugar kada render); iyon lang ang diff, ang /item ay walang column na may tab. Muling na-pin (spec 254, lahat ng walo) nang idagdag ang switcher ng creative preview sa modal ng /item (ang template ng "N different creatives" at ang creativeModal.pick); iyon lang ang diff: sa view ng 078a87e0 ay lumalabas pa rin ang lumang walong hash. Muling na-pin (spec 334, lahat ng walo) nang mag-load lang ulit ang edit window pagkatapos ng save (closeEditModal at submitScoped, at ang pagsara sa labas ng window) at sabihin ng Refresh na ina-update pa ang numero; iyon lang ang diff: sa view ng 548d702e ay lumalabas pa rin ang lumang walong hash.
      */
     private const BASE = [
-        'default.ceo'              => '9a4a63ff5498fc065197d447cf9700fc9afbf621', // muling na-pin (lahat): pinanggalingan ng stock sa To order at sa script
-        'default.ceo_as_marketing' => 'b98a71fa603f42ee8d803cab224ed4e989881533',
-        'default.marketing'        => '979307f56470f35d4ad8120c06592dd4f286a926',
-        'default.marketing_oic'    => 'f831ae8229ce04e58211c67528ce06f3ee3bab1d', // muling na-pin: may supplier work na ang Marketing - OIC
-        'old.ceo'                  => 'cbc4bdb31ea4fa22343acac0d67970a37229aa0a', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
-        'old.ceo_as_marketing'     => '6083828e7b14e3ff2662c2f14d8e381b7705782a',
-        'old.marketing'            => 'ed1b21e752f462bb8c7d42d4533961804e43499b',
-        'old.marketing_oic'        => '74426313a8e715e326daae5fbf78a53d7dc776d3', // muling na-pin: table na may suppliers para sa Marketing - OIC
+        'default.ceo'              => 'd0aef8ab04bd6f4431a97d1030a30bd54b3f62ad', // muling na-pin (lahat): pinanggalingan ng stock sa To order at sa script
+        'default.ceo_as_marketing' => '87cced9dd24195add9f1b6a979cad3955e2bf31b',
+        'default.marketing'        => '071e8a8f0eab563a691a6951de92e30144a99041',
+        'default.marketing_oic'    => '74445cf5a40b6211192f97208d0b474490116b1f', // muling na-pin: may supplier work na ang Marketing - OIC
+        'old.ceo'                  => 'ffa8152606ab9d3ead0a3da240ee32f40afff966', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
+        'old.ceo_as_marketing'     => 'b9ad2976d453f6fa1fda3d6c6aa902896272e2be',
+        'old.marketing'            => 'c90739b45b29ab2619808a04c368f450fd759f2f',
+        'old.marketing_oic'        => '9646dc5bb22e17ac2127be0f75ac92144767060b', // muling na-pin: table na may suppliers para sa Marketing - OIC
     ];
 
     protected function setUp(): void

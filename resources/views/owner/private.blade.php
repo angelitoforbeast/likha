@@ -2434,7 +2434,7 @@
 
       // An open edit or note window (or row edit) works on a row of the table: the rows aren't replaced under it.
       editing(){
-        return this.editIdx >= 0 || [this.edit, this.actionModal, this.claudeModal, this.ceoModal].some(m => m && m.open);
+        return this.editIdx >= 0 || this.edit.open || Object.keys(this).some(k => k.endsWith('Modal') && this[k] && this[k].open === true);
       },
 
       waitForUpdate(seq){
