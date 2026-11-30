@@ -133,6 +133,23 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
         $this->assertSame([['waiting', 'http_500', 1], ['paused', null, 0]], [$this->outcome($a), $this->outcome($b)]);
     }
 
+    public function test_s_327_5_3_two_workers_after_a_pause_before_either_takes_the_next_30_minutes_make_no_second_call(): void
+    {
+        $this->pause();
+        $this->at(1800);
+        $row = $this->newOrder();
+        $this->seen = [];
+        // Ang isang worker ay nabasa na ang lipas na pause at hawak ang lock ng page, pero hindi pa nito nailalagay ang susunod.
+        $other = Cache::lock('purchase-events:trial:' . self::PAGE_ID, 120);
+        $this->assertTrue($other->get());
+        $this->send($row);
+        $this->assertSame([['paused', null, 0], []], [$this->outcome($row), $this->seen]);
+
+        $other->release();
+        $this->sweep();
+        $this->assertCount(1, $this->seen);
+    }
+
     public function test_s_327_5_3_a_paused_order_past_6_days_fails_without_a_call(): void
     {
         $this->pause();
