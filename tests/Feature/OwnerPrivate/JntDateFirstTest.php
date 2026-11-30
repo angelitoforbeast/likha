@@ -102,6 +102,18 @@ class JntDateFirstTest extends SummaryDaysTestCase
         return $out;
     }
 
+    /** Exactly the same rows. A failure shows the first rows that differ (a diff of thousands of rows takes minutes). */
+    private function assertSameRows(array $old, array $new): void
+    {
+        $line = fn (array $r) => json_encode($r, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+        $o = array_map($line, $old);
+        $n = array_map($line, $new);
+        $this->assertSame([], array_slice(array_values(array_diff($o, $n)), 0, 5), 'rows only the old query gives');
+        $this->assertSame([], array_slice(array_values(array_diff($n, $o)), 0, 5), 'rows only the new read gives');
+        $this->assertCount(count($old), $new);
+        $this->assertTrue($old === $new, 'the same rows, value for value');
+    }
+
     private function seedMappings(): void
     {
         foreach ([
@@ -172,7 +184,7 @@ class JntDateFirstTest extends SummaryDaysTestCase
 
         $old = self::rows(self::oldQuery(self::firstDay($days), self::LAST));
         $new = self::rows(SummaryDays::jntQuery(self::firstDay($days), self::LAST));
-        $this->assertSame($old, $new);
+        $this->assertSameRows($old, $new);
 
         // The data reaches what it should: every day, every page that can match, no page or sender that cannot.
         $this->assertCount($days, array_unique(array_column($old, 0)));
@@ -224,8 +236,8 @@ class JntDateFirstTest extends SummaryDaysTestCase
         $this->assertStringNotContainsString('sender_norm', $q->toSql());
         $new = self::rows($q);
         $this->assertNotEmpty($new);
-        $this->assertSame(self::rows(self::oldQuery(self::firstDay($days), self::LAST)), $new);
-        $this->assertSame($with, $new);
+        $this->assertSameRows(self::rows(self::oldQuery(self::firstDay($days), self::LAST)), $new);
+        $this->assertSameRows($with, $new);
     }
 
     public function test_S_332_2_3_the_date_range_is_inside_the_grouped_part_before_the_join(): void
