@@ -502,6 +502,18 @@ Amendment 334-1: an independent review of 334 (70f2c9b6) found a wrong-number bu
 
 **Report:** each item (fixed, with its test, or not needed, with evidence), the final commit, the test counts, the speed and sizes, any change in what the owner or staff see, and anything not verified. If one of these needs an owner decision, stop and report it instead of choosing for them.
 
+### Plan for amendment 334-2 (written before its code)
+
+All seven findings are right: each one has a test that failed on 03051eb1. One more problem came up: the small 202 "calculating" answer said `update.state: "fresh"`. No page reads it there, but it was wrong.
+
+1. **N1, N4:** `load()` judges again after its reads, and reads the days that have become missing while there is time. When any day is still missing, the controller answers before it builds a row: 202 with `async=1`, else 503. Both kinds of request use the range lock and `inline_seconds`. The 503 is plain text, not JSON: an /item tab from before this branch takes any JSON as an answer and would show its items with zeros.
+2. **N3:** without `saved=1`, `judge()` is told which days this call has read. They count as present, and stay old and due. Past days are read first, and today last. Today's reads aren't cut once they start, so an old tab always gets its numbers.
+3. **N2:** a fresh answer has its own id.
+4. **N5:** `SnapshotRecords` keeps the records. The page keeps the rows as they were sent, in text, and sends exactly those. A note that was saved on the page since then would be missing from them, so the page first loads the numbers again (a normal load). So the stored rows are always the hashed ones, and no note is left out. The server reads the rows from the raw request, because the request middleware changes spaces and empty texts.
+5. **N6:** right before the commit, the changed days get an "open" mark, which proves nothing. The normal mark replaces it after the commit. If the process ends in between, the open mark ends after 5 minutes, and the next read makes a new one. It is never set for a day whose rows stay the same. When the commit's result is unknown, the whole range is marked.
+6. **N7:** after a limit the part is read one day at a time, and a day that reaches it alone is skipped.
+7. **Pages:** /owner/private and /item use one shared script for loading, asking, the status line and snapshots. /item has to follow its update too. Otherwise its Refresh marks everything again each time, and never leads to numbers that can be saved.
+
 ### Amendment 334-2 (word for word)
 
 Amendment 334-2. The independent re-review of 03051eb12db02f9eb339ef588ffef8760eed7eab found one blocker, so it won't be released. Save this message word for word as an amendment beside the 334 spec, as you did for 334-1, then build it in C:\mira\mira\projects\likha-wt334. All earlier rules still apply: no servers, no .env, push only your own branch, never main, and no attribution lines. If a permission check denies a command, stop that part and report its exact text; never get the same result another way. (SD = SummaryDays.php, OPC = OwnerPrivateController.php; line numbers are at 03051eb1.) Check each finding in the code yourself, and tell me if one is wrong. Write the failing tests first.

@@ -7,8 +7,11 @@
 // "init", "range:<from>:<to>", "edit" (opens the RTS edit window), "save" and "start-save" (its Save button), "close",
 // "note" and "note-close" (the action note window), "hide" and "show" (the tab), "leave" and "return" (the page),
 // "snapshot" (its button's click), "release:<name>". Prints the records.
+// "wait:<seconds>" moves the page's clock and runs its timers of at most 5 s, "expand" opens a row's note in the table, "save-note:<text>"
+// saves an action note on the first row.
 // Since the status lines of /item and /item/photo, more input: {component: "photoList"} (default "privateUI"), {only:
-// "item-summary"} (the answers are only for these addresses, others get {}), {vars: [...]} (more properties to record).
+// "item-summary"} (the answers are only for these addresses, others get {} or {others: ...}), {vars: [...]} (more
+// properties to record), {set: {...}} (properties set at the start).
 // No assertions here: the expected states live in the PHPUnit class that calls it.
 const fs = require('fs');
 const vm = require('vm');
@@ -33,11 +36,18 @@ let scrolls = 0;
 let rowSets = [];
 let loadingSets = [];
 
+let moved = 0;
+class Clock extends Date {
+  constructor(...a) { if (a.length) super(...a); else super(Date.now() + moved); }
+
+  static now() { return Date.now() + moved; }
+}
+
 const noop = () => {};
 const element = () => ({ addEventListener: noop, querySelector: () => null, querySelectorAll: () => [], classList: { add: noop, remove: noop, toggle: noop, contains: () => false }, style: {}, dataset: {} });
 const fetchStub = (url, options) => {
   if (String(url).includes('column-settings')) return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
-  if (input.only && !String(url).includes(input.only)) return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+  if (input.only && !String(url).includes(input.only)) return Promise.resolve({ ok: true, status: 200, json: async () => input.others || {} });
   (options && options.method === 'POST' ? posts : urls).push(String(url));
   if (options && options.method === 'POST' && typeof options.body === 'string') postBodies.push(JSON.parse(options.body));
   const a = answers.shift() || { status: 200, body: { rows: [] } };
@@ -58,7 +68,7 @@ const page = {
   localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
   history: { replaceState: noop },
   console: { log: noop, warn: noop, error: noop, info: noop },
-  URLSearchParams, URL, Date, Math, JSON, Object, Array, Number, String, Set, Map, Promise, RegExp, Intl, Error, TypeError, isNaN, isFinite, parseFloat, parseInt,
+  URLSearchParams, URL, Date: Clock, Math, JSON, Object, Array, Number, String, Set, Map, Promise, RegExp, Intl, Error, TypeError, isNaN, isFinite, parseFloat, parseInt,
   fetch: fetchStub,
   setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
   setInterval: () => 0, clearInterval: noop,
@@ -75,6 +85,10 @@ vm.createContext(page);
 vm.runInContext(main + '\n;self.__ui = ' + component + '();', page);
 const ui = page.__ui;
 ui.$nextTick = (fn) => fn && fn();
+for (const [k, v] of Object.entries(input.set || {})) {
+  if (k === 'holdMap') ui.loadHold = async () => {};   // keeps the HOLD items of the test
+  ui[k] = v;
+}
 // Every value the page gives to rows and to loading, so an empty table or a spinner shows even for a moment.
 for (const [name, log] of [['rows', (v) => rowSets.push(v.length)], ['loading', (v) => loadingSets.push(!!v)]]) {
   let value = ui[name];
@@ -100,6 +114,9 @@ const state = () => {
   posts: posts.length,
   postBodies: postBodies.slice(),
   alerts: alerts.slice(),
+  note: typeof ui.updNote === 'function' ? ui.updNote() : null,
+  loadAgain: typeof ui.canLoadAgain === 'function' ? ui.canLoadAgain() : null,
+  snapshotUntil: ui.snapId ? ui.snapUntil : '',
   snapshotWhy: typeof ui.snapshotWhy === 'function' ? ui.snapshotWhy() : null,
   vars: Object.fromEntries((input.vars || []).map((k) => [k, typeof ui[k] === 'function' ? ui[k]() : ui[k]])),
   saveMsg: ui.saveMsg || '',
@@ -134,8 +151,16 @@ const state = () => {
     if (step === 'leave') { (listeners.pagehide || []).forEach((fn) => fn({})); await settle(); }
     if (step === 'return') { (listeners.pageshow || []).forEach((fn) => fn({ persisted: true })); await settle(); }
     if (step.startsWith('release:')) { held[step.slice(8)](); await settle(); }
-    if (step === 'timers') {
-      const due = timers.filter((t) => t.fn);
+    if (step === 'expand') ui.rows[0]._actionOpen = true;
+    if (step.startsWith('save-note:')) {
+      ui.openActionModal(ui.rows[0]);
+      ui.actionModal.comment = step.slice(10);
+      await ui.saveActionNote();
+      ui.actionModal.open = false;
+    }
+    if (step === 'timers' || step.startsWith('wait:')) {
+      if (step !== 'timers') moved += 1000 * Number(step.slice(5));
+      const due = timers.filter((t) => t.fn && (step === 'timers' || t.ms <= 5000));
       due.forEach((t) => { const fn = t.fn; t.fn = null; out.push({ ran: t.ms }); fn(); });
       await settle();
     }

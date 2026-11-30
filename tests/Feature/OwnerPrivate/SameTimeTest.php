@@ -8,9 +8,11 @@ use App\Services\ItemAliasResolver;
 use App\Services\OrderEncode\LiveOrder;
 use App\Services\OwnerPrivate\SummaryDays;
 use Carbon\Carbon;
+use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -355,9 +357,151 @@ class SameTimeTest extends SavedDaysTestCase
             $this->orders('Pahina Alpha', '1 x Quillex Fan', self::END, 50, 799);
             $this->recompute(self::END);
             SummaryDays::ordersChanged([self::END]);
-            $this->assertSame($mark, Cache::get($key), 'a read that starts now still reads the old rows');
+            $inside = Cache::get($key);
+            $this->assertStringStartsWith('open:', $inside, 'a read that starts now still reads the old rows: it proves nothing');
         });
         $this->assertNotSame($mark, Cache::get($key));
+        $this->assertNotSame($inside, Cache::get($key));
+        $this->assertStringStartsNotWith('open:', Cache::get($key));
+    }
+
+    public function test_S_334_7_7_a_commit_with_an_unknown_result_marks_the_whole_range(): void
+    {
+        $need = ['orders' => SummaryDays::span(self::START, self::TODAY)];
+        (new SummaryDays())->load($need, null);
+        $this->assertSame([], $this->changed());
+        // The database commits, and then the connection is lost before its answer.
+        $real = DB::connection()->getPdo();
+        $fail = true;
+        DB::connection()->setPdo(new class($real, $fail) extends \PDO {
+            public function __construct(private \PDO $pdo, private bool &$fail)
+            {
+            }
+
+            public function commit(): bool
+            {
+                $this->pdo->commit();
+                if ($this->fail) throw new \PDOException('SQLSTATE[HY000]: General error: the answer to the commit was lost');
+
+                return true;
+            }
+
+            public function beginTransaction(): bool
+            {
+                return $this->pdo->beginTransaction();
+            }
+
+            public function rollBack(): bool
+            {
+                return $this->pdo->rollBack();
+            }
+
+            public function inTransaction(): bool
+            {
+                return $this->pdo->inTransaction();
+            }
+
+            public function exec(string $statement): int|false
+            {
+                return $this->pdo->exec($statement);
+            }
+
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                return $this->pdo->prepare($query, $options);
+            }
+
+            public function lastInsertId(?string $name = null): string|false
+            {
+                return $this->pdo->lastInsertId($name);
+            }
+
+            public function getAttribute(int $attribute): mixed
+            {
+                return $this->pdo->getAttribute($attribute);
+            }
+        });
+        try {
+            $this->orders('Pahina Beta', '1 x Zorblat Lamp', '2026-11-20', 60);
+            $thrown = null;
+            try {
+                $this->recompute('2026-11-20', '2026-11-25');
+            } catch (\PDOException $e) {
+                $thrown = $e->getMessage();
+            }
+            $this->assertStringContainsString('the answer to the commit was lost', (string) $thrown, 'the caller still sees the error');
+            $this->assertSame('1 x Zorblat Lamp', DB::table('daily_page_primary_item')->where('ts_date', '2026-11-20')->where('page_key', 'pahina beta')->value('primary_item'), 'it was committed');
+            $this->assertSame(0, DB::transactionLevel());
+            $fail = false;
+            $this->assertSame(['2026-11-20', '2026-11-25'], $this->changed(), 'both days, and no others');
+
+            (new SummaryDays())->load($need, null, PHP_INT_MAX);
+            $this->assertSame([], $this->changed());
+            $fail = true;
+            try {
+                app(DailyPrimaryItemService::class)->recomputeRange('2026-11-03', '2026-11-06');
+            } catch (\PDOException) {
+            }
+            $fail = false;
+            $this->assertSame(SummaryDays::span('2026-11-03', '2026-11-06'), $this->changed(), 'the whole range');
+        } finally {
+            DB::connection()->setPdo($real);
+        }
+    }
+
+    public function test_S_334_7_7_when_the_process_ends_at_the_commit_the_changed_days_are_not_current(): void
+    {
+        $need = ['orders' => SummaryDays::span(self::START, self::TODAY)];
+        (new SummaryDays())->load($need, null);
+        $mark = fn (string $d) => Cache::get('owner_private:daytok:orders:' . $d);
+        $other = $mark('2026-11-25');
+        $this->orders('Pahina Beta', '1 x Zorblat Lamp', '2026-11-20', 60);
+
+        // Right before the real commit, only the day that changes has an open mark.
+        $seen = null;
+        Event::listen(TransactionCommitting::class, function () use (&$seen, $mark) {
+            $seen ??= [$mark('2026-11-20'), $mark('2026-11-25')];
+        });
+        $this->recompute('2026-11-20', '2026-11-25');
+        $this->assertStringStartsWith('open:', $seen[0]);
+        $this->assertSame($other, $seen[1], 'a day with the same rows keeps its mark');
+        $this->assertStringStartsNotWith('open:', $mark('2026-11-20'));
+        $this->assertSame($other, $mark('2026-11-25'));
+        (new SummaryDays())->load($need, null, PHP_INT_MAX);
+        $this->assertSame([], $this->changed());
+
+        // Now the process ends there: the new rows are committed, and nothing marks the day again.
+        SummaryDays::beforeCommit(['orders'], ['2026-11-20']);
+        $this->assertSame(['2026-11-20'], $this->changed(), 'the numbers from before are not current');
+        (new SummaryDays())->load($need, null, PHP_INT_MAX);   // this read could still see the old rows
+        DB::table('daily_page_primary_item')->where('ts_date', '2026-11-20')->update(['primary_orders' => 777]);
+        $this->assertSame(['2026-11-20'], $this->changed(), 'nor are those of a read before the commit');
+        $this->later(4);
+        (new SummaryDays())->load($need, null, PHP_INT_MAX);
+        $this->assertContains('2026-11-20', $this->changed());
+        // When no commit can be going on any more, one read makes the day current again.
+        $this->later(2);
+        $rows = (new SummaryDays())->load($need, null, PHP_INT_MAX)['parts']['orders']['2026-11-20']['p'];
+        $this->assertNotContains('2026-11-20', $this->changed());
+        $this->assertSame(['777'], array_values(array_unique(array_map('strval', array_column($rows, 4)))));
+    }
+
+    public function test_S_334_7_7_a_recompute_that_is_rolled_back_only_causes_another_read(): void
+    {
+        $need = ['orders' => SummaryDays::span(self::START, self::TODAY)];
+        (new SummaryDays())->load($need, null);
+        $this->orders('Pahina Beta', '1 x Zorblat Lamp', '2026-11-20', 60);
+        try {
+            DB::transaction(function () {
+                $this->recompute('2026-11-20');
+                throw new \RuntimeException('the import failed later');
+            });
+        } catch (\RuntimeException) {
+        }
+        $this->later(6);
+        $days = (new SummaryDays())->load($need, null, PHP_INT_MAX);
+        $this->assertSame([], $this->changed());
+        $this->assertSame('2 x Quillex Fan', array_column($days['parts']['orders']['2026-11-20']['p'], 2, 0)['pahina beta']);
     }
 
     public function test_S_334_7_4_a_live_order_marks_its_day_also_when_the_recompute_fails(): void

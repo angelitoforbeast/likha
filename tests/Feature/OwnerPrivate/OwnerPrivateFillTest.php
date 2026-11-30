@@ -7,10 +7,14 @@ use App\Console\Commands\OwnerPrivateWarm;
 use App\Services\OwnerPrivate\QueryLimit;
 use App\Services\OwnerPrivate\QuietCheck;
 use App\Services\OwnerPrivate\SummaryDays;
+use Carbon\Carbon;
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schedule as ScheduleFacade;
 use Illuminate\Support\Facades\Storage;
@@ -360,31 +364,124 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         $this->assertFalse(QueryLimit::reached(new \RuntimeException('Deadlock found when trying to get lock')));
     }
 
-    public function test_S_334_4_4_a_limit_ends_the_run_cleanly(): void
+    /** While $on, each query on $table (whose run has $day, if given) reaches its limit, as MySQL's error 3024. */
+    private function slow(string $table, bool &$on, int &$count, ?string $day = null): void
+    {
+        DB::connection()->beforeExecuting(function ($sql, $bindings) use ($table, &$on, &$count, $day) {
+            if (!$on || !$bindings || !self::names($sql, [$table]) || str_contains($sql, 'sqlite_master')) return;
+            $dates = self::dates([[$sql, $bindings]]);
+            if ($day !== null && !($dates[0] <= $day && $day < end($dates))) return;   // the last date is the day after the run
+            $count++;
+            throw new \RuntimeException('Query execution was interrupted, maximum statement execution time exceeded');
+        });
+    }
+
+    /** Runs the fill, which warns about nothing; returns its line, and its lines about skipped days. */
+    private function fillAndSkips(): array
+    {
+        $skips = [];
+        $on = true;
+        Event::listen(MessageLogged::class, function ($e) use (&$skips, &$on) {
+            if ($on && str_contains($e->message, ' skips ')) $skips[] = $e->message;
+        });
+        $line = null;
+        $this->assertSame([], $this->warnings(function () use (&$line) { $line = $this->fill(); }), 'a limit is not an error');
+        $on = false;
+
+        return [$line, $skips];
+    }
+
+    private function at(int $hours): void
+    {
+        Carbon::setTestNow(Carbon::parse(self::NOW, 'Asia/Manila')->addHours($hours));
+    }
+
+    public function test_S_334_4_6_after_a_limit_it_reads_one_day_at_a_time_and_skips_only_the_day_that_reaches_it_again(): void
     {
         $this->seedDataset();
-        // One query takes too long: MySQL ends it with error 3024.
-        foreach (['macro_output' => [150, 0], 'ads_manager_reports' => [120, 30], 'from_jnts' => [90, 30]] as $table => [$left, $read]) {
-            $on = true;
-            DB::connection()->beforeExecuting(function ($sql, $bindings) use ($table, &$on) {
-                if (!$on || !$bindings || !self::names($sql, [$table]) || str_contains($sql, 'sqlite_master')) return;
-                throw new \RuntimeException('Query execution was interrupted, maximum statement execution time exceeded');
-            });
-            $line = null;
-            $warned = $this->warnings(function () use (&$line) { $line = $this->fill(); });
-            $on = false;
-            unset($on);
-            $this->assertStringContainsString('stopped (a read reached its time limit)', $line, $table);
-            $this->assertSame([], $warned, "$table: not an error");
-            $this->assertSame($left, $this->missing(), $table);
-        }
+        $on = true;
+        $count = 0;
+        $this->slow('ads_manager_reports', $on, $count, '2026-11-10');
+        $days = [];
+        DB::listen(function ($q) use (&$days) {
+            if (!$q->bindings || !self::names($q->sql, ['ads_manager_reports']) || str_contains($q->sql, 'sqlite_master')) return;
+            $d = self::dates([[$q->sql, $q->bindings]]);
+            $days[] = (int) round((strtotime(end($d)) - strtotime($d[0])) / 86400);
+        });
+        $skipped = ['owner-private:fill skips ads 2026-11-10 for 24 hours: its read reached its time limit'];
+        [$line, $skips] = $this->fillAndSkips();
+        $this->assertStringContainsString('150 read, 0 left, 1 skipped after a time limit', $line);
+        $this->assertSame($skipped, $skips);
+        $this->assertSame(2, $count, 'the read with other days, then the day alone, once');
+        $this->assertSame([3, 3, 3, 1], array_slice($days, 0, 4));
+        $this->assertSame([1], array_values(array_unique(array_slice($days, 3))), 'one day at a time after the limit');
+        $this->assertSame(1, $this->missing());
 
-        // Every query is short, but the step as a whole is too long.
+        // 13 hours later (the same range), the next run doesn't try it, and doesn't say that every day has numbers.
+        $this->at(13);
+        [$line, $skips] = $this->fillAndSkips();
+        $this->assertSame([2, []], [$count, $skips]);
+        $this->assertStringContainsString('every other day has numbers, 1 skipped after a time limit', $line);
+
+        // After 24 hours it is tried again (a new day is missing then, too), and once more 25 hours later.
+        $this->at(25);
+        [$line, $skips] = $this->fillAndSkips();
+        $this->assertSame([3, $skipped], [$count, $skips]);
+        $this->assertStringContainsString('0 left, 1 skipped', $line);
+        $this->at(50);
+        $on = false;
+        [$line] = $this->fillAndSkips();
+        $this->assertStringContainsString('0 left in', $line);
+        $this->assertNotNull(Cache::get(self::entryKey('ads', '2026-11-10')));
+    }
+
+    public function test_S_334_4_6_a_day_stays_skipped_in_its_run_also_when_the_cache_forgets_it(): void
+    {
+        $this->seedDataset();
+        $on = true;
+        $count = 0;
+        $this->slow('ads_manager_reports', $on, $count, '2026-11-10');
+        Event::listen(KeyWritten::class, function ($e) {
+            if (str_starts_with($e->key, 'owner_private:days:skip:')) Cache::forget($e->key);
+        });
+        [$line] = $this->fillAndSkips();
+        $this->assertStringContainsString('150 read, 0 left, 1 skipped', $line);
+        $this->assertSame(2, $count);
+    }
+
+    public function test_S_334_4_6_when_every_day_reaches_the_limit_the_other_limits_still_end_the_run(): void
+    {
+        $this->seedDataset();
+        $on = true;
+        $count = 0;
+        $this->slow('macro_output', $on, $count);
+        $this->quiet(4);
+        [$line, $skips] = $this->fillAndSkips();
+        $this->assertStringContainsString('stopped (the test says so): 0 read, 148 left, 3 skipped', $line);
+        $this->assertSame([4, 3], [$count, count($skips)], 'one read per step: 3 days, then 1 day three times');
+        $this->assertSame(150, $this->missing());
+        $this->quiet();
+        $this->assertStringContainsString('the time is up', $this->fill(['--seconds' => 0]));
+        $this->assertSame(4, $count);
+
+        // Without those limits, each day is tried alone at most once, and the parts that work are read.
+        [$line, $skips] = $this->fillAndSkips();
+        $this->assertStringContainsString('90 read, 0 left, 60 skipped', $line);
+        $this->assertCount(57, $skips);
+        $on = false;
+
+        // Every query is short, but the step as a whole is too long: the same.
+        Cache::flush();
         config(['owner_private.fill_step_seconds' => 0]);
-        $this->assertStringContainsString('stopped (a read reached its time limit)', $this->fill());
-        config(['owner_private.fill_step_seconds' => 240]);
+        $this->quiet(2);
+        [$line, $skips] = $this->fillAndSkips();
+        $this->assertStringContainsString('stopped (the test says so): 0 read, 150 left, 1 skipped', $line);
+        $this->assertSame(['owner-private:fill skips orders ' . self::START . ' for 24 hours: its read reached its time limit'], $skips);
+    }
 
-        // Without a limit there is no read.
+    public function test_S_334_4_4_without_a_limit_there_is_no_read(): void
+    {
+        $this->seedDataset();
         $this->app->bind(QueryLimit::class, fn () => new class extends QueryLimit {
             protected function set(int $ms): mixed
             {

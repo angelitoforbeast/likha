@@ -122,17 +122,17 @@ abstract class SavedDaysTestCase extends SummaryDaysTestCase
         return 'owner_private:day:v2:' . $part . ':' . $day;
     }
 
-    /** What a full new computation gives now, without touching what is saved. */
+    /** What a full new computation gives now, in one request with enough time, without touching what is saved. */
     protected function fullCompute(array $query, string $role = 'CEO'): array
     {
-        $store = config('cache.default');
-        config(['cache.stores.full_compute' => ['driver' => 'array'], 'cache.default' => 'full_compute', 'owner_private.files' => false]);
+        $old = ['cache.default' => config('cache.default'), 'owner_private.files' => config('owner_private.files'), 'owner_private.inline_seconds' => config('owner_private.inline_seconds')];
+        config(['cache.stores.full_compute' => ['driver' => 'array'], 'cache.default' => 'full_compute', 'owner_private.files' => false, 'owner_private.inline_seconds' => 600]);
         try {
             Cache::store('full_compute')->flush();
 
             return self::normal($this->summary($role, $query)->assertOk()->json());
         } finally {
-            config(['cache.default' => $store]);
+            config($old);
         }
     }
 
