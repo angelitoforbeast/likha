@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PageSetting;
+use App\Services\PageSettings;
 use App\Support\ChatblastNav;
 use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
@@ -113,9 +114,8 @@ class PsidCoverageController extends Controller
     /** Ang pangalan ng page gaya ng nasa Botcake settings (iyon ang naitala sa botcake_psids.page), o null. */
     public function apiPageName(string $pageKey): ?string
     {
-        $trim = $this->trimFn();
-        return PageSetting::where('provider', 'botcake')->where('active', true)
-            ->whereRaw("LOWER($trim(page_name)) = ?", [$pageKey])->orderBy('id')->value('page_name');
+        return PageSetting::whereIn('page_name', app(PageSettings::class)->spellings([$pageKey]))
+            ->where('provider', 'botcake')->where('active', true)->orderBy('id')->value('page_name');
     }
 
     /**
