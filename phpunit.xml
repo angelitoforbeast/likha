@@ -46,5 +46,8 @@
         <env name="VAPID_PUBLIC_KEY" value=""/>
         <env name="VAPID_PRIVATE_KEY" value=""/>
         <env name="GATEWAY_FORCE_IPV4" value="false"/>
+        <!-- Spec 334: no files of saved days in tests (one test must not find another one's numbers); the file tests turn them on with a fake disk. -->
+        <env name="OWNER_PRIVATE_FILES" value="false"/>
+        <env name="OWNER_PRIVATE_FILL" value="false"/>
     </php>
 </phpunit>

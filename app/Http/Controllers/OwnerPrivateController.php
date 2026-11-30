@@ -1699,9 +1699,12 @@ class OwnerPrivateController extends Controller
         // ── Cache (spec 326) ──────────────────────────────────────────────
         // The heavy reads (orders, ad spend, J&T counts, projected RTS) are kept per day by SummaryDays; everything
         // else is read live below, so a save of RTS / COGS / fees / notes needs no invalidation. The whole payload is
-        // no longer cached: its one global version was bumped every few seconds, so it never held. ?refresh=1 reads
-        // the range's days again. async=1 (the /owner/private page): when days are still missing after
-        // owner_private.inline_seconds the answer is 202 "calculating" and owner-private:warm finishes them.
+        // no longer cached: its one global version was bumped every few seconds, so it never held.
+        // When every day has saved numbers, also old or changed ones, they are the answer, nothing heavy is read, and
+        // `update` says how new they are (spec 334); owner-private:warm then reads the days that need it. ?refresh=1
+        // marks every day of the range as changed. async=1 (the /owner/private page): when days without numbers are
+        // left after owner_private.inline_seconds, the answer is 202 "calculating" and the warm finishes them. With
+        // since=<update.since of an earlier answer>, the answer is a small 202 until the new numbers are complete.
         $bypassCache = (bool) $request->boolean('refresh');
         $async = (bool) $request->boolean('async');
 
@@ -1849,38 +1852,53 @@ class OwnerPrivateController extends Controller
 
         // ── The heavy reads, per day (spec 326) ─────────────────────────────
         // Orders and ad spend over $loadStart..$loadEnd, the projection over the range, the J&T counts over
-        // end-60..end-1 (SummaryDays::need). Days already kept come from the cache; today is always current.
+        // end-60..end-1 (SummaryDays::need). What is saved comes first, also for today; nothing heavy is read for it.
         $need = SummaryDays::need($startDate, $endDate, $partialDate);
         $rangeLabel = SummaryDays::label($startDate, $endDate, $partialDate);
         if ($bypassCache) {
             foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
         }
         $summaryDays = app(SummaryDays::class);
-        if ($async) {
-            // One computation per range at a time: when the warm (or another open) is on it, just report.
+        $loaded = $summaryDays->load($need, 0.0);
+        $cold = $loaded['cold'];
+        if ($cold && $async) {
+            // Some day never had numbers. One computation per range at a time: when the warm (or another open) is on
+            // it, just report.
             $lock = SummaryDays::lock($rangeLabel);
-            $mine = $lock->get();
-            try {
-                $loaded = $summaryDays->load($need, $mine ? (float) config('owner_private.inline_seconds', 5) : 0.0);
-            } finally {
-                if ($mine) $lock->release();
+            $inline = (float) config('owner_private.inline_seconds', 5);
+            if ($inline > 0 && $lock->get()) {
+                try {
+                    $loaded = $summaryDays->load($need, $inline);
+                } finally {
+                    $lock->release();
+                }
             }
-        } else {
-            // Callers that wait for one answer (the /item pages) get every missing day computed now, as before.
+        } elseif ($cold) {
+            // Callers that wait for one answer (the /item pages) get every day without numbers computed now, as before.
             $loaded = $summaryDays->load($need, null);
         }
-        // A day was missing, or is older than fresh_minutes (served now): the warm takes the range. A missing day read
-        // above asks too, so a J&T or projection read that failed there is done by the next run. Asked only after the
-        // reads, so the warm does not repeat the ones in progress. A complete, fresh open asks for nothing.
-        if ($loaded['cold'] || $loaded['stale']) SummaryDays::want($rangeLabel, $need);
-        if ($async && $loaded['missing']) {
-            return response()->json([
-                'status'     => 'calculating',
-                'ready'      => $loaded['ready'],
-                'total'      => $loaded['total'],
-                'start_date' => $startDate,
-                'end_date'   => $endDate,
-            ], 202);
+        // A day had no numbers, was changed or is too old: the warm takes the range. A day read above asks too, so a
+        // J&T or projection read that failed there is done by the next run. Asked only after the reads, so the warm
+        // does not repeat the ones in progress. A complete, fresh open asks for nothing.
+        if ($cold || $loaded['stale'] || $loaded['failed']) SummaryDays::want($rangeLabel, $need);
+        $update = SummaryDays::status($loaded);
+        $notYet = fn (string $status, int $ready) => response()->json([
+            'status'     => $status,
+            'ready'      => $ready,
+            'total'      => $loaded['total'],
+            'start_date' => $startDate,
+            'end_date'   => $endDate,
+            'update'     => $update,
+        ], 202);
+        if ($async && $loaded['missing']) return $notYet('calculating', $loaded['ready']);
+        $since = $request->input('since');
+        if ($async && is_string($since) && ctype_digit($since)) {
+            // The page has complete numbers and waits for the new ones: nothing until they are complete, and never
+            // columns that are empty because their read failed.
+            $waiting = SummaryDays::waiting($loaded, (int) $since);
+            if ($loaded['failed'] || $waiting['days'] > 0) {
+                return $notYet($loaded['failed'] || $waiting['failed'] ? 'failed' : 'updating', $loaded['ready'] - $waiting['days']);
+            }
         }
         $dayParts = $loaded['parts'];
 
@@ -2916,7 +2934,7 @@ class OwnerPrivateController extends Controller
         // hit = no heavy table was read for this answer (every day came from SummaryDays' cache).
         $cacheState = $bypassCache ? 'refresh' : ($loaded['computed'] > 0 ? 'miss' : 'hit');
 
-        return response()->json($this->withDaysRunning($payload) + ['_cache' => $cacheState]);
+        return response()->json($this->withDaysRunning($payload) + ['_cache' => $cacheState, 'update' => $update]);
     }
 
     public function saveItemSetting(Request $request)

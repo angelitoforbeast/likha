@@ -1,14 +1,16 @@
 <?php
 
 /*
- * Spec 326: the per-day cache of /owner/private/item-summary (App\Services\OwnerPrivate\SummaryDays).
+ * Specs 326, 332 and 334: the saved days of /owner/private/item-summary (App\Services\OwnerPrivate\SummaryDays).
+ * Saved numbers always show at once. These limits say when they are still called up to date, and how the others are
+ * read in the background.
  */
 return [
-    // Seconds a request with async=1 (the /owner/private page) spends computing missing past days before it answers
-    // 202 "calculating" and leaves the rest to owner-private:warm. Today is always computed and does not count.
+    // Seconds a request with async=1 (the /owner/private page) spends computing days that never had numbers before it
+    // answers 202 "calculating" and leaves the rest to owner-private:warm. With numbers for every day, nothing is read.
     'inline_seconds' => 5,
 
-    // Today (and later) is read again when its entry is older than this.
+    // The numbers of today (and later) are up to date for this long; then an open shows them and asks for new ones.
     'today_seconds' => 120,
 
     // Past days within recheck_days of today that an open finds older than fresh_minutes are read again in the
@@ -22,4 +24,27 @@ return [
     // A range a page asked for stays on the warm's list this long after the last ask. The warm reads only these
     // ranges; with none it reads nothing.
     'wanted_minutes' => 10,
+
+    // A copy of each saved day on the private local disk (storage/app/private/owner-private-days), for when the cache
+    // loses it. Days more than file_days ago are only in the cache, and their files are removed.
+    'files' => (bool) env('OWNER_PRIVATE_FILES', true),
+    'file_days' => 400,
+
+    // Seconds a finished read waits for another one that is saving the same part. After that it isn't saved, and the
+    // day is read again later.
+    'save_wait' => 10,
+
+    // owner-private:fill: the days of the page's default range that have no saved numbers, in the night, so the first
+    // open of a day has them. OWNER_PRIVATE_FILL is the only switch of the nightly run; fill_time is in Manila time.
+    'fill_enabled' => (bool) env('OWNER_PRIVATE_FILL', false),
+    'fill_time' => '03:15',
+    // It stops after fill_seconds and goes on the next night. A step reads at most fill_days days of one part, and it
+    // waits fill_pause seconds between steps.
+    'fill_seconds' => 1200,
+    'fill_days' => 3,
+    'fill_pause' => 5,
+    // It stops when the database runs more queries than this (its own look is one of them), or when more chatbot jobs
+    // than this are waiting (due now and not started).
+    'fill_max_queries' => 6,
+    'fill_max_jobs' => 5,
 ];

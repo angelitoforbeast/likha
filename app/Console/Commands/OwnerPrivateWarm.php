@@ -10,8 +10,8 @@ use Throwable;
 
 /**
  * Spec 326, every minute: the per-day reads of /owner/private/item-summary for every range a page asked for in the
- * last wanted_minutes (missing days first, then the recent days older than fresh_minutes), so a range the page does
- * not have yet is computed here, not on the web request (nginx gives a request 60 s). With nothing asked for, a run
+ * last wanted_minutes (missing days first, then the days that were changed or are too old), so they are read here and
+ * not on the web request (nginx gives a request 60 s), which shows the saved numbers meanwhile (spec 334). With nothing asked for, a run
  * reads no data and ends at once: these reads load the database the chatbot also uses (spec 332). One run at a time
  * (lock, besides the schedule's withoutOverlapping, so a manual run counts too); one log line per run.
  */
