@@ -151,9 +151,13 @@ class PurchaseEvents
     private const SWEEP_LOCK_SECONDS = 300;
     private const NAMES = 200;
 
-    /** Ang hintay bago ang ikalawa at ikatlong subok ng INSERT, at ang kabuuang oras na puwedeng lumipas bago ang isa pang subok. */
+    /**
+     * Ang hintay (ms) bago ang ikalawa at ikatlong subok ng INSERT, ang kabuuang oras na puwedeng lumipas bago ang isa pang subok,
+     * at ang lock wait ng bawat INSERT (segundo; 1 ang pinakamaikli ng MySQL, 50 ang default). Pinakamatagal: mga 3.2 s.
+     */
     private const INSERT_WAITS = [50, 100];
-    public const INSERT_WAIT_MS = 200;
+    public const INSERT_LIMIT_MS = 2500;
+    private const INSERT_LOCK_SECONDS = 1;
     /** Ang mga error ng MySQL na inuulit: lock wait timeout at deadlock. */
     private const INSERT_AGAIN = [1205, 1213];
 
@@ -327,21 +331,51 @@ class PurchaseEvents
 
     /**
      * Ang INSERT lang ang inuulit (hanggang 3), pagkatapos ng commit ng order, at sa deadlock o lock timeout lang. Ang tumatawag ay
-     * maaaring may lock ng customer: ang lumipas na oras, kasama ang paghihintay ng database, ang hangganan. Kaya ang mabagal na
-     * lock timeout ay hindi na inuulit. Ang deadlock sa loob ng transaction ay rollback ng buong transaction: walang ulit doon.
+     * maaaring may lock ng customer, kaya maikli ang lock wait ng bawat subok (lockWait), at walang bagong subok kapag lumampas na sa
+     * hangganan ang lumipas na oras. Ang deadlock sa loob ng transaction ay rollback ng buong transaction: walang ulit doon.
      */
     private static function insert(array $row): int
     {
         $start = hrtime(true);
-        for ($try = 0; ; $try++) {
-            try {
-                return DB::table(self::TABLE)->insertOrIgnore($row);
-            } catch (QueryException $e) {
-                $wait = self::INSERT_WAITS[$try] ?? null;
-                if ($wait === null || DB::transactionLevel() > 0 || !in_array((int) ($e->errorInfo[1] ?? 0), self::INSERT_AGAIN, true)
-                    || intdiv(hrtime(true) - $start, 1000000) + $wait > self::INSERT_WAIT_MS) throw $e;
-                Sleep::for($wait)->milliseconds();
+        $old = self::lockWait();
+        try {
+            for ($try = 0; ; $try++) {
+                try {
+                    return DB::table(self::TABLE)->insertOrIgnore($row);
+                } catch (QueryException $e) {
+                    $wait = self::INSERT_WAITS[$try] ?? null;
+                    if ($wait === null || DB::transactionLevel() > 0 || !in_array((int) ($e->errorInfo[1] ?? 0), self::INSERT_AGAIN, true)
+                        || intdiv(hrtime(true) - $start, 1000000) + $wait > self::INSERT_LIMIT_MS) throw $e;
+                    Sleep::for($wait)->milliseconds();
+                }
             }
+        } finally {
+            if ($old !== null) self::lockWaitBack($old);
+        }
+    }
+
+    /**
+     * Ang maikling lock wait ng session para sa INSERT ng event lang (MySQL at MariaDB, labas ng transaction).
+     * @return ?int ang dating halaga, o null kapag walang binago
+     */
+    private static function lockWait(): ?int
+    {
+        if (DB::transactionLevel() > 0 || !in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) return null;
+        $old = (int) DB::scalar('select @@session.innodb_lock_wait_timeout');
+        if ($old <= self::INSERT_LOCK_SECONDS) return null;
+        DB::statement('set session innodb_lock_wait_timeout = ' . self::INSERT_LOCK_SECONDS);
+
+        return $old;
+    }
+
+    /** Ibinabalik ang dating halaga. Kung hindi, isinasara ang koneksyon: ang susunod na query ay may bagong session. */
+    private static function lockWaitBack(int $old): void
+    {
+        try {
+            DB::statement('set session innodb_lock_wait_timeout = ' . $old);
+        } catch (Throwable $e) {
+            DB::disconnect();
+            self::fault('lock wait', $e);
         }
     }
 

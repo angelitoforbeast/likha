@@ -496,6 +496,41 @@ class PurchaseEventsAmendment4Test extends PurchaseEventsTestCase
         }
     }
 
+    public function test_s_327_a4_a_a_held_order_is_stopped_before_it_takes_a_place_and_waits_for_the_hold(): void
+    {
+        for ($i = 1; $i <= 2; $i++) Cache::lock(PurchaseEvents::placeKey($i), 600)->get();
+        Cache::put(PurchaseEvents::holdKey(self::BASE), ['id' => 'x', 'step' => 2, 'until' => $this->now() + 300], 604800);
+        $row = $this->newOrder();
+        $this->send($row);
+
+        $this->assertSame([['waiting', null, 0], 300], [$this->outcome($row), $this->next($row)], 'the hold, not the 60 s of a busy place');
+    }
+
+    public function test_s_327_a4_a_a_page_trial_blocked_after_it_got_a_place_keeps_its_30_minutes(): void
+    {
+        $this->pausedPages(1, 1, 1, $this->now() - 1);
+        $pause = Cache::get(PurchaseEvents::pauseKey('5001'));
+        app(PurchaseEvents::class)->sweep();
+        $done = false;
+        Event::listen(RetrievingKey::class, function (RetrievingKey $e) use (&$done) {
+            if ($done || $e->key !== PurchaseEvents::TURN_KEY) return;
+            $done = true;
+            Cache::put(PurchaseEvents::holdKey(self::BASE), ['id' => 'x', 'step' => 0, 'until' => $this->now() + 60], 604800);
+        });
+        $this->send(100010);
+
+        $this->assertSame([true, ['paused', null, 0], $pause, []], [$done, $this->outcome(100010), Cache::get(PurchaseEvents::pauseKey('5001')), $this->seen]);
+    }
+
+    public function test_s_327_a4_1_a_healthy_order_with_no_place_never_takes_the_turn_of_a_trial(): void
+    {
+        for ($i = 1; $i <= 2; $i++) Cache::lock(PurchaseEvents::placeKey($i), 600)->get();
+        $row = $this->newOrder();
+        $this->send($row);
+
+        $this->assertSame([['waiting', null, 0], null], [$this->outcome($row), Cache::get(PurchaseEvents::TURN_KEY)]);
+    }
+
     // ---- B: ang created_at ----
 
     public function test_s_327_a4_b_a_changed_session_time_zone_moves_both_times_and_the_order_is_still_sent(): void
@@ -777,6 +812,26 @@ class PurchaseEventsAmendment4Test extends PurchaseEventsTestCase
         });
     }
 
+    public function test_s_327_a4_3_a_real_lock_timeout_of_one_second_is_tried_again_and_the_whole_wait_has_a_limit(): void
+    {
+        Sleep::fake();
+        Exceptions::fake();
+        $this->fails = 0;
+        DB::beforeExecuting(function (string $sql) {
+            if (!str_starts_with($sql, 'insert') || !str_contains($sql, PurchaseEvents::TABLE)) return;
+            $this->fails++;
+            usleep(1010000); // ang pinakamaikling lock wait ng MySQL
+            $pdo = new \PDOException('lock');
+            $pdo->errorInfo = ['HY000', 1205, 'x'];
+            throw new QueryException('mysql', $sql, [], $pdo);
+        });
+        $start = hrtime(true);
+        $row = $this->newOrder();
+
+        $this->assertSame([3, null, 0, 1], [$this->fails, $this->event($row), $this->pushed(), MacroOutput::count()]);
+        $this->assertLessThan(5.0, (hrtime(true) - $start) / 1e9, 'less than the 5 s the Update upload waits for the lock of the customer');
+    }
+
     /** @return array<string, array{0: array<int, int>, 1: int, 2: bool}> */
     public static function inserts(): array
     {
@@ -802,8 +857,8 @@ class PurchaseEventsAmendment4Test extends PurchaseEventsTestCase
 
             return true;
         }, max(0, min($tries - 1, 2)));
-        $this->assertLessThanOrEqual(PurchaseEvents::INSERT_WAIT_MS, $total);
-        $this->assertLessThanOrEqual(250, PurchaseEvents::INSERT_WAIT_MS);
+        $this->assertLessThanOrEqual(150, $total, 'the sleeps');
+        $this->assertLessThanOrEqual(2500, PurchaseEvents::INSERT_LIMIT_MS);
         if (!$made) Exceptions::assertReported(fn (\RuntimeException $e) => !str_contains($e->getMessage(), 'SENTINEL'));
     }
 
@@ -817,7 +872,7 @@ class PurchaseEventsAmendment4Test extends PurchaseEventsTestCase
             $this->fails++;
             $this->assertSame([0, 1], [DB::transactionLevel(), MacroOutput::count()], 'after the commit of the order');
             array_shift($codes);
-            usleep(PurchaseEvents::INSERT_WAIT_MS * 1000 + 20000); // gaya ng innodb_lock_wait_timeout
+            usleep(PurchaseEvents::INSERT_LIMIT_MS * 1000 + 20000); // gaya ng innodb_lock_wait_timeout
             $pdo = new \PDOException('lock');
             $pdo->errorInfo = ['HY000', 1205, 'x'];
             throw new QueryException('mysql', $sql, [], $pdo);
