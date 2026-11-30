@@ -509,6 +509,10 @@
     @php $va = strtolower((string)($snapshot->view_as ?? 'ceo')); @endphp
     <span class="pill {{ $va === 'marketing' ? 'pill-mkt' : 'pill-ceo' }}">{{ strtoupper($va) }}</span>
   </span>
+  {{-- Spec 334: the time of the numbers, which can be older than the save. Older snapshots don't have it. --}}
+  @if(!empty($payload['update']['updated_at']))
+    <span class="item">Numbers as of <strong>{{ $payload['update']['updated_at'] }}</strong></span>
+  @endif
   <span class="item">💾 <strong>{{ $snapshot->user_email ?? '—' }}</strong></span>
   <span class="item">📊 <strong>{{ count($rows) }}</strong> row{{ count($rows) !== 1 ? 's' : '' }}</span>
   @if($snapshot->skipped_count > 0)

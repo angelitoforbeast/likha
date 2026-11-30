@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Models\Cogs;
 use App\Models\FeeSetting;
 use App\Models\SupplyExcludedPage;
+use App\Services\OwnerPrivate\SnapshotRecords;
 use App\Services\OwnerPrivate\SummaryDays;
 use App\Support\ProfitDayM;
 
@@ -1704,8 +1705,9 @@ class OwnerPrivateController extends Controller
         // `update` says how new they are (spec 334); owner-private:warm then reads the days that need it, once. ?refresh=1
         // marks every day of the range as changed.
         // - saved=1: the page shows `update`. Without it (a tab from before spec 334), changed days count as missing.
-        // - async=1 (the /owner/private page): when days without numbers are left after owner_private.inline_seconds,
-        //   the answer is 202 "calculating" and the warm finishes them.
+        // - Days without numbers are read for at most owner_private.inline_seconds, by one request per range at a time,
+        //   and the warm reads the rest. While any is missing, no rows are built: totals without it would be wrong. With
+        //   async=1 (the pages of now), the answer is 202 "calculating". Else it is a 503 without rows.
         // - since or asked=<update.since of an earlier answer> (with async=1): the same update goes on, no new one
         //   begins. With since, the page has numbers: a small 202 until the new ones are complete. With asked, it has
         //   none yet ("calculating"): the saved ones as soon as every day has some.
@@ -1807,6 +1809,10 @@ class OwnerPrivateController extends Controller
         // daily_page_primary_item is read here: it can already be newer than the saved orders and ad spend.
         $need = SummaryDays::need($startDate, $endDate, $partialDate);
         $rangeLabel = SummaryDays::label($startDate, $endDate, $partialDate);
+        // Not JSON: an /item tab from before spec 334 takes any JSON as its answer, and would show its items with zeros.
+        // It keeps its rows when it can't read the answer, as after a timeout.
+        $notReady = response('The numbers are not ready yet. Reload the page in a minute.', 503, ['Content-Type' => 'text/plain; charset=UTF-8', 'Retry-After' => '60']);
+        if (!SummaryDays::canRead()) return $notReady;
         if ($bypassCache) {
             foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
         }
@@ -1814,9 +1820,9 @@ class OwnerPrivateController extends Controller
         $loaded = $summaryDays->load($need, 0.0, null, $strict);
         $cold = $loaded['cold'];
         $coldPast = $loaded['cold_past'];
-        if ($cold && $async) {
-            // Some day never had numbers. One computation per range at a time: when the warm (or another open) is on
-            // it, just report.
+        if ($cold) {
+            // Some day has no numbers. One computation per range at a time: when the warm (or another open) is on it,
+            // just report.
             $lock = SummaryDays::lock($rangeLabel);
             $inline = (float) config('owner_private.inline_seconds', 5);
             if ($inline > 0 && $lock->get()) {
@@ -1826,9 +1832,6 @@ class OwnerPrivateController extends Controller
                     $lock->release();
                 }
             }
-        } elseif ($cold) {
-            // Callers that wait for one answer (the /item pages) get every day without numbers computed now, as before.
-            $loaded = $summaryDays->load($need, null, null, $strict);
         }
         // The update that this question is about, or a new one.
         $updateId = fn (string $name) => $async && SummaryDays::isUpdate($v = $request->input($name)) ? $v : null;
@@ -1849,7 +1852,7 @@ class OwnerPrivateController extends Controller
             'end_date'   => $endDate,
             'update'     => $update,
         ], 202);
-        if ($async && $loaded['missing']) return $notYet('calculating', $loaded['ready']);
+        if ($loaded['missing']) return $async ? $notYet('calculating', $loaded['ready']) : $notReady;
         if ($since !== null && ($loaded['failed'] || $waiting['days'] > 0)) {
             // The page has complete numbers and waits for the new ones: nothing until they are complete, and never
             // columns that are empty because their read failed.
@@ -2946,7 +2949,21 @@ class OwnerPrivateController extends Controller
         // hit = no heavy table was read for this answer (every day came from SummaryDays' cache).
         $cacheState = $bypassCache ? 'refresh' : ($loaded['computed'] > 0 ? 'miss' : 'hit');
 
-        return response()->json($this->withDaysRunning($payload) + ['_cache' => $cacheState, 'update' => $update]);
+        $payload = $this->withDaysRunning($payload);
+        // Only the CEO saves snapshots, from a page that keeps the id, and only a complete, fresh answer (spec 334). It
+        // took time to build, so its age is looked at again.
+        $update['fresh_for'] = SummaryDays::status($loaded, $asked)['fresh_for'];
+        $update['snapshot'] = $isCEO && !$strict && $update['state'] === 'fresh' && $update['fresh_for'] !== 0
+            ? SnapshotRecords::add(
+                (int) Auth::id(),
+                ['start' => $startDate, 'end' => $endDate, 'partial' => $partialDate, 'view_as' => $viewAs],
+                $loaded['reads'],
+                $update['updated_at'],
+                $payload['rows']
+            )
+            : null;
+
+        return response()->json($payload + ['_cache' => $cacheState, 'update' => $update]);
     }
 
     public function saveItemSetting(Request $request)

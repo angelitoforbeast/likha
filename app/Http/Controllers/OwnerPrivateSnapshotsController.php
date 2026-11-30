@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\OwnerPrivate\SummaryDays;
+use App\Services\OwnerPrivate\SnapshotRecords;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -42,15 +42,31 @@ class OwnerPrivateSnapshotsController extends Controller
             // Validated as array — Laravel auto-encodes to JSON sa MySQL.
             'payload'       => 'required|array',
         ]);
-        $why = $this->notUpToDate($request->input('update'), $validated);
+        // A snapshot is kept for good. It can be saved for 10 minutes from a complete, fresh answer of item-summary,
+        // and only with its rows, range and filters, as the server recorded them (spec 334). What is read live and
+        // isn't in the rows (the fees and the columns that the page shows) is still the page's own.
+        $record = SnapshotRecords::find((int) Auth::id(), $request->input('snapshot'));
+        // The rows as they were sent: the request middleware would trim their texts and make the empty ones null.
+        $rows = json_decode($request->getContent(), true)['payload']['rows'] ?? null;
+        $view = [
+            'start' => $validated['start_date'], 'end' => $validated['end_date'],
+            'partial' => ($validated['partial_date'] ?? null) ?: null, 'view_as' => $validated['view_as'] ?? null,
+        ];
+        $why = match (true) {
+            !$request->has('snapshot') => 'Reload this page first, then save again.',
+            $record === null => 'These numbers can no longer be saved (only for 10 minutes after they were loaded as "Updated"). Press Refresh, and save when the line says "Updated".',
+            $record['view'] !== $view || !is_array($rows) || SnapshotRecords::hash($rows) !== $record['rows'] => 'This is not what was loaded. Press Refresh, and save when the line says "Updated".',
+            default => null,
+        };
         if ($why !== null) return response()->json(['ok' => false, 'message' => 'Snapshot not saved. ' . $why], 422);
+        $payload = [
+            'rows' => $rows, 'start_date' => $view['start'], 'end_date' => $view['end'], 'partial_date' => $view['partial'],
+            'view_as' => $view['view_as'], 'update' => ['updated_at' => $record['updated_at'], 'sent_at' => $record['sent_at']],
+        ] + $validated['payload'];
 
         // partial_date column may be missing kung hindi pa na-migrate yung db.
         // Detect at insert conditionally para hindi mag-break ang save() flow.
         $hasPartialCol = Schema::hasColumn('owner_private_snapshots', 'partial_date');
-        $partialDate   = $validated['partial_date']
-            ?? ($validated['payload']['partial_date'] ?? null);
-        $partialDate   = $partialDate ?: null;
 
         $row = [
             'user_id'       => Auth::id(),
@@ -59,14 +75,14 @@ class OwnerPrivateSnapshotsController extends Controller
             'start_date'    => $validated['start_date'],
             'end_date'      => $validated['end_date'],
             'view_as'       => $validated['view_as'] ?? null,
-            'rows_count'    => (int) ($validated['rows_count'] ?? 0),
+            'rows_count'    => count($rows),
             'skipped_count' => (int) ($validated['skipped_count'] ?? 0),
-            'payload'       => json_encode($validated['payload']),
+            'payload'       => json_encode($payload),
             'created_at'    => now(),
             'updated_at'    => now(),
         ];
         if ($hasPartialCol) {
-            $row['partial_date'] = $partialDate;
+            $row['partial_date'] = $view['partial'];
         }
 
         $id = DB::table('owner_private_snapshots')->insertGetId($row);
@@ -77,32 +93,6 @@ class OwnerPrivateSnapshotsController extends Controller
             'snapshot_at'  => now()->toIso8601String(),
             'view_url'     => route('owner.private.snapshots.show', $id),
         ]);
-    }
-
-    /**
-     * Why the snapshot's numbers aren't up to date, or null (spec 334). A snapshot is kept for good, so old numbers must
-     * not get into one. The page sends what item-summary told it about its rows: the state and since (its ticket).
-     *
-     * This proves that the range's saved days are the current ones now, and that none was read again after the page's
-     * answer, with the same light look as an open (nothing heavy is read or asked for). It can't prove that the rows
-     * the page sends are the ones it was given, and it says nothing about what is read live (RTS, costs, fees, notes):
-     * a change of those after the page's last load isn't seen.
-     */
-    private function notUpToDate(mixed $update, array $v): ?string
-    {
-        $state = is_array($update) ? ($update['state'] ?? null) : null;
-        $since = is_array($update) ? ($update['since'] ?? null) : null;
-        if (!is_array($update)) return 'Reload this page first, then save again.';
-        if ($state !== 'fresh') return 'Its numbers are not up to date. Save it when the line says "Updated".';
-        if (!SummaryDays::isUpdate($since)) return 'Reload this page first, then save again.';
-
-        [$start, $end] = [min($v['start_date'], $v['end_date']), max($v['start_date'], $v['end_date'])];
-        $days = app(SummaryDays::class)->load(SummaryDays::need($start, $end, ($v['partial_date'] ?? null) ?: null), 0.0);
-        if ($days['missing'] || $days['stale'] || $days['highest'] > SummaryDays::ticketOf($since)) {
-            return 'Its numbers are no longer up to date. Press Refresh, and save when the line says "Updated".';
-        }
-
-        return null;
     }
 
     /** GET /owner/private/snapshots — paginated list of saved snapshots. */

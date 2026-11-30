@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\OwnerPrivate\SummaryDays;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -380,9 +381,10 @@ class DailyPrimaryItemService
             return $out;
         };
         $changed = [];
+        $written = false;
 
         // ---- Persist: delete the scope + insert the resolved primaries ---
-        DB::transaction(function () use ($filter, $toUpsert, $stored, &$changed) {
+        $persist = function () use ($filter, $toUpsert, $stored, &$changed, &$written) {
             $before = $stored();
 
             // 1) Wipe everything that falls inside our scope first — then re-insert
@@ -408,11 +410,21 @@ class DailyPrimaryItemService
                 array_keys($before + $after),
                 fn ($d) => ($before[$d] ?? []) !== ($after[$d] ?? [])
             ));
-        });
+            $written = true;
+            SummaryDays::beforeCommit(['orders'], $changed);
+        };
         // /owner/private keeps these rows with the orders of their day (spec 334). Every writer of this table comes
         // through here, so here its saved days are marked as changed: only the days whose rows really changed (the
-        // nightly refresh writes the same rows again), and only after the commit.
-        \App\Services\OwnerPrivate\SummaryDays::touch(['orders'], $changed);
+        // nightly refresh writes the same rows again). The marks come after the commit. Before it, beforeCommit() makes
+        // sure that nothing of those days counts as current if this process ends in between.
+        try {
+            DB::transaction($persist);
+        } catch (\Throwable $e) {
+            // The commit failed, or its answer was lost: the new rows may be there, or may still come.
+            if ($written) SummaryDays::beforeCommit(['orders'], isset($filter['range']) ? SummaryDays::span(...$filter['range']) : $filter['dates']);
+            throw $e;
+        }
+        SummaryDays::touch(['orders'], $changed);
 
         // ---- Backfill page_item_settings.mode_cod_int for NULL rows --------
         // Uses freshly-computed daily_page_primary_item.primary_mode_cod as the

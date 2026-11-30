@@ -364,8 +364,13 @@ class ItemStatusLineTest extends ItemTestCase
         $out = $run(array_fill(0, 101, self::calculating(4)), array_merge(['init'], array_fill(0, 105, 'timers')));
         $note = 'The list could not be made, because some numbers are still missing. Load the page again in a minute.';
         $this->assertSame([[], $note, true, false, [], 101], [$names(end($out)), end($out)['vars']['listNote'], end($out)['vars']['listMissing'], end($out)['loading'], end($out)['timers'], end($out)['fetches']]);
-        $out = $run([['status' => 503, 'raw' => 'The numbers are not ready yet.']], ['init']);
-        $this->assertSame([[], $note, true], [$names($out[0]), $out[0]['vars']['listNote'], $out[0]['vars']['listMissing']]);
+        foreach ([
+            [[['status' => 503, 'raw' => 'The numbers are not ready yet.']], ['init']],
+            [[self::calculating(4), ['status' => 504, 'raw' => '']], ['init', 'timers']],
+        ] as [$answers, $steps]) {
+            $out = $run($answers, $steps);
+            $this->assertSame([[], $note, true, false], [$names(end($out)), end($out)['vars']['listNote'], end($out)['vars']['listMissing'], end($out)['loading']]);
+        }
         $this->assertStringContainsString('x-show="!loading && !listMissing && filtered().length===0"', $html, 'it doesn\'t say that there are no items');
     }
 }

@@ -3,8 +3,10 @@
 namespace Tests\Feature\OwnerPrivate;
 
 use App\Services\OwnerPrivate\SummaryDays;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 
 /**
@@ -80,6 +82,12 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $payload = $this->payload();
         $this->assertEquals($res->json('rows'), $payload['rows']);
         $this->assertSame(['updated_at' => '2026-11-29 10:00', 'sent_at' => '2026-11-29 10:00'], $payload['update']);
+        Schema::create('tasks', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('user_id')->nullable();
+            $t->string('status')->nullable();
+            $t->timestamps();
+        });
         $this->withoutVite()->get('/owner/private/snapshots/' . $saved->json('id'))->assertOk()
             ->assertSee('Numbers as of')->assertSee('2026-11-29 10:00');
 

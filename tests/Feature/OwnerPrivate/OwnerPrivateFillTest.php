@@ -153,11 +153,11 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
 
     public function test_S_334_4_2_it_never_starts_a_second_heavy_read(): void
     {
-        // A page of another range (or /item, which takes no lock) is reading: the fill starts nothing.
+        // A page of another range is reading: the fill starts nothing.
         $this->seedDataset();
         $line = null;
         $inside = null;
-        $this->after('macro_output', function () use (&$line, &$inside) {
+        $this->after('ads_manager_reports', function () use (&$line, &$inside) {
             $inside = $this->heavy(function () use (&$line) { $line = $this->fill(); });
         });
         $this->summary('CEO', ['start_date' => '2026-11-05', 'end_date' => '2026-11-06'])->assertOk();
@@ -167,7 +167,10 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         // A page opens during a step: the fill ends after that step and the warm takes over.
         Cache::forget('owner_private:days:wanted');
         config(['owner_private.inline_seconds' => 0]);
-        $this->after('macro_output', function () use (&$inside) {
+        // (The step has its locks. Its transaction, which only its own connection has, is not open yet.)
+        $inside = null;
+        Event::listen(KeyWritten::class, function ($e) use (&$inside) {
+            if ($inside !== null || $e->key !== 'owner_private:days:reading') return;
             $inside = $this->heavy(fn () => $this->open(self::views()['ceo-30'][1])->assertStatus(202));
         });
         $line = $this->fill();

@@ -188,9 +188,9 @@ class SameTimeTest extends SavedDaysTestCase
 
     public function test_S_334_7_2_days_grouped_by_different_aliases_are_never_combined(): void
     {
-        config(['owner_private.inline_seconds' => 0]);
         $query = self::views()['ceo-30'][1];
         $this->complete($query);
+        config(['owner_private.inline_seconds' => 0]);
         $this->alias('1 x Zorblat Lamp', 'Lamp Family');
         app(DailyPrimaryItemService::class)->recomputeForItemNames(['1 x Zorblat Lamp']);
 
@@ -353,7 +353,8 @@ class SameTimeTest extends SavedDaysTestCase
         $key = 'owner_private:daytok:orders:' . self::END;
         $mark = Cache::get($key);
         $this->assertNotNull($mark);
-        DB::transaction(function () use ($key, $mark) {
+        $inside = null;
+        DB::transaction(function () use ($key, &$inside) {
             $this->orders('Pahina Alpha', '1 x Quillex Fan', self::END, 50, 799);
             $this->recompute(self::END);
             SummaryDays::ordersChanged([self::END]);
@@ -435,6 +436,10 @@ class SameTimeTest extends SavedDaysTestCase
             $fail = false;
             $this->assertSame(['2026-11-20', '2026-11-25'], $this->changed(), 'both days, and no others');
 
+            // The database may still be busy with that commit: a read that starts now doesn't make them current.
+            (new SummaryDays())->load($need, null, PHP_INT_MAX);
+            $this->assertSame(['2026-11-20', '2026-11-25'], $this->changed());
+            $this->later(6);
             (new SummaryDays())->load($need, null, PHP_INT_MAX);
             $this->assertSame([], $this->changed());
             $fail = true;

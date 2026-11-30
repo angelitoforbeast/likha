@@ -351,13 +351,14 @@ class InstantPageTest extends SummaryDaysTestCase
     public function test_S_334_5_6_a_snapshot_is_saved_only_from_fresh_rows_of_the_selected_range(): void
     {
         $fresh = self::numbers(['Now'], 'fresh', '2026-11-29 10:07', '500');
+        $fresh['body']['update']['snapshot'] = ['id' => 'id-1', 'until' => '10:17', 'seconds' => 600];
         $ok = ['status' => 200, 'body' => ['ok' => true, 'id' => 1, 'view_url' => '/x']];
 
         $out = $this->page([$fresh, $ok], ['load', 'snapshot']);
         $this->assertSame(['', 1], [$out[0]['snapshotWhy'], $out[1]['posts']]);
         $sent = $out[1]['postBodies'][0];
-        $this->assertSame(['state' => 'fresh', 'since' => '500'], $sent['update']);
-        $this->assertSame(['state' => 'fresh', 'updated_at' => '2026-11-29 10:07'], $sent['payload']['update'], 'the snapshot keeps how new its numbers are');
+        $this->assertSame('id-1', $sent['snapshot'], 'the server\'s record says how new its numbers are');
+        $this->assertSame($fresh['body']['rows'], $sent['payload']['rows']);
 
         $notFresh = 'Snapshot: only when the line says "Updated".';
         $cases = [
@@ -400,19 +401,27 @@ class InstantPageTest extends SummaryDaysTestCase
         $this->assertStringContainsString('x-text="updText()"', $line);
         $this->assertStringContainsString('Try again', $line);
         $this->assertStringContainsString('@click="retryLoad()"', $line);
-        $script = substr($html, strpos($html, 'updText(){'), 700);
-        foreach (['Updating... numbers as of ', 'Could not update. Numbers as of ', 'Updated ', '. Newer changes: press Refresh.'] as $text) {
+        $script = substr($html, strpos($html, 'updText(){'), 1100);
+        foreach (['Updating... numbers as of ', 'Could not update. Numbers as of ', 'Updated ', '. Newer changes: press Refresh.', '. They may have changed since.'] as $text) {
             $this->assertStringContainsString($text, $script);
         }
     }
 
-    public function test_S_334_5_4_the_item_pages_still_read_the_answer(): void
+    public function test_S_334_5_4_every_page_that_asks_for_the_numbers_handles_a_202(): void
     {
-        $item = file_get_contents(resource_path('views/item/index.blade.php'));
-        $this->assertStringContainsString('this.rows = j.rows||[];', $item);
-        $this->assertStringNotContainsString("qs.set('async'", $item);
-        $photo = file_get_contents(resource_path('views/item/photo.blade.php'));
-        $this->assertStringContainsString('(opJ.rows || []).forEach', $photo);
-        $this->assertStringNotContainsString('async=1', $photo);
+        // /owner/private and /item have one shared script for it, so they can't differ. /item/photo has its own.
+        $asks = [];
+        foreach (\Illuminate\Support\Facades\File::allFiles(resource_path('views')) as $file) {
+            $n = substr_count($file->getContents(), "route('owner.private.item-summary')");
+            if ($n > 0) $asks[str_replace('\\', '/', $file->getRelativePathname())] = $n;
+        }
+        ksort($asks);
+        $this->assertSame(['item/photo.blade.php' => 1, 'owner/_summary_load_js.blade.php' => 2], $asks);
+        foreach (['owner/private', 'item/index'] as $view) {
+            $source = file_get_contents(resource_path("views/$view.blade.php"));
+            $this->assertSame(1, substr_count($source, "@include('owner._summary_load_js', ["), $view);
+            $this->assertSame(1, substr_count($source, 'this.loadNumbers('), $view);
+        }
+        $this->assertStringContainsString("?async=1&saved=1&start_date='", file_get_contents(resource_path('views/item/photo.blade.php')));
     }
 }

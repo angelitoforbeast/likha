@@ -161,7 +161,7 @@
       </table>
     </div>
 
-    <div class="ph-status" x-show="!loading && filtered().length===0">
+    <div class="ph-status" x-show="!loading && !listMissing && filtered().length===0">
       Walang item na tumugma / walang laman sa range na ito.
     </div>
 
@@ -203,12 +203,16 @@
         deletingItem: null,
         supplierList: [],   // existing suppliers (id, name) para sa quote dropdown — CEO lang
         photoModal: { open:false, url:'', name:'', copied:null, msg:'' },   // popup + auto-copy
-        listNote: '',   // kapag maaaring luma o kulang ang listahan (spec 334)
+        // Spec 334: ang sinasabi tungkol sa listahan (maaaring luma o kulang, o kinakalkula pa), at kung walang listahan
+        // dahil may araw na walang numero. listSeq = ang pinakabagong load; isa lang ang timer ng pagtatanong ulit.
+        listNote: '', listMissing: false, listSeq: 0, listTimer: null,
         sortKey: 'default',   // default | photo | item | hold | po | quote
         sortDir: 'asc',
 
         async init(){
           document.addEventListener('paste', (e) => this.onPaste(e));
+          window.addEventListener('pagehide', () => { this.listSeq++; clearTimeout(this.listTimer); });
+          window.addEventListener('pageshow', (e) => { if (e.persisted) this.loadAll(); });
           await this.loadAll();
         },
 
@@ -287,13 +291,21 @@
 
         // Buuin ang SAME universe as /item: union ng owner/private running items
         // + jnt/hold>0 items, para sa range. No-image muna sa itaas.
-        async loadAll(){
-          this.loading = true; this.listNote = '';
+        // Habang may araw na walang numero (202), walang listahan: nagtatanong ulit kada 3 s, kapareho ng limitasyon ng
+        // /item (isang timer, ang pinakabagong load lang, hindi sa nakatagong tab, 5 minuto na walang usad).
+        async loadAll(again){
+          const seq = again ? again.seq : ++this.listSeq;
+          if (seq !== this.listSeq) return;
+          clearTimeout(this.listTimer);
+          if (!again) { this.loading = true; this.listNote = ''; this.listMissing = false; this.items = []; }
+          let waiting = false;
           try {
             const range = this.startDate + ' to ' + this.endDate;
-            const [holdJ, opJ, imgJ, supJ, qJ] = await Promise.all([
+            const asked = again && again.since ? '&asked=' + encodeURIComponent(again.since) : '';
+            const summary = fetch('{{ route('owner.private.item-summary') }}?async=1&saved=1&start_date=' + this.startDate + '&end_date=' + this.endDate + asked, {headers:{Accept:'application/json'}})
+              .then(async r => r.status === 503 ? {missing:true} : (r.ok ? Object.assign(await r.json(), {calculating: r.status === 202}) : {})).catch(()=>({}));
+            const others = again ? again.others : Promise.all([
               fetch('{{ route('item.data') }}?date_range=' + encodeURIComponent(range), {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
-              fetch('{{ route('owner.private.item-summary') }}?saved=1&start_date=' + this.startDate + '&end_date=' + this.endDate, {headers:{Accept:'application/json'}}).then(r=>r.ok ? r.json() : {}).catch(()=>({})),
               fetch('{{ route('item.images') }}', {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
               @if($canSupplierWork)
               fetch('{{ route('item.suppliers') }}', {headers:{Accept:'application/json'}}).then(r=>r.json()).catch(()=>({})),
@@ -303,6 +315,27 @@
               Promise.resolve({}),
               @endif
             ]);
+            const opJ = await summary;
+            if (seq !== this.listSeq) return;
+            if (opJ.calculating) {
+              const next = { seq, others, seen: String(opJ.ready), since: (again && again.since) || (opJ.update && opJ.update.since) || '' };
+              next.waited = again && again.seen === next.seen ? again.waited + 3000 : 0;
+              if (next.waited < 5 * 60 * 1000) {
+                waiting = true;
+                this.listNote = 'Calculating...' + (opJ.total > 0 ? ' (' + Math.floor(100 * opJ.ready / opJ.total) + '% ready)' : '') + '. The list shows when it is complete.';
+                const ask = () => { this.listTimer = setTimeout(() => document.hidden ? ask() : this.loadAll(next), 3000); };
+                ask();
+                return;
+              }
+            }
+            if (opJ.calculating || opJ.missing || (again && !opJ.rows)) {   // pagkatapos ng 202, ang error ay may kulang pa rin
+              this.listMissing = true;
+              this.listNote = 'The list could not be made, because some numbers are still missing. Load the page again in a minute.';
+              return;
+            }
+            const [holdJ, imgJ, supJ, qJ] = await others;
+            if (seq !== this.listSeq) return;
+            this.listNote = '';
             if (!opJ.rows) {
               this.listNote = 'Some items could not be loaded, so this list may not be complete. Load the page again.';
             } else if (opJ.update && opJ.update.state !== 'fresh') {
@@ -344,8 +377,8 @@
             this.items = list;
           } catch (e) { console.error(e); }
           finally {
-            this.loading = false;
-            if (this.focus) {
+            if (seq === this.listSeq && !waiting) this.loading = false;
+            if (seq === this.listSeq && !waiting && this.focus) {
               this.activeItem = this.focus;
               this.$nextTick(() => { const el = document.getElementById('card-'+this.slug(this.focus)); if (el) el.scrollIntoView({behavior:'smooth', block:'center'}); });
             }

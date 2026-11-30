@@ -156,7 +156,7 @@
         </thead>
         <tbody class="msg-tbody">
 
-          <template x-if="rows.length === 0 && !loading">
+          <template x-if="rows.length === 0 && !loading && !loadError">
             <tr><td :colspan="fitCols.length + 2 + splSpan()" style="text-align:center;padding:48px;color:#94a3b8;font-size:13px;">
               No data for selected date.
             </td></tr>

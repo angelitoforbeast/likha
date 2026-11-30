@@ -774,6 +774,7 @@
                      border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;
                      cursor:pointer;margin-left:4px;">
         <span x-show="!savingSnapshot">📸 Save Snapshot</span>
+        <span x-show="snapId && !savingSnapshot" x-cloak x-text="'(until ' + snapUntil + ')'"></span>
         <span x-show="savingSnapshot">Saving…</span>
       </button>
       <span id="snapshotWhy" x-show="snapshotWhy()" x-text="snapshotWhy()" style="font-size:11px;color:#cbd5e1;"></span>
@@ -786,9 +787,11 @@
   </div>
 
   {{-- Spec 334: kung gaano kabago ang mga numero. Laging nasa page at hindi nagbabago ang taas, kaya hindi gumagalaw ang
-       table at nababasa ng screen reader ang pagbabago. Hindi ito humihingi ng update mag-isa. --}}
+       table at nababasa ng screen reader ang pagbabago. --}}
   <div id="summaryStatus" role="status" aria-live="polite" style="flex:none;box-sizing:border-box;min-height:28px;padding:4px 16px;font-size:12px;line-height:20px;color:#475569;">
     <span x-text="updText()" :style="canTryAgain() ? 'color:#b91c1c;font-weight:600;' : ''"></span>
+    <span x-text="updNote()" style="color:#b45309;"></span>
+    <button type="button" x-show="canLoadAgain()" x-cloak @click="retryLoad()" style="margin-left:8px;padding:0 10px;border:1px solid #475569;border-radius:6px;background:#fff;color:#475569;cursor:pointer;">Load again</button>
     <button type="button" x-show="canTryAgain()" x-cloak @click="retryLoad()" style="margin-left:8px;padding:0 10px;border:1px solid #b91c1c;border-radius:6px;background:#fff;color:#b91c1c;cursor:pointer;">Try again</button>
   </div>
 
@@ -1463,9 +1466,6 @@
       })(),
 
       rows:[], loading:false, editIdx:-1, editRow:null,
-      // Spec 334: gaano kabago ang mga row (fresh | updating | newer | failed, at ang mga oras), kaninong petsa ang mga ito
-      // (shownQs), ang since ng server, at ang bilang ng load (ang sagot ng mas lumang load ay hindi na binabasa).
-      updState:'', updAsOf:'', updAt:'', updSince:'', shownQs:'', loadError:'', loadSeq:0,
       ev:{ item_value:'', rts_pct:'', comment:'' },
       saving:false, saveMsg:'',
 
@@ -1810,8 +1810,7 @@
 
       // ── Load ─────────────────────────────────────────────────────────────
       async load(forceRefreshFlag){
-        const seq = ++this.loadSeq;
-        this.loading=true; this.editIdx=-1; this.saveMsg=''; this.loadError='';
+        this.editIdx=-1; this.saveMsg='';
         // Normalize: if start > end, swap before query
         if (this.startDate && this.endDate && this.startDate > this.endDate) {
           const t = this.startDate; this.startDate = this.endDate; this.endDate = t;
@@ -1837,48 +1836,13 @@
         // refresh=1 bypasses the server-side cache for this single request.
         // History-replaced URL does NOT include refresh — kasi nagdadagdag lang
         // siya ng noise sa visible address bar.
-        const qs = new URLSearchParams(qsObj);
-        history.replaceState(null,'','?'+qs.toString());
-        if (forceRefreshFlag) qs.set('refresh', '1');
-        qs.set('saved', '1');   // sinasabi ng page kung gaano kaluma ang numero, kaya puwede ang naka-save (spec 334)
-        const wantedQs = this.rangeQs();
-        if (wantedQs !== this.shownQs) this.updState = '';   // sa ibang petsa ang linya
+        history.replaceState(null,'','?'+new URLSearchParams(qsObj).toString());
         // Item universe = HOLD items (jnt/hold) + sourcing worklists (CEO view lang) —
         // sabay sa mabigat na item-summary fetch (hindi na hinihintay).
         this.loadHold();
         this.loadStock();   // stock / DOI / item value — hindi hinihintay, hindi nagpapabagal sa table
         if (this.canSupplierWork) this.loadWorklist();
-        try{
-          const r = await fetch('{{ route('owner.private.item-summary') }}?'+qs.toString());
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          const j = await r.json();
-          if (seq !== this.loadSeq) return;
-          this.rows = j.rows||[];
-          const u = j.update || {};
-          this.shownQs = wantedQs;
-          this.updState = u.state || ''; this.updAsOf = u.as_of || ''; this.updAt = u.updated_at || ''; this.updSince = u.since || '';
-          this.skippedCount = j.skipped_count || 0;
-          this.skippedPages = j.skipped_pages || [];
-          this.isSingleDate = !!j.is_single_date;
-          this.rangeDays    = Number(j.range_days || 1);
-          // Sync UI toggle with server's echoed mode (CEO only).
-          if (j.is_ceo && j.view_as) this.viewAs = j.view_as;
-          // Show cache freshness in the save banner kapag may explicit refresh.
-          // Spec 334: kapag naka-save pa ang numero, ang status line ang nagsasabi.
-          if (forceRefreshFlag && (this.updState === 'fresh' || !this.updState)) {
-            this.saveMsg = j._cache === 'hit' ? '✓ Cache hit (already fresh)' : '✓ Refreshed from database';
-            setTimeout(() => { this.saveMsg = ''; }, 4000);
-          }
-        }catch(e){
-          console.error(e);
-          if (seq !== this.loadSeq) return;
-          if (wantedQs === this.shownQs) {
-            this.updState = 'failed';   // parehong petsa: mananatili ang mga numero
-          } else {
-            this.rows = []; this.shownQs = ''; this.updState = ''; this.loadError = e.message || 'error';
-          }
-        }
-        finally{ if (seq === this.loadSeq) this.loading=false; }
+        await this.loadNumbers(this.rangeQs(), forceRefreshFlag);
       },
 
       // Ang mga petsa at view ng mga row (hindi ang tab o layout: hindi nila binabago ang mga numero).
@@ -1888,17 +1852,7 @@
         return new URLSearchParams(o).toString();
       },
 
-      // Ang status line (spec 334). Ang mga oras ay galing sa server, Manila time.
-      updText(){
-        if (this.loadError) return 'Could not load the numbers.';
-        if (this.updState === 'updating') return 'Updating... numbers as of ' + this.updAsOf + '. Load again in a minute for the new ones.';
-        if (this.updState === 'newer') return 'Numbers as of ' + this.updAsOf + '. Newer changes: press Refresh.';
-        if (this.updState === 'failed') return 'Could not update. Numbers as of ' + (this.updAsOf || this.updAt) + '.';
-        return this.updState === 'fresh' && this.updAt ? 'Updated ' + this.updAt : '';
-      },
-      canTryAgain(){ return this.updState === 'failed' || this.loadError !== ''; },
-      retryLoad(){ return this.load(); },
-
+@include('owner._summary_load_js', ['inLine' => true])
       // ── Force refresh — user-triggered cache bypass + reload ──────────────
       // Used by the "🔄 Refresh" header button. Sends ?refresh=1 sa data fetch
       // so server re-runs the heavy aggregations and rewrites its cache.
@@ -2026,16 +1980,8 @@
         return 'https://www.facebook.com/plugins/post.php?href=' + encoded + '&width=380&show_text=true';
       },
 
-      // Kung bakit hindi puwedeng mag-save ng snapshot, o ''. Permanente ito, kaya dapat bago ang mga numero at sa napiling
-      // petsa (spec 334). Tinitingnan din ito ng server.
-      snapshotWhy(){
-        if (this.loadError) return 'Snapshot: there are no numbers to save.';
-        if (this.loading || !this.shownQs) return 'Snapshot: the numbers are still loading.';
-        if (this.shownQs !== this.rangeQs()) return 'Snapshot: the rows are not of the selected dates.';
-        return this.updState === 'fresh' ? '' : 'Snapshot: only when the line says "Updated".';
-      },
       async saveSnapshot(){
-        if (this.savingSnapshot || this.snapshotWhy()) return;
+        if (this.savingSnapshot || this.snapshotWhy() || !await this.snapshotReady()) return;
         if (!this.rows || this.rows.length === 0) {
           if (!confirm('No rows are visible right now — save anyway as an empty snapshot?')) return;
         }
@@ -2046,7 +1992,7 @@
           const payload = {
             // Mirrors yung itemSummary response shape — keeps the snapshot
             // self-contained at viewable independently of live data.
-            rows:          this.rows,
+            rows:          JSON.parse(this.snapRows),
             skipped_count: this.skippedCount,
             skipped_pages: this.skippedPages,
             range_days:    this.rangeDays,
@@ -2065,7 +2011,6 @@
             view_as:       this.viewAs || 'ceo',
             breakeven_target_pct: window.__BREAKEVEN_PCT__ ?? 5,
             fees:          window.__FEES__ ?? null,
-            update:        { state: this.updState, updated_at: this.updAt },
           };
           const r = await fetch('{{ route('owner.private.snapshots.save') }}', {
             method: 'POST',
@@ -2081,7 +2026,7 @@
               view_as:       this.viewAs || 'ceo',
               rows_count:    this.rows.length,
               skipped_count: this.skippedCount,
-              update:        { state: this.updState, since: this.updSince },
+              snapshot:      this.snapId,
               payload:       payload,
             }),
           });
@@ -3171,6 +3116,8 @@
       // Kaya lumalabas pati ang item na may hold PERO walang running page (para
       // alam kung meron pang tumatakbong page). Sorted by HOLD desc.
       itemGroups(){
+        // Habang may araw na walang numero (o hindi na-load), walang item: magmumukhang zero ang order ng mga HOLD item (spec 334).
+        if (this.calculating || this.loadError) return [];
         // Igrupo ang owner/private page rows by normalized item name (+ display name).
         const pagesByItem = {}; // lowerKey → { name, pages }
         for (const row of this.sortedRows()) {
@@ -4218,6 +4165,7 @@
 @include('item._suppliers_js')
 @endif
       async init(){
+        this.watchPage();
         this.initCols();
         // Sabay-sabay: bawat isa ay pinupuno lang ang sarili niyang map, walang dependency sa load().
         await Promise.all([

@@ -327,8 +327,8 @@ class SavedDaysTest extends SavedDaysTestCase
         $this->changeNov28Orders();
         SummaryDays::ordersChanged([self::END]);
 
-        // The requests of /item and /item/photo (no async), also the forced refresh of /item.
-        foreach (['open' => ['saved' => 1], 'forced refresh' => ['refresh' => 1, 'saved' => 1]] as $what => $extra) {
+        // The requests of /item and /item/photo, also the forced refresh of /item, and those without async.
+        foreach (['open' => ['saved' => 1, 'async' => 1], 'forced refresh' => ['refresh' => 1, 'saved' => 1, 'async' => 1], 'without async' => ['saved' => 1]] as $what => $extra) {
             Cache::forget('owner_private:days:wanted');
             $res = null;
             $this->assertSame([], $this->heavy(function () use (&$res, $query, $extra) { $res = $this->summary('CEO', $query + $extra); }), $what);
@@ -343,13 +343,19 @@ class SavedDaysTest extends SavedDaysTestCase
             array_values(array_diff(array_keys($res->json()), array_keys(self::fixture('ceo-30')), ['cached_at', '_cache']))
         );
 
-        // A day without numbers: computed on the request, as before, even with no time for the page's own reads.
-        config(['owner_private.inline_seconds' => 0]);
+        // A day without numbers: read on the request while there is time, else there are no rows.
         $this->warm();
-        Cache::forget(self::entryKey('ads', '2026-11-20'));
-        $res = $this->summary('CEO', $query + ['saved' => 1])->assertOk();
-        $this->assertSame('miss', $res->json('_cache'));
-        $this->assertEquals(self::fixture('ceo-30-nov28-import'), self::normal($res->json()));
+        foreach (['with async' => ['saved' => 1, 'async' => 1], 'without' => ['saved' => 1]] as $what => $extra) {
+            Cache::forget(self::entryKey('ads', '2026-11-20'));
+            config(['owner_private.inline_seconds' => 0]);
+            $res = null;
+            $this->assertSame([], $this->heavy(function () use (&$res, $query, $extra) { $res = $this->summary('CEO', $query + $extra); }), $what);
+            $this->assertSame($what === 'without' ? 503 : 202, $res->getStatusCode());
+            config(['owner_private.inline_seconds' => 5]);
+            $res = $this->summary('CEO', $query + $extra)->assertOk();
+            $this->assertSame('miss', $res->json('_cache'), $what);
+            $this->assertEquals(self::fixture('ceo-30-nov28-import'), self::normal($res->json()), $what);
+        }
     }
 
     public function test_S_334_1_8_constant_changes_give_one_update_per_open_and_no_more_reads(): void
@@ -528,8 +534,8 @@ class SavedDaysTest extends SavedDaysTestCase
     {
         // It can't say that its numbers are updating, so its requests (without saved=1) work as before: Refresh waits
         // for a full new read, at most inline_seconds per request, and the rest is read in the background.
-        config(['owner_private.inline_seconds' => 0]);
         $query = $this->ready();
+        config(['owner_private.inline_seconds' => 0]);
         $this->changeNov28Orders();
         $old = ['async' => 1];
         $res = $this->summary('CEO', $query + $old + ['refresh' => 1])->assertStatus(202);
@@ -543,8 +549,12 @@ class SavedDaysTest extends SavedDaysTestCase
         // A normal load of the old tab after a change, and today.
         SummaryDays::adsChanged(['2026-11-20']);
         $this->summary('CEO', $query + $old)->assertStatus(202);
-        // Old /item tabs wait for the full read in their one request, also after Refresh.
+        // Old /item tabs get no rows until every day is read, in the background or on their request, also after Refresh.
         DB::table('ads_manager_reports')->insert(['day' => '2026-11-21', 'page_name' => 'Pahina Beta', 'amount_spent_php' => '4000']);
+        $this->assertSame(503, $this->summary('CEO', $query + ['refresh' => 1])->getStatusCode());
+        $this->warm();
+        $this->assertEquals($this->fullCompute($query), self::normal($this->summary('CEO', $query)->assertOk()->json()));
+        config(['owner_private.inline_seconds' => 600]);
         $res = $this->summary('CEO', $query + ['refresh' => 1])->assertOk();
         $this->assertSame(['fresh', 'refresh'], [$res->json('update.state'), $res->json('_cache')]);
         $this->assertEquals($this->fullCompute($query), self::normal($res->json()));

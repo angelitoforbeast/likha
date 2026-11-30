@@ -44,7 +44,7 @@
 
   {{-- Walang data / walang natira sa filter / loading (parehong kondisyon ng 005). --}}
   <tbody>
-    <template x-if="rows.length === 0 && !loading">
+    <template x-if="rows.length === 0 && !loading && !loadError">
       <tr class="il-empty-row"><td :colspan="ilSalesColspan()">No data for the selected dates.</td></tr>
     </template>
     @if(!empty($canSupplierWork))

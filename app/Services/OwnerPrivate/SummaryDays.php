@@ -42,11 +42,16 @@ use Illuminate\Support\Str;
  *   that do not touch (the J&T status tracker, the encoders). Only a day that was read after it had left the last
  *   `recheck_days` is final and has no limit.
  *
+ * An answer has the numbers of every day it needs, or no rows at all (spec 334): load() says which days are missing,
+ * and its callers build nothing while there are any. It never runs inside a caller's transaction, which could see older
+ * data than its marks say.
+ *
  * Only a day that never had numbers is read for a request that waits. Changed and old days are read in the background
  * (owner-private:warm), once for each open, Refresh or reload after a save: an update begins at a ticket, reads each
  * day that needed it then once, and is over, also when a day has changed (again). Nothing more is read until the next
  * open. Its ticket and days are one short text (update id), which the page sends back, so nothing has to be kept.
- * A page that can't say how old its numbers are (no saved=1: a tab from before spec 334) never gets changed ones.
+ * A page that can't say how old its numbers are (no saved=1: a tab from before spec 334) never gets changed ones,
+ * except days that its own request read and that changed during that.
  *
  * Results stay in order by a ticket that each read takes right before its data. Under a lock, a result is saved only
  * over one with a lower ticket, and never over a current one when its own proof is not current. Each saved day is in
@@ -76,6 +81,13 @@ class SummaryDays
     private const SAVE_SECONDS = 60;
     /** In app_settings, as it must outlive the cache: part of every proof, and replaced when a mark can't be saved. */
     private const EPOCH = 'owner_private_days_epoch';
+    /** The start of a mark that proves nothing, followed by its time: a change of its day is being committed. */
+    private const OPEN = 'open:';
+    /** After this long (seconds) that commit is over, or its process has ended, and the next read makes a new mark. */
+    private const OPEN_SECONDS = 300;
+    private const SKIP = 'owner_private:days:skip:';
+    /** How long (seconds) owner-private:fill leaves out a day whose read reached its time limit. */
+    private const SKIP_SECONDS = 86_400;
     /** Seconds (one year). Anything that runs out earlier or later only causes another read. */
     private const KEEP = 31_536_000;
     // A failure of these leaves their columns empty instead of failing the page, as before spec 326.
@@ -87,6 +99,9 @@ class SummaryDays
     private array $fromCache = [];
     /** While a step of owner-private:fill reads: when it must start no more queries (microtime). */
     private ?float $until = null;
+    /** For the fill's later steps: part => true (read one day at a time), and part => day => true (skipped). */
+    private array $oneByOne = [];
+    private array $skipped = [];
 
     // ── Writers ──────────────────────────────────────────────────────────
 
@@ -119,6 +134,24 @@ class SummaryDays
         $put = [];
         foreach (array_intersect($parts, self::PARTS) as $p) $put[self::genKey($p)] = self::newToken();
         self::mark($put);
+    }
+
+    /**
+     * For a writer, inside its transaction and right before the commit: until its touch() after the commit, nothing
+     * that was or is read of these days counts as current. So the days are also read again when the process ends
+     * between the two. If it ends (or is rolled back) without a touch(), that lasts OPEN_SECONDS, and then the next
+     * read makes a new mark: by then it sees what was committed. Also for days whose commit has an unknown result: it
+     * may still be going on in the database, so a normal mark could come too early.
+     */
+    public static function beforeCommit(array $parts, iterable $dates): void
+    {
+        $put = [];
+        foreach (self::cleanDays($dates) as $d) {
+            foreach (array_intersect($parts, self::PARTS) as $p) {
+                $put[self::tokKey($p, $d)] = self::OPEN . Carbon::now(self::TZ)->timestamp . ':' . self::newToken();
+            }
+        }
+        if ($put) self::saveMarks($put);
     }
 
     /**
@@ -195,9 +228,14 @@ class SummaryDays
      * The parts a range needs, from what is saved. With a budget (seconds; null = no limit, 0 = read nothing heavy),
      * the days that never had numbers are read while it lasts, today first. With $update (an update id, or only its
      * ticket: all stale days), so are the days of the update that have not been read since it began, today last, so
-     * that it is still fresh at the end. The budget is checked between runs of days. The light part, the main items before the range, is read at
-     * once when it is missing. With $strict, for a page that can't say how old its numbers are, a changed day and an
-     * old today count as missing. Returns:
+     * that it is still fresh at the end. When a read makes other days missing (see judge()), they are read too. The
+     * budget is checked between runs of days. The light part, the main items before the range, is read at once when
+     * it is missing.
+     *
+     * With $strict, for a page that can't say how old its numbers are, a changed day and an old today count as
+     * missing, unless this call read them: today can change during every read, and the page must still get its
+     * numbers. So that it gets them in the end, today is read last, and once begun its reads are not cut by the
+     * budget. Returns:
      * - parts:    part => day => rows, for every day that has numbers. When a J&T or projection read failed and a day
      *             of that part never had numbers, all its days are empty: some of them would look like a total;
      * - missing:  part => days without numbers (the numbers can't be shown yet);
@@ -207,7 +245,9 @@ class SummaryDays
      * - failed:   whether a part is empty because its read failed;
      * - ready / total: counts of part-days with numbers; computed: part-days read from the database on this call;
      * - as_of:    the oldest time of the stale days (timestamp or null); updated: the oldest time of the days that
-     *             still have an age limit, or the newest time of all days when all are final;
+     *             still have an age limit, or the newest time of all days when all are final; fresh_until: when the
+     *             first of those limits is reached (timestamp; null = none has one);
+     * - reads:    part => day => [ticket, time] of every day that has numbers;
      * - seen:     the highest ticket known: a read that starts later has a higher one; highest: that of the days;
      * - id:       the id of an update that begins now: its ticket, and the days that are missing or stale now or will
      *             be too old within UPDATE_SECONDS (else the update could end with days that just got too old);
@@ -216,14 +256,17 @@ class SummaryDays
      */
     public function load(array $need, ?float $budget, int|string|null $update = null, bool $strict = false): array
     {
+        self::notInTransaction();
         $started = microtime(true);
+        $here = [];   // part => day => true: read by this call
         $marks = $this->marks($need);
         $entries = $this->newerFiles($this->saved($need), $marks);
         $s = self::judge($need, $entries, $marks, $strict);
         if (isset($s['missing']['before'])) {
             $this->read('before', $s['missing']['before'], $entries);
+            $here['before'] = array_flip($s['missing']['before']);
             $marks = $this->marks($need);
-            $s = self::judge($need, $entries, $marks, $strict);
+            $s = self::judge($need, $entries, $marks, $strict, $here);
         }
         $cold = (bool) $s['missing'];
         $coldPast = (bool) array_filter($s['missing'], fn ($days) => min($days) < self::dayOf(Carbon::now(self::TZ)->timestamp));
@@ -244,48 +287,72 @@ class SummaryDays
             $today = Carbon::now(self::TZ)->toDateString();
             $past = fn (array $list) => array_map(fn ($days) => array_values(array_filter($days, fn ($d) => $d < $today)), $list);
             $late = fn (array $list) => array_map(fn ($days) => array_values(array_filter($days, fn ($d) => $d >= $today)), $list);
-            $rounds = [$late($s['missing']), $past($s['missing']), $past($again), $late($again)];
+            $isOver = fn () => $budget !== null && microtime(true) - $started >= $budget;
             $reading = self::startReading();
             try {
-                foreach ($rounds as $list) {
-                    // Cheap parts first. A part that failed here isn't tried again for its other days.
-                    foreach (self::PARTS as $p) {
-                        // The projection walks every order of a day in PHP: one day at a time under a budget, so the
-                        // check between runs keeps the request near its budget.
-                        $size = $budget === null ? 31 : ($p === 'projection' ? 1 : 7);
-                        foreach (self::runs($list[$p] ?? [], $size) as $run) {
-                            if (isset($failed[$p])) continue 2;
-                            if ($budget !== null && microtime(true) - $started >= $budget) break 3;
-                            $n = $this->read($p, $run, $entries);
-                            if ($n === null) $failed[$p] = true;
-                            $computed += (int) $n;
+                $missing = $s['missing'];
+                do {
+                    $rounds = $strict
+                        ? [[$past($missing), true], [$late($missing), false]]
+                        : [[$late($missing), true], [$past($missing), true], [$past($again), true], [$late($again), true]];
+                    $again = [];
+                    foreach ($rounds as [$list, $cut]) {
+                        if ($isOver()) break;
+                        // Cheap parts first. A part that failed here isn't tried again for its other days.
+                        foreach (self::PARTS as $p) {
+                            // The projection walks every order of a day in PHP: one day at a time under a budget, so the
+                            // check between runs keeps the request near its budget.
+                            $size = $budget === null ? 31 : ($p === 'projection' ? 1 : 7);
+                            foreach (self::runs($list[$p] ?? [], $size) as $run) {
+                                if (isset($failed[$p])) continue 2;
+                                if ($cut && $isOver()) break 3;
+                                $n = $this->read($p, $run, $entries);
+                                if ($n === null) {
+                                    $failed[$p] = true;
+                                    continue 2;
+                                }
+                                $computed += $n;
+                                $here[$p] = ($here[$p] ?? []) + array_flip($run);
+                            }
                         }
                     }
-                }
+                    // A mark set during the reads counts, and a read can make other days missing. Each is read once.
+                    $marks = $this->marks($need);
+                    $s = self::judge($need, $entries, $marks, $strict, $here);
+                    $missing = array_diff_key($s['missing'], $failed);
+                    foreach ($missing as $p => $days) $missing[$p] = array_values(array_filter($days, fn ($d) => !isset($here[$p][$d])));
+                } while (array_filter($missing) && !$isOver());
             } finally {
                 self::endReading($reading);
             }
-            // A mark set during the reads counts.
-            $marks = $this->marks($need);
-            $s = self::judge($need, $entries, $marks, $strict);
         }
 
-        // A failed read with no saved numbers to fall back on: its columns are empty on this answer.
-        $empty = array_intersect_key($failed, $s['missing']);
+        // A failed read with no saved numbers to fall back on: its columns are empty on this answer. Numbers that only
+        // have older groups are never replaced by that: their days stay missing.
+        $empty = array_filter(
+            array_intersect_key($failed, $s['missing']),
+            fn ($p) => !array_intersect_key(array_flip($s['missing'][$p]), $s['old_groups'][$p] ?? []),
+            ARRAY_FILTER_USE_KEY
+        );
         $s['missing'] = array_diff_key($s['missing'], $empty);
-        $parts = [];
+        $parts = $reads = [];
         foreach ($need as $p => $days) {
             $parts[$p] = [];
             $without = array_flip($s['missing'][$p] ?? []);
             foreach ($days as $d) {
-                if (isset($empty[$p])) $parts[$p][$d] = [];
-                elseif (isset($entries[$p][$d]) && !isset($without[$d])) $parts[$p][$d] = $entries[$p][$d]['rows'];
+                if (isset($empty[$p])) {
+                    $parts[$p][$d] = [];
+                } elseif (isset($entries[$p][$d]) && !isset($without[$d])) {
+                    $parts[$p][$d] = $entries[$p][$d]['rows'];
+                    $reads[$p][$d] = [$entries[$p][$d]['n'], $entries[$p][$d]['at']];
+                }
             }
         }
         $total = array_sum(array_map('count', $need));
 
         return [
             'parts'    => $parts,
+            'reads'    => $reads,
             'cold'     => $cold,
             'cold_past' => $coldPast,
             'failed'   => (bool) $empty,
@@ -300,9 +367,10 @@ class SummaryDays
 
     /**
      * What the page is told: how new the numbers are (times as Y-m-d H:i, Manila), and the id of its update ($asked;
-     * null = a new one begins now).
+     * null = a new one begins now). Fresh numbers have an id of their own: their update is over, and any later one is
+     * another. fresh_for is how long (seconds) they can be called up to date, without a limit null.
      * - fresh: up to date;
-     * - updating: changed or old days are being read again;
+     * - updating: days have no numbers, or changed or old ones are being read again;
      * - newer: that update is over, and some day has changed (or become too old) again since;
      * - failed: a part is empty because its read failed.
      */
@@ -311,6 +379,7 @@ class SummaryDays
         $time = fn (?int $at) => $at === null ? null : Carbon::createFromTimestamp($at, self::TZ)->format('Y-m-d H:i');
         $state = match (true) {
             $loaded['failed']      => 'failed',
+            $loaded['missing'] !== [] => 'updating',
             $loaded['stale'] === [] => 'fresh',
             default                => $asked !== null && self::waiting($loaded, $asked)['days'] === 0 ? 'newer' : 'updating',
         };
@@ -319,7 +388,9 @@ class SummaryDays
             'state'      => $state,
             'as_of'      => $state === 'fresh' ? null : $time($loaded['as_of'] ?? $loaded['updated']),
             'updated_at' => $time($loaded['updated']),
-            'since'      => $asked ?? $loaded['id'],
+            'since'      => $state === 'fresh' ? $loaded['id'] : $asked ?? $loaded['id'],
+            'fresh_for'  => $state !== 'fresh' || $loaded['fresh_until'] === null ? null
+                : max(0, $loaded['fresh_until'] - Carbon::now(self::TZ)->timestamp),
             'ready'      => $loaded['ready'] - count($loaded['tickets']),
             'total'      => $loaded['total'],
         ];
@@ -437,10 +508,12 @@ class SummaryDays
      *
      * Days whose names the present aliases group differently need a new read. They still show together while all days
      * have the same old aliases (regrouped): that is the earlier complete answer. Once some days have other aliases,
-     * the days with the old groups can't be used: their keys don't fit the others, and they count as missing. A change
-     * of the aliases that doesn't touch a day's names changes nothing for it.
+     * the days with the old groups can't be used: their keys don't fit the others, and they count as missing
+     * (old_groups). A change of the aliases that doesn't touch a day's names changes nothing for it.
+     *
+     * $here: the days that this call of load() has read (part => day => ...), for $strict.
      */
-    private static function judge(array $need, array $entries, array $marks, bool $strict = false): array
+    private static function judge(array $need, array $entries, array $marks, bool $strict = false, array $here = []): array
     {
         $now = Carbon::now(self::TZ)->timestamp;
         $today = self::dayOf($now);
@@ -458,7 +531,7 @@ class SummaryDays
         $mixed = $old && count($prints) > 1;
 
         $s = ['missing' => [], 'stale' => [], 'as_of' => null, 'updated' => null, 'seen' => $marks['ticket'], 'highest' => 0,
-            'tickets' => [], 'due' => [], 'regrouped' => $old && !$mixed];
+            'tickets' => [], 'due' => [], 'regrouped' => $old && !$mixed, 'old_groups' => $mixed ? $old : [], 'fresh_until' => null];
         $limited = $newest = null;
         foreach ($need as $p => $days) {
             foreach ($days as $d) {
@@ -474,12 +547,16 @@ class SummaryDays
                 $changed = !self::proves($e, $marks['proof'][$p][$d]) || isset($old[$p][$d]);
                 $tooOld = self::tooOld($d, $e['at'], $now);
                 if ($changed || $tooOld || self::tooOld($d, $e['at'], $now + self::UPDATE_SECONDS)) $s['due'][$p][] = $d;
-                if ($strict && ($changed || ($tooOld && $d >= $today))) {
+                if ($strict && !isset($here[$p][$d]) && ($changed || ($tooOld && $d >= $today))) {
                     $s['missing'][$p][] = $d;
                     continue;
                 }
                 $newest = max($newest ?? 0, $e['at']);
-                if (self::ageLimit($d, $e['at'], $today) !== null) $limited = min($limited ?? PHP_INT_MAX, $e['at']);
+                $limit = self::ageLimit($d, $e['at'], $today);
+                if ($limit !== null) {
+                    $limited = min($limited ?? PHP_INT_MAX, $e['at']);
+                    $s['fresh_until'] = min($s['fresh_until'] ?? PHP_INT_MAX, $e['at'] + $limit);
+                }
                 if (!$changed && !$tooOld) continue;
                 $s['stale'][$p][] = $d;
                 $s['tickets'][] = [$e['n'], $failedAt, $p, $d];
@@ -735,12 +812,27 @@ class SummaryDays
     }
 
     /**
+     * A caller's open transaction can see the database as it was before the marks of a read: old numbers would then be
+     * saved as current ones. Nothing is read, saved or asked for in one.
+     */
+    private static function notInTransaction(): void
+    {
+        if (!self::canRead()) throw new \LogicException('owner_private days: not inside an open transaction');
+    }
+
+    /** Whether the days can be read here and now (see notInTransaction()). */
+    public static function canRead(): bool
+    {
+        return DB::transactionLevel() === 0;
+    }
+
+    /**
      * Runs several queries that all see the database as it was at the first one (MySQL's and Postgres' REPEATABLE
      * READ; asked for, in case the default was changed). Nothing is written in it.
      */
     private static function oneRead(callable $read): mixed
     {
-        if (DB::transactionLevel() > 0) return $read();
+        self::notInTransaction();
         $driver = DB::getDriverName();
         $level = 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ';
         if (in_array($driver, ['mysql', 'mariadb'], true)) DB::statement($level);   // for the next transaction only
@@ -1083,48 +1175,87 @@ class SummaryDays
     /**
      * One small step of owner-private:fill: the first days of $need without numbers (days that have some, even old or
      * changed ones, are left to an open page), at most fill_days of one part, the projection one day. It reads only
-     * while no other heavy read is going on. Returns how many days it read, how many are left, and why it can't go
-     * on (null = it can).
+     * while no other heavy read is going on.
      *
-     * @return array{read: int, left: ?int, stop: ?string}
+     * When a read reaches its time limit, the next steps read that part one day at a time. A day that reaches it alone
+     * is skipped, for the rest of the run (this object) and for SKIP_SECONDS, so that it can't block the others.
+     *
+     * Returns how many days it read, how many are left without the skipped ones, how many are skipped, and why it
+     * can't go on (null = it can).
+     *
+     * @return array{read: int, left: ?int, skipped: int, stop: ?string}
      */
     public function fillStep(string $label, array $need): array
     {
+        self::notInTransaction();
         $lock = self::lock($label);
-        if (!$lock->get()) return ['read' => 0, 'left' => null, 'stop' => 'a page is reading this range'];
+        if (!$lock->get()) return ['read' => 0, 'left' => null, 'skipped' => 0, 'stop' => 'a page is reading this range'];
         try {
             $entries = $this->saved($need);
             $missing = self::judge($need, $entries, $this->marks($need))['missing'];
+            $all = array_sum(array_map('count', $missing));
+            $missing = $this->withoutSkipped($missing);
             $left = array_sum(array_map('count', $missing));
+            $skipped = $all - $left;
+            $end = fn (int $read, int $left, ?string $stop = null) => ['read' => $read, 'left' => $left, 'skipped' => $skipped, 'stop' => $stop];
             foreach (self::PARTS as $p) {
                 if (empty($missing[$p])) continue;
-                $run = self::runs($missing[$p], $p === 'projection' ? 1 : max(1, (int) config('owner_private.fill_days', 3)))[0];
+                $days = $p === 'projection' || isset($this->oneByOne[$p]) ? 1 : max(1, (int) config('owner_private.fill_days', 3));
+                $run = self::runs($missing[$p], $days)[0];
                 $reading = self::startReading(true);
-                if ($reading === null) return ['read' => 0, 'left' => $left, 'stop' => 'another read is going on'];
+                if ($reading === null) return $end(0, $left, 'another read is going on');
                 try {
                     $this->until = microtime(true) + (int) config('owner_private.fill_step_seconds', 240);
                     $n = $this->read($p, $run, $entries);
                 } catch (\Throwable $e) {
                     if (!QueryLimit::reached($e)) throw $e;
+                    $this->oneByOne[$p] = true;
+                    if (count($run) > 1) return $end(0, $left);
+                    $this->skip($p, $run[0]);
 
-                    return ['read' => 0, 'left' => $left, 'stop' => 'a read reached its time limit'];
+                    return ['skipped' => $skipped + 1] + $end(0, $left - 1);
                 } finally {
                     $this->until = null;
                     self::endReading($reading);
                 }
-                if ($n === null) return ['read' => 0, 'left' => $left, 'stop' => "failed: the $p read"];
+                if ($n === null) return $end(0, $left, "failed: the $p read");
                 // Days that were read but not saved would be read again by every next step.
                 if ($n > 0 && in_array(null, $this->saved([$p => $run])[$p], true)) {
-                    return ['read' => $n, 'left' => $left, 'stop' => "failed: the $p days could not be saved"];
+                    return $end($n, $left, "failed: the $p days could not be saved");
                 }
-                if ($n > 0) return ['read' => $n, 'left' => $left - $n, 'stop' => null];
+                if ($n > 0) return $end($n, $left - $n);
                 $left -= count($missing[$p]);   // the part's tables are not there
             }
 
-            return ['read' => 0, 'left' => $left, 'stop' => null];
+            return $end(0, $left);
         } finally {
             $lock->release();
         }
+    }
+
+    /** The fill leaves out this day: in this run, and in all others for SKIP_SECONDS. */
+    private function skip(string $part, string $day): void
+    {
+        $this->skipped[$part][$day] = true;
+        try {
+            Cache::put(self::SKIP . $part . ':' . $day, true, self::SKIP_SECONDS);
+        } catch (\Throwable) {
+            // Then only this run leaves it out.
+        }
+        Log::info("owner-private:fill skips $part $day for 24 hours: its read reached its time limit");
+    }
+
+    /** The days (part => days) that the fill doesn't skip. */
+    private function withoutSkipped(array $missing): array
+    {
+        $keys = [];
+        foreach ($missing as $p => $days) foreach ($days as $d) $keys[] = self::SKIP . $p . ':' . $d;
+        $marked = $keys ? Cache::many($keys) : [];
+        foreach ($missing as $p => $days) {
+            $missing[$p] = array_values(array_filter($days, fn ($d) => !isset($this->skipped[$p][$d]) && ($marked[self::SKIP . $p . ':' . $d] ?? null) === null));
+        }
+
+        return $missing;
     }
 
     /**
@@ -1223,7 +1354,8 @@ class SummaryDays
             foreach ($days as $d) {
                 $all = $base;
                 foreach (self::markKeys($p, $d) as $k) $all[] = $got[$k] ?? null;
-                $proof = in_array(null, $all, true) ? null : implode('.', $all);
+                $none = array_filter($all, fn ($mark) => $mark === null || str_starts_with((string) $mark, self::OPEN));
+                $proof = $none ? null : implode('.', $all);
                 $out['proof'][$p][$d] = $proof !== null && $p === 'before' ? md5($proof) : $proof;   // it has over 400 marks
                 $out['failed'][$p][$d] = (int) ($got[self::failKey($p, $d)] ?? 0);
             }
@@ -1248,19 +1380,27 @@ class SummaryDays
     }
 
     /**
-     * The proofs to read these days under. Missing marks are made first, in one call. Even if that replaces a mark that
-     * a writer has just set, nothing old can look current: the new one is random too, only reads that start after it
-     * get it, and the writer's data was already there.
+     * The proofs to read these days under. Missing marks are made first, in one call, and so are open ones whose time
+     * is over. Even if that replaces a mark that a writer has just set, nothing old can look current: the new one is
+     * random too, only reads that start after it get it, and the writer's data was already there. An open mark that is
+     * not over stays, so nothing proves what is read now.
      */
     private function marksForRead(string $part, array $run): array
     {
         $keys = array_values(array_unique(array_merge(...array_map(fn ($d) => self::markKeys($part, $d), $run))));
         $got = Cache::many($keys);
         $new = [];
-        foreach ($keys as $k) if (($got[$k] ?? null) === null) $new[$k] = self::newToken();
+        foreach ($keys as $k) if (($got[$k] ?? null) === null || self::isOver((string) $got[$k])) $new[$k] = self::newToken();
         if ($new) Cache::putMany($new, self::KEEP);
 
         return $this->marks([$part => $run])['proof'][$part];
+    }
+
+    /** Whether an open mark is so old that its commit can't be going on any more. */
+    private static function isOver(string $mark): bool
+    {
+        return str_starts_with($mark, self::OPEN)
+            && abs(Carbon::now(self::TZ)->timestamp - (int) explode(':', $mark)[1]) > self::OPEN_SECONDS;
     }
 
     /** The value that mark() replaces when the cache refuses a mark (one light lookup); null when it can't be read. */

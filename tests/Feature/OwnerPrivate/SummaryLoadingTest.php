@@ -72,9 +72,11 @@ class SummaryLoadingTest extends SummaryDaysTestCase
 
         $done = $this->summary($role, $query + ['async' => 1])->assertOk();
         $this->assertEquals(self::fixture('ceo-7'), self::normal($done->json()));
-        // A caller that does not ask for async (the /item pages) still gets the numbers in one answer, as before,
-        // even with nothing cached and no inline budget.
+        // A caller that does not ask for async has the same time (since spec 334): no rows while a day is missing, and
+        // the numbers in one answer when the time is enough.
         \Illuminate\Support\Facades\Cache::flush();
+        $this->assertSame(503, $this->summary('CEO', self::views()['ceo-30'][1])->getStatusCode());
+        config(['owner_private.inline_seconds' => 600]);
         $this->assertEquals(self::fixture('ceo-30'), self::normal($this->summary('CEO', self::views()['ceo-30'][1])->assertOk()->json()));
     }
 

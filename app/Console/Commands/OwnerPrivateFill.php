@@ -33,7 +33,7 @@ class OwnerPrivateFill extends Command
         $lock = Cache::lock(self::LOCK, self::LOCK_SECONDS);
         if (!$lock->get()) return $this->say('skipped: another fill is running');
         $started = microtime(true);
-        $read = 0;
+        $read = $skipped = 0;
         try {
             $seconds = min((float) ($this->option('seconds') ?? config('owner_private.fill_seconds', 1200)), self::LOCK_SECONDS / 2);
             [$start, $end] = SummaryDays::defaultRange();
@@ -50,6 +50,7 @@ class OwnerPrivateFill extends Command
                     $step = $this->step($days, $label, $need);
                     $read += $step['read'];
                     $left = $step['left'];
+                    $skipped = max($skipped, $step['skipped']);
                     $stop = $step['stop'];
                 }
                 if ($stop !== null || $left === 0) break;
@@ -64,8 +65,9 @@ class OwnerPrivateFill extends Command
         } finally {
             $lock->release();
         }
-        if ($stop === null && $read === 0) return $this->say('every day has numbers, nothing to do');
-        $line = sprintf('%d read, %s left in %.1f s', $read, $left ?? '?', microtime(true) - $started);
+        $skips = $skipped > 0 ? ", $skipped skipped after a time limit" : '';
+        if ($stop === null && $read === 0) return $this->say($skips === '' ? 'every day has numbers, nothing to do' : "every other day has numbers$skips");
+        $line = sprintf('%d read, %s left%s in %.1f s', $read, $left ?? '?', $skips, microtime(true) - $started);
 
         return $this->say($stop === null ? $line : "stopped ($stop): $line", $stop !== null && str_starts_with($stop, 'failed') ? self::FAILURE : self::SUCCESS);
     }
@@ -74,7 +76,7 @@ class OwnerPrivateFill extends Command
     private function step(SummaryDays $days, string $label, array $need): array
     {
         $warm = Cache::lock(OwnerPrivateWarm::LOCK, 900);
-        if (!$warm->get()) return ['read' => 0, 'left' => null, 'stop' => 'owner-private:warm is running'];
+        if (!$warm->get()) return ['read' => 0, 'left' => null, 'skipped' => 0, 'stop' => 'owner-private:warm is running'];
         try {
             return $days->fillStep($label, $need);
         } finally {
