@@ -382,13 +382,29 @@ class ImageFlowSavesTest extends ChatblastTestCase
         $this->travel(120)->seconds();
         $this->assertSame(0, $this->work(new CheckImageFlow('Page Uno')), 'the waiting job finds a newer check and skips');
 
-        // Page Dos had no failure before the nightly check: one soon after it starts nothing.
-        $this->travelTo('2026-11-30 09:12:00');
+        // Those checks do not open the 15 minutes of the first failure.
+        $this->travelTo('2026-11-30 09:14:59');
+        $this->postJson('/chatblast/page-settings/image-check', ['page_name' => 'Page Uno'])->assertOk();
+        $this->failImage('Page Uno');
+        Queue::assertPushed(CheckImageFlow::class, 1);
+        $this->travelTo('2026-11-30 09:15:01');
+        $this->failImage('Page Uno');
+        Queue::assertPushed(CheckImageFlow::class, 2);
+    }
+
+    public function test_s_333_5_3_a_failure_after_a_check_again_is_new_and_starts_its_one_recheck(): void
+    {
+        // As spec 274 pins: the flow can break right after a good check.
+        $this->flow()->run('Page Dos');
         $this->failImage('Page Dos');
         Queue::assertPushed(CheckImageFlow::class, 1);
-        $this->travelTo('2026-11-30 09:13:01'); // its job would start at 09:15:01
+        $this->travel(120)->seconds();
+        $this->assertGreaterThan(0, $this->work(new CheckImageFlow('Page Dos')), 'the check before the failure does not skip it');
+
+        $this->travel(60)->seconds();
+        $this->flow()->run('Page Dos');
         $this->failImage('Page Dos');
-        Queue::assertPushed(CheckImageFlow::class, 2);
+        Queue::assertPushed(CheckImageFlow::class, 1);
     }
 
     public function test_s_333_5_2_a_job_queued_by_the_old_code_still_runs(): void
