@@ -168,6 +168,22 @@ class SameTimeTest extends SavedDaysTestCase
         $this->assertNotNull($new['pahina alpha']['jnt_total']);
     }
 
+    public function test_S_334_7_2_an_alias_change_is_an_update_before_its_recompute_and_where_the_recompute_never_comes(): void
+    {
+        // The recompute job comes later, and only for the last 90 days. No mark says that these days have changed.
+        $query = self::views()['ceo-30'][1];
+        $before = $this->complete($query);
+        $this->alias('1 x Zorblat Lamp', 'Lamp Family');
+        $res = $this->open($query)->assertOk();
+        $this->assertEquals($before, self::normal($res->json()));
+        $this->assertSame(['updating', '2026-11-29 10:00'], [$res->json('update.state'), $res->json('update.as_of')]);
+        $this->assertSame([self::DEFAULT_LABEL], array_keys(SummaryDays::wanted()));
+        $this->warm();
+        $new = $this->poll($query, $res->json('update.since'))->assertOk();
+        $this->assertSame('fresh', $new->json('update.state'));
+        $this->assertEquals($this->fullCompute($query), self::normal($new->json()));
+    }
+
     public function test_S_334_7_2_days_grouped_by_different_aliases_are_never_combined(): void
     {
         config(['owner_private.inline_seconds' => 0]);
