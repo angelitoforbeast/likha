@@ -71,7 +71,7 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
         $heavy = $this->heavy(function () use (&$line) { $line = $this->fill(); });
         $this->assertStringContainsString('stopped (the test says so)', $line);
         $this->assertSame(6, $this->missing(), 'two steps: 3 days and 1 day of the orders');
-        $this->assertSame(['2026-11-01', '2026-11-04', '2026-11-05'], self::dates($heavy));
+        $this->assertSame(['2026-11-01', '2026-11-03', '2026-11-04', '2026-11-05'], self::dates($heavy), 'the ends of the two ranges');
         foreach ($heavy as [$sql]) $this->assertStringContainsString('macro_output', $sql);
 
         $this->quiet();
@@ -185,11 +185,12 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
     public function test_S_334_4_2_a_failed_step_ends_the_run_and_keeps_nothing(): void
     {
         $this->seedDataset();
+        $down = ['ads_manager_reports' => false, 'from_jnts' => false];
         foreach (['ads_manager_reports' => 120, 'from_jnts' => 90] as $table => $left) {
-            $down = true;
-            $this->failing($table, $down);
+            $this->failing($table, $down[$table]);
+            $down[$table] = true;
             $this->assertStringContainsString('failed', $this->fill([], 1));
-            $down = false;
+            $down[$table] = false;
             $this->assertSame($left, $this->missing(), $table);
         }
         $this->assertStringContainsString('0 left', $this->fill());
@@ -206,10 +207,21 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
 
                 public function pendingSize($queue = null): int
                 {
-                    return is_int($this->jobs) ? $this->jobs : throw new \RuntimeException('down');
+                    if (!is_int($this->jobs)) throw new \RuntimeException('down');
+
+                    return ['chatbot-high' => min(1, $this->jobs), 'chatbot' => max(0, $this->jobs - 1)][$queue];
                 }
             };
-            Queue::shouldReceive('connection')->andReturn($q);
+            Queue::swap(new class($q) {
+                public function __construct(private object $q)
+                {
+                }
+
+                public function connection(string $name): object
+                {
+                    return $name === config('queue.chatbot_connection') ? $this->q : throw new \RuntimeException($name);
+                }
+            });
 
             return (new class($queries) extends QuietCheck {
                 public function __construct(private ?int $queries)
@@ -225,11 +237,9 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
 
         $this->assertNull($check(6, 5), 'at the limits it is quiet');
         $this->assertStringContainsString('7 queries', $check(7, 0));
-        Queue::clearResolvedInstances();
         $this->assertStringContainsString('6 jobs', $check(1, 6));
         // What can't be read counts as busy.
         $this->assertStringContainsString('could not be read', $check(null, 0));
-        Queue::clearResolvedInstances();
         $this->assertStringContainsString('could not be read', $check(1, 'down'));
     }
 

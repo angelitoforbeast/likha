@@ -145,6 +145,18 @@ Schedule::command('owner-private:warm')
     ->onOneServer()
     ->runInBackground(); // hindi pinaghihintay ang ibang job ng parehong minuto
 
+// Ang mga araw ng default range ng /owner/private na wala pang naka-save na numero (spec 334), isang beses gabi-gabi.
+// OFF bilang default: may entry lang kapag naka-on ang owner_private.fill_enabled. Mali ang oras → 03:15.
+if (config('owner_private.fill_enabled')) {
+    $fillTime = (string) config('owner_private.fill_time');
+    Schedule::command('owner-private:fill')
+        ->timezone('Asia/Manila')
+        ->dailyAt(preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $fillTime) ? $fillTime : '03:15')
+        ->withoutOverlapping(60) // 60 min: mas mahaba sa fill_seconds, pero hindi haharang sa susunod na gabi
+        ->onOneServer()
+        ->runInBackground();
+}
+
 // Chatbot Results: ang replied_at ng mga padalang hindi naabot ng job ng chat (huling 48 oras).
 Schedule::command('chatbot:replied-backfill')
     ->hourlyAt(7)
