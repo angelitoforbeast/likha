@@ -25,7 +25,7 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
     private function row(array $over = []): void
     {
         if (str_starts_with($over['state'] ?? '', 'failed')) $over += ['failed_at' => $over['event_time'] ?? now()->getTimestamp()];
-        DB::table(PurchaseEvents::TABLE)->insert($over + ['macro_output_id' => ++$this->id, 'page_id' => self::PAGE_ID, 'value' => '998.00',
+        DB::table(PurchaseEvents::TABLE)->insert($over + ['macro_output_id' => ++$this->id, 'page_id' => self::PAGE_ID, 'page_name' => self::PAGE, 'value' => '998.00',
             'event_time' => now()->getTimestamp(), 'state' => 'sent', 'attempts' => 1, 'created_at' => now(), 'updated_at' => now()]);
     }
 
@@ -135,10 +135,9 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
         $this->setting('forbeast', 'token', 'fbp_SENTINELKEY', true);
         $leak = fn (Request $r) => 'SENTINEL-EXCEPTION ' . $r->header('Authorization')[0] . ' ' . $r->body();
         $setup = self::meta(200);
-        $setup[1] += ['psid' => $psid, 'error' => ['code' => 'fbp_SENTINELKEY', 'message' => 'SENTINEL-BODY']];
         $this->answers = [
             [200, 'SENTINEL-BODY ' . $psid], [422, ['error' => ['code' => 'fbp_SENTINELKEY', 'message' => 'SENTINEL-BODY']]],
-            [418, ['error' => ['code' => 'SENTINEL-TRACE'], 'status' => $psid]],
+            [502, $setup[1] + ['psid' => $psid, 'error' => ['code' => 'fbp_SENTINELKEY', 'message' => 'SENTINEL-BODY']]],
             fn (Request $r) => throw new ConnectionException($leak($r)), fn (Request $r) => throw new \RuntimeException($leak($r)),
             [404, ['error' => ['code' => 'fbp_SENTINELKEY', 'message' => 'SENTINEL-BODY']]], $setup, $setup,
         ];
@@ -169,8 +168,8 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
         foreach ($all as $where => $text) {
             foreach ($secrets as $s) $this->assertStringNotContainsString($s, (string) $text, $where);
         }
-        $this->assertSame(['macro_output_id', 'page_id', 'value', 'event_time', 'state', 'next_at', 'attempts', 'target', 'http_status', 'error_code',
-            'meta_code', 'meta_subcode', 'failed_at', 'sent_at', 'created_at', 'updated_at'], Schema::getColumnListing(PurchaseEvents::TABLE));
+        $this->assertSame(['macro_output_id', 'page_id', 'page_name', 'value', 'event_time', 'state', 'next_at', 'attempts', 'target', 'http_status', 'error_code',
+            'meta_code', 'meta_subcode', 'failed_at', 'again_at', 'trial_at', 'sent_at', 'created_at', 'updated_at'], Schema::getColumnListing(PurchaseEvents::TABLE));
     }
 
     public function test_s_327_6_2_a_fault_is_reported_by_its_place_and_class_only(): void
@@ -201,7 +200,7 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
                     $at = $now - intdiv(($total - $i) * 30 * 86400, $total);
                     $state = $at < $now - 6 * 86400 && in_array($states[$i % 10], ['waiting', 'paused'], true) ? 'sent' : $states[$i % 10];
 
-                    return ['macro_output_id' => 1000000 + $i, 'page_id' => (string) (10000 + intdiv($i, 10) % 100), 'value' => '998.00', 'event_time' => $at, 'state' => $state,
+                    return ['macro_output_id' => 1000000 + $i, 'page_id' => (string) (10000 + intdiv($i, 10) % 100), 'page_name' => self::PAGE, 'value' => '998.00', 'event_time' => $at, 'state' => $state,
                         'next_at' => in_array($state, ['waiting', 'paused'], true) ? $at + 6 * 86400 + 1 : null, 'attempts' => 1,
                         'error_code' => str_starts_with($state, 'failed') ? 'http_404' : null, 'failed_at' => str_starts_with($state, 'failed') ? $at + 60 : null];
                 }, $chunk));
@@ -209,6 +208,7 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
         });
         // Isang page na naka-off (ang order nito ay sa page na walang setting): ang select ng sweep para rito ay kasama sa sukat.
         $first = DB::table(PurchaseEvents::TABLE)->where('state', 'waiting')->min('macro_output_id');
+        DB::table(PurchaseEvents::TABLE)->where('macro_output_id', $first)->update(['page_name' => 'Page Off']);
         DB::table('macro_output')->insert(['id' => $first, 'PAGE' => 'Page Off']);
         Cache::put(PurchaseEvents::pauseKey('10050'), $now - 1, 600); // isang page na tapos na ang pause: ang tingin kung may subok na
         DB::statement('ANALYZE');

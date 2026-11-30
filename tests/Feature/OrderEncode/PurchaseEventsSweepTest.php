@@ -39,7 +39,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
     /** Isang row ng estado na walang order (para sa dami at sa mga query). */
     private function raw(int $id, array $over = []): void
     {
-        DB::table(PurchaseEvents::TABLE)->insert($over + ['macro_output_id' => $id, 'page_id' => self::PAGE_ID, 'value' => '998.00', 'event_time' => now()->getTimestamp(),
+        DB::table(PurchaseEvents::TABLE)->insert($over + ['macro_output_id' => $id, 'page_id' => self::PAGE_ID, 'page_name' => self::PAGE, 'value' => '998.00', 'event_time' => now()->getTimestamp(),
             'state' => 'waiting', 'next_at' => now()->getTimestamp(), 'attempts' => 0, 'created_at' => now(), 'updated_at' => now()]);
     }
 
@@ -59,6 +59,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
         $late = $this->newOrder();
         $this->send($late);
         $this->secondPage();
+        $this->allow(self::BASE, '2002');
         $this->answers = [[200, self::SENT]];
         $other = $this->newOrder(['PAGE' => 'Page Dos'], '2002');
         $this->send($other);
@@ -119,10 +120,13 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
     public function test_s_327_5_3_two_workers_after_a_pause_make_only_one_trial_call(): void
     {
         $this->pause();
-        $this->at(1800);
         [$a, $b] = [$this->newOrder(), $this->newOrder()];
+        foreach ([$a, $b] as $r) $this->send($r);
+        $this->at(1800);
+        app(PurchaseEvents::class)->sweep(); // ang pinakaluma ang napiling subok
         $this->seen = [];
-        $this->answers = [function () use ($b) {
+        $this->answers = [function () use ($a, $b) {
+            $this->send($a);
             $this->send($b);
 
             return [500, ''];
@@ -130,24 +134,30 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
         $this->send($a);
 
         $this->assertCount(1, $this->seen);
-        $this->assertSame([['waiting', 'http_500', 1], ['paused', null, 0]], [$this->outcome($a), $this->outcome($b)]);
+        $this->assertSame([['failed:unconfirmed', 'http_500', 1], ['paused', null, 0]], [$this->outcome($a), $this->outcome($b)]);
     }
 
     public function test_s_327_5_3_two_workers_after_a_pause_before_either_takes_the_next_30_minutes_make_no_second_call(): void
     {
         $this->pause();
-        $this->at(1800);
         $row = $this->newOrder();
+        $this->send($row);
+        $this->at(1800);
+        app(PurchaseEvents::class)->sweep();
+        $this->assertNotNull($this->event($row)->trial_at);
         $this->seen = [];
+        $this->answers = [[200, self::SENT]];
         // Ang isang worker ay nabasa na ang lipas na pause at hawak ang lock ng page, pero hindi pa nito nailalagay ang susunod.
         $other = Cache::lock('purchase-events:trial:' . self::PAGE_ID, 120);
         $this->assertTrue($other->get());
         $this->send($row);
-        $this->assertSame([['paused', null, 0], []], [$this->outcome($row), $this->seen]);
+        $this->assertSame([['waiting', null, 0], []], [$this->outcome($row), $this->seen]);
+        $this->assertNotNull($this->event($row)->trial_at, 'still the trial of its page');
 
         $other->release();
+        $this->at(1860);
         $this->sweep();
-        $this->assertCount(1, $this->seen);
+        $this->assertSame([1, 'sent'], [count($this->seen), $this->state($row)]);
     }
 
     public function test_s_327_5_3_a_paused_order_past_6_days_fails_without_a_call(): void
@@ -165,7 +175,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
 
     public function test_s_327_2_2_a_page_turned_off_and_on_again_between_two_tries_still_stops_its_waiting_orders(): void
     {
-        $this->answers = [0];
+        $this->answers = [[404, '<html>']];
         $retry = $this->newOrder();
         $noValue = $this->newOrder(['COD' => null]);
         $this->work();
@@ -208,7 +218,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
         $this->pause();
         $this->assertCount(1, $this->alerts());
         $first = $this->alerts()[0];
-        $this->assertSame(['page' => self::PAGE, 'since' => '2026-10-23 10:20:00',
+        $this->assertEquals(['page' => self::PAGE, 'since' => '2026-10-23 10:20:00',
             'text' => 'Purchase events paused (replies are not affected): Meta refused: the app has no permission for this page. Orders: 3'], $first);
 
         $this->at(600);
@@ -216,6 +226,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
         $this->pause();
         $this->assertSame([$first['since']], array_column($this->alerts(), 'since'), 'still the first one of the day');
         $this->secondPage();
+        $this->allow(self::BASE, '2002');
         $this->answers = [self::meta(190)];
         for ($i = 0; $i < 3; $i++) $this->send($this->newOrder(['PAGE' => 'Page Dos'], '2002'));
         $this->assertCount(1, $this->alerts('Page Dos'), 'each page has its own');
@@ -312,12 +323,14 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
 
     public function test_s_327_5_6_at_most_200_orders_are_queued_per_run_and_two_sweeps_never_queue_one_twice(): void
     {
+        // 200 kada takbo: 50 ay laging nakalaan sa dagdag na job ng mga nawalan ng job.
         for ($i = 1; $i <= 250; $i++) $this->raw(100000 + $i);
+        for ($i = 1; $i <= 50; $i++) $this->raw(200000 + $i, ['state' => 'queued']);
         $this->assertSame(200, app(PurchaseEvents::class)->sweep()['queued']);
-        $this->assertSame(50, app(PurchaseEvents::class)->sweep()['queued']);
+        $this->assertSame(100, app(PurchaseEvents::class)->sweep()['queued']);
         $this->assertSame(0, app(PurchaseEvents::class)->sweep()['queued']);
-        $this->assertSame(250, $this->pushed());
-        $this->assertSame(250, \Illuminate\Support\Facades\Queue::pushed(\App\Jobs\SendPurchaseEvent::class)->map->rowId->unique()->count());
+        $this->assertSame(300, $this->pushed());
+        $this->assertSame(300, \Illuminate\Support\Facades\Queue::pushed(\App\Jobs\SendPurchaseEvent::class)->map->rowId->unique()->count());
     }
 
     public function test_s_327_5_6_a_released_page_shares_the_200_so_lost_and_waiting_orders_still_go(): void
@@ -326,18 +339,20 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
         for ($i = 1; $i <= 300; $i++) $this->raw(200000 + $i, ['state' => 'paused', 'page_id' => '2002', 'next_at' => now()->addDays(6)->getTimestamp()]);
         for ($i = 1; $i <= 300; $i++) $this->raw(300000 + $i, ['page_id' => '3003']);
 
-        $this->assertSame(200, app(PurchaseEvents::class)->sweep()['queued']);
+        $this->assertSame(150, app(PurchaseEvents::class)->sweep()['queued']);
         $queued = DB::table(PurchaseEvents::TABLE)->where('state', 'queued')->selectRaw('page_id, COUNT(*) AS n')->groupBy('page_id')->pluck('n', 'page_id')->all();
-        $this->assertEquals(['1001' => 50, '2002' => 50, '3003' => 100], $queued);
+        $this->assertEquals(['1001' => 50, '2002' => 50, '3003' => 50], $queued);
     }
 
-    public function test_s_327_5_6_a_stale_call_whose_tries_are_used_up_fails(): void
+    public function test_s_327_5_6_every_stale_call_is_unconfirmed_and_never_queued_again(): void
     {
-        $this->raw(100001, ['state' => 'sending', 'attempts' => 7]);
-        $this->raw(100002, ['state' => 'sending', 'attempts' => 7, 'next_at' => now()->getTimestamp() + 1]);
-        $this->assertSame(1, app(PurchaseEvents::class)->sweep()['failed']);
-
-        $this->assertSame([['failed', 'no_result', 7], ['sending', null, 7]], [$this->outcome(100001), $this->outcome(100002)]);
+        $this->raw(100001, ['state' => 'sending', 'attempts' => 1]);
+        $this->raw(100002, ['state' => 'sending', 'attempts' => 300]);
+        $this->raw(100003, ['state' => 'sending', 'attempts' => 1, 'next_at' => now()->getTimestamp() + 1]);
+        $this->assertSame(2, app(PurchaseEvents::class)->sweep()['failed']);
+        $this->assertSame([['failed:unconfirmed', 'no_result', 1], ['failed:unconfirmed', 'no_result', 300], ['sending', null, 1]],
+            [$this->outcome(100001), $this->outcome(100002), $this->outcome(100003)]);
+        $this->assertSame(0, $this->pushed());
     }
 
     public function test_s_327_5_6_the_sweep_never_queues_while_the_site_is_off_and_stops_the_waiting_orders(): void
@@ -355,7 +370,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
         $this->raw(101001, ['state' => 'sending', 'attempts' => 1]);
         $this->raw(101002, ['state' => 'sending', 'attempts' => 1, 'next_at' => now()->getTimestamp() + 1]);
         app(PurchaseEvents::class)->sweep();
-        $this->assertSame(['skipped:off', 'sending'], [$this->outcome(101001)[0], $this->outcome(101002)[0]]);
+        $this->assertSame(['failed:unconfirmed', 'sending'], [$this->outcome(101001)[0], $this->outcome(101002)[0]]);
     }
 
     public function test_s_327_5_6_the_sweep_runs_every_minute_and_does_not_overlap(): void

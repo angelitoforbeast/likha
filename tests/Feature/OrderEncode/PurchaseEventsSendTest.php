@@ -53,6 +53,7 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
 
     public function test_s_327_3_1_the_address_and_key_are_the_ones_message_sends_use(): void
     {
+        $this->allowed = ['https://second.example.test/api/v1/pages/1001/purchase-events'];
         config(['services.gateway.urls' => 'incepxion=https://second.example.test/api', 'services.gateway.key' => 'fbs_global']);
         $this->setting('chatbot', 'gateway_app', 'incepxion');
         $q = (new GatewayProvider())->request(self::PAGE, self::PAGE_ID, '7001', [], 'ref');
@@ -113,48 +114,6 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
         $this->assertSame(['sent', null, 1], $this->outcome($row));
     }
 
-    public function test_s_327_3_2_a_job_killed_between_the_call_and_its_write_calls_again_with_the_same_data(): void
-    {
-        $row = $this->newOrder();
-        $this->answers = [function () use ($row) {
-            $this->killed = DB::table(PurchaseEvents::TABLE)->where('macro_output_id', $row->id)->first(); // ang estado sa gitna ng tawag
-
-            return [200, self::SENT];
-        }, [200, self::SENT]];
-        $this->send($row);
-        DB::table(PurchaseEvents::TABLE)->where('macro_output_id', $row->id)->update((array) $this->killed); // hindi naisulat ang resulta
-        $this->assertSame('sending', $this->event($row)->state);
-
-        MacroOutput::whereKey($row->id)->update(['COD' => '1']);
-        $this->at(599);
-        $this->sweep();
-        $this->assertCount(1, $this->seen, 'not before the safe time');
-        $this->at(600);
-        $this->sweep();
-
-        $this->assertCount(2, $this->seen);
-        $this->assertSame([$this->seen[0]->url(), $this->seen[0]->data()], [$this->seen[1]->url(), $this->seen[1]->data()]);
-        $this->assertSame(['sent', null, 2], $this->outcome($row));
-    }
-
-    private ?object $killed = null;
-
-    public function test_s_327_3_2_a_late_worker_does_not_overwrite_the_newer_call(): void
-    {
-        $row = $this->newOrder();
-        $this->answers = [function () use ($row) {
-            $this->at(600); // ang unang worker ay natigil nang lampas sa ligtas na oras, at inulit ng sweep ang order
-            app(PurchaseEvents::class)->sweep();
-            $this->answers = [0];
-            $this->send($row);
-
-            return [422, ['message' => 'late']];
-        }];
-        $this->send($row);
-
-        $this->assertSame(['waiting', 'no_answer', 2], $this->outcome($row));
-    }
-
     public function test_s_327_3_2_a_late_worker_does_not_end_a_newer_call_that_is_still_running(): void
     {
         $row = $this->newOrder();
@@ -171,10 +130,10 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
 
     public function test_s_327_3_3_a_changed_cod_or_key_keeps_the_same_event(): void
     {
-        $this->answers = [0, [200, self::SENT]];
+        $this->answers = [[404, '<html>'], [200, self::SENT]];
         $row = $this->newOrder();
         $this->work();
-        MacroOutput::whereKey($row->id)->update(['COD' => '1', 'created_at' => '2026-10-20 00:00:00']);
+        MacroOutput::whereKey($row->id)->update(['COD' => '1']);
         $this->setting('forbeast', 'token', 'fbp_new_key', true);
         $this->again($row);
 
@@ -205,7 +164,7 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
     #[DataProvider('moves')]
     public function test_s_327_3_3_a_move_after_the_first_call_never_calls_again(\Closure $move): void
     {
-        $this->answers = [0];
+        $this->answers = [[404, '<html>']]; // hawak, at naka-lock ang buong address
         $row = $this->newOrder();
         $this->work();
         $move($this);
@@ -217,6 +176,7 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
 
     public function test_s_327_3_3_before_the_first_call_a_new_address_is_used_but_a_new_page_id_is_not(): void
     {
+        $this->allow('https://other.example.test/api');
         $row = $this->newOrder();
         config(['services.gateway.url' => 'https://other.example.test/api']);
         $this->work();
@@ -331,15 +291,19 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
         $this->assertSame(['sending', '499.00', 1], $saved);
     }
 
-    public function test_s_327_4_3_the_event_time_is_when_the_row_was_made_whatever_the_database_session_says(): void
+    public function test_s_327_4_3_the_event_time_is_the_models_and_a_database_that_reads_another_time_means_no_call(): void
     {
         \Carbon\Carbon::setTestNow(\Carbon\Carbon::parse('2026-10-24 00:00:00', 'Asia/Manila')); // hatinggabi ng Manila
         $row = $this->newOrder(['TIMESTAMP' => '09:00 01-01-2020', 'ts_date' => '2020-01-01']);
-        // Ang session ng database sa ibang oras (hal. UTC) ay ibang created_at ang ibinabalik: hindi ito binabasa.
-        MacroOutput::whereKey($row->id)->update(['created_at' => '2026-10-23 16:00:00']);
         $this->work();
-
         $this->assertSame(strtotime('2026-10-23T16:00:00Z'), $this->seen[0]['event_time']);
+
+        // Binago ang time zone ng database pagkatapos gawin ang order: hindi hinuhulaan ang oras, kaya walang tawag.
+        $moved = $this->newOrder();
+        MacroOutput::whereKey($moved->id)->update(['created_at' => '2026-10-23 16:00:00']);
+        $this->work();
+        $this->assertSame([['failed', 'order_changed', 0], 1], [$this->outcome($moved), count($this->seen)]);
+        $this->assertSame('sent', $this->event($row)->state);
     }
 
     public function test_s_327_4_3_an_event_of_just_6_days_is_sent_and_an_older_one_never_is(): void
@@ -374,49 +338,49 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
 
         return [
             '200 sent' => [[200, self::SENT], 'sent', null],
-            '200 without status' => [[200, ['ok' => true]], 'waiting', 'not_confirmed'],
-            '200 failed' => [[200, ['status' => 'failed']], 'waiting', 'not_confirmed'],
-            '200 status of another type' => [[200, ['status' => ['sent']]], 'waiting', 'not_confirmed'],
-            '200 invalid JSON' => [[200, '{"status":"sent"'], 'waiting', 'not_confirmed'],
-            '200 html' => [[200, '<html>sent</html>'], 'waiting', 'not_confirmed'],
-            '200 a body that is too long' => [[200, '{"status":"sent","x":"' . str_repeat('a', 70000) . '"}'], 'waiting', 'not_confirmed'],
-            '202 sent' => [[202, self::SENT], 'waiting', 'not_confirmed'],
-            'redirect' => [[302, '', ['Location' => 'https://evil.example.test/']], 'failed', 'redirect'],
-            'no answer' => [0, 'waiting', 'no_answer'],
+            '200 without status' => [[200, ['ok' => true]], 'failed:unconfirmed', 'not_confirmed'],
+            '200 failed' => [[200, ['status' => 'failed']], 'failed:unconfirmed', 'not_confirmed'],
+            '200 status of another type' => [[200, ['status' => ['sent']]], 'failed:unconfirmed', 'not_confirmed'],
+            '200 invalid JSON' => [[200, '{"status":"sent"'], 'failed:unconfirmed', 'not_confirmed'],
+            '200 html' => [[200, '<html>sent</html>'], 'failed:unconfirmed', 'not_confirmed'],
+            '200 a body that is too long' => [[200, '{"status":"sent","x":"' . str_repeat('a', 70000) . '"}'], 'failed:unconfirmed', 'not_confirmed'],
+            '202 sent' => [[202, self::SENT], 'failed:unconfirmed', 'not_confirmed'],
+            'redirect' => [[302, '', ['Location' => 'https://evil.example.test/']], 'failed:unconfirmed', 'redirect'],
+            'no answer' => [0, 'failed:unconfirmed', 'no_answer'],
             '401' => [$err(401, 'unauthorized'), 'held', 'unauthorized'],
             '403 page_kept' => [$err(403, 'page_kept'), 'held', 'page_kept'],
             '404 page_not_found' => [$err(404, 'page_not_found'), 'held', 'page_not_found'],
             '404 unknown_host' => [$err(404, 'unknown_host'), 'held', 'unknown_host'],
             '404 html (no endpoint yet)' => [[404, '<html>'], 'held', 'http_404'],
             '409 app_not_connected' => [$err(409, 'app_not_connected'), 'held', 'app_not_connected'],
-            '409 in_progress' => [$err(409, 'in_progress'), 'waiting', 'in_progress'],
-            '409 unknown' => [$err(409, 'other'), 'failed', 'http_409'],
+            '409 in_progress' => [$err(409, 'in_progress'), 'failed:unconfirmed', 'in_progress'],
+            '409 unknown' => [$err(409, 'other'), 'failed:unconfirmed', 'http_409'],
             '422 validation' => [[422, ['message' => 'SENTINEL', 'errors' => ['psid' => ['SENTINEL']]]], 'failed', 'http_422'],
             '422 page_not_connected' => [$err(422, 'page_not_connected'), 'failed', 'page_not_connected'],
             '422 page_not_sendable' => [$err(422, 'page_not_sendable'), 'failed', 'page_not_sendable'],
-            '418 unknown' => [$err(418, 'fbp_test_page_key'), 'failed', 'http_418'],
-            '408 unknown 4xx' => [[408, ''], 'failed', 'http_408'],
-            'error code of another type' => [$err(401, ['unauthorized']), 'held', 'http_401'],
-            'a very long error code' => [$err(401, str_repeat('unauthorized', 50)), 'held', 'http_401'],
-            'error as text' => [[401, ['error' => 'unauthorized']], 'held', 'http_401'],
-            '429' => [[429, ''], 'waiting', 'http_429'],
-            '500' => [[500, ''], 'waiting', 'http_500'],
-            '503' => [[503, '<html>'], 'waiting', 'http_503'],
-            '502 html' => [[502, '<html>'], 'waiting', 'http_502'],
-            '502 no Meta code' => [self::meta(null), 'waiting', 'http_502'],
-            '502 rate limit' => [self::meta(4), 'waiting', 'http_502', 4],
-            '502 invalid parameter' => [self::meta(100, 33), 'waiting', 'http_502', 100, 33],
-            '502 Meta 9' => [self::meta(9), 'waiting', 'http_502', 9],
-            '502 Meta 300' => [self::meta(300), 'waiting', 'http_502', 300],
+            '418 unknown' => [$err(418, 'fbp_test_page_key'), 'failed:unconfirmed', 'http_418'],
+            '408 unknown 4xx' => [[408, ''], 'failed:unconfirmed', 'http_408'],
+            'error code of another type' => [$err(401, ['unauthorized']), 'failed:setup', 'http_401'],
+            'a very long error code' => [$err(401, str_repeat('unauthorized', 50)), 'failed:setup', 'http_401'],
+            'error as text' => [[401, ['error' => 'unauthorized']], 'failed:setup', 'http_401'],
+            '429' => [[429, ''], 'failed:unconfirmed', 'http_429'],
+            '500' => [[500, ''], 'failed:unconfirmed', 'http_500'],
+            '503' => [[503, '<html>'], 'failed:unconfirmed', 'http_503'],
+            '502 html' => [[502, '<html>'], 'failed:unconfirmed', 'http_502'],
+            '502 no Meta code' => [self::meta(null), 'failed:unconfirmed', 'http_502'],
+            '502 rate limit' => [self::meta(4), 'failed:unconfirmed', 'http_502', 4],
+            '502 invalid parameter' => [self::meta(100, 33), 'failed:unconfirmed', 'http_502', 100, 33],
+            '502 Meta 9' => [self::meta(9), 'failed:unconfirmed', 'http_502', 9],
+            '502 Meta 300' => [self::meta(300), 'failed:unconfirmed', 'http_502', 300],
             '502 capability' => [self::meta(3), 'failed:setup', 'meta_permission', 3],
             '502 permission 10' => [self::meta(10, 2018), 'failed:setup', 'meta_permission', 10, 2018],
             '502 permission 200' => [self::meta(200), 'failed:setup', 'meta_permission', 200],
             '502 permission 299' => [self::meta(299), 'failed:setup', 'meta_permission', 299],
             '502 session' => [self::meta(102), 'failed:setup', 'meta_token', 102],
             '502 token' => [self::meta(190, 460), 'failed:setup', 'meta_token', 190, 460],
-            '503 with a Meta code' => [[503, self::meta(190)[1]], 'waiting', 'http_503', 190],
-            '502 code as text' => [[502, ['status' => 'failed', 'meta_code' => '190']], 'waiting', 'http_502'],
-            '502 code too big' => [[502, ['status' => 'failed', 'meta_code' => 99999999999, 'meta_subcode' => -1]], 'waiting', 'http_502'],
+            '503 with a Meta code' => [[503, self::meta(190)[1]], 'failed:unconfirmed', 'http_503'],
+            '502 code as text' => [[502, ['status' => 'failed', 'meta_code' => '190']], 'failed:unconfirmed', 'http_502'],
+            '502 code too big' => [[502, ['status' => 'failed', 'meta_code' => 99999999999, 'meta_subcode' => -1]], 'failed:unconfirmed', 'http_502'],
         ];
     }
 
@@ -427,14 +391,14 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
         $row = $this->newOrder();
         $this->work();
 
-        // held (amendment 1): tinanggihan bago ang Meta; waiting, walang nagamit na subok, 30 minuto bago ang susunod.
+        // held: ang tanggi bago ang Meta, o 404 na walang code; waiting, 30 minuto bago ang susunod.
         $held = $state === 'held';
         if ($held) $state = 'waiting';
         $e = $this->event($row);
-        $this->assertSame([$state, $code, $held ? 0 : 1], $this->outcome($row));
+        $this->assertSame([$state, $code, 1], $this->outcome($row));
         $this->assertSame([$meta, $sub], [$e->meta_code === null ? null : (int) $e->meta_code, $e->meta_subcode === null ? null : (int) $e->meta_subcode]);
         $this->assertSame($answer === 0 ? null : $answer[0], $e->http_status === null ? null : (int) $e->http_status);
-        $this->assertSame($state === 'waiting' ? ($held ? 1800 : 60) : null, $e->next_at === null ? null : $this->next($row));
+        $this->assertSame($held ? 1800 : null, $e->next_at === null ? null : $this->next($row));
         $this->assertSame($held || str_starts_with($state, 'failed') ? now()->getTimestamp() : null, $e->failed_at === null ? null : (int) $e->failed_at);
         $this->assertCount(1, $this->seen, 'one call, no automatic retry, no second address');
     }
@@ -445,63 +409,30 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
         $row = $this->newOrder();
         $this->work();
 
-        $this->assertSame(['waiting', 'no_answer', 1], $this->outcome($row));
+        $this->assertSame(['failed:unconfirmed', 'no_answer', 1], $this->outcome($row));
     }
 
-    public function test_s_327_5_2_the_retry_times_and_the_last_try(): void
+    /** @return array<string, array{0: mixed}> */
+    public static function neverRetried(): array
     {
-        $this->answers = [0];
+        return ['no answer' => [0], '429 with Retry-After' => [[429, '', ['Retry-After' => '30']]], '503 with Retry-After' => [[503, '', ['Retry-After' => 'Fri, 23 Oct 2026 02:25:00 GMT']]],
+            'a Meta rate limit' => [self::meta(4)]];
+    }
+
+    /** Amendment 3: pumalit sa mga oras ng ulit at sa Retry-After. */
+    #[DataProvider('neverRetried')]
+    public function test_s_327_5_2_there_is_no_retry_schedule_and_a_retry_after_changes_nothing(mixed $answer): void
+    {
+        $this->answers = [$answer, [200, self::SENT]];
         $row = $this->newOrder();
         $this->work();
-        $at = 0;
-        foreach ([60, 300, 1800, 7200, 21600, 43200] as $i => $gap) {
-            $this->assertSame(['waiting', 'no_answer', $i + 1], $this->outcome($row));
-            $this->assertSame($at + $gap, $this->next($row));
-            $at += $gap;
-            $this->at($at - 1);
-            $this->sweep();
-            $this->assertCount($i + 1, $this->seen, 'not early');
+        foreach ([30, 60, 120, 300, 1800, 3600, 7200, 21600, 43200, 86400, 6 * 86400 + 1] as $at) {
             $this->at($at);
             $this->sweep();
+            $this->send($row);
         }
 
-        $this->assertSame(['failed', 'no_answer', 7], $this->outcome($row));
-        $this->assertCount(7, $this->seen);
-        $this->assertCount(1, array_unique(array_map(fn (Request $r) => $r->url() . $r->body(), $this->seen)), 'the same data each time');
-        $this->at($at + 86400);
-        $this->sweep();
-        $this->assertCount(7, $this->seen);
-    }
-
-    public function test_s_327_5_2_no_retry_is_planned_after_the_6_day_limit(): void
-    {
-        $this->answers = [0];
-        $row = $this->newOrder();
-        $this->at(6 * 86400 - 60);
-        $this->work();
-        $this->assertSame([['waiting', 'no_answer', 1], 6 * 86400], [$this->outcome($row), $this->next($row)], 'exactly 6 days is still allowed');
-        $this->at(6 * 86400);
-        $this->sweep();
-
-        $this->assertSame(['failed', 'no_answer', 2], $this->outcome($row));
-    }
-
-    /** @return array<string, array{0: string, 1: int}> */
-    public static function retryAfter(): array
-    {
-        return ['seconds' => ['120', 120], 'one hour' => ['3600', 3600], 'shorter than the schedule' => ['5', 60], 'zero' => ['0', 60], 'over an hour' => ['3601', 60],
-            'very long' => [str_repeat('9', 400), 60], 'negative' => ['-5', 60], 'words' => ['soon', 60], 'decimal' => ['120.5', 60],
-            'an HTTP date' => ['Fri, 23 Oct 2026 02:25:00 GMT', 300], 'a past date' => ['Fri, 23 Oct 2026 02:00:00 GMT', 60], 'a date over an hour away' => ['Fri, 23 Oct 2026 05:00:00 GMT', 60]];
-    }
-
-    #[DataProvider('retryAfter')]
-    public function test_s_327_5_2_a_valid_retry_after_of_up_to_an_hour_is_honoured(string $header, int $wait): void
-    {
-        $this->answers = [[429, '', ['Retry-After' => $header]]];
-        $row = $this->newOrder();
-        $this->work();
-
-        $this->assertSame($wait, $this->next($row));
+        $this->assertSame(['failed:unconfirmed', 1, 1], [$this->event($row)->state, (int) $this->event($row)->attempts, count($this->seen)]);
     }
 
     public function test_s_327_5_1_message_sends_still_build_the_same_request(): void

@@ -56,8 +56,8 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
     public static function refusals(): array
     {
         return [
-            '401 unauthorized' => [401, 'unauthorized', 'unauthorized'], '401 without a code' => [401, null, 'http_401'],
-            '403 page_kept' => [403, 'page_kept', 'page_kept'], '403 without a code' => [403, null, 'http_403'],
+            '401 unauthorized' => [401, 'unauthorized', 'unauthorized'],
+            '403 page_kept' => [403, 'page_kept', 'page_kept'],
             '404 page_not_found' => [404, 'page_not_found', 'page_not_found'], '404 unknown_host' => [404, 'unknown_host', 'unknown_host'],
             '404 no endpoint yet' => [404, null, 'http_404'], '409 app_not_connected' => [409, 'app_not_connected', 'app_not_connected'],
         ];
@@ -69,7 +69,7 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
         $this->answers = [self::refusal($http, $code), [200, self::SENT]];
         $row = $this->newOrder();
         $this->work();
-        $this->assertSame(['waiting', $stored, 0], $this->outcome($row));
+        $this->assertSame(['waiting', $stored, 1], $this->outcome($row));
         $this->assertSame([1800, $http, $this->now()], [$this->next($row), (int) $this->event($row)->http_status, (int) $this->event($row)->failed_at]);
         $this->assertNotSame('Other', PurchaseEvents::cause($stored));
 
@@ -80,64 +80,15 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
         $this->at(1800);
         $this->sweep();
 
-        $this->assertSame(['sent', null, 1], $this->outcome($row));
+        $this->assertSame(['sent', null, 2], $this->outcome($row));
         $this->assertNull($this->event($row)->failed_at);
         $this->assertSame([$this->seen[0]->url(), $this->seen[0]->data()], [$this->seen[1]->url(), $this->seen[1]->data()]);
     }
 
     public function test_s_327_a1_1_the_fixed_causes_are_all_different(): void
     {
-        $causes = array_map(fn ($r) => PurchaseEvents::cause($r[2]), array_values(self::refusals()));
+        $causes = array_map(PurchaseEvents::cause(...), [...array_column(array_values(self::refusals()), 2), 'http_401', 'http_403']);
         $this->assertCount(8, array_unique($causes));
-    }
-
-    /** @return array<string, array{0: mixed}> */
-    public static function ambiguous(): array
-    {
-        return ['no answer' => [0], '409 in_progress' => [self::refusal(409, 'in_progress')], '429' => [[429, '']], '500' => [[500, '']],
-            '502 without a Meta code' => [self::meta(null)], '502 rate limit' => [self::meta(4)], 'an unconfirmed 200' => [[200, '<html>']], '202' => [[202, self::SENT]]];
-    }
-
-    #[DataProvider('ambiguous')]
-    public function test_s_327_a1_1_after_an_ambiguous_answer_a_refusal_is_final(mixed $first): void
-    {
-        $this->answers = [$first, self::refusal(404, null)];
-        $row = $this->newOrder();
-        $this->work();
-        $this->at(60);
-        $this->sweep();
-        $this->assertSame(['failed:setup', 'http_404', 2], $this->outcome($row));
-
-        $this->answers = [[200, self::SENT]];
-        $this->at(86400);
-        $this->sweep();
-        $this->assertCount(2, $this->seen, 'never resent');
-        $this->assertSame('failed:setup', $this->state($row));
-    }
-
-    public function test_s_327_a1_1_a_refusal_then_an_ambiguous_answer_then_a_refusal_is_final(): void
-    {
-        $this->answers = [self::refusal(404, null), 0, self::refusal(403, 'page_kept')];
-        $row = $this->newOrder();
-        $this->work();
-        $this->at(1800);
-        $this->sweep();
-        $this->assertSame([['waiting', 'no_answer', 1], null], [$this->outcome($row), $this->event($row)->failed_at]);
-        $this->at(1860);
-        $this->sweep();
-
-        $this->assertSame(['failed:setup', 'page_kept', 2], $this->outcome($row));
-    }
-
-    public function test_s_327_a1_1_an_interrupted_call_counts_as_ambiguous(): void
-    {
-        $row = $this->newOrder();
-        DB::table(PurchaseEvents::TABLE)->where('macro_output_id', $row->id)->update(['state' => 'sending', 'attempts' => 1, 'next_at' => $this->now() + 600]);
-        $this->answers = [self::refusal(404, null)];
-        $this->at(600);
-        $this->sweep();
-
-        $this->assertSame(['failed:setup', 'http_404', 2], $this->outcome($row));
     }
 
     public function test_s_327_a1_1_refusals_and_meta_setup_codes_pause_the_page_together(): void
@@ -164,11 +115,12 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
         $this->at(6 * 86400 + 1);
         $this->sweep();
 
-        $this->assertSame([['failed', 'too_old', 0], 1], [$this->outcome($row), count($this->seen)]);
+        $this->assertSame([['failed', 'too_old', 1], 1], [$this->outcome($row), count($this->seen)]);
     }
 
     public function test_s_327_a1_1_a_held_order_takes_a_corrected_address_with_the_same_reference(): void
     {
+        $this->allow('https://fixed.example.test/api');
         $this->answers = [self::refusal(404, 'unknown_host'), 0, [200, self::SENT]];
         $row = $this->newOrder();
         $this->work();
@@ -178,16 +130,16 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
         $this->assertSame('https://fixed.example.test/api/v1/pages/1001/purchase-events', $this->seen[1]->url());
         $this->assertSame($this->seen[0]->data(), $this->seen[1]->data());
 
-        // Pagkatapos ng sagot na hindi tiyak, nakapirmi na ang address.
+        // Pagkatapos ng sagot na hindi tiyak, wala nang tawag sa anumang address.
         config(['services.gateway.url' => 'https://third.example.test/api']);
         $this->at(1860);
         $this->sweep();
-        $this->assertSame([['failed', 'target_changed', 1], 2], [$this->outcome($row), count($this->seen)]);
+        $this->assertSame([['failed:unconfirmed', 'no_answer', 2], 2], [$this->outcome($row), count($this->seen)]);
     }
 
     public function test_s_327_a1_1_a_held_order_never_takes_a_new_reference_or_page_id(): void
     {
-        $this->answers = [self::refusal(404, null)];
+        $this->answers = [self::refusal(404, 'unknown_host')];
         [$a, $b] = [$this->newOrder(), $this->newOrder()];
         $this->send($a);
         $this->send($b);
@@ -199,7 +151,7 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
         $this->setting('botcake', 'page_id', '9009');
         $this->send($b);
 
-        $this->assertSame([['failed', 'target_changed', 0], ['failed', 'target_changed', 0]], [$this->outcome($a), $this->outcome($b)]);
+        $this->assertSame([['failed', 'target_changed', 1], ['failed', 'target_changed', 1]], [$this->outcome($a), $this->outcome($b)]);
         $this->assertCount(2, $this->seen);
     }
 
@@ -207,11 +159,11 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
     public static function finals(): array
     {
         return ['422 validation' => [[422, ['message' => 'x']]], '422 page_not_connected' => [self::refusal(422, 'page_not_connected')],
-            '422 page_not_sendable' => [self::refusal(422, 'page_not_sendable')], '409 unknown' => [self::refusal(409, 'other')], '418' => [[418, '']]];
+            '422 page_not_sendable' => [self::refusal(422, 'page_not_sendable')]];
     }
 
     #[DataProvider('finals')]
-    public function test_s_327_a1_1_a_422_and_other_4xx_stay_final_and_pause_nothing(mixed $answer): void
+    public function test_s_327_a1_1_a_422_stays_final_and_pauses_nothing(mixed $answer): void
     {
         $this->answers = [$answer];
         for ($i = 0; $i < 5; $i++) $this->send($row = $this->newOrder());
@@ -256,9 +208,10 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
             for ($i = 0; $i < 4; $i++) {
                 $id = 100000 + $p * 10 + $i;
                 $orders[] = ['id' => $id, 'PAGE' => 'Page ' . $p, 'botcake_psid' => (string) $id, 'COD' => '998', 'created_at' => now(), 'updated_at' => now()];
-                $events[] = ['macro_output_id' => $id, 'page_id' => (string) (5000 + $p), 'value' => '998.00', 'event_time' => $this->now(), 'state' => 'paused',
+                $events[] = ['macro_output_id' => $id, 'page_id' => (string) (5000 + $p), 'page_name' => 'Page ' . $p, 'value' => '998.00', 'event_time' => $this->now(), 'state' => 'paused',
                     'next_at' => $this->now() + 6 * 86400, 'attempts' => 0, 'created_at' => now(), 'updated_at' => now()];
             }
+            $this->allow(self::BASE, (string) (5000 + $p));
             Cache::put(PurchaseEvents::pauseKey((string) (5000 + $p)), $this->now() + 1800, 604800);
         }
         foreach ([['page_settings', $settings], ['macro_output', $orders], [PurchaseEvents::TABLE, $events]] as [$table, $rows]) {
@@ -425,11 +378,15 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
         $mysql = fn (array $over = []) => array_map(fn ($name, $c) => ['name' => $name, 'type' => $over[$name] ?? $c[0], 'nullable' => $c[2]],
             array_keys(PurchaseEventsTable::COLUMNS), PurchaseEventsTable::COLUMNS);
         $this->assertSame([], PurchaseEventsTable::columnProblems($mysql(), 'mysql'));
-        $this->assertSame([], PurchaseEventsTable::columnProblems($mysql(['event_time' => 'int(10) unsigned', 'attempts' => 'tinyint(3) unsigned', 'macro_output_id' => 'bigint(20) unsigned']), 'mariadb'));
+        $this->assertSame([], PurchaseEventsTable::columnProblems($mysql(['event_time' => 'int(10) unsigned', 'attempts' => 'smallint(5) unsigned', 'macro_output_id' => 'bigint(20) unsigned']), 'mariadb'));
         $this->assertSame(['column value is varchar(5), not varchar(12)'], PurchaseEventsTable::columnProblems($mysql(['value' => 'varchar(5)']), 'mysql'));
         $this->assertSame(['column event_time is int, not int unsigned'], PurchaseEventsTable::columnProblems($mysql(['event_time' => 'int']), 'mysql'));
         $cols = $mysql();
-        $cols[2]['nullable'] = false;
+        $this->assertSame(['column attempts is tinyint unsigned, not smallint unsigned'], PurchaseEventsTable::columnProblems($mysql(['attempts' => 'tinyint unsigned']), 'mysql'));
+        $this->assertSame(['column page_name is varchar(191), not varchar(255)'], PurchaseEventsTable::columnProblems($mysql(['page_name' => 'varchar(191)']), 'mysql'));
+        $this->assertSame(['column sent_at is datetime, not timestamp'], PurchaseEventsTable::columnProblems($mysql(['sent_at' => 'datetime']), 'mysql'));
+        $this->assertSame([], PurchaseEventsTable::columnProblems($mysql(['value' => 'VARCHAR(12)']), 'mysql'));
+        $cols[3]['nullable'] = false;
         $this->assertSame(['column value must allow null'], PurchaseEventsTable::columnProblems($cols, 'mysql'));
     }
 
@@ -514,7 +471,7 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
 
     public function test_s_327_a1_5_the_panel_shows_when_the_last_failure_happened_not_when_the_order_was_made(): void
     {
-        $this->answers = [0, self::refusal(404, null), self::refusal(422, 'page_not_connected')];
+        $this->answers = [self::refusal(404, 'unknown_host')];
         $old = $this->newOrder();
         $this->work(); // 10:20
         $new = $this->newOrder(); // mas bagong order, pero mas naunang pumalya
