@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\OwnerPrivate;
 
+use App\Services\DailyPrimaryItemService;
 use App\Services\ItemAliasResolver;
 use App\Services\OwnerPrivate\DayFiles;
 use App\Services\OwnerPrivate\SummaryDays;
@@ -96,8 +97,10 @@ class InstantSpeedTest extends SavedDaysTestCase
         $this->seedBig(60, $this->full() ? 124 : 4);
         $query = self::views()['ceo-30'][1];
         $t = microtime(true);
+        config(['owner_private.inline_seconds' => 3600]);   // all of it in one request
         $this->summary('CEO', $query)->assertOk();
         $cold = microtime(true) - $t;
+        config(['owner_private.inline_seconds' => 5]);
         $full = self::normal($this->summary('CEO', $query)->assertOk()->json());
         $this->assertCount(60, $full['rows']);
 
@@ -128,6 +131,31 @@ class InstantSpeedTest extends SavedDaysTestCase
         $measure('saved and changed, from the cache', null, 'updating');
         $measure('with the cache emptied, from the files', fn () => Cache::flush(), 'updating');
 
+        // The opens that wait, as /owner/private, /item and /item/photo ask: a request reads for inline_seconds (5) at
+        // most, plus the run of days it has begun, and the page asks again after 3 s. Here the page is on its own; the
+        // background warm, which starts every minute, only makes it faster.
+        $wait = function (string $what, array $query) use (&$report) {
+            $times = [];
+            do {
+                $t = microtime(true);
+                $res = $this->open($query + (isset($since) ? ['asked' => $since] : []));
+                $times[] = microtime(true) - $t;
+                $since ??= $res->json('update.since');
+                if ($res->getStatusCode() === 202) $this->assertNull($res->json('rows'), $what);
+            } while ($res->getStatusCode() === 202 && count($times) < 200);
+            $this->assertSame('fresh', $res->assertOk()->json('update.state'), $what);
+            $this->assertEquals($this->fullCompute($query), self::normal($res->json()), $what);
+            $over = fn (int $s) => count(array_filter($times, fn ($t) => $t > $s));
+            $report[] = sprintf('%s: numbers after %.0f s with the pauses; %d requests, average %.1f s, max %.1f s; over 10 s: %d, over 30 s: %d, over 60 s: %d',
+                $what, array_sum($times) + 3 * (count($times) - 1), count($times), array_sum($times) / count($times), max($times), $over(10), $over(30), $over(60));
+        };
+        config(['owner_private.files' => false]);
+        Cache::flush();
+        $wait('the first open, with nothing saved', $query);
+        DB::table('item_type_mappings')->insert(array_map(fn ($i) => ['item_name' => "1 x Item $i", 'item_type' => 'Family', 'created_at' => now(), 'updated_at' => now()], [0, 1, 2]));
+        app(DailyPrimaryItemService::class)->recomputeForItemNames(['1 x Item 0', '1 x Item 1', '1 x Item 2']);
+        $wait('after an alias change, with a new last day', ['start_date' => self::START, 'end_date' => self::TODAY]);
+
         if ($this->full()) fwrite(STDERR, "\n" . implode("\n", $report) . "\n");
     }
 
@@ -156,6 +184,7 @@ class InstantSpeedTest extends SavedDaysTestCase
     {
         Storage::fake('local');
         config(['owner_private.files' => true]);
+        config(['owner_private.inline_seconds' => 600]);
         $query = self::views()['ceo-30'][1];
         $seen = [];
         $this->seedBig(3, 2);

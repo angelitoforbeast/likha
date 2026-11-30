@@ -93,8 +93,10 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
 
         $this->later(4, 59);
         $this->save($body)->assertOk();
+        $this->warm();
+        $this->assertNotNull($this->open(['start_date' => self::START, 'end_date' => self::START])->assertOk()->json('update.snapshot'), 'a newer answer of the same user');
         $this->later(0, 2);
-        $this->assertRefused($body, self::EXPIRED, 'after 10 minutes');
+        $this->assertRefused($body, self::EXPIRED, 'after 10 minutes, also when a newer answer has a record');
     }
 
     public function test_S_334_9_2_only_the_rows_range_filters_and_user_of_the_answer_are_saved(): void
