@@ -280,5 +280,9 @@ class HoldAnswerTest extends ItemPagesTestCase
         $this->assertSame([[], 3, ''], [$out[0]['vars']['items'], count($out[1]['vars']['items']), $out[1]['vars']['listNote']]);
         $out = $run([$summary, $summary], [$bad + ['hold' => 'old'], self::HOLD], ['start-init', 'load-list', 'release:old']);
         $this->assertSame([3, '', false], [count($out[2]['vars']['items']), $out[2]['vars']['listNote'], $out[2]['vars']['listMissing']]);
+        // The same while the newer load still waits: it goes on.
+        $out = $run([$summary, $summary + ['hold' => 'a']], [$bad + ['hold' => 'old'], self::HOLD], ['start-init', 'load-list', 'release:old', 'release:a']);
+        $this->assertSame([true, '', false], [$out[2]['loading'], $out[2]['vars']['listNote'], $out[2]['vars']['listMissing']]);
+        $this->assertSame([3, '', false], [count($out[3]['vars']['items']), $out[3]['vars']['listNote'], $out[3]['loading']]);
     }
 }
