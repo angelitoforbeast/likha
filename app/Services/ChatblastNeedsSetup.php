@@ -189,7 +189,7 @@ class ChatblastNeedsSetup
 
         // Ang bawat bumagsak: hindi maabot ang customer (ayon sa steps), o bagsak na may label ng error. Bilang at label lang
         // ang naiiwan sa memory. $n[page][saklaw]: ilang failed, unreachable, sent at unknown.
-        $n = $errors = $lastFailed = $token = $spelling = [];
+        $n = $errors = $lastFailed = $tokenFailed = $spelling = [];
         $unreachNames = $flowRows = [];
         foreach (['failed', 'field_mismatch'] as $status) {
             foreach ($this->failures($status, $from['d3']) as $m) {
@@ -216,7 +216,7 @@ class ChatblastNeedsSetup
                 $failedAt = (string) ($m->getRawOriginal('updated_at') ?? $m->getRawOriginal('created_at'));
                 $lastFailed[$pk] = max($lastFailed[$pk] ?? '', $failedAt);
                 $spelling[$pk] = $name;
-                if (preg_match(ChatblastSendError::TOKEN_INVALID, $reason)) $token[$pk] = true;
+                if (preg_match(ChatblastSendError::TOKEN_INVALID, $reason)) $tokenFailed[$pk] = max($tokenFailed[$pk] ?? '', $failedAt);
                 $label = ChatblastSendError::label($status, $reason, $steps);
                 foreach ($ranges as $range) {
                     $n[$pk][$range]['failed'] = ($n[$pk][$range]['failed'] ?? 0) + 1;
@@ -278,9 +278,12 @@ class ChatblastNeedsSetup
             [$day, $hour] = [$n[$pk]['d1'] ?? [], $n[$pk]['h1'] ?? []];
             $failedAt = $lastFailed[$pk] ?? '';
             $sentAt = $lastSent[$pk] ?? '';
-            $status = self::status(isset($token[$pk]), $day, $hour, $sentAt > $failedAt);
+            // Ang invalid na token ay dahilan lang habang walang naipadala pagkatapos ng pinakabagong bagsak nito (ang parehong segundo
+            // ay hindi "pagkatapos"). Habang dahilan ito, ito ang error na ipinapakita: ito ang dapat unahing ayusin.
+            $tokenInvalid = isset($tokenFailed[$pk]) && $sentAt <= $tokenFailed[$pk];
+            $status = self::status($tokenInvalid, $day, $hour, $sentAt > $failedAt);
             if (!isset($listed[$pk]) && $status !== self::FIX) continue;
-            $error = self::mainError($errors[$pk]['d1'] ?? $errors[$pk]['d3'] ?? []);
+            $error = $tokenInvalid ? ChatblastSendError::TOKEN : self::mainError($errors[$pk]['d1'] ?? $errors[$pk]['d3'] ?? []);
             $pages[] = [
                 'page' => $names[$pk] ?? $spelling[$pk], 'status' => $status,
                 'lines' => [self::line('24 h', $day), self::line(self::DAYS . ' days', $n[$pk]['d3'] ?? [])],
@@ -353,15 +356,16 @@ class ChatblastNeedsSetup
             . (empty($n['unknown']) ? '' : ' · ' . $count('unknown') . ' not confirmed');
     }
 
-    /** Isang decimal. Ang 0% at 100% ay para lang sa eksaktong wala at lahat. */
+    /** Isang decimal. Ang 0% at 100% ay para lang sa eksaktong wala at lahat, at ang 10.0% pataas ay para lang sa umabot sa FAIL_RATE. */
     public static function percent(int $failed, int $tries): string
     {
         if ($tries === 0) return 'no tries';
         if ($failed === 0) return '0%';
         if ($failed === $tries) return '100%';
         $percent = $failed * 100 / $tries;
+        $max = $failed / $tries < self::FAIL_RATE ? self::FAIL_RATE * 100 - 0.1 : 99.9;
 
-        return $percent < 0.1 ? '<0.1%' : number_format(min($percent, 99.9), 1) . '%';
+        return $percent < 0.1 ? '<0.1%' : number_format(min($percent, $max), 1) . '%';
     }
 
     /** Ang box ng screen, o null kapag walang ipapakita. $setup: ang mga row ng list() na hindi "Send failed". */
