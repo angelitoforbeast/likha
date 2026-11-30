@@ -371,6 +371,8 @@ class ChatblastFailedPercentTest extends ChatblastTestCase
         $this->rows('Failed again', 'sent', 300, now()->subHours(3));
         // Mas naunang ginawa ang row pero ngayon lang bumagsak sa retry (updated_at).
         $token('Retried', now()->subHours(40), ['updated_at' => now()->subHour()->toDateTimeString()]);
+        // ... kahit may mas bagong row na mas maagang bumagsak (ang created_at ang ayos ng basa).
+        $token('Retried', now()->subHours(20));
         $this->rows('Retried', 'sent', 300, now()->subHours(3));
         $token('Never sent', now()->subHours(60));
         // Hindi ito naipadalang mensahe: ang hindi tiyak, at ang test.
