@@ -30,15 +30,19 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
       </div>
 
       <p class="text-sm text-gray-600">
-        Each new chat order on a page with <b>meta.purchase_events = on</b> is sent once to the page's gateway, which reports it to
-        Meta as a Purchase. Counts are by the time the order was made, and problems by the time they happened (Manila).
+        Each new chat order on a page with <b>meta.purchase_events = on</b> is sent to the page's gateway, which reports it to
+        Meta as a Purchase. If it isn't clear that Meta got it, it is never sent again. Counts are by the time the order was made, and problems by the time they happened (Manila).
          Sending since 2026-12-15 00:00 (Manila).       </p>
       <p class="mt-1 text-sm text-gray-600">
         Pages on: <b>12</b>.
         Oldest waiting order:
         <b>2 h 5 min </b>
       </p>
-    </div>
+              <p class="mt-1 text-sm text-gray-600" id="purchase-unconfirmed">
+          Not confirmed: <b>2</b> today, <b>7</b> in the last 7 days,
+          last at <b>2026-12-18 09:15</b>. May or may not have been counted. Not sent again.
+        </p>
+          </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
       <table class="w-full table-fixed text-left text-sm" id="purchase-counts">
@@ -60,6 +64,11 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
               <td class="py-1 pr-3">Waiting (page paused)</td>
               <td class="py-1 pr-3">9</td>
               <td class="py-1 pr-3">14</td>
+            </tr>
+                      <tr class="border-b">
+              <td class="py-1 pr-3">Not confirmed</td>
+              <td class="py-1 pr-3">2</td>
+              <td class="py-1 pr-3">7</td>
             </tr>
                       <tr class="border-b">
               <td class="py-1 pr-3">Failed: page setup</td>
@@ -127,15 +136,15 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
       </div>
 
       <p class="text-sm text-gray-600">
-        Each new chat order on a page with <b>meta.purchase_events = on</b> is sent once to the page's gateway, which reports it to
-        Meta as a Purchase. Counts are by the time the order was made, and problems by the time they happened (Manila).
+        Each new chat order on a page with <b>meta.purchase_events = on</b> is sent to the page's gateway, which reports it to
+        Meta as a Purchase. If it isn't clear that Meta got it, it is never sent again. Counts are by the time the order was made, and problems by the time they happened (Manila).
          <b>Sending is off</b> (no go-live time, or it is in the future).       </p>
       <p class="mt-1 text-sm text-gray-600">
         Pages on: <b>0</b>.
         Oldest waiting order:
         <b>None waiting </b>
       </p>
-    </div>
+          </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
       <table class="w-full table-fixed text-left text-sm" id="purchase-counts">
