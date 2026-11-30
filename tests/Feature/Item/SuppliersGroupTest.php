@@ -18,17 +18,17 @@ class SuppliersGroupTest extends ItemTestCase
     /**
      * sha1 ng normalised render ng item.index, galing sa base commit (bago ang anumang pagbabago).
      * Key: <layout>.<viewer>. Ang old.ceo ay ikinukumpara sa orihinal na table ng CEO, pagkatapos tanggalin ang link nito sa toolbar at ang salitang pinapanatili nito sa address.
-     * Muling na-pin nang palitan ang mensahe ng Primary Items recompute ("ties skipped" → "tie(s) resolved"); iyon lang ang diff. Muling na-pin nang idagdag sa expand partial (owner._private_expand_inline, kasama sa /item) ang delivery label, ang "Walang ad id" at ang "Total ng page (ayon sa order)" na linya ang tanda ng campaign na walang spend sa range, at ang RTS / DEL / INT na cell (owner._ad_rdt_cell), naka-$data. kaya walang epekto sa /item; iyon lang ang diff. Muling na-pin (spec 246) nang ipasa ng ads table ng expand ang level nito (visibleCampaignsCols('ads'), 2 o 4 na lugar kada render); iyon lang ang diff, ang /item ay walang column na may tab. Muling na-pin (spec 254, lahat ng walo) nang idagdag ang switcher ng creative preview sa modal ng /item (ang template ng "N different creatives" at ang creativeModal.pick); iyon lang ang diff: sa view ng 078a87e0 ay lumalabas pa rin ang lumang walong hash. Muling na-pin (spec 334, lahat ng walo) nang mag-load lang ulit ang edit window pagkatapos ng save (closeEditModal at submitScoped, at ang pagsara sa labas ng window), lumagay ang status line ng mga numero at ang load() na may bilang at error (saved=1, updText, canTryAgain), at ma-save lang ang snapshot kapag bago ang mga numero (snapshotWhy); at muli nang gamitin ang iisang script ng /owner/private para sa mga numero (owner._summary_load_js: "Calculating…", update, edad ng numero at snapshot), kasama ang linya at mga button nito, at nang hindi na magpakita ang table ng "No data" kapag hindi na-load; iyon lang ang diff: sa view ng 548d702e ay lumalabas pa rin ang lumang walong hash.
+     * Muling na-pin nang palitan ang mensahe ng Primary Items recompute ("ties skipped" → "tie(s) resolved"); iyon lang ang diff. Muling na-pin nang idagdag sa expand partial (owner._private_expand_inline, kasama sa /item) ang delivery label, ang "Walang ad id" at ang "Total ng page (ayon sa order)" na linya ang tanda ng campaign na walang spend sa range, at ang RTS / DEL / INT na cell (owner._ad_rdt_cell), naka-$data. kaya walang epekto sa /item; iyon lang ang diff. Muling na-pin (spec 246) nang ipasa ng ads table ng expand ang level nito (visibleCampaignsCols('ads'), 2 o 4 na lugar kada render); iyon lang ang diff, ang /item ay walang column na may tab. Muling na-pin (spec 254, lahat ng walo) nang idagdag ang switcher ng creative preview sa modal ng /item (ang template ng "N different creatives" at ang creativeModal.pick); iyon lang ang diff: sa view ng 078a87e0 ay lumalabas pa rin ang lumang walong hash. Muling na-pin (spec 334, lahat ng walo) nang mag-load lang ulit ang edit window pagkatapos ng save (closeEditModal at submitScoped, at ang pagsara sa labas ng window), lumagay ang status line ng mga numero at ang load() na may bilang at error (saved=1, updText, canTryAgain), at ma-save lang ang snapshot kapag bago ang mga numero (snapshotWhy); at muli nang gamitin ang iisang script ng /owner/private para sa mga numero (owner._summary_load_js: "Calculating…", update, edad ng numero at snapshot), kasama ang linya at mga button nito, at nang hindi na magpakita ang table ng "No data" kapag hindi na-load; at muli nang walang item, HOLD o bilang bago ang kumpletong sagot ng napiling petsa (hasNumbers, holdLoaded; pati _table_old at _agg_cells), totoong oras ang limang minuto (owner._waiting_clock_js), at mag-load ulit pagkatapos ng save ng note (postNote); iyon lang ang diff: sa view ng 548d702e ay lumalabas pa rin ang lumang walong hash.
      */
     private const BASE = [
-        'default.ceo'              => '0a7efc2fb8451ea0fae665c216df64b576c413b1', // muling na-pin (lahat): pinanggalingan ng stock sa To order at sa script
-        'default.ceo_as_marketing' => '26312fcecd686b5af84aa84a9f5ff735347bc2f0',
-        'default.marketing'        => 'd593ba7e2e0545031a093f548bb95d6f3778187a',
-        'default.marketing_oic'    => 'd7c360187c12899794a1e0f9dbdbda6877f8e50c', // muling na-pin: may supplier work na ang Marketing - OIC
-        'old.ceo'                  => '3d253d547f57f0b0086b27d65c2d1d6fb6455954', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
-        'old.ceo_as_marketing'     => 'd641df15134678541c85e0f3e198620741000f68',
-        'old.marketing'            => 'e6b965b461099c19ba191d8a8d270dff4d19651d',
-        'old.marketing_oic'        => '5fdb3da725c7b3e543bcf71b9cad8859df1ccf56', // muling na-pin: table na may suppliers para sa Marketing - OIC
+        'default.ceo'              => '84a8ba28ad942015368576715a161a30282a77a1', // muling na-pin (lahat): pinanggalingan ng stock sa To order at sa script
+        'default.ceo_as_marketing' => '2c9700b6a6969f37b3e391d759190696c8c64ef5',
+        'default.marketing'        => '9d6c5e3f4720a04b699c70a54be588c3e8dc32a5',
+        'default.marketing_oic'    => '1d3e4cf148f05b8408d48d4f8269fae1e202b45a', // muling na-pin: may supplier work na ang Marketing - OIC
+        'old.ceo'                  => '0c2b37b3c31dd89dceedaa57d3b34b4de92db1a5', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
+        'old.ceo_as_marketing'     => '1188b26ad9bb2a8eea6f06af7eb5994b7f545804',
+        'old.marketing'            => 'c27aa34bb5faf6989618fc0e5874589767a799af',
+        'old.marketing_oic'        => '76141a60c7495daee383282ed806e54eeb585051', // muling na-pin: table na may suppliers para sa Marketing - OIC
     ];
 
     protected function setUp(): void
@@ -749,7 +749,7 @@ class SuppliersGroupTest extends ItemTestCase
         $html = $this->render('ceo', true, true);
         $present = [
             'x-for="col in fitCols" :key="col.id"', '@dragstart="colDragStart($event, col.id)"', "@click=\"sb('page_name')\"",
-            "x-text=\"'HOLD '+Number(row.hold||0).toLocaleString()\"", 'class="expand-chev"', '@click.stop="toggleItemExpand(row.item_name)"',
+            "x-text=\"'HOLD '+(holdLoaded ? Number(row.hold||0).toLocaleString() : '…')\"", 'class="expand-chev"', '@click.stop="toggleItemExpand(row.item_name)"',
             '@click="row.hasPages && toggleItemExpand(row.item_name)"', 'class="page-col-header"', 'class="page-expand-row"',
             '<td>TOTAL</td>', 'Drag headers to reorder', '@click="setWorklist(c.key)"', "'kabuuan: ' + num(W.hold_units)",
             "'Kulang ' + num(W.shortfall)", '⚙ Columns', '🔄 Refresh',
