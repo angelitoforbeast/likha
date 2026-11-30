@@ -5,6 +5,7 @@ namespace Tests\Feature\OwnerPrivate;
 use App\Services\OwnerPrivate\SummaryDays;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Spec 334, S-334.1: item-summary answers from the saved numbers of every day at once, says whether they are
