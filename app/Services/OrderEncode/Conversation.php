@@ -9,17 +9,22 @@ use App\Models\OrderEncode;
  * {{ALL USER INPUT}} (ang huling 50 mensahe ng customer), kaya dala nito ang naunang order. Bawat takbo ay may sariling
  * input.row (ang binasa); ang bago ay ang mga linya pagkatapos ng binasa ng naunang takbo ng customer. Ang takbong naka-link
  * sa bukas na row (sagot sa tanong ng address) ay idinudugtong sa usapan ng naunang takbo ng row na iyon.
+ *
+ * Ang mga id lang muna ang binabasa nang sunod-sunod, saka ang mga row ayon sa id (spec 335): kung may sort ang MySQL, hindi
+ * kasama ang malalaking JSON ng row (ang row na hindi kasya sa sort buffer ay error 1038).
  */
 final class Conversation
 {
     /** Pinakamahabang usapan na ipinapasa sa GPT (ang pinakabago ang naiiwan). */
     public const MAX = 8000;
+    /** Ilang row ang sabay na binabasa ng base(): kadalasan ay nasa una na ang hinahanap. */
+    private const LOAD = 5;
 
     public function build(OrderEncode $o, Input $in): Input
     {
         $v = $in->v;
         if ($o->psid) {
-            $prior = OrderEncode::where('mode', 'live')->where('page', $o->page)->where('psid', $o->psid)->where('id', '<', $o->id)->orderByDesc('id')->first();
+            $prior = $this->prior($o);
             $new = $prior ? self::after(self::read($prior), $in->get('input')) : $in->get('input');
             $base = !empty($o->input['linked']) ? $this->base($o) : null;
             if ($base) {
@@ -37,11 +42,24 @@ final class Conversation
         return new Input($v);
     }
 
-    /** Ang huling na-encode na takbo ng parehong row (ang orihinal na order, o ang naunang sagot). */
+    /** Ang naunang live na takbo ng customer sa page, o null (wala, o nabura pagkabasa ng id). */
+    private function prior(OrderEncode $o): ?OrderEncode
+    {
+        $id = OrderEncode::where('mode', 'live')->where('page', $o->page)->where('psid', $o->psid)->where('id', '<', $o->id)->orderByDesc('id')->value('id');
+
+        return $id === null ? null : OrderEncode::find($id);
+    }
+
+    /** Ang huling na-encode na takbo ng parehong row (ang orihinal na order, o ang naunang sagot), sa huling 20. */
     private function base(OrderEncode $o): ?OrderEncode
     {
-        return OrderEncode::where('macro_output_id', $o->macro_output_id)->where('id', '<', $o->id)->orderByDesc('id')->limit(20)->get()
-            ->first(fn (OrderEncode $e) => isset($e->input['fields']));
+        $ids = OrderEncode::where('macro_output_id', $o->macro_output_id)->where('id', '<', $o->id)->orderByDesc('id')->limit(20)->pluck('id');
+        foreach ($ids->chunk(self::LOAD) as $chunk) {
+            $found = OrderEncode::findMany($chunk)->sortByDesc('id')->first(fn (OrderEncode $e) => isset($e->input['fields']));
+            if ($found) return $found;
+        }
+
+        return null;
     }
 
     /** Ang input cell na binasa ng isang takbo (E ng row). */
