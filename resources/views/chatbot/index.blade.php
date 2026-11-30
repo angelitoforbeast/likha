@@ -80,7 +80,7 @@
 @include('chatbot.partials.switch', ['repliesOn' => $repliesOn])
 @include('chatbot.partials.send-lag-alarm', ['sendLagAlarm' => $sendLagAlarm ?? null])
 <div id="cbot" class="cb-page"
-     data-data-url="{{ route('chatbot.data') }}" data-extra-url="{{ route('chatbot.data.extra') }}"
+     data-data-url="{{ route('chatbot.data') }}" data-extra-url="{{ route('chatbot.data') }}/extra"
      data-cell-url="{{ route('chatbot.cell') }}"
      data-cells-url="{{ route('chatbot.cells') }}"
      data-paste-map-url="{{ route('chatbot.paste-map') }}"
@@ -133,7 +133,9 @@
     </div>
     <p id="notice" class="mb-2 min-h-[1rem] text-xs" aria-live="polite"></p>
     {{-- Ang mga bahagi ng listahan na hindi nakuha (spec 337), may Retry: isang linya bawat bahagi, hindi kada page. --}}
-    <div id="list-parts" class="mb-2 hidden text-xs text-slate-700" role="status" tabindex="-1"></div>
+    <div id="list-parts" class="mb-2 hidden text-xs text-slate-700" role="status"></div>
+    {{-- Nawala ang koneksyon habang nire-reload ang listahan: hiwalay sa notice, para manatili ang mensahe ng tumawag. --}}
+    <div id="list-lost" class="mb-2 hidden text-xs text-red-600" role="status"></div>
 
     <div id="cb-box" class="cb-card cb-scroll">
         <table id="cb-table" class="text-sm" style="border-collapse: separate; border-spacing: 0;"></table>
@@ -545,13 +547,21 @@
     // kailanman 0 o blangko. Text ang estado (hindi kulay lang), at hindi gumagalaw ang focus.
     const CALC = 'Calculating...', GONE = 'Unavailable';
     const lateText = (known, text, state) => known ? text : (state === 'wait' ? CALC : GONE);
-    /** Isang linya kada bahaging pumalya (may Retry), hindi kada page. */
+    const PART_NAMES = {stats: 'Chats today and Last chat', checks: 'Check', new_ads: 'New ads of some pages'};
+    const LIST_LOADING = 'The list is loading: Retry works again after that.';
+    const partWaits = (state, part) => part === 'new_ads' ? [...state.ads.values()].includes('wait') : state[part] === 'wait';
+    /**
+     * Isang linya kada bahaging pumalya (may Retry), hindi kada page; pati ang stats na may kulang na page. Ang bahaging
+     * ni-retry ng tao ay may linya pa rin (walang Retry) hanggang sumagot, para may lugar ang focus.
+     */
     function partLines(state) {
         const lines = [];
-        const add = (part, name) => lines.push({part, text: name + ': ' + GONE + '. ' + (state.note[part] || 'Press Retry to load it again.')});
-        if (state.stats === 'failed') add('stats', 'Chats today and Last chat');
-        if (state.checks === 'failed') add('checks', 'Check');
-        if ([...state.ads.values()].includes('failed')) add('new_ads', 'New ads of some pages');
+        for (const part of Object.keys(PART_NAMES)) {
+            const some = part === 'stats' && state.stats === 'ok' && state.gap;
+            if (some || (part === 'new_ads' ? [...state.ads.values()].includes('failed') : state[part] === 'failed')) {
+                lines.push({part, retry: true, text: PART_NAMES[part] + (some ? ' of some pages' : '') + ': ' + GONE + '. ' + (state.loading ? LIST_LOADING : state.note[part] || 'Press Retry to load it again.')});
+            } else if (state.again.has(part) && partWaits(state, part)) lines.push({part, retry: false, text: PART_NAMES[part] + ': ' + CALC});
+        }
         return lines;
     }
     /** Ang bagong ad ng page, sa button ng Ad groups at sa tabi nito: hindi binubuo ulit ang button (naiiwan ang focus at ang bukas). */
@@ -561,7 +571,7 @@
         const state = 'ad_new' in r ? '' : lateText(false, '', parts.state.ads.get(r.page) ?? 'wait');
         b.setAttribute('aria-label', (b.getAttribute('aria-expanded') === 'true' ? 'Hide' : 'Show') + ' the ad groups of ' + r.page
             + (r.ad_new ? ' (' + r.ad_new + ' new ads not in a group)' : state ? ' (new ads: ' + state + ')' : ''));
-        const key = JSON.stringify([state, r.ad_new ?? null]);
+        const loading = state === GONE && parts.state.loading, key = JSON.stringify([state, r.ad_new ?? null, loading]);
         if (box.cbKey === key) return;
         box.cbKey = key;
         const focused = box.contains(document.activeElement);
@@ -570,72 +580,113 @@
         const out = state ? ['New ads: ' + state] : [];
         if (state === GONE) {
             const again = el('button', {type: 'button', class: 'ml-1 text-blue-700 underline hover:text-blue-900', 'data-retry': '', 'aria-label': 'Retry the new ads of ' + r.page, text: 'Retry'});
+            again.disabled = loading;
             again.addEventListener('click', ev => { ev.stopPropagation(); parts.retry('new_ads', r.page); });
             out.push(again);
+            if (loading) out.push(' ' + LIST_LOADING);
         }
         box.replaceChildren(...out);
         if (focused && !box.contains(document.activeElement)) b.focus({preventScroll: true});
     }
     const checkKind = r => { const c = checks.get(r.page); return !c || !c.status ? 'Not checked' : (c.status === 'none' ? 'No flow' : (c.status !== 'ok' ? 'x' : (c.warnings?.length ? 'warn' : 'ok'))); };
-    // Ang filter ng Check: ang page na wala pang value ay laging kita (hindi tahimik na nawawala) at walang sariling uri; ang
+    // Ang filter ng Check habang wala pa ang mga Check: ang huling alam na uri ng page (kinds, mula sa naunang load) ang
+    // sumasala, at sa pagsala lang ito ginagamit: hindi ipinapakita, at hindi dahilan para laktawan ang isang Check. Ang page
+    // na walang alam na uri ay laging kita (hindi tahimik na nawawala), binibilang, at nilalaktawan ng Select all; ang
     // lahat ng uri ay mapipili kahit wala pa ang mga value, para hindi mawala ang page na may ibang uri pagdating ng mga ito.
-    const lacksCheck = r => parts.state.checks !== 'ok' && !checks.get(r.page)?.status;
-    const checkValues = r => lacksCheck(r) ? [] : [checkKind(r)];
+    const kinds = new Map();
+    const kindKnown = r => parts.state.checks === 'ok' || !!checks.get(r.page)?.status;
+    const filterKind = r => kindKnown(r) ? checkKind(r) : kinds.get(r.page) ?? null;
+    const lacksCheck = r => filterKind(r) === null;
+    const checkValues = r => lacksCheck(r) ? [] : [filterKind(r)];
     const checkKinds = values => parts.state.checks === 'ok' ? values : [...new Set([...values, 'Not checked', 'No flow', 'x', 'warn', 'ok'])];
     const passes = (key, r, has, filters) => (key === 'check' && lacksCheck(r)) || filters[key].values(r).some(has);
     const keptForCheck = list => hfOn.check ? list.filter(lacksCheck) : [];
+    // Ang makukuha ng Select all at Ctrl+A: kapag may filter ang Check, ang mga page lang na alam ang uri at tugma ngayon.
+    const selectable = r => !hfOn.check || (!lacksCheck(r) && hfOn.check.has(filterKind(r)));
     // late-cells:end
 
     // list-parts:start
-    // Ang mga bahagi ng listahan na kinukuha pagkatapos ng unang sagot (spec 337): stats at checks nang sabay; pagkatapos ng
-    // unang sagot ng dalawa, ang new ads (isang request lang, hanggang BATCH na page, ang nakikita muna); saka ang Check ng
-    // mga page na wala nito (d.queue), kung may magandang sagot ang checks. Ang pumalya ay inuulit nang isang beses pagkatapos
-    // ng WAIT_MS; ang pending na page ay hanggang TRIES na beses; ang STOPS ay hindi inuulit nang kusa. Bawat load ay bagong
-    // takbo (begin): ang naunang takbo ay pinuputol, at ang sagot, mali at ulit nito ay hindi na tinatanggap.
+    // Ang mga bahagi ng listahan na kinukuha pagkatapos ng unang sagot (spec 337): stats at checks nang sabay; kapag may
+    // unang sagot na ang dalawa, o pagkatapos ng START_MS, ang new ads (isang request lang, hanggang BATCH na page); saka
+    // ang Check ng mga page na wala nito (d.queue), kung may magandang sagot ang checks at tapos na ang new ads.
+    // - Hangganan ng hintay sa browser: LIMIT_MS ang stats at checks (hindi inuulit nang kusa, dahil maaaring gumagawa pa
+    //   ang PHP), ADS_LIMIT_MS ang isang request ng new ads (pumalyang sagot: bawat page ay inuulit nang isang beses, mag-isa).
+    // - Ang pumalyang stats o checks ay inuulit nang isang beses, pagkatapos ng WAIT_MS, kung sumagot ito sa loob ng
+    //   RETRY_WITHIN_MS; ganoon din ang pumalyang page ng new ads (laging WAIT_MS). Ang STOPS ay hindi inuulit nang kusa.
+    // - Ang pending na page ay may WAITS.length + 1 na subok. Ang kabuuan ng WAITS (27 s) ay lampas sa lock ng server na 25 s
+    //   (PagesNewAds::LOCK_SECONDS). Hindi nababawasan ang subok kung may ibang page na natapos sa parehong sagot: naubusan lang
+    //   ng oras ang server. Laging natatapos: bawat sagot ay nagtatapos ng isang page, o nababawasan ang subok (o ang nag-iisang
+    //   ulit) ng bawat page na hiniling, at may bilang ang lahat ng iyon.
+    // - Ang ayos sa loob ng bawat grupo (nasa screen, nasa listahan, iba) ay binabalasa, at pareho sa buong load: ang mga
+    //   taong sabay na nagbubukas ay hindi pare-parehong page ang hinihingi.
+    // Bawat load ay bagong takbo (begin): ang naunang takbo ay pinuputol, at ang sagot, mali, ulit at hangganan nito ay hindi
+    // na tinatanggap.
     const ListParts = {
-        BATCH: 5, WAIT_MS: 5000, TRIES: 6, MAX_URL: 6000,
+        BATCH: 5, WAIT_MS: 5000, WAITS: [1000, 2000, 4000, 8000, 12000], MAX_URL: 6000,
+        START_MS: 15000, LIMIT_MS: 120000, RETRY_WITHIN_MS: 10000, ADS_LIMIT_MS: 60000,
         STOPS: {401: 'You are signed out: reload the page and sign in.', 403: 'You have no access to this: ask your admin.',
             419: 'Your session ended: reload the page.', 429: 'Too many requests: wait a minute, then press Retry.'},
         /** Ang laman ng page sa sagot (ang pangalan ng page ay anumang text, hal. "constructor"). */
         of: (data, page) => Object.hasOwn(data, page) && data[page] && typeof data[page] === 'object' ? data[page] : null,
+        /** May kahit isang nakalistang page ang sagot (null na Check ay tama). Ang iba, hal. {"message": "maintenance"}, ay pumalya. */
+        good: (data, pages) => !pages.length || (!Array.isArray(data) && pages.some(p => Object.hasOwn(data, p))),
+        /** group: page => 0 nasa screen, 1 nasa listahan ng mga filter, 2 iba; rank: ang nakatakdang ayos sa loob ng grupo. */
+        order: (pages, group, rank) => [...pages].sort((a, b) => group(a) - group(b) || rank(a) - rank(b)),
         create(d) {
             // ok | wait | failed; ads: ang mga Ad-based na page na wala pang sagot (wait o failed). later: hiwalay ang mga bahagi.
-            const state = {later: false, stats: 'ok', checks: 'ok', ads: new Map(), note: {}};
+            // gap: may page na kulang sa stats; again: ang mga bahaging ni-retry ng tao; loading: may bagong listahang hinihintay
+            // (walang bisa ang Retry); hold: walang Check na kusang nagsisimula ('load' = sa buong load, 'retry' = hanggang
+            // matapos ang Retry ng tao sa new ads).
+            const state = {later: false, loading: false, stats: 'ok', checks: 'ok', gap: false, hold: null, ads: new Map(), note: {}, again: new Set()};
             let run = null;
+            const end = () => { run?.abort.abort(); run = null; };
             const fresh = () => {
-                run?.abort.abort();
-                run = {abort: new AbortController(), jobs: new Map(), pumping: false, adsDone: false, queued: false};
-                state.note = {};
+                end();
+                run = {abort: new AbortController(), jobs: new Map(), ranks: new Map(), started: false, pumping: false, adsDone: false, queued: false};
+                Object.assign(state, {loading: false, note: {}, again: new Set()});
                 return run;
             };
-            const queue = me => { if (me === run && me.adsDone && !me.queued && state.checks === 'ok') { me.queued = true; d.queue(); } };
-            /** null: hindi na ito ang kasalukuyang takbo. */
-            async function ask(me, part, pages = []) {
-                let res = null;
-                try { res = await d.ask(part, pages, me.abort.signal); } catch (e) { /* walang koneksyon, o pinutol */ }
+            const queue = me => { if (me === run && me.adsDone && !me.pumping && !state.hold && !me.queued && state.checks === 'ok') { me.queued = true; d.queue(); } };
+            const hold = value => { if (state.hold !== value) { state.hold = value; d.changed('hold'); } };
+            /** Isang request, hanggang limit ang hintay (late: naubos ito). null: hindi na ito ang kasalukuyang takbo. */
+            async function ask(me, part, pages, limit) {
+                const one = new AbortController(), stop = () => one.abort();
+                me.abort.signal.addEventListener('abort', stop);
+                let res = null, done = false;
+                try {
+                    res = await Promise.race([d.ask(part, pages, one.signal), d.sleep(limit).then(() => { if (!done) stop(); return 'late'; })]);
+                } catch (e) { /* walang koneksyon, o pinutol */ }
+                done = true;
+                me.abort.signal.removeEventListener('abort', stop);
                 if (me !== run) return null;
-                return res && res.ok && res.data && typeof res.data === 'object' ? {data: res.data} : {stop: (res && ListParts.STOPS[res.status]) || null};
+                if (res === 'late') return {late: true};
+                return res && res.ok && res.data && typeof res.data === 'object' ? {data: res.data} : {status: res && res.status, stop: (res && ListParts.STOPS[res.status]) || null};
             }
             async function part(me, name, again = true) {
                 state[name] = 'wait';
+                if (name === 'stats') state.gap = false;
                 delete state.note[name];
                 d.changed(name);
-                const res = await ask(me, name);
+                const from = d.now();
+                let res = await ask(me, name, [], ListParts.LIMIT_MS);
                 if (!res) return;
-                if (!res.data && !res.stop && again) {
+                if (res.data && !ListParts.good(res.data, d.pages())) res = {};
+                if (!res.data && !res.stop && !res.late && again && d.now() - from <= ListParts.RETRY_WITHIN_MS) {
                     d.sleep(ListParts.WAIT_MS).then(() => { if (me === run) part(me, name, false); });
                     return;
                 }
                 state[name] = res.data ? 'ok' : 'failed';
+                state.again.delete(name);
                 if (res.stop) state.note[name] = res.stop;
-                if (res.data) d.got(name, res.data);
+                if (res.data) { const gap = d.got(name, res.data); if (name === 'stats') state.gap = !!gap; }
                 d.changed(name);
                 if (name === 'checks') queue(me);
             }
             const addJobs = (me, pages) => { for (const p of pages) { state.ads.set(p, 'wait'); me.jobs.set(p, {asked: 0, failed: false, at: d.now()}); } };
             /** Ang susunod na request: ang pumalya na ay mag-isa, para hindi nito mapabagsak ang iba; ang pinakamatagal nang pending ang una. */
             function batch(me, ready) {
-                const order = d.visibleFirst(ready), out = [];
+                for (const p of ready) if (!me.ranks.has(p)) me.ranks.set(p, d.random());
+                const order = ListParts.order(ready, d.groups(), p => me.ranks.get(p)), out = [];
                 if (me.jobs.get(order[0]).failed) return [order[0]];
                 let size = 0;
                 for (const p of order) {
@@ -652,21 +703,32 @@
                 while (me === run && me.jobs.size) {
                     const now = d.now(), ready = [...me.jobs].filter(([, j]) => j.at <= now).map(([p]) => p);
                     if (!ready.length) { await d.sleep(Math.max(1, Math.min(...[...me.jobs.values()].map(j => j.at)) - now)); continue; }
-                    const pages = batch(me, ready), res = await ask(me, 'new_ads', pages);
+                    const pages = batch(me, ready), sentFor = new Map(pages.map(p => [p, me.jobs.get(p)]));
+                    const res = await ask(me, 'new_ads', pages, ListParts.ADS_LIMIT_MS);
                     if (!res) return;
-                    const end = (p, value) => { me.jobs.delete(p); if (value === undefined) state.ads.set(p, 'failed'); else { state.ads.delete(p); d.gotAds(p, value); } };
+                    const close = (p, value) => { me.jobs.delete(p); if (value === undefined) state.ads.set(p, 'failed'); else { state.ads.delete(p); d.gotAds(p, value); } };
                     if (res.stop) {
                         state.note.new_ads = res.stop;
+                        hold(res.status === 429 && state.hold !== 'load' ? 'retry' : 'load');
                         pages.push(...[...me.jobs.keys()].filter(p => !pages.includes(p)));
-                        for (const p of pages) if (me.jobs.has(p)) end(p);
-                    } else for (const p of pages) {
-                        const j = me.jobs.get(p), a = res.data ? ListParts.of(res.data, p) : null;
-                        if (!j) continue; // ginawang Page-based habang hinihintay ang sagot
-                        if (a?.status === 'ok' && Number.isInteger(a.ad_new)) end(p, a.ad_new);
-                        else if (a?.status === 'not_ad') end(p, null);
-                        else if (a?.status === 'pending' ? ++j.asked >= ListParts.TRIES : j.failed) end(p);
-                        else { if (a?.status !== 'pending') j.failed = true; j.at = d.now() + ListParts.WAIT_MS; }
+                        for (const p of pages) if (me.jobs.has(p)) close(p);
+                    } else {
+                        // Ang sagot ay para sa mismong job na hiningan nito: ang page na ginawang Page-based (at Ad-based ulit)
+                        // habang hinihintay ay walang job o may bago.
+                        const answers = pages.filter(p => me.jobs.has(p) && me.jobs.get(p) === sentFor.get(p)).map(p => [p, res.data ? ListParts.of(res.data, p) : null]);
+                        const ok = a => a?.status === 'ok' && Number.isInteger(a.ad_new), finished = answers.some(([, a]) => ok(a) || a?.status === 'not_ad');
+                        for (const [p, a] of answers) {
+                            const j = me.jobs.get(p), last = ListParts.WAITS.length;
+                            if (ok(a)) close(p, a.ad_new);
+                            else if (a?.status === 'not_ad') close(p, null);
+                            else if (a?.status === 'pending') {
+                                const wait = ListParts.WAITS[Math.min(j.asked, last - 1)];
+                                if (!finished && ++j.asked > last) close(p); else j.at = d.now() + wait;
+                            } else if (j.failed) close(p);
+                            else { j.failed = true; j.at = d.now() + ListParts.WAIT_MS; }
+                        }
                     }
+                    if (!partWaits(state, 'new_ads')) state.again.delete('new_ads');
                     d.changed('new_ads', pages);
                 }
                 me.pumping = false;
@@ -677,25 +739,33 @@
                 /** Bagong load na may later: lahat ay Calculating..., at ang ibinabalik ang nagsisimula ng mga request (pagkatapos ng render). */
                 begin(adPages) {
                     const me = fresh();
-                    Object.assign(state, {later: true, stats: 'wait', checks: 'wait', ads: new Map()});
+                    Object.assign(state, {later: true, stats: 'wait', checks: 'wait', gap: false, hold: null, ads: new Map()});
                     addJobs(me, adPages);
                     return async () => {
                         if (me !== run) return;
-                        await Promise.all([part(me, 'stats'), part(me, 'checks')]);
-                        if (me === run) pump(me);
+                        await Promise.race([Promise.all([part(me, 'stats'), part(me, 'checks')]), d.sleep(ListParts.START_MS)]);
+                        if (me !== run) return;
+                        me.started = true;
+                        pump(me);
                     };
                 },
                 /** Buong sagot (lumang server): walang bahagi, gaya ng dati. */
                 full() {
-                    this.stop();
-                    Object.assign(state, {later: false, stats: 'ok', checks: 'ok', ads: new Map(), note: {}});
+                    end();
+                    Object.assign(state, {later: false, loading: false, stats: 'ok', checks: 'ok', gap: false, hold: null, ads: new Map(), note: {}, again: new Set()});
                     return () => d.queue();
                 },
-                stop() { run?.abort.abort(); run = null; },
+                /** May bagong load: tapos ang takbo, at walang bisa ang Retry hanggang dumating o pumalya ang listahan. */
+                stop() {
+                    end();
+                    if (!state.later || state.loading) return;
+                    state.loading = true;
+                    d.changed('loading');
+                },
                 /** Pumalya ang bagong load: ang naiwang Calculating... ay Unavailable na may Retry. $lacking: may page na walang Check. */
                 lost(lacking) {
                     if (!state.later) return;
-                    fresh().adsDone = true;
+                    Object.assign(fresh(), {started: true, adsDone: true});
                     for (const p of ['stats', 'checks']) if (state[p] === 'wait' || (p === 'checks' && lacking)) state[p] = 'failed';
                     for (const p of state.ads.keys()) state.ads.set(p, 'failed');
                     for (const p of ['stats', 'checks']) d.changed(p);
@@ -704,10 +774,18 @@
                 /** Retry ng tao: ang bahagi, o ang new ads ng isang page (walang page = lahat ng pumalya). */
                 retry(name, page = null) {
                     if (!run) return;
-                    if (name !== 'new_ads') { if (state[name] === 'failed') part(run, name); return; }
+                    if (name !== 'new_ads') {
+                        if (state[name] !== 'failed' && !(name === 'stats' && state.stats === 'ok' && state.gap)) return;
+                        state.again.add(name);
+                        part(run, name);
+                        return;
+                    }
                     const pages = [...state.ads].filter(([p, s]) => s === 'failed' && (page === null || p === page)).map(([p]) => p);
+                    if (!pages.length) return;
                     addJobs(run, pages);
+                    state.again.add(name);
                     delete state.note.new_ads;
+                    if (state.hold === 'retry') hold(null);
                     d.changed('new_ads', pages);
                     pump(run);
                 },
@@ -715,7 +793,7 @@
                 want(page) {
                     if (!state.later || !run) return false;
                     addJobs(run, [page]);
-                    if (run.adsDone || run.pumping) pump(run);
+                    if (run.started) pump(run);
                     return true;
                 },
                 drop(page) { run?.jobs.delete(page); state.ads.delete(page); },
@@ -733,8 +811,11 @@
             .then(async r => ({ok: r.ok, status: r.status, data: await r.json().catch(() => null)})),
         sleep: ms => pause(ms),
         now: () => tick(),
-        visibleFirst: pages => visibleFirst(pages),
+        random: () => Math.random(),
+        groups: () => groups(),
+        pages: () => rows.map(r => r.page),
         queue: () => queueChecks(),
+        /** Inilalagay ang mga value sa mga row. Sagot: may page bang kulang (stats). */
         got(part, data) {
             for (const r of rows) {
                 const v = ListParts.of(data, r.page);
@@ -742,16 +823,19 @@
                 else if (v) Object.assign(r, {today: v.today, last_chat: v.last_chat});
                 else dropStats(r);
             }
+
+            return part === 'stats' && rows.some(r => !('today' in r));
         },
         gotAds(page, value) { const r = rows.find(x => x.page === page); if (r) r.ad_new = value; },
         // Ang sariling cell lang ng bahagi ang pinipintura. Kapag may filter ang Check, sinasala ulit ang listahan, pero hindi
         // habang may nagta-type o may focus sa table (agStale: pagkatapos nito).
         changed(part, pages) {
             if (part === 'new_ads') paintAds(pages);
+            else if (part === 'loading') paintAds([...parts.state.ads.keys()]);
             else if (part === 'stats') { if (parts.state.stats === 'failed') rows.forEach(dropStats); paintStats(); }
             else {
                 paintChecks();
-                if (hfOn.check && parts.state.checks === 'ok') { if (busy()) agStale = true; else render(); }
+                if (part === 'checks' && hfOn.check && parts.state.checks === 'ok') { lateChange = true; if (busy()) agStale = true; else render(); }
             }
             paintParts();
         },
@@ -770,10 +854,14 @@
         } catch (e) {
             if (n !== loadNo) return loading;
             lost();
+            paintLost('The list could not be loaded: no connection. ' + (rows.length ? 'The values on screen may be old.' : 'Reload the page.'));
             throw e;
         }
         if (n !== loadNo) return loading; // ang naghihintay sa load na ito ay naghihintay sa pinakabago
         if (!res.ok) { notice('Could not load the pages (' + res.status + ').', 'text-red-600'); lost(); return; }
+        paintLost('');
+        // Ang huling alam na uri ng Check ng bawat page, para sa filter habang wala pa ang mga bagong Check (kinds).
+        for (const r of rows) if (kindKnown(r)) kinds.set(r.page, checkKind(r));
         columns = data.columns; rows = RowCache.merge(rows, data.rows); flows = data.flows || []; gatewayReady = !!data.gateway_ready; gatewayApps = data.gateway_apps || {}; bots = data.bots || []; aiSite = data.ai_site || null;
         fillBulkVia();
         // Ang Check ng lumang load ay hindi na hinihintay, maliban sa sinimulan ng tao (runCheck).
@@ -781,6 +869,8 @@
         for (const p of [...mine]) if (!checking.has(p)) mine.delete(p);
         checks.clear();
         for (const r of rows) if (r.check) checks.set(r.page, r.check);
+        for (const p of [...kinds.keys()]) if (!rows.some(r => r.page === p)) kinds.delete(p);
+        lateChange = true;
         // May later: kinukuha pa ang mga bahagi. Wala (lumang server habang nagre-release o nagre-revert): buo na ang sagot.
         const go = data.later === true ? parts.begin(rows.filter(r => r.reply === 'ad').map(r => r.page)) : parts.full();
         render();
@@ -801,7 +891,7 @@
             // Ang resulta lang (walang page), gaya ng ibabalik ng /chatbot/data sa susunod na reload (ang naka-cache na
             // Check): kaya ang row ay hindi "nagbago" sa reload at hindi binubuo ulit.
             const {page: _page, ...found} = res.ok ? res.data : {};
-            good = res.ok;
+            good = !!found.status;
             result = good ? found : {error: 'Could not check (' + res.status + ')'};
         } catch (e) {
             result = {error: 'Could not check: no connection'};
@@ -816,6 +906,9 @@
         checks.set(page, result);
         const row = rows.find(x => x.page === page);
         if (row && good) row.check = result;
+        // Ang pumalya ay hindi humaharang: ang naka-save na resulta o ang pila ang pupuno sa page.
+        if (!good) { mine.delete(page); if (row) delete row.check; }
+        if (hfOn.check) lateChange = true; // ang susunod na render ay maaaring mag-iba ng listahan
         checking.delete(page); paintCheck(page);
     }
     // Ang pila ng load na ito: humihinto kapag may mas bago, at hindi na kinukuha ang sinusuri na ng tao.
@@ -825,32 +918,54 @@
     }
     // list-load:end
     const pause = ms => new Promise(done => setTimeout(done, ms)), tick = () => performance.now();
-    const busy = () => !!(editing || pe) || table.contains(document.activeElement);
-    table.addEventListener('focusout', () => setTimeout(() => { if (agStale && !busy()) { agStale = false; render(); } }));
+    function paintLost(text) { $('list-lost').textContent = text; $('list-lost').classList.toggle('hidden', !text); }
+    // Hindi ginagalaw ang listahan habang may nagta-type, may focus sa table, o nakapindot pa ang pointer (ang click ay
+    // mapupunta sa ibang row o sa wala). Ang refilter() ay pagkatapos ng click: ang click ay kasunod ng pointerup.
+    let pressed = false;
+    const busy = () => pressed || !!(editing || pe) || table.contains(document.activeElement);
+    const refilter = () => setTimeout(() => { if (agStale && !busy()) { agStale = false; render(); } });
+    const released = () => { pressed = false; refilter(); };
+    table.addEventListener('focusout', refilter);
+    document.addEventListener('pointerdown', () => { pressed = true; }, true);
+    document.addEventListener('pointerup', released, true);
+    document.addEventListener('pointercancel', released, true);
+    window.addEventListener('blur', released);
     function paintStats() { for (const entry of rowCache.values()) if (entry.nodes) paintVolatile(entry); }
     function paintAds(pages) { for (const p of pages) { const entry = rowCache.get(p); if (entry && entry.nodes) paintVolatile(entry); } }
     function paintChecks() { for (const p of new Set([...table.querySelectorAll('td[data-check]')].map(td => td.dataset.check))) paintCheck(p); }
-    /** Ang mga bahaging pumalya, isang linya bawat isa na may Retry. Ang focus ng napindot na Retry ay sa kahon na ito. */
-    let partsShown = '';
+    /**
+     * Ang mga bahaging pumalya, isang linya bawat isa na may Retry. Ang focus ay nananatili sa kahon: sa linya ng parehong
+     * bahagi (o sa Retry nito). Kapag tapos na ang bahagi habang naroon pa ang focus, naiiwan ang linya nito (partsKept)
+     * hanggang umalis ang focus.
+     */
+    let partsShown = '', partsKept = null;
     function paintParts() {
-        const lines = partLines(parts.state), key = JSON.stringify(lines), box = $('list-parts');
+        const box = $('list-parts'), at = document.activeElement, was = box.contains(at) ? at.closest('[data-line]')?.dataset.line ?? null : null;
+        const lines = partLines(parts.state), has = part => lines.some(l => l.part === part);
+        if (was && !has(was)) partsKept = was;
+        if (partsKept && has(partsKept)) partsKept = null;
+        if (partsKept) lines.push({part: partsKept, retry: false, text: PART_NAMES[partsKept] + ': ' + (partWaits(parts.state, partsKept) ? CALC : 'loaded.')});
+        const loading = parts.state.loading, key = JSON.stringify([lines, loading]);
         if (key === partsShown) return;
         partsShown = key;
-        const focused = box.contains(document.activeElement);
         box.replaceChildren(...lines.map(l => {
-            const b = el('button', {type: 'button', class: 'ml-1 text-blue-700 underline hover:text-blue-900', 'data-part': l.part, text: 'Retry', 'aria-label': 'Retry ' + l.text.split(':')[0]});
+            if (!l.retry) return el('div', {class: 'break-words', 'data-line': l.part, tabindex: '-1', text: l.text});
+            const b = el('button', {type: 'button', class: 'ml-1 text-blue-700 underline hover:text-blue-900 disabled:text-slate-400 disabled:no-underline', 'data-part': l.part, text: 'Retry', 'aria-label': 'Retry ' + l.text.split(':')[0]});
+            b.disabled = loading;
             b.addEventListener('click', () => parts.retry(l.part));
-            return el('div', {class: 'break-words'}, [l.text, b]);
+            return el('div', {class: 'break-words', 'data-line': l.part, tabindex: '-1'}, [l.text, b]);
         }));
         box.classList.toggle('hidden', !lines.length);
-        if (focused) (lines.length ? box : $('f-q')).focus({preventScroll: true});
+        const line = was && [...box.children].find(x => x.dataset.line === was), b = line && line.querySelector('button');
+        if (line) (b && !b.disabled ? b : line).focus({preventScroll: true});
     }
-    /** Ang mga page na nakikita sa screen muna, saka ang ipinapakita ng mga filter, saka ang iba (sa ayos ng listahan). */
-    function visibleFirst(pages) {
+    $('list-parts').addEventListener('focusout', () => setTimeout(() => { if (partsKept && !$('list-parts').contains(document.activeElement)) { partsKept = null; paintParts(); } }));
+    /** Ang grupo ng bawat page ngayon: 0 nakikita sa screen, 1 ipinapakita ng mga filter, 2 iba (ListParts.order). */
+    function groups() {
         const seen = new Set([...table.querySelectorAll('tbody tr[data-page]')].filter(tr => !tr.hidden)
             .filter(tr => { const b = tr.getBoundingClientRect(); return b.height > 0 && b.bottom > 0 && b.top < window.innerHeight; }).map(tr => tr.dataset.page));
-        const listed = new Set(visible().map(r => r.page)), rank = p => seen.has(p) ? 0 : listed.has(p) ? 1 : 2;
-        return [...pages].sort((a, b) => rank(a) - rank(b));
+        const shown = new Set(visible().map(r => r.page));
+        return p => seen.has(p) ? 0 : shown.has(p) ? 1 : 2;
     }
 
     function visible() {
@@ -989,12 +1104,21 @@
         ]);
         const thead = el('thead', {}, head);
         if (table.tHead) table.tHead.replaceWith(thead); else table.prepend(thead);
-        $('sel-all').addEventListener('change', ev => { for (const r of visible()) { if (ev.target.checked) picked.add(r.page); else picked.delete(r.page); } render(); });
+        $('sel-all').addEventListener('change', ev => { for (const r of listed) { if (!ev.target.checked) picked.delete(r.page); else if (selectable(r)) picked.add(r.page); } render(); });
     }
 
+    // listed: ang mga row na nakikita mula sa huling render. Ito (hindi ang bagong kuwenta ng filter na hindi pa napipinta) ang
+    // batayan ng napiling mga cell, Copy, Paste at Select all. lateChange: may dumating na bahagi o bagong listahan, kaya ang
+    // susunod na render ang tumitingin kung mag-iiba ang mga page na sakop ng napili; kung oo, inaalis ang napili (hindi ang
+    // mga naka-tick na page). Ang filter na pinalitan ng tao ay gaya ng dati.
+    let listed = [], lateChange = false;
+    const rangePages = () => { const b = selBox(); return b && b.list.slice(b.top, b.bottom + 1).map(r => r.page); };
     function render() {
         header();
-        const list = visible(), shown = new Set(list.map(r => r.page));
+        const list = visible(), shown = new Set(list.map(r => r.page)), range = lateChange ? rangePages() : null;
+        listed = list;
+        if (range && JSON.stringify(range) !== JSON.stringify(rangePages())) sel = null;
+        lateChange = false;
         // Ang bawat row ay mula sa cache kapag pareho ang signature; ang nakatago ng filter ay nasa table pa rin (hidden),
         // kaya ang filter ay nagpapakita at nagtatago lang, at ang Save ay ang row lang ng page na nagbago ang binubuo.
         // Ang row na bago o nagbago ay binubuo sa reveal (sa ibaba), at ang nakatago ay hindi binubuo hangga't hindi
@@ -1363,9 +1487,11 @@
     const FROZEN = window.matchMedia('(min-width: 1024px)');
     FROZEN.addEventListener('change', () => render());
     function fillCheck(td, page) {
-        const c = checks.get(page), out = [], late = c || checking.has(page) || parts.state.checks === 'ok' ? null : lateText(false, '', parts.state.checks);
+        // Walang resulta ang Check na walang status: hindi pa nagsisimula, o pumalya (error lang ang laman).
+        const c = checks.get(page), out = [], running = checking.has(page), state = parts.state.checks === 'failed' || parts.state.hold ? 'failed' : 'wait';
+        const late = running || c?.status ? null : c?.error || lateText(false, '', state);
         if (late) out.push(el('span', {class: 'text-slate-500', text: late}));
-        else if (checking.has(page) || !c) out.push(el('span', {class: 'text-slate-400', text: c?.error || 'Checking…'}));
+        else if (running) out.push(el('span', {class: 'text-slate-400', text: 'Checking…'}));
         else if (c.status === 'none') out.push(el('span', {class: 'text-slate-400', text: '—', title: 'No flow picked'}));
         else if (c.status === 'ok' && !c.warnings?.length) out.push(el('div', {class: 'flex items-start gap-1'}, [icon('ok', 'Check passed'), el('span', {class: 'text-green-700', text: 'All values pass'})]));
         else if (c.status !== 'ok') out.push(el('div', {class: 'flex items-start gap-1'}, [icon('x', 'Check failed'), el('ul', {class: 'min-w-0 space-y-0.5 text-red-700'}, c.reasons.map(t => el('li', {class: 'break-words', text: t})))]));
@@ -1380,16 +1506,16 @@
         // Ang pangalan sa Facebook at ang parehong page ID: babala rin, kasama sa bilang ng maikling cell.
         const r = rows.find(x => x.page === page), fbWarn = facebookLines(r ? r.facebook : null, page, r ? r.page_id : null).warnings;
         if (fbWarn.length) out.push(el('div', {class: 'mt-1 flex items-start gap-1', 'data-facebook': ''}, [icon('warn', 'Facebook name warning'), el('ul', {class: 'min-w-0 space-y-0.5 text-amber-700'}, fbWarn.map(t => el('li', {class: 'break-words', text: t})))]));
-        if ((c && !checking.has(page) && c.status) || late === GONE) {
-            const again = el('button', {type: 'button', class: 'text-blue-700 underline hover:text-blue-900', text: 'Check again', 'aria-label': 'Check ' + page + ' again'});
+        if (!running && (c?.status || c?.error || late === GONE)) {
+            const again = el('button', {type: 'button', class: 'text-blue-700 underline hover:text-blue-900', 'data-chk': 'again', text: 'Check again', 'aria-label': 'Check ' + page + ' again'});
             again.addEventListener('click', ev => { ev.stopPropagation(); runCheck(page, true); });
             out.push(el('div', {class: 'mt-1 flex flex-wrap items-center gap-x-2 text-slate-400'}, [c?.checked_at ? el('span', {text: c.checked_at}) : null, again]));
         }
-        const sum = FROZEN.matches && !checking.has(page) ? checkSummary(c, fbWarn) : null;
+        const sum = FROZEN.matches && !running ? checkSummary(c, fbWarn) : null;
         if (!sum) { td.replaceChildren(...out); return; }
         // Naka-freeze: isang linya; ang buong listahan (kasama ang Check again) ay sa hover, sa pindot o sa focus.
         const box = el('div', {class: 'cb-chk'});
-        const toggle = el('button', {type: 'button', class: 'flex w-full min-w-0 items-start gap-1 text-left', 'aria-expanded': 'false',
+        const toggle = el('button', {type: 'button', class: 'flex w-full min-w-0 items-start gap-1 text-left', 'data-chk': 'toggle', 'aria-expanded': 'false',
             'aria-label': sum.count + ' problem' + (sum.count === 1 ? '' : 's') + ' on ' + page + ': show all'}, [icon(sum.icon, sum.icon === 'x' ? 'Check failed' : 'Check warning'),
             el('span', {class: 'shrink-0 font-semibold ' + (sum.icon === 'x' ? 'text-red-700' : 'text-amber-700'), text: String(sum.count)}),
             el('span', {class: 'min-w-0 truncate ' + (sum.icon === 'x' ? 'text-red-700' : 'text-amber-700'), text: sum.first})]);
@@ -1402,15 +1528,21 @@
         // Ang babala ng pangalan sa Facebook lang ang laman ng buod: kita pa rin ang estado ng Check.
         td.replaceChildren(...(late ? [el('span', {class: 'text-slate-500', text: late})] : []), box);
     }
-    /** fillCheck() ng cell na nakikita na: naiiwan ang bukas na listahan, at ang focus kung narito ito. */
+    /**
+     * fillCheck() ng cell na nakikita na: naiiwan ang bukas (o isinara ng Escape) na listahan, at ang focus sa parehong
+     * control. Kapag wala muna ang control (hal. habang Checking…), ang cell ang may focus hanggang bumalik ito (cbFocus).
+     */
     function repaintCheck(td, page) {
-        const focused = td.contains(document.activeElement), open = !!td.querySelector('.cb-chk-open');
+        const at = document.activeElement, focused = td.contains(at), open = !!td.querySelector('.cb-chk-open'), shut = !!td.querySelector('.cb-chk-shut');
+        if (!focused) td.cbFocus = null; else if (at !== td) td.cbFocus = at.dataset.chk || null;
         fillCheck(td, page);
-        if (open) { td.querySelector('.cb-chk')?.classList.add('cb-chk-open'); td.querySelector('.cb-chk > button')?.setAttribute('aria-expanded', 'true'); }
-        if (!focused || td.contains(document.activeElement)) return;
-        const to = td.querySelector('button') || td;
-        if (to === td) td.tabIndex = -1;
-        to.focus({preventScroll: true});
+        const box = td.querySelector('.cb-chk');
+        if (box && open) { box.classList.add('cb-chk-open'); td.querySelector('.cb-chk > button').setAttribute('aria-expanded', 'true'); }
+        if (box && shut) box.classList.add('cb-chk-shut');
+        if (!focused) return;
+        const to = td.cbFocus && td.querySelector('[data-chk="' + td.cbFocus + '"]');
+        if (to) to.focus({preventScroll: true});
+        else if (!td.contains(document.activeElement)) { td.tabIndex = -1; td.focus({preventScroll: true}); }
     }
     // Ang Check cell lang ng page ang pinipintura; ang naka-cache na row ay may bagong signature (hindi binubuo ulit sa
     // susunod na render).
@@ -1419,8 +1551,9 @@
         const tds = [...table.querySelectorAll('td[data-check="' + CSS.escape(page) + '"]')], entry = rowCache.get(page);
         for (const td of tds) repaintCheck(td, page);
         // Kapag ang Check lang ang nagbago mula nang buuin ang row; kung may iba pa (hal. mark ng pumalyang save habang may
-        // ine-edit), naiiwan ang lumang signature para buuin ulit ang row sa susunod na render.
-        if (entry && entry.nodes && tds.some(td => entry.nodes[0].contains(td))) {
+        // ine-edit), naiiwan ang lumang signature para buuin ulit ang row sa susunod na render. Ang null na signature (startEdit,
+        // redraw) ay "buuin ulit": hindi ito pinapatungan, kung hindi ay naiiwan sa cell ang patay na text box.
+        if (entry && entry.sig !== null && entry.nodes && tds.some(td => entry.nodes[0].contains(td))) {
             const st = rowStates()(entry.r);
             if (RowCache.withoutCheck(entry.r, st) === entry.base) { entry.sig = RowCache.signature(entry.r, st); entry.main = RowCache.signature(entry.r, {...st, ag: null}); }
         }
@@ -1782,7 +1915,7 @@
         return c;
     }
     function paintPicked() {
-        const list = visible();
+        const list = listed.filter(selectable);
         const all = $('sel-all'), n = list.filter(r => picked.has(r.page)).length;
         if (all) { all.checked = list.length > 0 && n === list.length; all.indeterminate = n > 0 && n < list.length; }
         const sel = [...picked].filter(p => rows.some(r => r.page === p));
@@ -2051,7 +2184,7 @@
             const td = el('td', {class: extra + ' cb-cell border-b border-slate-100 bg-slate-50 px-3 py-2 align-top', tabindex: '0', 'data-key': c.key, title: SHOP_NOTE});
             td.append(el('span', {class: 'cb-txt', text: String(r.cells[c.key] ?? '')}), el('span', {class: 'block text-xs text-slate-500', text: SHOP_NOTE}));
             td.addEventListener('click', ev => {
-                if (ev.shiftKey && sel) { sel.b = {page: r.page, key: c.key}; paintSel(); return; }
+                if (ev.shiftKey && sel) { sel = {a: sel.a, b: {page: r.page, key: c.key}}; paintSel(); return; }
                 sel = {a: {page: r.page, key: c.key}, b: {page: r.page, key: c.key}};
                 paintSel();
                 toggleRow(r.page);
@@ -2083,7 +2216,7 @@
         edit.addEventListener('keydown', ev => ev.stopPropagation());
         td.addEventListener('click', ev => {
             if (ev.target.closest('input')) return;
-            if (ev.shiftKey && sel) { sel.b = {page: r.page, key: c.key}; paintSel(); return; }
+            if (ev.shiftKey && sel) { sel = {a: sel.a, b: {page: r.page, key: c.key}}; paintSel(); return; }
             sel = {a: {page: r.page, key: c.key}, b: {page: r.page, key: c.key}};
             paintSel();
             toggleRow(r.page);
@@ -2312,7 +2445,9 @@
     /** Ang napiling rectangle sa ayos ng nakikita (mga index), o null. */
     function selBox() {
         if (!sel) return null;
-        const list = visible(), cols = botCols();
+        // sel.only: ang Ctrl+A na may Check filter, ang mga page lang na ito (buo, kung hindi ay wala nang napili).
+        const list = sel.only ? listed.filter(r => sel.only.includes(r.page)) : listed, cols = botCols();
+        if (sel.only && list.length !== sel.only.length) return null;
         const ri = p => list.findIndex(r => r.page === p), ci = k => cols.findIndex(c => c.key === k);
         const r1 = ri(sel.a.page), r2 = ri(sel.b.page), c1 = ci(sel.a.key), c2 = ci(sel.b.key);
         if (r1 < 0 || r2 < 0 || c1 < 0 || c2 < 0) return null;
@@ -2334,10 +2469,11 @@
     const typing = t => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
     table.addEventListener('keydown', e => {
         if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'a' || typing(e.target)) return;
-        const list = visible(), cols = botCols();
-        if (!list.length || !cols.length) return;
+        const list = listed.filter(selectable), cols = botCols();
+        if (!listed.length || !cols.length) return;
         e.preventDefault();
-        sel = {a: {page: list[0].page, key: cols[0].key}, b: {page: list[list.length - 1].page, key: cols[cols.length - 1].key}};
+        sel = !list.length ? null : {a: {page: list[0].page, key: cols[0].key}, b: {page: list[list.length - 1].page, key: cols[cols.length - 1].key},
+            ...(list.length < listed.length ? {only: list.map(r => r.page)} : {})};
         paintSel();
     });
     table.addEventListener('copy', e => {
@@ -2372,7 +2508,7 @@
             addPending(r, c.key, value); added++;
         }));
         const width = Math.max(...block.map(l => l.length));
-        sel = {a: {page: b.list[b.top].page, key: b.cols[b.left].key},
+        sel = {...(sel.only ? {only: sel.only} : {}), a: {page: b.list[b.top].page, key: b.cols[b.left].key},
             b: {page: b.list[Math.min(b.top + block.length, b.list.length) - 1].page, key: b.cols[Math.min(b.left + width, b.cols.length) - 1].key}};
         const notes = [plural(added, 'cell') + ' pasted, not saved yet'];
         if (flagged) notes.push(plural(flagged, 'value') + ' in image columns are not links and were left out');

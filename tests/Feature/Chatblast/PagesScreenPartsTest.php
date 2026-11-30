@@ -263,14 +263,14 @@ class PagesScreenPartsTest extends PagesScreenTestCase
                 }
             }
             // P1 stays pending in every answer while the others in the same answers finish: those answers use none of its tries.
-            const U = start({random: () => 0.5});
-            await shown(U, ...pages.map(p => row(p, 'ad')));
-            await part(U, 'stats').answer(stats(1, ...pages));
-            await part(U, 'checks').answer(all(good, ...pages));
+            const U = start({random: () => 0.5}), many = Array.from({length: 120}, (_, i) => 'P' + (i + 1));
+            await shown(U, ...many.map(p => row(p, 'ad')));
+            await part(U, 'stats').answer(stats(1, ...many));
+            await part(U, 'checks').answer(all(good, ...many));
             await U.advance(50);
             let withP1 = 0;
-            for (let i = 0; i < 30; i++) {
-                await U.advance(13000); // longer than any wait, so P1 is due for every request
+            for (let i = 0; i < 60; i++) {
+                await U.advance(13000); // longer than any wait, so P1 is in every second request (the one between is sent before it is due)
                 for (const s of U.open('/chatbot/data/extra', 'new_ads')) {
                     if (s.pages.includes('P1')) withP1++;
                     await s.answer(Object.fromEntries(s.pages.map(p => [p, p === 'P1' && s.pages.length > 1 ? {status: 'pending'} : ok(8)])));
@@ -526,8 +526,8 @@ class PagesScreenPartsTest extends PagesScreenTestCase
             // A short cell (a problem on a wide screen): closed by Escape, then painted again by a late part.
             const T = start();
             const warned = {...good, warnings: ['Look here']};
-            await shown(T, 'A');
-            await ready(T, all(warned, 'A'), 'A');
+            await shown(T, 'A', 'Z');
+            await ready(T, all(warned, 'A', 'Z'), 'A', 'Z');
             const toggle = () => T.row('A').querySelector('.cb-chk > button'), box = () => T.row('A').querySelector('.cb-chk');
             toggle().click();
             T.button('Check again', T.row('A')).focus();
@@ -539,19 +539,18 @@ class PagesScreenPartsTest extends PagesScreenTestCase
             T.button('Check again', T.row('A')).focus();
             const shutBefore = box().classList.contains('cb-chk-shut');
             // A reload brings the part back; the same control keeps the focus.
-            T.paste(T.cell('A', 'price'), '');
-            T.cell('A', 'price').dispatchEvent({type: 'click', bubbles: true});
-            T.paste(T.cell('A', 'price'), '8');
+            T.cell('Z', 'price').click();
+            T.paste(T.cell('Z', 'price'), '8');
             await T.advance(50);
             T.$('bar-save').click();
             await T.settle();
             await T.one('/chatbot/cells').answer({saved: 1, unchanged: 0, skipped: 0, pages: 1, undo: []});
             T.button('Check again', T.row('A')).focus();
-            await T.one('/chatbot/data').answer(list('A'));
+            await T.one('/chatbot/data').answer(list('A', 'Z'));
             await T.advance(50);
             const gone = T.row('A').querySelector('td[data-check]').contains(T.document.activeElement);
-            await part(T, 'stats').answer(stats(1, 'A'));
-            await part(T, 'checks').answer(all(warned, 'A'));
+            await part(T, 'stats').answer(stats(1, 'A', 'Z'));
+            await part(T, 'checks').answer(all(warned, 'A', 'Z'));
             await T.advance(50);
             out({waiting, running, states, closed, shutBefore, gone, back: T.document.activeElement.textContent, errors: [...S.clock.errors, ...T.clock.errors].map(e => e.message)});
             JS);
