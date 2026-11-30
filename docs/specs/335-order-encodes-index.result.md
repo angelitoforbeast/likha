@@ -154,7 +154,29 @@ Not in the table:
     tests/Feature/OrderEncode/OrderEncodesReadsTest.php                   | 273 +++++++++++++++++++++++++++
     7 files changed, 971 insertions(+)
    ```
-5. **The branch** is pushed to origin. The final commit is the one that adds this result, so its hash can't be written in this file. The hash is in the handover. The code and tests are final at 000f095b; that commit adds only this file and the stories.
+5. **The branch** is pushed to origin. The final commit is the one that adds this result, so its hash can't be written in this file. The hash is in the handover. The code and tests are final at 000f095b; that commit adds only this file and the stories. **Added later:** ac074451 changes only `OrderEncodesReadsTest.php`, and the commit after it changes only this file (see item 6). The stat in item 4 is from before these two commits.
+6. **What the tests check on each site (added later, ac074451).** Incepxion doesn't have spec 315, so on its release branch (16106bd7) two tests in `OrderEncodesReadsTest` didn't pass. One called `FlowEncode::inFlight()`, which isn't there (an error), and the other expected order_missing (a failure). I got the same two results on that commit before changing anything. `FlowHook`, `Upload` and `Conversation` are the same on both sites. Only `OrderVars` and `FlowEncode` differ.
+
+   | | Likha (with spec 315) | Incepxion (16106bd7, without it) |
+   |---|---|---|
+   | Order variables (Q1, Q2), 4 cases | order_hold_reason, order_missing and order_encode_state, with the same values as before | order_hold_reason and order_encode_state, with the same values as on Likha. The code gives no order_missing. Q2 runs in `OrderVars::holdReason()` instead of `basis()`. |
+   | Encode queued or running (Q4) | `inFlight()`, 2 cases (the exact encode, or none), and `busy()`, 3 cases | `busy()`, 3 cases. Replies wait for it there: `FlowEncode::start()` calls it directly, and it runs Q4 itself. It returns only true or false, so there is no encode to compare. |
+   | `orderFor()` 4 cases, `hasNode()` 7, `ofRun()` 6, `Conversation::build()` 4 | all | all, with the same expected values |
+   | Total in the list | 30 cases (29 before) | 28 cases |
+   | `sheetDone()` (its own two tests) and the 13 migration tests | all | all |
+
+   - **Every case in the list** gets the same checks on both sites: the expected result, the same rows with and without the indexes, the number of reads, the index and columns searched, and no sort step where the index gives the id order. No test is skipped.
+   - **Nothing on Likha was removed or loosened.** The new case is `busy()` on a row with finished encodes and encodes in other modes, where the answer must be false. Both sites run it. On Incepxion it covers the row that Likha also checks with `inFlight()`.
+   - **How the test chooses:** it looks for order_missing in `OrderVars::NAMES`, and for `inFlight()` with `method_exists`. It also requires order_missing exactly when the `OrderMissing` class exists, and `inFlight()` exactly when `EncodeWait` exists. So on Likha, if one is removed while its class stays, the tests fail. They can't notice if both are removed together. I didn't test this by removing code.
+   - **Runs at ac074451's version of the test,** with no failures:
+
+     | Run | Likha | Incepxion |
+     |---|---|---|
+     | `OrderEncodesReadsTest` | 4 tests, 1,481 assertions, OK | 4 tests, 1,469 assertions, OK (before the change: 1 error and 1 failure) |
+     | `OrderEncodesIndexMigrationTest` | 13 tests, 44 assertions, OK | 13 tests, 44 assertions, OK |
+     | `tests/Feature/OrderEncode`, the whole folder | 1,473 tests, 6,601 assertions, OK (46 PHPUnit deprecation notices) | not run with this change |
+
+     Likha's read tests have 14 more assertions than before (1,467): 8 for the two new presence checks and 6 for the new case. Incepxion has 12 fewer than Likha, for the two `inFlight()` cases. For the Incepxion runs, I copied only this test file over its copy on 16106bd7, then restored it. I didn't run the full suite on either site, or repeat the other runs in item 2, because only this test file changed.
 
 ## Story changes
 
@@ -196,7 +218,7 @@ Added to qa/stories.md: slice 335, with S-335.1.1 to 1.4 and S-335.2.1 to 2.3. C
 
 **Caches, queued jobs and data.** Neither a release nor a revert changes any cached value, job payload or row in order_encodes. Jobs queued before or after use the same code and work with or without the indexes. The migration itself doesn't clear a cache or restart a worker, though a deploy script might. Each insert, and each change to an indexed value, has a little more index work to do.
 
-**Incepxion cherry-pick.** Pick 121c86c0 and then 000f095b, in that order. Together they touch four files: the migration, `OrderEncodesIndexMigrationTest.php`, `OrderEncodesReadsTest.php`, and one line of `OrderEncodeTestCase.php`, which can conflict if its migration list is different there. The docs commits and the stories are optional; `qa/stories.md` conflicts if other slices were added at its end. The read tests need the same methods, including the spec 315 order_missing. If Incepxion doesn't have a method, or has changed it, check the list against its own code and change the tests to match before the release. Nothing in the files depends on the site.
+**Incepxion cherry-pick.** Pick 121c86c0, 000f095b and then ac074451, in that order (ac074451 changes only `OrderEncodesReadsTest.php`). Together they touch four files: the migration, `OrderEncodesIndexMigrationTest.php`, `OrderEncodesReadsTest.php`, and one line of `OrderEncodeTestCase.php`, which can conflict if its migration list is different there. The docs commits and the stories are optional; `qa/stories.md` conflicts if other slices were added at its end. With ac074451, the read tests pass with or without spec 315 (Evidence 6). If Incepxion gets spec 315 later, the tests start checking order_missing and `inFlight()` there without another change. Nothing in the files depends on the site's name or settings. The file and line list for S-335.2.3 is Likha's. For Incepxion, I only compared the five classes behind the tested reads, not the rest of that list.
 
 **Check after the release (read-only):** the SHOW INDEX and EXPLAIN steps in Evidence 3. Then compare the slow query log with a similar busy time before the release, matching these query shapes without printing their values. They should no longer show about 241,000 rows examined.
 
@@ -204,5 +226,5 @@ Added to qa/stories.md: slice 335, with S-335.1.1 to 1.4 and S-335.2.1 to 2.3. C
 - Anything on a real MySQL, MariaDB or Postgres server: the statements, the locks, the build times, the index sizes and the query plans. The MySQL tests use a fake connection.
 - Q8's sort choice and row sizes, and the plan of the duplicate check.
 - The smaller site's row count, both sites' disk space and MySQL settings, and the deploy script's behaviour when a migration fails.
-- Incepxion's code.
+- Incepxion's code outside `OrderVars`, `FlowEncode`, `FlowHook`, `Upload` and `Conversation`.
 - The full suite, and whether the slow log's reads are really these queries.
