@@ -5419,3 +5419,20 @@ Tests: `FlowWebhookTest` and `FlowWebhookBuilderTest` (`tests/Feature/OrderEncod
 | S-328.4.1 | happy | Add button, label, colour, exits and their labels, help text; IF left and THEN right from 1024 px, stacked below; variable chips go into the text box; the script and the server give the same ports | `ConditionSetEditorTest::test_S_328_4_1_*` | 2026-11-30 pass (full suite, b583b867) |
 | S-328.4.2 | happy | Switching THEN shows only its inputs; Done, Undo, Redo, Duplicate and a reload keep the rows; a duplicated box has working wires of its own | `ConditionSetEditorTest::test_S_328_4_2_*` | 2026-11-30 pass (full suite, b583b867) |
 | S-328.4.3 | edge | The card shows the own exits as labelled exits and the number of rows per field, in at most 4 summary lines | `ConditionSetEditorTest::test_S_328_4_3_*` | 2026-11-30 pass (full suite, b583b867) |
+
+## Slice 335 – order_encodes reads use an index
+
+### S-335.1 Migration (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-335.1.1 | happy | A database without the indexes → `up()` adds exactly (macro_output_id) and (psid, run_id) and the old indexes stay; a second run changes nothing | `OrderEncodesIndexMigrationTest::test_S_335_1_1_*` | 2026-11-30 pass (OrderEncode folder, 000f095b) |
+| S-335.1.2 | edge | An equal index with another name → not added again; one of the two there (a run that stopped halfway) → only the missing one is added; an index that only shares columns, and on MySQL one on a prefix, an invisible one or an expression → not equal, ours is added; no table → nothing runs and no error | `OrderEncodesIndexMigrationTest::test_S_335_1_2_*` | 2026-11-30 pass (OrderEncode folder, 000f095b) |
+| S-335.1.3 | edge | `down()` removes only the two indexes with this migration's names (an equal one made by hand stays); running it twice is safe | `OrderEncodesIndexMigrationTest::test_S_335_1_3_*` | 2026-11-30 pass (OrderEncode folder, 000f095b) |
+| S-335.1.4 | negative | MySQL (fake connection): each index in its own statement with INPLACE and LOCK=NONE, under a 10 s lock_wait_timeout; a lock wait timeout on the first or the second build, or on a drop, fails the migration, and the session's old value is put back as it is after success; the next run builds only what is missing | `OrderEncodesIndexMigrationTest::test_S_335_1_4_*` | 2026-11-30 pass (OrderEncode folder, 000f095b) |
+
+### S-335.2 Reads (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-335.2.1 | happy | Each order_encodes read that a reply waits for, through its real method, over one seeded set (no match, one, several, other modes and statuses, a null macro_output_id or psid, one run id for two customers, missing JSON fields) → the expected row, and the same rows in the same order with and without the indexes. FlowHook::sheetDone() → the expected answer with and without them | `OrderEncodesReadsTest::test_S_335_2_1_*` | 2026-11-30 pass (OrderEncode folder, 000f095b) |
+| S-335.2.2 | happy | EXPLAIN QUERY PLAN of the SQL each of those methods really ran → SEARCH through the expected new index and columns, with no sort step for the exact matches; without the indexes the same check finds SCAN. FlowHook::sheetDone() → a search, not a scan (SQLite takes the page and date index it already had) | `OrderEncodesReadsTest::test_S_335_2_2_*` | 2026-11-30 pass (OrderEncode folder, 000f095b) |
+| S-335.2.3 | happy | Every order_encodes read and write that filters by macro_output_id, psid or run_id is listed with its file and line, its index and whether a reply waits for it | Not automated: the list in docs/specs/335-order-encodes-index.result.md | 2026-11-30 checked against the code (000f095b) |
