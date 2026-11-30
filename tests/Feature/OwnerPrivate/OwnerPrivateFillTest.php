@@ -177,7 +177,7 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
     {
         $this->seedDataset();
         Cache::forever('owner_private:days:reading', ['dead' => now()->timestamp - 901]);
-        $this->assertStringContainsString('150 read, 0 left', $this->fill());
+        $this->assertStringContainsString('151 read, 0 left', $this->fill());
         Cache::flush();
         Cache::forever('owner_private:days:reading', ['alive' => now()->timestamp - 60]);
         $this->assertStringContainsString('another read is going on', $this->fill());
@@ -344,11 +344,20 @@ class OwnerPrivateFillTest extends SavedDaysTestCase
 
     public function test_S_334_4_4_the_limits_of_each_database(): void
     {
+        // MySQL counts in ms and MariaDB in s. Postgres' limit ends with the transaction, so there is nothing to put back.
         $sql = fn (string $driver) => QueryLimit::statements($driver, 60_000);
-        $this->assertSame(['SELECT @@SESSION.max_execution_time AS v', 'SET SESSION max_execution_time = 60000', 1], $sql('mysql'));
-        $this->assertSame(['SELECT @@SESSION.max_statement_time AS v', 'SET SESSION max_statement_time = 60', 1], $sql('mariadb'));
-        $this->assertSame(['SHOW statement_timeout', "SET statement_timeout = '60000ms'", 1], $sql('pgsql'));
+        $this->assertSame(['SELECT @@SESSION.max_execution_time AS v', 'SET SESSION max_execution_time = ', 60_000], $sql('mysql'));
+        $this->assertSame(['SELECT @@SESSION.max_statement_time AS v', 'SET SESSION max_statement_time = ', 60], $sql('mariadb'));
+        $this->assertSame([null, 'SET LOCAL statement_timeout = ', 60_000], $sql('pgsql'));
         $this->assertNull($sql('sqlite'));
+
+        // The errors with which they end a query.
+        foreach (['3024' => 'Query execution was interrupted, maximum statement execution time exceeded', '1969' => 'Query execution was interrupted (max_statement_time exceeded)', '7' => 'canceling statement due to statement timeout'] as $code => $text) {
+            $pdo = new \PDOException("SQLSTATE[HY000]: $text");
+            $pdo->errorInfo = ['HY000', (int) $code, $text];
+            $this->assertTrue(QueryLimit::reached(new \Illuminate\Database\QueryException('mysql', 'select 1', [], $pdo)), $text);
+        }
+        $this->assertFalse(QueryLimit::reached(new \RuntimeException('Deadlock found when trying to get lock')));
     }
 
     public function test_S_334_4_4_a_limit_ends_the_run_cleanly(): void

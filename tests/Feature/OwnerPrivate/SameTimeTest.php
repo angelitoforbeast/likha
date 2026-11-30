@@ -140,12 +140,12 @@ class SameTimeTest extends SavedDaysTestCase
         $seen = [];
         DB::listen(function ($q) use (&$seen) {
             foreach (['macro_output', 'daily_page_primary_item', 'item_type_mappings'] as $t) {
-                if (self::names($q->sql, [$t]) && !str_contains($q->sql, 'sqlite_master') && !str_contains($q->sql, 'pragma')) $seen[$t] = DB::transactionLevel();
+                if (self::names($q->sql, [$t]) && !str_contains($q->sql, 'sqlite_master') && !str_contains($q->sql, 'pragma')) $seen[$t][] = DB::transactionLevel();
             }
         });
         (new SummaryDays())->load(['orders' => [self::END]], 60.0);
-        ksort($seen);
-        $this->assertSame(['daily_page_primary_item' => 1, 'item_type_mappings' => 1, 'macro_output' => 1], array_intersect_key($seen, ['daily_page_primary_item' => 1, 'macro_output' => 1]) + ['item_type_mappings' => $seen['item_type_mappings']]);
+        $this->assertSame([[1], [1]], [$seen['macro_output'], $seen['daily_page_primary_item']]);
+        $this->assertContains(1, $seen['item_type_mappings'], 'and the aliases they are grouped by');
         $this->assertSame(0, DB::transactionLevel());
     }
 

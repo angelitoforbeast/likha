@@ -208,7 +208,7 @@ class SavedDaysTest extends SavedDaysTestCase
         // The next open starts one new update.
         $res = $this->open($query)->assertOk();
         $this->assertSame('updating', $res->json('update.state'));
-        $this->assertGreaterThan((int) $since, (int) $res->json('update.since'));
+        $this->assertGreaterThan((int) explode('.', $since)[0], (int) explode('.', $res->json('update.since'))[0]);
         $this->poll($query, $res->json('update.since'))->assertStatus(202);
         $this->warm();
         $this->assertSame('fresh', $this->poll($query, $res->json('update.since'))->assertOk()->json('update.state'));
@@ -381,7 +381,7 @@ class SavedDaysTest extends SavedDaysTestCase
             SummaryDays::adsChanged([self::END]);
             $this->later(1);
         }
-        $this->assertSame([[true, 4]], array_slice($reads, 0, 1), 'the four part-days that were changed at the open, once each');
+        $this->assertSame([[true, 4]], array_slice($reads, 0, 1), 'once each: the three part-days that were changed at the open, and today\'s ad spend, which gets too old during an update');
         $this->assertSame(array_fill(0, 19, [false, 0]), array_slice($reads, 1), 'nothing is read after that');
         $this->assertSame([['newer', '2026-11-29 10:00']], $answers, 'one complete new answer');
         $this->assertSame([], SummaryDays::wanted());
@@ -402,15 +402,98 @@ class SavedDaysTest extends SavedDaysTestCase
         $during = null;
     }
 
+    public function test_S_334_1_8_a_day_that_changes_after_the_update_began_is_not_part_of_it(): void
+    {
+        $query = $this->ready('ceo-7');
+        SummaryDays::adsChanged(['2026-11-25']);
+        $since = $this->open($query)->assertOk()->json('update.since');
+        SummaryDays::adsChanged(['2026-11-26']);
+        $this->assertStringContainsString(': 1 read', $this->warm()[0]);
+        $res = $this->poll($query, $since)->assertOk();
+        $this->assertSame(['newer', '2026-11-29 10:00'], [$res->json('update.state'), $res->json('update.as_of')]);
+        $this->assertSame([], SummaryDays::wanted());
+        $this->assertStringContainsString('nothing to do', $this->warm()[0]);
+
+        // A second tab: its update has the days of its own time, and the first tab's one isn't read for longer.
+        $second = $this->open($query)->assertOk()->json('update.since');
+        $this->assertStringContainsString(': 1 read', $this->warm()[0]);
+        $this->assertSame('fresh', $this->poll($query, $second)->assertOk()->json('update.state'));
+        $this->assertSame('fresh', $this->poll($query, $since)->assertOk()->json('update.state'));
+    }
+
+    public function test_S_334_1_8_two_tabs_one_after_the_other_both_get_their_new_numbers(): void
+    {
+        $query = $this->ready('ceo-7');
+        SummaryDays::adsChanged(['2026-11-25']);
+        $first = $this->open($query)->assertOk()->json('update.since');
+        SummaryDays::adsChanged(['2026-11-26']);
+        $second = $this->open($query)->assertOk()->json('update.since');
+        $this->poll($query, $first)->assertStatus(202);   // the older question doesn't replace the newer update
+        $this->assertSame($second, array_values(SummaryDays::wanted())[0]['since']);
+        $this->assertStringContainsString(': 2 read', $this->warm()[0]);
+        foreach ([$first, $second] as $since) $this->assertSame('fresh', $this->poll($query, $since)->assertOk()->json('update.state'));
+
+        // At the same ticket, with different days: both are read, in whichever order they ask.
+        $ids = [];
+        foreach (['2026-11-23', '2026-11-24'] as $d) {
+            SummaryDays::adsChanged([$d]);
+            $id = $this->open($query)->assertOk()->json('update.since');
+            $ids[] = $id;
+        }
+        $this->assertSame(...array_map(fn ($id) => explode('.', $id)[0], $ids));
+        $need = SummaryDays::need($query['start_date'], $query['end_date']);
+        foreach ([$ids, array_reverse($ids)] as $order) {
+            Cache::forget('owner_private:days:wanted');
+            foreach ($order as $id) SummaryDays::want('2026-11-22|2026-11-28', $need, $id);
+            $this->assertSame($ids[1], array_values(SummaryDays::wanted())[0]['since'], 'the second one has both days');
+        }
+        // An update that was asked for while the warm was reading another one stays on the list.
+        $this->after('ads_manager_reports', fn () => SummaryDays::want('2026-11-22|2026-11-28', $need, '999999999999999999'));
+        $this->assertStringContainsString(': 2 read', $this->warm()[0]);
+        $this->assertSame('999999999999999999', array_values(SummaryDays::wanted())[0]['since']);
+    }
+
+    public function test_S_334_1_8_days_that_get_too_old_during_an_update_are_part_of_it(): void
+    {
+        // Half of the days were read 5 minutes after the others, so they are too old only a little later.
+        $query = $this->ready('ceo-7');
+        $this->later(4);
+        $need = SummaryDays::need($query['start_date'], $query['end_date']);
+        SummaryDays::touchAll(['ads', 'jnt']);
+        (new SummaryDays())->load(['ads' => $need['ads'], 'jnt' => $need['jnt']], 60.0, PHP_INT_MAX);
+        $this->later(12);
+        $res = $this->open($query)->assertOk();
+        $this->assertSame('updating', $res->json('update.state'));
+        $this->warm();
+        $this->later(4);
+        $this->assertSame('fresh', $this->poll($query, $res->json('update.since'))->assertOk()->json('update.state'), 'no "newer changes" only because of the age');
+    }
+
+    public function test_S_334_1_8_a_wrong_update_number_never_hides_numbers_or_fails(): void
+    {
+        $query = $this->ready('ceo-7');
+        SummaryDays::adsChanged(['2026-11-25']);
+        $since = $this->open($query)->assertOk()->json('update.since');
+        $this->assertMatchesRegularExpression('/^\d+\.[A-Za-z0-9_-]+$/', $since);
+        [$ticket] = explode('.', $since);
+        // Without the days, or with days of another range, every day that needs it counts.
+        foreach ([$ticket, $ticket . '.', $ticket . '.AA'] as $odd) $this->poll($query, $odd)->assertStatus(202);
+        // Anything else is a normal open.
+        foreach (['x', '-5', $ticket . '.a b', $ticket . '.a.b', str_repeat('9', 40)] as $wrong) {
+            $this->assertSame('updating', $this->poll($query, $wrong)->assertOk()->json('update.state'), $wrong);
+        }
+        $this->getJson('/owner/private/item-summary?async=1&saved=1&since[]=1&asked[]=2&' . http_build_query($query))->assertOk();
+    }
+
     public function test_S_334_1_8_an_update_in_several_runs_reads_each_day_once(): void
     {
         $query = $this->ready('ceo-7');
         SummaryDays::touchAll(['orders', 'ads']);
         $since = $this->open($query)->assertOk()->json('update.since');
-        // The first run ends after one part. The day it read changes again before the second run.
+        // The first run ends after one part. A day of it changes again before the second run.
         $need = SummaryDays::need($query['start_date'], $query['end_date']);
-        (new SummaryDays())->load(['orders' => $need['orders']], 60.0, (int) $since);
-        SummaryDays::ordersChanged([self::END]);
+        (new SummaryDays())->load(['orders' => $need['orders']], 60.0, (int) explode('.', $since)[0]);
+        SummaryDays::touch(['orders'], [self::END]);
         $heavy = $this->heavy(fn () => $this->warm());
         foreach ($heavy as [$sql]) $this->assertStringNotContainsString('macro_output', $sql, 'the orders were already read for this update');
         $this->assertNotEmpty($heavy);
@@ -423,15 +506,15 @@ class SavedDaysTest extends SavedDaysTestCase
         $query = $this->ready('ceo-7');
         config(['owner_private.inline_seconds' => 0]);
         Cache::forget(self::entryKey('ads', self::END));
+        SummaryDays::ordersChanged(['2026-11-25']);
         $first = $this->open($query)->assertStatus(202);
         $asked = $first->json('update.since');
         $this->assertNotNull($asked);
-        SummaryDays::ordersChanged(['2026-11-25']);
         $this->open($query + ['asked' => $asked])->assertStatus(202);
-        $this->assertSame((int) $asked, SummaryDays::wanted()['2026-11-22|2026-11-28']['since'], 'it doesn\'t start another one');
+        $this->assertSame($asked, SummaryDays::wanted()['2026-11-22|2026-11-28']['since'], 'it doesn\'t start another one');
         (new SummaryDays())->load(['ads' => [self::END]], 60.0);
 
-        // Numbers for every day: they show at once, and the same update goes on.
+        // Numbers for every day: they show at once, and the same update goes on with the day that was changed at first.
         $res = $this->open($query + ['asked' => $asked])->assertOk();
         $this->assertSame(['updating', $asked], [$res->json('update.state'), $res->json('update.since')]);
         $this->warm();

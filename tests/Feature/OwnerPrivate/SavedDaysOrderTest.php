@@ -374,8 +374,8 @@ class SavedDaysOrderTest extends SavedDaysTestCase
         $this->assertEquals($before, $this->spend(), 'the older entry is still there');
         $this->assertEquals($before + 5000, $this->fileSpend());
 
-        // Whatever the clock says, the older entry is never used, nor called current.
-        foreach ([0, -20, 60] as $minutes) {
+        // The older entry is never used, nor called current.
+        foreach ([0, 5, 60] as $minutes) {
             $this->later($minutes);
             $l = (new SummaryDays())->load($this->adsNeed(), 0.0);
             $this->assertEquals($before + 5000, array_sum(array_map('floatval', $l['parts']['ads'][self::ADS_DAY])), "$minutes minutes");

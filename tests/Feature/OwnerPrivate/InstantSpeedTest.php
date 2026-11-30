@@ -119,7 +119,9 @@ class InstantSpeedTest extends SavedDaysTestCase
                 if ($i === 0) $this->assertEquals($full, self::normal($res->json()), $what);
             }
             $this->assertLessThan(2.0, max($times), $what);
-            $report[] = sprintf('%s: average %.3f s, max %.3f s, %d runs', $what, array_sum($times) / count($times), max($times), count($times));
+            $over = fn (int $s) => count(array_filter($times, fn ($t) => $t > $s));
+            $report[] = sprintf('%s: average %.3f s, max %.3f s, %d runs; over 10 s: %d, over 30 s: %d, over 60 s: %d',
+                $what, array_sum($times) / count($times), max($times), count($times), $over(10), $over(30), $over(60));
         };
         $measure('saved and fresh, from the cache', null, 'fresh');
         SummaryDays::touchAll(SummaryDays::PARTS);
@@ -184,9 +186,10 @@ class InstantSpeedTest extends SavedDaysTestCase
         }
 
         $this->assertSame($seen[3], $seen[40], 'the same for 3 and for 40 pages');
-        // The marks and the entries are one call each. An open that asks reads and writes the list of ranges.
+        // The marks and the entries are one call each. An open that asks reads and writes the list of ranges. For a
+        // day that isn't up to date, the first line of its file is read too: the file may be newer (S-334.2.4).
         $this->assertSame(['many' => 2, 'get' => 0, 'write' => 0, 'files' => 0], $seen[3]['fresh']);
-        $this->assertSame(['many' => 2, 'get' => 1, 'write' => 1, 'files' => 0], $seen[3]['changed']);
-        $this->assertSame(['many' => 2, 'get' => 1, 'write' => 1, 'files' => 150], $seen[3]['files']);
+        $this->assertSame(['many' => 2, 'get' => 1, 'write' => 1, 'files' => 151], $seen[3]['changed']);
+        $this->assertSame(['many' => 2, 'get' => 1, 'write' => 1, 'files' => 151], $seen[3]['files']);
     }
 }
