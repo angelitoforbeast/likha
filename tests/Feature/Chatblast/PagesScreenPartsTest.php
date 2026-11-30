@@ -694,6 +694,61 @@ class PagesScreenPartsTest extends PagesScreenTestCase
         $this->assertSame(array_fill(0, 4, 'All values pass'), $got['all']);
     }
 
+    public function test_S_337_M_the_late_answer_of_a_replaced_check_run_does_not_touch_the_run_that_replaced_it(): void
+    {
+        $got = $this->screen(<<<'JS'
+            const S = start();
+            await shown(S, 'A', 'Z');
+            await part(S, 'stats').answer(stats(1, 'A', 'Z'));
+            await part(S, 'checks').answer({A: null, Z: good});
+            await S.advance(50);
+            const old = S.one('/chatbot/check');
+            S.cell('Z', 'price').click();
+            S.paste(S.cell('Z', 'price'), '1');
+            await S.advance(50);
+            S.$('bar-save').click();
+            await S.settle();
+            await S.one('/chatbot/cells').answer({saved: 1, unchanged: 0, skipped: 0, pages: 1, undo: [{page_name: 'Z', key: 'price', value: '100'}]});
+            await S.one('/chatbot/data').answer(list('A', 'Z'));
+            await S.advance(50);
+            await part(S, 'stats').answer(stats(1, 'A', 'Z'));
+            await part(S, 'checks').answer({A: null, Z: good});
+            await S.advance(50);
+            const now = S.open('/chatbot/check').find(s => s !== old), running = S.check('A');
+            await old.answer({page: 'A', ...bad, reasons: ['Old']});
+            await S.advance(50);
+            const still = S.check('A');
+            await now.answer({page: 'A', ...good});
+            await S.advance(50);
+            out({running, still, end: S.check('A').slice(0, 15), asked: S.sent.filter(s => s.path === '/chatbot/check').length});
+            JS);
+        $this->assertSame(['Checking…', 'Checking…', 'All values pass', 2], array_values($got));
+    }
+
+    public function test_S_337_M_the_queue_runs_once_for_a_load_also_after_a_retry_of_new_ads(): void
+    {
+        $got = $this->screen(<<<'JS'
+            const S = start();
+            await shown(S, row('A', 'ad'), 'B');
+            await part(S, 'stats').answer(stats(1, 'A', 'B'));
+            await part(S, 'checks').answer({A: good, B: null});
+            await S.advance(50);
+            await part(S, 'new_ads').answer({A: {status: 'failed'}});
+            await S.advance(5000);
+            await part(S, 'new_ads').answer({A: {status: 'failed'}});
+            await S.advance(50);
+            // The queue runs once, and its Check fails. A person's Retry of the new ads doesn't start it again.
+            await S.one('/chatbot/check').answer({}, 500);
+            await S.advance(50);
+            S.row('A').querySelector('[data-retry]').click();
+            await S.settle();
+            await part(S, 'new_ads').answer({A: ok(2)});
+            await S.advance(60000);
+            out({asked: S.sent.filter(s => s.path === '/chatbot/check').map(s => s.page), B: S.check('B').slice(0, 21), A: S.row('A').querySelector('[data-new-count]').textContent});
+            JS);
+        $this->assertSame([['B'], 'Could not check (500)', '2 new'], array_values($got));
+    }
+
     public function test_S_337_M_a_persons_check_of_the_same_page_wins_over_the_queues_and_the_queue_skips_it(): void
     {
         $got = $this->screen(<<<'JS'
