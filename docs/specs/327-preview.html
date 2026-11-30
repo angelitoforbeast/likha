@@ -38,7 +38,11 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
         Oldest waiting order:
         <b>2 h 5 min </b>
       </p>
-              <p class="mt-1 text-sm text-gray-600" id="purchase-unconfirmed">
+              <p class="mt-1 text-sm text-gray-600" id="purchase-holds">
+          Gateway addresses on hold: <b>1</b>. Next try: <b>09:47</b>.
+          After unclear results, one order tries each address first. The other orders for it wait.
+        </p>
+                    <p class="mt-1 text-sm text-gray-600" id="purchase-unconfirmed">
           Not confirmed: <b>2</b> today, <b>7</b> in the last 7 days,
           last at <b>2026-12-18 09:15</b>. May or may not have been counted. Not sent again.
         </p>
@@ -144,7 +148,7 @@ a{text-decoration:none}table{width:100%;table-layout:fixed;border-collapse:colla
         Oldest waiting order:
         <b>None waiting </b>
       </p>
-          </div>
+                </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
       <table class="w-full table-fixed text-left text-sm" id="purchase-counts">
