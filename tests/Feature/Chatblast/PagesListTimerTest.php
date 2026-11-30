@@ -736,7 +736,14 @@ class PagesListTimerTest extends ChatblastTestCase
 
             return [$queries, $store->calls];
         };
-        $base = fn () => BaseChatbotData::data(app(ChatbotController::class));
+        // Spec 337: ang mga key na ginagamit ay binabasa nang isang beses, hindi dalawa (ChatbotFields::columns()): ang
+        // pangalawang basa ng lumang code lang ang inaalis; ang lahat ng iba ay pareho, sa parehong ayos.
+        $base = function () use (&$queries) {
+            BaseChatbotData::data(app(ChatbotController::class));
+            $twice = array_keys($queries, 'select distinct "key" from "page_settings" where "provider" = ? and "active" = ?', true);
+            $this->assertCount(2, $twice);
+            array_splice($queries, $twice[1], 1);
+        };
         $now = fn () => app(ChatbotController::class)->data();
 
         $this->assertNotSame([[], []], $run($base));

@@ -391,6 +391,7 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatbot')->name('chatb
 
     Route::get('/pages', [\App\Http\Controllers\ChatbotController::class, 'index'])->name('pages.index');
     Route::get('/data', [\App\Http\Controllers\ChatbotController::class, 'data'])->name('data');
+    Route::get('/data/extra', [\App\Http\Controllers\ChatbotController::class, 'extra'])->middleware('throttle:240,1,chatbot-data-extra')->name('data.extra');
     Route::post('/cell', [\App\Http\Controllers\ChatbotController::class, 'cell'])->middleware('throttle:120,1,chatbot-cell')->name('cell');
     Route::post('/cells', [\App\Http\Controllers\ChatbotController::class, 'cells'])->middleware('throttle:30,1,chatbot-cells')->name('cells');
     Route::post('/paste-map', [\App\Http\Controllers\ChatbotController::class, 'pasteMap'])->middleware('throttle:30,1,chatbot-paste-map')->name('paste-map');

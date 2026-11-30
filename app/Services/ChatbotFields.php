@@ -87,7 +87,8 @@ class ChatbotFields
     public function columns(): array
     {
         $labels = self::defaults() + $this->added();
-        $inUse = PageSetting::where('provider', self::PROVIDER)->where('active', true)->distinct()->pluck('key');
+        // Isang beses lang sa loob ng PageSettings::snapshot() (ang listahan ng /chatbot/data), hanggang may sumulat (spec 337).
+        $inUse = app(PageSettings::class)->once('chatbot-fields:in-use', fn () => PageSetting::where('provider', self::PROVIDER)->where('active', true)->distinct()->pluck('key'));
         foreach ($inUse as $key) {
             if (!in_array($key, self::RESERVED, true)) $labels[$key] ??= $key === ShopDetails::KEY ? ShopDetails::LABEL : ucwords(str_replace('_', ' ', $key));
         }

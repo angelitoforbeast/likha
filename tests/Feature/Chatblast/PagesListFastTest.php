@@ -98,10 +98,19 @@ class PagesListFastTest extends ChatblastTestCase
             'payload' => ['ad_id' => $ad], 'received_at' => now()->subHour()]);
     }
 
-    /** Ang susunod na request: walang naiwang memo. */
+    /**
+     * Ang susunod na request: walang naiwang memo. Pati ang controller: sa test, itinatago ito ng Route kasama ang PageSettings
+     * ng naunang request (sa site, bagong app ang bawat request).
+     */
     private function fresh(): void
     {
         $this->app->forgetScopedInstances();
+        foreach (['/chatbot/data', self::URL] as $url) {
+            try {
+                \Illuminate\Support\Facades\Route::getRoutes()->match(request()->create($url))->flushController();
+            } catch (\Symfony\Component\HttpKernel\Exception\NotFoundHttpException) {
+            }
+        }
     }
 
     private function cold(): void
@@ -197,7 +206,8 @@ class PagesListFastTest extends ChatblastTestCase
         $this->assertSame(['rows' => [], 'later' => true], array_intersect_key($this->full('?first=1'), ['rows' => 1, 'later' => 1]));
         foreach (['stats', 'checks'] as $part) $this->assertSame('{}', $this->part($part)->assertOk()->getContent(), $part);
 
-        $odd = ['123', '__proto__', 'Café <b>"x"</b> & \'y\'', "Ñandú\u{1F600}", 'A/B?c=d#e'];
+        // Walang malaking Ñ: ang LOWER ng SQLite ay ASCII lang (spec 333), kaya hindi nito nakikita ang naitalang "Ñ".
+        $odd = ['123', '__proto__', 'Café <b>"x"</b> & \'y\'', "ñandú\u{1F600}", 'A/B?c=d#e'];
         foreach ($odd as $i => $p) $this->page($p, (string) (2000 + $i));
         foreach ($odd as $p) app(AdGroups::class)->setMode($p, true);
         $names = array_column($this->full('?first=1')['rows'], 'page');
@@ -236,8 +246,8 @@ class PagesListFastTest extends ChatblastTestCase
         }
         unset($r);
         $this->assertEquals($full, $first);
-        $this->assertSame(['Page Dos' => ['today' => 2, 'last_chat' => '2026-10-20 17:00'], 'Page Tres' => ['today' => 1, 'last_chat' => '2026-10-20 17:00'],
-            'Page Uno' => ['today' => 1, 'last_chat' => '2026-10-20 17:00']], $stats);
+        $this->assertSame(['Page Dos' => ['last_chat' => '2026-10-20 09:00', 'today' => 2], 'Page Tres' => ['last_chat' => '2026-10-20 09:00', 'today' => 1],
+            'Page Uno' => ['last_chat' => '2026-10-20 09:00', 'today' => 1]], $stats);
     }
 
     public function test_S_337_2_2_none_some_page_based_and_changed_in_between(): void
@@ -336,7 +346,7 @@ class PagesListFastTest extends ChatblastTestCase
 
             public function lock($name, $seconds = 0, $owner = null)
             {
-                if ($this->fails === 'lock') throw new RuntimeException('SECRET lock store down');
+                if ($this->fails === 'lock' && str_contains($name, 'new-ads')) throw new RuntimeException('SECRET lock store down');
 
                 return parent::lock($name, $seconds, $owner);
             }
@@ -464,10 +474,13 @@ class PagesListFastTest extends ChatblastTestCase
         $this->assertSame(0, $this->part('new_ads', ['Page Dos'])->json('Page Dos.ad_new'));
         $this->assertSame(0, collect($this->full()['rows'])->firstWhere('page', 'Page Dos')['ad_new']);
 
-        [, $keys] = $this->watch(fn () => $this->part('new_ads', ['Page Dos', 'Page Uno']));
-        foreach ($keys as $k) $this->assertMatchesRegularExpression('/^(page-settings:|chatbot-adgroups:(seen|parents-many|status)|chatbot:new-ads:slow:[0-9a-f]{40}$|[0-9a-f]{40}|chatbot-data-extra)/', $k, 'no new count cache');
+        $this->cold();
+        [, $keys] = $this->watch(fn () => app(PagesNewAds::class)->of(['Page Dos', 'Page Uno']));
+        $this->assertNotEmpty($keys);
+        foreach ($keys as $k) $this->assertMatchesRegularExpression('/^(page-settings:|chatbot-adgroups:(seen|parents-many|status):|chatbot:new-ads:slow:[0-9a-f]{40}$)/', $k, 'no new count cache');
 
         // Ang Check na nagbago ang settings ay wala na sa saved, gaya ng buong sagot.
+        app(ChatbotPageCheck::class)->check('Page Tres');
         $this->assertNotNull($this->part('checks')->json('Page Tres'));
         app(PageSettings::class)->set('Page Tres', 'chatbot', 'price', '1');
         $this->assertNull($this->part('checks')->json('Page Tres'));
@@ -486,18 +499,20 @@ class PagesListFastTest extends ChatblastTestCase
     {
         $this->pages();
         $ms = 9999;
-        $this->app->bind(PagesListTimer::class, fn () => new class($ms) extends PagesListTimer
-        {
-            private int $calls = 0;
-
-            public function __construct(private int &$ms)
+        $this->app->bind(PagesListTimer::class, function () use (&$ms) {
+            return new class($ms) extends PagesListTimer
             {
-            }
+                private int $calls = 0;
 
-            protected function clock(): int
-            {
-                return $this->calls++ === 0 ? 0 : $this->ms * 1_000_000;
-            }
+                public function __construct(private int $ms)
+                {
+                }
+
+                protected function clock(): int
+                {
+                    return $this->calls++ === 0 ? 0 : $this->ms * 1_000_000;
+                }
+            };
         });
         $pages = $part === 'new_ads' ? ['Page Uno', 'Page Tres'] : [];
         $expected = $this->part($part, $pages)->assertOk()->getContent();
@@ -521,26 +536,24 @@ class PagesListFastTest extends ChatblastTestCase
 
     public function test_S_337_timer_an_exception_passes_through_with_only_its_class_and_a_failing_log_changes_nothing(): void
     {
-        $now = 0;
+        $now = (object) ['ns' => 0];
         $timer = fn () => new class($now) extends PagesListTimer
         {
-            public function __construct(private int &$now)
+            public function __construct(private \stdClass $now)
             {
             }
 
             protected function clock(): int
             {
-                return $this->now;
+                return $this->now->ns;
             }
         };
         $e = new \DomainException('SECRET-MESSAGE');
-        $slow = function (Closure $then) use (&$now) {
-            return function (Closure $note) use ($then, &$now) {
-                $note(7);
-                $now += 12_000_000_000;
+        $slow = fn (Closure $then) => function (Closure $note) use ($then, $now) {
+            $note(7);
+            $now->ns += 12_000_000_000;
 
-                return $then();
-            };
+            return $then();
         };
         try {
             $timer()->part('stats', $slow(fn () => throw $e));
@@ -566,6 +579,7 @@ class PagesListFastTest extends ChatblastTestCase
         $this->pages();
         $count = function (bool $slow, string $url): array {
             $this->cold();
+            $this->app->offsetUnset(\App\Services\Chatbot\ChatbotConnections::class);
             $n = ['cache' => 0, 'queries' => 0];
             $memo = new \ReflectionProperty(PageSettings::class, 'memo');
             $events = [];

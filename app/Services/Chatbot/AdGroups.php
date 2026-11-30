@@ -779,6 +779,28 @@ class AdGroups
         return count(array_filter(array_keys($rest), fn ($ad) => $this->adRow((string) $ad, null, $rest[$ad], $status['ads'][(string) $ad] ?? null)['new']));
     }
 
+    /** Ang tinatawag bago ang bawat basa ng newUnassigned() sa database (spec 337); null = walang hangganan, gaya ng dati. */
+    private ?\Closure $beforeRead = null;
+
+    /**
+     * Ang newUnassigned() na may hangganan: ang $beforeRead ay tumatakbo bago ang bawat basa sa database (hal. ang natitirang
+     * oras), at ang timeout ng database ay itinatapon, hindi itinuturing na walang table.
+     */
+    public function newUnassignedWithin(string $page, \Closure $beforeRead): int
+    {
+        $this->beforeRead = $beforeRead;
+        try {
+            return $this->newUnassigned($page);
+        } finally {
+            $this->beforeRead = null;
+        }
+    }
+
+    private function beforeRead(): void
+    {
+        if ($this->beforeRead !== null) ($this->beforeRead)();
+    }
+
     /** Ang mga nakitang ad na wala sa group: hindi ang ad mismo, hindi ang ad set nito, hindi ang campaign nito. */
     private function uncovered(array $seen, array $index, array $parents): array
     {
@@ -840,10 +862,12 @@ class AdGroups
             $out = [];
             foreach (['ad_catalog', 'ads_manager_reports'] as $table) {
                 foreach (array_chunk(array_values(array_diff($ads, array_keys($out))), 500) as $chunk) {
+                    $this->beforeRead();
                     try {
                         $rows = DB::table($table)->whereIn('ad_id', $chunk)->where(fn ($w) => $w->whereNotNull('ad_set_id')->orWhereNotNull('campaign_id'))
                             ->groupBy('ad_id')->selectRaw('ad_id, MAX(ad_set_id) AS s, MAX(campaign_id) AS c')->get();
-                    } catch (QueryException) {
+                    } catch (QueryException $e) {
+                        if ($this->beforeRead !== null && ResponseSpeed::isTimeout($e)) throw $e;
                         continue 2;
                     }
                     foreach ($rows as $r) {
@@ -957,14 +981,17 @@ class AdGroups
     {
         $ads = array_values(array_unique(array_filter(array_map('strval', $ads), fn ($a) => preg_match('/^\d{1,64}\z/', $a))));
         sort($ads, SORT_STRING);
+        if ($ads) $this->beforeRead();
         if (!$ads || !\Illuminate\Support\Facades\Schema::hasTable('ads_manager_reports')) return ['as_of' => null, 'ads' => []];
 
         return Cache::remember('chatbot-adgroups:status:' . sha1(implode(',', $ads)), self::STATUS_TTL, function () use ($ads) {
+            $this->beforeRead();
             $active = "(LOWER(TRIM(COALESCE(campaign_delivery, ''))) LIKE 'active%' AND LOWER(TRIM(COALESCE(ad_set_delivery, ''))) LIKE 'active%')";
             $days = DB::table('ads_manager_reports')->whereIn('ad_id', $ads)->whereNotNull('day')->groupBy('ad_id')
                 ->selectRaw("ad_id, MIN(day) AS first_day, MAX(day) AS last_day, MAX(CASE WHEN amount_spent_php > 0 THEN day END) AS last_spend, MIN(CASE WHEN NOT $active THEN day END) AS first_off")
                 ->get()->keyBy(fn ($r) => (string) $r->ad_id);
             if ($days->isEmpty()) return ['as_of' => null, 'ads' => []];
+            $this->beforeRead();
             $latest = DB::table('ads_manager_reports as a')
                 ->joinSub(DB::table('ads_manager_reports')->whereIn('ad_id', $ads)->whereNotNull('day')->groupBy('ad_id')->selectRaw('ad_id, MAX(day) AS d'), 'm', fn ($j) => $j->on('a.ad_id', '=', 'm.ad_id')->on('a.day', '=', 'm.d'))
                 ->groupBy('a.ad_id')
@@ -1014,12 +1041,14 @@ class AdGroups
         };
         $pageId = $this->settings->get($page, 'botcake', 'page_id');
         if ($pageId !== null && $pageId !== '') {
+            $this->beforeRead();
             // Isang row kada ad + customer (ang JSON ng payload ay binabasa ng database, mysql/pgsql/sqlite).
             BotcakeChat::active()->where('page_id', $pageId)->where('received_at', '>=', $since)->whereNotNull('payload->ad_id')
                 ->selectRaw('psid, MAX(received_at) as last_at, MIN(received_at) as first_at')->addSelect('payload->ad_id as ad')
                 ->groupBy('payload->ad_id', 'psid')->toBase()->get()->each(fn ($r) => $add($r->ad, $r->psid, $r->last_at, $r->first_at));
         }
         $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
+        $this->beforeRead();
         BotcakePsid::ofPage($pageId, fn ($q) => $q->whereRaw("LOWER($trim(page)) = ?", [$this->settings->pageKey($page)]))->whereNotNull('ad_id')->where('ad_id', '<>', '')
             ->where(fn ($w) => $w->where('last_interactive_at', '>=', $since)->orWhere('first_seen_at', '>=', $since))
             ->toBase()->get(['psid', 'ad_id', 'last_interactive_at', 'first_seen_at'])
