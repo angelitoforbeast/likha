@@ -25,7 +25,7 @@
       // Whether the complete answer of the selected range is on the screen (also one without rows). Before that, no
       // rows, items, totals or counts are shown: they would be zeros, or those of other dates.
       hasNumbers(){
-        return this.shownQs !== '' && this.shownQs === this.rangeQs() && !this.calculating && !this.loadError;
+        return this.shownQs === this.rangeQs() && !this.calculating && !this.loadError;
       },
 
       // A new load: any older one, and its asking, stops.

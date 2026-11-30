@@ -162,7 +162,9 @@ class InstantSpeedTest extends SavedDaysTestCase
             $report[] = sprintf('%s: numbers after (with the pauses) %s (%d opens); one request: %s (%d requests)', $what, $say($opens), count($opens), $say($times), count($times));
         };
         config(['owner_private.files' => false]);
-        $wait('the first open, with nothing saved', $query, fn () => Cache::flush());
+        $wait('the first open of 30 days, with nothing saved', $query, fn () => Cache::flush());
+        // The longest default range of /item: the first day of last month to today.
+        $wait('the first open of 62 days, with nothing saved', ['start_date' => '2026-09-29', 'end_date' => self::TODAY], fn () => Cache::flush());
         $names = ['1 x Item 0', '1 x Item 1', '1 x Item 2'];
         $wait('after an alias change, with a new last day', ['start_date' => self::START, 'end_date' => self::TODAY], function () use ($query, $names) {
             Cache::flush();

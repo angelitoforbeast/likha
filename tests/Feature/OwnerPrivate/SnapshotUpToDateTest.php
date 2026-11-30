@@ -407,6 +407,22 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->assertSame(202, $this->poll($query, '999999999999999999')->getStatusCode());
     }
 
+    public function test_S_334_9_7_the_start_of_an_update_is_the_servers(): void
+    {
+        // An id that is a little too high: a read of others comes in between, before the update's real reads.
+        [$query, $since] = $this->changedToday();
+        [$ticket, $days] = explode('.', $since);
+        Cache::forget('owner_private:days:wanted');
+        $high = ($ticket + 1) . '.' . $days;
+        $this->poll($query, $high)->assertStatus(202);
+        SummaryDays::adsChanged(['2026-11-25']);
+        (new SummaryDays())->load(['ads' => ['2026-11-25']], 60.0, PHP_INT_MAX);
+        $this->assertSame($ticket + 1, Cache::get(self::entryKey('ads', '2026-11-25'))['n'], 'the case itself');
+        $this->warm();
+        SummaryDays::ordersChanged([self::TODAY]);
+        $this->assertNewer($this->poll($query, $high), false, 'a read of others, and a high id');
+    }
+
     public function test_S_334_9_7_no_newer_answer_is_saved_after_the_age_limit_with_old_groups_or_after_a_failed_part(): void
     {
         [$query, $since] = $this->changedToday();
@@ -441,7 +457,10 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         SummaryDays::ordersChanged([self::TODAY]);
         $this->assertNewer($this->poll($query, $since), true, 'the next update is complete');
 
-        // All days have the same old groups: they can show, but not be saved. With mixed ones there are no rows.
+        // All days have the same old groups, also when one update has read all of them: they can show, but not be
+        // saved. With mixed ones there are no rows.
+        $since = $this->open($query + ['refresh' => 1])->assertOk()->json('update.since');
+        $this->warm();
         DB::table('item_type_mappings')->insert(['item_name' => '1 x Zorblat Lamp', 'item_type' => 'Lamp Family', 'created_at' => now(), 'updated_at' => now()]);
         $this->assertNewer($this->poll($query, $since), false, 'old alias groups');
         (new SummaryDays())->load(['orders' => [self::END]], 60.0, PHP_INT_MAX);
@@ -552,6 +571,40 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->warm();
         $this->assertNull(Cache::get($done));
         $this->assertNewer($this->poll($query, $since), false);
+    }
+
+    public function test_S_334_9_7_an_update_is_kept_once_and_only_when_it_was_short(): void
+    {
+        $need = ['ads' => ['2026-11-25']];
+        $label = 'a range';
+        $done = fn () => Cache::get('owner_private:days:done:' . md5($label));
+        $loaded = ['missing' => [], 'failed' => false, 'tickets' => [], 'need' => $need, 'start' => ['missing' => $need, 'tickets' => [], 'need' => $need]];
+        $entry = function () use ($label, $need): array {
+            SummaryDays::want($label, $need, '100.', 100);
+
+            return SummaryDays::wanted()[$label];
+        };
+        $first = $entry();
+        $this->assertTrue(SummaryDays::ran($label, $first, $loaded, [101]));
+        $this->assertSame(['from' => 100, 'reads' => [101]], $done());
+        // Its entry comes back (two processes wrote the list), and another read under it: the list stays as it was.
+        $this->assertTrue(SummaryDays::ran($label, ['reads' => [90]] + $first, $loaded, [150]));
+        $this->assertSame(['from' => 100, 'reads' => [101]], $done());
+
+        // A longer update than 15 minutes has none, and the older list doesn't fit its rows.
+        Cache::flush();
+        $this->assertNull($done());
+        $late = $entry();
+        $this->later(15, 1);
+        $this->assertTrue(SummaryDays::ran($label, $late, $loaded, [102]));
+        $this->assertNull($done());
+        Cache::flush();
+        $short = $entry();
+        $this->later(15);
+        $this->assertTrue(SummaryDays::ran($label, $short, $loaded, [103]));
+        $this->assertSame([103], $done()['reads']);
+        $this->later(15, 1);
+        $this->assertNull($done(), 'and the list is gone after another 15 minutes');
     }
 
     public function test_S_334_9_7_without_the_servers_list_of_reads_nothing_newer_is_saved(): void

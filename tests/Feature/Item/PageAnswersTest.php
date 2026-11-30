@@ -183,6 +183,8 @@ class PageAnswersTest extends ItemPagesTestCase
         $this->assertSame([3, ['A']], [end($out)['fetches'], end($out)['names']]);
         $out = $run([self::calculating(4), self::fresh()], ['load', 'hide', 'pass:3600', 'show', 'pass:4']);
         $this->assertSame([2, ['A']], [end($out)['fetches'], end($out)['names']]);
+        $out = $run([self::calculating(4), self::calculating(4), self::fresh()], ['load', 'wait:3600', 'pass:4']);
+        $this->assertSame([3, ['A']], [end($out)['fetches'], end($out)['names']], 'the computer slept for an hour');
         $out = $run([self::calculating(4), self::fresh()], ['load', 'timers', 'timers']);
         $this->assertSame([['A'], 0], [end($out)['names'], end($out)['counting']], 'nothing counts when the numbers are there');
     }
@@ -203,8 +205,8 @@ class PageAnswersTest extends ItemPagesTestCase
 
         $out = $run([$old, self::fresh('New') + ['hold' => 'a']], ['load', 'pass:5', 'pass:900', 'release:a', 'pass:60']);
         $this->assertSame([2, ['New']], [end($out)['fetches'], end($out)['names']], 'a request on its way may end');
-        $out = $run([$old, $wait(9) + ['hold' => 'a']], ['load', 'pass:5', 'pass:900', 'release:a', 'pass:60']);
-        $this->assertSame([2, 'Could not update. Numbers as of 2026-11-29 10:00.'], [end($out)['fetches'], end($out)['text']]);
+        $out = $run([$old, $wait(4), $wait(9) + ['hold' => 'a']], ['load', 'pass:5', 'pass:5', 'pass:900', 'release:a', 'pass:60']);
+        $this->assertSame([3, 'Could not update. Numbers as of 2026-11-29 10:00.'], [end($out)['fetches'], end($out)['text']], 'a late 202 ends it, also with progress');
 
         // An open window pauses the time and the asking, also when it opens during a request.
         $out = $run([$old, $wait(4) + ['hold' => 'a'], self::fresh('New')], ['load', 'pass:5', 'pass:100', 'note', 'pass:3600', 'release:a', 'pass:3600', 'note-close', 'pass:6']);
