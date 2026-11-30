@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\OwnerPrivate;
 
+use App\Services\OwnerPrivate\SnapshotRecords;
 use App\Services\OwnerPrivate\SummaryDays;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
@@ -80,8 +81,12 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
 
         // The stored rows are exactly the sent ones, and the snapshot has and shows their time.
         $payload = $this->payload();
-        $this->assertEquals($res->json('rows'), $payload['rows']);
-        $this->assertSame(['updated_at' => '2026-11-29 10:00', 'sent_at' => '2026-11-29 10:00'], $payload['update']);
+        $record = Cache::get('owner_private:snapshot:' . \App\Models\User::where('email', 'ceo-view@example.test')->value('id'))[$u['snapshot']['id']];
+        $this->assertSame($res->json('rows'), json_decode($payload['rows_json'], true), 'every digit and key');
+        $this->assertSame($record['rows'], SnapshotRecords::hash(json_decode($payload['rows_json'], true)), 'the hashed ones');
+        $this->assertEqualsWithDelta($res->json('rows'), $payload['rows'], 1e-9, 'also for the code before this, in a json column');
+        $this->assertEquals(['updated_at' => '2026-11-29 10:00', 'sent_at' => '2026-11-29 10:00'], $payload['update']);
+        $this->assertSame([153, 'ceo'], [array_sum(array_map('count', $record['days'])), $record['view']['view_as']], 'each day\'s ticket and time');
         Schema::create('tasks', function (Blueprint $t) {
             $t->id();
             $t->unsignedBigInteger('user_id')->nullable();
@@ -89,7 +94,8 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
             $t->timestamps();
         });
         $this->withoutVite()->get('/owner/private/snapshots/' . $saved->json('id'))->assertOk()
-            ->assertSee('Numbers as of')->assertSee('2026-11-29 10:00');
+            ->assertSee('Numbers as of')->assertSee('2026-11-29 10:00')
+            ->assertViewHas('payload', fn (array $p) => $p['rows'] === $res->json('rows'));
 
         $this->later(4, 59);
         $this->save($body)->assertOk();
@@ -155,10 +161,10 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $beta = array_column($res->json('rows'), null, 'page_key')['pahina beta'];
         $this->assertSame('  two spaces on both sides  ', $beta['rts_comment'], 'the case needs a text that the request middleware would change');
         $this->save($this->body($res))->assertOk();
-        $this->assertSame($res->json('rows'), $this->payload()['rows']);
+        $this->assertSame($res->json('rows'), json_decode($this->payload()['rows_json'], true));
 
         // A browser writes 1500 for 1500.0, 1000000000000000 for 1.0e+15 and 0 for -0.0, and orders number keys first.
-        $hash = fn (array $rows) => \App\Services\OwnerPrivate\SnapshotRecords::hash($rows);
+        $hash = fn (array $rows) => SnapshotRecords::hash($rows);
         $this->assertSame($hash([['a' => 1.0e15]]), $hash([['a' => 1000000000000000]]));
         $this->assertSame($hash([['a' => 1500.0, 'b' => -0.0, 'c' => ['x' => 1, '2' => 0.1]]]), $hash([['b' => 0, 'a' => 1500, 'c' => ['2' => 0.1, 'x' => 1]]]));
         foreach ([[['a' => 1500.5]], [['a' => '1500']], [['a' => 1501]], [['a' => true]], [['a' => null]], [['b' => 1500]], [['a' => [1500]]], [['a' => 1500], []], ['a' => 1500]] as $other) {
@@ -177,9 +183,28 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         ]]))->assertOk();
         $p = $this->payload();
         $this->assertSame(['2026-11-22', self::END, null, 'ceo'], [$p['start_date'], $p['end_date'], $p['partial_date'], $p['view_as']]);
-        $this->assertSame(['updated_at' => '2026-11-29 10:00', 'sent_at' => '2026-11-29 10:00'], $p['update']);
+        $this->assertEquals(['updated_at' => '2026-11-29 10:00', 'sent_at' => '2026-11-29 10:00'], $p['update']);
         $row = DB::table('owner_private_snapshots')->first();
         $this->assertSame([count($res->json('rows')), null], [(int) $row->rows_count, $row->partial_date]);
+    }
+
+    public function test_S_334_9_3_a_snapshot_from_before_still_shows_its_rows(): void
+    {
+        Schema::create('tasks', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('user_id')->nullable();
+            $t->string('status')->nullable();
+            $t->timestamps();
+        });
+        $this->actingAs($this->user('CEO', 'ceo-view@example.test'));
+        $rows = [['page_name' => 'Pahina Alpha', 'orders' => 3]];
+        foreach ([[], ['rows_json' => 'cut off'], ['rows_json' => null]] as $extra) {
+            $id = DB::table('owner_private_snapshots')->insertGetId([
+                'snapshot_at' => now(), 'start_date' => self::END, 'end_date' => self::END, 'payload' => json_encode(['rows' => $rows] + $extra),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $this->withoutVite()->get("/owner/private/snapshots/$id")->assertOk()->assertSee('Pahina Alpha')->assertDontSee('Numbers as of');
+        }
     }
 
     public function test_S_334_9_4_old_updating_newer_failed_and_incomplete_answers_get_no_id(): void

@@ -59,8 +59,10 @@ class OwnerPrivateSnapshotsController extends Controller
             default => null,
         };
         if ($why !== null) return response()->json(['ok' => false, 'message' => 'Snapshot not saved. ' . $why], 422);
+        // rows_json is exactly what was hashed, and what the snapshot shows. A MySQL json column changes the last digit
+        // of some numbers (and the order of keys) in rows, but nothing in a text. rows stays for the code before this.
         $payload = [
-            'rows' => $rows, 'start_date' => $view['start'], 'end_date' => $view['end'], 'partial_date' => $view['partial'],
+            'rows' => $rows, 'rows_json' => json_encode($rows, JSON_THROW_ON_ERROR), 'start_date' => $view['start'], 'end_date' => $view['end'], 'partial_date' => $view['partial'],
             'view_as' => $view['view_as'], 'update' => ['updated_at' => $record['updated_at'], 'sent_at' => $record['sent_at']],
         ] + $validated['payload'];
 
@@ -127,6 +129,8 @@ class OwnerPrivateSnapshotsController extends Controller
         if (!$snapshot) abort(404, 'Snapshot not found');
 
         $payload = json_decode($snapshot->payload ?? '{}', true) ?: [];
+        $rows = json_decode($payload['rows_json'] ?? '', true);   // snapshots from before spec 334 don't have it
+        if (is_array($rows)) $payload['rows'] = $rows;
 
         return view('owner.private-snapshot-show', [
             'snapshot' => $snapshot,
