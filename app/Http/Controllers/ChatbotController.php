@@ -108,8 +108,10 @@ class ChatbotController extends Controller
         // Ang settings ng lahat ng page sa isang basa (cache, saka isang query para sa wala roon): ang get() kada page sa
         // ibaba ay mula na sa memo, hindi isang basa o query kada page.
         $this->settings->preload($pages);
-        // Ang oras ng huling image check na walang pagbabago (spec 333: sa cache lang), sa isang basa.
-        $imageChecks = app(\App\Services\Chatbot\ImageFlow::class)->lastChecks($pages);
+        // Ang oras ng huling image check na walang pagbabago (spec 333: sa cache lang), sa isang basa, at ng mga page na may
+        // image check lang: walang badge ang iba, at walang basa kung wala kahit isa.
+        $imageChecks = app(\App\Services\Chatbot\ImageFlow::class)->lastChecks($byPage->flatten(1)
+            ->filter(fn ($s) => $s->provider === 'botcake' && $s->key === \App\Services\Chatbot\ImageFlow::CHECK_KEY)->pluck('page_name')->all());
         // Ang Check: ang naka-cache lang, sa isang basa (ang wala pa ay kinukuha ng page sa /chatbot/check, dalawa nang sabay).
         $check = app(ChatbotPageCheck::class);
         $checks = $check->cachedMany($pages, $check->prints());
