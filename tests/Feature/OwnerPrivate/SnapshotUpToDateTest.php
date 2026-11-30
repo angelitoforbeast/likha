@@ -7,6 +7,7 @@ use App\Services\OwnerPrivate\SummaryDays;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -694,6 +695,26 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->assertNewer($this->open($query + ['asked' => $asked]), false);
     }
 
+    public function test_S_334_9_12_the_warm_reads_the_list_again_while_it_holds_the_lock_of_the_range(): void
+    {
+        $query = $this->ready('ceo-7');
+        $this->later(1);
+        SummaryDays::ordersChanged([self::END]);
+        $this->open($query)->assertOk();
+        $held = [];
+        $on = true;
+        Event::listen(\Illuminate\Cache\Events\CacheHit::class, function ($e) use (&$held, &$on) {
+            if (!$on || $e->key !== 'owner_private:days:wanted') return;
+            $lock = SummaryDays::lock(self::SECOND_LABEL);
+            $free = $lock->get();
+            if ($free) $lock->release();
+            $held[] = !$free;
+        });
+        (new SummaryDays())->warm(240);
+        $on = false;
+        $this->assertSame([false, true], array_slice($held, 0, 2), 'the copy of the list, then the entry under the lock');
+    }
+
     public function test_S_334_9_12_a_new_update_between_the_warms_copy_of_the_list_and_the_lock_is_the_one_that_is_read(): void
     {
         $query = $this->ready('ceo-7');
@@ -908,6 +929,37 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
             }
         } finally {
             ini_set('serialize_precision', $old);
+        }
+    }
+
+    /**
+     * The size of a large snapshot: the rows are once in the request and twice in what is stored. Outside production,
+     * with made-up rows. With OWNER_PRIVATE_334_SIZE=1 it prints the sizes.
+     */
+    public function test_S_334_9_13_a_large_snapshot_keeps_both_copies_of_its_rows(): void
+    {
+        $query = $this->ready('ceo-7');
+        $row = $this->open($query)->assertOk()->json('rows.0');
+        $this->assertGreaterThan(50, count($row), 'a real row');
+        $view = ['start' => self::END, 'end' => self::END, 'partial' => null, 'view_as' => 'ceo'];
+        $note = fn (int $length) => mb_substr(str_repeat("Ni\u{00F1}a said \"ok\" \u{1F44D} at 10:00\n", intdiv($length, 20) + 1), 0, $length);
+        foreach ([[150, 0], [150, 1000], [300, 2000]] as [$pages, $length]) {
+            $rows = [];
+            for ($i = 0; $i < $pages; $i++) {
+                $rows[] = ['page_name' => "Pahina $i", 'page_key' => "pahina $i"] + array_fill_keys(['action_comment', 'claude_action', 'ceo_action', 'rts_comment'], $note($length)) + $row;
+            }
+            $sent = json_decode(response()->json($rows)->getContent(), true);
+            $record = SnapshotRecords::add((int) auth()->id(), $view, [], '2026-11-29 10:00', $rows);
+            $body = ['start_date' => self::END, 'end_date' => self::END, 'view_as' => 'ceo', 'snapshot' => $record['id'], 'payload' => ['cols' => [], 'rows' => $sent]];
+            $this->save($body)->assertOk();
+            $stored = (string) DB::table('owner_private_snapshots')->orderByDesc('id')->value('payload');
+            $payload = json_decode($stored, true);
+            $this->assertSame($sent, json_decode($payload['rows_json'], true));
+            $this->assertCount($pages, $payload['rows']);
+            // What a browser sends: JSON.stringify leaves these characters as they are.
+            $request = strlen(json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            $this->assertGreaterThan(2 * $request, strlen($stored), 'both copies, with the escapes of the second one');
+            if (getenv('OWNER_PRIVATE_334_SIZE') === '1') fwrite(STDERR, sprintf("%d pages, 4 notes of %d characters: request %.2f MB, stored %.2f MB\n", $pages, $length, $request / 1e6, strlen($stored) / 1e6));
         }
     }
 

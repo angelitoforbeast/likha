@@ -64,6 +64,9 @@ class HoldAnswerTest extends ItemPagesTestCase
         $out = [];
         preg_match_all('/x-text="([^"]*holdText\([^"]*)"/', $html, $m);
         foreach (array_unique($m[1]) as $i => $text) $out["hold $i"] = html_entity_decode($text);
+        // The new layouts show it in its own line: the condition of that line.
+        preg_match_all('/x-if="([^"]*)"[^>]*>\s*<div class="il-sub"[^>]*x-text="[^"]*holdText\(/', $html, $m);
+        foreach (array_unique($m[1]) as $i => $if) $out["line $i"] = html_entity_decode($if);
         preg_match_all('/x-text="([^"]*holdEmptyText\([^"]*)"/', $html, $m);
         foreach (array_unique($m[1]) as $i => $text) $out["empty $i"] = html_entity_decode($text);
 
@@ -93,6 +96,8 @@ class HoldAnswerTest extends ItemPagesTestCase
                 if (($state['vars']['itemGroups'] ?? null) === []) continue;   // no item, so no cell
                 $this->assertStringContainsString($hold, (string) $text, "$what: $k");
                 if ($hold !== '2') $this->assertDoesNotMatchRegularExpression('/\d/', (string) $text, "$what: $k is never a number");
+            } elseif (str_starts_with($k, 'line')) {
+                if (($state['vars']['itemGroups'] ?? null) !== []) $this->assertTrue($text, "$what: the line with an unknown HOLD shows");
             } elseif ($empty !== null) {
                 $this->assertSame($empty, $text, "$what: $k");
             }
@@ -211,6 +216,7 @@ class HoldAnswerTest extends ItemPagesTestCase
     {
         $html = $this->html($url);
         $out = $this->item($html, [['body' => ['ok' => true, 'items' => []]]], ['load', 'copy', 'copy-item:1 x Lamp']);
+        if (str_contains($html, 'class="il-sub" title="Pieces ordered')) $this->assertSame(false, $out[0]['evals']['line 0'], 'no line with a known 0');
         $this->assertSame(['loaded', ['1 x Lamp' => 0], '', []], [($out[0]['vars']['holdState'] ?? null), self::holds($out[0]), ($out[0]['vars']['holdNote'] ?? null), $out[2]['alerts']]);
         $this->assertStringContainsString("1 x Lamp\t0\t", $out[2]['copied'][0], 'a known 0');
         $this->assertStringContainsString("1 x Lamp\tHOLD 0", $out[2]['copied'][1]);
@@ -222,7 +228,7 @@ class HoldAnswerTest extends ItemPagesTestCase
         $out = $this->item($html, [['body' => $real]], ['load']);
         $this->assertSame(['loaded', ''], [($out[0]['vars']['holdState'] ?? null), ($out[0]['vars']['holdNote'] ?? null)]);
         $this->assertEquals(array_column($real['items'], 'total_hold', 'item_name'), self::holds($out[0]));
-        $this->assertSame(6, count($real['items']));
+        $this->assertSame(5, count($real['items']), 'no name and 0 are both —');
         $this->assertSame(2, self::holds($out[0])['1 x Lamp']);
     }
 
