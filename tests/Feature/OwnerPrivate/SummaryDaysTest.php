@@ -54,8 +54,11 @@ class SummaryDaysTest extends SummaryDaysTestCase
         $this->assertContains($day, $dates, $msg);
         $this->assertSame([], array_values(array_diff($dates, [$day, $next])), $msg);
     }
+
+    /** The warm, with the page's default range asked for (spec 332: it reads only ranges a page asked for). */
     private function warm(): void
     {
+        SummaryDays::want(SummaryDays::label(self::START, self::END, null), SummaryDays::need(self::START, self::END));
         $this->artisan('owner-private:warm')->assertSuccessful();
     }
 
