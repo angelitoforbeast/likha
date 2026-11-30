@@ -124,11 +124,11 @@ $queries = [];
 DB::listen(function ($e) use (&$queries) { $queries[] = [$e->sql, $e->time, $e->bindings]; });
 
 // The new ads calculations of this process: [page, start, end], to see if two processes ever calculate one page at once.
-$calculated = [];
+$calculated = new ArrayObject;
 if ($new) {
     $app->bind(AdGroups::class, fn ($app) => new class($app->make(PageSettings::class), $calculated) extends AdGroups
     {
-        public function __construct(PageSettings $settings, private array &$calculated)
+        public function __construct(PageSettings $settings, private ArrayObject $calculated)
         {
             parent::__construct($settings);
         }
@@ -201,7 +201,10 @@ $saveKeys = fn () => file_put_contents($keysFile, json_encode(array_values(array
 $cmd = $argv[1] ?? '';
 
 if ($cmd === 'worker') {
-    $answer = fn (array $a) => print(json_encode($a) . "\n") && flush();
+    $answer = function (array $a): void {
+        echo json_encode($a) . "\n";
+        flush();
+    };
     $answer(['ready' => true, 'new' => $new]);
     while (($line = fgets(STDIN)) !== false) {
         $in = json_decode($line, true);
@@ -210,7 +213,7 @@ if ($cmd === 'worker') {
                 'prepare' => [$prepare($in['state']), 'ok' => true],
                 'keys' => [$saveKeys(), 'ok' => true],
                 'ad_pages' => ['pages' => $adPages()],
-                'calculated' => [$out = $calculated, $calculated = [], 'list' => $out],
+                'calculated' => ['list' => $calculated->exchangeArray([])],
                 'disconnect' => [DB::disconnect(), 'ok' => true],
                 'flush_status' => [DB::statement('FLUSH STATUS'), 'ok' => true],
                 'connections' => ['max' => (int) DB::selectOne("SHOW GLOBAL STATUS LIKE 'Max_used_connections'")->Value],
