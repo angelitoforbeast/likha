@@ -61,10 +61,11 @@ class AdsDailyOutputPerformanceTest extends AdsDailyOutputTestCase
         }
 
         // Data: the day's ads, the 14-day spend moves, the 14-day budget moves, ad_catalog, page_item_settings, and
-        // (spec 268) daily_page_primary_item and page_settings. Plus the table checks. The same number for another day.
+        // (spec 268) daily_page_primary_item and page_settings, which is read by the stored page names, so after one small
+        // read of those names (spec 333). Plus the table checks. The same number for another day.
         $isSchema = fn ($q) => str_contains($q['sql'], 'sqlite_master') || str_contains($q['sql'], 'pragma') || str_contains($q['sql'], 'information_schema');
         $data = array_values(array_filter($queries, fn ($q) => ! $isSchema($q)));
-        $this->assertCount(7, $data, implode("\n", array_column($data, 'sql')));
+        $this->assertCount(8, $data, implode("\n", array_column($data, 'sql')));
         $this->assertCount(count($queries), $other);
 
         // Spec 268: the main items are read for the listed pages by page_key and a bounded ts_date range (D-14..D,
@@ -75,8 +76,12 @@ class AdsDailyOutputPerformanceTest extends AdsDailyOutputTestCase
         $this->assertStringContainsString('"ts_date" between ? and ?', $primary[0]['sql']);
         $this->assertSame(['page a', '2026-10-29', '2026-11-12'], $primary[0]['bindings']);
         $pictures = array_values(array_filter($data, fn ($q) => str_contains($q['sql'], '"page_settings"')));
-        $this->assertCount(1, $pictures);
-        $this->assertSame(['chatbot', 'picture', false, 'page a', '2026-11-12 19:00:00', '2026-11-11 23:59:59'], $pictures[0]['bindings']);
+        $this->assertCount(2, $pictures);
+        $this->assertSame('select "page_name" from "page_settings" group by "page_name"', $pictures[0]['sql']);
+        array_shift($pictures);
+        $this->assertStringContainsString('"page_name" in (?)', $pictures[0]['sql']);
+        $this->assertStringNotContainsString('LOWER(', $pictures[0]['sql']);
+        $this->assertSame(['chatbot', 'picture', false, 'Page A', '2026-11-12 19:00:00', '2026-11-11 23:59:59'], $pictures[0]['bindings']);
         foreach ([[$primary[0], 'daily_page_primary_item'], [$pictures[0], 'page_settings']] as [$q, $table]) {
             $plan = collect(DB::select('EXPLAIN QUERY PLAN '.$q['sql'], $q['bindings']))->pluck('detail')->implode("\n");
             $this->assertStringContainsString('SEARCH '.$table.' USING INDEX', $plan);
