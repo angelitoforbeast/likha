@@ -8,9 +8,10 @@
  */
 
 $root = str_replace('\\', '/', dirname(__DIR__, 2));
+$code = str_replace('\\', '/', getenv('PAGES337_CODE') ?: $root); // or the base commit's folder, to compare
 $path = rawurldecode((string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
 if (($_SERVER['REMOTE_ADDR'] ?? '') !== '127.0.0.1') exit('Local only.');
-if ($path !== '/' && is_file($root . '/public' . $path)) return false;
+if ($path !== '/' && is_file($code . '/public' . $path)) return false;
 
 $work = $root . '/storage/framework/testing/perf336';
 @mkdir($work . '/sessions', 0777, true);
@@ -24,15 +25,15 @@ foreach ([
     $_ENV[$k] = $_SERVER[$k] = $v;
 }
 
-require $root . '/vendor/autoload.php';
-$app = require $root . '/bootstrap/app.php';
+require $code . '/vendor/autoload.php';
+$app = require $code . '/bootstrap/app.php';
 $app->useEnvironmentPath($work); // no .env here
-if (is_file($root . '/bootstrap/cache/config.php')) exit('Refusing to run: the config is cached.');
+if (is_file($code . '/bootstrap/cache/config.php')) exit('Refusing to run: the config is cached.');
 $kernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
 $kernel->bootstrap();
 config(['cache.stores.file.path' => $work . '/cache', 'cache.stores.file.lock_path' => $work . '/cache', 'session.files' => $work . '/sessions',
-    'logging.channels.single.path' => $work . '/serve.log', 'view.compiled' => $work . '/views']);
-@mkdir($work . '/views', 0777, true);
+    'logging.channels.single.path' => $work . '/serve.log', 'view.compiled' => $work . '/views' . md5($code)]);
+@mkdir($work . '/views' . md5($code), 0777, true);
 
 $c = config('database.connections.mysql');
 $dir = $c['host'] === '127.0.0.1' && (string) $c['port'] === '3336' && $c['database'] === 'pages336'
@@ -40,8 +41,9 @@ $dir = $c['host'] === '127.0.0.1' && (string) $c['port'] === '3336' && $c['datab
 if (strcasecmp($dir, $root . '/storage/framework/testing/mysql336') !== 0) exit('Refusing to run: not the perf336 database.');
 
 Illuminate\Support\Facades\Http::preventStrayRequests();
-Illuminate\Support\Facades\Auth::setUser(App\Models\User::where('email', 'perf336@example.test')->firstOrFail());
 $request = Illuminate\Http\Request::capture();
+$app->instance('request', $request); // the session guard needs it
+Illuminate\Support\Facades\Auth::setUser(App\Models\User::where('email', 'perf336@example.test')->firstOrFail());
 $response = $kernel->handle($request);
 $response->send();
 $kernel->terminate($request, $response);

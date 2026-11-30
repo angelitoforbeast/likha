@@ -59,7 +59,9 @@ async function main() {
     const cdp = await Cdp.connect((await (await up('http://127.0.0.1:9377/json/version')).json()).webSocketDebuggerUrl);
     const shot = async (page, name) => {
         if (!shots) return;
-        const {data} = await page.send('Page.captureScreenshot', {format: 'png'});
+        // Only the chatbot panel: the header above it shows this computer's real disk space.
+        const clip = await page.ev(`(() => { const b = document.querySelector('#cbot').getBoundingClientRect(); return {x: 0, y: Math.max(0, b.top), width: Math.min(innerWidth, document.documentElement.clientWidth), height: Math.min(b.bottom, innerHeight) - Math.max(0, b.top), scale: 1}; })()`);
+        const {data} = await page.send('Page.captureScreenshot', {format: 'png', clip});
         writeFileSync(join(shots, name), Buffer.from(data, 'base64'));
     };
     const open = async (size = {width: 1400, height: 800}) => {
@@ -90,6 +92,13 @@ async function main() {
     await page.ev(`(() => { const b = document.querySelector('#cb-box'); window.__row = ${row(PAGE)}; __row.querySelector('.cb-pick').click(); __row.querySelector('td[data-key="price"] .cb-edit').click(); return true; })()`);
     await page.waitFor('!document.querySelector("#long").classList.contains("hidden")');
     await page.send('Input.insertText', {text: 'typed while the parts load '});
+    // The dialog saves by itself 0.8 s after the typing, and a save builds that page's row again, as it always did (when the
+    // save starts, and when its "Saved" mark goes away after 2.5 s). Only after that is the row marked and the parts let
+    // through, so a new row can only come from a part.
+    await page.waitFor(`__t.calls.includes('/chatbot/cell')`, 20000);
+    await sleep(4500);
+    const saved = await page.ev(`(() => { const r = ${row(PAGE)}, was = window.__row !== r; window.__row = r; return was; })()`);
+    check('control: the save of the typed text, not a part, built the row again', saved && (await look(page, PAGE)).today === 'Calculating...', [saved, await look(page, PAGE)]);
     const before = await page.ev(`({focus: document.activeElement.id || document.activeElement.tagName, text: document.activeElement.value})`);
     await page.ev(`__t.set({stats: 'pass', checks: 'pass'})`);
     await page.waitFor(`${row(PAGE)}.querySelector('td[data-today]').textContent !== 'Calculating...' && !${row(PAGE)}.querySelector('td[data-check]').innerText.startsWith('Calculating')`, 60000);
@@ -138,11 +147,14 @@ async function main() {
 
     // 4. A phone's width (390 px), with the parts held back and then failed.
     const phone = await open({width: 390, height: 800});
+    const toValues = () => phone.ev(`(() => { const b = document.querySelector('#cb-box'), td = b.querySelector('td[data-check]'); b.scrollLeft += td.getBoundingClientRect().left - b.getBoundingClientRect().left - 10; return true; })()`);
+    await toValues();
     await shot(phone, '337-4-phone-held-back.png');
     await phone.ev(`__t.set({stats: 'fail', checks: 'fail', new_ads: 'fail'})`);
     await phone.waitFor(`document.querySelectorAll('#list-parts button').length === 3`, 120000);
     const box = await phone.ev(`(() => { const b = document.querySelector('#list-parts').getBoundingClientRect(); return {left: b.left, right: b.right, wide: window.innerWidth, scroll: document.querySelector('#list-parts').scrollWidth <= Math.ceil(b.width)}; })()`);
     check('390 px: the failed-part lines fit the screen', box.left >= 0 && box.right <= box.wide && box.scroll, box);
+    await toValues();
     await shot(phone, '337-5-phone-failed.png');
 
     const errors = [page, failed, phone].flatMap(p => p.errors).filter(e => !/tailwind|alpine/i.test(e));
