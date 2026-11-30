@@ -1,6 +1,6 @@
 # Result: spec 334 /owner/private shows its last saved numbers at once, then updates them
 
-**Status:** done, with amendments 334-1 and 334-2 (nothing merged or deployed; checked on a local MySQL 8.0.42, but not on MySQL 8.4, Redis or in a real browser)
+**Status:** amendment 334-3 in progress. Before it: done, with amendments 334-1 and 334-2 (nothing merged or deployed; checked on a local MySQL 8.0.42, but not on MySQL 8.4, Redis or in a real browser)
 **Date:** 2026-11-30
 **Branch:** `feat/334-owner-private-instant` (cut from 548d702e)
 
@@ -722,6 +722,49 @@ Amendment 334-2. The independent re-review of 03051eb12db02f9eb339ef588ffef8760e
 Run the same related tests as before and compare failures with 548d702e. Don't run the full suite; I'll run it on the new combined versions. Heavy tests from other work are running, so run one test job at a time. No new setting, package or migration; stop if one is needed.
 
 **Report:** the pushed commit; each item as fixed, left out or wrong, with its test; every caller of these answers that you found, and what each now does with 202 and 503; old-tab behaviour; both pages' messages; measurements; anything unverified; and blocks or mistakes. The same reviewer will check it again.
+
+### Amendment 334-3 (word for word)
+
+Amendment 334-3 to fb215763b3dc00e9f9dd0e1bde050c3b3d29dc90. The third independent review found no blocker, and no server path that sends partial totals. Fix the points below in C:\mira\mira\projects\likha-wt334. Save this message word for word beside the earlier amendments. All earlier rules apply: no servers, no .env, push only your own branch, and no attribution lines. If a permission check denies a command, stop that part and report its exact text; never get the same result another way. Check each finding in the code first, and tell me if one is wrong. Write the failing tests first. (JS = owner/_summary_load_js.blade.php.)
+
+| # | Finding | Decision |
+|---|---|---|
+| A1 | While /item's first request, a retry or a date change is waiting, HOLD items can show 0 orders and 0 ad spend (index:3120, 3238; `_table_order`:54; `_table_sales`:66). JS clears `loadError` at the start, and `calculating` is set only when a 202 arrives. | Never show HOLD items, totals or zeros until a complete answer for **the shown range** has arrived. The reviewer suggests `this.shownQs !== this.rangeQs() \|\| this.calculating \|\| this.loadError` in `itemGroups()`. Check every other total, tile, tab, count, empty text, chart and export that can use empty rows, on both pages and both /item layouts. A complete answer with no rows still shows HOLD items. During a load for the same range, complete rows that are already on screen stay. Test while the first request, a retry and a date change are waiting, with HOLD loaded first and last. |
+| A2 | `newer` gives no snapshot id, so saving can keep failing in busy hours. Changes to past days during Refresh also cause this. | A `newer` answer may be saved **only if all of these are true on the server**: it's the final answer of a completed update; nothing is missing or failed, and no old alias groups are used; **every changed part-day was read by this update** (its ticket is above the update's ticket); and no part-day is past its age limit. It then gets the same record, user/range/filter/row checks and 10-minute limit as a fresh answer. The snapshot stores and shows its oldest time and the words `Newer changes came afterwards`. On the page, the state stays `newer`, never "Updated", with its profit sentence. Every other `newer` answer still has no id. Add **Load again** (the light load) to the `newer` line, and don't send staff to the full Refresh first. Test a change to an unread day (refused), to a day this update read (allowed), in a second update, after the age limit, with mixed aliases, and after a failed part; also a busy day with constant orders, where Save must become available after each completed update. Count the heavy reads too. Find any other way in which rows from different updates or parts could be saved together, and refuse it. |
+| A3 | The 5-minute no-progress stop counts only the waits, so slow requests can keep it going for much longer. | Count real visible time since the last progress, including requests. Pause it while the tab is hidden or an edit window is open. Apply it to all three pages. A request already in flight may finish normally, but no new one starts after the limit. Test slow replies. |
+| A4 | A killed web request can leave its 900 s range lock, and that range then can't be read. | Don't shorten the lock without proof. Add the effective PHP-FPM and web server limits to the read-only checks, and explain the safe choices. If the code can release a lock left by a process that's proven dead, describe that option but don't build it. |
+| A5 | While an update runs or after it fails, J&T days can use old and new sender mappings. | Keep the present reads. The labels must say it clearly: while this is possible, show `J&T numbers may mix old and new page mappings until the update is complete.` Show this only when the fingerprints actually differ. It never shows as "Updated" and can't be saved. |
+| A6 | With two overlapping recomputes and a crash, or a commit slower than 5 minutes followed by a crash, a wrong main item can remain. | Correct the result's claim and list this as a known limit, with the limits that correct it. Don't add separate marks for each writer. |
+| A7 | If a J&T or projection read fails, rows correctly go out with that whole part null, but the message doesn't say what's missing. | Keep the exception. The answer lists its empty parts from a fixed list. The page says `J&T numbers are unavailable` or `Projected RTS and Mira profit are unavailable` and shows "—", never 0. The time shown must not seem to cover that part. |
+| A8 | A reply built before a note was saved can replace the new note, and a snapshot can then be saved without it. | After any note save or delete, ignore answers to requests that started before it finished, then load again. This also covers a save whose result is unknown. A snapshot needs an answer from a request that started afterwards. Test replies in every order, for a normal load and for the final answer of an update. |
+| A9 | After a failed load, the old /item layout still says "No data". On /item/photo, an error on the first request can make a list from HOLD items alone. | Add the load-error check and update the pinned hash, with a test for the message. /item/photo makes no list after **any** answer without complete rows; it shows the error and asks for a reload. |
+| A10 | A day skipped for 24 hours after it fails at 03:16 also misses the next 03:15 run. | Expire the skip after **23 hours**. Stop the run after two one-day timeouts, and report how many days are left. The fill stays off. |
+| H | The exact-row hash was tested only with PHP's own JSON, and the rule that made `-0.0` and `1.0e15` match was removed in 739b4e57. | Add a test where **PHP encodes the rows with the same response options the app uses, and Node parses, stringifies and returns them to the real save route.** Include `-0.0`, `1.0e15`, very small and very long decimals, whole floats, large integers, notes with emoji, quotes, line breaks and Unicode separators, null, and key order. If a value the app can really produce doesn't match, put back a safe normalisation that can't make two different rows equal. If it can't be produced, show why. Add the PHP version, `serialize_precision` and body limits to the read-only checks. |
+
+**Also:**
+- Test alias changes between reads and after the final check, /item's real 29-to-62-day default range, and everything the review says could still break. For A6's crash case, only record the known limit.
+- Remove claims from the result that the 10-12 s first-open time includes /item's full default range, unless you measured it. On the throwaway MySQL, if it's allowed as before, measure that first open with 62 days, and two different ranges at once. Give the average, maximum, and how many took over 10, 30 and 60 s, **never a median**. Report the longest request separately. If it's blocked, say so.
+- Make the release checks complete, as follows. They must be read-only, with a 15 s limit on both the client and the MySQL server, counts and settings only, plain EXPLAIN, and no key listing without a bounded SCAN:
+  - the live commit
+  - leftover v2 cache keys **and** files
+  - all processes
+  - the four heavy query plans for 1, 7 and 31 days, and the 90-day recompute
+  - recent slow and error logs in small parts
+  - web, PHP, body, memory and packet limits
+  - cache and lock stores, memory and evictions
+  - isolation
+  - file access and inodes
+  - the effective fill switch
+  - the warm's recent times
+  - alias name conflicts, pending alias jobs and finding 10's count
+  Checks after release also need time limits. Opening a page or saving a snapshot isn't a read-only check, so list those separately as approved release steps.
+- No new setting, package, migration, table, route or permission. Stop if one is needed. Don't limit the number of different ranges in this round, but list the reviewer's suggestion as a follow-up.
+
+Run the same related tests as before, one job at a time, and compare any failure with 548d702e. Rerun the 10-of-10 byte comparison if any code that makes rows changed. Run a mutation check for each new rule, and check that every file is restored. Don't run the full suite.
+
+**Report:** the pushed commit; each item as fixed, wrong or left, with its test; the exact rule for when a `newer` answer can be saved and a proof that its rows can't mix updates; what each page shows in every loading, failed, updating, newer and aged state; old-tab behaviour; changed pinned hashes and why; the Node hash results; measurements; and anything unverified, or any blocks or mistakes. The same reviewer will check it again before the full suites.
+
+Address this before completing your current task.
 
 ### My rulings
 
