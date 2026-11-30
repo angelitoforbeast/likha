@@ -84,6 +84,13 @@ async function main() {
         check: r.querySelector('td[data-check]')?.innerText, ads: r.querySelector('[data-new-ads]')?.textContent ?? null, button: r.querySelector('[data-ag-toggle]')?.getAttribute('aria-label') ?? null}; })()`);
     const AD = 'Perf Page 003', PAGE = 'Perf Page 001';
 
+    // The data has no saved Check, so a page stays on Calculating... until its own Check runs. Where a Check must arrive, the
+    // checks part gets a made-up answer (canned).
+    const result = (status, reasons = []) => ({status, reasons, warnings: [], notes: [], content: null, unchecked: 0, checked_at: '2026-12-01 08:00'});
+    const names = n => Array.from({length: n}, (_, i) => 'Perf Page ' + String(i + 1).padStart(3, '0'));
+    const ALL = names(180);
+    const canned = fn => JSON.stringify(Object.fromEntries(ALL.map((p, i) => [p, fn(i)])));
+
     // 1. Every part is held back: the table is there, and it can be edited.
     const page = await open();
     const held = [await look(page, PAGE), await look(page, AD)];
@@ -104,7 +111,7 @@ async function main() {
     const saved = await page.ev(`(() => { const r = ${row(PAGE)}, was = window.__row !== r; window.__row = r; return was; })()`);
     check('control: the save of the typed text, not a part, built the row again', saved && (await look(page, PAGE)).today === 'Calculating...', [saved, await look(page, PAGE)]);
     const before = await page.ev(`({focus: document.activeElement.id || document.activeElement.tagName, text: document.activeElement.value})`);
-    await page.ev(`__t.set({stats: 'pass', checks: 'pass'})`);
+    await page.ev(`(() => { __t.answer.checks = ${canned(() => result('ok'))}; __t.set({stats: 'pass', checks: 'pass'}); return true; })()`);
     await page.waitFor(`${row(PAGE)}.querySelector('td[data-today]').textContent !== 'Calculating...' && !${row(PAGE)}.querySelector('td[data-check]').innerText.startsWith('Calculating')`, 60000);
     const after = await page.ev(`({focus: document.activeElement.id || document.activeElement.tagName, text: document.activeElement.value, same: window.__row === ${row(PAGE)}, picked: ${row(PAGE)}.querySelector('.cb-pick').checked,
         open: !document.querySelector('#long').classList.contains('hidden')})`);
@@ -162,10 +169,6 @@ async function main() {
     await shot(phone, '337-5-phone-failed.png');
 
     // 5. Amendment 1: an image-link editor and the text dialog are open while the Checks arrive (A3).
-    const result = (status, reasons = []) => ({status, reasons, warnings: [], notes: [], content: null, unchecked: 0, checked_at: '2026-12-01 08:00'});
-    const names = n => Array.from({length: n}, (_, i) => 'Perf Page ' + String(i + 1).padStart(3, '0'));
-    const ALL = names(180);
-    const canned = fn => JSON.stringify(Object.fromEntries(ALL.map((p, i) => [p, fn(i)])));
     const edit = await open();
     await edit.ev(`(() => { __t.answer.checks = ${canned(() => result('ok'))}; ${row(PAGE)}.querySelector('td[data-key="picture"] .cb-edit').click(); return true; })()`);
     const box0 = await edit.ev(`(() => { const b = ${row(PAGE)}.querySelector('td[data-key="picture"] input'); window.__box = b; return {open: !!b, focus: document.activeElement === b}; })()`);
