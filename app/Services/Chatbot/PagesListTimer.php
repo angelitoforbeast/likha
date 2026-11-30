@@ -96,12 +96,19 @@ class PagesListTimer
         } finally {
             $end = $start === null ? null : $this->quiet(fn () => $this->clock());
             if ($end !== null && $end - $start >= self::SLOW_MS * 1_000_000) {
-                $count = array_count_values(array_column($answer ?? [], 'status'));
                 $this->quiet(fn () => $this->warnOnce(self::LOG_KEY . ':' . $part, self::PART_MESSAGE, ['part' => $part, 'total_ms' => round(($end - $start) / 1e6, 1), 'pages' => $pages]
-                    + ($part === self::NEW_ADS ? ['statuses' => array_map(fn ($s) => $count[$s] ?? 0, array_combine(PagesNewAds::STATUSES, PagesNewAds::STATUSES))] : [])
+                    + ($part === self::NEW_ADS ? ['statuses' => self::statuses($answer ?? [])] : [])
                     + ($error ? ['exception' => self::className($error)] : [])));
             }
         }
+    }
+
+    /** @return array<string, int> ilang page ang may bawat status; ang status na hindi text ay hindi binibilang */
+    private static function statuses(array $answer): array
+    {
+        $count = array_count_values(array_filter(array_column($answer, 'status'), is_string(...)));
+
+        return array_map(fn ($s) => $count[$s] ?? 0, array_combine(PagesNewAds::STATUSES, PagesNewAds::STATUSES));
     }
 
     private function quiet(Closure $work): mixed
