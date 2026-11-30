@@ -1010,7 +1010,7 @@
   @endif
 
   <template x-if="edit.open">
-    <div class="ow-modal-backdrop" @click.self="edit.open = false">
+    <div class="ow-modal-backdrop" @click.self="closeEditModal()">
       <div class="ow-modal-card">
         <div class="ow-modal-section" style="border-bottom:1px solid #e2e8f0;">
           <div style="font-size:10.5px;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Edit Row</div>
@@ -1844,8 +1844,12 @@
           if (j.is_ceo && j.view_as) this.viewAs = j.view_as;
           // Show cache freshness in the save banner kapag may explicit refresh.
           if (forceRefreshFlag) {
-            this.saveMsg = j._cache === 'hit' ? '✓ Cache hit (already fresh)' : '✓ Refreshed from database';
-            setTimeout(() => { this.saveMsg = ''; }, 4000);
+            // Spec 334: ang naka-save na numero muna ang sagot; ang bago ay binabasa sa background.
+            const old = j.update && j.update.state !== 'fresh' ? j.update : null;
+            this.saveMsg = old
+              ? (old.state === 'failed' ? 'Could not update. Numbers as of ' + old.as_of + '.' : 'Updating... numbers as of ' + old.as_of + '. Load again in a minute for the new ones.')
+              : (j._cache === 'hit' ? '✓ Cache hit (already fresh)' : '✓ Refreshed from database');
+            setTimeout(() => { this.saveMsg = ''; }, old ? 12000 : 4000);
           }
         }catch(e){ console.error(e); }
         finally{ this.loading=false; }
@@ -2315,16 +2319,19 @@
           e.savingCogs = true;
         } else { return; }
 
+        let saved = true;   // unless the answer refuses it: after no answer or an unclear one, it may have been saved
         try {
           const r = await fetch('{{ route('owner.private.item-setting.save') }}', {
             method:'POST',
             headers:{'X-CSRF-TOKEN':'{{ csrf_token() }}', 'Accept':'application/json'},
             body: fd,
           });
+          if (r.status >= 400 && r.status < 500) saved = false;
           let j;
           try { j = await r.json(); }
           catch { this._setScopeError(scope, 'Server returned non-JSON (HTTP '+r.status+')'); return; }
           if (!r.ok || !j.ok) {
+            if (r.ok) saved = false;
             this._setScopeError(scope, j.message || (j.errors ? Object.values(j.errors).flat().join('\n') : ('HTTP '+r.status)));
             return;
           }
@@ -2336,6 +2343,10 @@
           this._setScopeError(scope, 'Network error: ' + ex.message);
         } finally {
           e.savingRts = e.savingPromo = e.savingCogs = false;
+          if (saved) {
+            e.saved = true;
+            if (!e.open) { e.saved = false; this.load(); }   // the window was closed while this was saving
+          }
         }
       },
 
@@ -2352,10 +2363,13 @@
         if (scope === 'cogs')  e.cogsSaved = msg;
       },
 
-      // Closes modal + refreshes table data to reflect any saves done.
+      // Closes the modal. After a save, the table loads again: the values of this window are read live, so it needs
+      // no refresh=1. Without a save, nothing is asked for (spec 334).
       async closeEditModal(){
         this.edit.open = false;
-        await this.load(true);  // force cache refresh since user may have saved
+        if (!this.edit.saved) return;
+        this.edit.saved = false;
+        await this.load();
       },
 
       async save(){

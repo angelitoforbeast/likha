@@ -556,6 +556,13 @@
     @endif
   </div>
 
+  {{-- Spec 334: how new the numbers are. It is always in the page and keeps its height, so a change is announced and
+       the table doesn't move. --}}
+  <div id="summaryStatus" role="status" aria-live="polite" style="flex:none;box-sizing:border-box;min-height:28px;padding:4px 16px;font-size:12px;line-height:20px;color:#475569;">
+    <span x-text="updText()" :style="updState === 'failed' ? 'color:#b91c1c;font-weight:600;' : ''"></span>
+    <button type="button" x-show="updState === 'failed' && updText()" x-cloak @click="retryLoad()" style="margin-left:8px;padding:0 10px;border:1px solid #b91c1c;border-radius:6px;background:#fff;color:#b91c1c;cursor:pointer;">Try again</button>
+  </div>
+
   <!-- Selected item pills -->
   <div x-show="selectedItems.length || selectedAliases.length" x-cloak
        style="background:#f1f5f9;border-bottom:1px solid #e2e8f0;padding:6px 12px;
@@ -1632,7 +1639,7 @@
   @endif
 
   <template x-if="edit.open">
-    <div class="ow-modal-backdrop" @click.self="edit.open = false">
+    <div class="ow-modal-backdrop" @click.self="closeEditModal()">
       <div class="ow-modal-card">
         <div class="ow-modal-section" style="border-bottom:1px solid #e2e8f0;">
           <div style="font-size:10.5px;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Edit Row</div>
@@ -2064,6 +2071,10 @@
       // Spec 326: the server answers 202 while the range's days are still being read (calculating, with how many
       // are ready); an HTTP error, a timeout or an unreadable answer is loadError, never an empty table.
       calculating:false, calcReady:0, calcTotal:0, loadError:'', loadSeq:0, pollTimer:null,
+      // Spec 334: how new the rows on the screen are (fresh | updating | failed, and their times), which query they
+      // belong to (shownQs), and the waiting for their update: the server's since, how often to ask, the last
+      // progress and how long there has been none (ms).
+      updState:'', updAsOf:'', updAt:'', shownQs:'', updSince:'', updEvery:5000, updReady:'', updWaited:0,
       ev:{ item_value:'', rts_pct:'', comment:'' },
       saving:false, saveMsg:'',
 
@@ -2325,8 +2336,10 @@
       },
 
       // ── Load ─────────────────────────────────────────────────────────────
-      // Spec 326: async=1 lets the server answer 202 while the range is still being read; load() then shows
+      // Spec 326: async=1 lets the server answer 202 while a day of the range never had numbers; load() then shows
       // "Calculating…" and asks again every 3 s (pollSeq = the load it belongs to; a newer load stops it).
+      // Spec 334: with numbers for every day they show at once. If they are updating, pollUpdate() asks until the
+      // complete new ones are there. Both use the one pollTimer.
       async load(forceRefreshFlag, pollSeq){
         const seq = pollSeq || ++this.loadSeq;
         if (seq !== this.loadSeq) return;
@@ -2349,7 +2362,9 @@
         // History-replaced URL does NOT include refresh — kasi nagdadagdag lang
         // siya ng noise sa visible address bar.
         const qs = new URLSearchParams(qsObj);
-        history.replaceState(null,'','?'+qs.toString());
+        const wantedQs = qs.toString();
+        history.replaceState(null,'','?'+wantedQs);
+        if (wantedQs !== this.shownQs) this.updState = '';   // the line is about the rows of another range
         if (forceRefreshFlag) qs.set('refresh', '1');
         qs.set('async', '1');
         try{
@@ -2363,6 +2378,7 @@
             this.calcReady = Number(c.ready || 0);
             this.calcTotal = Number(c.total || 0);
             this.rows = [];
+            this.shownQs = ''; this.updState = '';
             this.pollTimer = setTimeout(() => this.load(false, seq), 3000);
             return;
           }
@@ -2371,27 +2387,94 @@
           try { j = await r.json(); } catch (e) { throw new Error('the answer could not be read'); }
           if (seq !== this.loadSeq) return;
           this.calculating = false;
-          this.rows = j.rows||[];
-          this.skippedCount = j.skipped_count || 0;
-          this.skippedPages = j.skipped_pages || [];
-          this.isSingleDate = !!j.is_single_date;
-          this.rangeDays    = Number(j.range_days || 1);
-          // Sync UI toggle with server's echoed mode (CEO only).
-          if (j.is_ceo && j.view_as) this.viewAs = j.view_as;
-          // Show cache freshness in the save banner kapag may explicit refresh.
-          if (forceRefreshFlag) {
+          this.showNumbers(j, wantedQs);
+          this.updEvery = 5000;
+          if (this.updState === 'updating') this.waitForUpdate(seq);
+          // Show cache freshness in the save banner kapag may explicit refresh. While updating, the status line says it.
+          if (forceRefreshFlag && this.updState !== 'updating' && this.updState !== 'failed') {
             this.saveMsg = j._cache === 'hit' ? '✓ Cache hit (already fresh)' : '✓ Refreshed from database';
             setTimeout(() => { this.saveMsg = ''; }, 4000);
           }
         }catch(e){
           console.error(e);
-          if (seq === this.loadSeq) {
+          if (seq === this.loadSeq && wantedQs === this.shownQs) {
+            this.updState = 'failed';   // the same range's numbers stay
+          } else if (seq === this.loadSeq) {
             this.calculating = false;
             this.rows = [];
+            this.shownQs = ''; this.updState = '';
             this.loadError = (e && e.message && e.message !== 'Failed to fetch') ? e.message : 'no answer from the server';
           }
         }
         finally{ if (seq === this.loadSeq) this.loading=false; }
+      },
+
+      // Puts a complete answer on the screen, with the query it belongs to.
+      showNumbers(j, forQs){
+        this.rows = j.rows||[];
+        this.skippedCount = j.skipped_count || 0;
+        this.skippedPages = j.skipped_pages || [];
+        this.isSingleDate = !!j.is_single_date;
+        this.rangeDays    = Number(j.range_days || 1);
+        // Sync UI toggle with server's echoed mode (CEO only).
+        if (j.is_ceo && j.view_as) this.viewAs = j.view_as;
+        const u = j.update || {};
+        this.shownQs = forQs;
+        this.updState = u.state || ''; this.updAsOf = u.as_of || ''; this.updAt = u.updated_at || '';
+        this.updSince = u.since || ''; this.updReady = ''; this.updWaited = 0;
+      },
+
+      // The status line. Both times are the server's, in Manila time.
+      updText(){
+        if (this.calculating || this.loadError) return '';
+        if (this.updState === 'updating') return 'Updating... numbers as of ' + this.updAsOf;
+        if (this.updState === 'failed') return 'Could not update. Numbers as of ' + (this.updAsOf || this.updAt) + '.';
+        return this.updState === 'fresh' && this.updAt ? 'Updated ' + this.updAt : '';
+      },
+
+      // An open edit or note window (or row edit) works on a row of the table: the rows aren't replaced under it.
+      editing(){
+        return this.editIdx >= 0 || [this.edit, this.actionModal, this.claudeModal, this.ceoModal].some(m => m && m.open);
+      },
+
+      waitForUpdate(seq){
+        clearTimeout(this.pollTimer);
+        this.pollTimer = setTimeout(() => this.pollUpdate(seq), this.updEvery);
+      },
+
+      // Asks whether the update of the rows on the screen is done. They stay as they are until the complete new ones
+      // come. When it fails, or makes no progress for 5 minutes, they stay and the line says so. A hidden tab and an
+      // open edit window ask for nothing, and that time doesn't count.
+      async pollUpdate(seq){
+        if (seq !== this.loadSeq) return;
+        this.pollTimer = null;
+        if (document.hidden || this.editing()) return this.waitForUpdate(seq);
+        try {
+          const r = await fetch('{{ route('owner.private.item-summary') }}?'+this.shownQs+'&async=1&since='+encodeURIComponent(this.updSince));
+          const j = await r.json();
+          if (seq !== this.loadSeq) return;
+          if (r.status === 202 && j.status !== 'failed') {
+            const ready = j.status + ' ' + j.ready;
+            this.updWaited = ready === this.updReady ? this.updWaited + this.updEvery : 0;
+            this.updReady = ready;
+            if (this.updWaited < 5 * 60 * 1000) return this.waitForUpdate(seq);
+          } else if (r.status === 200) {
+            if (this.editing()) return this.waitForUpdate(seq);
+            this.showNumbers(j, this.shownQs);
+            if (this.updState !== 'updating') return;
+            this.updEvery = 15000;   // some day keeps changing: ask less often
+            return this.waitForUpdate(seq);
+          }
+        } catch (e) {
+          console.error(e);
+        }
+        if (seq === this.loadSeq) this.updState = 'failed';
+      },
+
+      // Leaving the page: no timer goes on and no answer counts any more.
+      stopLoading(){
+        this.loadSeq++;
+        clearTimeout(this.pollTimer); this.pollTimer = null;
       },
 
       // "Calculating…" line: how much of the range is ready (the server counts each day's reads).
@@ -2399,7 +2482,7 @@
         return this.calcTotal > 0 ? `(${Math.floor(100 * this.calcReady / this.calcTotal)}% ready)` : '';
       },
 
-      // "Try again" on the error line: a fresh load of the same range.
+      // "Try again" on the error line and on the status line: a normal load of the same range.
       retryLoad(){
         return this.load();
       },
@@ -2926,16 +3009,19 @@
           e.savingCogs = true;
         } else { return; }
 
+        let saved = true;   // unless the answer refuses it: after no answer or an unclear one, it may have been saved
         try {
           const r = await fetch('{{ route('owner.private.item-setting.save') }}', {
             method:'POST',
             headers:{'X-CSRF-TOKEN':'{{ csrf_token() }}', 'Accept':'application/json'},
             body: fd,
           });
+          if (r.status >= 400 && r.status < 500) saved = false;
           let j;
           try { j = await r.json(); }
           catch { this._setScopeError(scope, 'Server returned non-JSON (HTTP '+r.status+')'); return; }
           if (!r.ok || !j.ok) {
+            if (r.ok) saved = false;
             this._setScopeError(scope, j.message || (j.errors ? Object.values(j.errors).flat().join('\n') : ('HTTP '+r.status)));
             return;
           }
@@ -2947,6 +3033,10 @@
           this._setScopeError(scope, 'Network error: ' + ex.message);
         } finally {
           e.savingRts = e.savingPromo = e.savingCogs = false;
+          if (saved) {
+            e.saved = true;
+            if (!e.open) { e.saved = false; this.load(); }   // the window was closed while this was saving
+          }
         }
       },
 
@@ -2991,10 +3081,13 @@
         if (scope === 'cogs')  e.cogsSaved = msg;
       },
 
-      // Closes modal + refreshes table data to reflect any saves done.
+      // Closes the modal. After a save, the table loads again: the values of this window are read live, so it needs
+      // no refresh=1. Without a save, nothing is asked for (spec 334).
       async closeEditModal(){
         this.edit.open = false;
-        await this.load(true);  // force cache refresh since user may have saved
+        if (!this.edit.saved) return;
+        this.edit.saved = false;
+        await this.load();
       },
 
       async save(){
@@ -3861,6 +3954,9 @@
       // twice, two identical item-summary requests per load (spec 261).
       async init(){
         window.addEventListener('ow-fit-mode', e => { this.owCompact = !!e.detail; });
+        // Back to a page that the browser kept as it was: load again.
+        window.addEventListener('pagehide', () => this.stopLoading());
+        window.addEventListener('pageshow', e => { if (e.persisted) this.load(); });
         this.initCols();
         await this.load();
         // Apply ?item= prefilter (from /item embed). embedItem was captured at
