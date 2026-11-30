@@ -97,7 +97,6 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
             '200 without status' => [[200, ['ok' => true]], 'not_confirmed'], '200 invalid JSON' => [[200, '{"status":"sent"'], 'not_confirmed'],
             '202 sent' => [[202, self::SENT], 'not_confirmed'],
             '200 sent but too large' => [[200, '{"status":"sent","x":"' . str_repeat('a', 70000) . '"}'], 'not_confirmed'],
-            '404 too large' => [[404, str_repeat('a', 70000)], 'too_large'],
             '400' => [[400, ''], 'http_400'], '408' => [[408, ''], 'http_408'], '418' => [[418, ''], 'http_418'],
             '401 with the code of a 403' => [self::refusal(401, 'page_kept'), 'http_401'],
         ];
@@ -130,6 +129,8 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
             'sent' => [[200, self::SENT], 'sent', ''],
             '422 validation' => [[422, ['message' => 'x', 'errors' => []]], 'failed', 'http_422'],
             '422 page_not_connected' => [self::refusal(422, 'page_not_connected'), 'failed', 'page_not_connected'],
+            '404 html' => [[404, '<html>'], 'failed:unconfirmed', 'http_404'],
+            '404 too large' => [[404, str_repeat('a', 70000)], 'failed:unconfirmed', 'http_404'],
             '401 with no code' => [self::refusal(401, null), 'failed:setup', 'http_401'],
             '403 with no code' => [self::refusal(403, null), 'failed:setup', 'http_403'],
             '401 with the code of a 403' => [self::refusal(401, 'page_kept'), 'failed:setup', 'http_401'],
@@ -189,14 +190,14 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
     #[DataProvider('refusalOrders')]
     public function test_s_327_a2_2_only_a_coded_refusal_frees_the_address_and_never_after_an_uncoded_one(array $codes, bool $free): void
     {
-        $this->answers = [...array_map(fn ($c) => self::refusal(404, $c), $codes), [200, self::SENT]];
+        $this->answers = [...array_map(fn ($c) => $c === null ? self::notLive() : self::refusal(404, $c), $codes), [200, self::SENT]];
         $row = $this->newOrder();
         $this->work();
         for ($i = 1; $i < count($codes); $i++) {
             $this->at(1800 * $i);
             $this->sweep();
         }
-        $this->assertSame(['waiting', $codes[count($codes) - 1] ?? 'http_404', count($codes)], $this->outcome($row));
+        $this->assertSame(['waiting', $codes[count($codes) - 1] ?? 'no_route', count($codes)], $this->outcome($row));
         $this->allow(self::OTHER);
         config(['services.gateway.url' => self::OTHER]);
         $this->at(1800 * count($codes));
@@ -206,15 +207,15 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
         $this->assertCount(count($codes) + ($free ? 1 : 0), $this->seen);
     }
 
-    public function test_s_327_a2_2_an_uncoded_404_goes_out_again_at_the_same_address_up_to_6_days(): void
+    public function test_s_327_a2_2_only_the_missing_route_404_goes_out_again_at_the_same_address_up_to_6_days(): void
     {
-        $this->answers = [self::refusal(404, null), self::refusal(404, null), [200, self::SENT]];
+        $this->answers = [self::notLive(), self::notLive(), [200, self::SENT]];
         [$a, $b] = [$this->newOrder(), $this->newOrder()];
         $this->send($a);
         $this->at(1800);
         app(PurchaseEvents::class)->sweep();
         $this->send($a);
-        $this->assertSame(['waiting', 'http_404', 2], $this->outcome($a));
+        $this->assertSame(['waiting', 'no_route', 2], $this->outcome($a));
         $this->at(6 * 86400);
         app(PurchaseEvents::class)->sweep();
         $this->send($a);
@@ -229,7 +230,10 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
     public function test_s_327_a2_2_an_uncoded_401_or_403_is_final_and_still_counts_toward_the_pause_and_alert(): void
     {
         $this->answers = [self::refusal(401, null), self::refusal(403, null), self::refusal(403, null)];
-        for ($i = 0; $i < 4; $i++) $this->send($last = $this->newOrder());
+        for ($i = 0; $i < 4; $i++) {
+            $this->unhold();
+            $this->send($last = $this->newOrder());
+        }
 
         $this->assertSame([3, 'paused'], [DB::table(PurchaseEvents::TABLE)->where('state', 'failed:setup')->count(), $this->event($last)->state]);
         \App\Models\BotcakeChat::forgetPageMap();
@@ -398,11 +402,15 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
     public function test_s_327_a3_4_unconfirmed_orders_do_not_pause_or_alert_and_a_trial_can_be_one(): void
     {
         $this->answers = [0];
-        for ($i = 0; $i < 6; $i++) $this->send($this->newOrder());
+        for ($i = 0; $i < 6; $i++) {
+            $this->unhold();
+            $this->send($this->newOrder());
+        }
+        $this->unhold();
         \App\Models\BotcakeChat::forgetPageMap();
         $this->assertSame([6, null, []], [count($this->seen), Cache::get(PurchaseEvents::pauseKey(self::PAGE_ID)), PurchaseEvents::alerts()]);
 
-        $this->answers = [self::refusal(404, null)];
+        $this->answers = [self::notLive()];
         for ($i = 0; $i < 4; $i++) $this->send($row = $this->newOrder());
         $this->assertSame('paused', $this->event($row)->state);
         $this->seen = [];
@@ -475,7 +483,8 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
         $service = (string) file_get_contents(app_path('Services/OrderEncode/PurchaseEvents.php'));
         $job = (string) file_get_contents(app_path('Jobs/SendPurchaseEvent.php'));
         $this->assertDoesNotMatchRegularExpression('/->(retry|release|pool)\((?!\))|Http::retry|retryUntil|backoff/', $service . $job);
-        $this->assertSame(1, substr_count($service, '->post(GatewayProvider::pageEndpoint('));
+        $this->assertSame([1, 1], [substr_count($service, 'Http::'), substr_count($service, '->post($url, $body)')]);
+        $this->assertSame(1, substr_count($service, "\$url = GatewayProvider::pageEndpoint(\$to['url'], \$pageId, 'purchase-events');"));
         $this->assertStringNotContainsString('graph.facebook', $service);
     }
 
@@ -499,6 +508,7 @@ class PurchaseEventsAmendment3Test extends PurchaseEventsTestCase
         $row = $this->newOrder();
         $this->work();
         $this->assertSame([65536, ['failed:unconfirmed', 'too_large', 1]], [$read, $this->outcome($row)]);
+        $this->unhold();
 
         // Ang tunay na daan: ang katawan ay nasa write function, at blangko ang katawan ng response.
         $this->answers = [function () {

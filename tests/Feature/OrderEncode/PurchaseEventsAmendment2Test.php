@@ -19,8 +19,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 /** Spec 327, amendment 2: ang halaga (1), ang banner (5), ang pangalan ng page (7), ang row ng order (8), ang sweep (9-11), ang go-live (12) at ang COD (4). */
 class PurchaseEventsAmendment2Test extends PurchaseEventsTestCase
 {
-    private const NOT_FOUND = [404, '<html>'];
-
     private function now(): int
     {
         return now()->getTimestamp();
@@ -203,7 +201,7 @@ class PurchaseEventsAmendment2Test extends PurchaseEventsTestCase
 
     public function test_s_327_a2_8_a_held_order_is_checked_again_before_its_next_call(): void
     {
-        $this->answers = [self::NOT_FOUND];
+        $this->answers = [self::notLive()];
         $row = $this->newOrder();
         $this->work();
         DB::table('macro_output')->where('id', $row->id)->update(['created_at' => '2026-10-23 10:19:59']);
@@ -357,7 +355,7 @@ class PurchaseEventsAmendment2Test extends PurchaseEventsTestCase
     public function test_s_327_a2_11_every_page_gets_its_trial_in_turn_when_calls_take_60_seconds(int $pages, bool $third): void
     {
         $this->pausedPages($pages, 2, $this->now() - 1);
-        $this->answers = [self::NOT_FOUND];
+        $this->answers = [self::notLive()];
         $times = [];
         $round = max(30, intdiv($pages, 2));
         for ($minute = 0; $minute < 2 * $round + 20; $minute++) {
@@ -392,7 +390,7 @@ class PurchaseEventsAmendment2Test extends PurchaseEventsTestCase
     public function test_s_327_a2_11_no_new_trial_is_chosen_before_one_with_no_place_has_run_even_when_it_is_not_due_yet(): void
     {
         $this->pausedPages(3, 1, $this->now() - 1);
-        $this->answers = [self::NOT_FOUND];
+        $this->answers = [self::notLive()];
         // Ang subok ng unang page ay walang nakuhang puwesto 20 segundo pagkatapos ng sweep: hindi pa ito oras sa susunod na sweep.
         $this->table()->where('page_id', '5001')->update(['state' => 'waiting', 'trial_at' => $this->now(), 'next_at' => $this->now() + 80]);
         $this->at(60);

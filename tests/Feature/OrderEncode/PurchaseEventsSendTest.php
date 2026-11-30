@@ -130,7 +130,7 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
 
     public function test_s_327_3_3_a_changed_cod_or_key_keeps_the_same_event(): void
     {
-        $this->answers = [[404, '<html>'], [200, self::SENT]];
+        $this->answers = [self::notLive(), [200, self::SENT]];
         $row = $this->newOrder();
         $this->work();
         MacroOutput::whereKey($row->id)->update(['COD' => '1']);
@@ -164,7 +164,7 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
     #[DataProvider('moves')]
     public function test_s_327_3_3_a_move_after_the_first_call_never_calls_again(\Closure $move): void
     {
-        $this->answers = [[404, '<html>']]; // hawak, at naka-lock ang buong address
+        $this->answers = [self::notLive()]; // hawak, at naka-lock ang buong address
         $row = $this->newOrder();
         $this->work();
         $move($this);
@@ -351,7 +351,8 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
             '403 page_kept' => [$err(403, 'page_kept'), 'held', 'page_kept'],
             '404 page_not_found' => [$err(404, 'page_not_found'), 'held', 'page_not_found'],
             '404 unknown_host' => [$err(404, 'unknown_host'), 'held', 'unknown_host'],
-            '404 html (no endpoint yet)' => [[404, '<html>'], 'held', 'http_404'],
+            '404 no such route (no endpoint yet)' => [self::noRoute(self::POST_URL), 'held', 'no_route'],
+            '404 html' => [[404, '<html>'], 'failed:unconfirmed', 'http_404'],
             '409 app_not_connected' => [$err(409, 'app_not_connected'), 'held', 'app_not_connected'],
             '409 in_progress' => [$err(409, 'in_progress'), 'failed:unconfirmed', 'in_progress'],
             '409 unknown' => [$err(409, 'other'), 'failed:unconfirmed', 'http_409'],
@@ -391,7 +392,7 @@ class PurchaseEventsSendTest extends PurchaseEventsTestCase
         $row = $this->newOrder();
         $this->work();
 
-        // held: ang tanggi bago ang Meta, o 404 na walang code; waiting, 30 minuto bago ang susunod.
+        // held: ang tanggi bago ang Meta, o ang eksaktong sagot na walang ganitong route; waiting, 30 minuto bago ang susunod.
         $held = $state === 'held';
         if ($held) $state = 'waiting';
         $e = $this->event($row);

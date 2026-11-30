@@ -53,7 +53,30 @@ class PurchaseEventsTable
 
     public static function complete(): bool
     {
-        return Schema::hasTable(self::NAME) && self::problems() === [] && self::missingIndexes() === [];
+        return Schema::hasTable(self::NAME) && self::problems() === [] && self::missingIndexes() === [] && self::orderProblems() === [];
+    }
+
+    /** Ang created_at ng order at ng event ay inihahambing ng database. Hindi ito inaayos ng migration: hindi ginagalaw ang macro_output. */
+    private static function orderProblems(): array
+    {
+        $find = fn (string $table) => collect(Schema::getColumns($table))->firstWhere('name', 'created_at');
+
+        return self::orderColumnProblems($find('macro_output'), $find(self::NAME), Schema::getConnection()->getDriverName());
+    }
+
+    /**
+     * Dapat pareho ang uri at precision ng dalawang created_at (Schema::getColumns), at TIMESTAMP sa MySQL at MariaDB: ang DATETIME
+     * ay hindi sumusunod sa time zone ng session, kaya mag-iiba ang dalawa kapag nagbago ito.
+     * @return array<int, string>
+     */
+    public static function orderColumnProblems(?array $order, ?array $own, string $driver): array
+    {
+        $type = fn (?array $c) => strtolower(trim((string) ($c['type'] ?? '')));
+        $out = [];
+        if ($type($order) === '' || $type($order) !== $type($own)) $out[] = 'macro_output.created_at is ' . ($type($order) ?: 'missing') . ', not ' . ($type($own) ?: 'the type of the event');
+        if (in_array($driver, ['mysql', 'mariadb'], true) && $type($order) !== 'timestamp') $out[] = 'macro_output.created_at must be timestamp';
+
+        return $out;
     }
 
     /**

@@ -48,7 +48,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
     public function test_s_327_5_3_three_setup_failures_in_a_row_pause_the_page_and_its_orders_wait_unused(): void
     {
         $this->answers = [self::meta(200), self::meta(190), [200, self::SENT], self::meta(10), [500, ''], self::meta(10)];
-        for ($i = 0; $i < 6; $i++) $this->send($this->newOrder()); // ang tagumpay ay nagbabalik ng bilang sa 0; ang 500 ay walang epekto
+        for ($i = 0; $i < 6; $i++, $this->unhold()) $this->send($this->newOrder()); // ang tagumpay ay nagbabalik ng bilang sa 0; ang 500 ay walang epekto
         $this->answers = [[200, self::SENT]];
         $ok = $this->newOrder();
         $this->send($ok);
@@ -175,7 +175,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
 
     public function test_s_327_2_2_a_page_turned_off_and_on_again_between_two_tries_still_stops_its_waiting_orders(): void
     {
-        $this->answers = [[404, '<html>']];
+        $this->answers = [self::notLive()];
         $retry = $this->newOrder();
         $noValue = $this->newOrder(['COD' => null]);
         $this->work();
@@ -241,7 +241,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
     public function test_s_327_5_4_temporary_failures_alert_nobody_and_an_alert_failure_changes_nothing(): void
     {
         $this->answers = [0, [500, ''], [429, ''], self::meta(4), [422, '']];
-        for ($i = 0; $i < 5; $i++) $this->send($this->newOrder());
+        for ($i = 0; $i < 5; $i++, $this->unhold()) $this->send($this->newOrder());
         $this->assertSame([], $this->alerts());
 
         $real = Cache::getFacadeRoot();
@@ -299,7 +299,7 @@ class PurchaseEventsSweepTest extends PurchaseEventsTestCase
         $this->assertSame('sent', $this->state($row));
 
         $this->answers = [fn () => throw new \RuntimeException('down')];
-        for ($i = 0; $i < 4; $i++) $this->send($this->newOrder());
+        for ($i = 0; $i < 4; $i++, $this->unhold()) $this->send($this->newOrder());
         $this->assertCount(5, $this->seen, 'each call gave its place back');
         $this->assertGreaterThan(90, PurchaseEvents::PLACE_SECONDS);
     }

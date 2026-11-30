@@ -30,6 +30,12 @@
         Oldest waiting order:
         <b>@if ($wait === null)None waiting @elseif ($wait >= 86400){{ intdiv($wait, 86400) }} d {{ intdiv($wait % 86400, 3600) }} h @elseif ($wait >= 3600){{ intdiv($wait, 3600) }} h {{ intdiv($wait % 3600, 60) }} min @else{{ intdiv($wait, 60) }} min @endif</b>
       </p>
+      @if ($panel['holds'])
+        <p class="mt-1 text-sm text-gray-600" id="purchase-holds">
+          Gateway addresses on hold: <b>{{ $panel['holds']['addresses'] }}</b>. Next try: <b>{{ $panel['holds']['next'] }}</b>.
+          After unclear results, one order tries each address first. The other orders for it wait.
+        </p>
+      @endif
       @if ($panel['unconfirmed'])
         <p class="mt-1 text-sm text-gray-600" id="purchase-unconfirmed">
           Not confirmed: <b>{{ $panel['unconfirmed']['today'] }}</b> today, <b>{{ $panel['unconfirmed']['week'] }}</b> in the last 7 days,

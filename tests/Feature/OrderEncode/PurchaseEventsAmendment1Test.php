@@ -59,14 +59,14 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
             '401 unauthorized' => [401, 'unauthorized', 'unauthorized'],
             '403 page_kept' => [403, 'page_kept', 'page_kept'],
             '404 page_not_found' => [404, 'page_not_found', 'page_not_found'], '404 unknown_host' => [404, 'unknown_host', 'unknown_host'],
-            '404 no endpoint yet' => [404, null, 'http_404'], '409 app_not_connected' => [409, 'app_not_connected', 'app_not_connected'],
+            '404 no endpoint yet' => [404, null, 'no_route'], '409 app_not_connected' => [409, 'app_not_connected', 'app_not_connected'],
         ];
     }
 
     #[DataProvider('refusals')]
     public function test_s_327_a1_1_a_refusal_before_meta_holds_the_order_unused_and_it_is_sent_later_with_the_same_data(int $http, ?string $code, string $stored): void
     {
-        $this->answers = [self::refusal($http, $code), [200, self::SENT]];
+        $this->answers = [$code === null ? self::notLive() : self::refusal($http, $code), [200, self::SENT]];
         $row = $this->newOrder();
         $this->work();
         $this->assertSame(['waiting', $stored, 1], $this->outcome($row));
@@ -109,7 +109,7 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
 
     public function test_s_327_a1_1_a_held_order_past_6_days_fails_without_another_call(): void
     {
-        $this->answers = [self::refusal(404, null)];
+        $this->answers = [self::notLive()];
         $row = $this->newOrder();
         $this->work();
         $this->at(6 * 86400 + 1);
@@ -175,13 +175,13 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
     /** @return array<string, array{0: mixed}> */
     public static function trials(): array
     {
-        return ['refused' => [self::refusal(404, null)], 'no answer' => [0], '500' => [[500, '']], 'a Meta setup code' => [self::meta(200)]];
+        return ['refused' => [self::notLive()], 'no answer' => [0], '500' => [[500, '']], 'a Meta setup code' => [self::meta(200)]];
     }
 
     #[DataProvider('trials')]
     public function test_s_327_a1_1_one_page_makes_one_trial_call_per_30_minutes_whatever_the_answer(mixed $answer): void
     {
-        $this->answers = [self::refusal(404, null)];
+        $this->answers = [self::notLive()];
         for ($i = 0; $i < 3; $i++) $this->send($this->newOrder());
         $this->seen = [];
         $this->answers = [$answer];
@@ -227,7 +227,13 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
             foreach (array_slice($this->seen, $before) as $r) $times[$r->url()][] = $minute;
         }
 
-        $this->assertSame([100, 300], [count($times), count($this->seen)], 'three windows: one call per page in each');
+        if ($answer === 0 || (is_array($answer) && $answer[0] === 500)) {
+            // Amendment 4: ang hindi tiyak ay hawak ng buong address: isang tawag kada 5 minuto pagkatapos ng unang dalawa.
+            $this->assertGreaterThanOrEqual(10, count($this->seen));
+            $this->assertLessThanOrEqual(3 + intdiv(100, 5), count($this->seen));
+        } else {
+            $this->assertSame([100, 300], [count($times), count($this->seen)], 'three windows: one call per page in each');
+        }
         foreach ($times as $url => $minutes) {
             for ($i = 1; $i < count($minutes); $i++) $this->assertGreaterThanOrEqual(30, $minutes[$i] - $minutes[$i - 1], $url);
         }
@@ -235,7 +241,7 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
 
     public function test_s_327_a1_1_a_busy_worker_gets_one_trial_job_per_page_and_a_lost_cache_makes_at_most_3_calls(): void
     {
-        $this->answers = [self::refusal(404, null)];
+        $this->answers = [self::notLive()];
         for ($i = 0; $i < 12; $i++) $this->send($this->newOrder());
         $this->assertCount(3, $this->seen);
         $jobs = $this->pushed();
@@ -394,7 +400,7 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
 
     private function pause(int $orders = 3): void
     {
-        $this->answers = [self::refusal(404, null)];
+        $this->answers = [self::notLive()];
         for ($i = 0; $i < $orders; $i++) $this->send($this->newOrder());
     }
 
@@ -411,7 +417,7 @@ class PurchaseEventsAmendment1Test extends PurchaseEventsTestCase
         $feed = $this->getJson('/api/chatbot/provider-events?since=' . $last, ['X-CHATBOT-EVENTS-KEY' => 'feed-test-key'])->assertOk();
         $this->assertStringNotContainsString('urchase', $feed->getContent());
         $this->assertSame('botcake', \App\Services\Chatbot\ChatbotProvider::name(self::PAGE), 'the page did not move');
-        $this->assertSame('Purchase events paused (replies are not affected): ' . PurchaseEvents::cause('http_404') . '. Orders: 3', $line['text']);
+        $this->assertSame('Purchase events paused (replies are not affected): ' . PurchaseEvents::cause('no_route') . '. Orders: 3', $line['text']);
         $this->assertSame('yellow', $line['level']);
         $this->assertStringNotContainsString('Failover', json_encode($this->banner()));
         $this->assertStringNotContainsString('GatewayFailover', (string) file_get_contents(app_path('Services/OrderEncode/PurchaseEvents.php')));

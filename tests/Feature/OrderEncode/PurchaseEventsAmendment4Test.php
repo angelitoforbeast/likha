@@ -404,6 +404,98 @@ class PurchaseEventsAmendment4Test extends PurchaseEventsTestCase
         $this->get('/order-encode/purchase-events')->assertOk()->assertDontSee('Gateway addresses on hold:');
     }
 
+    public function test_s_327_a4_a_a_page_trial_blocked_by_its_address_keeps_its_30_minutes_and_one_call_is_both_trials(): void
+    {
+        $this->pausedPages(1, 1, 1, $this->now() - 1);
+        $pause = Cache::get(PurchaseEvents::pauseKey('5001'));
+        Cache::put(PurchaseEvents::holdKey(self::BASE), ['id' => 'x', 'step' => 0, 'until' => $this->now() + 60], 604800);
+        $this->sweep();
+        $this->assertSame([['paused', null, 0], null, $pause, []], [$this->outcome(100010), $this->event(100010)->trial_at, Cache::get(PurchaseEvents::pauseKey('5001')), $this->seen]);
+        $this->at(59);
+        $jobs = $this->pushed();
+        $this->sweep();
+        $this->assertSame($jobs, $this->pushed(), 'not chosen while its address is on hold');
+
+        $this->at(60);
+        $inside = null;
+        $this->answers = [function () use (&$inside) {
+            $inside = [Cache::get(PurchaseEvents::pauseKey('5001')), $this->hold()['until']];
+
+            return [200, self::SENT];
+        }];
+        $this->sweep();
+        $this->assertSame([[$this->now() + 1800, $this->now() + 120], 1], [$inside, count($this->seen)]);
+        $this->assertSame(['sent', null, null], [$this->event(100010)->state, Cache::get(PurchaseEvents::pauseKey('5001')), $this->hold()]);
+    }
+
+    public function test_s_327_a4_a_a_hold_that_starts_while_a_job_gets_its_place_stops_it_before_sending(): void
+    {
+        $row = $this->newOrder();
+        $done = false;
+        Event::listen(RetrievingKey::class, function (RetrievingKey $e) use (&$done) {
+            if ($done || $e->key !== PurchaseEvents::TURN_KEY) return;
+            $done = true;
+            Cache::put(PurchaseEvents::holdKey(self::BASE), ['id' => 'x', 'step' => 0, 'until' => $this->now() + 60], 604800);
+        });
+        $this->send($row);
+
+        $this->assertSame([true, ['waiting', null, 0], []], [$done, $this->outcome($row), $this->seen]);
+        $this->assertTrue(Cache::lock(PurchaseEvents::placeKey(1), 5)->get(), 'it gave its place back');
+    }
+
+    public function test_s_327_a4_a_a_clear_but_unproven_answer_of_the_one_try_keeps_the_hold_at_the_same_length(): void
+    {
+        foreach ([self::notLive(), self::refusal(409, 'in_progress'), [422, ['message' => 'x']]] as $answer) {
+            Cache::flush();
+            Cache::put(PurchaseEvents::holdKey(self::BASE), ['id' => 'x', 'step' => 1, 'until' => $this->now()], 604800);
+            $this->answers = [$answer];
+            $this->send($this->newOrder());
+            $this->assertSame([1, $this->now() + 120], [$this->hold()['step'], $this->hold()['until']]);
+            $this->assertNotSame('x', $this->hold()['id']);
+        }
+    }
+
+    public function test_s_327_a4_a_a_busy_state_lock_makes_no_call_loses_no_hold_or_pause_and_clears_nothing(): void
+    {
+        $late = $this->newOrder();
+        Cache::put(PurchaseEvents::holdKey(self::BASE), ['id' => 'x', 'step' => 0, 'until' => $this->now() - 1], 604800);
+        $row = $this->newOrder();
+        Sleep::fake(syncWithCarbon: true); // ang hintay ng lock ay nagpapagalaw ng oras ng test
+        Cache::lock('purchase-events:state', 999999)->get();
+        $this->send($row);
+        $this->assertSame([['waiting', null, 0], []], [$this->outcome($row), $this->seen], 'the one try needs the lock');
+
+        $this->unhold();
+        $this->answers = [[500, '']];
+        $this->send($this->newOrder());
+        $this->assertSame(0, $this->hold()['step'] ?? null, 'the hold still starts');
+
+        $this->unhold();
+        $this->answers = [self::meta(200)];
+        for ($i = 0; $i < 3; $i++) $this->send($this->newOrder());
+        $this->assertNotNull(Cache::get(PurchaseEvents::pauseKey(self::PAGE_ID)), 'the pause still starts');
+
+        Cache::forget(PurchaseEvents::pauseKey(self::PAGE_ID));
+        $this->answers = [[200, self::SENT]];
+        $this->send($late);
+        $this->assertSame(['sent', 3], [$this->event($late)->state, (int) Cache::get('purchase-events:fails:' . self::PAGE_ID)], 'nothing is cleared');
+    }
+
+    public function test_s_327_a4_3_a_deadlock_inside_a_transaction_is_never_tried_again(): void
+    {
+        Sleep::fake();
+        $this->failInserts([1213]);
+        DB::beginTransaction();
+        try {
+            (new \ReflectionMethod(PurchaseEvents::class, 'insert'))->invoke(null, ['macro_output_id' => 1, 'page_id' => '1001', 'page_name' => 'x', 'event_time' => 1, 'state' => 'queued']);
+            $this->fail('the deadlock must be thrown');
+        } catch (QueryException) {
+            $this->assertSame(1, $this->fails);
+        } finally {
+            DB::rollBack();
+        }
+    }
+
     // ---- B: ang created_at ----
 
     public function test_s_327_a4_b_a_changed_session_time_zone_moves_both_times_and_the_order_is_still_sent(): void

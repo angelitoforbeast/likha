@@ -190,6 +190,12 @@ abstract class PurchaseEventsTestCase extends UploadEncodeTestCase
         return fn (Request $r) => self::noRoute($r->url());
     }
 
+    /** Inaalis ang hawak ng address, sa test na hindi tungkol dito (amendment 4). */
+    protected function unhold(): void
+    {
+        Cache::forget(PurchaseEvents::holdKey(self::BASE));
+    }
+
     protected function setting(string $provider, string $key, string $value, bool $secret = false, string $page = self::PAGE): void
     {
         app(PageSettings::class)->set($page, $provider, $key, $value, $secret, null, true);

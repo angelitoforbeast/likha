@@ -142,7 +142,10 @@ class PurchaseEventsPageTest extends PurchaseEventsTestCase
             [404, ['error' => ['code' => 'fbp_SENTINELKEY', 'message' => 'SENTINEL-BODY']]], $setup, $setup,
         ];
         $order = ['botcake_psid' => $psid, 'FULL NAME' => 'SENTINEL-NAME', 'fb_name' => 'SENTINEL-NAME', 'PHONE NUMBER' => 'SENTINEL-PHONE', 'ADDRESS' => 'SENTINEL-ADDRESS'];
-        for ($i = 0; $i < 9; $i++) $this->send($this->newOrder($order));
+        for ($i = 0; $i < 9; $i++) {
+            $this->unhold();
+            $this->send($this->newOrder($order));
+        }
         $this->assertCount(8, $this->seen, 'the ninth found the page paused');
 
         \App\Models\BotcakeChat::forgetPageMap();
