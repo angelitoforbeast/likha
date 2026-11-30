@@ -18,6 +18,7 @@ use App\Services\Chatbot\GatewayFailover;
 use App\Services\Chatbot\Gateways;
 use App\Services\Chatbot\PageRestriction;
 use App\Services\Chatbot\PagesListTimer;
+use App\Services\Chatbot\PagesNewAds;
 use App\Services\Chatbot\PageValues;
 use App\Services\Chatbot\PasteFieldAi;
 use App\Services\Chatbot\ShopDetails;
@@ -92,14 +93,103 @@ class ChatbotController extends Controller
             'sendLagAlarm' => app(\App\Services\Chatbot\ForbeastSendHealth::class)->activeAlarm()]);
     }
 
-    /** Ang mga column at row (isang query ng settings, at ang chats ngayong araw at ang huli kada page). */
+    /**
+     * Ang mga column at row (isang query ng settings, at ang chats ngayong araw at ang huli kada page). Ang ?first=1 (spec
+     * 337) ay ang parehong sagot na walang mabagal na bahagi (today, last_chat, check, ad_new) at may later: true; ang mga
+     * iyon ay kinukuha ng page sa extra().
+     */
     public function data()
     {
+        $first = request()->query('first') === '1';
+
         // Sukat lang (spec 336): kapag mabagal, isang linya sa log kung aling hakbang. Hindi nagbabago ang sagot.
-        return app(PagesListTimer::class)->run(fn (PagesListTimer $t) => $this->listData($t));
+        return app(PagesListTimer::class)->run(fn (PagesListTimer $t) => $this->settings->snapshot(fn () => $this->listData($t, $first)));
     }
 
-    private function listData(PagesListTimer $t)
+    /**
+     * Isang bahagi ng listahan na wala sa unang sagot (spec 337), page => laman: stats (today at last_chat), checks (ang
+     * naka-cache na Check, o null) at new_ads (PagesNewAds, 1 hanggang 5 page). Walang isinusulat kundi ang dati nang mga
+     * cache ng mga ito, at ang lock at tanda ng new_ads.
+     */
+    public function extra(Request $request)
+    {
+        $this->checkAccess();
+        $part = $request->query('part');
+        if (!in_array($part, PagesListTimer::PARTS, true)) return response()->json(['error' => 'Unknown part.'], 422);
+
+        $names = $part === 'new_ads' ? $this->newAdsPages($request->query('pages')) : [];
+        if ($names === null) return response()->json(['error' => 'Send 1 to ' . PagesNewAds::MAX_PAGES . ' different pages of the chatbot list.'], 422);
+
+        $answer = app(PagesListTimer::class)->part($part, fn (\Closure $count) => $this->settings->snapshot(fn () => match ($part) {
+            'stats' => $this->statsPart($count),
+            'checks' => $this->checksPart($count),
+            'new_ads' => $this->newAdsPart($names, $count),
+        }));
+
+        return response()->json((object) $answer);
+    }
+
+    private function statsPart(\Closure $count): array
+    {
+        $pages = $this->pages();
+        $count(count($pages));
+        // Ang parehong page_id ng listData(): ang pinakahuling active na row ng page.
+        $ids = [];
+        foreach (PageSetting::where('active', true)->where('provider', 'botcake')->where('key', 'page_id')->orderBy('id')->get() as $s) {
+            $ids[$this->settings->pageKey($s->page_name)] = (string) $s->plainValue();
+        }
+        $stats = $this->chatStats();
+        $out = [];
+        foreach ($pages as $page) $out[$page] = $this->rowStats($stats, $ids[$this->settings->pageKey($page)] ?? null);
+
+        return $out;
+    }
+
+    private function checksPart(\Closure $count): array
+    {
+        $pages = $this->pages();
+        $count(count($pages));
+        $check = app(ChatbotPageCheck::class);
+
+        return $check->cachedMany($pages, $check->prints());
+    }
+
+    private function newAdsPart(array $pages, \Closure $count): array
+    {
+        $count(count($pages));
+        $this->settings->preload($pages);
+
+        return app(PagesNewAds::class)->of($pages);
+    }
+
+    /**
+     * Ang mga hiniling na page, gaya ng nakasulat sa listahan, o null: hindi 1 hanggang MAX_PAGES, may hindi text, may ulit
+     * (kahit ibang baybay), o may wala sa listahan.
+     * @return array<int, string>|null
+     */
+    private function newAdsPages(mixed $names): ?array
+    {
+        if (!is_array($names) || !array_is_list($names) || $names === [] || count($names) > PagesNewAds::MAX_PAGES) return null;
+        $keys = [];
+        foreach ($names as $n) {
+            if (!is_string($n) || !mb_check_encoding($n, 'UTF-8')) return null;
+            $keys[] = $this->settings->pageKey($n);
+        }
+        if (count(array_unique($keys, SORT_STRING)) !== count($keys)) return null;
+        $listed = [];
+        foreach ($this->pages() as $p) $listed[$this->settings->pageKey($p)] = $p;
+        $out = array_map(fn ($k) => $listed[$k] ?? null, $keys);
+
+        return in_array(null, $out, true) ? null : $out;
+    }
+
+    /** @return array{last_chat: ?string, today: int} ang chats ng page na may page_id na ito, mula sa chatStats() */
+    private function rowStats(array $stats, ?string $pageId): array
+    {
+        return ['last_chat' => $stats['last'][$pageId] ?? null, 'today' => (int) ($stats['today'][$pageId] ?? 0)];
+    }
+
+    private function listData(PagesListTimer $t, bool $first = false)
     {
         $t->step('access');
         $this->checkAccess();
@@ -112,8 +202,10 @@ class ChatbotController extends Controller
         $byPage = PageSetting::where('active', true)->whereIn('provider', ['botcake', ChatbotFields::PROVIDER])
             ->whereIn('key', array_merge(['page_id', \App\Services\ChatblastSetupCheck::CHECK_KEY, \App\Services\Chatbot\ImageFlow::CHECK_KEY, 'active', 'flow_id', 'provider', Gateways::KEY, ForbeastWatch::KEY], array_column($columns, 'key')))->orderBy('id')->get()
             ->groupBy(fn ($s) => $this->settings->pageKey($s->page_name));
-        $t->step('chat_stats');
-        $stats = $this->chatStats();
+        if (!$first) {
+            $t->step('chat_stats');
+            $stats = $this->chatStats();
+        }
         $t->step('flows');
         $flowNames = Schema::hasTable('chatbot_flows') ? \App\Models\ChatbotFlow::pluck('name', 'id') : collect();
         // Ang template code ng bawat flow na mayroon (ipinapakita sa FLOW ng page).
@@ -128,9 +220,11 @@ class ChatbotController extends Controller
         $imageChecks = app(\App\Services\Chatbot\ImageFlow::class)->lastChecks($byPage->flatten(1)
             ->filter(fn ($s) => $s->provider === 'botcake' && $s->key === \App\Services\Chatbot\ImageFlow::CHECK_KEY)->pluck('page_name')->all());
         // Ang Check: ang naka-cache lang, sa isang basa (ang wala pa ay kinukuha ng page sa /chatbot/check, dalawa nang sabay).
-        $t->step('cached_checks');
-        $check = app(ChatbotPageCheck::class);
-        $checks = $check->cachedMany($pages, $t->time('check_prints', fn () => $check->prints()));
+        if (!$first) {
+            $t->step('cached_checks');
+            $check = app(ChatbotPageCheck::class);
+            $checks = $check->cachedMany($pages, $t->time('check_prints', fn () => $check->prints()));
+        }
         $t->step('keywords');
         $forbeast = app(ForbeastPageSetup::class);
         $connections = app(\App\Services\Chatbot\ChatbotConnections::class);
@@ -211,8 +305,10 @@ class ChatbotController extends Controller
                 'flow_code' => $linked !== null ? ($flowCodes[$flowId] ?? null) : null,
                 // Ang mga value na huling isinulat mula sa Forbeast (ang "via Forbeast" ng cell).
                 'from_forbeast' => (object) $forbeastBy,
-                'last_chat' => $stats['last'][$pageId] ?? null, 'today' => (int) ($stats['today'][$pageId] ?? 0),
-                'check' => $checks[$page] ?? null, 'forbeast' => $t->time('forbeast', fn () => $forbeast->info($page)),
+            ]
+                // Wala sa unang sagot (spec 337), hindi 0 o null: kinukuha ng page pagkatapos, sa extra().
+                + ($first ? [] : $this->rowStats($stats, $pageId) + ['check' => $checks[$page] ?? null]) + [
+                'forbeast' => $t->time('forbeast', fn () => $forbeast->info($page)),
                 // Ang mga kumpletong koneksyon (Connected column at ang Bot na mapipili).
                 'connected' => $t->time('connections', fn () => $connections->connected($page)),
                 // Ang huling keyword check ng Botcake (on | none | unknown; null kapag hindi pa nasubok o nasa Forbeast ang page).
@@ -224,7 +320,8 @@ class ChatbotController extends Controller
                 // Reply values: "page" (Page-based, ang default) o "ad" (Ad-based: ang mga ad group ng page).
                 'reply' => ($adBased = $t->time('ad_based', fn () => $adGroups->adBased($page))) ? \App\Services\Chatbot\AdGroups::MODE_AD : 'page',
                 // Ad-based lang: ilang bagong ad ang wala pa sa group (ang badge ng nakasarang row; naka-cache, ≤ 5 min).
-                'ad_new' => $adBased ? $t->time('new_ads', fn () => $adGroups->newUnassigned($page)) : null,
+            ]
+                + ($first ? [] : ['ad_new' => $adBased ? $t->time('new_ads', fn () => $adGroups->newUnassigned($page)) : null]) + [
                 // Ang pangalan sa Facebook (kapag iba sa pangalan ng row) at ang ibang row na may parehong page ID.
                 'facebook' => $facebook[$this->settings->pageKey($page)] ?? null,
             ];
@@ -240,7 +337,8 @@ class ChatbotController extends Controller
             'gateway_labels' => Gateways::LABELS,
             'bots' => \App\Services\Chatbot\ChatbotConnections::bots(), 'ai_site' => $ai->site()]
             // Ang mga address na mapipili (key => pangalan), kapag higit sa isa lang.
-            + ($apps !== null ? ['gateway_apps' => $apps] : []);
+            + ($apps !== null ? ['gateway_apps' => $apps] : [])
+            + ($first ? ['later' => true] : []);
         $t->step('json');
 
         return response()->json($data);

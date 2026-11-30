@@ -437,6 +437,49 @@ class PageSettings
     private array $memo = [];
 
     /**
+     * Ang kopya ng settings habang may bukas na snapshot() (spec 337): walang edad, kaya pareho ang nababasa hanggang matapos
+     * ito. $snapshots: ilan ang bukas (nested); $level: ang transaction level nang buksan ang pinakalabas.
+     * @var array<string, array<string, array{0: ?string, 1: bool, 2: int}>> page key => map
+     */
+    private array $kept = [];
+    private int $snapshots = 0;
+    private int $level = 0;
+    /** @var array<string, mixed> ang sagot ng once() habang may snapshot */
+    private array $once = [];
+
+    /**
+     * Patakbuhin ang $work na may iisang kopya ng settings (spec 337), gaano man ito katagal: pagkatapos ng preload(), ang
+     * get(), all() at allWithIds() ng mga page na iyon ay walang basa ng cache, query o hintay sa lock. Ang page na hindi
+     * nakita ng preload() ay binabasa nang isang beses sa kasalukuyang paraan, saka nananatili. Ang forget() (bawat sulat)
+     * ay nagtatanggal pa rin ng page. Sa request na ito lang (scoped ang PageSettings), at natatapos kahit may exception.
+     */
+    public function snapshot(\Closure $work): mixed
+    {
+        // Ang memo na nabasa bago nito ay hindi kasama sa kopya.
+        if ($this->snapshots++ === 0) [$this->memo, $this->kept, $this->once, $this->level] = [[], [], [], DB::transactionLevel()];
+        try {
+            return $work();
+        } finally {
+            if (--$this->snapshots === 0) [$this->kept, $this->once] = [[], []];
+        }
+    }
+
+    /** Ang sagot ng $read, isang beses lang sa loob ng snapshot() hanggang sa susunod na forget(); sa labas nito, laging bago. */
+    public function once(string $key, \Closure $read): mixed
+    {
+        if (!$this->keeps()) return $read();
+        if (!array_key_exists($key, $this->once)) $this->once[$key] = $read();
+
+        return $this->once[$key];
+    }
+
+    /** May snapshot, at wala sa transaction na binuksan pagkatapos nito: ang nabasa roon ay maaaring ma-rollback. */
+    private function keeps(): bool
+    {
+        return $this->snapshots > 0 && DB::transactionLevel() <= $this->level;
+    }
+
+    /**
      * Ang cache ng page: {g: generation, m: map}. v3 (spec 316): may generation na ang laman; ang v2 (map lang) ay hindi na
      * binabasa.
      */
@@ -467,6 +510,7 @@ class PageSettings
     private function map(string $page): array
     {
         $pk = $this->pageKey($page);
+        if (isset($this->kept[$pk])) return $this->kept[$pk];
         $hit = $this->memo[$pk] ?? null;
         if ($hit !== null && microtime(true) - $hit[0] < self::MEMO_TTL) return $hit[1];
 
@@ -474,6 +518,7 @@ class PageSettings
         $keep = true;
         if ($map === null) [$map, $keep] = DB::transactionLevel() > 0 ? [$this->read($page), true] : $this->fill($page);
         if ($keep) $this->memo[$pk] = [microtime(true), $map];
+        if ($this->keeps()) $this->kept[$pk] = $map;
 
         return $map;
     }
@@ -546,6 +591,7 @@ class PageSettings
         $gens = [];
         $names = [];
         foreach ($pages as $p) {
+            if (isset($this->kept[$this->pageKey($p)])) continue; // nasa kopya na ng snapshot
             $byKey[self::cacheKey($p)] = $this->pageKey($p);
             $gens[self::cacheKey($p)] = self::genKey($p);
             $names[self::cacheKey($p)] ??= (string) $p;
@@ -556,7 +602,7 @@ class PageSettings
         $got = Cache::many(array_merge(array_keys($byKey), array_values($gens)));
         foreach ($byKey as $ck => $pk) {
             $map = self::entry($got[$ck] ?? null, (int) ($got[$gens[$ck]] ?? 0));
-            if ($map !== null) $this->memo[$pk] = [$now, $map];
+            if ($map !== null) $this->loaded($pk, $map, $now);
             else $missing[$pk] = $names[$ck];
         }
         if (!$missing) return;
@@ -568,7 +614,13 @@ class PageSettings
                 if (isset($missing[$pk])) $maps[$pk][strtolower($r->provider) . '.' . strtolower($r->key)] = self::cell($r);
             }
         }
-        foreach ($maps as $pk => $map) $this->memo[$pk] = [$now, $map];
+        foreach ($maps as $pk => $map) $this->loaded((string) $pk, $map, $now);
+    }
+
+    private function loaded(string $pk, array $map, float $now): void
+    {
+        $this->memo[$pk] = [$now, $map];
+        if ($this->keeps()) $this->kept[$pk] = $map;
     }
 
     /** @param array{0: ?string, 1: bool, 2: int} $row */
@@ -597,7 +649,12 @@ class PageSettings
         };
         $bump();
         DB::afterCommit($bump);
-        if (app()->resolved(self::class)) unset(app(self::class)->memo[(new self)->pageKey($page)]);
+        if (app()->resolved(self::class)) {
+            $now = app(self::class);
+            $pk = $now->pageKey($page);
+            unset($now->memo[$pk], $now->kept[$pk]);
+            $now->once = [];
+        }
     }
 
     /**

@@ -29,6 +29,9 @@ class PagesListTimer
     public const SLOW_MS = 10000;
     public const LOG_EVERY = 60;
     private const LOG_KEY = 'chatbot:pages-list-slow';
+    /** Ang bahaging kinukuha pagkatapos ng listahan (spec 337): sariling linya at sariling LOG_EVERY bawat isa. */
+    public const PART_MESSAGE = 'Chatbot pages list part slow';
+    public const PARTS = ['stats', 'checks', self::NEW_ADS];
 
     /** Ang mga hakbang kada page (may pinakamatagal na page at bilang ng mabagal na page), kabuuan ng lahat ng page. */
     public const PAGE_STEPS = ['cells', 'gateways', 'connections', 'forbeast', 'ai_row', 'ad_based', self::NEW_ADS, 'row_rest'];
@@ -74,6 +77,40 @@ class PagesListTimer
         $this->finish();
 
         return $answer;
+    }
+
+    /**
+     * Isang bahagi (PARTS) ng listahan: ang sagot ng $work (page => laman), at isang linya kapag SLOW_MS o higit. Ang $work
+     * ay tumatanggap ng function para sa bilang ng page nito. Gaya ng run(): hindi umaabot sa sagot ang palya ng sukat.
+     */
+    public function part(string $part, Closure $work): array
+    {
+        $pages = 0;
+        $answer = $error = null;
+        $start = $this->quiet(fn () => $this->clock());
+        try {
+            return $answer = $work(function (int $n) use (&$pages) { $pages = $n; });
+        } catch (Throwable $e) {
+            $error = $e;
+            throw $e;
+        } finally {
+            $end = $start === null ? null : $this->quiet(fn () => $this->clock());
+            if ($end !== null && $end - $start >= self::SLOW_MS * 1_000_000) {
+                $count = array_count_values(array_column($answer ?? [], 'status'));
+                $this->quiet(fn () => $this->warnOnce(self::LOG_KEY . ':' . $part, self::PART_MESSAGE, ['part' => $part, 'total_ms' => round(($end - $start) / 1e6, 1), 'pages' => $pages]
+                    + ($part === self::NEW_ADS ? ['statuses' => array_map(fn ($s) => $count[$s] ?? 0, array_combine(PagesNewAds::STATUSES, PagesNewAds::STATUSES))] : [])
+                    + ($error ? ['exception' => self::className($error)] : [])));
+            }
+        }
+    }
+
+    private function quiet(Closure $work): mixed
+    {
+        try {
+            return $work();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /** Mula rito, ang oras, query at cache ay sa hakbang na ito (null o wala sa STEPS = walang hakbang). */
@@ -145,17 +182,26 @@ class PagesListTimer
         }
         $this->on = false;
         $this->forget();
-        if ($context === null) return;
+        if ($context !== null) $this->warnOnce(self::LOG_KEY, self::MESSAGE, $context);
+    }
 
+    private function warnOnce(string $key, string $message, array $context): void
+    {
         try {
-            if (!Cache::add(self::LOG_KEY, 1, self::LOG_EVERY)) return;
+            if (!Cache::add($key, 1, self::LOG_EVERY)) return;
         } catch (Throwable) {
             // Pumalya ang cache: isinusulat pa rin ang linya.
         }
         try {
-            Log::warning(self::MESSAGE, $context);
+            Log::warning($message, $context);
         } catch (Throwable) {
         }
+    }
+
+    /** Ang pangalan ng anonymous class ay may path ng file pagkatapos ng @. */
+    private static function className(Throwable $e): string
+    {
+        return explode('@', $e::class)[0];
     }
 
     /** Tapos na ang page: ang pinakamatagal at ang mga lampas 100 ms at 1 s, kada hakbang. */
@@ -256,8 +302,7 @@ class PagesListTimer
 
         return ['total_ms' => $ms($total), 'pages' => $this->pages, 'ad_based_pages' => $this->adBased,
             'peak_memory_mb' => round(memory_get_peak_usage(true) / 1048576, 1), 'unexplained_ms' => $ms($total - array_sum(array_column($this->steps, 'ns')))]
-            // Ang pangalan ng anonymous class ay may path ng file pagkatapos ng @.
-            + ($e ? ['exception' => explode('@', $e::class)[0]] : [])
+            + ($e ? ['exception' => self::className($e)] : [])
             + ['steps' => $steps];
     }
 }
