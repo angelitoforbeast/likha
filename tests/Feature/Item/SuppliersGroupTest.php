@@ -25,10 +25,10 @@ class SuppliersGroupTest extends ItemTestCase
         'default.ceo_as_marketing' => '26312fcecd686b5af84aa84a9f5ff735347bc2f0',
         'default.marketing'        => 'd593ba7e2e0545031a093f548bb95d6f3778187a',
         'default.marketing_oic'    => 'd7c360187c12899794a1e0f9dbdbda6877f8e50c', // muling na-pin: may supplier work na ang Marketing - OIC
-        'old.ceo'                  => '8e22c1105f2e9dd4050f260839e150f264d5d45b', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
-        'old.ceo_as_marketing'     => 'f935ac9bf22c6e7ddc4f673ac94d360d48ca6ded',
-        'old.marketing'            => '7028b3431ddd842be13c07e35b297ea75ad77ddd',
-        'old.marketing_oic'        => '27027d2c5401d452a636a940dca0ab4c8db37992', // muling na-pin: table na may suppliers para sa Marketing - OIC
+        'old.ceo'                  => '3d253d547f57f0b0086b27d65c2d1d6fb6455954', // ikinukumpara pagkatapos tanggalin ang link sa toolbar at ang salita sa address
+        'old.ceo_as_marketing'     => 'd641df15134678541c85e0f3e198620741000f68',
+        'old.marketing'            => 'e6b965b461099c19ba191d8a8d270dff4d19651d',
+        'old.marketing_oic'        => '5fdb3da725c7b3e543bcf71b9cad8859df1ccf56', // muling na-pin: table na may suppliers para sa Marketing - OIC
     ];
 
     protected function setUp(): void

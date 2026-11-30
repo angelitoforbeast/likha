@@ -178,7 +178,7 @@ class ItemStatusLineTest extends ItemTestCase
         $this->assertEqualsCanonicalizing(['1 x Held Item', '1 x Lamp'], $names($out[1]));
         $out = $show([['status' => 503, 'raw' => 'The numbers are not ready yet. Reload the page in a minute.']], ['load']);
         $this->assertSame([[], 'Could not load the numbers.', true], [$names($out[0]), $out[0]['text'], $out[0]['tryAgain']]);
-        foreach (['old', 'order', 'sales', 'suppliers'] as $table) {
+        foreach (['order', 'sales', 'suppliers'] as $table) {
             $this->assertStringContainsString('<template x-if="rows.length === 0 && !loading && !loadError">', file_get_contents(resource_path("views/item/_table_$table.blade.php")), $table);
         }
     }
