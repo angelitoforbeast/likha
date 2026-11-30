@@ -29,8 +29,11 @@ class OrderEncodeCompareFinal extends Command
         $giveUp = now()->subHours((int) config('order_encode.final_give_up_hours', 72));
         $counts = ['done' => 0, 'waiting' => 0, 'never' => 0];
 
-        OrderEncode::whereIn('mode', ['import', 'shadow'])->whereNotNull('macro_output_id')->where('status', 'done')->whereNull('final_compare')
-            ->chunkById(200, function ($orders) use ($giveUp, &$counts) {
+        // Ang mga id lang muna ang binabasa nang sunod-sunod, saka ang mga row ayon sa id (spec 335): kung may sort ang MySQL, hindi
+        // kasama ang malalaking JSON ng row (ang row na hindi kasya sa sort buffer ay error 1038).
+        OrderEncode::select('id')->whereIn('mode', ['import', 'shadow'])->whereNotNull('macro_output_id')->where('status', 'done')->whereNull('final_compare')
+            ->chunkById(200, function ($found) use ($giveUp, &$counts) {
+                $orders = OrderEncode::findMany($found->modelKeys())->sortBy('id');
                 $macros = MacroOutput::whereIn('id', $orders->pluck('macro_output_id'))->get()->keyBy('id');
                 foreach ($orders as $o) {
                     $m = $macros[$o->macro_output_id] ?? null;

@@ -44,6 +44,8 @@ class LiveFeed
     /** Ang notes ng bawat bot: ilang pinakabagong customer ang ipinapakita, at ilan ang itinatabi (para eksakto ang 4 na iyon). */
     public const NOTE_CUSTOMERS = 4;
     public const NOTE_KEEP = 30;
+    /** Ilang encode ang sabay na binabasa ng encodes(). */
+    private const LOAD = 500;
     /** Ang radar ng bawat bot: hanggang ganito karaming tuldok (ang pinakabago); ang eksaktong bilang ay nasa notes. */
     public const RADAR_CAP = 150;
 
@@ -625,7 +627,7 @@ class LiveFeed
      * ay ang row na iyon kapag tapos (done) at may macro row; kung hindi pa, ang tapos na encode ng parehong macro row sa
      * susunod na takbo (Encode order). Ang COD ay ang nasa macro row (kasama ang ayos ng staff); walang tapos na encode o
      * walang COD na numero = null. Ang "second order not accepted" ay hindi kasama (row iyon ng ibang order). Isang basa
-     * para sa lahat ng order (order_encodes_page_created na index), hindi kada order.
+     * para sa lahat ng order (encodes), hindi kada order.
      * @param array<int, array{page_id: string, psid: string, at: string, run: ?string}> $orders id => order
      * @return array<int, int|float|null>
      */
@@ -636,12 +638,7 @@ class LiveFeed
         $pages = array_values(array_unique(array_filter(array_map(fn ($o) => $names[$o['page_id']] ?? null, $orders))));
         if (!$pages || !Schema::hasTable('order_encodes')) return $out;
         $from = date('Y-m-d H:i:s', strtotime(min(array_column($orders, 'at'))) - 600);
-        $rows = DB::table('order_encodes as e')->leftJoin('macro_output as m', 'm.id', '=', 'e.macro_output_id')
-            ->where('e.mode', 'live')->whereIn('e.page', $pages)->where('e.created_at', '>=', $from)
-            ->whereIn('e.psid', array_values(array_unique(array_map(fn ($o) => (int) $o['psid'], $orders))))
-            ->orderBy('e.created_at')->orderBy('e.id')
-            ->get(['e.page', 'e.psid', 'e.run_id', 'e.status', 'e.macro_output_id', 'e.created_at', 'e.input->not_accepted as not_accepted', 'm.COD as cod'])
-            ->filter(fn ($e) => $e->not_accepted === null);
+        $rows = $this->encodes($pages, $from, array_values(array_unique(array_map(fn ($o) => (int) $o['psid'], $orders))));
 
         // Ang mga takbong may sariling order event (ang encode nila ay hindi ipinapahiram sa ibang order), mula 24 oras bago: ang
         // encode ng naunang order ay maaaring dumating pagkatapos ng susunod na order.
@@ -664,6 +661,28 @@ class LiveFeed
         }
 
         return $out;
+    }
+
+    /**
+     * Ang mga live na encode ng mga customer sa mga page mula $from, ayon sa created_at at id, kasama ang COD ng macro row;
+     * wala ang "second order not accepted". Ang mga id lang muna ang pinagsusunod-sunod, saka binabasa ang mga row ayon sa id,
+     * 500 bawat basa (spec 335): hindi kasama sa sort ng MySQL ang JSON na input (ang row na hindi kasya sa sort buffer ay
+     * error 1038). Ang nabura sa pagitan ng dalawang basa ay wala sa resulta.
+     * @param array<int, string> $pages
+     * @param array<int, int> $psids
+     */
+    private function encodes(array $pages, string $from, array $psids): \Illuminate\Support\Collection
+    {
+        $ids = DB::table('order_encodes')->where('mode', 'live')->whereIn('page', $pages)->where('created_at', '>=', $from)->whereIn('psid', $psids)
+            ->orderBy('created_at')->orderBy('id')->pluck('id');
+        $found = [];
+        foreach ($ids->chunk(self::LOAD) as $chunk) {
+            $rows = DB::table('order_encodes as e')->leftJoin('macro_output as m', 'm.id', '=', 'e.macro_output_id')->whereIn('e.id', $chunk)
+                ->get(['e.id', 'e.page', 'e.psid', 'e.run_id', 'e.status', 'e.macro_output_id', 'e.created_at', 'e.input->not_accepted as not_accepted', 'm.COD as cod']);
+            foreach ($rows as $e) if ($e->not_accepted === null) $found[$e->id] = $e;
+        }
+
+        return $ids->map(fn ($id) => $found[$id] ?? null)->filter()->values();
     }
 
     /** Ang COD bilang piso: numero lang (may kuwit o ₱ man), higit sa 0; ang iba ay null. Hindi kailanman tinatantiya. */

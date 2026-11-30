@@ -7,6 +7,7 @@ use App\Services\OrderEncode\FinalComparer;
 use App\Services\OrderEncode\ImportShadow;
 use App\Services\OrderEncode\Settings;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
@@ -20,6 +21,8 @@ class OrderEncodeFinalController extends Controller
 {
     private const SORTS = ['page', 'orders', 'location_pct', 'proceed_pct'];
     private const PER_PAGE = 50;
+    /** Ilang row ang sabay na binabasa ng ulat. */
+    private const LOAD = 100;
 
     private function getNormalizedRole(): string
     {
@@ -39,6 +42,19 @@ class OrderEncodeFinalController extends Controller
         $d = $s !== '' ? \DateTime::createFromFormat('!Y-m-d', $s) : false;
 
         return $d ? Carbon::instance($d) : $default;
+    }
+
+    /**
+     * Ang mga order ng $q ayon sa id. Ang mga id lang muna ang binabasa nang sunod-sunod, saka ang mga row ayon sa id (spec 335):
+     * kung may sort ang MySQL, hindi kasama ang malalaking JSON ng row (ang row na hindi kasya sa sort buffer ay error 1038). Ang
+     * nabura sa pagitan ng dalawang basa ay wala sa ulat.
+     * @return \Generator<int, OrderEncode>
+     */
+    private static function inIdOrder(Builder $q): \Generator
+    {
+        foreach ($q->orderBy('id')->pluck('id')->chunk(self::LOAD) as $ids) {
+            foreach (OrderEncode::findMany($ids)->sortBy('id') as $o) yield $o;
+        }
     }
 
     public function index(Request $request, ImportShadow $shadow)
@@ -63,7 +79,7 @@ class OrderEncodeFinalController extends Controller
         $ruleHolds = [];
         $prices = (array) config('order_encode.prices');
 
-        foreach ($base->orderBy('id')->cursor() as $o) {
+        foreach (self::inIdOrder($base) as $o) {
             $t['orders']++;
             $p = &$perPage[$o->page];
             $p ??= ['page' => $o->page, 'orders' => 0, 'compared' => 0, 'location' => 0, 'agree' => 0];
