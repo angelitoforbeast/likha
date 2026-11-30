@@ -265,6 +265,7 @@ class SummaryDays
      *             still have an age limit, or the newest time of all days when all are final; fresh_until: when the
      *             first of those limits is reached (timestamp; null = none has one);
      * - reads:    part => day => [ticket, time] of every day that has numbers; mine: the tickets of this call's reads;
+     *             start: missing, tickets and need as they were before these reads (except "before"), for ran();
      * - empty:    the parts (of BEST_EFFORT) that are empty because their read failed. The times don't cover them;
      * - mixed_mappings: whether J&T days were counted with different sender mappings;
      * - failed_at: the ticket of the last failed read of any of the days;
@@ -290,6 +291,7 @@ class SummaryDays
             $s = self::judge($need, $entries, $marks, $strict, $here);
         }
         $cold = (bool) $s['missing'];
+        $start = ['missing' => $s['missing'], 'tickets' => $s['tickets'], 'need' => $need];
         $coldPast = (bool) array_filter($s['missing'], fn ($days) => min($days) < self::dayOf(Carbon::now(self::TZ)->timestamp));
         $computed = 0;
         $failed = [];
@@ -379,6 +381,7 @@ class SummaryDays
             'parts'    => $parts,
             'reads'    => $reads,
             'mine'     => $this->mine,
+            'start'    => $start,
             'empty'    => array_values(array_intersect(self::BEST_EFFORT, array_keys($empty))),
             'mixed_mappings' => !isset($empty['jnt']) && count($s['mappings']) > 1,
             'cold'     => $cold,
@@ -1178,14 +1181,17 @@ class SummaryDays
      * lock), with the tickets of its reads: whether the update is over. If it isn't, its entry keeps the tickets for
      * the next run. If this run's reads ended it, its start and all its reads are kept for DONE_SECONDS, see
      * isOneUpdate(). That happens once for each key, also when an old entry comes back, so no later read can join them.
-     * Not when the reads of others ended the update, because then something may have changed since, and not when it
-     * took longer than DONE_SECONDS. Everything in it is the server's own, also when the page's id is made up.
+     * When the update was over before this run (the reads of others ended it), something may have changed since: the
+     * reads of this run don't count. Nor is an update kept that took longer than DONE_SECONDS. Everything in it is the
+     * server's own, also when the page's id is made up.
      */
     public static function ran(string $label, array $entry, array $loaded, array $mine): bool
     {
-        $over = !$loaded['missing'] && !$loaded['failed'] && self::waiting($loaded, (string) ($entry['since'] ?? ''))['days'] === 0;
+        $update = (string) ($entry['since'] ?? '');
+        $over = !$loaded['missing'] && !$loaded['failed'] && self::waiting($loaded, $update)['days'] === 0;
+        $wasOver = !$loaded['start']['missing'] && self::waiting($loaded['start'], $update)['days'] === 0;
         $key = $entry['key'] ?? null;
-        if (!$mine || !is_string($key)) return $over;
+        if (!$mine || $wasOver || !is_string($key)) return $over;
         $add = fn (array $reads) => array_values(array_unique(array_merge($reads, $mine)));
         if (!$over) {
             self::changeWanted(fn (array $w) => ($w[$label]['key'] ?? null) === $key

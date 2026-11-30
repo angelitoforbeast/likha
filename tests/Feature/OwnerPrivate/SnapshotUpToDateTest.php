@@ -510,6 +510,50 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->assertNewer($this->open($query + ['asked' => $asked]), false, 'the same id again');
     }
 
+    public function test_S_334_9_7_reads_that_come_after_an_update_is_over_never_join_it(): void
+    {
+        // The update's first run reads yesterday's ads. Then others read today's orders, so it is over, but its entry
+        // is still in the list. Then those ads change (they are from before all that follows).
+        $begin = function (): array {
+            Cache::flush();
+            $query = self::views()['ceo-30-today'][1];
+            config(['owner_private.inline_seconds' => 600]);
+            $this->open($query)->assertOk();
+            Cache::forget('owner_private:days:wanted');
+            SummaryDays::adsChanged([self::END]);
+            SummaryDays::ordersChanged([self::TODAY]);
+            $since = $this->open($query)->assertOk()->json('update.since');
+            $slow = true;
+            DB::listen(function ($q) use (&$slow) {
+                if (!$slow || !$q->bindings || !self::names($q->sql, ['ads_manager_reports']) || str_contains($q->sql, 'sqlite_master')) return;
+                $slow = false;
+                usleep(600_000);
+            });
+            (new SummaryDays())->warm(0.5);
+            $this->assertCount(1, array_values(SummaryDays::wanted())[0]['reads'], 'the first run');
+            (new SummaryDays())->load(['orders' => [self::TODAY]], 60.0, PHP_INT_MAX);
+            SummaryDays::adsChanged([self::END]);
+
+            return [$query, $since];
+        };
+        $this->seedDataset();
+
+        $done = 'owner_private:days:done:' . md5(self::DEFAULT_LABEL . '|' . self::TODAY);
+
+        // An old tab (without saved=1) asks about the same update and reads the changed days: it reads them for itself.
+        [$query, $since] = $begin();
+        $this->summary('CEO', $query + ['async' => 1, 'asked' => $since])->assertOk();
+        $this->assertCount(1, array_values(SummaryDays::wanted())[0]['reads'], 'its reads are not the update\'s');
+        $this->assertNull(Cache::get($done), 'and do not end it');
+        SummaryDays::ordersChanged([self::TODAY]);
+        $this->assertNewer($this->poll($query, $since), false);
+        // The next run of the list finds the update over: what it still reads (today's ads, too old soon) doesn't end it.
+        [$query, $since] = $begin();
+        $this->warm();
+        $this->assertNull(Cache::get($done));
+        $this->assertNewer($this->poll($query, $since), false);
+    }
+
     public function test_S_334_9_7_without_the_servers_list_of_reads_nothing_newer_is_saved(): void
     {
         [$query, $since] = $this->changedToday();

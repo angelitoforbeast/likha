@@ -1831,11 +1831,12 @@ class OwnerPrivateController extends Controller
             $inline = (float) config('owner_private.inline_seconds', 5);
             if ($inline > 0 && $lock->get()) {
                 try {
-                    // Its reads belong to the update that is going on for this range, if there is one.
+                    // Its reads belong to the update that is going on for this range, if there is one. Not those for a
+                    // page without saved=1: it also reads days again that only have changed.
                     $entry = SummaryDays::wanted()[$rangeLabel] ?? [];
                     $mine = $loaded['mine'];
                     $loaded = $summaryDays->load($need, $inline, null, $strict);
-                    SummaryDays::ran($rangeLabel, $entry, $loaded, array_merge($mine, $loaded['mine']));
+                    if (!$strict) SummaryDays::ran($rangeLabel, $entry, $loaded, array_merge($mine, $loaded['mine']));
                 } finally {
                     $lock->release();
                 }
