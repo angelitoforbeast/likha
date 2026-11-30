@@ -316,6 +316,13 @@ Schedule::command('telesms:orders-resume')
     ->everyFiveMinutes()
     ->withoutOverlapping(10);
 
+// Spec 327: ang mga Purchase event na oras na (susunod na subok, nawalang job, tapos na pause), hanggang 200 kada minuto; kapag
+// nakapatay ang site, ang mga naghihintay ay skipped:off. Walang tawag dito: ang job sa queue ang tumatawag.
+Schedule::command('purchase-events:sweep')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->runInBackground();
+
 // Order encode: ang natutunang address (address_notes) mula sa mga itinamang at na-deliver na order ng nakaraang 3 araw, 05:30 Manila.
 // Ligtas ulitin: bawat order ay isang beses lang nabibilang. Ang buong 60 araw ay manu-mano: order-encode:notes-build --days=60.
 Schedule::command('order-encode:notes-build --days=3')

@@ -60,6 +60,8 @@ class LiveOrder
         // Bagong order: ang confirmation call (spec 314), pagkatapos ng commit, at ipapadala lang kapag final ang resulta ng encode
         // (spec 319): sinusulat pa ng encode at ni Astra ang address pagkatapos nito.
         app(TelesmsOrders::class)->queueAfterEncode($row);
+        // Spec 327: ang Purchase event ng bagong order, pagkatapos ng commit at sa sariling job.
+        PurchaseEvents::created($row, $o->input['page_id'] ?? null);
         $this->afterImport($v['_timestamp']);
 
         return $row;
@@ -291,6 +293,8 @@ class LiveOrder
         // Bagong order: ang confirmation call (spec 314), pagkatapos ng commit, at ipapadala lang kapag final ang resulta ng encode
         // (spec 319): sinusulat pa ng encode at ni Astra ang address pagkatapos nito.
         app(TelesmsOrders::class)->queueAfterEncode($row);
+        // Spec 327: ang Purchase event ng bagong order, pagkatapos ng commit at sa sariling job.
+        PurchaseEvents::created($row, $o->input['page_id'] ?? null);
         DB::afterCommit(fn () => $this->afterImport($timestamp));
 
         return $row;

@@ -10,6 +10,7 @@
         <a href="{{ route('order-encode.notes') }}" class="rounded border px-3 py-1 text-gray-700">Address notes</a>
         <a href="{{ route('order-encode.forbeast') }}" class="rounded border px-3 py-1 text-gray-700">Forbeast sends</a>
         <a href="{{ route('order-encode.telesms') }}" class="rounded bg-blue-500 px-3 py-1 text-white">TeleSMS calls</a>
+        <a href="{{ route('order-encode.purchase-events') }}" class="rounded border px-3 py-1 text-gray-700">Purchase events</a>
       </div>
 
       @if (session('status'))<div class="mb-2 rounded bg-green-100 px-3 py-2 text-sm text-green-800">{{ session('status') }}</div>@endif

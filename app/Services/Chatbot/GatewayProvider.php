@@ -63,19 +63,38 @@ class GatewayProvider implements MessagingProvider
         $gw = $this->gateway ?? Gateways::active($pageName);
         $this->last = $gw;
         $this->lastRoute = null;
+        $to = self::target($pageName, $gw);
+        if ($to === null) return null;
+        $route = $this->lastRoute = $to['route'];
+
+        return ['gateway' => $gw, 'route' => $route, 'url' => self::pageEndpoint($to['url'], $pageId, 'messages'), 'key' => $to['key'], 'timeout' => max(1, Gateways::config($gw)['timeout']),
+            'body' => ['psid' => $psid, 'messages' => BotcakeOutbox::wire($messages, $route), 'messaging_type' => $messagingType === self::UPDATE ? self::UPDATE : self::RESPONSE, 'client_ref' => $clientRef]];
+    }
+
+    /**
+     * Ang address at key ng tawag para sa page sa gateway na ito (wala = ang aktibo), gamit ng mga padala at ng Purchase event
+     * (spec 327); null kapag walang URL o key. own: sariling token ng page ang key, hindi ang global key ng gateway.
+     * @return array{route: string, url: string, key: string, own: bool}|null
+     */
+    public static function target(string $pageName, ?string $gateway = null): ?array
+    {
+        $gw = $gateway ?? Gateways::active($pageName);
         $c = Gateways::config($gw);
         if ($c['url'] === '') return null;
         // Ang address ng page (chatbot.gateway_app) sa forbeast; may path prefix (hal. https://host/api).
         $route = $gw === Gateways::FORBEAST ? Gateways::route($pageName) : $gw;
         $url = Gateways::pageUrl($gw, $pageName);
         // Ang token ng page sa gateway na ito (sariling page lang ang sakop); kung wala, ang global key ng gateway.
-        $key = app(ForbeastPageSetup::class)->on($gw)->token($pageName);
-        if ($key === '') $key = $c['key'];
-        if ($url === '' || $key === '') return null;
-        $this->lastRoute = $route;
+        $token = app(ForbeastPageSetup::class)->on($gw)->token($pageName);
+        $key = $token !== '' ? $token : $c['key'];
 
-        return ['gateway' => $gw, 'route' => $route, 'url' => $url . '/v1/pages/' . rawurlencode($pageId) . '/messages', 'key' => $key, 'timeout' => max(1, $c['timeout']),
-            'body' => ['psid' => $psid, 'messages' => BotcakeOutbox::wire($messages, $route), 'messaging_type' => $messagingType === self::UPDATE ? self::UPDATE : self::RESPONSE, 'client_ref' => $clientRef]];
+        return $url === '' || $key === '' ? null : ['route' => $route, 'url' => $url, 'key' => $key, 'own' => $token !== ''];
+    }
+
+    /** Ang URL ng isang tawag para sa page (hal. messages, purchase-events) sa address ng target(). */
+    public static function pageEndpoint(string $url, string $pageId, string $what): string
+    {
+        return $url . '/v1/pages/' . rawurlencode($pageId) . '/' . $what;
     }
 
     /**

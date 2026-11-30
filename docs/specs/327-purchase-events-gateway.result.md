@@ -61,7 +61,7 @@ A chat order whose live encode falls back to the sheet becomes a row only throug
 | `jnt-print` | 3 on Likha, none on Incepxion (its `config/jnt.php` sends print jobs to `default`) | no: the jobs would never run on Incepxion |
 | `jnt-book`, `jnt-label` | 3 and 2 | no: two slow calls would hold up J&T booking or take both label workers |
 | `jnt_v2_parse`, `jnt_v2_load`, `jnt_v2_consolidate` | 5, 1, 1 (spec 088) | no: special memory limits and long loads |
-| `orders`, `psid` | not in the repo | no: imports of up to 1 hour (`orders`) and 30 minutes (`psid`) |
+| `orders`, `psid` | not in the repo | no: imports of up to 1 hour (`orders`) and 20 minutes (`psid`) |
 | **`default`** (database) | **1 per site** (spec 088's server list, 2026-10-20; spec 283) | **used**, as by 314 and the Forbeast order sends |
 
 `default` meets the spec's list and time limits, so the build continues. But its one worker also runs TeleSMS sends, Forbeast

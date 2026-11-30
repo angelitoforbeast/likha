@@ -40,6 +40,9 @@
         <env name="TELESMS_URL" value=""/>
         <env name="TELESMS_ORDER_FEED_KEY" value=""/>
         <env name="TELESMS_ORDER_FEED_SINCE" value=""/>
+        <!-- Spec 327: walang Purchase event sa tests kahit may go-live ang .env; ang test ang nagse-set (config) at laging Http::fake. -->
+        <env name="PURCHASE_EVENTS_SINCE" value=""/>
+        <env name="PURCHASE_EVENTS_QUEUE" value="default"/>
         <!-- Isang address lang ng gateway at walang IPv4-only sa tests: ang test ang nagse-set (config). -->
         <env name="GATEWAY_URLS" value=""/>
         <!-- Spec 308: walang web push sa tests kahit may VAPID keys ang .env; ang push test ang nagbubukas nito (config). -->

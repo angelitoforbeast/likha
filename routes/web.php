@@ -810,6 +810,8 @@ Route::middleware(['web', 'auth'])->post('/order-encode/forbeast/{orderEncode}/r
 // Spec 314: ang mga confirmation call ng TeleSMS (bilang kada araw, failed / gave up, Resend). CEO lang.
 Route::middleware(['web', 'auth'])->get('/order-encode/telesms', [\App\Http\Controllers\OrderEncodeTelesmsController::class, 'index'])->name('order-encode.telesms');
 Route::middleware(['web', 'auth'])->post('/order-encode/telesms/{row}/resend', [\App\Http\Controllers\OrderEncodeTelesmsController::class, 'resend'])->whereNumber('row')->middleware('throttle:60,1')->name('order-encode.telesms.resend');
+// Spec 327: ang mga Purchase event ng mga order (bilang at problema, read-only). CEO lang, gaya ng TeleSMS.
+Route::middleware(['web', 'auth'])->get('/order-encode/purchase-events', [\App\Http\Controllers\OrderEncodePurchaseEventsController::class, 'index'])->name('order-encode.purchase-events');
 // Ang natutunang address ng encoder (address_notes): CEO lang. Hanapin, aprubahan, tanggihan, palitan ang sagot, bulk approve.
 Route::middleware(['web', 'auth'])->get('/order-encode/notes', [\App\Http\Controllers\OrderEncodeNotesController::class, 'index'])->name('order-encode.notes');
 Route::middleware(['web', 'auth'])->post('/order-encode/notes/bulk', [\App\Http\Controllers\OrderEncodeNotesController::class, 'bulk'])->name('order-encode.notes.bulk');

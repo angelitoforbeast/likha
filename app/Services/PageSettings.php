@@ -296,6 +296,12 @@ class PageSettings
             if (!in_array(strtolower($value), ['on', 'off'], true)) return ['value' => 'telesms.order_calls is on or off.'];
         }
 
+        // Spec 327: ang Purchase event ng mga order ng page; iisang key, on o off (walang setting = off).
+        if ($provider === OrderEncode\PurchaseEvents::PROVIDER) {
+            if ($key !== OrderEncode\PurchaseEvents::KEY) return ['key' => 'meta takes only: ' . OrderEncode\PurchaseEvents::KEY . '.'];
+            if (!in_array(strtolower($value), ['on', 'off'], true)) return ['value' => 'meta.purchase_events is on or off.'];
+        }
+
         $digits = $full === 'botcake.page_id'
             || preg_match('/^botcake\.(flow|field)\.[a-z0-9_]+$/', $full);
 
