@@ -243,6 +243,7 @@ class ItemStatusLineTest extends ItemTestCase
         }
         $out = $this->run_($html, ['answers' => [self::fresh(), ['status' => 504, 'raw' => '']], 'steps' => ['load', 'load']]);
         $this->assertSame(['', 'Profit can be too high or too low until the update is complete.'], [$out[0]['note'], $out[1]['note']]);
+        $this->assertSame(['10:10', '', 'Snapshot: only when the line says "Updated".'], [$out[0]['snapshotUntil'], $out[1]['snapshotUntil'], $out[1]['snapshotWhy']]);
         $out = $this->run_($html, ['answers' => [self::calculating(1), ['status' => 504, 'raw' => '']], 'steps' => ['load', 'range:2026-11-01:2026-11-02', 'load']]);
         $this->assertSame(['', ''], [$out[0]['note'], end($out)['note']], 'there are no numbers');
         $this->assertSame(1, preg_match('/<div id="summaryStatus"[^>]*>.*?<\/div>/s', $html, $m));

@@ -157,8 +157,9 @@ class SnapshotUpToDateTest extends SavedDaysTestCase
         $this->save($this->body($res))->assertOk();
         $this->assertSame($res->json('rows'), $this->payload()['rows']);
 
-        // A browser writes 1500 for 1500.0 and 0 for -0.0, and may order number keys first.
+        // A browser writes 1500 for 1500.0, 1000000000000000 for 1.0e+15 and 0 for -0.0, and orders number keys first.
         $hash = fn (array $rows) => \App\Services\OwnerPrivate\SnapshotRecords::hash($rows);
+        $this->assertSame($hash([['a' => 1.0e15]]), $hash([['a' => 1000000000000000]]));
         $this->assertSame($hash([['a' => 1500.0, 'b' => -0.0, 'c' => ['x' => 1, '2' => 0.1]]]), $hash([['b' => 0, 'a' => 1500, 'c' => ['2' => 0.1, 'x' => 1]]]));
         foreach ([[['a' => 1500.5]], [['a' => '1500']], [['a' => 1501]], [['a' => true]], [['a' => null]], [['b' => 1500]], [['a' => [1500]]], [['a' => 1500], []], ['a' => 1500]] as $other) {
             $this->assertNotSame($hash([['a' => 1500]]), $hash($other));

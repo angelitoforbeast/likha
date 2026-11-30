@@ -192,11 +192,11 @@ class WholeAnswerTest extends SavedDaysTestCase
         $query = self::views()['ceo-30-today'][1];
         $this->open($query)->assertOk();
         $full = $this->fullCompute($query);
-        // Every query on today takes longer than half of the time there is, and changes today again.
+        // Every query on today takes longer than all the time there is, and changes today again.
         config(['owner_private.inline_seconds' => 0.2]);
         DB::listen(function ($q) {
             if (!$q->bindings || !self::names($q->sql, ['macro_output', 'ads_manager_reports']) || !in_array(self::TODAY, self::dates([[$q->sql, $q->bindings]]), true)) return;
-            usleep(150_000);
+            usleep(250_000);
             SummaryDays::touch(['orders', 'ads', 'projection'], [self::TODAY]);
         });
         // A past day was changed too: it is read first, so that all of the time of a later request is for today.
@@ -240,6 +240,23 @@ class WholeAnswerTest extends SavedDaysTestCase
             $this->assertSame(['2026-11-10|' . self::END], array_keys(SummaryDays::wanted()));
             $this->warm();
             $this->assertEquals($this->fullCompute($query), self::normal($this->summary('CEO', $query + $r)->assertOk()->json()));
+        }
+    }
+
+    #[DataProvider('requests')]
+    public function test_S_334_8_3_a_request_starts_no_more_reads_after_its_time(array $request): void
+    {
+        config(['owner_private.inline_seconds' => 0.1]);
+        DB::listen(function ($q) {
+            if ($q->bindings && self::names($q->sql, self::HEAVY) && !str_contains($q->sql, 'sqlite_master')) usleep(110_000);
+        });
+        $query = ['start_date' => '2026-11-10', 'end_date' => self::END];
+        foreach ([$request, array_diff_key($request, ['saved' => 1])] as $r) {
+            Cache::flush();
+            $res = null;
+            $heavy = $this->heavy(function () use (&$res, $query, $r) { $res = $this->summary('CEO', $query + $r); });
+            $this->assertCount(1, array_filter($heavy, fn ($q) => $q[1]), 'only the run of days that it had begun');
+            $this->assertNoRows($res, $r, 'not ready');
         }
     }
 
