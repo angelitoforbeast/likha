@@ -17,6 +17,7 @@ use App\Services\Chatbot\ForbeastWatch;
 use App\Services\Chatbot\GatewayFailover;
 use App\Services\Chatbot\Gateways;
 use App\Services\Chatbot\PageRestriction;
+use App\Services\Chatbot\PagesListTimer;
 use App\Services\Chatbot\PageValues;
 use App\Services\Chatbot\PasteFieldAi;
 use App\Services\Chatbot\ShopDetails;
@@ -94,41 +95,61 @@ class ChatbotController extends Controller
     /** Ang mga column at row (isang query ng settings, at ang chats ngayong araw at ang huli kada page). */
     public function data()
     {
+        // Sukat lang (spec 336): kapag mabagal, isang linya sa log kung aling hakbang. Hindi nagbabago ang sagot.
+        return app(PagesListTimer::class)->run(fn (PagesListTimer $t) => $this->listData($t));
+    }
+
+    private function listData(PagesListTimer $t)
+    {
+        $t->step('access');
         $this->checkAccess();
+        $t->step('columns');
         $columns = $this->fields->columns();
+        $t->step('pages');
         $pages = $this->pages();
 
+        $t->step('settings_read');
         $byPage = PageSetting::where('active', true)->whereIn('provider', ['botcake', ChatbotFields::PROVIDER])
             ->whereIn('key', array_merge(['page_id', \App\Services\ChatblastSetupCheck::CHECK_KEY, \App\Services\Chatbot\ImageFlow::CHECK_KEY, 'active', 'flow_id', 'provider', Gateways::KEY, ForbeastWatch::KEY], array_column($columns, 'key')))->orderBy('id')->get()
             ->groupBy(fn ($s) => $this->settings->pageKey($s->page_name));
+        $t->step('chat_stats');
         $stats = $this->chatStats();
+        $t->step('flows');
         $flowNames = Schema::hasTable('chatbot_flows') ? \App\Models\ChatbotFlow::pluck('name', 'id') : collect();
         // Ang template code ng bawat flow na mayroon (ipinapakita sa FLOW ng page).
         $flowCodes = Schema::hasColumn('chatbot_flows', 'template_code') ? \App\Models\ChatbotFlow::whereNotNull('template_code')->pluck('template_code', 'id') : collect();
         // Ang settings ng lahat ng page sa isang basa (cache, saka isang query para sa wala roon): ang get() kada page sa
         // ibaba ay mula na sa memo, hindi isang basa o query kada page.
+        $t->step('preload');
         $this->settings->preload($pages);
+        $t->step('image_checks');
         // Ang oras ng huling image check na walang pagbabago (spec 333: sa cache lang), sa isang basa, at ng mga page na may
         // image check lang: walang badge ang iba, at walang basa kung wala kahit isa.
         $imageChecks = app(\App\Services\Chatbot\ImageFlow::class)->lastChecks($byPage->flatten(1)
             ->filter(fn ($s) => $s->provider === 'botcake' && $s->key === \App\Services\Chatbot\ImageFlow::CHECK_KEY)->pluck('page_name')->all());
         // Ang Check: ang naka-cache lang, sa isang basa (ang wala pa ay kinukuha ng page sa /chatbot/check, dalawa nang sabay).
+        $t->step('cached_checks');
         $check = app(ChatbotPageCheck::class);
-        $checks = $check->cachedMany($pages, $check->prints());
+        $checks = $check->cachedMany($pages, $t->time('check_prints', fn () => $check->prints()));
+        $t->step('keywords');
         $forbeast = app(ForbeastPageSetup::class);
         $connections = app(\App\Services\Chatbot\ChatbotConnections::class);
         $keywordsOn = $connections->keywordsOnAll();
+        $t->step('ai_settings');
         $ai = app(\App\Services\Chatbot\ChatbotAiSettings::class);
         $aiSite = \App\Services\Chatbot\ChatbotAiChain::site();
         $adGroups = app(\App\Services\Chatbot\AdGroups::class);
         // Ang naitalang pangalan sa Facebook at ang mga row na may parehong page ID (dalawang query, walang tawag sa labas).
+        $t->step('facebook');
         $facebook = app(FacebookName::class)->overview();
         // Ang mga address ng forbeast gateway (GATEWAY_URLS): ipinapakita lang kapag higit sa isa, kaya pareho ang JSON kung wala.
+        $t->step('routes');
         $routes = Gateways::routes();
         $apps = count($routes) > 1 ? array_combine(array_keys($routes), array_map(fn ($k) => Gateways::routeLabel($k), array_keys($routes))) : null;
 
         $rows = [];
         foreach ($pages as $page) {
+            $t->page('cells');
             $cells = [];
             $pageId = null;
             $active = true;
@@ -167,6 +188,7 @@ class ChatbotController extends Controller
             $linked = $flowId ? ($flowNames[$flowId] ?? null) : null;
             if ($linked !== null) $cells['flow'] = $linked; else unset($cells['flow']);
             $cells[ShopDetails::KEY] = ShopDetails::build($page, $cells); // binubuo, ang naka-save ay hindi na binabasa
+            $t->step('row_rest');
             $rows[] = [
                 'page' => $page, 'page_id' => $pageId, 'active' => $active, 'provider' => $provider, 'cells' => (object) $cells,
                 // Spec 271: ang mga dahilan kapag ok = false ang huling setup check (ang pulang "No shipping setup"); null kung hindi.
@@ -176,13 +198,13 @@ class ChatbotController extends Controller
                 // Kusang lumipat sa Botcake, held o ibinalik sa Forbeast (ForbeastWatch), hanggang may magpalit nang mano-mano.
                 'auto_switched' => ForbeastWatch::note($autoSwitch, $providerRow, $provider, $gatewayRow),
                 // Aling gateway ang sumasagot kapag gateway ang provider, at ang mapipili (naka-set up at gumagana ang token ng page).
-                'gateway' => Gateways::active($page), 'gateways' => Gateways::readyFor($page),
+                'gateway' => $t->time('gateways', fn () => Gateways::active($page)), 'gateways' => $t->time('gateways', fn () => Gateways::readyFor($page)),
             ]
                 // Ang comment permission ng address na dinadaanan ngayon ng comment (ok | no_permission), kapag alam lang, kaya
                 // pareho ang JSON kung wala pa: ang "Walang comment permission" ay label lang, nananatili sa gateway (spec 279).
-                + (($commentSetup = $forbeast->on(Gateways::active($page)))->commentStatus($page) !== null
+                + $t->time('gateways', fn () => ($commentSetup = $forbeast->on(Gateways::active($page)))->commentStatus($page) !== null
                     ? ['comment_permission' => $commentSetup->commentStatus($page), 'comment_route' => $commentSetup->commentRoute($page)] : [])
-                + ($apps !== null ? ['gateway_app' => Gateways::route($page),
+                + $t->time('gateways', fn () => $apps !== null ? ['gateway_app' => Gateways::route($page),
                 // Ang token ng page kada Meta app (address) ayon sa huling check ng Forbeast; null = hindi pa alam.
                 'route_apps' => $forbeast->apps($page)] : []) + [ // ang address ng forbeast gateway ng page (chatbot.gateway_app)
                 'flow_text' => $linked === null && $text !== null && $text !== '' ? $text : null,
@@ -190,33 +212,38 @@ class ChatbotController extends Controller
                 // Ang mga value na huling isinulat mula sa Forbeast (ang "via Forbeast" ng cell).
                 'from_forbeast' => (object) $forbeastBy,
                 'last_chat' => $stats['last'][$pageId] ?? null, 'today' => (int) ($stats['today'][$pageId] ?? 0),
-                'check' => $checks[$page] ?? null, 'forbeast' => $forbeast->info($page),
+                'check' => $checks[$page] ?? null, 'forbeast' => $t->time('forbeast', fn () => $forbeast->info($page)),
                 // Ang mga kumpletong koneksyon (Connected column at ang Bot na mapipili).
-                'connected' => $connections->connected($page),
+                'connected' => $t->time('connections', fn () => $connections->connected($page)),
                 // Ang huling keyword check ng Botcake (on | none | unknown; null kapag hindi pa nasubok o nasa Forbeast ang page).
                 // Ang unknown matapos ang on ay on pa rin: ang hindi nasagot na basa ay hindi nagtatago ng kilalang problema.
                 'botcake_keywords' => $provider !== ChatbotProvider::GATEWAY && ($k = (string) $this->settings->get($page, 'botcake', 'keywords')) !== ''
                     ? (($keywordsOn[$this->settings->pageKey($page)] ?? null) !== null ? 'on' : strtok($k, ' ')) : null,
                 // Aling AI ang sumasagot (ang override ng page o ang site default).
-                'ai' => $ai->row($page, $aiSite),
+                'ai' => $t->time('ai_row', fn () => $ai->row($page, $aiSite)),
                 // Reply values: "page" (Page-based, ang default) o "ad" (Ad-based: ang mga ad group ng page).
-                'reply' => ($adBased = $adGroups->adBased($page)) ? \App\Services\Chatbot\AdGroups::MODE_AD : 'page',
+                'reply' => ($adBased = $t->time('ad_based', fn () => $adGroups->adBased($page))) ? \App\Services\Chatbot\AdGroups::MODE_AD : 'page',
                 // Ad-based lang: ilang bagong ad ang wala pa sa group (ang badge ng nakasarang row; naka-cache, ≤ 5 min).
-                'ad_new' => $adBased ? $adGroups->newUnassigned($page) : null,
+                'ad_new' => $adBased ? $t->time('new_ads', fn () => $adGroups->newUnassigned($page)) : null,
                 // Ang pangalan sa Facebook (kapag iba sa pangalan ng row) at ang ibang row na may parehong page ID.
                 'facebook' => $facebook[$this->settings->pageKey($page)] ?? null,
             ];
         }
         // Ang note ng Forbeast kapag low o stopped ang load ng account ng page (spec 210), mula sa cache lang (walang tawag).
+        $t->step('ai_load');
         $loads = app(\App\Services\Chatbot\ChatbotAiLoad::class)->shown(array_column(array_map(fn ($r) => ['page' => $r['page'], 'id' => $r['page_id']], $rows), 'id', 'page'));
         foreach ($rows as &$r) $r['ai_load'] = $loads[$r['page']] ?? null;
         unset($r);
 
-        return response()->json(['columns' => $columns, 'rows' => $rows, 'flows' => $this->flowNames(), 'gateway_ready' => ChatbotProvider::gatewayReady(),
+        $t->step('lists');
+        $data = ['columns' => $columns, 'rows' => $rows, 'flows' => $this->flowNames(), 'gateway_ready' => ChatbotProvider::gatewayReady(),
             'gateway_labels' => Gateways::LABELS,
             'bots' => \App\Services\Chatbot\ChatbotConnections::bots(), 'ai_site' => $ai->site()]
             // Ang mga address na mapipili (key => pangalan), kapag higit sa isa lang.
-            + ($apps !== null ? ['gateway_apps' => $apps] : []));
+            + ($apps !== null ? ['gateway_apps' => $apps] : []);
+        $t->step('json');
+
+        return response()->json($data);
     }
 
     /** Auto-save ng isang botfield. Blangko = burahin. Last write wins. */
