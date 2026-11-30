@@ -9,11 +9,11 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Spec 326, every minute: the per-day reads of /owner/private/item-summary for the page's default range and for every
- * range a page asked for in the last minutes (missing days first, then the recent days older than fresh_minutes), so
- * the page answers from cache and a range it does not have yet is computed here, not on the web request (nginx gives a
- * request 60 s). One run at a time (lock, besides the schedule's withoutOverlapping, so a manual run counts too); one
- * log line per run.
+ * Spec 326, every minute: the per-day reads of /owner/private/item-summary for every range a page asked for in the
+ * last wanted_minutes (missing days first, then the recent days older than fresh_minutes), so a range the page does
+ * not have yet is computed here, not on the web request (nginx gives a request 60 s). With nothing asked for, a run
+ * reads no data and ends at once: these reads load the database the chatbot also uses (spec 332). One run at a time
+ * (lock, besides the schedule's withoutOverlapping, so a manual run counts too); one log line per run.
  */
 class OwnerPrivateWarm extends Command
 {
@@ -27,6 +27,13 @@ class OwnerPrivateWarm extends Command
 
     public function handle(SummaryDays $days): int
     {
+        if (!SummaryDays::wanted()) {
+            $line = 'owner-private:warm: no page asked for a range, nothing to do';
+            Log::info($line);
+            $this->line($line);
+
+            return self::SUCCESS;
+        }
         $lock = Cache::lock(self::LOCK, self::LOCK_SECONDS);
         if (!$lock->get()) {
             Log::info('owner-private:warm skipped: the previous run is still going');

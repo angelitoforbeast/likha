@@ -26,9 +26,9 @@ use Illuminate\Support\Str;
  * A day's entry is valid while its token is the current one: a writer's touch() gives the day a new token (only that
  * day is read again), touchAll() a new generation for every day of a part, and a change of the sender mappings
  * changes the J&T token by itself. Today and later are kept at most `today_seconds`. A past day within `recheck_days`
- * of today is served from its entry and read again in the background (owner-private:warm) once it is older than
- * `fresh_minutes`, which covers the writers that do not touch (the J&T status tracker, the encoders). Older days are
- * kept until touched.
+ * of today is served from its entry; when an open finds it older than `fresh_minutes`, it is read again in the
+ * background (owner-private:warm), which covers the writers that do not touch (the J&T status tracker, the encoders).
+ * Older days are kept until touched. With no page open nothing is read (spec 332).
  */
 class SummaryDays
 {
@@ -104,15 +104,6 @@ class SummaryDays
         ];
     }
 
-    /** The page's default range (30 days to yesterday, as private.blade.php opens) and its label. */
-    public static function defaultRange(): array
-    {
-        $y = Carbon::now(self::TZ)->subDay();
-        $days = max(1, (int) config('owner_private.default_days', 30));
-
-        return [$y->copy()->subDays($days - 1)->toDateString(), $y->toDateString()];
-    }
-
     // ── Reading ──────────────────────────────────────────────────────────
 
     /**
@@ -122,6 +113,7 @@ class SummaryDays
      * - parts:   part => day => rows, for every day that is ready;
      * - missing: part => days still missing (only when the budget ran out);
      * - stale:   part => days served from an entry older than fresh_minutes (to be read again in the background);
+     * - cold:    whether a past day had no valid entry when the call began, even if it was read (or failed) here;
      * - ready / total: counts of part-days; computed: part-days read from the database on this call.
      */
     public function load(array $need, ?float $budget, bool $refreshStale = false): array
@@ -163,6 +155,7 @@ class SummaryDays
             }
         }
 
+        $cold = (bool) $missing;
         $computed = 0;
         // Today is always current: one bounded day per part, never left to the background.
         foreach ($todo as $p => $days) {
@@ -191,6 +184,7 @@ class SummaryDays
             'parts'    => $parts,
             'missing'  => $missing,
             'stale'    => array_filter($stale),
+            'cold'     => $cold,
             'ready'    => $total - $left,
             'total'    => $total,
             'computed' => $computed,
@@ -400,7 +394,7 @@ class SummaryDays
 
     // ── Background ───────────────────────────────────────────────────────
 
-    /** A page asked for this range and it is not (all) ready or current: the warm takes it. */
+    /** A page opened this range and found a missing or old day: the warm takes it. */
     public static function want(string $label, array $need): void
     {
         try {
@@ -425,20 +419,16 @@ class SummaryDays
     }
 
     /**
-     * The scheduled warm: the default range, then every range a page asked for, one range at a time under a lock per
-     * range (a request computing the same range skips, and the next run takes it), missing days first then stale ones.
+     * The scheduled warm: only the ranges a page asked for (wanted()), one range at a time under a lock per range (a
+     * range a request is computing is skipped, and the next run takes it), missing days first then stale ones.
      *
      * @return array<string, array{computed:int, missing:int}|string>
      */
     public function warm(float $seconds): array
     {
         $deadline = microtime(true) + $seconds;
-        [$s, $e] = self::defaultRange();
-        $ranges = [self::label($s, $e, null) => self::need($s, $e)];
-        foreach (self::wanted() as $label => $entry) $ranges[$label] ??= (array) $entry['need'];
-
         $out = [];
-        foreach ($ranges as $label => $need) {
+        foreach (self::wanted() as $label => $entry) {
             $left = $deadline - microtime(true);
             if ($left <= 0) break;
             $lock = self::lock($label);
@@ -447,7 +437,7 @@ class SummaryDays
                 continue;
             }
             try {
-                $r = $this->load($need, $left, true);
+                $r = $this->load((array) $entry['need'], $left, true);
                 $out[$label] = ['computed' => $r['computed'], 'missing' => $r['total'] - $r['ready']];
             } finally {
                 $lock->release();
