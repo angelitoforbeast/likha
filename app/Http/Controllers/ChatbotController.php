@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -157,30 +158,35 @@ class ChatbotController extends Controller
     private function newAdsPart(array $pages, \Closure $count): array
     {
         $count(count($pages));
-        $this->settings->preload($pages);
 
         return app(PagesNewAds::class)->of($pages);
     }
 
     /**
      * Ang mga hiniling na page, gaya ng nakasulat sa listahan, o null: hindi 1 hanggang MAX_PAGES, may hindi text, may ulit
-     * (kahit ibang baybay), o may wala sa listahan.
+     * (kahit ibang baybay), may wala sa listahan, o may dalawang tugma sa listahan (hindi hinuhulaan). Ang input ay
+     * inaalisan na ng Laravel (TrimStrings) ng mga di-nakikitang character sa dulo, kaya ganoon din ang mga nakalista.
      * @return array<int, string>|null
      */
     private function newAdsPages(mixed $names): ?array
     {
         if (!is_array($names) || !array_is_list($names) || $names === [] || count($names) > PagesNewAds::MAX_PAGES) return null;
+        $key = fn (string $name) => $this->settings->pageKey(Str::trim($name));
         $keys = [];
         foreach ($names as $n) {
             if (!is_string($n) || !mb_check_encoding($n, 'UTF-8')) return null;
-            $keys[] = $this->settings->pageKey($n);
+            $keys[] = $key($n);
         }
         if (count(array_unique($keys, SORT_STRING)) !== count($keys)) return null;
         $listed = [];
-        foreach ($this->pages() as $p) $listed[$this->settings->pageKey($p)] = $p;
-        $out = array_map(fn ($k) => $listed[$k] ?? null, $keys);
+        foreach ($this->pages() as $p) $listed[$key($p)][] = $p;
+        $out = [];
+        foreach ($keys as $k) {
+            if (count($listed[$k] ?? []) !== 1) return null;
+            $out[] = $listed[$k][0];
+        }
 
-        return in_array(null, $out, true) ? null : $out;
+        return $out;
     }
 
     /** @return array{last_chat: ?string, today: int} ang chats ng page na may page_id na ito, mula sa chatStats() */

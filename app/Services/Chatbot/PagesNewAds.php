@@ -21,7 +21,11 @@ class PagesNewAds
     public const MAX_PAGES = 5;
     public const START_SECONDS = 3;
     public const PAGE_SECONDS = 10;
-    /** Mas matagal sa PAGE_SECONDS, at mas maikli sa 30 s na paghihintay ng browser sa isang page. */
+    /**
+     * Mas matagal sa PAGE_SECONDS, at mas maikli sa kabuuang hintay ng browser sa isang page na pending: 1 + 2 + 4 + 8 + 12 =
+     * 27 s (ListParts.WAITS ng chatbot/index.blade.php; may test na nagkukumpara). Kaya ang lock na naiwan ng patay na proseso
+     * ay tapos na bago ang huling subok, at ang page ay hindi nagiging Unavailable dahil dito.
+     */
     public const LOCK_SECONDS = 25;
     public const SLOW_SECONDS = 60;
     public const STATUSES = ['ok', 'not_ad', 'pending', 'failed'];
@@ -36,12 +40,20 @@ class PagesNewAds
     }
 
     /**
+     * Ang settings ng mga page ay binabasa muna nang sabay (preload); kapag pumalya ito, failed ang lahat at walang kinukuwenta.
      * @param array<int, string> $pages mga page ng listahan, hanggang MAX_PAGES
      * @return array<string, array{status: string, ad_new?: int}> page => status (STATUSES), at ang bilang kapag ok
      */
     public function of(array $pages): array
     {
         $start = $this->clock();
+        try {
+            $this->settings->preload($pages);
+        } catch (Throwable $e) {
+            $this->report($e);
+
+            return array_fill_keys($pages, ['status' => 'failed']);
+        }
         $out = [];
         foreach ($pages as $page) $out[$page] = $this->clock() - $start >= self::START_SECONDS ? ['status' => 'pending'] : $this->page($page);
 
