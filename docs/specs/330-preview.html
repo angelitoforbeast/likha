@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Spec 330 preview</title>
+<style>body{font-family:system-ui,sans-serif;margin:16px;background:#e2e8f0}h1{font-size:15px;margin:20px 0 6px}iframe{border:1px solid #94a3b8;background:#fff;display:block}p{max-width:900px}</style></head>
+<body>
+<p>Spec 330: the real partial (chatblast/partials/needs-setup), rendered from made-up data. The styles are Tailwind's values for its classes. The open copies have one extra preview script that clicks the heading and opens the two lists.</p>
+<h1>1. With pages to fix, closed (as it first appears; click it)</h1>
+<iframe title="1. With pages to fix, closed (as it first appears; click it)" style="width:1100px;height:150px" srcdoc="&lt;!DOCTYPE html&gt;&lt;html lang=&quot;en&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width&quot;&gt;&lt;style&gt;
+*,::before,::after{box-sizing:border-box;border:0 solid #e5e7eb}
+html{line-height:1.5;font-family:ui-sans-serif,system-ui,sans-serif}
+body{margin:0;padding:12px;background:#f8fafc;color:#111827}
+h2,p,ul{margin:0;padding:0;font-size:inherit;font-weight:inherit}ul{list-style:none}
+button{font:inherit;color:inherit;background:transparent;padding:0;margin:0;cursor:pointer}
+a{color:inherit}summary{display:list-item}[hidden]{display:none!important}
+.mb-3{margin-bottom:.75rem}.mt-1{margin-top:.25rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}
+.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}
+.space-y-1&gt;:not([hidden])~:not([hidden]){margin-top:.25rem}.space-y-2&gt;:not([hidden])~:not([hidden]){margin-top:.5rem}
+.flex{display:flex}.inline{display:inline}.inline-block{display:inline-block}.w-full{width:100%}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.items-baseline{align-items:baseline}
+.gap-x-2{column-gap:.5rem}.gap-y-1{row-gap:.25rem}.gap-y-0\.5{row-gap:.125rem}
+.border{border-width:1px}.rounded{border-radius:.25rem}.rounded-md{border-radius:.375rem}.rounded-full{border-radius:9999px}
+.divide-y&gt;:not([hidden])~:not([hidden]){border-top-width:1px}.divide-slate-200&gt;:not([hidden])~:not([hidden]){border-color:#e2e8f0}
+.text-sm{font-size:.875rem;line-height:1.25rem}.text-xs{font-size:.75rem;line-height:1rem}.text-left{text-align:left}.font-medium{font-weight:500}.font-semibold{font-weight:600}.underline{text-decoration:underline}
+.cursor-pointer{cursor:pointer}.transition-transform{transition:transform .15s}.\[overflow-wrap\:anywhere\]{overflow-wrap:anywhere}
+.border-red-300{border-color:#fca5a5}.bg-red-50{background:#fef2f2}.text-red-900{color:#7f1d1d}.border-red-700{border-color:#b91c1c}.bg-red-700{background:#b91c1c}.text-white{color:#fff}
+.border-slate-200{border-color:#e2e8f0}.border-slate-400{border-color:#94a3b8}.bg-white{background:#fff}.bg-slate-100{background:#f1f5f9}.text-slate-600{color:#475569}.text-slate-700{color:#334155}.text-slate-800{color:#1e293b}
+.border-amber-400{border-color:#fbbf24}.bg-amber-100{background:#fef3c7}.text-amber-900{color:#78350f}
+.border-green-400{border-color:#4ade80}.bg-green-100{background:#dcfce7}.text-green-900{color:#14532d}
+.text-blue-700{color:#1d4ed8}.hover\:text-blue-900:hover{color:#1e3a8a}.text-gray-500{color:#6b7280}
+.focus\:outline-none:focus{outline:2px solid transparent}.focus-visible\:ring-2:focus-visible{box-shadow:0 0 0 2px #64748b}
+&lt;/style&gt;&lt;/head&gt;&lt;body&gt;
+&lt;section id=&quot;needs-setup&quot; class=&quot;mb-3 rounded-md border px-4 py-3 text-sm border-red-300 bg-red-50 text-red-900&quot;  role=&quot;alert&quot;  aria-labelledby=&quot;needs-setup-title&quot;&gt;
+
+        &lt;h2 id=&quot;needs-setup-title&quot;&gt;&lt;button id=&quot;needs-setup-toggle&quot; type=&quot;button&quot; aria-expanded=&quot;false&quot; aria-controls=&quot;needs-setup-body&quot; class=&quot;flex w-full flex-wrap items-baseline gap-x-2 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;
+            &lt;span class=&quot;font-semibold&quot;&gt;&lt;span id=&quot;needs-setup-chevron&quot; aria-hidden=&quot;true&quot; class=&quot;inline-block transition-transform&quot;&gt;&amp;#9656;&lt;/span&gt; Chatblast problems: 3 pages to fix&lt;/span&gt;
+            &lt;span class=&quot;text-xs&quot;&gt;1 not enough data · 1 to watch · 1 recovered · 2 not set up&lt;/span&gt;
+        &lt;/button&gt;&lt;/h2&gt;
+        &lt;div id=&quot;needs-setup-body&quot; hidden class=&quot;mt-1 space-y-2&quot;&gt;
+        &lt;p class=&quot;text-xs&quot;&gt;Messages created in the last 3 days. The status uses the last 24 hours. &quot;Open settings&quot; only opens the page&#039;s settings; it changes nothing.&lt;/p&gt;
+                    &lt;ul class=&quot;divide-y divide-slate-200 rounded border border-slate-200 bg-white px-3 text-slate-800&quot;&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Blocked Page&lt;/span&gt;
+        &lt;span data-status=&quot;Fix now&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-red-700 bg-red-700 text-white&quot;&gt;Fix now&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 14 of 16 failed (87.5%) · 2 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 48 of 66 failed (72.7%) · 18 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Meta blocked the page from sending (#2022).&lt;/span&gt; Check the page in Meta Business Support. Sending again does not fix it.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 10:00 · Last sent: 2026-11-30 11:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Blocked%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Page With A Verylongnamethatdoesnotfitonaphonescreenandhastobreak&lt;/span&gt;
+        &lt;span data-status=&quot;Fix now&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-red-700 bg-red-700 text-white&quot;&gt;Fix now&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 5 of 95 failed (5.3%) · 90 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 5 of 95 failed (5.3%) · 90 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Meta error (#368).&lt;/span&gt; Open History for this page to see the error.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 11:40 · Last sent: 2026-11-30 06:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Page%20With%20A%20Verylongnamethatdoesnotfitonaphonescreenandhastobreak&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Token Page&lt;/span&gt;
+        &lt;span data-status=&quot;Fix now&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-red-700 bg-red-700 text-white&quot;&gt;Fix now&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 0 of 0 failed (no tries) · 0 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 3 of 3 failed (100%) · 0 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Token is invalid.&lt;/span&gt; Fix the token in the page&amp;#039;s settings, then test it.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-28 10:00 · Last sent: none in 3 days&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Token%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Quiet Page&lt;/span&gt;
+        &lt;span data-status=&quot;Not enough data&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-slate-400 bg-slate-100 text-slate-800&quot;&gt;Not enough data&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 2 of 2 failed (100%) · 0 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 2 of 2 failed (100%) · 0 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;The page&amp;#039;s Facebook permission is missing (pages_utility_messaging).&lt;/span&gt; Check the page&amp;#039;s Facebook permissions in Botcake. It may need to be reconnected.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 06:00 · Last sent: none in 3 days&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Quiet%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Watched Page&lt;/span&gt;
+        &lt;span data-status=&quot;Watch&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-amber-400 bg-amber-100 text-amber-900&quot;&gt;Watch&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 2 of 68 failed (2.9%) · 60 sent · 4 can&amp;#039;t be reached · 2 not confirmed&lt;/p&gt;
+            &lt;p&gt;3 days: 22 of 88 failed (25.0%) · 60 sent · 4 can&amp;#039;t be reached · 2 not confirmed&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;The message field did not save the right text.&lt;/span&gt; Check the message field in the page&amp;#039;s settings, then test it.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 07:00 · Last sent: 2026-11-30 08:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Watched%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                            &lt;/ul&gt;
+                            &lt;details class=&quot;rounded border border-slate-200 bg-white px-3 py-2 text-slate-800&quot;&gt;
+                &lt;summary class=&quot;cursor-pointer rounded font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Recovered (1)&lt;/summary&gt;
+                &lt;ul class=&quot;divide-y divide-slate-200&quot;&gt;
+                                            &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Recovered Page&lt;/span&gt;
+        &lt;span data-status=&quot;Recovered&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-green-400 bg-green-100 text-green-900&quot;&gt;Recovered&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 0 of 64 failed (0%) · 64 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 36 of 100 failed (36.0%) · 64 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Botcake&amp;#039;s free message limit was reached.&lt;/span&gt; The page is sending again.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-28 20:00 · Last sent: 2026-11-30 09:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Recovered%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;/ul&gt;
+            &lt;/details&gt;
+                            &lt;details class=&quot;rounded border border-slate-200 bg-white px-3 py-2 text-slate-800&quot;&gt;
+                &lt;summary class=&quot;cursor-pointer rounded font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Not set up (2)&lt;/summary&gt;
+                &lt;ul class=&quot;mt-1 space-y-1&quot;&gt;
+                                            &lt;li class=&quot;flex flex-wrap items-baseline gap-x-2 gap-y-0.5&quot;&gt;
+                            &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Not Set Up Page&lt;/span&gt;
+                            &lt;span class=&quot;[overflow-wrap:anywhere]&quot;&gt;· Missing flow or message field&lt;/span&gt;
+                            &lt;span class=&quot;text-xs text-slate-600&quot;&gt;· 30 unsent, latest 2026-11-30 08:00&lt;/span&gt;
+                            &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Not%20Set%20Up%20Page&quot; class=&quot;rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+                        &lt;/li&gt;
+                                            &lt;li class=&quot;flex flex-wrap items-baseline gap-x-2 gap-y-0.5&quot;&gt;
+                            &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Untested Page&lt;/span&gt;
+                            &lt;span class=&quot;[overflow-wrap:anywhere]&quot;&gt;· Needs a test send&lt;/span&gt;
+                            &lt;span class=&quot;text-xs text-slate-600&quot;&gt;· 12 unsent, latest 2026-11-30 07:00&lt;/span&gt;
+                            &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Untested%20Page&quot; class=&quot;rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+                        &lt;/li&gt;
+                                    &lt;/ul&gt;
+            &lt;/details&gt;
+                &lt;/div&gt;
+    &lt;/section&gt;
+    &lt;script&gt;
+        (() =&gt; {
+            const btn = document.getElementById(&#039;needs-setup-toggle&#039;), body = document.getElementById(&#039;needs-setup-body&#039;), chev = document.getElementById(&#039;needs-setup-chevron&#039;);
+            btn.addEventListener(&#039;click&#039;, () =&gt; {
+                const open = body.hidden;
+                body.hidden = !open;
+                btn.setAttribute(&#039;aria-expanded&#039;, open ? &#039;true&#039; : &#039;false&#039;);
+                chev.style.transform = open ? &#039;rotate(90deg)&#039; : &#039;&#039;;
+            });
+        })();
+    &lt;/script&gt;
+
+        &lt;p id=&quot;unreachable-info&quot; class=&quot;mb-3 text-xs text-gray-500&quot;&gt;
+        Hindi na maabot ang customer (na-block / deactivated), 4 sa huling 3 araw:
+        Sample Watched Page 4             &lt;/p&gt;
+
+&lt;/body&gt;&lt;/html&gt;"></iframe>
+<h1>2. With pages to fix, opened</h1>
+<iframe title="2. With pages to fix, opened" style="width:1100px;height:1500px" srcdoc="&lt;!DOCTYPE html&gt;&lt;html lang=&quot;en&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width&quot;&gt;&lt;style&gt;
+*,::before,::after{box-sizing:border-box;border:0 solid #e5e7eb}
+html{line-height:1.5;font-family:ui-sans-serif,system-ui,sans-serif}
+body{margin:0;padding:12px;background:#f8fafc;color:#111827}
+h2,p,ul{margin:0;padding:0;font-size:inherit;font-weight:inherit}ul{list-style:none}
+button{font:inherit;color:inherit;background:transparent;padding:0;margin:0;cursor:pointer}
+a{color:inherit}summary{display:list-item}[hidden]{display:none!important}
+.mb-3{margin-bottom:.75rem}.mt-1{margin-top:.25rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}
+.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}
+.space-y-1&gt;:not([hidden])~:not([hidden]){margin-top:.25rem}.space-y-2&gt;:not([hidden])~:not([hidden]){margin-top:.5rem}
+.flex{display:flex}.inline{display:inline}.inline-block{display:inline-block}.w-full{width:100%}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.items-baseline{align-items:baseline}
+.gap-x-2{column-gap:.5rem}.gap-y-1{row-gap:.25rem}.gap-y-0\.5{row-gap:.125rem}
+.border{border-width:1px}.rounded{border-radius:.25rem}.rounded-md{border-radius:.375rem}.rounded-full{border-radius:9999px}
+.divide-y&gt;:not([hidden])~:not([hidden]){border-top-width:1px}.divide-slate-200&gt;:not([hidden])~:not([hidden]){border-color:#e2e8f0}
+.text-sm{font-size:.875rem;line-height:1.25rem}.text-xs{font-size:.75rem;line-height:1rem}.text-left{text-align:left}.font-medium{font-weight:500}.font-semibold{font-weight:600}.underline{text-decoration:underline}
+.cursor-pointer{cursor:pointer}.transition-transform{transition:transform .15s}.\[overflow-wrap\:anywhere\]{overflow-wrap:anywhere}
+.border-red-300{border-color:#fca5a5}.bg-red-50{background:#fef2f2}.text-red-900{color:#7f1d1d}.border-red-700{border-color:#b91c1c}.bg-red-700{background:#b91c1c}.text-white{color:#fff}
+.border-slate-200{border-color:#e2e8f0}.border-slate-400{border-color:#94a3b8}.bg-white{background:#fff}.bg-slate-100{background:#f1f5f9}.text-slate-600{color:#475569}.text-slate-700{color:#334155}.text-slate-800{color:#1e293b}
+.border-amber-400{border-color:#fbbf24}.bg-amber-100{background:#fef3c7}.text-amber-900{color:#78350f}
+.border-green-400{border-color:#4ade80}.bg-green-100{background:#dcfce7}.text-green-900{color:#14532d}
+.text-blue-700{color:#1d4ed8}.hover\:text-blue-900:hover{color:#1e3a8a}.text-gray-500{color:#6b7280}
+.focus\:outline-none:focus{outline:2px solid transparent}.focus-visible\:ring-2:focus-visible{box-shadow:0 0 0 2px #64748b}
+&lt;/style&gt;&lt;/head&gt;&lt;body&gt;
+&lt;section id=&quot;needs-setup&quot; class=&quot;mb-3 rounded-md border px-4 py-3 text-sm border-red-300 bg-red-50 text-red-900&quot;  role=&quot;alert&quot;  aria-labelledby=&quot;needs-setup-title&quot;&gt;
+
+        &lt;h2 id=&quot;needs-setup-title&quot;&gt;&lt;button id=&quot;needs-setup-toggle&quot; type=&quot;button&quot; aria-expanded=&quot;false&quot; aria-controls=&quot;needs-setup-body&quot; class=&quot;flex w-full flex-wrap items-baseline gap-x-2 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;
+            &lt;span class=&quot;font-semibold&quot;&gt;&lt;span id=&quot;needs-setup-chevron&quot; aria-hidden=&quot;true&quot; class=&quot;inline-block transition-transform&quot;&gt;&amp;#9656;&lt;/span&gt; Chatblast problems: 3 pages to fix&lt;/span&gt;
+            &lt;span class=&quot;text-xs&quot;&gt;1 not enough data · 1 to watch · 1 recovered · 2 not set up&lt;/span&gt;
+        &lt;/button&gt;&lt;/h2&gt;
+        &lt;div id=&quot;needs-setup-body&quot; hidden class=&quot;mt-1 space-y-2&quot;&gt;
+        &lt;p class=&quot;text-xs&quot;&gt;Messages created in the last 3 days. The status uses the last 24 hours. &quot;Open settings&quot; only opens the page&#039;s settings; it changes nothing.&lt;/p&gt;
+                    &lt;ul class=&quot;divide-y divide-slate-200 rounded border border-slate-200 bg-white px-3 text-slate-800&quot;&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Blocked Page&lt;/span&gt;
+        &lt;span data-status=&quot;Fix now&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-red-700 bg-red-700 text-white&quot;&gt;Fix now&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 14 of 16 failed (87.5%) · 2 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 48 of 66 failed (72.7%) · 18 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Meta blocked the page from sending (#2022).&lt;/span&gt; Check the page in Meta Business Support. Sending again does not fix it.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 10:00 · Last sent: 2026-11-30 11:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Blocked%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Page With A Verylongnamethatdoesnotfitonaphonescreenandhastobreak&lt;/span&gt;
+        &lt;span data-status=&quot;Fix now&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-red-700 bg-red-700 text-white&quot;&gt;Fix now&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 5 of 95 failed (5.3%) · 90 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 5 of 95 failed (5.3%) · 90 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Meta error (#368).&lt;/span&gt; Open History for this page to see the error.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 11:40 · Last sent: 2026-11-30 06:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Page%20With%20A%20Verylongnamethatdoesnotfitonaphonescreenandhastobreak&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Token Page&lt;/span&gt;
+        &lt;span data-status=&quot;Fix now&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-red-700 bg-red-700 text-white&quot;&gt;Fix now&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 0 of 0 failed (no tries) · 0 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 3 of 3 failed (100%) · 0 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Token is invalid.&lt;/span&gt; Fix the token in the page&amp;#039;s settings, then test it.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-28 10:00 · Last sent: none in 3 days&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Token%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Quiet Page&lt;/span&gt;
+        &lt;span data-status=&quot;Not enough data&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-slate-400 bg-slate-100 text-slate-800&quot;&gt;Not enough data&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 2 of 2 failed (100%) · 0 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 2 of 2 failed (100%) · 0 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;The page&amp;#039;s Facebook permission is missing (pages_utility_messaging).&lt;/span&gt; Check the page&amp;#039;s Facebook permissions in Botcake. It may need to be reconnected.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 06:00 · Last sent: none in 3 days&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Quiet%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Watched Page&lt;/span&gt;
+        &lt;span data-status=&quot;Watch&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-amber-400 bg-amber-100 text-amber-900&quot;&gt;Watch&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 2 of 68 failed (2.9%) · 60 sent · 4 can&amp;#039;t be reached · 2 not confirmed&lt;/p&gt;
+            &lt;p&gt;3 days: 22 of 88 failed (25.0%) · 60 sent · 4 can&amp;#039;t be reached · 2 not confirmed&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;The message field did not save the right text.&lt;/span&gt; Check the message field in the page&amp;#039;s settings, then test it.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 07:00 · Last sent: 2026-11-30 08:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Watched%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                            &lt;/ul&gt;
+                            &lt;details class=&quot;rounded border border-slate-200 bg-white px-3 py-2 text-slate-800&quot;&gt;
+                &lt;summary class=&quot;cursor-pointer rounded font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Recovered (1)&lt;/summary&gt;
+                &lt;ul class=&quot;divide-y divide-slate-200&quot;&gt;
+                                            &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Recovered Page&lt;/span&gt;
+        &lt;span data-status=&quot;Recovered&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-green-400 bg-green-100 text-green-900&quot;&gt;Recovered&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 0 of 64 failed (0%) · 64 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 36 of 100 failed (36.0%) · 64 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Botcake&amp;#039;s free message limit was reached.&lt;/span&gt; The page is sending again.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-28 20:00 · Last sent: 2026-11-30 09:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Recovered%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;/ul&gt;
+            &lt;/details&gt;
+                            &lt;details class=&quot;rounded border border-slate-200 bg-white px-3 py-2 text-slate-800&quot;&gt;
+                &lt;summary class=&quot;cursor-pointer rounded font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Not set up (2)&lt;/summary&gt;
+                &lt;ul class=&quot;mt-1 space-y-1&quot;&gt;
+                                            &lt;li class=&quot;flex flex-wrap items-baseline gap-x-2 gap-y-0.5&quot;&gt;
+                            &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Not Set Up Page&lt;/span&gt;
+                            &lt;span class=&quot;[overflow-wrap:anywhere]&quot;&gt;· Missing flow or message field&lt;/span&gt;
+                            &lt;span class=&quot;text-xs text-slate-600&quot;&gt;· 30 unsent, latest 2026-11-30 08:00&lt;/span&gt;
+                            &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Not%20Set%20Up%20Page&quot; class=&quot;rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+                        &lt;/li&gt;
+                                            &lt;li class=&quot;flex flex-wrap items-baseline gap-x-2 gap-y-0.5&quot;&gt;
+                            &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Untested Page&lt;/span&gt;
+                            &lt;span class=&quot;[overflow-wrap:anywhere]&quot;&gt;· Needs a test send&lt;/span&gt;
+                            &lt;span class=&quot;text-xs text-slate-600&quot;&gt;· 12 unsent, latest 2026-11-30 07:00&lt;/span&gt;
+                            &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Untested%20Page&quot; class=&quot;rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+                        &lt;/li&gt;
+                                    &lt;/ul&gt;
+            &lt;/details&gt;
+                &lt;/div&gt;
+    &lt;/section&gt;
+    &lt;script&gt;
+        (() =&gt; {
+            const btn = document.getElementById(&#039;needs-setup-toggle&#039;), body = document.getElementById(&#039;needs-setup-body&#039;), chev = document.getElementById(&#039;needs-setup-chevron&#039;);
+            btn.addEventListener(&#039;click&#039;, () =&gt; {
+                const open = body.hidden;
+                body.hidden = !open;
+                btn.setAttribute(&#039;aria-expanded&#039;, open ? &#039;true&#039; : &#039;false&#039;);
+                chev.style.transform = open ? &#039;rotate(90deg)&#039; : &#039;&#039;;
+            });
+        })();
+    &lt;/script&gt;
+
+        &lt;p id=&quot;unreachable-info&quot; class=&quot;mb-3 text-xs text-gray-500&quot;&gt;
+        Hindi na maabot ang customer (na-block / deactivated), 4 sa huling 3 araw:
+        Sample Watched Page 4             &lt;/p&gt;
+&lt;script&gt;document.getElementById(&#039;needs-setup-toggle&#039;).click();document.querySelectorAll(&#039;#needs-setup details&#039;).forEach(d =&gt; d.open = true);&lt;/script&gt;
+&lt;/body&gt;&lt;/html&gt;"></iframe>
+<h1>3. Phone width (375 px), opened</h1>
+<iframe title="3. Phone width (375 px), opened" style="width:375px;height:2000px" srcdoc="&lt;!DOCTYPE html&gt;&lt;html lang=&quot;en&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width&quot;&gt;&lt;style&gt;
+*,::before,::after{box-sizing:border-box;border:0 solid #e5e7eb}
+html{line-height:1.5;font-family:ui-sans-serif,system-ui,sans-serif}
+body{margin:0;padding:12px;background:#f8fafc;color:#111827}
+h2,p,ul{margin:0;padding:0;font-size:inherit;font-weight:inherit}ul{list-style:none}
+button{font:inherit;color:inherit;background:transparent;padding:0;margin:0;cursor:pointer}
+a{color:inherit}summary{display:list-item}[hidden]{display:none!important}
+.mb-3{margin-bottom:.75rem}.mt-1{margin-top:.25rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}
+.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}
+.space-y-1&gt;:not([hidden])~:not([hidden]){margin-top:.25rem}.space-y-2&gt;:not([hidden])~:not([hidden]){margin-top:.5rem}
+.flex{display:flex}.inline{display:inline}.inline-block{display:inline-block}.w-full{width:100%}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.items-baseline{align-items:baseline}
+.gap-x-2{column-gap:.5rem}.gap-y-1{row-gap:.25rem}.gap-y-0\.5{row-gap:.125rem}
+.border{border-width:1px}.rounded{border-radius:.25rem}.rounded-md{border-radius:.375rem}.rounded-full{border-radius:9999px}
+.divide-y&gt;:not([hidden])~:not([hidden]){border-top-width:1px}.divide-slate-200&gt;:not([hidden])~:not([hidden]){border-color:#e2e8f0}
+.text-sm{font-size:.875rem;line-height:1.25rem}.text-xs{font-size:.75rem;line-height:1rem}.text-left{text-align:left}.font-medium{font-weight:500}.font-semibold{font-weight:600}.underline{text-decoration:underline}
+.cursor-pointer{cursor:pointer}.transition-transform{transition:transform .15s}.\[overflow-wrap\:anywhere\]{overflow-wrap:anywhere}
+.border-red-300{border-color:#fca5a5}.bg-red-50{background:#fef2f2}.text-red-900{color:#7f1d1d}.border-red-700{border-color:#b91c1c}.bg-red-700{background:#b91c1c}.text-white{color:#fff}
+.border-slate-200{border-color:#e2e8f0}.border-slate-400{border-color:#94a3b8}.bg-white{background:#fff}.bg-slate-100{background:#f1f5f9}.text-slate-600{color:#475569}.text-slate-700{color:#334155}.text-slate-800{color:#1e293b}
+.border-amber-400{border-color:#fbbf24}.bg-amber-100{background:#fef3c7}.text-amber-900{color:#78350f}
+.border-green-400{border-color:#4ade80}.bg-green-100{background:#dcfce7}.text-green-900{color:#14532d}
+.text-blue-700{color:#1d4ed8}.hover\:text-blue-900:hover{color:#1e3a8a}.text-gray-500{color:#6b7280}
+.focus\:outline-none:focus{outline:2px solid transparent}.focus-visible\:ring-2:focus-visible{box-shadow:0 0 0 2px #64748b}
+&lt;/style&gt;&lt;/head&gt;&lt;body&gt;
+&lt;section id=&quot;needs-setup&quot; class=&quot;mb-3 rounded-md border px-4 py-3 text-sm border-red-300 bg-red-50 text-red-900&quot;  role=&quot;alert&quot;  aria-labelledby=&quot;needs-setup-title&quot;&gt;
+
+        &lt;h2 id=&quot;needs-setup-title&quot;&gt;&lt;button id=&quot;needs-setup-toggle&quot; type=&quot;button&quot; aria-expanded=&quot;false&quot; aria-controls=&quot;needs-setup-body&quot; class=&quot;flex w-full flex-wrap items-baseline gap-x-2 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;
+            &lt;span class=&quot;font-semibold&quot;&gt;&lt;span id=&quot;needs-setup-chevron&quot; aria-hidden=&quot;true&quot; class=&quot;inline-block transition-transform&quot;&gt;&amp;#9656;&lt;/span&gt; Chatblast problems: 3 pages to fix&lt;/span&gt;
+            &lt;span class=&quot;text-xs&quot;&gt;1 not enough data · 1 to watch · 1 recovered · 2 not set up&lt;/span&gt;
+        &lt;/button&gt;&lt;/h2&gt;
+        &lt;div id=&quot;needs-setup-body&quot; hidden class=&quot;mt-1 space-y-2&quot;&gt;
+        &lt;p class=&quot;text-xs&quot;&gt;Messages created in the last 3 days. The status uses the last 24 hours. &quot;Open settings&quot; only opens the page&#039;s settings; it changes nothing.&lt;/p&gt;
+                    &lt;ul class=&quot;divide-y divide-slate-200 rounded border border-slate-200 bg-white px-3 text-slate-800&quot;&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Blocked Page&lt;/span&gt;
+        &lt;span data-status=&quot;Fix now&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-red-700 bg-red-700 text-white&quot;&gt;Fix now&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 14 of 16 failed (87.5%) · 2 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 48 of 66 failed (72.7%) · 18 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Meta blocked the page from sending (#2022).&lt;/span&gt; Check the page in Meta Business Support. Sending again does not fix it.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 10:00 · Last sent: 2026-11-30 11:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Blocked%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Page With A Verylongnamethatdoesnotfitonaphonescreenandhastobreak&lt;/span&gt;
+        &lt;span data-status=&quot;Fix now&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-red-700 bg-red-700 text-white&quot;&gt;Fix now&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 5 of 95 failed (5.3%) · 90 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 5 of 95 failed (5.3%) · 90 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Meta error (#368).&lt;/span&gt; Open History for this page to see the error.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 11:40 · Last sent: 2026-11-30 06:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Page%20With%20A%20Verylongnamethatdoesnotfitonaphonescreenandhastobreak&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Token Page&lt;/span&gt;
+        &lt;span data-status=&quot;Fix now&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-red-700 bg-red-700 text-white&quot;&gt;Fix now&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 0 of 0 failed (no tries) · 0 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 3 of 3 failed (100%) · 0 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Token is invalid.&lt;/span&gt; Fix the token in the page&amp;#039;s settings, then test it.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-28 10:00 · Last sent: none in 3 days&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Token%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Quiet Page&lt;/span&gt;
+        &lt;span data-status=&quot;Not enough data&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-slate-400 bg-slate-100 text-slate-800&quot;&gt;Not enough data&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 2 of 2 failed (100%) · 0 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 2 of 2 failed (100%) · 0 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;The page&amp;#039;s Facebook permission is missing (pages_utility_messaging).&lt;/span&gt; Check the page&amp;#039;s Facebook permissions in Botcake. It may need to be reconnected.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 06:00 · Last sent: none in 3 days&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Quiet%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Watched Page&lt;/span&gt;
+        &lt;span data-status=&quot;Watch&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-amber-400 bg-amber-100 text-amber-900&quot;&gt;Watch&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 2 of 68 failed (2.9%) · 60 sent · 4 can&amp;#039;t be reached · 2 not confirmed&lt;/p&gt;
+            &lt;p&gt;3 days: 22 of 88 failed (25.0%) · 60 sent · 4 can&amp;#039;t be reached · 2 not confirmed&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;The message field did not save the right text.&lt;/span&gt; Check the message field in the page&amp;#039;s settings, then test it.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-30 07:00 · Last sent: 2026-11-30 08:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Watched%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                            &lt;/ul&gt;
+                            &lt;details class=&quot;rounded border border-slate-200 bg-white px-3 py-2 text-slate-800&quot;&gt;
+                &lt;summary class=&quot;cursor-pointer rounded font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Recovered (1)&lt;/summary&gt;
+                &lt;ul class=&quot;divide-y divide-slate-200&quot;&gt;
+                                            &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Recovered Page&lt;/span&gt;
+        &lt;span data-status=&quot;Recovered&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-green-400 bg-green-100 text-green-900&quot;&gt;Recovered&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 0 of 64 failed (0%) · 64 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 36 of 100 failed (36.0%) · 64 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Botcake&amp;#039;s free message limit was reached.&lt;/span&gt; The page is sending again.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-28 20:00 · Last sent: 2026-11-30 09:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Recovered%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;/ul&gt;
+            &lt;/details&gt;
+                            &lt;details class=&quot;rounded border border-slate-200 bg-white px-3 py-2 text-slate-800&quot;&gt;
+                &lt;summary class=&quot;cursor-pointer rounded font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Not set up (2)&lt;/summary&gt;
+                &lt;ul class=&quot;mt-1 space-y-1&quot;&gt;
+                                            &lt;li class=&quot;flex flex-wrap items-baseline gap-x-2 gap-y-0.5&quot;&gt;
+                            &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Not Set Up Page&lt;/span&gt;
+                            &lt;span class=&quot;[overflow-wrap:anywhere]&quot;&gt;· Missing flow or message field&lt;/span&gt;
+                            &lt;span class=&quot;text-xs text-slate-600&quot;&gt;· 30 unsent, latest 2026-11-30 08:00&lt;/span&gt;
+                            &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Not%20Set%20Up%20Page&quot; class=&quot;rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+                        &lt;/li&gt;
+                                            &lt;li class=&quot;flex flex-wrap items-baseline gap-x-2 gap-y-0.5&quot;&gt;
+                            &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Untested Page&lt;/span&gt;
+                            &lt;span class=&quot;[overflow-wrap:anywhere]&quot;&gt;· Needs a test send&lt;/span&gt;
+                            &lt;span class=&quot;text-xs text-slate-600&quot;&gt;· 12 unsent, latest 2026-11-30 07:00&lt;/span&gt;
+                            &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Untested%20Page&quot; class=&quot;rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+                        &lt;/li&gt;
+                                    &lt;/ul&gt;
+            &lt;/details&gt;
+                &lt;/div&gt;
+    &lt;/section&gt;
+    &lt;script&gt;
+        (() =&gt; {
+            const btn = document.getElementById(&#039;needs-setup-toggle&#039;), body = document.getElementById(&#039;needs-setup-body&#039;), chev = document.getElementById(&#039;needs-setup-chevron&#039;);
+            btn.addEventListener(&#039;click&#039;, () =&gt; {
+                const open = body.hidden;
+                body.hidden = !open;
+                btn.setAttribute(&#039;aria-expanded&#039;, open ? &#039;true&#039; : &#039;false&#039;);
+                chev.style.transform = open ? &#039;rotate(90deg)&#039; : &#039;&#039;;
+            });
+        })();
+    &lt;/script&gt;
+
+        &lt;p id=&quot;unreachable-info&quot; class=&quot;mb-3 text-xs text-gray-500&quot;&gt;
+        Hindi na maabot ang customer (na-block / deactivated), 4 sa huling 3 araw:
+        Sample Watched Page 4             &lt;/p&gt;
+&lt;script&gt;document.getElementById(&#039;needs-setup-toggle&#039;).click();document.querySelectorAll(&#039;#needs-setup details&#039;).forEach(d =&gt; d.open = true);&lt;/script&gt;
+&lt;/body&gt;&lt;/html&gt;"></iframe>
+<h1>4. No page to fix now, closed (click it)</h1>
+<iframe title="4. No page to fix now, closed (click it)" style="width:1100px;height:260px" srcdoc="&lt;!DOCTYPE html&gt;&lt;html lang=&quot;en&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width&quot;&gt;&lt;style&gt;
+*,::before,::after{box-sizing:border-box;border:0 solid #e5e7eb}
+html{line-height:1.5;font-family:ui-sans-serif,system-ui,sans-serif}
+body{margin:0;padding:12px;background:#f8fafc;color:#111827}
+h2,p,ul{margin:0;padding:0;font-size:inherit;font-weight:inherit}ul{list-style:none}
+button{font:inherit;color:inherit;background:transparent;padding:0;margin:0;cursor:pointer}
+a{color:inherit}summary{display:list-item}[hidden]{display:none!important}
+.mb-3{margin-bottom:.75rem}.mt-1{margin-top:.25rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}
+.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}
+.space-y-1&gt;:not([hidden])~:not([hidden]){margin-top:.25rem}.space-y-2&gt;:not([hidden])~:not([hidden]){margin-top:.5rem}
+.flex{display:flex}.inline{display:inline}.inline-block{display:inline-block}.w-full{width:100%}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.items-baseline{align-items:baseline}
+.gap-x-2{column-gap:.5rem}.gap-y-1{row-gap:.25rem}.gap-y-0\.5{row-gap:.125rem}
+.border{border-width:1px}.rounded{border-radius:.25rem}.rounded-md{border-radius:.375rem}.rounded-full{border-radius:9999px}
+.divide-y&gt;:not([hidden])~:not([hidden]){border-top-width:1px}.divide-slate-200&gt;:not([hidden])~:not([hidden]){border-color:#e2e8f0}
+.text-sm{font-size:.875rem;line-height:1.25rem}.text-xs{font-size:.75rem;line-height:1rem}.text-left{text-align:left}.font-medium{font-weight:500}.font-semibold{font-weight:600}.underline{text-decoration:underline}
+.cursor-pointer{cursor:pointer}.transition-transform{transition:transform .15s}.\[overflow-wrap\:anywhere\]{overflow-wrap:anywhere}
+.border-red-300{border-color:#fca5a5}.bg-red-50{background:#fef2f2}.text-red-900{color:#7f1d1d}.border-red-700{border-color:#b91c1c}.bg-red-700{background:#b91c1c}.text-white{color:#fff}
+.border-slate-200{border-color:#e2e8f0}.border-slate-400{border-color:#94a3b8}.bg-white{background:#fff}.bg-slate-100{background:#f1f5f9}.text-slate-600{color:#475569}.text-slate-700{color:#334155}.text-slate-800{color:#1e293b}
+.border-amber-400{border-color:#fbbf24}.bg-amber-100{background:#fef3c7}.text-amber-900{color:#78350f}
+.border-green-400{border-color:#4ade80}.bg-green-100{background:#dcfce7}.text-green-900{color:#14532d}
+.text-blue-700{color:#1d4ed8}.hover\:text-blue-900:hover{color:#1e3a8a}.text-gray-500{color:#6b7280}
+.focus\:outline-none:focus{outline:2px solid transparent}.focus-visible\:ring-2:focus-visible{box-shadow:0 0 0 2px #64748b}
+&lt;/style&gt;&lt;/head&gt;&lt;body&gt;
+&lt;section id=&quot;needs-setup&quot; class=&quot;mb-3 rounded-md border px-4 py-3 text-sm border-slate-200 bg-white text-slate-700&quot;  aria-labelledby=&quot;needs-setup-title&quot;&gt;
+
+        &lt;h2 id=&quot;needs-setup-title&quot;&gt;&lt;button id=&quot;needs-setup-toggle&quot; type=&quot;button&quot; aria-expanded=&quot;false&quot; aria-controls=&quot;needs-setup-body&quot; class=&quot;flex w-full flex-wrap items-baseline gap-x-2 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;
+            &lt;span class=&quot;font-semibold&quot;&gt;&lt;span id=&quot;needs-setup-chevron&quot; aria-hidden=&quot;true&quot; class=&quot;inline-block transition-transform&quot;&gt;&amp;#9656;&lt;/span&gt; Chatblast problems: no page to fix now&lt;/span&gt;
+            &lt;span class=&quot;text-xs&quot;&gt;1 recovered · 2 not set up&lt;/span&gt;
+        &lt;/button&gt;&lt;/h2&gt;
+        &lt;div id=&quot;needs-setup-body&quot; hidden class=&quot;mt-1 space-y-2&quot;&gt;
+        &lt;p class=&quot;text-xs&quot;&gt;Messages created in the last 3 days. The status uses the last 24 hours. &quot;Open settings&quot; only opens the page&#039;s settings; it changes nothing.&lt;/p&gt;
+                            &lt;details class=&quot;rounded border border-slate-200 bg-white px-3 py-2 text-slate-800&quot;&gt;
+                &lt;summary class=&quot;cursor-pointer rounded font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Recovered (1)&lt;/summary&gt;
+                &lt;ul class=&quot;divide-y divide-slate-200&quot;&gt;
+                                            &lt;li class=&quot;space-y-1 py-2&quot;&gt;
+    &lt;div class=&quot;flex flex-wrap items-center gap-x-2 gap-y-1&quot;&gt;
+        &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Recovered Page&lt;/span&gt;
+        &lt;span data-status=&quot;Recovered&quot; class=&quot;rounded-full border px-2 text-xs font-semibold border-green-400 bg-green-100 text-green-900&quot;&gt;Recovered&lt;/span&gt;
+    &lt;/div&gt;
+            &lt;p&gt;24 h: 0 of 64 failed (0%) · 64 sent&lt;/p&gt;
+            &lt;p&gt;3 days: 36 of 100 failed (36.0%) · 64 sent&lt;/p&gt;
+                &lt;p&gt;&lt;span class=&quot;font-medium&quot;&gt;Botcake&amp;#039;s free message limit was reached.&lt;/span&gt; The page is sending again.&lt;/p&gt;
+        &lt;p class=&quot;text-xs text-slate-600&quot;&gt;Last failed: 2026-11-28 20:00 · Last sent: 2026-11-30 09:00&lt;/p&gt;
+    &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Recovered%20Page&quot; class=&quot;inline-block rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+&lt;/li&gt;
+                                    &lt;/ul&gt;
+            &lt;/details&gt;
+                            &lt;details class=&quot;rounded border border-slate-200 bg-white px-3 py-2 text-slate-800&quot;&gt;
+                &lt;summary class=&quot;cursor-pointer rounded font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Not set up (2)&lt;/summary&gt;
+                &lt;ul class=&quot;mt-1 space-y-1&quot;&gt;
+                                            &lt;li class=&quot;flex flex-wrap items-baseline gap-x-2 gap-y-0.5&quot;&gt;
+                            &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Not Set Up Page&lt;/span&gt;
+                            &lt;span class=&quot;[overflow-wrap:anywhere]&quot;&gt;· Missing flow or message field&lt;/span&gt;
+                            &lt;span class=&quot;text-xs text-slate-600&quot;&gt;· 30 unsent, latest 2026-11-30 08:00&lt;/span&gt;
+                            &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Not%20Set%20Up%20Page&quot; class=&quot;rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+                        &lt;/li&gt;
+                                            &lt;li class=&quot;flex flex-wrap items-baseline gap-x-2 gap-y-0.5&quot;&gt;
+                            &lt;span class=&quot;font-medium [overflow-wrap:anywhere]&quot;&gt;Sample Untested Page&lt;/span&gt;
+                            &lt;span class=&quot;[overflow-wrap:anywhere]&quot;&gt;· Needs a test send&lt;/span&gt;
+                            &lt;span class=&quot;text-xs text-slate-600&quot;&gt;· 12 unsent, latest 2026-11-30 07:00&lt;/span&gt;
+                            &lt;a href=&quot;http://localhost/chatblast/page-settings?q=Sample%20Untested%20Page&quot; class=&quot;rounded text-xs font-medium text-blue-700 underline hover:text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500&quot;&gt;Open settings&lt;/a&gt;
+                        &lt;/li&gt;
+                                    &lt;/ul&gt;
+            &lt;/details&gt;
+                &lt;/div&gt;
+    &lt;/section&gt;
+    &lt;script&gt;
+        (() =&gt; {
+            const btn = document.getElementById(&#039;needs-setup-toggle&#039;), body = document.getElementById(&#039;needs-setup-body&#039;), chev = document.getElementById(&#039;needs-setup-chevron&#039;);
+            btn.addEventListener(&#039;click&#039;, () =&gt; {
+                const open = body.hidden;
+                body.hidden = !open;
+                btn.setAttribute(&#039;aria-expanded&#039;, open ? &#039;true&#039; : &#039;false&#039;);
+                chev.style.transform = open ? &#039;rotate(90deg)&#039; : &#039;&#039;;
+            });
+        })();
+    &lt;/script&gt;
+
+
+&lt;/body&gt;&lt;/html&gt;"></iframe>
+</body>
+</html>

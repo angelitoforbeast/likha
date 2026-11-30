@@ -52,10 +52,10 @@ class PageSettingController extends Controller
     public function index(PageSettingsGrid $grid)
     {
         $this->checkAccess();
+        $problems = app(\App\Services\ChatblastNeedsSetup::class)->screen();
 
         return view('page_settings.index', ['grid' => $grid->build(), 'isCeo' => $this->getNormalizedRole() === 'CEO',
-            'needsSetup' => app(\App\Services\ChatblastNeedsSetup::class)->list(),
-            'unreachable' => app(\App\Services\ChatblastNeedsSetup::class)->unreachable()]);
+            'needsSetup' => $problems['box'], 'unreachable' => $problems['unreachable']]);
     }
 
     /**

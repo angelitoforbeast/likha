@@ -93,6 +93,8 @@ class ChatblastController extends Controller
     private function page(string $view)
     {
         $this->checkAccess();
+        // Ang box na "Chatblast problems" sa itaas ng To send.
+        $problems = $view === 'send' ? app(\App\Services\ChatblastNeedsSetup::class)->screen() : ['box' => null, 'unreachable' => []];
 
         return view('chatblast.index', [
             'view'      => $view,
@@ -102,9 +104,8 @@ class ChatblastController extends Controller
             'today'     => Carbon::now('Asia/Manila')->toDateString(),
             // Walang tumatakbong J&T track-sync dito: ang Delivering ay ayon sa status ng upload (paalala sa To send).
             'jntOff'    => $view === 'send' && !\App\Services\Jnt\JntAutoTrackSync::active(),
-            // Ang "Needs setup" sa itaas ng To send.
-            'needsSetup' => $view === 'send' ? app(\App\Services\ChatblastNeedsSetup::class)->list() : [],
-            'unreachable' => $view === 'send' ? app(\App\Services\ChatblastNeedsSetup::class)->unreachable() : [],
+            'needsSetup' => $problems['box'],
+            'unreachable' => $problems['unreachable'],
         ]);
     }
 
