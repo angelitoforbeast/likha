@@ -90,7 +90,9 @@ class InstantSpeedTest extends SavedDaysTestCase
     {
         ini_set('memory_limit', '4G');
         Storage::fake('local');
-        config(['owner_private.files' => true]);
+        // The cache packs and unpacks every value, as the real stores do (their network time isn't part of this).
+        config(['owner_private.files' => true, 'cache.stores.array.serialize' => true]);
+        Cache::forgetDriver('array');
         $this->seedBig(60, $this->full() ? 124 : 4);
         $query = self::views()['ceo-30'][1];
         $t = microtime(true);
