@@ -595,6 +595,133 @@ class PagesListFastTest extends ChatblastTestCase
         $this->assertSame(['y'], $timer()->part('checks', $slow(fn () => ['y'])));
     }
 
+    // Amendment 1, seksyon C
+
+    public function test_S_337_C15_a_status_that_is_not_text_never_stops_the_answer(): void
+    {
+        $now = (object) ['ns' => 0];
+        $timer = fn () => new class($now) extends PagesListTimer
+        {
+            public function __construct(private \stdClass $now)
+            {
+            }
+
+            protected function clock(): int
+            {
+                return $this->now->ns;
+            }
+        };
+        foreach (['new_ads', 'checks', 'stats'] as $part) {
+            $answer = ['A' => ['status' => ['not text']], 'B' => ['status' => 1.5], 'C' => ['status' => 'ok'], 'D' => null];
+            $this->assertSame($answer, $timer()->part($part, function (Closure $count) use ($now, $answer) {
+                $count(4);
+                $now->ns += 11_000_000_000;
+
+                return $answer;
+            }), $part);
+        }
+        $this->assertSame(['new_ads', 'checks', 'stats'], array_map(fn ($l) => $l[1]['part'], $this->lines), 'and the line is still written');
+        $this->assertSame(['ok' => 1, 'not_ad' => 0, 'pending' => 0, 'failed' => 0], $this->lines[0][1]['statuses']);
+        $this->assertArrayNotHasKey('statuses', $this->lines[1][1]);
+    }
+
+    public function test_S_337_C16_a_failing_preload_marks_the_pages_failed_and_calculates_nothing(): void
+    {
+        $this->pages();
+        $ran = 0;
+        $this->newAdsOf(function () use (&$ran) { $ran++; return 1; });
+        $locks = [];
+        Cache::extend('no-settings', fn () => Cache::repository(new class($locks) extends ArrayStore
+        {
+            public function __construct(private array &$taken)
+            {
+                parent::__construct();
+            }
+
+            public function many(array $keys)
+            {
+                if (str_starts_with((string) reset($keys), 'page-settings:')) throw new \LogicException('SECRET settings cache down');
+
+                return parent::many($keys);
+            }
+
+            public function lock($name, $seconds = 0, $owner = null)
+            {
+                if (str_contains($name, 'new-ads')) $this->taken[] = $name;
+
+                return parent::lock($name, $seconds, $owner);
+            }
+        }));
+        config(['cache.stores.no-settings' => ['driver' => 'no-settings'], 'cache.default' => 'no-settings']);
+        Exceptions::fake();
+        $res = $this->part('new_ads', ['Page Uno', 'Page Dos']);
+        $this->assertSame(200, $res->status(), 'not a 500');
+        $this->assertSame(['Page Uno' => ['status' => 'failed'], 'Page Dos' => ['status' => 'failed']], $res->json());
+        $this->assertSame([0, []], [$ran, $locks]);
+        $reported = array_map(fn ($e) => $e->getMessage(), Exceptions::reported());
+        $this->assertContains('Chatbot pages list: new ads failed (LogicException)', $reported);
+        foreach (Exceptions::reported() as $e) $this->assertStringNotContainsString('SECRET', $e->getMessage() . $e->getPrevious()?->getMessage());
+    }
+
+    public function test_S_337_C17_a_listed_name_with_invisible_characters_at_its_ends_is_found_and_two_matches_are_refused(): void
+    {
+        $this->pages();
+        $s = app(PageSettings::class);
+        $odd = "\u{200B}Page Siete\u{FEFF}";
+        $this->page($odd, '1007');
+        app(AdGroups::class)->setMode($odd, true);
+        $this->assertContains($odd, array_column($this->full('?first=1')['rows'], 'page'), 'the listed name keeps the invisible characters');
+        $this->assertSame([$odd => ['status' => 'ok', 'ad_new' => 0]], $this->part('new_ads', [$odd])->assertOk()->json());
+        $this->assertSame([422, 422], [$this->part('new_ads', [$odd, 'Page Siete'])->status(), $this->part('new_ads', ['Page Ocho'])->status()]);
+
+        // Dalawang nakalistang page na iisa ang tugma: hindi hinuhulaan. Ang ibang page ay sumasagot pa rin.
+        $this->page('Page Siete', '1008');
+        $this->assertCount(2, array_filter(array_column($this->full('?first=1')['rows'], 'page'), fn ($p) => str_contains($p, 'Siete')));
+        $this->assertSame([422, 422], [$this->part('new_ads', [$odd])->status(), $this->part('new_ads', ['Page Siete'])->status()]);
+        $this->assertSame(['Page Uno' => ['status' => 'ok', 'ad_new' => 1]], $this->part('new_ads', ['Page Uno'])->assertOk()->json());
+    }
+
+    public function test_S_337_C18_a_caller_without_a_limit_still_treats_a_timeout_as_a_missing_table(): void
+    {
+        $this->pages();
+        $this->cold();
+        $on = false;
+        DB::connection()->beforeExecuting(function ($sql) use (&$on) {
+            if ($on && str_contains($sql, '"ad_catalog"')) throw self::timeout();
+        });
+        $on = true;
+        $groups = app(AdGroups::class);
+        $this->assertSame(1, $groups->newUnassigned('Page Uno'), 'as today: the table is skipped');
+        // Pagkatapos ng tawag na may hangganan (na itinatapon ang timeout), ang walang hangganan ay gaya pa rin ng dati.
+        $this->cold();
+        $groups = app(AdGroups::class);
+        try {
+            $groups->newUnassignedWithin('Page Uno', fn () => null);
+            $this->fail('with a limit, the timeout is thrown on');
+        } catch (QueryException $e) {
+            $this->assertTrue(\App\Services\Chatbot\ResponseSpeed::isTimeout($e));
+        }
+        $this->assertSame(1, $groups->newUnassigned('Page Uno'));
+    }
+
+    public function test_S_337_C18_empty_objects_stay_objects_in_the_first_answer_compared_as_raw_json(): void
+    {
+        $this->pages();
+        $this->page('Page Blank', '1009'); // walang cell
+        $this->cold();
+        $full = $this->getJson('/chatbot/data')->assertOk()->getContent();
+        $this->fresh();
+        $first = $this->getJson('/chatbot/data?first=1')->assertOk()->getContent();
+        // Ang buong sagot, inaalis lang ang apat na key sa mismong text: walang json_decode na pinagpapalit ang {} at [].
+        $want = preg_replace('/"last_chat":(?:null|"[^"]*"),"today":\d+,"check":(?:null|\{(?:[^{}]|\{[^{}]*\})*\}),/', '', $full, -1, $a);
+        $want = preg_replace('/"ad_new":(?:null|\d+),/', '', $want, -1, $b);
+        $this->assertSame([4, 4], [$a, $b], 'every row');
+        $this->assertSame(substr($want, 0, -1) . ',"later":true}', $first);
+        $this->assertStringContainsString('"from_forbeast":{}', $first);
+        $this->assertStringNotContainsString('"from_forbeast":[]', $first);
+        $this->assertStringNotContainsString('"cells":[]', $first);
+    }
+
     // S-337.4 sa buong listahan
 
     public function test_S_337_4_1_the_whole_list_and_the_parts_make_the_same_settings_reads_with_a_slow_clock_and_leave_no_snapshot(): void

@@ -254,6 +254,26 @@ class PageSettingsSnapshotTest extends BotcakeApiTestCase
         });
     }
 
+    public function test_S_337_C18_once_keeps_nothing_from_a_transaction_that_is_rolled_back(): void
+    {
+        $this->artisan('migrate', ['--path' => 'database/migrations/2026_04_10_000003_create_app_settings_table.php']);
+        $this->nextRequest();
+        $s = $this->settings();
+        $keys = fn () => array_column((new ChatbotFields)->columns(), 'key');
+        $s->snapshot(function () use ($s, $keys) {
+            $this->assertNotContains('rolled_back', $keys());
+            DB::beginTransaction();
+            $s->set(self::A, 'chatbot', 'rolled_back', 'x');
+            $this->assertContains('rolled_back', $keys(), 'inside the transaction: its own write');
+            $n = 0;
+            $count = function () use (&$n) { return ++$n; };
+            $this->assertSame([1, 2], [$s->once('test', $count), $s->once('test', $count)], 'inside it, nothing is kept');
+            DB::rollBack();
+            $this->assertNotContains('rolled_back', $keys(), 'after the rollback: the key is gone');
+            $this->assertSame([3, 3], [$s->once('test', $count), $s->once('test', $count)], 'and kept again');
+        });
+    }
+
     public function test_S_337_dup_the_keys_in_use_are_read_once_in_a_snapshot_again_after_a_write_and_every_time_outside(): void
     {
         $this->artisan('migrate', ['--path' => 'database/migrations/2026_04_10_000003_create_app_settings_table.php']);
