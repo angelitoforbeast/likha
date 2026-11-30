@@ -451,7 +451,7 @@
                 title: ok ? 'Bot images go through the SEND IMAGE flow' : 'Bot images go by send_content', text: ok ? 'Image: via flow' : 'Image: send_content'}));
             if (!ok) for (const t of (c.reasons || [])) out.push(el('div', {class: 'break-words text-gray-600', text: String(t)}));
             if (c.error) out.push(el('div', {class: 'break-words text-gray-500', text: 'Image check failed: ' + c.error}));
-            if (c.at) out.push(el('div', {class: 'text-gray-400', text: 'Image checked ' + (c.error_at || c.at)}));
+            if (c.at) out.push(el('div', {class: 'text-gray-400', text: 'Image checked ' + (r.cells[IMAGE_KEY].checked || c.error_at || c.at)}));
         }
         const again = el('button', {type: 'button', class: 'mt-0.5 text-xs text-blue-700 underline', 'data-image-check': '', text: 'Check again'});
         again.addEventListener('click', async () => {

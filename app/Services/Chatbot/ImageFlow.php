@@ -3,6 +3,7 @@
 namespace App\Services\Chatbot;
 
 use App\Jobs\CheckImageFlow;
+use App\Models\PageSetting;
 use App\Services\BotcakeClient;
 use App\Services\BotcakeException;
 use App\Services\ChatblastSetupCheck;
@@ -20,6 +21,8 @@ use Throwable;
  * changes. A failed write or send_flow sends that image by send_content once, as before.
  *
  * The check (run()) is stored per page in page_settings botcake.image_flow.check: {ok, flow_id, field_id, reasons, at}.
+ * Only a different result is saved (spec 333): the same result again saves no row and clears no settings cache, and its
+ * time is kept in the cache, so the screens show the newer of the two times (lastChecks(), checkedAt()).
  * steps() is a generator of Botcake requests (the same shape as ChatblastSender::stepper), so the send pools and the
  * direct send share one sequence of steps.
  */
@@ -46,6 +49,9 @@ class ImageFlow
 
     private const CALL_TIMEOUT = 8;
 
+    /** How long the time of the last unchanged check is kept in the cache (the nightly check renews it). */
+    private const CHECKED_SECONDS = 30 * 86400;
+
     public function __construct(private PageSettings $settings, private BotcakeClient $client) {}
 
     /**
@@ -63,6 +69,7 @@ class ImageFlow
         if ($pageId === '' || $token === '') {
             return ['status' => 'skipped'];
         }
+        CheckImageFlow::checked($page);
         $client = $this->client->forSetup($token)->once(self::CALL_TIMEOUT);
         $base = '/pages/'.rawurlencode($pageId);
 
@@ -193,7 +200,7 @@ class ImageFlow
     /** Botcake did not answer: the last result stays (images keep their way), with the error and when. */
     private function error(string $page, string $reason): array
     {
-        $check = $this->check($page) ?? ['ok' => false, 'flow_id' => null, 'field_id' => null, 'reasons' => []];
+        $check = self::decode($this->rows($page)->first()) ?? ['ok' => false, 'flow_id' => null, 'field_id' => null, 'reasons' => []];
         $check['error'] = mb_substr($reason, 0, 200);
         $check['error_at'] = now()->format('Y-m-d H:i:s');
         $row = $this->write($page, $check);
@@ -201,9 +208,90 @@ class ImageFlow
         return ['status' => 'error', 'error' => $reason, 'check' => $check, 'row' => $row];
     }
 
-    private function write(string $page, array $check)
+    /**
+     * Save the check when it says something else than the stored one; else keep only its time, in the cache. The stored one
+     * is read from the database: the settings memo can be 2 seconds old, and would hide a markFailed() of another process
+     * (its recovery would not be saved). More than one active row is written again, as set() does.
+     */
+    private function write(string $page, array $check): PageSetting
     {
-        return $this->settings->set($page, 'botcake', self::CHECK_KEY, json_encode($check, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, null, true)['setting'];
+        $rows = $this->rows($page);
+        $json = json_encode($check, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $stored = self::decode($rows->first());
+        if ($rows->count() !== 1 || $rows->first()->is_secret || $stored === null || self::content($stored) !== self::content(json_decode($json, true))) {
+            return $this->settings->set($page, 'botcake', self::CHECK_KEY, $json, false, null, true)['setting'];
+        }
+        try {
+            Cache::put($this->checkedKey($page), now()->format('Y-m-d H:i:s'), self::CHECKED_SECONDS);
+        } catch (Throwable $e) {
+            report($e); // only the shown time is older then
+        }
+
+        return $rows->first();
+    }
+
+    /** The page's active stored checks from the database, the newest first. @return \Illuminate\Support\Collection<int, PageSetting> */
+    private function rows(string $page)
+    {
+        return $this->settings->pageQuery($page)->where('provider', 'botcake')->where('key', self::CHECK_KEY)->where('active', true)->orderByDesc('id')->get();
+    }
+
+    private static function decode(?PageSetting $row): ?array
+    {
+        $v = json_decode((string) $row?->plainValue(), true);
+
+        return is_array($v) ? $v : null;
+    }
+
+    /** What a check says, without its times and whatever the order of its keys (the order of the reasons counts). */
+    private static function content(array $check): array
+    {
+        unset($check['at'], $check['error_at']);
+        ksort($check);
+
+        return $check;
+    }
+
+    private function checkedKey(string $page): string
+    {
+        return 'image-flow:checked:'.sha1($this->settings->pageKey($page));
+    }
+
+    /**
+     * The time of the last unchanged check of each page (one cache read): page key => time, only those the cache has.
+     *
+     * @param  array<int, string>  $pages
+     * @return array<string, string>
+     */
+    public function lastChecks(array $pages): array
+    {
+        $keys = [];
+        foreach ($pages as $page) {
+            $keys[$this->checkedKey($page)] = $this->settings->pageKey($page);
+        }
+        try {
+            $got = $keys ? Cache::many(array_keys($keys)) : [];
+        } catch (Throwable $e) {
+            report($e); // the stored times are shown
+
+            return [];
+        }
+        $out = [];
+        foreach ($keys as $key => $pageKey) {
+            if (is_string($got[$key] ?? null)) {
+                $out[$pageKey] = $got[$key];
+            }
+        }
+
+        return $out;
+    }
+
+    /** The time to show for a stored check: its own (of the error, when it has one) or the cached one, whichever is newer. */
+    public static function checkedAt(array $check, ?string $cached): ?string
+    {
+        $stored = $check['error_at'] ?? $check['at'] ?? null;
+
+        return $stored === null || ($cached !== null && $cached > $stored) ? $cached : $stored;
     }
 
     /** The page's stored check, or null. */
@@ -214,8 +302,12 @@ class ImageFlow
         return is_array($v) ? $v : null;
     }
 
-    /** The stored check as a badge for screens: null when never checked. @return array{ok: bool, reasons: array<int, string>, at: ?string}|null */
-    public static function badge(?string $json): ?array
+    /**
+     * The stored check as a badge for screens: null when never checked. $cached: the page's time from lastChecks().
+     *
+     * @return array{ok: bool, reasons: array<int, string>, at: ?string}|null
+     */
+    public static function badge(?string $json, ?string $cached = null): ?array
     {
         $c = json_decode((string) $json, true);
         if (! is_array($c)) {
@@ -230,7 +322,7 @@ class ImageFlow
             $reasons[] = 'Last check failed: '.$c['error'];
         }
 
-        return ['ok' => $ok, 'reasons' => $reasons, 'at' => $c['error_at'] ?? $c['at'] ?? null];
+        return ['ok' => $ok, 'reasons' => $reasons, 'at' => self::checkedAt($c, $cached)];
     }
 
     /**
@@ -435,7 +527,7 @@ class ImageFlow
     /** The flow failed as if gone: the page's check is not OK until the next check passes (images go by send_content). */
     public function markFailed(string $page, string $reason): void
     {
-        $check = $this->check($page) ?? ['flow_id' => null, 'field_id' => null];
+        $check = self::decode($this->rows($page)->first()) ?? ['flow_id' => null, 'field_id' => null];
         $check['ok'] = false;
         $check['reasons'] = [mb_substr($reason, 0, 200)];
         $check['at'] = now()->format('Y-m-d H:i:s');
