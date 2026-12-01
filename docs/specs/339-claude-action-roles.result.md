@@ -501,3 +501,37 @@ This says what was tested. It doesn't say that no leak is possible.
 - **Denials:** none. One command was too long for the Windows shell and didn't run. I wrote its files one by one instead.
 - **Mistakes:** (1) In the first browser run after the first report, my checker read the wrong cell and then waited for a request that never ended. (2) My first lock could make other tables' first saves fail. I found this on MySQL and changed it before the first commit of the fix. (3) I tried to delete the MySQL data while the server was still stopping, so some files stayed. It worked on the second try, after it had stopped. (4) My new browser checks had a wrong label and searched too much of the saved row. I fixed both before the run. (5) I committed the checker with those two mistakes (217390e2) and corrected it in 2c2816bc. (6) My check of the other settings pages used the last box, which is how it found the two old problems. So it didn't check removing one of several columns on Campaigns and Daily Summary in the browser.
 - **Clean-up:** the throwaway MySQL server is stopped and its data deleted. Ports 8339, 9339 and 3340 are free. The `w339` folder is deleted at the end, and no temporary test was committed. The committed helper files are `browser339.mjs`, `serve339.php`, `Seed339Test.php` and `lock339.php` in `tests/perf`. Other worktrees were only read (334, and the copies of Alpine and Tailwind). Nothing was pushed.
+
+---
+
+# Incepxion build
+
+**Base:** 2e4aa2e7 (live Incepxion e8d6ab00, plus 338 release 1 and 340). 77fa5e89 was cherry-picked onto it as 0c8276dc. Nothing was pushed, released or run on a server.
+
+**What differed:**
+- The six product files are byte for byte the same as in Likha's e6a12a31 (Git blob ids), before and after the change. No other product file changed.
+- The only conflict was `SharedPagesBasePinTest`. 0c8276dc keeps Incepxion's version of it unchanged. Its new hash and note are in the next commit.
+- `qa/stories.md` merged by itself. A count of every line shows all the lines from both sides, with none lost or added twice. Nothing was fixed by hand.
+
+**The settings page hash.** The page was saved before and after 339 with the pin test's own `setUp()` and `normalise()`. The page before gives Incepxion's old hash, `f64d3fe3db1b33356af67e7b2bda5a2f1d384aa7`. There are exactly five differences, all on Likha's list. Undone one after another:
+
+| Undone | Hash after it |
+|---|---|
+| Nothing (the new page) | `6dc7928f5d27adcca122494ebcf8c703952339b0` |
+| The added script line (R1, amendment 2) | `03f0ad75a304c52c596ff5ab5fc0d5e008760dae` |
+| `COL_CEO_ONLY` without `claude_action` (R1) | `a94a348a80662e442e7b656d02e2697855d16252` |
+| The label in `COL_CATALOG` (R10) | `30da5f5677832ae83ceb7fcd6cd73de26822542e` |
+| The first label in the formatting editor (R10) | `6be5af8c2a988dd0d1ef77d3b554d4b116e75832` |
+| The second label in the formatting editor (R10) | `f64d3fe3db1b33356af67e7b2bda5a2f1d384aa7` |
+
+The result is also byte for byte the page before 339. Only this hash and its note changed. `/owner/private` is byte for byte the same before and after. It still gives `0e827bb9…` and still fails, as on the base.
+
+**Tests, one file at a time:** 68 files, 866 tests. 2 fail, both with the same result on a copy of the base: `SharedPagesBasePinTest` (`/owner/private` only) and one test in `ItemTableFitScriptTest` (size 0, not 45). 1 is skipped, in `ReturnedQueryPerfTest`. The full suite isn't part of this.
+
+**Browser check, one run: 322 passed, 8 failed, 0 not run (exit 1).** The checker's self-test passed first (16 of 16). The run used copies of `browser339.mjs` and `serve339.php` in which only paths changed: where the code and the server file are, and where Laravel's storage and caches go. The 8 failed checks, 4 at each size, are the ones described for Likha above. Likha's own list of names wasn't kept, so they were compared with that description:
+- `campaigns settings`: "a box unticked: …" and "the saved row changed with the box, …"
+- `daily_summary settings`: "a box ticked: …" and "the saved row changed with the box, …"
+
+Six of the eight screenshots are byte for byte the same as the ones here. The two CEO screenshots show the same things, but some numbers differ, such as Projected RTS. They depend on the time: in a test with the same made-up data, this build and the base give the numbers of Likha's desktop image at 15:30 and this run's at 17:30, on the same day. At phone size, the CEO image is too small to read. This run's screenshots weren't committed.
+
+**Not verified here:** everything in "Not verified" above, except that this is the Incepxion build. The MySQL lock check (`lock339.php`) wasn't run. The campaign panel's own requests answered 500 on SQLite here too.
