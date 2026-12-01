@@ -60,6 +60,8 @@ class AstraOwnCheckReviewTest extends NightAstraTestCase
             'only an old order names it (a limit)' => [$batasan, ['chat' => 'Quezon City', 'history' => 'Brgy Batasan Hills'], 'TO FIX'],
             'a one-character name' => [['Albay', 'Malilipot', 'Barangay 5'], ['chat' => 'Barangay 5, Malilipot, Albay'], 'TO FIX'],
             'a label with a dot' => [['Ilocos Norte', 'Laoag City', 'BGY. NO. 46'], ['chat' => 'BGY. NO. 46, Laoag City, Ilocos Norte'], 'TO FIX'],
+            'only mentions(), in the history' => [$batasan, ['chat' => 'Quezon City', 'history' => "Brgy Commonwealth\nBrgy Batasan Hills pala"], 'TO FIX'],
+            'only mentions(), in a customer block' => [$batasan, ['chat' => 'Quezon City', 'customer_blocks' => "Brgy Commonwealth\nBrgy Batasan Hills pala"], 'TO FIX'],
             'only the AI gave it' => [$batasan, ['chat' => 'Quezon City, Metro Manila'], 'Barangay'],
             'only the AI gave it, and the guard removed it' => [$batasan, ['chat' => 'Quezon City, Metro Manila', 'jnt' => $guarded, 'confidence' => 'medium'], 'Barangay'],
             'not in the list' => [['Metro Manila', 'Quezon City', 'Testing Uno'], ['chat' => 'Brgy Testing Uno, Quezon City'], 'Barangay'],

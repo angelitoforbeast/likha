@@ -96,7 +96,7 @@ class AstraOwnCheckRunTest extends NightAstraTestCase
         $this->assertSame(['Barangay', 'partial', 'Barangay', null], [$result['final_code'], $result['status'], $row->{'APP SCRIPT CHECKER'}, $row->STATUS]);
         $this->assertSame(self::PLACE, $row->only(array_keys(self::PLACE)));
         $this->assertSame('✅', $result['log']['passes'][0]['status_code'], 'the stored check of the row');
-        $this->assertStringStartsWith('⚠ Barangay · ', $row->{'AI ANALYZE'});
+        $this->assertStringStartsWith('⚠ Barangay (own check) · ', $row->{'AI ANALYZE'});
         $this->assertStringContainsString("\nCheck: ✅ METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 walang ganitong barangay sa list · TO FIX\n---", $row->CXD);
         $this->assertStringNotContainsString('✅', (string) $result['message']);
         $this->assertStringContainsString('Barangay', (string) $result['message']);
@@ -151,7 +151,7 @@ class AstraOwnCheckRunTest extends NightAstraTestCase
         $row = $order->fresh();
         $this->assertSame("Juan, Testing Uno po\n" . $block, $row->CXD);
         $this->assertSame($block, $result['log']['cxd_block']);
-        $this->assertSame([$code, '⚠ ' . $code . ' · ' . $place], [$row->{'APP SCRIPT CHECKER'}, $row->{'AI ANALYZE'}]);
+        $this->assertSame([$code, '⚠ ' . $code . ' (own check) · ' . $place], [$row->{'APP SCRIPT CHECKER'}, $row->{'AI ANALYZE'}]);
     }
 
     /** @return array<string, array{0: ?string}> */
@@ -279,6 +279,26 @@ class AstraOwnCheckRunTest extends NightAstraTestCase
             $this->astraSays($brgy, $intent);
             $this->assertSame([], $this->placeReads(fn () => $this->run1($order, $brgy)), $name);
         }
+    }
+
+    /**
+     * Amendment 3: ang matagal nang tumatakbong worker ay puwedeng may lumang LiveOrder (walang PLACE_EDIT_COLUMNS) at bagong
+     * Astra. Ang basa ay pumapalya nang ligtas: TO FIX gaya ng dati, at walang marka.
+     *
+     * @runInSeparateProcess
+     *
+     * @preserveGlobalState disabled
+     */
+    public function test_S_347_2_8_with_an_old_live_order_the_result_is_to_fix(): void
+    {
+        $this->assertFalse(class_exists(LiveOrder::class, false), 'the real class is not loaded yet');
+        eval('namespace App\Services\OrderEncode; class LiveOrder { public const USER = "Likha encode"; }');
+        $this->astraSays();
+        $order = $this->testingUno();
+
+        $this->assertSame('TO FIX', $this->run1($order)['final_code']);
+        $this->assertSame('✅ METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 walang ganitong barangay sa list · TO FIX', $order->fresh()->{'AI ANALYZE'});
+        $this->assertCount(1, array_filter((array) $this->logLines, fn ($l) => $l['level'] === 'error' && $l['message'] === 'ASTRA_PLACE_READ'));
     }
 
     public function test_S_347_2_5_the_dry_run_is_as_today_and_reads_nothing_more(): void
