@@ -34,6 +34,8 @@ class LiveOrder
         'AI ANALYZE' => null, 'APP SCRIPT CHECKER' => null,
     ];
     private const PLACES = ['PROVINCE', 'CITY', 'BARANGAY'];
+    /** Ang mga code na naibibigay ng sariling check ni Astra (spec 347). */
+    private const OWN_CHECK_CODES = ['Barangay', 'City and Barangay', 'Full Address'];
     /** Ang mga column na binabasa ng placeEdited(), kasama ang mismong lugar. */
     public const PLACE_EDIT_COLUMNS = ['PROVINCE', 'CITY', 'BARANGAY', 'edited_province', 'edited_city', 'edited_barangay', 'HISTORICAL LOGS'];
 
@@ -151,7 +153,7 @@ class LiveOrder
         // PROCEED lang kapag ang lugar na nasa row ay ang mismong sinuri ng encode.
         if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes, $o);
 
-        return $this->writeAndSend($row, $changes, $o);
+        return $this->writeAndSend($row, $changes, $o, $v['APP SCRIPT CHECKER']);
     }
 
     /**
@@ -211,7 +213,7 @@ class LiveOrder
         }
         if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes, $o);
 
-        return $this->writeAndSend($row, $changes, $o);
+        return $this->writeAndSend($row, $changes, $o, $v['APP SCRIPT CHECKER']);
     }
 
     /**
@@ -232,11 +234,16 @@ class LiveOrder
         $changes['AI ANALYZE'] = 'HOLD ' . Rules::NO_ADDRESS . ': ' . AddressLandmark::NO_ADDRESS_LINE;
     }
 
-    /** Ang write, saka ang padala sa Forbeast kapag may nabago sa row (ang walang pagbabago ay walang bagong ipapadala). */
-    private function writeAndSend(MacroOutput $row, array $changes, OrderEncode $o): bool
+    /**
+     * Ang write, saka ang padala sa Forbeast kapag may nabago sa row. Spec 347: kapag walang nabago pero ang code ng encode ($code)
+     * ay isa sa mga code ng sariling check ni Astra, ipinapadala pa rin: kung TO FIX ang inilagay ni Astra gaya ng dati, ang
+     * nabagong code ang magpapadala nito. Ang row na may STATUS ay hindi: tatanggihan ng write() ang pagbabago nito.
+     */
+    private function writeAndSend(MacroOutput $row, array $changes, OrderEncode $o, string $code): bool
     {
         $ok = $this->write($row, $changes);
-        if ($ok && $changes) $this->toForbeast($o, $row, ForbeastOrders::ENCODED);
+        $same = in_array($code, self::OWN_CHECK_CODES, true) && trim((string) $row->STATUS) === '';
+        if ($ok && ($changes || $same)) $this->toForbeast($o, $row, ForbeastOrders::ENCODED);
 
         return $ok;
     }

@@ -248,7 +248,7 @@ class AstraAddressRules
                 // Spec 347: hindi napagpasyahan ni Astra ang lugar, kaya ang lugar na nabasa niya (hindi ang nasa row) ang nagsasabi
                 // kung aling bahagi ang mali. Huli ang callback: nagbabasa lang ito kapag may papalitang TO FIX.
                 if ($placeUntouched !== null && !$astraDecided && !$twoLines && $ai['intent'] === 'order') {
-                    $own = self::ownCheck($form, $rules, [$chat, $history, $customerBlocks], $maps, $modelProv, $modelCity);
+                    $own = self::ownCheck($form, [$chat, $history, $customerBlocks], $maps, $modelProv, $modelCity);
                     if ($own !== null && !$placeUntouched()) $own = null;
                 }
                 $fail = [$own['code'] ?? 'TO FIX', 'Astra: ' . ($ai['human_reason'] ?: 'kailangan ng tao')];
@@ -348,15 +348,16 @@ class AstraAddressRules
 
     /**
      * Spec 347: ang lugar na nabasa ni Astra (ang form) laban sa list at sa text ng customer, gamit ang parehong mapper at
-     * matcher ng mapForm() at ang parehong text check ng guard. Walang confidence dito: hindi ito nagsusulat ng lugar, at ang
-     * high confidence lang ay hindi kumpirmasyon ng barangay. Ang lugar ng row at ang dating code ay hindi binabasa.
+     * matcher ng mapForm(). Kumpirmado ang barangay kapag sapat ang ALINMAN sa dalawang text check ng guard (confirmedByText o
+     * mentions), sa dalawang rules: hindi na itinatanong ang naibigay na ng customer. Walang confidence dito: hindi ito nagsusulat
+     * ng lugar, at ang high confidence lang ay hindi kumpirmasyon. Ang lugar ng row at ang dating code ay hindi binabasa.
      * Ang unang mali ang code, gaya ng Validate: province, saka city, saka barangay. Null (TO FIX, gaya ng dati) kapag hindi
      * alam kung aling bahagi ang mali, o kapag pasado ang lahat pero hindi pa rin nakumpirma ni Astra.
      *
      * @param array $sources ang chat, ang history at ang mga block ng customer, gaya ng sa guard
      * @return array{province_ok: bool, city_ok: bool, barangay_ok: bool, code: string}|null
      */
-    private static function ownCheck(array $form, string $rules, array $sources, array $maps, ?string $modelProv, ?string $modelCity): ?array
+    private static function ownCheck(array $form, array $sources, array $maps, ?string $modelProv, ?string $modelCity): ?array
     {
         $c = trim((string) ($form['city'] ?? '')); $b = trim((string) ($form['brgy'] ?? '')); $p = trim((string) ($form['province'] ?? ''));
         foreach ([$c, $b, $p] as $v) if (mb_strlen($v, 'UTF-8') > self::FORM_PLACE_MAX) return null;
@@ -366,14 +367,14 @@ class AstraAddressRules
         if ($place['result'] === 'unclear') return null;
         if ($place['result'] === 'none') {
             $prov = $p === '' ? null : ($mc->provinceLabelFromList($p, $maps) ?? self::looseProvince($p, $maps, $mc));
-            if ($prov !== null && $modelProv !== null && $prov !== $modelProv) return null;
+            if (self::noCityConflicts($c, $prov, $maps, $modelProv, $modelCity)) return null;
             $verdict = ['province_ok' => $prov !== null, 'city_ok' => false, 'barangay_ok' => false];
         } else {
             [$prov, $city] = [$place['province'], $place['city']];
             $label = self::barangayOf($b, $prov, $city, $maps, $mc);
-            $said  = $label !== null && ($rules === 'new'
-                ? self::confirmedByText($label, $city, $prov, $b, $sources, $maps)['result'] !== 'none'
-                : self::mentions(implode("\n", $sources), $label) || self::mentions(implode("\n", $sources), $b));
+            $text  = implode("\n", $sources);
+            $said  = $label !== null && (self::confirmedByText($label, $city, $prov, $b, $sources, $maps)['result'] !== 'none'
+                || self::mentions($text, $label) || self::mentions($text, $b));
             $verdict = ['province_ok' => true, 'city_ok' => true, 'barangay_ok' => $said];
         }
         $code = $mc->computeStatusCode($verdict);
@@ -391,6 +392,38 @@ class AstraAddressRules
         $rank = ['single' => 1, 'several' => 2, 'official' => 3];
 
         return isset($rank[$basis], $rank[$setting]) && $confidence !== 'low' && $rank[$basis] >= $rank[$setting];
+    }
+
+    /**
+     * Walang city ang form, o walang tumugma rito: may salungat ba, kaya hindi alam kung aling bahagi ang mali? Ang line ni Astra
+     * na may city, o may province na hindi siyang province ng form (pati kapag blangko o wala sa list ang sa form); o ang mga
+     * bahagi ng city na may kuwit ("Novaliches, Cebu City") na salungat sa isa't isa o sa province ng form, sa parehong
+     * mga check ng mapPlace(). Ang bahaging hindi mabasa ay hindi salungat. Hindi na tinatanong ang city nang walang province: sa
+     * mapResolvedToList, ang province ay nagdaragdag o pumipili lang ng kandidato, kaya wala ring makikita nang wala ito.
+     */
+    private static function noCityConflicts(string $city, ?string $prov, array $maps, ?string $modelProv, ?string $modelCity): bool
+    {
+        if ($modelCity !== null || ($modelProv !== null && $modelProv !== $prov)) return true;
+
+        $mc    = new MacroChecker();
+        $parts = str_contains($city, ',') ? array_map('trim', explode(',', $city)) : [];
+        [$partProv, $partCity] = [null, null];
+        foreach ($parts as $part) {
+            $asProv = $mc->provinceLabelFromList($part, $maps) ?? self::looseProvince($part, $maps, $mc);
+            if ($asProv !== null) {
+                if (($prov ?? $asProv) !== $asProv || ($partProv ?? $asProv) !== $asProv) return true;
+                $partProv = $asProv;
+                continue;
+            }
+            $place = self::mapPlace($part, $prov ?? '', $maps, $partProv, $partCity);
+            if ($place['result'] === 'unclear') return true;
+            if ($place['result'] !== 'one') continue;
+            // Dito, walang lusot ng filing (Cebu City sa Metro Manila): ang ibang province ay salungat.
+            if ($prov !== null && $place['province'] !== $prov) return true;
+            [$partProv, $partCity] = [$place['province'], $place['city']];
+        }
+
+        return false;
     }
 
     /**

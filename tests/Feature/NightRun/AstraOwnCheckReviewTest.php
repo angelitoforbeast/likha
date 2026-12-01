@@ -109,6 +109,8 @@ class AstraOwnCheckReviewTest extends NightAstraTestCase
             'Dasma, Region IV-A, no line' => ['Region IV-A', 'Dasma', $none, 'Full Address'],
             // Ang mga bahagi ng city na may kuwit.
             'a part is a city of another province' => ['Metro Manila', 'Novaliches, Cebu City', $none, 'TO FIX'],
+            'a part is a city the list files under another province' => ['Maguindanao', 'Novaliches, Cotabato City', $none, 'TO FIX'],
+            'a part is that city, and the province of the list' => ['Cotabato', 'Novaliches, Cotabato City', $none, 'City and Barangay'],
             'a part is a city of the same province' => ['Cebu', 'Novaliches, Cebu City', $none, 'City and Barangay'],
             'a part is a city, no province' => ['', 'Novaliches, Cebu City', $none, 'Full Address'],
             'a part is a city, the province cannot be read' => ['Atlantis', 'Novaliches, Cebu City', $none, 'Full Address'],
@@ -123,6 +125,12 @@ class AstraOwnCheckReviewTest extends NightAstraTestCase
             'a city, then another province' => ['', 'Novaliches, Davao City, Laguna', $none, 'TO FIX'],
             'a city, then its own province' => ['', 'Novaliches, Cebu City, Cebu', $none, 'Full Address'],
             'a part is in more than one place' => ['', 'Novaliches, San Jose', $none, 'TO FIX'],
+            'the first part is another province' => ['Metro Manila', 'Laguna, Novaliches', $none, 'TO FIX'],
+            'the first part is the same province' => ['Laguna', 'Laguna, Novaliches', $none, 'City and Barangay'],
+            'a province as the city, no comma' => ['Metro Manila', 'Laguna', $none, 'City and Barangay'],
+            'the province chooses the city of a part' => ['Antique', 'Novaliches, Pandan', $none, 'City and Barangay'],
+            'a part that is a province and a city name is the province' => ['Quezon', 'Novaliches, Quezon', $none, 'City and Barangay'],
+            'blank parts' => ['Metro Manila', 'Novaliches, , ', $none, 'City and Barangay'],
             'a part that cannot be read' => ['Metro Manila', 'Novaliches, Bayan', $none, 'City and Barangay'],
             // May tumugmang city: ang dating mga salungatan.
             'the same city name in two provinces' => ['', 'Pandan', $none, 'TO FIX'],
