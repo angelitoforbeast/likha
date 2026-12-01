@@ -6211,3 +6211,34 @@ Slice 348: 38 cases. Spec: `docs/specs/348-page-settings-lighter.md` with amendm
 |------|------|---------------------|------|----------|
 | S-348.7.1 | happy | Given made-up data close to the live page sizes, then base and head are measured: sizes, server times, one row's request, and the time from opening a row until its text shows | scratch size and time test (`Head348Test`); Chrome at both sizes | 2026-12-02 measured |
 | S-348.7.2 | negative | Given only the parts that nothing reads are left out, then the JSON isn't half the size. The first step stopped, and amendment 1 replaced that limit | scratch size tests | 2026-12-02 measured |
+## Slice 347 – Astra checks the address it read when it can't confirm the place
+
+Spec: `docs/specs/347-astra-own-check.md`. Result: `docs/specs/347-astra-own-check.result.md`. Tests: `NightRun\AstraOwnCheckTest` (the rule),
+`NightRun\AstraOwnCheckRunTest` (the real Astra encoder), `OrderEncode\AstraOwnCheckOrderTest` (encode → Astra → order variables).
+The first spec of this slice (`347-keep-place-code.md` and its amendments) was replaced and not built.
+
+### S-347.1 Astra names the wrong part of the address it read (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-347.1.1 | happy | "Testing Uno, Quezon City", ALICIA on the row, low confidence, needs_human → `Barangay`, STATUS blank, `partial`; the same by the encode, the night job and the button | `test_S_347_1_1_*` | 2026-12-02 pass |
+| S-347.1.2 | happy | Every row of the rule's table, old and new rules, three confidence levels → `Full Address`, `City and Barangay`, `Barangay`, or `TO FIX` as before | `test_S_347_1_2_*` | 2026-12-02 pass |
+| S-347.1.3 | happy | A listed barangay that isn't in the customer's text, or that the guard removed → `Barangay`; in the text → `TO FIX`. With the new rules and high confidence the program decides the whole place, so S-347.2.1 applies | `test_S_347_1_3_*` | 2026-12-02 pass |
+| S-347.1.4 | happy | Encode, then Astra → `order_missing` is `barangay`, `city` or `full_address` (Likha only; Incepxion has no `order_missing`) | `test_S_347_1_4_*` | 2026-12-02 pass |
+| S-347.1.5 | happy | Any code before Astra, and a second run with the same answer → the same new code | `test_S_347_1_5_*` | 2026-12-02 pass |
+| S-347.1.6 | edge | Part of a J&T line that agrees with the form → the check decides; one that contradicts it → `TO FIX` | `test_S_347_1_6_*` | 2026-12-02 pass |
+| S-347.1.7 | edge | A hard or soft gate failure → the check still decides, and the gate is called once and recorded as before | `test_S_347_1_7_*` | 2026-12-02 pass |
+
+### S-347.2 Everything else stays the same (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-347.2.1 | negative | Astra decided the whole place (model, program or web), or gave two lines → exactly as before | `test_S_347_2_1_*` | 2026-12-02 pass |
+| S-347.2.2 | negative | Any intent but `order` → exactly as before | `test_S_347_2_2_*` | 2026-12-02 pass |
+| S-347.2.3 | negative | The row's place isn't ✅, one of the six fields is blank, or there's no real address line (`line_code` on and off) → exactly as before | `test_S_347_2_3_*` | 2026-12-02 pass |
+| S-347.2.4 | negative | Staff changed the place before or during the AI call, the row is gone, or the read fails → as before, with no customer text in the log. An edit to another field doesn't count. One read by primary key, and none for rows that don't change | `test_S_347_2_4_*` | 2026-12-02 pass |
+| S-347.2.5 | negative | No callback, or the dry run → exactly as before, with no extra read | `test_S_347_2_5_*` | 2026-12-02 pass |
+| S-347.2.6 | negative | Hostile form values → only the fixed codes, never PROCEED, never an Address Line code | `test_S_347_2_6_*` | 2026-12-02 pass |
+
+### S-347.3 The note matches the code (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-347.3 | happy | When the code changes: AI ANALYZE and its copy in CXD start with ⚠ and the code, the message has no ✅, the evidence has one line of fixed words, and the stored check of the row doesn't change | `test_S_347_3_*`, `test_S_347_1_1_the_row_*` | 2026-12-02 pass |

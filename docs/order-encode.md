@@ -246,6 +246,30 @@ step). The result is read later with the `order_*` variables (below).
   ignored when it runs) and the `encode_*` variables. A wait ticket left from before the deploy is still finished by the sweep; the run
   then just goes on with next.
 
+**Astra's own check** (spec 347): when Astra can't confirm the place but the place on the row is in the J&T list, Astra's code is no longer
+always `TO FIX`. The program checks the address that Astra read from the customer (its form), not the place on the row and not the code
+before it, and the first part that fails is the code:
+- no city, or a city that isn't in the list: `Full Address` when the province is blank or not in the list too, else `City and Barangay`;
+- one province and city: `Barangay` when the barangay is blank, isn't one barangay of that city, or isn't in the customer's own text
+  (the guard's text check; high confidence alone doesn't confirm it);
+- still `TO FIX`: every part passes, or it isn't clear which part is wrong (a city in more than one place, parts of the address or Astra's
+  J&T line that contradict each other, a value over 120 characters).
+
+This site has no `order_missing`, so the new code only shows in APP SCRIPT CHECKER (`order_checker` in flows) and AI ANALYZE. The check never
+writes a place, never gives PROCEED and makes no AI call. The result is as before when:
+- Astra decided the whole place, gave two different lines, or the intent isn't `order`;
+- the place on the row isn't ✅, one of the six fields is blank, or there's no real address line (`Address Line` stays `Address Line`);
+- staff changed the place (a changed value, `edited_*`, or a person's line in HISTORICAL LOGS) before or during the AI call. Just before
+  the code changes, one query by primary key reads this. An edit between that read and the write can be missed.
+
+AI ANALYZE and its copy in CXD then start with ⚠ and the code, and the evidence has one `OWN CHECK` line with ✅ or ❌ for each part. The
+stored check of the row's place doesn't change. The dry run and the replay don't make this check, so they still show `TO FIX` for such a row.
+The City of Manila is filed by district in the J&T list, so a form that says only "Manila" gives `City and Barangay`.
+
+**Forbeast:** after a reply, the encode sends `encoded` only when it changed a column of the row. When the new code of Astra and the code
+of the encode are the same, and nothing else changed, the last send stays `uploaded`. When Astra's code was `TO FIX`, the changed code
+caused that send.
+
 **`order_*` variables** (`OrderVars`, spec 143): every flow (main and sequence) can read them in a Condition and in `{{...}}` templates
 and AI prompts. They come from the customer's newest `macro_output` row on this page (PAGE = the page name, `botcake_psid` = the
 customer's PSID, `ts_date` within the last 7 days; the newest row of the last 24 hours is that same row whenever there is one), read once
