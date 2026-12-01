@@ -44,7 +44,8 @@
     return {ok: true, why: ''};
   }
 
-  // May tap ba na dumarating bilang sagot (postback o quick reply)? Ang link lang ay walang tap, kaya walang hintay.
+  // May tap ba na dumarating bilang mensahe (postback o quick reply)? Ang link lang ay walang tap. Para sa paalala ng form:
+  // ang button ay hindi nagbubukas ng Wait (spec 338).
   function needsWait(items) {
     return list(items).some(function (it) {
       return list(it && it.quick_replies).length > 0 || list(it && it.buttons).some(function (b) { return b && b.type === 'postback'; });
@@ -159,14 +160,44 @@
       list(it.buttons).concat(list(it.quick_replies)).forEach(function (t) {
         if (!t || (t.type || 'postback') !== 'postback' || !validId(t.id) || seen['=' + t.id]) return;
         seen['=' + t.id] = true;
-        out.push({port: 'tap_' + t.id, title: String(t.title == null ? '' : t.title)});
+        // Ang title na puro puwang ay walang title sa card.
+        out.push({port: 'tap_' + t.id, title: blank(t.title) ? '' : String(t.title)});
       });
     });
     return out;
+  }
+  function blank(v) { return String(v == null ? '' : v).trim() === ''; }
+
+  // Ang mga linya ng card ng isang Send (spec 338), sa ayos ng form: {port} ang totoong exit (may dugtungan), at {title, kind}
+  // ang button, quick reply o link na walang exit ngayon (ipinapakita lang). ports = ang mga exit ng step: ang una ay nauuna
+  // (reply o continue), saka ang mga button, saka ang iba (skipped).
+  function cardRows(ports, items) {
+    var tapPort = {}, rows = [];
+    tapPorts(items).forEach(function (t) { if (list(ports).indexOf(t.port) >= 0) tapPort[t.port] = true; });
+    list(items).forEach(function (it) {
+      if (!it) return;
+      var add = function (kind) {
+        return function (t) {
+          if (!t) return;
+          var link = t.type === 'web_url', port = 'tap_' + t.id;
+          if (!link && tapPort[port]) { delete tapPort[port]; rows.push({port: port}); return; }
+          rows.push({title: blank(t.title) ? '(no title)' : String(t.title), kind: link ? 'link' : kind});
+        };
+      };
+      list(it.buttons).forEach(add('button'));
+      list(it.quick_replies).forEach(add('quick reply'));
+    });
+    var own = list(ports).filter(function (p) { return p.indexOf('tap_') !== 0; }).map(function (p) { return {port: p}; });
+    return own.slice(0, 1).concat(rows, own.slice(1));
+  }
+
+  // Ang mga wire ng isang step na nawalan ng exit: keep = ang mga exit na natitira.
+  function droppedWires(edges, from, keep) {
+    return list(edges).filter(function (e) { return e.from === from && list(keep).indexOf(e.port) < 0; });
   }
 
   root.ChatbotButtons = {MAX_BUTTONS: MAX_BUTTONS, MAX_QUICK: MAX_QUICK, MAX_TITLE: MAX_TITLE, MAX_BUTTON_TEXT: MAX_BUTTON_TEXT,
     chars: chars, payloadFor: payloadFor, clampTitle: clampTitle, clampText: clampText, canAddButton: canAddButton, canAddQuick: canAddQuick,
     needsWait: needsWait, setType: setType, notes: notes, idRule: idRule, newId: newId, withIds: withIds, tapPorts: tapPorts,
-    rowPorts: rowPorts, rowSummary: rowSummary};
+    cardRows: cardRows, droppedWires: droppedWires, rowPorts: rowPorts, rowSummary: rowSummary};
 })(typeof self !== 'undefined' ? self : this);

@@ -4385,7 +4385,7 @@ Slice 229: 57 passed, 0 failed, 0 blocked, 0 skipped, 0 not run (57 cases, 72 te
 | S-229.4.2 | happy | The same for a quick reply | `test_S_229_4_2_a_quick_reply_tap_leaves_by_reply_and_saves_the_title` | 2026-11-05 passed |
 | S-229.4.3 | happy | Given a Condition after `reply` on the field, then the right branch is taken | `test_S_229_4_3_a_condition_on_the_saved_field_takes_the_right_branch` | 2026-11-05 passed |
 | S-229.4.4 | negative | Given a web_url button, then no event comes and the step keeps waiting | `test_S_229_4_4_a_link_button_sends_no_event_and_the_step_keeps_waiting` | 2026-11-05 passed |
-| S-229.4.5 | negative | Given a postback button added, then Wait turns on; when Wait is turned off again, Publish warns | `test_S_229_4_5_a_postback_or_quick_reply_turns_wait_on_and_a_link_alone_does_not`, `test_S_229_4_5_a_tap_step_that_does_not_wait_publishes_with_a_warning` | 2026-11-05 passed |
+| S-229.4.5 | negative | Given a postback button or quick reply, then the form says what a tap does and Wait never turns on (changed by spec 338, R1); when the step does not wait, Publish warns | `test_S_229_4_5_a_postback_or_quick_reply_shows_the_tap_note_and_never_turns_wait_on`, `test_S_229_4_5_a_tap_step_that_does_not_wait_publishes_with_a_warning` | 2026-11-05 passed |
 | S-229.4.6 | edge | Given the customer types instead of tapping, then `reply` with the typed text | `test_S_229_4_6_typing_instead_of_tapping_leaves_by_reply_with_the_typed_text` | 2026-11-05 passed |
 | S-229.4.7 | edge | Given the same tap delivered twice, then the flow moves once | `test_S_229_4_7_the_same_tap_delivered_twice_moves_the_flow_once` | 2026-11-05 passed |
 | S-229.4.8 | edge | Given a postback whose title and payload differ, then the field holds the title and the Inbox shows the title | `test_S_229_4_8_a_postback_whose_title_and_payload_differ_saves_the_title_and_the_inbox_shows_the_title` | 2026-11-05 passed |
@@ -5652,3 +5652,67 @@ Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = fail
 | S-337.6.2 | happy | The first answer: 2 s or less on average and 5 s at most, on this computer, in each case | `pages337.mjs report` | 2026-12-01 met |
 | S-337.6.3 | edge | A 5 s step adds only that delay. Five people, cold and expired, with stats or checks held for 20 s, slow pages (1.5 s and 4 s) and two leftover locks → no page calculated twice at once | `pages337.mjs five`, `slow`, `lock`, `delay` | 2026-12-01 (the result, amendment 1) |
 | S-337.6.4 | edge | The final SQL and plans of the first answer | `pages337.php explain` | 2026-12-01 (the result of spec 337) |
+
+## Slice 338 – Buttons that always show, with or without Wait
+
+As staff, I want to add a button or quick reply without "Wait for the reply", and always see it on the step's card.
+
+**Only release 1 is built: the editor (show).** Taps, sending, the engine, Publish and saved flows haven't changed. Releases 2a and 2b (exits and taps without Wait) are on hold: S-338.2.2, 2.5 to 2.7, 3.1, 3.2 and S-338.4 to S-338.10 in `docs/plans/338-buttons-without-wait.md` aren't built or tested.
+
+Slice 338, release 1: 29 cases, 36 tests (the seven tests marked "extra" have no case of their own). S-338.12 was added after the independent review: 8 of its 11 tests failed on `600f4f77`, and 3 are guards (12.5, 12.10 and extra test 12_4_b). S-338.11 was added after the review: its 8 cases failed on `57642e9c`, and its extra test is a guard for the payload rule. Of the other 16 tests, 13 failed on the old code. S-338.1.2, S-338.3.5 and extra test 3_4_b are guards that passed on it, and each failed when the new code was broken on purpose. Threat model: what staff type in the editor and the stored graph are shown only as text. Risk tier: high. Tests: `tests/Feature/Chatblast/ButtonsWithoutWaitEditorTest.php` runs the page's own script and the real `chatbot-buttons.js` in node. Browser check (90 checks: 32 for the first version, 48 for clicks right after typing, of which 44 failed on `57642e9c`, and 10 for the review fixes; headless Chrome with a stand-in style, made-up data): `tests/perf/browser338.mjs`.
+
+### S-338.1 Adding a button doesn't turn Wait on (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-338.1.1 | happy | Given Wait off, when a postback is added, then a quick reply on another step, then Wait stays off and both are saved; with Wait on, it stays on | `test_S_338_1_1_adding_a_button_or_a_quick_reply_leaves_wait_as_it_is` | 2026-12-01 passed |
+| S-338.1.2 | happy | Given buttons, a link and quick replies, when Wait is turned on and off, then they keep their titles, payloads and ids (guard) | `test_S_338_1_2_turning_wait_on_and_off_keeps_every_button` | 2026-12-01 passed |
+| S-338.1.3 | negative | Given a new button, then the form never says that Wait was turned on | `test_S_338_1_3_the_form_never_says_that_wait_was_turned_on` | 2026-12-01 passed |
+| S-338.1.4 | edge | Given a Link with Wait off, when it's changed to Postback, then Wait stays off | `test_S_338_1_4_a_link_changed_to_a_postback_leaves_wait_off` | 2026-12-01 passed |
+
+### S-338.2 Every button shows (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-338.2.1 | happy | Given Wait off and buttons, a link and quick replies in three messages, then each is a row on the card in form order, only `continue` has a connector, and the card says what a tap does (a link alone has no such line) | `test_S_338_2_1_with_wait_off_every_button_quick_reply_and_link_is_a_row_without_a_connector` | 2026-12-01 passed |
+| extra | negative | Given a row, then mouse, touch and Enter can't connect it, and a wire dropped on it isn't made; the rest of the card still takes a wire | `test_S_338_2_1_b_a_row_cannot_be_dragged_from_or_dropped_on_by_mouse_touch_or_keyboard` | 2026-12-01 passed |
+| extra | happy | Given something to tap, then the form says where a tap goes (Wait off or on, and in a sequence), and warns about quick replies with Wait off; it updates when buttons, messages or Wait change | `test_S_338_2_1_c_the_form_says_what_a_tap_does_and_warns_about_quick_replies` | 2026-12-01 passed |
+| extra | edge | Given a step that is duplicated, changed and undone, or brought back by Discard, then its rows show | `test_S_338_2_1_d_a_duplicated_undone_or_discarded_step_shows_its_rows` | 2026-12-01 passed |
+| S-338.2.3 | happy | Given Wait on, then `reply`, the button exits and `skipped` are the same as the server's, and a link is a row in form order | `test_S_338_2_3_with_wait_on_the_exits_stay_and_a_link_is_a_row_in_form_order` | 2026-12-01 passed |
+| S-338.2.4 | edge | Given a title that is empty or only spaces, then the card shows "(no title)", with Wait on or off | `test_S_338_2_4_a_button_with_no_title_shows_no_title` | 2026-12-01 passed |
+
+### S-338.3 Staff see which wires were removed (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-338.3.3 | happy | Given connected exits, when Wait is changed and Done is pressed, then each removed wire is named with its step, exit and target; Undo clears the message, and Redo doesn't bring it back | `test_S_338_3_3_done_names_each_wire_it_removed_with_its_step_exit_and_target` | 2026-12-01 passed |
+| extra | edge | Given two Dones that each remove a wire, then the message has only the last one's wires; Dismiss and Discard clear it | `test_S_338_3_3_b_the_message_lists_only_the_last_done_and_goes_away_on_dismiss_or_discard` | 2026-12-01 passed |
+| S-338.3.4 | negative | Given a connected button that is renamed and deleted in one edit, then only its wire is removed, and it's named by the title that was on the card | `test_S_338_3_4_deleting_a_connected_button_removes_and_names_only_its_wire` | 2026-12-01 passed |
+| extra | edge | Given a flow (one was saved before buttons had ids), when it's opened and a step is closed without a change, then nothing is saved and every wire stays (guard) | `test_S_338_3_4_b_opening_the_editor_or_a_step_without_a_change_saves_nothing_and_keeps_every_wire` | 2026-12-01 passed |
+| S-338.3.5 | edge | Given wires that Done removed, when Undo is pressed, then they and Wait come back, and are saved (guard) | `test_S_338_3_5_undo_brings_back_a_wire_that_done_removed` | 2026-12-01 passed |
+| S-338.3.6 | edge | Given a removed wire, when the autosave finishes, then the message is still there | `test_S_338_3_6_the_message_is_still_there_after_the_autosave` | 2026-12-01 passed |
+
+### S-338.11 The first click always works (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-338.11.1 | happy | Given text just typed in a title, payload, link, message text or another message, when `+ Button` is clicked, then the first click adds exactly one | `test_S_338_11_1_the_first_click_on_add_button_works_right_after_typing_in_any_field` | 2026-12-01 passed |
+| S-338.11.2 | happy | Given the same, when `+ Quick reply` is clicked, then the first click adds exactly one | `test_S_338_11_2_the_first_click_on_add_quick_reply_works_right_after_typing_in_any_field` | 2026-12-01 passed |
+| S-338.11.3 | happy | Given text just typed, when `Remove button` or `Remove quick reply` is clicked, then the first click removes only that one | `test_S_338_11_3_the_first_click_on_remove_works_right_after_typing_and_removes_only_that_one` | 2026-12-01 passed |
+| S-338.11.4 | edge | Given text just typed, when the Type list is pressed, then it's still the same list; when its type changes, it keeps the focus and only its field changes | `test_S_338_11_4_the_type_list_stays_under_the_press_and_keeps_the_focus_when_it_changes` | 2026-12-01 passed |
+| extra | edge | Given a payload that is edited, emptied or set back, then it follows the title by the same rule as before (guard) | `test_S_338_11_4_b_the_payload_follows_the_title_by_the_same_rule_as_before` | 2026-12-01 passed |
+| S-338.11.5 | negative | Given a control that is gone or at its limit, when it gets another click, then nothing is added or removed twice and there is no error | `test_S_338_11_5_one_click_never_adds_or_removes_twice_even_on_a_control_that_is_gone` | 2026-12-01 passed |
+| S-338.11.6 | negative | Given text that goes past 640 characters by typing or a variable, then `+ Button` is off at once, says why and adds nothing; at exactly 640, the first click works | `test_S_338_11_6_the_640_limit_is_current_at_the_click_after_typing_or_a_variable` | 2026-12-01 passed |
+| S-338.11.7 | edge | Given an add, then the focus is in the new title; given a remove, then it's on the group, never on a button or text field | `test_S_338_11_7_the_focus_goes_to_the_new_title_and_never_to_another_button_or_text_after_a_remove` | 2026-12-01 passed |
+| S-338.11.8 | edge | Given a field that makes a note appear or go away, then the note changes while typing, and leaving the field changes nothing | `test_S_338_11_8_the_notes_change_while_typing_so_nothing_moves_when_the_field_is_left` | 2026-12-01 passed |
+
+### S-338.12 After the independent review (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-338.12.1 | negative | Given a message from Done, when each of 8 series of changes is made (such as two Undos, the wire made elsewhere, 101 changes, or a step number used again), then the message never comes back (Discard, then Undo, is a guard) | `test_S_338_12_1_the_message_never_comes_back_when_it_is_false` | 2026-12-01 passed |
+| S-338.12.2 | happy | Given a message from Done, when the draft is saved, the flow is published, or a step is closed without a change, then it stays; the first Undo brings the wire back, and Redo shows no message | `test_S_338_12_2_the_message_stays_until_the_flow_changes_and_the_first_undo_brings_the_wire_back` | 2026-12-01 passed |
+| S-338.12.3 | edge | Given a message from Done, when the flow changes in any of 10 ways (also Discard and Restore), then it goes away for good | `test_S_338_12_3_the_next_change_of_any_kind_clears_the_message_for_good` | 2026-12-01 passed |
+| S-338.12.4 | edge | Given a Condition, when a deleted row lets a row move up into a saved row's place, then it says that rows moved up, even if no wire was removed; removed wires are named by step and target, never as a missing exit; other edits and Cancel show neither | `test_S_338_12_4_a_condition_says_when_rows_moved_up_and_never_that_an_exit_is_gone` | 2026-12-01 passed |
+| extra | edge | Given a deleted Condition row, then the save request is byte for byte the same as before (guard) | `test_S_338_12_4_b_the_saved_request_for_a_deleted_condition_row_is_byte_for_byte_as_before` | 2026-12-01 passed |
+| S-338.12.5 | edge | Given a Condition + Set field, when its first row is deleted, then the other wires stay with their own rows, and nothing says that rows moved (guard) | `test_S_338_12_5_condition_set_exits_keep_their_wires_so_it_never_says_that_rows_moved` | 2026-12-01 passed |
+| S-338.12.6 | negative | Given a selected wire, when Done, a new wire or a deleted step changes the list of wires, then nothing is selected, and Remove wire removes nothing | `test_S_338_12_6_no_other_wire_becomes_selected_when_the_list_of_wires_changes` | 2026-12-01 passed |
+| S-338.12.7 | edge | Given a message with buttons, when Text is changed to Image, then the message that they were removed stays until the type is changed again | `test_S_338_12_7_the_message_about_removed_buttons_stays_after_text_is_changed_to_image` | 2026-12-01 passed |
+| S-338.12.8 | edge | Given the screen reader message, then it's written only when its text changes | `test_S_338_12_8_the_screen_reader_message_is_written_only_when_its_text_changes` | 2026-12-01 passed |
+| S-338.12.9 | negative | Given the new page and a script without `cardRows` or `droppedWires`, or no script, then it says to reload, the flow isn't loaded, and nothing is saved, even after trying to drag Start and press the buttons | `test_S_338_12_9_a_new_page_with_an_old_script_says_reload_and_never_saves` | 2026-12-01 passed |
+| S-338.12.10 | happy | Given a customer in an ad group with its own flow, in a group without one, or in no group, when they tap twice, then the real runner starts and answers their own main flow, as the notes say (guard) | `test_S_338_12_10_a_tap_starts_or_answers_the_flow_of_the_customers_ad_group_or_else_the_pages` | 2026-12-01 passed |

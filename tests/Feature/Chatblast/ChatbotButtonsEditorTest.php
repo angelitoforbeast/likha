@@ -78,7 +78,7 @@ class ChatbotButtonsEditorTest extends ChatblastTestCase
     {
         $html = $this->editor();
         $this->assertStringContainsString('js/chatbot-buttons.js', $html);
-        foreach (['+ Button', 'Button title', 'Postback (a tap is a reply)', 'Link (opens a page)', 'Payload', 'Link (https://)'] as $text) $this->assertStringContainsString($text, $html);
+        foreach (['+ Button', 'Button title', 'Postback (sends a tap)', 'Link (opens a page)', 'Payload', 'Link (https://)'] as $text) $this->assertStringContainsString($text, $html);
         // Ang payload ay sumusunod sa title hanggang baguhin ito ng staff (gaya ng FlowGraph::payloadFor sa server).
         foreach (['Yes' => 'YES', 'Oo po!' => 'OO_PO', 'Order {{first_name}}' => 'ORDER_FIRST_NAME', 'Señor 2' => 'SEÑOR_2', '👍' => 'BUTTON'] as $title => $payload) {
             $this->assertSame($payload, $this->value('payloadFor', $title));
@@ -148,14 +148,16 @@ class ChatbotButtonsEditorTest extends ChatblastTestCase
         $this->assertSame(['Quick replies only on the last message: move them, or Publish is blocked.'], $this->value('notes', $items, 0));
     }
 
-    public function test_S_229_4_5_a_postback_or_quick_reply_turns_wait_on_and_a_link_alone_does_not(): void
+    public function test_S_229_4_5_a_postback_or_quick_reply_shows_the_tap_note_and_never_turns_wait_on(): void
     {
         $this->assertTrue($this->value('needsWait', [['type' => 'text', 'value' => 'Hi', 'buttons' => [$this->postback('Yes')]]]));
         $this->assertTrue($this->value('needsWait', [['type' => 'image', 'value' => 'https://x.test/a.jpg', 'quick_replies' => [['title' => 'Yes', 'payload' => 'YES']]]]));
         $this->assertFalse($this->value('needsWait', [['type' => 'text', 'value' => 'Shop', 'buttons' => [['title' => 'Shop', 'type' => 'web_url', 'url' => 'https://x.test']]]]));
         $html = $this->editor();
-        $this->assertStringContainsString('Wait turned on: a tap is a reply.', $html);
-        $this->assertStringContainsString("continue wire is removed", $html);
+        // Spec 338, R1: adding a button never turns Wait on, and that note is gone.
+        $this->assertStringNotContainsString('Wait turned on: a tap is a reply.', $html);
+        $this->assertStringNotContainsString("continue wire is removed", $html);
+        $this->assertStringContainsString('Wait is off: the flow goes on right away.', $html);
         $this->assertStringContainsString('ChatbotButtons.needsWait(c.items)', $html);
     }
 
