@@ -247,7 +247,7 @@ async function main() {
         const data = new DataTransfer(); data.setData('text/plain', String(Date.now() % 90 + 2)); td.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); document.querySelector('#bar-save').click(); return true; })()`);
     await nested.waitFor(`__t.calls.some(c => String(c).startsWith('/chatbot/data?')) && __t.waiting() > 0`, 60000);
     const at8 = nested.errors.length;
-    await nested.ev(`(() => { __t.posts.length = 0; ${row(LINK)}.querySelector('td[data-key="picture"] .cb-edit').click(); return true; })()`);
+    await nested.ev(`(() => { __t.posts.length = 0; ${row(LINK)}.querySelector('td[data-key="picture"] .cb-edit').click(); document.activeElement.select(); return true; })()`);
     await nested.send('Input.insertText', {text: 'https://example.test/typed-before-the-list.jpg'});
     const typed8 = await nested.ev(`(() => { const a = document.activeElement, r = {tag: a.tagName, value: a.value, posts: __t.posts.filter(([p]) => p === '/chatbot/cell').length};
         __t.blurs = 0; a.addEventListener('blur', () => { __t.blurs++; __t.blurConnected = a.isConnected; }); __t.answer.check = ${JSON.stringify(result('ok'))}; __t.set({list: 'pass', check: 'pass'}); return r; })()`);
@@ -258,7 +258,7 @@ async function main() {
         auto: ${row(NOCHECK)}.querySelector('td[data-check]').innerText, ads: ${row(AD)}.querySelector('[data-ag-toggle]').innerText, blurs: __t.blurs, blurConnected: __t.blurConnected})`);
     const errors8 = nested.errors.splice(at8), expected8 = errors8.filter(e => /NotFoundError/.test(e) && /no longer a child|not a child/.test(e));
     console.log('     N1 in this Chrome: ' + JSON.stringify({blurs: done8.blurs, stillInThePageAtTheBlur: done8.blurConnected ?? null, errors: errors8.map(e => e.split('\n')[0])}));
-    check('a link typed when the list arrives: the edit is sent, stats, checks and new ads are asked for, and Check, new ads and the automatic Check finish', typed8.tag === 'INPUT' && typed8.value.includes('typed-before')
+    check('a link typed when the list arrives: the edit is sent, stats, checks and new ads are asked for, and Check, new ads and the automatic Check finish', typed8.tag === 'INPUT' && typed8.value === 'https://example.test/typed-before-the-list.jpg'
         && typed8.posts === 0 && done8.post === 1 && ['stats', 'checks', 'new_ads', 'check'].every(c => done8.calls.includes(c)) && done8.left === 0 && done8.unavailable === 0 && done8.auto.includes('All values pass')
         && /\d+ new/.test(done8.ads), [typed8, done8]);
     check('that page: no error except the one that the nested render gives at base too', errors8.length === expected8.length && expected8.length <= 1, errors8);
