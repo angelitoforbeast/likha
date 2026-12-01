@@ -34,6 +34,8 @@ class LiveOrder
         'AI ANALYZE' => null, 'APP SCRIPT CHECKER' => null,
     ];
     private const PLACES = ['PROVINCE', 'CITY', 'BARANGAY'];
+    /** Ang mga column na binabasa ng placeEdited(), kasama ang mismong lugar. */
+    public const PLACE_EDIT_COLUMNS = ['PROVINCE', 'CITY', 'BARANGAY', 'edited_province', 'edited_city', 'edited_barangay', 'HISTORICAL LOGS'];
 
     public function create(OrderEncode $o): ?MacroOutput
     {
@@ -380,6 +382,20 @@ class LiveOrder
             'AI ANALYZE' => $remark !== '' ? $remark : (PlaceholderName::is($fbName) && $namePhone === '' ? OrderIdentity::NO_NAME_NO_PHONE : null),
             'APP SCRIPT CHECKER' => $final,
         ];
+    }
+
+    /**
+     * Inayos ba ng staff ang province, city o barangay ng row? Ang parehong panuntunan ng update() at encodeRow(): ang edited_*
+     * ng field, o linya ng tao sa HISTORICAL LOGS. Ginagamit ng sariling check ni Astra (spec 347).
+     */
+    public static function placeEdited(MacroOutput $row): bool
+    {
+        $staff = self::staffFields((string) $row->{'HISTORICAL LOGS'});
+        foreach (self::PLACES as $col) {
+            if (!empty($row->{self::UPDATABLE[$col]}) || in_array($col, $staff, true)) return true;
+        }
+
+        return false;
     }
 
     /** Ang mga field na may linya ng tao (hindi ang encode) sa HISTORICAL LOGS ("ts|user|FIELD|old|new"). */

@@ -238,7 +238,7 @@ class AstraOwnCheckTest extends NightAstraTestCase
     /** @dataProvider rules */
     public function test_S_347_2_3_a_bad_row_place_a_blank_field_or_no_real_line_is_as_today(string $rules): void
     {
-        foreach ([['BARANGAY' => 'NOWHERE'], ['CITY' => 'NOWHERE'], ['PROVINCE' => '#N/A']] as $bad) $this->assertAsToday($rules, $this->answer(), ['row' => $bad + self::ROW]);
+        foreach ([['BARANGAY' => 'NOWHERE'], ['CITY' => 'NOWHERE'], ['PROVINCE' => '#N/A', 'CITY' => '#N/A'], ['PROVINCE' => 'NOWHERE', 'CITY' => 'NOWHERE', 'BARANGAY' => 'NOWHERE']] as $bad) $this->assertAsToday($rules, $this->answer(), ['row' => $bad + self::ROW]);
         $blank = $this->answer();
         $blank['form']['name'] = $blank['form']['phone'] = '';
         foreach (self::SIX as $column) {
