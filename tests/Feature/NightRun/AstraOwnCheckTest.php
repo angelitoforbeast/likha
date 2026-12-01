@@ -189,6 +189,9 @@ class AstraOwnCheckTest extends NightAstraTestCase
         $this->assertSame('TO FIX', $this->assertAsToday($rules, $this->answer(over: $jnt('CEBU', 'CEBU-CITY')), $cebu)['code'], 'city and province');
         $this->assertSame('TO FIX', $this->assertAsToday($rules, $this->answer(over: $jnt('CEBU')), $cebu)['code'], 'province');
         $this->assertSame('TO FIX', $this->assertAsToday($rules, $this->answer(['Metro Manila', '', ''], $jnt('CEBU')), $cebu)['code'], 'province, and no city in the form');
+        // Parehong province, ibang city: ang city ng line ang salungat sa city ng form.
+        $pasig = ['row' => ['CITY' => 'PASIG', 'BARANGAY' => 'BAGONG ILOG'] + self::ROW];
+        $this->assertSame('TO FIX', $this->assertAsToday($rules, $this->answer(over: $jnt('METRO-MANILA', 'PASIG')), $pasig)['code'], 'another city of the same province');
     }
 
     /** @return array<string, array{0: array}> */
