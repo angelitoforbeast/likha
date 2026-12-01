@@ -157,14 +157,14 @@ class AstraOwnCheckTest extends NightAstraTestCase
         }
     }
 
-    public function test_S_347_1_3_each_rule_set_uses_the_text_check_of_its_guard(): void
+    public function test_S_347_1_3_either_text_check_is_enough_in_both_rule_sets(): void
     {
-        // Dalawang barangay ng city sa text: sapat sa lumang rules (mentions), hindi malinaw sa bago (confirmedByText).
+        // Dalawang barangay ng city sa text: hindi malinaw sa confirmedByText, pero sapat ang mentions (amendment 2).
         $two = ['chat' => self::TEXT . "\nDati sa Brgy Batasan Hills, ngayon sa Brgy Holy Spirit, Quezon City"];
         $answer = $this->answer(['Metro Manila', 'Quezon City', 'Holy Spirit']);
 
         $this->assertSame('TO FIX', $this->decide('old', $answer, true, $two)['code']);
-        $this->assertSame('Barangay', $this->decide('new', $answer, true, $two)['code']);
+        $this->assertSame('TO FIX', $this->decide('new', $answer, true, $two)['code']);
     }
 
     /** @dataProvider rules */
