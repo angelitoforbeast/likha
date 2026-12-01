@@ -320,7 +320,7 @@ class AstraOwnCheckTest extends NightAstraTestCase
             $today = $this->decide($rules, $this->answer($place), null);
             $d = $this->decide($rules, $this->answer($place));
 
-            $this->assertSame('⚠ ' . $code . ' · METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 ' . self::REASON, $d['updates']['AI ANALYZE']);
+            $this->assertSame('⚠ ' . $code . ' (own check) · METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 ' . self::REASON, $d['updates']['AI ANALYZE']);
             $this->assertSame($d['updates']['AI ANALYZE'], $d['summary']);
             $this->assertSame($today['summary'], $d['cxd_summary'] ?? null, 'the text of CXD is as today');
             $own = array_values(array_filter($d['evidence'], fn ($l) => str_contains($l, 'OWN CHECK')));
