@@ -1,0 +1,713 @@
+{
+    "all": {
+        "html": "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 26, 2026 to Nov 28, 2026</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n              \n            \n              \n            \n              \n            \n              \n            \n                \n              \n                \n              <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Days</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱1200.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">21</td>\n                <td class=\"border px-2 py-1\">₱57.14</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">14.29%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28\nBelt · Nov 27</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499\n₱299</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Tie</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱250.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">7</td>\n                <td class=\"border px-2 py-1\">₱35.71</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">14.29%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Aircon Cover, Bag ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱599, ₱450</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Prices</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">16</td>\n                <td class=\"border px-2 py-1\">₱43.75</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-orange-500 text-white\">6.25%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Belt · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱299</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Solo</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱90.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">2</td>\n                <td class=\"border px-2 py-1\">₱45.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">50.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Zest · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱199</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">No orders</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱60.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">0</td>\n                <td class=\"border px-2 py-1\">—</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\">—</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">—</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Groups</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱800.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">8</td>\n                <td class=\"border px-2 py-1\">₱100.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">12.50%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Group one</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱500.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">5</td>\n                  <td class=\"border px-2 py-1\">₱100.00</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499</td>\n                </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Group two</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱300.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">3</td>\n                  <td class=\"border px-2 py-1\">₱100.00</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">33.33%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Belt · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱299</td>\n                </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          \n            \n          \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-26\">Nov 26, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱500.00</td>\n              <td class=\"border px-2 py-1 text-center\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱50.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">10.00%</span></td>\n            </tr><tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-27\">Nov 27, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱400.00</td>\n              <td class=\"border px-2 py-1 text-center\">9</td>\n              <td class=\"border px-2 py-1 text-center\">₱44.44</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">11.11%</span></td>\n            </tr><tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱2200.00</td>\n              <td class=\"border px-2 py-1 text-center\">35</td>\n              <td class=\"border px-2 py-1 text-center\">₱62.86</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">14.29%</span></td>\n            </tr></tbody></table>",
+        "choices": "<div class=\"page-dd-item selected\" data-value=\"\">All Items</div><div class=\"page-dd-item \" data-value=\"Tripod\">Tripod</div><div class=\"page-dd-item \" data-value=\"Belt\">Belt</div><div class=\"page-dd-item \" data-value=\"Mat\">Mat</div><div class=\"page-dd-item \" data-value=\"Cap\">Cap</div><div class=\"page-dd-item \" data-value=\"Lamp\">Lamp</div><div class=\"page-dd-item \" data-value=\"Aircon Cover\">Aircon Cover</div><div class=\"page-dd-item \" data-value=\"Bag\">Bag</div><div class=\"page-dd-item \" data-value=\"Cup\">Cup</div><div class=\"page-dd-item \" data-value=\"Zest\">Zest</div><div class=\"page-dd-item \" data-value=\"Fan\">Fan</div><div class=\"page-dd-item \" data-value=\"Rug\">Rug</div>",
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            50,
+                            44.44444444444444,
+                            62.857142857142854
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80,
+                            80,
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5,
+                            12.5,
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "copy": [
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nDays\t1200.00\t21\t57.14\t80.00\t12.50\t14.29%\tTripod · Nov 28, Belt · Nov 27\t499, 299\nTie\t250.00\t7\t35.71\t80.00\t12.50\t14.29%\tAircon Cover, Bag ⚖️ tie · Nov 28\t599, 450\nPrices\t700.00\t16\t43.75\t80.00\t12.50\t6.25%\tBelt · Nov 28\t299\nSolo\t90.00\t2\t45.00\t80.00\t12.50\t50.00%\tZest · Nov 28\t199\nNo orders\t60.00\t0\t—\t80.00\t12.50\t—\t—\t—\nGroups\t800.00\t8\t100.00\t80.00\t12.50\t12.50%\tTripod · Nov 28\t499",
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nDays\t1200.00\t21\t57.14\t80.00\t12.50\t14.29%\tTripod · Nov 28, Belt · Nov 27\t499, 299\nTie\t250.00\t7\t35.71\t80.00\t12.50\t14.29%\tAircon Cover, Bag ⚖️ tie · Nov 28\t599, 450\nPrices\t700.00\t16\t43.75\t80.00\t12.50\t6.25%\tBelt · Nov 28\t299\nSolo\t90.00\t2\t45.00\t80.00\t12.50\t50.00%\tZest · Nov 28\t199\nNo orders\t60.00\t0\t—\t80.00\t12.50\t—\t—\t—\nGroups\t800.00\t8\t100.00\t80.00\t12.50\t12.50%\tTripod · Nov 28\t499\nGroup one\t500.00\t5\t100.00\t80.00\t12.50\t20.00%\tTripod · Nov 28\t499\nGroup two\t300.00\t3\t100.00\t80.00\t12.50\t33.33%\tBelt · Nov 28\t299"
+        ],
+        "sorted": [
+            [
+                "Tie",
+                "Prices",
+                "Groups",
+                "Group one",
+                "Group two",
+                "Days",
+                "Solo",
+                "No orders"
+            ],
+            [
+                "Solo",
+                "Days",
+                "Groups",
+                "Group one",
+                "Group two",
+                "Prices",
+                "Tie",
+                "No orders"
+            ],
+            [
+                "Days",
+                "Tie",
+                "Prices",
+                "Solo",
+                "No orders",
+                "Groups",
+                "Group one",
+                "Group two"
+            ],
+            [
+                "Groups",
+                "Group one",
+                "Group two",
+                "Days",
+                "Solo",
+                "Prices",
+                "Tie",
+                "No orders"
+            ]
+        ],
+        "asked": [
+            [
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ],
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ]
+            ],
+            [],
+            []
+        ]
+    },
+    "oneDay": {
+        "html": "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 28, 2026</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n              \n            \n              \n            \n              \n            \n              \n            \n                \n              \n                \n              <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Days</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱300.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">2</td>\n                <td class=\"border px-2 py-1\">₱150.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">50.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Tie</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱250.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">7</td>\n                <td class=\"border px-2 py-1\">₱35.71</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">14.29%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Aircon Cover, Bag ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱599, ₱450</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Prices</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">16</td>\n                <td class=\"border px-2 py-1\">₱43.75</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-orange-500 text-white\">6.25%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Belt · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱299</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Solo</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱90.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">2</td>\n                <td class=\"border px-2 py-1\">₱45.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">50.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Zest · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱199</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">No orders</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱60.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">0</td>\n                <td class=\"border px-2 py-1\">—</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\">—</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">—</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Groups</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱800.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">8</td>\n                <td class=\"border px-2 py-1\">₱100.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">12.50%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Group one</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱500.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">5</td>\n                  <td class=\"border px-2 py-1\">₱100.00</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499</td>\n                </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Group two</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱300.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">3</td>\n                  <td class=\"border px-2 py-1\">₱100.00</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">33.33%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Belt · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱299</td>\n                </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱2200.00</td>\n              <td class=\"border px-2 py-1 text-center\">35</td>\n              <td class=\"border px-2 py-1 text-center\">₱62.86</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">14.29%</span></td>\n            </tr></tbody></table>",
+        "choices": "<div class=\"page-dd-item selected\" data-value=\"\">All Items</div><div class=\"page-dd-item \" data-value=\"Tripod\">Tripod</div><div class=\"page-dd-item \" data-value=\"Belt\">Belt</div><div class=\"page-dd-item \" data-value=\"Mat\">Mat</div><div class=\"page-dd-item \" data-value=\"Aircon Cover\">Aircon Cover</div><div class=\"page-dd-item \" data-value=\"Bag\">Bag</div><div class=\"page-dd-item \" data-value=\"Cup\">Cup</div><div class=\"page-dd-item \" data-value=\"Cap\">Cap</div><div class=\"page-dd-item \" data-value=\"Zest\">Zest</div><div class=\"page-dd-item \" data-value=\"Fan\">Fan</div><div class=\"page-dd-item \" data-value=\"Rug\">Rug</div>",
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            62.857142857142854
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "copy": [
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nDays\t300.00\t2\t150.00\t80.00\t12.50\t50.00%\tTripod · Nov 28\t499\nTie\t250.00\t7\t35.71\t80.00\t12.50\t14.29%\tAircon Cover, Bag ⚖️ tie · Nov 28\t599, 450\nPrices\t700.00\t16\t43.75\t80.00\t12.50\t6.25%\tBelt · Nov 28\t299\nSolo\t90.00\t2\t45.00\t80.00\t12.50\t50.00%\tZest · Nov 28\t199\nNo orders\t60.00\t0\t—\t80.00\t12.50\t—\t—\t—\nGroups\t800.00\t8\t100.00\t80.00\t12.50\t12.50%\tTripod · Nov 28\t499",
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nDays\t300.00\t2\t150.00\t80.00\t12.50\t50.00%\tTripod · Nov 28\t499\nTie\t250.00\t7\t35.71\t80.00\t12.50\t14.29%\tAircon Cover, Bag ⚖️ tie · Nov 28\t599, 450\nPrices\t700.00\t16\t43.75\t80.00\t12.50\t6.25%\tBelt · Nov 28\t299\nSolo\t90.00\t2\t45.00\t80.00\t12.50\t50.00%\tZest · Nov 28\t199\nNo orders\t60.00\t0\t—\t80.00\t12.50\t—\t—\t—\nGroups\t800.00\t8\t100.00\t80.00\t12.50\t12.50%\tTripod · Nov 28\t499\nGroup one\t500.00\t5\t100.00\t80.00\t12.50\t20.00%\tTripod · Nov 28\t499\nGroup two\t300.00\t3\t100.00\t80.00\t12.50\t33.33%\tBelt · Nov 28\t299"
+        ],
+        "sorted": [
+            [
+                "Tie",
+                "Prices",
+                "Days",
+                "Groups",
+                "Group one",
+                "Group two",
+                "Solo",
+                "No orders"
+            ],
+            [
+                "Solo",
+                "Days",
+                "Groups",
+                "Group one",
+                "Group two",
+                "Prices",
+                "Tie",
+                "No orders"
+            ],
+            [
+                "Days",
+                "Tie",
+                "Prices",
+                "Solo",
+                "No orders",
+                "Groups",
+                "Group one",
+                "Group two"
+            ],
+            [
+                "Days",
+                "Groups",
+                "Group one",
+                "Group two",
+                "Solo",
+                "Prices",
+                "Tie",
+                "No orders"
+            ]
+        ],
+        "asked": [
+            [
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ],
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ]
+            ],
+            [],
+            []
+        ]
+    },
+    "noSpendDay": {
+        "html": "\n          <div class=\"p-4 border rounded bg-yellow-50 text-yellow-800\">\n            No data with ad spend &gt; 0 for the selected dates / pages.\n          </div>",
+        "choices": "<div class=\"page-dd-item selected\" data-value=\"\">All Items</div>",
+        "charts": [],
+        "asked": [
+            [],
+            [],
+            []
+        ]
+    },
+    "onePage": {
+        "html": "\n          <div class=\"flex justify-between items-center mb-2\">\n            <h2 class=\"font-bold text-lg\">Days – Performance by Date (Nov 26, 2026 to Nov 28, 2026)</h2>\n            <button onclick=\"copySinglePageTable()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n          </div>\n\n          <table id=\"singlePageTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CODs</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">PROCEED</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          \n            \n          \n            \n          \n          \n        <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-26\">Nov 26, 2026</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated none · Last order none\">₱500.00</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated none · Last order none\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱50.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">10.00%</span></td>\n              <td class=\"border px-2 py-1 text-left whitespace-pre-line\">Tripod\nBelt\nMat\nCap</td>\n              <td class=\"border px-2 py-1 text-left whitespace-nowrap overflow-hidden text-ellipsis max-w-[300px]\" title=\"499, 299, 199, 99\">499, 299, 199, 99</td>\n              <td class=\"border px-2 py-1 text-center\">9</td>\n            </tr><tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-27\">Nov 27, 2026</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated none · Last order none\">₱400.00</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated none · Last order none\">9</td>\n              <td class=\"border px-2 py-1 text-center\">₱44.44</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">11.11%</span></td>\n              <td class=\"border px-2 py-1 text-left whitespace-pre-line\">Belt\nTripod\nCap\nLamp</td>\n              <td class=\"border px-2 py-1 text-left whitespace-nowrap overflow-hidden text-ellipsis max-w-[300px]\" title=\"299, 499, 99, 350\">299, 499, 99, 350</td>\n              <td class=\"border px-2 py-1 text-center\">8</td>\n            </tr><tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated none · Last order none\">₱300.00</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated none · Last order none\">2</td>\n              <td class=\"border px-2 py-1 text-center\">₱150.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">50.00%</span></td>\n              <td class=\"border px-2 py-1 text-left whitespace-pre-line\">Tripod</td>\n              <td class=\"border px-2 py-1 text-left whitespace-nowrap overflow-hidden text-ellipsis max-w-[300px]\" title=\"499\">499</td>\n              <td class=\"border px-2 py-1 text-center\">1</td>\n            </tr><tr class=\"bg-gray-100 font-bold\" data-sort-fixed=\"\">\n            <td class=\"border px-2 py-1 text-center\">TOTAL</td>\n            <td class=\"border px-2 py-1 text-center\">₱1200.00</td>\n            <td class=\"border px-2 py-1 text-center\">21</td>\n            <td class=\"border px-2 py-1 text-center\">₱57.14</td>\n            <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n            <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">14.29%</span></td>\n            <td class=\"border px-2 py-1\" colspan=\"3\"></td>\n          </tr></tbody></table>",
+        "choices": "<div class=\"page-dd-item selected\" data-value=\"\">All Items</div><div class=\"page-dd-item \" data-value=\"Tripod\">Tripod</div><div class=\"page-dd-item \" data-value=\"Belt\">Belt</div><div class=\"page-dd-item \" data-value=\"Mat\">Mat</div><div class=\"page-dd-item \" data-value=\"Cap\">Cap</div><div class=\"page-dd-item \" data-value=\"Lamp\">Lamp</div><div class=\"page-dd-item \" data-value=\"Aircon Cover\">Aircon Cover</div><div class=\"page-dd-item \" data-value=\"Bag\">Bag</div><div class=\"page-dd-item \" data-value=\"Cup\">Cup</div><div class=\"page-dd-item \" data-value=\"Zest\">Zest</div><div class=\"page-dd-item \" data-value=\"Fan\">Fan</div><div class=\"page-dd-item \" data-value=\"Rug\">Rug</div>",
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            50,
+                            44.44444444444444,
+                            150
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80,
+                            80,
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5,
+                            12.5,
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "asked": [
+            [],
+            [],
+            []
+        ]
+    },
+    "picked": {
+        "html": "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 26, 2026 to Nov 28, 2026 · 3 pages</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n              \n            \n                \n              \n                \n              \n            \n          <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Days</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱1200.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">21</td>\n                <td class=\"border px-2 py-1\">₱57.14</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">14.29%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28\nBelt · Nov 27</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499\n₱299</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Tie</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱250.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">7</td>\n                <td class=\"border px-2 py-1\">₱35.71</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">14.29%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Aircon Cover, Bag ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱599, ₱450</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Groups</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱800.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">8</td>\n                <td class=\"border px-2 py-1\">₱100.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">12.50%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Group one</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱500.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">5</td>\n                  <td class=\"border px-2 py-1\">₱100.00</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499</td>\n                </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Group two</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱300.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">3</td>\n                  <td class=\"border px-2 py-1\">₱100.00</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">33.33%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Belt · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱299</td>\n                </tr><tr class=\"bg-blue-50 font-bold border-t-2 border-blue-300\" data-sort-fixed=\"\">\n              <td class=\"border px-2 py-1\">TOTAL (3 pages)</td>\n              <td class=\"border px-2 py-1\">₱2250.00</td>\n              <td class=\"border px-2 py-1\">36</td>\n              <td class=\"border px-2 py-1\">₱62.50</td>\n              <td class=\"border px-2 py-1\">₱80.00</td>\n              <td class=\"border px-2 py-1\">₱12.50</td>\n              <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">13.89%</span></td>\n              <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28\nBelt · Nov 27</td>\n              <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499\n₱299</td>\n            </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          \n            \n          \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-26\">Nov 26, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱500.00</td>\n              <td class=\"border px-2 py-1 text-center\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱50.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">10.00%</span></td>\n            </tr><tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-27\">Nov 27, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱400.00</td>\n              <td class=\"border px-2 py-1 text-center\">9</td>\n              <td class=\"border px-2 py-1 text-center\">₱44.44</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">11.11%</span></td>\n            </tr><tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱1350.00</td>\n              <td class=\"border px-2 py-1 text-center\">17</td>\n              <td class=\"border px-2 py-1 text-center\">₱79.41</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">17.65%</span></td>\n            </tr></tbody></table>",
+        "choices": "<div class=\"page-dd-item selected\" data-value=\"\">All Items</div><div class=\"page-dd-item \" data-value=\"Tripod\">Tripod</div><div class=\"page-dd-item \" data-value=\"Belt\">Belt</div><div class=\"page-dd-item \" data-value=\"Mat\">Mat</div><div class=\"page-dd-item \" data-value=\"Cap\">Cap</div><div class=\"page-dd-item \" data-value=\"Lamp\">Lamp</div><div class=\"page-dd-item \" data-value=\"Aircon Cover\">Aircon Cover</div><div class=\"page-dd-item \" data-value=\"Bag\">Bag</div><div class=\"page-dd-item \" data-value=\"Cup\">Cup</div><div class=\"page-dd-item \" data-value=\"Zest\">Zest</div><div class=\"page-dd-item \" data-value=\"Fan\">Fan</div><div class=\"page-dd-item \" data-value=\"Rug\">Rug</div>",
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            50,
+                            44.44444444444444,
+                            79.41176470588235
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80,
+                            80,
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5,
+                            12.5,
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "copy": [
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nDays\t1200.00\t21\t57.14\t80.00\t12.50\t14.29%\tTripod · Nov 28, Belt · Nov 27\t499, 299\nTie\t250.00\t7\t35.71\t80.00\t12.50\t14.29%\tAircon Cover, Bag ⚖️ tie · Nov 28\t599, 450\nGroups\t800.00\t8\t100.00\t80.00\t12.50\t12.50%\tTripod · Nov 28\t499\nTOTAL (3 pages)\t2250.00\t36\t62.50\t80.00\t12.50\t13.89%\tTripod · Nov 28, Belt · Nov 27\t499, 299",
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nDays\t1200.00\t21\t57.14\t80.00\t12.50\t14.29%\tTripod · Nov 28, Belt · Nov 27\t499, 299\nTie\t250.00\t7\t35.71\t80.00\t12.50\t14.29%\tAircon Cover, Bag ⚖️ tie · Nov 28\t599, 450\nGroups\t800.00\t8\t100.00\t80.00\t12.50\t12.50%\tTripod · Nov 28\t499\nGroup one\t500.00\t5\t100.00\t80.00\t12.50\t20.00%\tTripod · Nov 28\t499\nGroup two\t300.00\t3\t100.00\t80.00\t12.50\t33.33%\tBelt · Nov 28\t299\nTOTAL (3 pages)\t2250.00\t36\t62.50\t80.00\t12.50\t13.89%\tTripod · Nov 28, Belt · Nov 27\t499, 299"
+        ],
+        "sorted": [
+            [
+                "Tie",
+                "Groups",
+                "Group one",
+                "Group two",
+                "Days",
+                "TOTAL (3 pages)"
+            ],
+            [
+                "Days",
+                "Groups",
+                "Group one",
+                "Group two",
+                "Tie",
+                "TOTAL (3 pages)"
+            ],
+            [
+                "Days",
+                "Tie",
+                "Groups",
+                "Group one",
+                "Group two",
+                "TOTAL (3 pages)"
+            ],
+            [
+                "Groups",
+                "Group one",
+                "Group two",
+                "Days",
+                "Tie",
+                "TOTAL (3 pages)"
+            ]
+        ],
+        "asked": [
+            [
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ],
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ]
+            ],
+            [],
+            []
+        ]
+    },
+    "itemFilter": {
+        "html": "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 26, 2026 to Nov 28, 2026 · Belt</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n              \n            \n                \n              \n                \n              <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Days</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱1200.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">21</td>\n                <td class=\"border px-2 py-1\">₱57.14</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">14.29%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28\nBelt · Nov 27</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499\n₱299</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Prices</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">16</td>\n                <td class=\"border px-2 py-1\">₱43.75</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-orange-500 text-white\">6.25%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Belt · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱299</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Groups</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱800.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">8</td>\n                <td class=\"border px-2 py-1\">₱100.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">12.50%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Group one</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱500.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">5</td>\n                  <td class=\"border px-2 py-1\">₱100.00</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Tripod · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱499</td>\n                </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Group two</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱300.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">3</td>\n                  <td class=\"border px-2 py-1\">₱100.00</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">33.33%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Belt · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">₱299</td>\n                </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          \n            \n          \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-26\">Nov 26, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱500.00</td>\n              <td class=\"border px-2 py-1 text-center\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱50.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">10.00%</span></td>\n            </tr><tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-27\">Nov 27, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱400.00</td>\n              <td class=\"border px-2 py-1 text-center\">9</td>\n              <td class=\"border px-2 py-1 text-center\">₱44.44</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">11.11%</span></td>\n            </tr><tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱1500.00</td>\n              <td class=\"border px-2 py-1 text-center\">24</td>\n              <td class=\"border px-2 py-1 text-center\">₱62.50</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">8.33%</span></td>\n            </tr></tbody></table>",
+        "choices": "<div class=\"page-dd-item \" data-value=\"\">All Items</div><div class=\"page-dd-item \" data-value=\"Tripod\">Tripod</div><div class=\"page-dd-item selected\" data-value=\"Belt\">Belt</div><div class=\"page-dd-item \" data-value=\"Mat\">Mat</div><div class=\"page-dd-item \" data-value=\"Cap\">Cap</div><div class=\"page-dd-item \" data-value=\"Lamp\">Lamp</div><div class=\"page-dd-item \" data-value=\"Aircon Cover\">Aircon Cover</div><div class=\"page-dd-item \" data-value=\"Bag\">Bag</div><div class=\"page-dd-item \" data-value=\"Cup\">Cup</div><div class=\"page-dd-item \" data-value=\"Zest\">Zest</div><div class=\"page-dd-item \" data-value=\"Fan\">Fan</div><div class=\"page-dd-item \" data-value=\"Rug\">Rug</div>",
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            50,
+                            44.44444444444444,
+                            62.857142857142854
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80,
+                            80,
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5,
+                            12.5,
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            50,
+                            44.44444444444444,
+                            62.857142857142854
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80,
+                            80,
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-26",
+                    "2026-11-27",
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5,
+                            12.5,
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "copy": [
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nDays\t1200.00\t21\t57.14\t80.00\t12.50\t14.29%\tTripod · Nov 28, Belt · Nov 27\t499, 299\nPrices\t700.00\t16\t43.75\t80.00\t12.50\t6.25%\tBelt · Nov 28\t299\nGroups\t800.00\t8\t100.00\t80.00\t12.50\t12.50%\tTripod · Nov 28\t499",
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nDays\t1200.00\t21\t57.14\t80.00\t12.50\t14.29%\tTripod · Nov 28, Belt · Nov 27\t499, 299\nPrices\t700.00\t16\t43.75\t80.00\t12.50\t6.25%\tBelt · Nov 28\t299\nGroups\t800.00\t8\t100.00\t80.00\t12.50\t12.50%\tTripod · Nov 28\t499\nGroup one\t500.00\t5\t100.00\t80.00\t12.50\t20.00%\tTripod · Nov 28\t499\nGroup two\t300.00\t3\t100.00\t80.00\t12.50\t33.33%\tBelt · Nov 28\t299"
+        ],
+        "sorted": [
+            [
+                "Prices",
+                "Groups",
+                "Group one",
+                "Group two",
+                "Days"
+            ],
+            [
+                "Days",
+                "Groups",
+                "Group one",
+                "Group two",
+                "Prices"
+            ],
+            [
+                "Days",
+                "Prices",
+                "Groups",
+                "Group one",
+                "Group two"
+            ],
+            [
+                "Groups",
+                "Group one",
+                "Group two",
+                "Days",
+                "Prices"
+            ]
+        ],
+        "asked": [
+            [
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ],
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ]
+            ],
+            [],
+            []
+        ]
+    }
+}
