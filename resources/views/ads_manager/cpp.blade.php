@@ -440,7 +440,7 @@
 
     // ── "Show other items": the other item names of each row, under its main lines ──
     // They're added to the drawn table after its sort is attached (so they never change the order), always as plain
-    // text, and are taken out while the table is copied. The table's own HTML is the same with the checkbox on or off.
+    // text, and are taken out while the table is copied. The rest of the table is the same with the checkbox on or off.
     const OTHER_ITEMS_KEY = 'likha.cpp.otherItems';
     const otherItemsBox = document.getElementById('cppOtherItems');
     let otherItems = []; // [{cell, names}] of the drawn table: the Item Names cell and the element with the names
@@ -456,19 +456,22 @@
       return [...orders].sort(([a, x], [b, y]) => y - x || a.localeCompare(b) || (a < b ? -1 : 1)).map(([name]) => name);
     }
 
-    // rowNames: the names of each page and ad group row, in the order the rows were drawn (before any sort).
+    // rowNames: the names of each page and ad group row. While it's drawn, a row's Item Names cell has its number here
+    // (the rows may be sorted by now). The number is removed, so the cell is as it was before this checkbox existed.
     function setOtherItems(table, rowNames) {
       otherItems = [];
-      table.querySelectorAll('tr.cpp-page-row, tr.cpp-ag-row').forEach((tr, i) => {
-        if (!rowNames[i]?.length) return;
+      table.querySelectorAll('td[data-other-items]').forEach(cell => {
+        const list = rowNames[Number(cell.getAttribute('data-other-items'))] || [];
+        cell.removeAttribute('data-other-items');
+        if (!list.length) return;
         const names = document.createElement('div');
         names.className = 'cpp-other-items';
-        rowNames[i].forEach(name => {
+        list.forEach(name => {
           const line = document.createElement('div');
           line.textContent = name;
           names.append(line);
         });
-        otherItems.push({ cell: tr.children[7], names });
+        otherItems.push({ cell, names });
       });
     }
 
@@ -584,7 +587,7 @@
       const isFiltered = selectedPages.length > 0;
       const isSinglePage = selectedPages.length === 1;
       const rangeDates = filterDates(); // the selected range: the hover times and other items of a row cover all of it
-      const rowNames = []; // the other item names of each page and ad group row, as drawn
+      const rowNames = []; // the other item names of each page and ad group row
       otherItems = [];
 
       // SINGLE-PAGE layout when exactly one page is selected (legacy behavior).
@@ -680,7 +683,7 @@
                 <td class="border px-2 py-1">${cpi != null ? `₱${cpi.toFixed(2)}` : '—'}</td>
                 <td class="border px-2 py-1">${cpm != null ? `₱${cpm.toFixed(2)}` : '—'}</td>
                 <td class="border px-2 py-1">${tcpr != null ? tcprBadge(tcpr * 100) : '—'}</td>
-                <td class="border px-2 py-1 whitespace-pre align-top">${pageItemContent}</td>
+                <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowNames.length - 1}">${pageItemContent}</td>
                 <td class="border px-2 py-1 whitespace-pre align-top text-right">${pagePriceContent}</td>
               </tr>
             `;
@@ -707,7 +710,7 @@
                   <td class="border px-2 py-1">${gCpi != null ? `₱${gCpi.toFixed(2)}` : '—'}</td>
                   <td class="border px-2 py-1">${gCpm != null ? `₱${gCpm.toFixed(2)}` : '—'}</td>
                   <td class="border px-2 py-1">${gTcpr != null ? tcprBadge(gTcpr * 100) : '—'}</td>
-                  <td class="border px-2 py-1 whitespace-pre align-top">${esc(modeItemsText(gLines))}</td>
+                  <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowNames.length - 1}">${esc(modeItemsText(gLines))}</td>
                   <td class="border px-2 py-1 whitespace-pre align-top text-right">${modePriceText(gLines)}</td>
                 </tr>
               `;
@@ -821,10 +824,10 @@
         // Content-width (w-auto) ang summary kaya kasya sa 2/3 panel nang walang
         // stretch/gap; may overflow-x-auto fallback lang kung sobrang liit ng screen.
         tableRight.innerHTML = summaryHtml + dateHtml;
-        setOtherItems(document.getElementById('summaryOfAdsTable'), rowNames);
         CppSort.attach(document.getElementById('summaryOfAdsTable'), cppSorts, 'page');
-        showOtherItems(otherItemsBox.checked);
         CppSort.attach(document.getElementById('cppDateTable'), cppSorts, 'date');
+        setOtherItems(document.getElementById('summaryOfAdsTable'), rowNames);
+        showOtherItems(otherItemsBox.checked);
         multiPageTables.innerHTML = '';
       }
     }

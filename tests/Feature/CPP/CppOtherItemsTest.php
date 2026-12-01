@@ -286,8 +286,13 @@ class CppOtherItemsTest extends ChatblastTestCase
             for (const when of ['never', 'first', 'each']) out[when] = run(when);
             const p = visit({data}); p.tick();
             out.boxes = p.table().querySelectorAll('.cpp-other-items').length;
+            // Drawn again while it's sorted: each row still has its own names.
+            const own = q => Object.entries(q.others()).sort();
+            const q = visit(); q.tick(); out.own = [own(q)];
+            for (const h of ['CPP', 'Item Names', 'Item Names']) { q.sort(h); q.run('refreshAll()'); out.own.push(own(q)); }
             JS);
 
+        $this->assertSame([$out['own'][0], $out['own'][0], $out['own'][0]], array_slice($out['own'], 1), 'each row has its own names when the sorted table is drawn again');
         $this->assertSame($out['never'], $out['first'], 'ticked before the sort');
         $this->assertSame($out['never'], $out['each'], 'ticked or unticked after each sort');
         $this->assertCount(3, array_unique(array_map('json_encode', $out['never'])), 'A to Z, Z to A and the drawn order');
