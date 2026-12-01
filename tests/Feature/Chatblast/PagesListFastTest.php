@@ -630,24 +630,29 @@ class PagesListFastTest extends ChatblastTestCase
         $this->pages();
         $ran = 0;
         $this->newAdsOf(function () use (&$ran) { $ran++; return 1; });
-        $locks = [];
-        Cache::extend('no-settings', fn () => Cache::repository(new class($locks) extends ArrayStore
+        // Ang store ay pumapalya sa unang basa ng settings lang (ang preload): kapag nagpatuloy ang code pagkatapos nito, gumagana
+        // na ang settings, kaya kukuha ito ng lock at magkukuwenta. Ang listahan ng mga lock ay isang object, hindi kopya.
+        $seen = (object) ['locks' => [], 'failed' => 0];
+        Cache::extend('no-settings', fn () => Cache::repository(new class($seen) extends ArrayStore
         {
-            public function __construct(private array &$taken)
+            public function __construct(private \stdClass $seen)
             {
                 parent::__construct();
             }
 
             public function many(array $keys)
             {
-                if (str_starts_with((string) reset($keys), 'page-settings:')) throw new \LogicException('SECRET settings cache down');
+                if ($this->seen->failed === 0 && str_starts_with((string) reset($keys), 'page-settings:')) {
+                    $this->seen->failed++;
+                    throw new \LogicException('SECRET settings cache down');
+                }
 
                 return parent::many($keys);
             }
 
             public function lock($name, $seconds = 0, $owner = null)
             {
-                if (str_contains($name, 'new-ads')) $this->taken[] = $name;
+                if (str_contains($name, 'new-ads')) $this->seen->locks[] = $name;
 
                 return parent::lock($name, $seconds, $owner);
             }
@@ -655,12 +660,77 @@ class PagesListFastTest extends ChatblastTestCase
         config(['cache.stores.no-settings' => ['driver' => 'no-settings'], 'cache.default' => 'no-settings']);
         Exceptions::fake();
         $res = $this->part('new_ads', ['Page Uno', 'Page Dos']);
+        $this->assertSame(1, $seen->failed, 'preload failed');
+        $this->assertSame([], $seen->locks, 'no lock is taken');
+        $this->assertSame(0, $ran, 'nothing is calculated');
         $this->assertSame(200, $res->status(), 'not a 500');
         $this->assertSame(['Page Uno' => ['status' => 'failed'], 'Page Dos' => ['status' => 'failed']], $res->json());
-        $this->assertSame([0, []], [$ran, $locks]);
+        // Ang store na ito ay nakakakuha talaga ng lock kapag gumagana na ang settings.
+        $this->assertSame(['ok', 'ok'], array_column($this->part('new_ads', ['Page Uno', 'Page Dos'])->json(), 'status'));
+        $this->assertSame([PagesNewAds::lockKey('page uno'), PagesNewAds::lockKey('page dos')], $seen->locks);
         $reported = array_map(fn ($e) => $e->getMessage(), Exceptions::reported());
         $this->assertContains('Chatbot pages list: new ads failed (LogicException)', $reported);
         foreach (Exceptions::reported() as $e) $this->assertStringNotContainsString('SECRET', $e->getMessage() . $e->getPrevious()?->getMessage());
+    }
+
+    /** Ang settings na ang preload() ay $seconds ang tagal sa pekeng orasan. */
+    private function slowPreload(float $seconds): void
+    {
+        $this->app->scoped(PageSettings::class, fn () => new class($this->time, $seconds) extends PageSettings
+        {
+            public function __construct(private \stdClass $time, private float $seconds)
+            {
+            }
+
+            public function preload(array $pages): void
+            {
+                $this->time->s += $this->seconds;
+                parent::preload($pages);
+            }
+        });
+        $this->fresh();
+    }
+
+    public function test_S_337_C6_the_first_page_always_starts_however_slow_the_preload_is(): void
+    {
+        $this->pages();
+        foreach ([3.0, 3.5, 60.0] as $seconds) {
+            $this->slowPreload($seconds);
+            $this->assertSame(['Page Uno' => ['status' => 'ok', 'ad_new' => 1], 'Page Dos' => ['status' => 'pending']],
+                $this->part('new_ads', ['Page Uno', 'Page Dos'])->assertOk()->json(), $seconds . ' s');
+        }
+        // Mas maikli sa 3 s: gaya ng dati, at ang hangganan ay binibilang mula sa simula, kasama ang preload.
+        $this->slowPreload(2.9);
+        $this->assertSame(['ok', 'ok'], array_column($this->part('new_ads', ['Page Uno', 'Page Dos'])->json(), 'status'));
+    }
+
+    public function test_S_337_C6_with_a_slow_preload_every_request_finishes_a_page_unless_one_is_locked_or_failed(): void
+    {
+        $this->pages();
+        $names = ['Page Uno', 'Page Dos', 'Page Tres'];
+        foreach (['Page Cuatro' => '1004', 'Page Cinco' => '1005'] as $p => $id) {
+            $this->page($p, $id);
+            app(AdGroups::class)->setMode($p, true);
+            $names[] = $p;
+        }
+        $this->slowPreload(3.5);
+        $left = $names;
+        $requests = 0;
+        while ($left && $requests < 20) {
+            $requests++;
+            $got = $this->part('new_ads', $left)->assertOk()->json();
+            $done = array_keys(array_filter($got, fn ($a) => in_array($a['status'], ['ok', 'not_ad'], true)));
+            $this->assertNotEmpty($done, 'request ' . $requests . ' finished nothing: ' . json_encode($got));
+            $left = array_values(array_diff($left, $done));
+        }
+        $this->assertSame([[], 5], [$left, $requests], 'one page in each request');
+
+        // Ang unang page na naka-lock o pumalya ay ang tanging dahilan ng sagot na walang natapos; ang susunod na request na
+        // may ibang una ay may natatapos ulit.
+        $lock = Cache::lock(PagesNewAds::lockKey('page uno'), 25);
+        $this->assertTrue($lock->get());
+        $this->assertSame(['pending', 'pending'], array_column($this->part('new_ads', ['Page Uno', 'Page Dos'])->json(), 'status'));
+        $this->assertSame(['ok', 'pending'], array_column($this->part('new_ads', ['Page Dos', 'Page Uno'])->json(), 'status'));
     }
 
     public function test_S_337_C17_a_listed_name_with_invisible_characters_at_its_ends_is_found_and_two_matches_are_refused(): void

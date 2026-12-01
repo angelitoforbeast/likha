@@ -63,6 +63,22 @@ function dom(hooks) {
         n.parentNode = null;
     }
 
+    /**
+     * Hindi makukuha ng element ang focus kung ito o ang anumang magulang nito ay hidden, inert o display: none: ang class na
+     * hidden (maliban kung may sm:, md: o lg: na nagpapakita nito), at ang nakasarang listahan ng Check. Bukas lang iyon
+     * (gaya ng CSS ng page) kapag cb-chk-open ang .cb-chk o nasa loob nito ang focus, at hindi cb-chk-shut.
+     */
+    function canShow(el) {
+        for (let n = el; n && n.nodeType === 1; n = n.parentNode) {
+            if (n.hidden || n.inert || (n.classList.contains('hidden') && !/\b(sm|md|lg):(block|inline|inline-block|flex|inline-flex|grid)\b/.test(n.className))) return false;
+            if (n.classList.contains('cb-chk-pop')) {
+                const box = n.closest('.cb-chk');
+                if (box && (box.classList.contains('cb-chk-shut') || !(box.classList.contains('cb-chk-open') || box.contains(document.activeElement)))) return false;
+            }
+        }
+        return true;
+    }
+
     const kebab = s => s.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
     class El extends Node {
         constructor(tag) {
@@ -154,7 +170,7 @@ function dom(hooks) {
         setSelectionRange() {}
         select() {}
         focus() {
-            if (!this.isConnected || this._disabled || this.hidden || !('tabindex' in this.attrs || this.tabIndex >= 0) || document.activeElement === this) return;
+            if (!this.isConnected || this._disabled || !canShow(this) || !('tabindex' in this.attrs || this.tabIndex >= 0) || document.activeElement === this) return;
             const was = document.activeElement;
             document._active = this;
             if (was !== document.body) { fire(was, 'blur', {bubbles: false}); fire(was, 'focusout'); }
@@ -269,7 +285,7 @@ function dom(hooks) {
         }
     }
 
-    return {document, El, fire, load};
+    return {document, El, fire, load, canShow};
 }
 
 /**
@@ -283,7 +299,7 @@ function open(file, opts = {}) {
     const onScreen = {top: 0, bottom: 20, left: 0, right: 100, width: 100, height: 20};
     const window = {_on: []};
     const hooks = {window, rectOf: el => el.hidden ? {top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0} : (opts.rectOf && opts.rectOf(el)) || onScreen};
-    const {document, El, fire, load} = dom(hooks);
+    const {document, El, fire, load, canShow} = dom(hooks);
     load(html);
 
     const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
@@ -363,6 +379,18 @@ function open(file, opts = {}) {
         if (f && f.nodeType === 1) f.focus(); else if (document.activeElement !== document.body) document.activeElement.blur();
         return {release: (over = el) => { fire(over, 'pointerup'); fire(over, 'mouseup'); if (over === el && el.isConnected && !el.hidden) el.click(); return over === el && el.isConnected; }};
     };
+    /**
+     * Ang tap sa touch screen: ang pointerdown at pointerup agad, pero ang click ay mamaya pa (hanggang mga 300 ms). Ang
+     * click() ay pumipindot sa element na nasa ilalim ng daliri sa sandaling iyon: ang at() ang nagsasabi kung alin.
+     */
+    S.tap = (el, at = () => el) => {
+        fire(el, 'pointerdown', {pointerType: 'touch', buttons: 1});
+        return {
+            up: () => fire(el, 'pointerup', {pointerType: 'touch', buttons: 0}),
+            click: () => { const hit = at(); fire(hit, 'mousedown'); fire(hit, 'mouseup'); hit.click(); return hit; },
+        };
+    };
+    S.canShow = canShow;
     S.paste = (target, text) => fire(target, 'paste', {clipboardData: {getData: () => text}});
     S.search = text => S.type(S.$('f-q'), text);
     /** Ang filter ng Check: ang mga uri na ito lang ang naka-check. */
