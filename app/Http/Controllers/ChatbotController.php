@@ -251,6 +251,7 @@ class ChatbotController extends Controller
         foreach ($pages as $page) {
             $t->page('cells');
             $cells = [];
+            $secret = []; // ang mga field na may secret na active row sa page na ito (spec 343: hindi kinokopya)
             $pageId = null;
             $active = true;
             $flowId = null;
@@ -278,6 +279,7 @@ class ChatbotController extends Controller
                 elseif ($s->key === ForbeastWatch::KEY) $autoSwitch = $s;
                 else {
                     $cells[$s->key] = $s->plainValue();
+                    if ($s->is_secret) $secret[$s->key] = true;
                     if ($s->key !== 'flow' && (string) $s->source !== '') $forbeastBy[$s->key] = (string) $s->source;
                     else unset($forbeastBy[$s->key]);
                 }
@@ -288,6 +290,7 @@ class ChatbotController extends Controller
             $linked = $flowId ? ($flowNames[$flowId] ?? null) : null;
             if ($linked !== null) $cells['flow'] = $linked; else unset($cells['flow']);
             $cells[ShopDetails::KEY] = ShopDetails::build($page, $cells); // binubuo, ang naka-save ay hindi na binabasa
+            ksort($secret, SORT_STRING);
             $t->step('row_rest');
             $rows[] = [
                 'page' => $page, 'page_id' => $pageId, 'active' => $active, 'provider' => $provider, 'cells' => (object) $cells,
@@ -330,6 +333,8 @@ class ChatbotController extends Controller
                 + ($first ? [] : ['ad_new' => $adBased ? $t->time('new_ads', fn () => $adGroups->newUnassigned($page)) : null]) + [
                 // Ang pangalan sa Facebook (kapag iba sa pangalan ng row) at ang ibang row na may parehong page ID.
                 'facebook' => $facebook[$this->settings->pageKey($page)] ?? null,
+                // Laging nandoon, kahit walang laman: ang page na wala nito ay hindi nagkokopya (spec 343).
+                'secret' => array_map('strval', array_keys($secret)),
             ];
         }
         // Ang note ng Forbeast kapag low o stopped ang load ng account ng page (spec 210), mula sa cache lang (walang tawag).
@@ -344,6 +349,8 @@ class ChatbotController extends Controller
             'bots' => \App\Services\Chatbot\ChatbotConnections::bots(), 'ai_site' => $ai->site()]
             // Ang mga address na mapipili (key => pangalan), kapag higit sa isa lang.
             + ($apps !== null ? ['gateway_apps' => $apps] : [])
+            // Ang mga field lang na kinokopya at pine-paste ng Copy (spec 343).
+            + ['copy_fields' => array_values(array_filter(array_column($columns, 'key'), ChatbotFields::isCopyable(...)))]
             + ($first ? ['later' => true] : []);
         $t->step('json');
 
@@ -360,7 +367,9 @@ class ChatbotController extends Controller
         if ($page === null) return response()->json(['error' => 'This page is not on the chatbot list.'], 422);
         if (in_array($key, ChatbotFields::RESERVED, true)) return response()->json(['error' => 'ACTIVE is changed with the On/Off switch.'], 422);
         if (!$this->fields->isColumn($key)) return response()->json(['error' => 'Unknown column.'], 422);
-        if ($error = $this->valueError($key, $value)) return response()->json(['error' => $error], 422);
+        // Ang str() ay ginagawang "?" ang sirang byte: ang orihinal din ang sinusuri kung kopya (spec 343).
+        $raw = is_scalar($request->input('value')) ? (string) $request->input('value') : '';
+        if ($error = $this->valueError($key, $value) ?? (ChatbotFields::isCopy($raw) ? ChatbotFields::COPY_ERROR : null)) return response()->json(['error' => $error], 422);
         if ($value !== '' && $key === 'flow' && !in_array($value, $this->flowNames(), true)) {
             return response()->json(['error' => 'Pick a flow from the list.'], 422);
         }

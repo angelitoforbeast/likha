@@ -94,6 +94,12 @@ class ChatbotDataSpeedTest extends ChatblastTestCase
                 Cache::forget('botcake-chats:page-map');
             }
             [$json, $shapes] = $this->load();
+            // Spec 343: ang dalawang bagong field ay hiwalay na sinusuri; ang natitira ay ang dating snapshot.
+            $this->assertSame(array_values(array_filter(array_column($json['columns'], 'key'), \App\Services\ChatbotFields::isCopyable(...))), $json['copy_fields']);
+            $this->assertSame(array_fill(0, 117, []), array_column($json['rows'], 'secret'));
+            unset($json['copy_fields']);
+            foreach ($json['rows'] as &$r) unset($r['secret']);
+            unset($r);
 
             $file = __DIR__ . '/snapshots/207/data.json';
             if (getenv('WRITE_207_SNAPSHOTS') === '1' && $round === 'cold') file_put_contents($file, json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");

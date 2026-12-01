@@ -1,0 +1,5 @@
+1. Only copied, editable fields change. If the target field is marked secret (for an ad group, also when it's secret on its page), or its flag can't be trusted, the paste never changes or clears it. That field is skipped and the other fields are pasted. This is the only exception to the rule that a blank always clears.
+2. Before Save, the window names the skipped fields and says that they stay as they are. The counts of changed and cleared fields leave them out. If every field in the copy is skipped, nothing changes and the message says so. A skipped field must not be changed through a pasted value, a blank or an older value that's still in its input.
+3. Save checks the flags again. If a field that was pasted has become secret or uncertain since the paste, nothing is saved, the window names the field and the person has to paste again. If someone typed a value into a field themselves, after the paste or without one, it follows today's rules.
+4. If the whole list can't be trusted (it's loading, it failed, or it lacks the new fields), the paste is still refused, as it is now.
+5. Copy stays as it is: a source's secret fields are left out and named.

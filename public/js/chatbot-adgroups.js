@@ -20,7 +20,10 @@
   var LINK = 'py-1 text-xs text-blue-700 underline hover:text-blue-900';
   var INPUT = 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm text-gray-900';
   var TD = 'border-b border-slate-100 bg-slate-50 px-3 py-2 align-top text-xs';
+  var ROW_BUTTON = 'mt-1 inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-normal text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
   var SHOWN_ADS = 5;
+  // Ang value na hawak mismo ng object (hindi ang "constructor" at iba pa ng bawat object).
+  var ownText = function (o, k) { return o != null && Object.prototype.hasOwnProperty.call(o, k) && o[k] != null ? String(o[k]) : ''; };
   var plural = function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); };
 
   /** Ang status ng ad bilang maikling text: On, Off since <petsa> (N days), o No report data. */
@@ -45,18 +48,30 @@
 
   /**
    * opts: {csrf, urls: {index, save, add, del, history, restore, mode, value, removeAd, ad}, onChange(), edit(r, g)}
-   * edit: binubuksan ang Edit ng group (ang parehong Edit ng page); wala = walang Edit button.
+   * edit: binubuksan ang Edit ng group (ang parehong Edit ng page); wala = walang Edit button. copy(r, g): kinokopya ang
+   * mga value ng group (spec 343); wala = walang Copy button. copyError(text): ang mali kapag kopya ang text, o null.
    * Ang onChange ay tinatawag kapag may bagong data (ang table ay muling ipinipinta); ang bukas na panel sa Edit ay
    * muling ipinipinta rito mismo.
    */
   function create(opts) {
     var u = opts.urls, pages = new Map(), open = new Set(), panels = new Map();
+    // Para sa Copy (spec 343): ilang sulat ng page ang hindi pa sumasagot, at ang sulat na hindi tiyak kung natuloy (walang
+    // sagot o 5xx). Ang bawat load at hindi tiyak na sulat ay may numero: ang load na nagsimula pagkatapos ang nag-aalis nito.
+    var writing = new Map(), unsure = new Map(), step = 0;
     function changed(page) {
       var p = panels.get(page);
       if (p) p.host.replaceChildren.apply(p.host, panel(p.r));
       opts.onChange(page);
     }
     var post = function (url, body) {
+      writing.set(body.page, (writing.get(body.page) || 0) + 1);
+      return send(url, body).then(function (r) {
+        writing.set(body.page, writing.get(body.page) - 1);
+        if (!r.ok && (!r.status || r.status >= 500)) unsure.set(body.page, ++step);
+        return r;
+      });
+    };
+    var send = function (url, body) {
       return fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': opts.csrf}, body: JSON.stringify(body)})
         .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return {ok: r.ok, status: r.status, data: d}; }); })
         .catch(function () { return {ok: false, status: 0, data: {error: 'No connection: nothing was saved.'}}; });
@@ -67,12 +82,13 @@
       return pages.get(page);
     }
     function load(page, focusSearch) {
-      var st = state(page), seq = ++st.seq;
+      var st = state(page), seq = ++st.seq, from = ++step;
       return fetch(u.index + '?page=' + encodeURIComponent(page) + (st.q ? '&q=' + encodeURIComponent(st.q) : ''), {headers: {'Accept': 'application/json'}})
         .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
         .then(function (d) {
           if (seq !== st.seq) return;
-          st.data = d; st.error = '';
+          st.data = d; st.error = ''; st.got = seq;
+          if (unsure.get(page) < from) unsure.delete(page);
           st.ticked.forEach(function (a) { if (!d.unassigned.some(function (x) { return x.ad_id === a; })) st.ticked.delete(a); });
           changed(page);
           if (focusSearch) { var s = document.querySelector('input[data-ag-search="' + CSS.escape(page) + '"]'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -117,12 +133,14 @@
       var input = k.options ? el('select', {class: INPUT}, [el('option', {value: '', text: '(use the default)'})].concat(k.options.map(function (o) { return el('option', {value: o[0], text: o[1]}); })))
         : k.kind === 'image' ? el('input', {type: 'url', class: INPUT, autocomplete: 'off', placeholder: 'https://…'})
         : k.kind === 'ai' ? el('input', {type: 'text', class: INPUT, autocomplete: 'off'}) : el('textarea', {rows: '6', class: INPUT});
-      input.value = (g.values || {})[k.key] || '';
+      input.value = ownText(g.values, k.key);
       var err = el('p', {class: 'mt-1 min-h-[1rem] text-xs text-red-600', 'aria-live': 'polite'});
       var save = el('button', {type: 'button', class: 'cb-btn cb-btn-primary cb-btn-sm', text: 'Save'});
       var cancel = el('button', {type: 'button', class: 'cb-btn cb-btn-sm', text: 'Cancel'});
       cancel.addEventListener('click', closeModal);
       save.addEventListener('click', function () {
+        var bad = opts.copyError && opts.copyError(input.value);
+        if (bad) { err.textContent = bad; return; }
         save.disabled = true;
         post(u.value, {page: page, id: g.id, key: k.key, value: input.value.trim()}).then(function (r) {
           save.disabled = false;
@@ -135,6 +153,8 @@
       openModal(g.name + ' · ' + k.label, 'Leave it empty to use the default (the page value).', el('div', {}, [input,
         el('p', {class: 'mt-1 whitespace-pre-line break-words text-xs text-slate-500', text: 'Default: ' + (pageValue === '' ? '(empty)' : pageValue)}), err,
         el('div', {class: 'mt-2 flex gap-2'}, [save, cancel])]), input);
+      var was = input.value;
+      modal.dirty = function (p, id) { return p === page && id === g.id && input.value !== was; };
     }
 
     /** Ang history ng isang group (lahat ng value, pangalan at ad list), may Restore. */
@@ -310,7 +330,7 @@
         var v = {ai_provider: a.label, ai_fallback: a.fallback, ai_local_model: a.local_model, ai_local_timeout: a.local_timeout != null ? a.local_timeout + ' s' : null}[key];
         return v == null || v === '' ? 'site default' : String(v);
       }
-      return String(r.cells[key] == null ? '' : r.cells[key]);
+      return ownText(r.cells, key);
     }
 
     /** Ang cell ng group: ang sariling value, o ang default (malabo, "uses default"); ang hindi value ng group ay "page value". */
@@ -352,6 +372,14 @@
       return b;
     }
 
+    /** Ang Copy ng mga value ng group (spec 343): katabi ng Edit nito, sa table at sa Manage in Edit. */
+    function copyButton(r, g, cls) {
+      if (!opts.copy) return null;
+      var b = el('button', {type: 'button', class: cls, 'aria-label': 'Copy the values of ' + g.name + ' of ' + r.page, title: 'Copy the values of ' + g.name, text: 'Copy'});
+      b.addEventListener('click', function () { opts.copy(r, g); });
+      return b;
+    }
+
     /** Edit, Rename, History (may Restore) at Delete ng group: sa Edit lang. */
     function manageLinks(page, g, r) {
       var hist = el('button', {type: 'button', class: LINK, text: 'History', 'aria-label': 'History of ' + g.name});
@@ -367,7 +395,7 @@
         if (!confirm('Delete the group "' + g.name + '"? Its ' + plural(g.ads.length, 'id') + ' go back to the page values.')) return;
         post(u.del, {page: page, id: g.id}).then(after(page, true, 'Deleted "' + g.name + '".'));
       });
-      return el('div', {class: 'flex flex-wrap gap-x-3 font-normal'}, [editButton(r, g, LINK), rename, hist, del]);
+      return el('div', {class: 'flex flex-wrap gap-x-3 font-normal'}, [editButton(r, g, LINK), copyButton(r, g, LINK), rename, hist, del]);
     }
 
     /** Ang row ng group sa table: pangalan, ang mga value nito (✎ gaya ng mga cell ng page) at ang flow. */
@@ -377,7 +405,7 @@
         el('td', {class: 'stick-1 ' + TD + ' font-medium break-words' + muted}, [
           el('div', {class: 'flex items-start gap-1'}, [el('span', {'aria-hidden': 'true', class: 'text-slate-400', text: '↳'}), el('span', {class: 'min-w-0 break-words', text: g.name})]),
           el('div', {class: 'font-normal text-slate-500', text: plural(g.ads.length, 'id') + (g.all_off ? ' · all ads off' : '') + (g.hidden ? ' · hidden' : '')}),
-          editButton(r, g, 'mt-1 inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-normal text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500')]),
+          el('div', {class: 'flex flex-wrap gap-1'}, [editButton(r, g, ROW_BUTTON), copyButton(r, g, ROW_BUTTON)])]),
         el('td', {class: 'stick-2 ' + TD + muted}, aiButton(page, r, g, keys)),
         el('td', {class: 'stick-3 ' + TD + muted}, flowSelect(page, g, flows)),
         el('td', {class: 'stick-4 ' + TD}),
@@ -503,7 +531,7 @@
 
     function valueList(page, r, g, keys, pick) {
       var items = Object.keys(keys).filter(pick).map(function (key) {
-        var k = keys[key], own = (g.values || {})[key], def = pageValue(r, key, k.kind);
+        var k = keys[key], own = ownText(g.values, key), def = pageValue(r, key, k.kind);
         var opt = own && k.options ? k.options.find(function (o) { return o[0] === own; }) : null;
         if (opt) own = opt[1]; // OpenAI / Local / None, gaya ng sa page
         var edit = el('button', {type: 'button', class: 'shrink-0 rounded px-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
@@ -572,6 +600,13 @@
       subRows: subRows, mount: mount, unmount: unmount, setMode: setMode, statusText: statusText, history: history,
       /** Ang mga value ng group na naka-save ngayon (null kapag wala pang data o na-delete ang group). */
       group: function (page, id) { var st = pages.get(page), g = st && st.data ? st.data.groups.find(function (x) { return x.id === id; }) : null; return g || null; },
+      /** Gaya ng group(), pero null din habang may sulat o load na hindi pa tapos, pumalya, o hindi tiyak (spec 343). */
+      settled: function (page, id) {
+        var st = pages.get(page), g = this.group(page, id);
+        return g && !st.error && st.got === st.seq && !writing.get(page) && !unsure.has(page) ? g : null;
+      },
+      /** May hindi pa naka-save sa group na ito: bukas at binago ang editor ng isang value, o may sulat na hindi pa sumasagot. */
+      unsaved: function (page, id) { return !!writing.get(page) || !!(modal && modal.dirty && modal.dirty(page, id)); },
       /**
        * Ang Save ng Edit ng group: ilang value sa isang request (ang parehong endpoint ng isang value: history, Restore,
        * throttle at access). Pagkatapos, ang bagong data ng page. Sagot: {ok} o {error}.

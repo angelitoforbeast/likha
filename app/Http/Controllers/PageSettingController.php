@@ -205,6 +205,11 @@ class PageSettingController extends Controller
         $errors = $this->settings->validate($page, $provider, $key, $value);
         if ($errors) return response()->json(['error' => reset($errors)], 422);
 
+        // Spec 343: ang kopya ng mga value ng page o ad group ay hindi value (ito lang ang idinagdag na tuntunin dito).
+        if (in_array(strtolower(trim($provider)), [\App\Services\ChatbotFields::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER], true) && \App\Services\ChatbotFields::isCopy($value)) {
+            return response()->json(['error' => \App\Services\ChatbotFields::COPY_ERROR], 422);
+        }
+
         $res = $this->settings->set($page, $provider, $key, $value, $secret, Auth::id());
         $out = ['status' => $res['status'], 'cell' => $grid->cell($res['setting'])];
 
@@ -337,6 +342,11 @@ class PageSettingController extends Controller
         $errors = $this->settings->validate($page, $provider, $key, $value);
         if ($errors) {
             return back()->withErrors($errors)->withInput($request->except('value'));
+        }
+
+        // Spec 343: ang kopya ng mga value ng page o ad group ay hindi value (ito lang ang idinagdag na tuntunin dito).
+        if (in_array(strtolower(trim($provider)), [\App\Services\ChatbotFields::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER], true) && \App\Services\ChatbotFields::isCopy($value)) {
+            return back()->withErrors(['value' => \App\Services\ChatbotFields::COPY_ERROR])->withInput($request->except('value'));
         }
 
         $res = $this->settings->set($page, $provider, $key, $value, $request->boolean('is_secret'), Auth::id());

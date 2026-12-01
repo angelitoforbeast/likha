@@ -165,7 +165,7 @@ class PagesListTimerTest extends ChatblastTestCase
         $headers = $r->headers->all();
         unset($headers['date'], $headers['set-cookie']);
 
-        return [$r->getContent(), $r->getStatusCode(), $headers];
+        return [BaseChatbotData::withoutCopyFields($r->getContent()), $r->getStatusCode(), $headers];
     }
 
     /** Ang lumang code sa parehong middleware. */
