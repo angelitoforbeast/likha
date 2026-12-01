@@ -19,6 +19,10 @@ report counts what each value of the setting would let through.
 
 ## What it does not do
 
+- It does not make Astra's own check of the address it read (spec 347, see `docs/order-encode.md`): a row whose
+  place Astra can't confirm still shows `TO FIX` here, where a live run may give `Barangay`, `City and Barangay`
+  or `Full Address`. Neither is a PROCEED, so the counts of rows that would proceed are the same. The same is
+  true of `astra:replay-address-rules`.
 - It writes nothing to the database: no order, no night table, no Astra log, no setting, no queue job. It only
   reads. The J&T list is cached in memory for the run, so not even the cache table is written.
 - It prints and stores ids, counts, flags and fixed reason words only: never a name, phone, address, chat text,

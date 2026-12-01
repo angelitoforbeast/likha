@@ -275,7 +275,31 @@ or not yet encoded row). From the same basis as `order_hold_reason`, no AI call,
 5. a valid J&T place: Astra's final code when Astra ran, else the encode's hold (R2 → `province`; R4, R6 → `barangay`) or the checker's
    word: Barangay → `barangay`; City, City and Barangay → `city`; Province → `province`; Province and City, Province and Barangay, Full Address → `full_address`;
 6. ADDRESS not a real address line (`AddressLine::isReal`, spec 312) → `address_line`;
-7. else blank (every part checks out; the hold is about something else, e.g. Astra's TO FIX for a person).
+7. else blank (no part is known to be wrong, e.g. Astra's TO FIX for a person).
+
+**Astra's own check** (spec 347): when Astra can't confirm the place but the place on the row is in the J&T list, Astra's code is no longer
+always `TO FIX`. The program checks the address that Astra read from the customer (its form), not the place on the row and not the code
+before it, and the first part that fails is the code:
+- no city, or a city that isn't in the list: `Full Address` when the province is blank or not in the list too, else `City and Barangay`;
+- one province and city: `Barangay` when the barangay is blank, isn't one barangay of that city, or isn't in the customer's own text
+  (the guard's text check; high confidence alone doesn't confirm it);
+- still `TO FIX`: every part passes, or it isn't clear which part is wrong (a city in more than one place, parts of the address or Astra's
+  J&T line that contradict each other, a value over 120 characters).
+
+With step 5, the three codes give `full_address`, `city` and `barangay`, so the bot can ask. The check never writes a place, never gives
+PROCEED and makes no AI call. The result is as before when:
+- Astra decided the whole place, gave two different lines, or the intent isn't `order`;
+- the place on the row isn't ✅, one of the six fields is blank, or there's no real address line (`Address Line` stays `Address Line`);
+- staff changed the place (a changed value, `edited_*`, or a person's line in HISTORICAL LOGS) before or during the AI call. Just before
+  the code changes, one query by primary key reads this. An edit between that read and the write can be missed.
+
+AI ANALYZE and its copy in CXD then start with ⚠ and the code, and the evidence has one `OWN CHECK` line with ✅ or ❌ for each part. The
+stored check of the row's place doesn't change. The dry run and the replay don't make this check, so they still show `TO FIX` for such a row.
+The City of Manila is filed by district in the J&T list, so a form that says only "Manila" gives `City and Barangay`.
+
+**Forbeast:** after a reply, the encode sends `encoded` only when it changed a column of the row. When the new code of Astra and the code
+of the encode are the same, and nothing else changed, the last send stays `uploaded`. When Astra's code was `TO FIX`, the changed code
+caused that send.
 
 Spec 322: when the code (Astra's when it ran, else the encode's or the row's) is one of the eight Address Line codes, the place part from
 steps 1–5 gets `_address_line` (`barangay_address_line`, `city_address_line`, `province_address_line`, `full_address_address_line`), or it is

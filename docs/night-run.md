@@ -121,6 +121,12 @@ they are today, not as they were that night. It cannot see edits made to the cha
 earlier conversation the model fetched with its own tool, or (for older logs) the version of the address list
 that night. Logs older than 90 days are deleted, so only recent nights can be replayed.
 
+**Codes of rows Astra can't confirm** (spec 347). Where the code was always `TO FIX`, it can now be `Barangay`,
+`City and Barangay` or `Full Address`, from Astra's own check of the address it read (the rules are in
+`docs/order-encode.md`). This is the same with every value of the switch. STATUS stays blank, the rows selected
+for the next run are the same, and the night summary counts the rows under their new code. The replay doesn't
+make this check, so it still counts them as `TO FIX`.
+
 ## Web search first (value `2` of the switch)
 
 The rows Astra gets are the hard ones, so in this mode Astra works like the classic checker: it first finds the
