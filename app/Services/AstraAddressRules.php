@@ -278,9 +278,8 @@ class AstraAddressRules
         $updates['APP SCRIPT CHECKER'] = mb_substr($code, 0, 60);
 
         // Isang linya para sa checker_1 (AI ANALYZE — existing column)
-        // (ang code ng sariling check ay nasa unahan, kaya wala na ito sa dulo)
-        $shown   = $own['code'] ?? $statusCode;
-        $summary = ($shown === '✅' ? '✅ ' : '⚠ ' . $shown . ' · ')
+        // ($shown = ang nasa unahan; ang $last ay nasa dulo lang kapag iba rito)
+        $note = fn (string $shown, string $last): string => ($shown === '✅' ? '✅ ' : '⚠ ' . $shown . ' · ')
             . ($astraDecided
                 ? $prov . ' / ' . $city . ' / ' . $brgy
                 : (($final['PROVINCE'] !== '' && $final['CITY'] !== '' && $final['BARANGAY'] !== '')
@@ -288,7 +287,10 @@ class AstraAddressRules
                     : 'J&T: ' . ($listNote !== '' ? $listNote : 'hindi matukoy')))
             . ($issues ? ' · ⚠ ' . implode(' · ', $issues) : '')
             . (!$proceed && $heldAsToday && $ai['human_reason'] !== '' ? ' · 👤 ' . $ai['human_reason'] : '')
-            . ($proceed ? ($intentCode !== null ? ' · ' . $intentCode : '') . ' · PROCEED' : ($code !== $shown ? ' · ' . $code : ''));
+            . ($proceed ? ($intentCode !== null ? ' · ' . $intentCode : '') . ' · PROCEED' : ($last !== $shown ? ' · ' . $last : ''));
+        // Spec 347: ang code ng sariling check ay nasa unahan ng AI ANALYZE. Ang nasa CXD ay ang note na gaya ng dati (TO FIX),
+        // dahil binabasa ng ibang code ang CXD. Kapag hindi galing sa sariling check ang code, iisa ang dalawa.
+        $summary = $note($own['code'] ?? $statusCode, $code);
         // Ang barangay na galing sa web ay laging may marka sa linya ng tao: sa unahan kapag naghihintay ito ng kumpirmasyon,
         // sa dulo kapag pinayagan ng setting na mag-PROCEED.
         if ($webFound) {
@@ -341,7 +343,7 @@ class AstraAddressRules
                 'web_proceed' => $webProceed,
                 'two_lines'   => $twoLines,
             ] : []),
-        ] + ($own !== null ? ['own_check' => $own] : []); // kapag ang sariling check lang ang nagbigay ng code (spec 347)
+        ] + ($own !== null ? ['own_check' => $own, 'cxd_summary' => $note($statusCode, 'TO FIX')] : []); // kapag ang sariling check lang ang nagbigay ng code (spec 347)
     }
 
     /**

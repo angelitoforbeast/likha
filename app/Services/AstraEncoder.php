@@ -310,8 +310,8 @@ class AstraEncoder
         $listNote   = $d['list_note'];
         $ai['issues'] = $d['issues']; $ai['needs_human'] = $d['needs_human']; $ai['human_reason'] = $d['human_reason'];
 
-        // ── 2. CXD: idagdag ang block ni Astra bilang pinakabago ─────────
-        $block = $this->formatBlock($form, $d['line'], $listNote, $summary, $rules === 'new');
+        // ── 2. CXD: idagdag ang block ni Astra bilang pinakabago (gaya ng dati ang note nito: spec 347) ─────────
+        $block = $this->formatBlock($form, $d['line'], $listNote, $d['cxd_summary'] ?? $summary, $rules === 'new');
         $updates['CXD'] = $this->appendBlock((string) $row->CXD, $block);
 
         if ($this->onlyWhenStatusBlank) {
