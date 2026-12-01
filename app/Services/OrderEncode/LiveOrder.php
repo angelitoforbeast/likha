@@ -246,22 +246,38 @@ class LiveOrder
      */
     private static function ownCheckMark(MacroOutput $row): ?string
     {
-        $code = (string) $row->{'APP SCRIPT CHECKER'};
-        $mark = '⚠ ' . $code . self::OWN_CHECK_MARK . ' · ';
+        $mark = self::noteMark($row);
 
-        return in_array($code, self::OWN_CHECK_CODES, true) && str_starts_with((string) $row->{'AI ANALYZE'}, $mark) ? $mark : null;
+        return $mark === '⚠ ' . $row->{'APP SCRIPT CHECKER'} . self::OWN_CHECK_MARK . ' · ' ? $mark : null;
+    }
+
+    /** Ang marka sa pinakasimula ng AI ANALYZE, kahit iba na ang code ng row (naiwang marka), o null. */
+    private static function noteMark(MacroOutput $row): ?string
+    {
+        foreach (self::OWN_CHECK_CODES as $code) {
+            $mark = '⚠ ' . $code . self::OWN_CHECK_MARK . ' · ';
+            if (str_starts_with((string) $row->{'AI ANALYZE'}, $mark)) return $mark;
+        }
+
+        return null;
     }
 
     /** Ang value ng column na ikukumpara sa encode: sa row na may marka, ang code ay TO FIX (gaya ng dati) at ang note ay walang marka. */
     private static function unmarked(MacroOutput $row, string $col, ?string $mark): mixed
     {
-        if ($mark === null) return $row->{$col};
+        if ($col === 'APP SCRIPT CHECKER' && $mark !== null) return 'TO FIX';
+        if ($col !== 'AI ANALYZE' || ($start = self::noteMark($row)) === null) return $row->{$col};
+        $note = substr((string) $row->{$col}, strlen($start));
 
-        return match ($col) {
-            'APP SCRIPT CHECKER' => 'TO FIX',
-            'AI ANALYZE' => str_starts_with($note = substr((string) $row->{$col}, strlen($mark)), self::ENCODE_NOTE) ? substr($note, strlen(self::ENCODE_NOTE)) : $note,
-            default => $row->{$col},
-        };
+        return str_starts_with($note, self::ENCODE_NOTE) ? substr($note, strlen(self::ENCODE_NOTE)) : $note;
+    }
+
+    /** Ang AI ANALYZE na walang marka: ang naiwang note ng encode nang eksakto, o ang note ni Astra na marka lang ang tinanggal. */
+    private static function withoutMark(MacroOutput $row, string $mark): string
+    {
+        $encode = str_starts_with((string) $row->{'AI ANALYZE'}, $mark . self::ENCODE_NOTE);
+
+        return ($encode ? '' : str_replace(self::OWN_CHECK_MARK, '', $mark)) . self::unmarked($row, 'AI ANALYZE', null);
     }
 
     /**
@@ -277,10 +293,11 @@ class LiveOrder
     {
         $write = $changes;
         if ($mark !== null && $clear) {
-            $start = str_starts_with((string) $row->{'AI ANALYZE'}, $mark . self::ENCODE_NOTE) ? '' : str_replace(self::OWN_CHECK_MARK, '', $mark);
-            $write += ['APP SCRIPT CHECKER' => 'TO FIX', 'AI ANALYZE' => $start . self::unmarked($row, 'AI ANALYZE', $mark)];
+            $write += ['APP SCRIPT CHECKER' => 'TO FIX', 'AI ANALYZE' => self::withoutMark($row, $mark)];
         } elseif ($mark !== null && isset($write['AI ANALYZE']) && !isset($write['APP SCRIPT CHECKER'])) {
             $write['AI ANALYZE'] = $mark . self::ENCODE_NOTE . $write['AI ANALYZE'];
+        } elseif (isset($write['APP SCRIPT CHECKER']) && ($stale = self::noteMark($row)) !== null) {
+            $write += ['AI ANALYZE' => self::withoutMark($row, $stale)]; // ang naiwang marka ay hindi na magiging wasto ulit
         }
         $ok = $this->write($row, $write);
         if (!$changes) return true; // gaya ng dati: walang babaguhin, kaya walang padala, tanggihan man ang pag-alis ng marka
