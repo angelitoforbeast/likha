@@ -1,0 +1,1425 @@
+{
+    "all": {
+        "look": [
+            "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 28, 2026</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n                \n              <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Café Niño</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n                <td class=\"border px-2 py-1\">₱75.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—, ₱350</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Tools &amp; More</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                <td class=\"border px-2 py-1\">₱116.67</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Ad group: Mugs &amp; Pans</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                  <td class=\"border px-2 py-1\">₱116.67</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n                </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱1000.00</td>\n              <td class=\"border px-2 py-1 text-center\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱100.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n            </tr></tbody></table>",
+            "<div class=\"page-dd-item selected\" data-value=\"\">All Items</div><div class=\"page-dd-item \" data-value=\"Salt &amp; Pepper\">Salt &amp; Pepper</div><div class=\"page-dd-item \" data-value=\"12&quot; Pan 🍳\">12\" Pan 🍳</div><div class=\"page-dd-item \" data-value=\"Café Mug\">Café Mug</div>",
+            "Ads spend as of Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM (ads spend is 3 h 30 min behind orders; CPP may look low)",
+            "",
+            "All Items"
+        ],
+        "others": "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 28, 2026</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n                \n              <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Café Niño</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n                <td class=\"border px-2 py-1\">₱75.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—, ₱350</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Tools &amp; More</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                <td class=\"border px-2 py-1\">₱116.67</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28<div class=\"cpp-other-items\"><div>Café Mug</div></div></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Ad group: Mugs &amp; Pans</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                  <td class=\"border px-2 py-1\">₱116.67</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28<div class=\"cpp-other-items\"><div>Café Mug</div></div></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n                </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱1000.00</td>\n              <td class=\"border px-2 py-1 text-center\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱100.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n            </tr></tbody></table>",
+        "same": true,
+        "copied": [
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nCafé Niño\t300.00\t4\t75.00\t80.00\t12.50\t25.00%\tSalt & Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28\t—, 350\nTools & More\t700.00\t6\t116.67\t80.00\t12.50\t16.67%\tSalt & Pepper · Nov 28\t—",
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nCafé Niño\t300.00\t4\t75.00\t80.00\t12.50\t25.00%\tSalt & Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28\t—, 350\nTools & More\t700.00\t6\t116.67\t80.00\t12.50\t16.67%\tSalt & Pepper · Nov 28\t—\nAd group: Mugs & Pans\t700.00\t6\t116.67\t80.00\t12.50\t16.67%\tSalt & Pepper · Nov 28\t—"
+        ],
+        "sorted": [
+            [
+                [
+                    "Page Name",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "Amount Spent",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "Orders",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "CPP",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "CPI",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "CPM",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "TCPR",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "Item Names",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "Item Price",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ]
+            ],
+            [
+                [
+                    "Date",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "Amount Spent",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "Orders",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPP",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPI",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPM",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "TCPR",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ]
+            ]
+        ],
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            100
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "asked": [
+            [
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ],
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ]
+            ],
+            [],
+            []
+        ]
+    },
+    "onePage": {
+        "look": [
+            "\n          <div class=\"flex justify-between items-center mb-2\">\n            <h2 class=\"font-bold text-lg\">Café Niño – Performance by Date (Nov 28, 2026 to Nov 28, 2026)</h2>\n            <button onclick=\"copySinglePageTable()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n          </div>\n\n          <table id=\"singlePageTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CODs</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">PROCEED</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          \n          \n        <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n              <td class=\"border px-2 py-1 text-center\">₱75.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n              <td class=\"border px-2 py-1 text-left whitespace-pre-line\">Salt &amp; Pepper\n12\" Pan 🍳</td>\n              <td class=\"border px-2 py-1 text-left whitespace-nowrap overflow-hidden text-ellipsis max-w-[300px]\" title=\"1,499, 350\">1,499, 350</td>\n              <td class=\"border px-2 py-1 text-center\">3</td>\n            </tr><tr class=\"bg-gray-100 font-bold\" data-sort-fixed=\"\">\n            <td class=\"border px-2 py-1 text-center\">TOTAL</td>\n            <td class=\"border px-2 py-1 text-center\">₱300.00</td>\n            <td class=\"border px-2 py-1 text-center\">4</td>\n            <td class=\"border px-2 py-1 text-center\">₱75.00</td>\n            <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n            <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n            <td class=\"border px-2 py-1\" colspan=\"3\"></td>\n          </tr></tbody></table>",
+            "<div class=\"page-dd-item selected\" data-value=\"\">All Items</div><div class=\"page-dd-item \" data-value=\"Salt &amp; Pepper\">Salt &amp; Pepper</div><div class=\"page-dd-item \" data-value=\"12&quot; Pan 🍳\">12\" Pan 🍳</div><div class=\"page-dd-item \" data-value=\"Café Mug\">Café Mug</div>",
+            "Ads spend as of Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM (ads spend is 3 h 30 min behind orders; CPP may look low)",
+            "",
+            "All Items"
+        ],
+        "others": "\n          <div class=\"flex justify-between items-center mb-2\">\n            <h2 class=\"font-bold text-lg\">Café Niño – Performance by Date (Nov 28, 2026 to Nov 28, 2026)</h2>\n            <button onclick=\"copySinglePageTable()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n          </div>\n\n          <table id=\"singlePageTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CODs</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">PROCEED</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          \n          \n        <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n              <td class=\"border px-2 py-1 text-center\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n              <td class=\"border px-2 py-1 text-center\">₱75.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n              <td class=\"border px-2 py-1 text-left whitespace-pre-line\">Salt &amp; Pepper\n12\" Pan 🍳</td>\n              <td class=\"border px-2 py-1 text-left whitespace-nowrap overflow-hidden text-ellipsis max-w-[300px]\" title=\"1,499, 350\">1,499, 350</td>\n              <td class=\"border px-2 py-1 text-center\">3</td>\n            </tr><tr class=\"bg-gray-100 font-bold\" data-sort-fixed=\"\">\n            <td class=\"border px-2 py-1 text-center\">TOTAL</td>\n            <td class=\"border px-2 py-1 text-center\">₱300.00</td>\n            <td class=\"border px-2 py-1 text-center\">4</td>\n            <td class=\"border px-2 py-1 text-center\">₱75.00</td>\n            <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n            <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n            <td class=\"border px-2 py-1\" colspan=\"3\"></td>\n          </tr></tbody></table>",
+        "same": true,
+        "copied": [
+            "Date\tAmount Spent\tOrders\tCPP\tCPM\tTCPR\tItem Names\tCODs\tPROCEED\nNov 28, 2026\t300.00\t4\t75.00\t12.50\t25.00%\tSalt & Pepper, 12\" Pan 🍳\t1,499, 350\t3\nTOTAL\t300.00\t4\t75.00\t12.50\t25.00%\t"
+        ],
+        "sorted": [
+            [
+                [
+                    "Date",
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ],
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ]
+                ],
+                [
+                    "Amount Spent",
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ],
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ]
+                ],
+                [
+                    "Orders",
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ],
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ]
+                ],
+                [
+                    "CPP",
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ],
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ]
+                ],
+                [
+                    "CPM",
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ],
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ]
+                ],
+                [
+                    "TCPR",
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ],
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ]
+                ],
+                [
+                    "Item Names",
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ],
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ]
+                ],
+                [
+                    "CODs",
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ],
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ]
+                ],
+                [
+                    "PROCEED",
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ],
+                    [
+                        "Nov 28, 2026",
+                        "TOTAL"
+                    ]
+                ]
+            ]
+        ],
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            75
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "asked": [
+            [],
+            [],
+            []
+        ]
+    },
+    "picked": {
+        "look": [
+            "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 28, 2026 · 2 pages</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n                \n              \n            \n          <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Café Niño</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n                <td class=\"border px-2 py-1\">₱75.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—, ₱350</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Tools &amp; More</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                <td class=\"border px-2 py-1\">₱116.67</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Ad group: Mugs &amp; Pans</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                  <td class=\"border px-2 py-1\">₱116.67</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n                </tr><tr class=\"bg-blue-50 font-bold border-t-2 border-blue-300\" data-sort-fixed=\"\">\n              <td class=\"border px-2 py-1\">TOTAL (2 pages)</td>\n              <td class=\"border px-2 py-1\">₱1000.00</td>\n              <td class=\"border px-2 py-1\">10</td>\n              <td class=\"border px-2 py-1\">₱100.00</td>\n              <td class=\"border px-2 py-1\">₱80.00</td>\n              <td class=\"border px-2 py-1\">₱12.50</td>\n              <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n              <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28</td>\n              <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n            </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱1000.00</td>\n              <td class=\"border px-2 py-1 text-center\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱100.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n            </tr></tbody></table>",
+            "<div class=\"page-dd-item selected\" data-value=\"\">All Items</div><div class=\"page-dd-item \" data-value=\"Salt &amp; Pepper\">Salt &amp; Pepper</div><div class=\"page-dd-item \" data-value=\"12&quot; Pan 🍳\">12\" Pan 🍳</div><div class=\"page-dd-item \" data-value=\"Café Mug\">Café Mug</div>",
+            "Ads spend as of Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM (ads spend is 3 h 30 min behind orders; CPP may look low)",
+            "",
+            "All Items"
+        ],
+        "others": "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 28, 2026 · 2 pages</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n                \n              \n            \n          <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Café Niño</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n                <td class=\"border px-2 py-1\">₱75.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—, ₱350</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Tools &amp; More</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                <td class=\"border px-2 py-1\">₱116.67</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28<div class=\"cpp-other-items\"><div>Café Mug</div></div></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Ad group: Mugs &amp; Pans</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                  <td class=\"border px-2 py-1\">₱116.67</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28<div class=\"cpp-other-items\"><div>Café Mug</div></div></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n                </tr><tr class=\"bg-blue-50 font-bold border-t-2 border-blue-300\" data-sort-fixed=\"\">\n              <td class=\"border px-2 py-1\">TOTAL (2 pages)</td>\n              <td class=\"border px-2 py-1\">₱1000.00</td>\n              <td class=\"border px-2 py-1\">10</td>\n              <td class=\"border px-2 py-1\">₱100.00</td>\n              <td class=\"border px-2 py-1\">₱80.00</td>\n              <td class=\"border px-2 py-1\">₱12.50</td>\n              <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n              <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28</td>\n              <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n            </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱1000.00</td>\n              <td class=\"border px-2 py-1 text-center\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱100.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n            </tr></tbody></table>",
+        "same": true,
+        "copied": [
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nCafé Niño\t300.00\t4\t75.00\t80.00\t12.50\t25.00%\tSalt & Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28\t—, 350\nTools & More\t700.00\t6\t116.67\t80.00\t12.50\t16.67%\tSalt & Pepper · Nov 28\t—\nTOTAL (2 pages)\t1000.00\t10\t100.00\t80.00\t12.50\t20.00%\tSalt & Pepper · Nov 28\t—",
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nCafé Niño\t300.00\t4\t75.00\t80.00\t12.50\t25.00%\tSalt & Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28\t—, 350\nTools & More\t700.00\t6\t116.67\t80.00\t12.50\t16.67%\tSalt & Pepper · Nov 28\t—\nAd group: Mugs & Pans\t700.00\t6\t116.67\t80.00\t12.50\t16.67%\tSalt & Pepper · Nov 28\t—\nTOTAL (2 pages)\t1000.00\t10\t100.00\t80.00\t12.50\t20.00%\tSalt & Pepper · Nov 28\t—"
+        ],
+        "sorted": [
+            [
+                [
+                    "Page Name",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ],
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño",
+                        "TOTAL (2 pages)"
+                    ]
+                ],
+                [
+                    "Amount Spent",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño",
+                        "TOTAL (2 pages)"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ]
+                ],
+                [
+                    "Orders",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño",
+                        "TOTAL (2 pages)"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ]
+                ],
+                [
+                    "CPP",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño",
+                        "TOTAL (2 pages)"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ]
+                ],
+                [
+                    "CPI",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ]
+                ],
+                [
+                    "CPM",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ]
+                ],
+                [
+                    "TCPR",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ],
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño",
+                        "TOTAL (2 pages)"
+                    ]
+                ],
+                [
+                    "Item Names",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño",
+                        "TOTAL (2 pages)"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ]
+                ],
+                [
+                    "Item Price",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "TOTAL (2 pages)"
+                    ]
+                ]
+            ],
+            [
+                [
+                    "Date",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "Amount Spent",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "Orders",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPP",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPI",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPM",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "TCPR",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ]
+            ]
+        ],
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            100
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "asked": [
+            [
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ],
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ]
+            ],
+            [],
+            []
+        ]
+    },
+    "item": {
+        "look": [
+            "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 28, 2026 · Salt &amp; Pepper</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n                \n              <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Café Niño</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n                <td class=\"border px-2 py-1\">₱75.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—, ₱350</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Tools &amp; More</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                <td class=\"border px-2 py-1\">₱116.67</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Ad group: Mugs &amp; Pans</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                  <td class=\"border px-2 py-1\">₱116.67</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28</td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n                </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱1000.00</td>\n              <td class=\"border px-2 py-1 text-center\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱100.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n            </tr></tbody></table>",
+            "<div class=\"page-dd-item \" data-value=\"\">All Items</div><div class=\"page-dd-item selected\" data-value=\"Salt &amp; Pepper\">Salt &amp; Pepper</div><div class=\"page-dd-item \" data-value=\"12&quot; Pan 🍳\">12\" Pan 🍳</div><div class=\"page-dd-item \" data-value=\"Café Mug\">Café Mug</div>",
+            "Ads spend as of Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM (ads spend is 3 h 30 min behind orders; CPP may look low)",
+            "Salt & Pepper",
+            "Salt & Pepper"
+        ],
+        "others": "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 28, 2026 · Salt &amp; Pepper</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            \n              \n            \n                \n              <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Café Niño</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n                <td class=\"border px-2 py-1\">₱75.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—, ₱350</td>\n              </tr><tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Tools &amp; More</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                <td class=\"border px-2 py-1\">₱116.67</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28<div class=\"cpp-other-items\"><div>Café Mug</div></div></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n              </tr><tr class=\"cpp-ag-row text-xs\" data-ag-kind=\"group\">\n                  <td class=\"border px-2 py-1\">Ad group: Mugs &amp; Pans</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">₱700.00</td>\n                  <td class=\"border px-2 py-1\" title=\"Ads spend updated none · Last order none\">6</td>\n                  <td class=\"border px-2 py-1\">₱116.67</td>\n                  <td class=\"border px-2 py-1\">₱80.00</td>\n                  <td class=\"border px-2 py-1\">₱12.50</td>\n                  <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">16.67%</span></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper · Nov 28<div class=\"cpp-other-items\"><div>Café Mug</div></div></td>\n                  <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—</td>\n                </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱1000.00</td>\n              <td class=\"border px-2 py-1 text-center\">10</td>\n              <td class=\"border px-2 py-1 text-center\">₱100.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">20.00%</span></td>\n            </tr></tbody></table>",
+        "same": true,
+        "copied": [
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nCafé Niño\t300.00\t4\t75.00\t80.00\t12.50\t25.00%\tSalt & Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28\t—, 350\nTools & More\t700.00\t6\t116.67\t80.00\t12.50\t16.67%\tSalt & Pepper · Nov 28\t—",
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nCafé Niño\t300.00\t4\t75.00\t80.00\t12.50\t25.00%\tSalt & Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28\t—, 350\nTools & More\t700.00\t6\t116.67\t80.00\t12.50\t16.67%\tSalt & Pepper · Nov 28\t—\nAd group: Mugs & Pans\t700.00\t6\t116.67\t80.00\t12.50\t16.67%\tSalt & Pepper · Nov 28\t—"
+        ],
+        "sorted": [
+            [
+                [
+                    "Page Name",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "Amount Spent",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "Orders",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "CPP",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "CPI",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "CPM",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "TCPR",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "Item Names",
+                    [
+                        "Tools & More",
+                        "Ad group: Mugs & Pans",
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ],
+                [
+                    "Item Price",
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ],
+                    [
+                        "Café Niño",
+                        "Tools & More",
+                        "Ad group: Mugs & Pans"
+                    ]
+                ]
+            ],
+            [
+                [
+                    "Date",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "Amount Spent",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "Orders",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPP",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPI",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPM",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "TCPR",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ]
+            ]
+        ],
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            100
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            100
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "asked": [
+            [
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ],
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ]
+            ],
+            [],
+            []
+        ]
+    },
+    "quotes": {
+        "look": [
+            "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 28, 2026 · 12\" Pan 🍳</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Café Niño</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n                <td class=\"border px-2 py-1\">₱75.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—, ₱350</td>\n              </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱300.00</td>\n              <td class=\"border px-2 py-1 text-center\">4</td>\n              <td class=\"border px-2 py-1 text-center\">₱75.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n            </tr></tbody></table>",
+            "<div class=\"page-dd-item \" data-value=\"\">All Items</div><div class=\"page-dd-item \" data-value=\"Salt &amp; Pepper\">Salt &amp; Pepper</div><div class=\"page-dd-item selected\" data-value=\"12&quot; Pan 🍳\">12\" Pan 🍳</div><div class=\"page-dd-item \" data-value=\"Café Mug\">Café Mug</div>",
+            "Ads spend as of Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM (ads spend is 3 h 30 min behind orders; CPP may look low)",
+            "12\" Pan 🍳",
+            "12\" Pan 🍳"
+        ],
+        "others": "\n          <div class=\"w-fit max-w-full\">\n          <div class=\"flex justify-between items-center gap-6 mb-2\">\n            <h2 class=\"font-bold text-lg\">SUMMARY OF ADS - Nov 28, 2026 · 12\" Pan 🍳</h2>\n            <div class=\"flex gap-2 shrink-0\">\n              <button onclick=\"copySummaryOfAds()\" class=\"bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600\">Copy Table</button>\n              <button onclick=\"copySummaryOfAds(true)\" class=\"bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50\" title=\"Kasama ang row ng bawat ad group sa ilalim ng page\">Copy with ad groups</button>\n            </div>\n          </div>\n          <table id=\"summaryOfAdsTable\" class=\"w-full border text-sm mb-6\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Page Name</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n                <th class=\"border px-2 py-1 text-left\" tabindex=\"0\">Item Names</th>\n                <th class=\"border px-2 py-1 text-right\" tabindex=\"0\">Item Price</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n              \n            <tr class=\"cpp-page-row\">\n                <td class=\"border px-2 py-1\">Café Niño</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">₱300.00</td>\n                <td class=\"border px-2 py-1\" title=\"Ads spend updated Nov 28, 9:00 AM · Last order Nov 28, 12:30 PM\">4</td>\n                <td class=\"border px-2 py-1\">₱75.00</td>\n                <td class=\"border px-2 py-1\">₱80.00</td>\n                <td class=\"border px-2 py-1\">₱12.50</td>\n                <td class=\"border px-2 py-1\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top\">Salt &amp; Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28</td>\n                <td class=\"border px-2 py-1 whitespace-pre align-top text-right\">—, ₱350</td>\n              </tr></tbody></table></div>\n          <h2 class=\"font-bold text-lg mb-2\">All Pages – Performance by Date</h2>\n          <table id=\"cppDateTable\" class=\"w-full table-auto border text-sm\">\n            <thead class=\"bg-gray-200\">\n              <tr>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Date</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Amount Spent</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">Orders</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPP</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPI</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">CPM</th>\n                <th class=\"border px-2 py-1\" tabindex=\"0\">TCPR</th>\n              </tr>\n            </thead>\n            <tbody>\n        \n            \n          <tr>\n              <td class=\"border px-2 py-1 text-center\" data-sort=\"2026-11-28\">Nov 28, 2026</td>\n              <td class=\"border px-2 py-1 text-center\">₱300.00</td>\n              <td class=\"border px-2 py-1 text-center\">4</td>\n              <td class=\"border px-2 py-1 text-center\">₱75.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱80.00</td>\n              <td class=\"border px-2 py-1 text-center\">₱12.50</td>\n              <td class=\"border px-2 py-1 text-center\"><span class=\"inline-block min-w-[64px] text-center px-2 py-0.5 rounded-md font-semibold shadow-sm bg-red-600 text-white\">25.00%</span></td>\n            </tr></tbody></table>",
+        "same": true,
+        "copied": [
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nCafé Niño\t300.00\t4\t75.00\t80.00\t12.50\t25.00%\tSalt & Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28\t—, 350",
+            "Page Name\tAmount Spent\tOrders\tCPP\tCPI\tCPM\tTCPR\tItem Names\tItem Price\nCafé Niño\t300.00\t4\t75.00\t80.00\t12.50\t25.00%\tSalt & Pepper, 12\" Pan 🍳 ⚖️ tie · Nov 28\t—, 350"
+        ],
+        "sorted": [
+            [
+                [
+                    "Page Name",
+                    [
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "Amount Spent",
+                    [
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "Orders",
+                    [
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "CPP",
+                    [
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "CPI",
+                    [
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "CPM",
+                    [
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "TCPR",
+                    [
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "Item Names",
+                    [
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño"
+                    ]
+                ],
+                [
+                    "Item Price",
+                    [
+                        "Café Niño"
+                    ],
+                    [
+                        "Café Niño"
+                    ]
+                ]
+            ],
+            [
+                [
+                    "Date",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "Amount Spent",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "Orders",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPP",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPI",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "CPM",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ],
+                [
+                    "TCPR",
+                    [
+                        "Nov 28, 2026"
+                    ],
+                    [
+                        "Nov 28, 2026"
+                    ]
+                ]
+            ]
+        ],
+        "charts": [
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            100
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPP",
+                        "data": [
+                            100
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#2563eb",
+                        "backgroundColor": "#2563eb",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#2563eb"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPI",
+                        "data": [
+                            80
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#16a34a",
+                        "backgroundColor": "#16a34a",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#16a34a"
+                    }
+                ]
+            },
+            {
+                "labels": [
+                    "2026-11-28"
+                ],
+                "datasets": [
+                    {
+                        "label": "CPM",
+                        "data": [
+                            12.5
+                        ],
+                        "tension": 0.3,
+                        "spanGaps": true,
+                        "borderColor": "#d97706",
+                        "backgroundColor": "#d97706",
+                        "borderWidth": 2,
+                        "pointRadius": 4,
+                        "pointHoverRadius": 6,
+                        "pointBackgroundColor": "#d97706"
+                    }
+                ]
+            }
+        ],
+        "asked": [
+            [
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ],
+                [
+                    "http://localhost/ads_manager/cpp/snapshot",
+                    "POST",
+                    "{}"
+                ]
+            ],
+            [],
+            []
+        ]
+    }
+}
