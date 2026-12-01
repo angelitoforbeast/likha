@@ -78,7 +78,7 @@ class ChatbotButtonsEditorTest extends ChatblastTestCase
     {
         $html = $this->editor();
         $this->assertStringContainsString('js/chatbot-buttons.js', $html);
-        foreach (['+ Button', 'Button title', 'Postback (a tap is a reply)', 'Link (opens a page)', 'Payload', 'Link (https://)'] as $text) $this->assertStringContainsString($text, $html);
+        foreach (['+ Button', 'Button title', 'Postback (sends a tap)', 'Link (opens a page)', 'Payload', 'Link (https://)'] as $text) $this->assertStringContainsString($text, $html);
         // Ang payload ay sumusunod sa title hanggang baguhin ito ng staff (gaya ng FlowGraph::payloadFor sa server).
         foreach (['Yes' => 'YES', 'Oo po!' => 'OO_PO', 'Order {{first_name}}' => 'ORDER_FIRST_NAME', 'Señor 2' => 'SEÑOR_2', '👍' => 'BUTTON'] as $title => $payload) {
             $this->assertSame($payload, $this->value('payloadFor', $title));

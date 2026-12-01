@@ -20,7 +20,8 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
     private const SITE = ['title' => 'Site', 'type' => 'web_url', 'url' => 'https://shop.example.test/', 'id' => 'site0001'];
     private const SMALL = ['title' => 'Small', 'payload' => 'SMALL', 'id' => 'size000s'];
     private const LARGE = ['title' => 'Large', 'payload' => 'LARGE', 'id' => 'size000l'];
-    private const HINT = 'A tap answers a question the page\'s main flow is waiting on, or starts that flow.';
+    private const HINT = 'A tap answers a question the customer\'s main flow is waiting on, or starts that flow (their ad group\'s flow, if it has one).';
+    private const MOVED = 'Rows moved up after a row was deleted. Check every exit\'s wire.';
     private const SKIP = ['skip_after' => ['amount' => 30, 'unit' => 'minutes']];
 
     private static ?bool $node = null;
@@ -226,8 +227,8 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
     {
         $this->assertSame(['none' => [false, false, false], 'link' => [false, false, false], 'button' => [true, false, false], 'on' => [false, true, false], 'off' => [true, false, false],
             'quick' => [true, false, true], 'removed' => [false, false, false]], $this->editor($this->flow([self::text('Ano po?')]), <<<'JS'
-            const seen = () => [says('Wait is off: the flow goes on right away. A tap answers a question the page\'s main flow is waiting on, or starts that flow. It\'s the same in a sequence.'),
-                says('In a sequence, this step doesn\'t wait: a tap goes to the page\'s main flow, not to this step\'s exits.'),
+            const seen = () => [says('Wait is off: the flow goes on right away. A tap answers a question the customer\'s main flow is waiting on, or starts that flow (their ad group\'s flow, if it has one). It\'s the same in a sequence.'),
+                says('In a sequence, this step doesn\'t wait: a tap goes to the customer\'s main flow (their ad group\'s flow, if it has one), not to this step\'s exits.'),
                 says('Quick replies can disappear when the next message arrives. If this step goes on right away, use buttons so the customer can still tap them.')];
             const out = {};
             E.edit('n2'); out.none = seen();
@@ -297,20 +298,21 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
             return {start, form, done, saved, undone, redone: note()};
             JS);
         $gone = ['Removed wire: n2 "reply" → n3', 'Removed wire: n2 "Order na" → n4', 'Removed wire: n2 "Magtanong 😊" → n5', 'Removed wire: n2 "skipped (no reply in time)" → n6'];
-        $this->assertSame([[], [], $gone, [], [], $gone], [$out['start'], $out['form'], $out['done'], $out['saved'], $out['undone'], $out['redone']]);
+        $this->assertSame([[], [], $gone, [], [], []], [$out['start'], $out['form'], $out['done'], $out['saved'], $out['undone'], $out['redone']]);
 
         $off = $this->flow([self::text('Ano po?')], [], ['continue' => 'n3']);
         $this->assertSame(['Removed wire: n2 "continue" → n3'], $this->editor($off, "E.edit('n2'); wait(true); E.done(); return note();"));
     }
 
-    public function test_S_338_3_3_b_the_message_lists_every_removal_once_and_goes_away_on_dismiss_or_discard(): void
+    public function test_S_338_3_3_b_the_message_lists_only_the_last_done_and_goes_away_on_dismiss_or_discard(): void
     {
         $flow = $this->flow([self::text('Ano po?', [self::ORDER, self::ASK])], ['wait' => true], ['reply' => 'n3', 'tap_ordr0001' => 'n4']);
         $out = $this->editor($flow, <<<'JS'
             const dismiss = () => E.$('wire-note').querySelectorAll('button').find(b => b.textContent === 'Dismiss')?.click();
             E.edit('n2'); press('Remove button'); E.done();
+            const first = note();
             E.edit('n2'); wait(false); E.done();
-            const both = note();
+            const second = note();
             E.$('undo').click();
             E.edit('n2'); wait(false); E.done(); // the same wire again
             const again = note();
@@ -322,13 +324,12 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
             const shown = note(), plain = global.fetch, data = await (await plain('/graph')).json();
             global.fetch = async (url, o) => o && o.method === 'POST' ? {ok: true, status: 200, json: async () => ({graph: data.graph, version: 9, status: 'published'})} : plain(url, o);
             E.$('discard').click(); await E.settle();
-            return {both, again, dismissed, later, shown, discarded: note(), text: E.$('wire-note').textContent};
+            return {first, second, again, dismissed, later, shown, discarded: note(), text: E.$('wire-note').textContent};
             JS);
 
         $order = 'Removed wire: n2 "Order na" → n4';
         $reply = 'Removed wire: n2 "reply" → n3';
-        $this->assertSame([$order, $reply], $out['both']);
-        $this->assertSame([$order, $reply], $out['again']);
+        $this->assertSame([[$order], [$reply], [$reply]], [$out['first'], $out['second'], $out['again']]);
         $this->assertSame([[], []], [$out['dismissed'], $out['later']]);
         $this->assertSame([[$reply], [], ''], [$out['shown'], $out['discarded'], $out['text']]);
     }
@@ -396,6 +397,280 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
             JS);
 
         $this->assertSame([1, 'Draft saved 10:00', ['Removed wire: n2 "continue" → n3']], [$out['puts'], $out['status'], $out['note']]);
+    }
+
+    // ---- S-338.12: the fixes after the independent review ----
+
+    /** Wires can be selected; move() drags a card; post() is the server's answer to Publish, Discard and Restore. */
+    private const REVIEW = <<<'JS'
+        E.$('del-wire').classList.add('hidden'); // as on the page
+        const drawn = () => E.$('wires').children.filter(p => p.attrs['data-from']);
+        const pick = (from, to) => { const all = E.$('wires').children; all[all.findIndex(p => p.attrs['data-from'] === from && p.attrs['data-to'] === to) + 1].dispatch('pointerdown'); };
+        const picked = () => drawn().filter(p => / sel$/.test(p.className)).map(p => p.attrs['data-from'] + '>' + p.attrs['data-to']);
+        const canRemove = () => !E.$('del-wire').className.split(/\s+/).includes('hidden');
+        const move = id => { document.under = E.card(id); point('pointerdown', E.card(id)); point('pointermove', E.card(id), {clientX: 95, clientY: 95}); point('pointerup', E.card(id), {clientX: 95, clientY: 95}); };
+        const all = () => note().concat(of(E.$('wire-note'), 'rows-moved'));
+        const text = () => E.$('wire-note').textContent;
+        const post = async extra => {
+            const plain = global.fetch, graph = (await (await answer('/graph')).json()).graph;
+            global.fetch = async (url, o) => o && o.method === 'POST' ? {ok: true, status: 200, json: async () => ({graph, version: 9, status: 'published', published_at: '2026-12-01 10:00', ...extra})}
+                : url === '/versions' ? {ok: true, status: 200, json: async () => ({versions: [{id: 1, at: '2026-12-01 09:00'}]})} : plain(url, o);
+        };
+        const undo = (n = 1) => { for (; n; n--) E.$('undo').click(); };
+
+        JS;
+
+    /** Start → n2 (a Condition with these values, one row each) → the wires; n3 to n6 are End steps. */
+    private function condition(array $values, array $wires, string $type = 'condition'): ChatbotFlow
+    {
+        $edges = [['from' => 'n1', 'port' => 'next', 'to' => 'n2']];
+        foreach ($wires as $port => $to) $edges[] = ['from' => 'n2', 'port' => $port, 'to' => $to];
+        $rows = array_map(fn ($v) => ['variable' => 'status', 'rule' => 'is', 'value' => $v] + ($type === 'condition' ? [] : ['id' => 'row0000' . $v, 'then' => 'exit']), $values);
+        $flow = ChatbotFlow::create(['name' => 'Condition ' . random_int(1, 99999), 'graph' => FlowGraph::clean(['nodes' => array_merge([['id' => 'n1', 'type' => 'start'],
+            ['id' => 'n2', 'type' => $type, 'config' => ['rows' => $rows]]], array_map(fn ($id) => ['id' => $id, 'type' => 'end'], ['n3', 'n4', 'n5', 'n6'])), 'edges' => $edges])]);
+        $flow->forceFill(['published_at' => now()])->save();
+
+        return $flow;
+    }
+
+    public function test_S_338_12_1_the_message_never_comes_back_when_it_is_false(): void
+    {
+        $plain = fn () => $this->flow([self::text('Ano po?')], [], ['continue' => 'n3']);
+        $cases = [
+            'two Undos, so the wire was not made yet' => [$this->flow([self::text('Ano po?')]), "E.wire('n2', 'continue', 'n3'); E.edit('n2'); wait(true); E.done(); first = all().length; undo(2);"],
+            'Undo, then the wire is removed by hand' => [$plain(), "E.edit('n2'); wait(true); E.done(); first = all().length; undo(); pick('n2', 'n3'); E.\$('del-wire').click();"],
+            'Undo, then the wire is dragged to another step' => [$plain(), "E.edit('n2'); wait(true); E.done(); first = all().length; undo(); E.wire('n2', 'continue', 'n4');"],
+            'Wait off again, then connected elsewhere' => [$plain(), "E.edit('n2'); wait(true); E.done(); first = all().length; E.edit('n2'); wait(false); E.done(); E.wire('n2', 'continue', 'n4');"],
+            'a button added, connected and deleted, then Undos' => [$this->flow([self::text('Ano po?')], ['wait' => true]), <<<'JS'
+                E.edit('n2'); press('+ Button'); E.type(E.control('Button title'), 'Order na'); E.done();
+                E.wire('n2', dots('n2').find(p => p.startsWith('tap_')), 'n3');
+                E.edit('n2'); press('Remove button'); E.done(); first = all().length; undo(3);
+                JS],
+            'over 100 later changes' => [$plain(), "E.edit('n2'); wait(true); E.done(); first = all().length; for (let i = 0; i < 101; i++) E.wire('n7', 'continue', i % 2 ? 'n3' : 'n4');"],
+            'the number of a deleted step is used again' => [$plain(), <<<'JS'
+                E.edit('n2'); E.$('form-duplicate').click(); E.wire('n8', 'continue', 'n3');
+                E.edit('n8'); wait(true); E.done(); first = all().length;
+                E.edit('n8'); E.$('form-delete').click(); E.add('end');
+                if (!E.card('n8')) throw new Error('n8 was not used again');
+                JS],
+            'Discard, then Undo' => [$plain(), "await post(); E.edit('n2'); wait(true); E.done(); first = all().length; E.\$('discard').click(); await E.settle(); undo();"],
+        ];
+        $out = [];
+        foreach ($cases as $name => [$flow, $script]) $out[$name] = $this->editor($flow, self::REVIEW . "let first = 0;\n{$script}\nreturn [first, all(), text()];");
+
+        $this->assertSame(array_fill_keys(array_keys($cases), [1, [], '']), $out, 'shown once by Done, and never again');
+    }
+
+    public function test_S_338_12_2_the_message_stays_until_the_flow_changes_and_the_first_undo_brings_the_wire_back(): void
+    {
+        $out = $this->editor($this->flow([self::text('Ano po?')], [], ['continue' => 'n3']), self::REVIEW . <<<'JS'
+            await post();
+            E.edit('n2'); wait(true); E.done();
+            const done = [all(), text().includes('Undo brings it back.')], removed = edges(await E.save(), 'n2');
+            const saved = all();
+            E.$('publish').click(); E.$('pub-go').click(); await E.settle(); await E.settle();
+            const published = [E.$('status').textContent.startsWith('Published'), all()];
+            E.edit('n7'); E.done(); // no change
+            const same = all();
+            undo();
+            const undone = [all(), edges(await E.save(), 'n2')];
+            E.$('redo').click();
+            return {done, removed, saved, published, same, undone, redone: [all(), edges(await E.save(), 'n2')]};
+            JS);
+
+        $gone = ['Removed wire: n2 "continue" → n3'];
+        $this->assertSame(['done' => [$gone, true], 'removed' => [], 'saved' => $gone, 'published' => [true, $gone], 'same' => $gone, 'undone' => [[], ['continue n3']], 'redone' => [[], []]], $out);
+    }
+
+    public function test_S_338_12_3_the_next_change_of_any_kind_clears_the_message_for_good(): void
+    {
+        $changes = ['move' => "move('n7');", 'connect' => "E.wire('n7', 'continue', 'n4');", 'add' => "E.add('end');", 'edit' => "E.edit('n7'); press('+ Button'); E.done();",
+            'duplicate' => "E.edit('n7'); E.\$('form-duplicate').click();", 'delete a step' => "E.edit('n6'); E.\$('form-delete').click();", 'arrange' => "E.\$('arrange').click();",
+            'undo' => 'undo();', 'discard' => "E.\$('discard').click(); await E.settle();",
+            'restore' => "E.\$('ed').dataset.versionsUrl = '/versions'; E.\$('ed').dataset.restoreUrl = '/flows/1/versions/0/restore'; E.\$('history').click(); await E.settle(); E.\$('hist-list').querySelector('button').click(); await E.settle();"];
+        $out = [];
+        foreach ($changes as $name => $script) {
+            $out[$name] = $this->editor($this->flow([self::text('Ano po?')], [], ['continue' => 'n3']), self::REVIEW . <<<JS
+                await post();
+                E.edit('n2'); wait(true); E.done();
+                const done = all().length;
+                {$script}
+                const now = all();
+                undo(); const back = all();
+                E.$('redo').click();
+                return [done, now, back, all()];
+                JS);
+        }
+
+        $this->assertSame(array_fill_keys(array_keys($changes), [1, [], [], []]), $out);
+    }
+
+    public function test_S_338_12_4_a_condition_says_when_rows_moved_up_and_never_that_an_exit_is_gone(): void
+    {
+        $row = "const row = n => E.body().querySelectorAll('button').filter(b => b.textContent === 'Remove')[n].click();\n";
+        $three = ['row_1' => 'n3', 'row_2' => 'n4', 'row_3' => 'n5', 'no' => 'n6'];
+        $cases = [
+            'a row above others' => [$three, 'row(0);', ['Removed wire: n2 → n5', self::MOVED]],
+            'the same, and no wire removed' => [['row_1' => 'n3'], 'row(0);', [self::MOVED]],
+            'the last row' => [$three, 'row(2);', ['Removed wire: n2 → n5']],
+            'a row above others, and a new one at the end' => [$three, "row(0); press('+ Row');", [self::MOVED]],
+            'a new row moves into a deleted row\'s place' => [$three, "press('+ Row'); row(2);", [self::MOVED]],
+            'only a new row added and deleted' => [$three, "press('+ Row'); row(3);", []],
+            'a changed text' => [$three, "E.type(E.control('Value (contains any of: one per line or comma)'), 'x');", []],
+        ];
+        $out = [];
+        $want = [];
+        foreach ($cases as $name => [$wires, $script, $lines]) {
+            $out[$name] = $this->editor($this->condition(['a', 'b', 'c'], $wires), self::REVIEW . $row . "E.edit('n2'); {$script} E.done(); return [all(), /exits? (is|are) gone/.test(text()), text().includes('Undo brings')];");
+            $want[$name] = [$lines, false, str_starts_with($lines[0] ?? '', 'Removed')];
+        }
+        $this->assertSame($want, $out);
+
+        // Cancel: nothing was deleted.
+        $this->assertSame([], $this->editor($this->condition(['a', 'b', 'c'], $three), self::REVIEW . $row . "E.edit('n2'); row(0); E.edit('n2'); E.done(); return all();"));
+    }
+
+    public function test_S_338_12_4_b_the_saved_request_for_a_deleted_condition_row_is_byte_for_byte_as_before(): void
+    {
+        $out = $this->editor($this->condition(['a', 'b', 'c'], ['row_1' => 'n3', 'row_2' => 'n4', 'row_3' => 'n5', 'no' => 'n6']), self::REVIEW . <<<'JS'
+            let body = null;
+            const plain = global.fetch;
+            global.fetch = (url, o) => { if (o && o.body) body = o.body; return plain(url, o); };
+            const data = await (await answer('/graph')).json(), g = data.graph;
+            g.nodes.forEach(n => n.config = Array.isArray(n.config) ? {} : n.config);
+            step(g, 'n2').config.rows.shift();
+            g.edges = g.edges.filter(e => e.port !== 'row_3'); // the wires of rows 1 and 2 stay on those numbers
+            E.edit('n2'); E.body().querySelectorAll('button').find(b => b.textContent === 'Remove').click(); E.done(); await E.save();
+            return [body, JSON.stringify({graph: g, version: data.version, overwrite: false})];
+            JS);
+
+        $this->assertSame($out[1], $out[0]);
+        $this->assertStringContainsString('"port":"row_1","to":"n3"', $out[0]);
+    }
+
+    public function test_S_338_12_5_condition_set_exits_keep_their_wires_so_it_never_says_that_rows_moved(): void
+    {
+        $out = $this->editor($this->condition(['a', 'b', 'c'], ['exit_row0000a' => 'n3', 'exit_row0000b' => 'n4', 'exit_row0000c' => 'n5', 'no' => 'n6'], 'condition_set'), self::REVIEW . <<<'JS'
+            E.edit('n2'); E.body().querySelectorAll('button').find(b => b.textContent === 'Remove').click(); E.done();
+            return [all(), text().includes('Its exit is gone. Undo brings it back.'), edges(await E.save(), 'n2')];
+            JS);
+
+        $this->assertSame([['Removed wire: n2 "status is a" → n3'], true, ['exit_row0000b n4', 'exit_row0000c n5', 'no n6']], $out);
+    }
+
+    public function test_S_338_12_6_no_other_wire_becomes_selected_when_the_list_of_wires_changes(): void
+    {
+        $out = [];
+        foreach (['Done' => "E.edit('n2'); wait(true); E.done();", 'connect' => "E.wire('n1', 'next', 'n7');", 'delete a step' => "E.edit('n3'); E.\$('form-delete').click();"] as $name => $change) {
+            $out[$name] = $this->editor($this->flow([self::text('Ano po?')], [], ['continue' => 'n3']), self::REVIEW . <<<JS
+                E.wire('n7', 'continue', 'n4');
+                pick('n2', 'n3');
+                const before = [picked(), canRemove()];
+                {$change}
+                const after = [picked(), canRemove()];
+                E.$('del-wire').click(); // a click that still arrives
+                return [before, after, drawn().some(p => p.attrs['data-from'] === 'n7' && p.attrs['data-to'] === 'n4')];
+                JS);
+        }
+
+        $this->assertSame(array_fill_keys(['Done', 'connect', 'delete a step'], [[['n2>n3'], true], [[], false], true]), $out);
+    }
+
+    public function test_S_338_12_7_the_message_about_removed_buttons_stays_after_text_is_changed_to_image(): void
+    {
+        $out = $this->editor($this->flow([self::text('Ano po?', [self::ORDER])]), <<<'JS'
+            const gone = 'Buttons removed: an Image link can have quick replies only.', type = () => E.control('Type');
+            E.edit('n2'); E.type(type(), 'image');
+            const image = [says(gone), E.body().querySelectorAll('input').some(i => i.attrs['aria-label'] === 'Button title')];
+            E.type(type(), 'text');
+            return {image, back: says(gone)};
+            JS);
+
+        $this->assertSame(['image' => [true, false], 'back' => false], $out);
+    }
+
+    public function test_S_338_12_8_the_screen_reader_message_is_written_only_when_its_text_changes(): void
+    {
+        $out = $this->editor($this->condition(['a', 'b', 'c', 'd'], ['no' => 'n6']), self::REVIEW . <<<'JS'
+            const box = E.$('wire-note'), write = box.replaceChildren;
+            let writes = 0;
+            box.replaceChildren = function (...a) { writes++; return write.apply(this, a); };
+            const out = [], done = () => { E.edit('n2'); E.body().querySelectorAll('button').find(b => b.textContent === 'Remove').click(); E.done(); out.push(writes); };
+            E.wire('n2', 'row_1', 'n3'); move('n4'); out.push(writes); // no message: nothing is written
+            E.wire('n2', 'row_1', 'n3'); done(); // the message
+            await E.save(); E.edit('n3'); E.done(); out.push(writes); // the same flow
+            done(); // the same text again
+            move('n4'); out.push(writes); // cleared
+            move('n5'); out.push(writes);
+            return [out, all()];
+            JS);
+
+        $this->assertSame([[0, 1, 1, 1, 2, 2], []], $out);
+    }
+
+    public function test_S_338_12_9_a_new_page_with_an_old_script_says_reload_and_never_saves(): void
+    {
+        $flow = $this->flow([self::text('Ano po?', [self::ORDER])], [], ['continue' => 'n3']);
+        $html = $this->get("/chatbot/flows/{$flow->id}")->assertOk()->getContent();
+        $data = $this->getJson("/chatbot/flows/{$flow->id}/graph")->assertOk()->json();
+        $out = [];
+        foreach (['no cardRows' => 'delete ChatbotButtons.cardRows;', 'no droppedWires' => 'delete ChatbotButtons.droppedWires;', 'no script' => 'delete globalThis.ChatbotButtons;'] as $name => $old) {
+            $out[$name] = $this->node('globalThis.self = globalThis; require(' . json_encode(public_path('js/chatbot-buttons.js')) . "); {$old}\n"
+                . 'const {open} = require(' . json_encode(base_path('tests/js/flow-editor.cjs')) . ");\n(async () => {\n"
+                . 'const E = await open(' . json_encode($html) . ', ' . json_encode(public_path('js/chatbot-buttons.js')) . ', ' . json_encode($data) . ");\n" . self::HELPERS . <<<'JS'
+                    process.on('unhandledRejection', () => {}); // the same, in its async handlers
+                    const attempt = f => { try { f(); } catch (e) { /* the old page throws here */ } };
+                    const start = E.card('n1');
+                    if (start) attempt(() => { document.under = start; point('pointerdown', start); point('pointermove', start, {clientX: 95, clientY: 95}); point('pointerup', start, {clientX: 95, clientY: 95}); });
+                    attempt(() => E.add('end')); attempt(() => E.$('arrange').click()); attempt(() => E.$('undo').click()); attempt(() => E.$('save-draft').click());
+                    attempt(() => E.$('c-overwrite').click()); attempt(() => E.$('publish').click()); attempt(() => E.$('pub-go').click()); attempt(() => E.$('discard').click());
+                    await pause(1100); // longer than the autosave delay
+                    process.stdout.write(JSON.stringify([E.$('old-script').textContent, E.$('world').querySelectorAll('.nd').length, puts]), () => process.exit(0));
+                    })().catch(e => { console.error(e && e.stack || e); process.exit(1); });
+                    JS);
+        }
+
+        $this->assertSame(array_fill_keys(['no cardRows', 'no droppedWires', 'no script'], ['The editor was updated. Reload this page to continue.', 0, 0]), $out);
+    }
+
+    /** The notes about taps, checked against the real runner. A stored tap doesn't say which message it came from, so a tap on a sequence message is this same row. */
+    public function test_S_338_12_10_a_tap_starts_or_answers_the_flow_of_the_customers_ad_group_or_else_the_pages(): void
+    {
+        Artisan::call('migrate', ['--path' => ['database/migrations/2026_10_22_100000_widen_source_on_botcake_psids.php', 'database/migrations/2026_10_24_100100_create_chatbot_events_and_reply_user.php',
+            'database/migrations/2026_10_25_100000_create_chatbot_waits_table.php', 'database/migrations/2025_07_15_232022_create_ads_manager_reports_table.php',
+            'database/migrations/2025_07_17_222429_add_headline_and_body_to_ads_manager_reports_table.php', 'database/migrations/2026_05_22_140000_create_ad_catalog_table.php']]);
+        config(['services.chatbot.replies_enabled' => true, 'services.botcake.async_sends' => false]);
+        \Illuminate\Support\Facades\Http::fake(['https://botcake.io/*' => \Illuminate\Support\Facades\Http::response(['success' => true])]);
+        $this->travelTo('2026-10-20 10:00:00');
+        $this->page('Page P', '1001');
+        $main = function (string $name): ChatbotFlow {
+            $send = fn (string $id, string $text, bool $wait = false) => ['id' => $id, 'type' => 'send', 'config' => ['items' => [self::text($text)], 'wait' => $wait]];
+            $flow = ChatbotFlow::create(['name' => $name, 'graph' => FlowGraph::clean(['nodes' => [['id' => 'n1', 'type' => 'start'], $send('n2', $name . ' question', true), $send('n3', $name . ' answer')],
+                'edges' => [['from' => 'n1', 'port' => 'next', 'to' => 'n2'], ['from' => 'n2', 'port' => 'reply', 'to' => 'n3']]])]);
+            $flow->forceFill(['published_at' => now()])->save();
+
+            return $flow;
+        };
+        app(\App\Services\Chatbot\ChatbotPage::class)->link('Page P', $main('Page'));
+        $groups = app(\App\Services\Chatbot\AdGroups::class);
+        $groups->setMode('Page P', true);
+        $groups->save('Page P', null, 'Own flow', ['111'], ['flow_id' => (string) $main('Group')->id]);
+        $groups->save('Page P', null, 'No flow of its own', ['222'], ['price' => '99']);
+        $taps = function (string $ad, string $psid): array {
+            for ($i = 0; $i < 2; $i++) {
+                $chat = \App\Models\BotcakeChat::create(['page_id' => '1001', 'page_name' => 'Page P', 'psid' => $psid, 'name' => 'Ana', 'message' => 'Order na', 'received_at' => now(),
+                    'payload' => ['source' => 'gateway', 'postback' => 'ORDER_NA'] + ($ad !== '' ? ['ad_id' => $ad] : [])]);
+                $this->assertSame('done', app(\App\Services\Chatbot\ChatbotRunner::class)->handle($chat->id));
+                $this->travel(5)->seconds();
+            }
+
+            return \App\Models\ChatbotReply::where('psid', $psid)->where('kind', 'send')->orderBy('id')->get()->map(fn ($r) => $r->content[0]['text'])->all();
+        };
+
+        // The first tap starts the flow, and the second answers the question it's waiting on.
+        $this->assertSame(['Group question', 'Group answer'], $taps('111', '7001'));
+        $this->assertSame(['Page question', 'Page answer'], $taps('222', '7002'));
+        $this->assertSame(['Page question', 'Page answer'], $taps('', '7003'));
     }
 
     /**
