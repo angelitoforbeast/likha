@@ -6213,7 +6213,7 @@ Slice 348: 38 cases. Spec: `docs/specs/348-page-settings-lighter.md` with amendm
 | S-348.7.2 | negative | Given only the parts that nothing reads are left out, then the JSON isn't half the size. The first step stopped, and amendment 1 replaced that limit | scratch size tests | 2026-12-02 measured |
 ## Slice 347 – Astra checks the address it read when it can't confirm the place
 
-Spec: `docs/specs/347-astra-own-check.md` and its amendments 1 and 2. Result: `docs/specs/347-astra-own-check.result.md`. Tests: `NightRun\AstraOwnCheckTest` (the rule),
+Spec: `docs/specs/347-astra-own-check.md` and its amendments 1, 2 and 3. Result: `docs/specs/347-astra-own-check.result.md`. Tests: `NightRun\AstraOwnCheckTest` (the rule),
 `NightRun\AstraOwnCheckReviewTest` (amendment 2),
 `NightRun\AstraOwnCheckRunTest` (the real Astra encoder), `OrderEncode\AstraOwnCheckOrderTest` (encode → Astra → order variables) and
 `OrderEncode\AstraOwnCheckForbeastTest` (the sends).
@@ -6239,9 +6239,10 @@ The first spec of this slice (`347-keep-place-code.md` and its amendments) was r
 | S-347.2.4 | negative | Staff changed the place before or during the AI call, the row is gone, or the read fails → as before, with no customer text in the log. An edit to another field doesn't count. One read by primary key, and none for rows that don't change | `test_S_347_2_4_*` | 2026-12-02 pass |
 | S-347.2.5 | negative | No callback, or the dry run → exactly as before, with no extra read | `test_S_347_2_5_*` | 2026-12-02 pass |
 | S-347.2.6 | negative | Hostile form values → only the fixed codes, never PROCEED, never an Address Line code | `test_S_347_2_6_*` | 2026-12-02 pass |
-| S-347.2.7 | negative | Every Forbeast send of the base is also made, with the same body: the encode changes nothing and its code is one of the three codes, through `encodeRow()` and `update()`, never sent or last `sent`, `failed`, `paused` or `queued`, with and without a staff edit; also an imported order's first send. Other unchanged codes and rows with a STATUS send as at the base (amendment 2) | `test_S_347_2_7_*` | 2026-12-02 pass |
+| S-347.2.7 | negative | The Forbeast sends, their bodies and the answers are the same as at the base, through `encodeRow()` and `update()`: the marker has the same text in both files, every row of the marker's table, later unchanged encodes, late encodes, refused writes, staff edits, the marker's words in other text, a stale marker, an imported order's first send and three replies. The data Forbeast keeps is the same too (amendment 3, instead of amendment 2's rule) | `test_S_347_2_7_*` | 2026-12-02 pass |
+| S-347.2.8 | edge | With the old `LiveOrder`, the own check fails safely: `TO FIX`, with no error (amendment 3) | `test_S_347_2_8_*` | 2026-12-02 pass |
 
 ### S-347.3 The note matches the code (P2)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-347.3 | happy | When the code changes: AI ANALYZE starts with ⚠ and the code, the block in CXD is exactly as before (amendment 1), the message has no ✅, the evidence has one line of fixed words, and the stored check of the row doesn't change | `test_S_347_3_*`, `test_S_347_1_1_the_row_*` | 2026-12-02 pass |
+| S-347.3 | happy | When the code changes: AI ANALYZE starts with `⚠ <code> (own check) · ` (amendment 3), the block in CXD is exactly as before (amendment 1), the message has no ✅, the evidence has one line of fixed words, and the stored check of the row doesn't change | `test_S_347_3_*`, `test_S_347_1_1_the_row_*` | 2026-12-02 pass |
