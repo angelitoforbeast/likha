@@ -137,6 +137,14 @@
     {{-- Nawala ang koneksyon habang nire-reload ang listahan: hiwalay sa notice, para manatili ang mensahe ng tumawag. --}}
     <div id="list-lost" class="mb-2 hidden text-xs text-red-600" role="status"></div>
 
+    {{-- Ang sagot ng Copy, at ng kopyang na-paste sa maling lugar (spec 343): nasa ibabaw ng lahat ng window ng page. --}}
+    <div class="fixed inset-x-0 bottom-0 flex justify-center p-3" style="z-index: 90; pointer-events: none" role="status" aria-live="polite">
+        <div id="copy-msg" class="hidden w-full max-w-lg items-start gap-2 overflow-y-auto rounded-md border px-3 py-2 text-sm shadow-lg" style="pointer-events: auto; max-height: 50vh">
+            <span id="copy-msg-text" class="min-w-0 flex-1 break-words"></span>
+            <button id="copy-msg-close" type="button" class="px-2" aria-label="Close the message">✕</button>
+        </div>
+    </div>
+
     <div id="cb-box" class="cb-card cb-scroll">
         <table id="cb-table" class="text-sm" style="border-collapse: separate; border-spacing: 0;"></table>
     </div>
@@ -165,7 +173,11 @@
                     <label id="pe-start-box" class="flex items-center gap-1">Starting at field <select id="pe-start" class="max-w-[12rem] rounded border border-slate-300 px-1 py-0.5 text-xs text-gray-900"></select></label>
                     <label class="flex items-center gap-1"><input id="pe-blanks" type="checkbox"> Paste blanks as empty</label>
                 </div>
-                <ul id="pe-notes" class="mt-1 space-y-0.5 text-xs text-slate-600" aria-live="polite"></ul>
+                <ul id="pe-notes" class="mt-1 max-h-40 space-y-0.5 overflow-y-auto break-words text-xs text-slate-600" aria-live="polite"></ul>
+                {{-- Spec 343: pagkatapos mag-paste ng kopya, ilang field ang papalitan at buburahin ng Save, at kung ibang item ito. --}}
+                <p id="pe-copy-count" class="mt-1 text-xs font-medium text-slate-800 empty:hidden" aria-live="polite"></p>
+                <p id="pe-copy-skip" class="mt-1 max-h-24 overflow-y-auto break-words text-xs text-amber-800 empty:hidden" aria-live="polite"></p>
+                <p id="pe-copy-item" class="mt-1 break-words rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800 empty:hidden" aria-live="polite"></p>
                 {{-- Ang AI ang pumipili ng field ng bawat na-paste na value: preview muna, Apply ang pumupuno, Save pa rin ang nagse-save. --}}
                 <div id="pe-map" class="mt-2 hidden rounded-md border border-slate-200 bg-slate-50 p-2">
                     <p id="pe-map-status" class="text-xs text-slate-600" aria-live="polite"></p>
@@ -864,6 +876,34 @@
         },
     });
     const dropStats = r => { delete r.today; delete r.last_chat; };
+    // ---- Tiyak ba ang value at ang secret ng bawat field (spec 343) ----
+    // copyFields: ang mga field na nakokopya ayon sa server (null = hindi alam). listAt: ang numero ng load na huling sumagot.
+    let copyFields = null, listAt = 0;
+    // saving: ang mga field na may sulat na hindi pa sumasagot. doubt: ang field na maaaring iba na sa listahan => ang
+    // numero ng load noon; ang listahang hiningi pagkatapos noon ang nag-aalis nito.
+    const saving = new Map(), doubt = new Map();
+    /**
+     * Tinatawag bago ang isang sulat ng page values (mga [page, key]). Ang sagot ay function para sa kinalabasan: 'saved'
+     * (hindi na secret ang field: ang bawat sulat dito ay hindi secret), 'refused' (walang nabago), o 'unknown'.
+     */
+    function trackSave(list) {
+        const add = (k, n) => { const left = (saving.get(k) || 0) + n; if (left) saving.set(k, left); else saving.delete(k); };
+        let open = true;
+        for (const [page, key] of list) add(id(page, key), 1);
+        return how => {
+            if (!open) return;
+            open = false;
+            for (const [page, key] of list) {
+                const k = id(page, key), r = rows.find(x => x.page === page);
+                add(k, -1);
+                if (how === 'saved' && Array.isArray(r?.secret) && r.secret.includes(key)) r.secret = r.secret.filter(x => x !== key);
+                // Ang listahang hiningi bago ang sulat ay maaaring dumating pa, at luma ang dala nito.
+                if (how === 'unknown' || (how === 'saved' && listAt !== loadNo)) doubt.set(k, loadNo);
+            }
+        };
+    }
+    /** Ang kinalabasan ayon sa sagot: ang 4xx lang ang tiyak na walang nabago; sure = ang sagot ay ang inaasahan. */
+    const outcome = (res, sure) => res.ok ? (sure ? 'saved' : 'unknown') : res.status >= 400 && res.status < 500 ? 'refused' : 'unknown';
     function load() {
         parts.stop();
         return loading = loadList(++loadNo);
@@ -889,6 +929,9 @@
         paintLost('');
         // Ang huling alam na uri ng Check ng bawat page, para sa filter habang wala pa ang mga bagong Check (kinds).
         for (const r of rows) if (kindKnown(r)) kinds.set(r.page, checkKind(r));
+        copyFields = Array.isArray(data.copy_fields) ? data.copy_fields : null;
+        listAt = n;
+        for (const [k, at] of [...doubt]) if (at < n) doubt.delete(k);
         columns = data.columns; rows = RowCache.merge(rows, data.rows); flows = data.flows || []; gatewayReady = !!data.gateway_ready; gatewayApps = data.gateway_apps || {}; bots = data.bots || []; aiSite = data.ai_site || null;
         fillBulkVia();
         // Ang Check ng lumang load ay hindi na hinihintay, maliban sa sinimulan ng tao (runCheck).
@@ -1406,7 +1449,7 @@
         const subs = subRowsOf(r);
         return [el('tr', {'data-page': r.page}, [
             el('td', {class: 'stick-1 border-b border-slate-100 px-3 py-2 align-top font-medium break-words'}, [pickBox(r), r.page, fbAnchor(r), shippingBadgeEl(r), imageBadgeEl(r), el('div', {class: 'font-mono text-xs text-slate-400', text: r.page_id || ''}),
-                el('div', {class: 'flex flex-wrap gap-1'}, [editButton(r), previewButton(r), url.connectionsUrl ? connectionsButton(r) : null]), replyControl(r)]),
+                el('div', {class: 'flex flex-wrap gap-1'}, [editButton(r), copyButton(r), previewButton(r), url.connectionsUrl ? connectionsButton(r) : null]), replyControl(r)]),
             activeCell(r),
             cell(r, columns.find(c => c.key === 'flow'), 'stick-3'),
             checkCell(r),
@@ -1435,7 +1478,8 @@
 
     // ---- Reply values: Page-based (ang default: page values sa lahat) o Ad-based (ang mga ad group ng page) ----
     const AG = ChatbotAdGroups.create({csrf, urls: {index: url.agUrl, save: url.agUrl, add: url.agAddUrl, del: url.agDeleteUrl, history: url.agHistoryUrl,
-        restore: url.agRestoreUrl, mode: url.agModeUrl, value: url.agValueUrl, removeAd: url.agRemoveAdUrl, ad: url.agAdUrl}, onChange: page => { agVersion.set(page, (agVersion.get(page) || 0) + 1); if (editing || pe) agStale = true; else render(); }, edit: (r, g) => openGroupEdit(r, g)});
+        restore: url.agRestoreUrl, mode: url.agModeUrl, value: url.agValueUrl, removeAd: url.agRemoveAdUrl, ad: url.agAdUrl}, onChange: page => { agVersion.set(page, (agVersion.get(page) || 0) + 1); if (editing || pe) agStale = true; else render(); }, edit: (r, g) => openGroupEdit(r, g),
+        copy: (r, g) => copyValues(r, g), copyError: text => ChatbotPaste.isCopy(text) ? ChatbotPaste.COPY_ONLY : null});
     // Nagbago ang Ad groups habang bukas ang Edit (o may ine-edit na cell): ang table ay ipinipinta pagsara ng Edit, hindi
     // sa likod nito sa bawat sulat.
     let agStale = false;
@@ -1501,6 +1545,82 @@
         b.addEventListener('click', () => openPe(r));
         return b;
     }
+
+    // ---- Copy ng mga value ng isang page o ad group (spec 343) ----
+    function copyButton(r) {
+        const b = el('button', {type: 'button', class: 'mt-1 inline-flex items-center gap-1 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-normal text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+            'aria-label': 'Copy the values of ' + r.page, title: 'Copy the values of ' + r.page, text: 'Copy'});
+        b.addEventListener('click', () => copyValues(r));
+        return b;
+    }
+    function tell(text, bad = false) {
+        $('copy-msg-text').textContent = text;
+        $('copy-msg').className = (text ? 'flex ' : 'hidden ') + 'w-full max-w-lg items-start gap-2 overflow-y-auto rounded-md border px-3 py-2 text-sm shadow-lg '
+            + (bad ? 'border-red-300 bg-red-50 text-red-800' : 'border-green-300 bg-green-50 text-green-800');
+    }
+    $('copy-msg-close').addEventListener('click', () => tell(''));
+    // Nawawala sa susunod na pindot, para hindi matakpan ang Save ng Edit. Nauuna ito sa button na pinindot (capture).
+    document.addEventListener('click', e => { if (!$('copy-msg').contains(e.target)) tell(''); }, true);
+    // Lahat ay pinapangalanan; ang max ay para sa mga pangalang galing sa na-paste na text.
+    const fieldNames = (keys, max = keys.length) => keys.slice(0, max).map(k => columns.find(c => c.key === k)?.label || k).join(', ') + (keys.length > max ? ' and ' + (keys.length - max) + ' more' : '');
+    const MAX_SKIPPED = 200;
+    const ownText = ChatbotPaste.ownText;
+    const copyName = (page, g) => g ? '"' + g.name + '" of ' + page : page;
+    /** May hindi pa naka-save sa row ng page o group: paste, bukas na editor, bukas na Edit, o sulat na hindi pa sumasagot. */
+    function unsaved(page, g) {
+        if (pe && pe.r.page === page && (g ? pe.g?.id === g.id : !pe.g) && peDirty()) return true;
+        if (g) return AG.unsaved(page, g.id);
+        const typed = (r, c, value) => r.page === page && value.trim() !== ownText(current(r).cells, c.key).trim();
+        return [...pending.values()].some(p => p.page === page) || [...saving.keys()].some(k => k.startsWith(id(page, '')))
+            || (!!editing && typed(editing.r, editing.c, editing.input.value)) || (!!longRow && typed(longRow, longCol, $('long-text').value));
+    }
+    /**
+     * Ang naka-save na mga value ng page o group at ang secret na mga field (para sa group, ang sa page nito), o {error}
+     * kapag maaaring luma ang mga ito. unsure: ang mga field na hindi tiyak; hindi kinokopya, at parang secret sa paste.
+     */
+    function savedValues(page, g) {
+        const r = rows.find(x => x.page === page);
+        if (listAt !== loadNo || !copyFields || !r || !Array.isArray(r.secret)) return {error: 'The list of pages is loading, or it may be out of date. Wait for it to load, or reload the page, then try again.'};
+        const group = g ? AG.settled(page, g.id) : null;
+        if (g && !group) return {error: 'The ad groups of this page are loading, or they may be out of date. Wait for them to load, or reload the page, then try again.'};
+        return {values: (g ? group.values : r.cells) || {}, secret: copyFields.filter(k => r.secret.includes(k)),
+            unsure: copyFields.filter(k => !r.secret.includes(k) && (doubt.has(id(page, k)) || saving.has(id(page, k))))};
+    }
+    let copyNo = 0; // ang huling Copy lang ang may mensahe
+    async function copyValues({page}, g = null) {
+        const n = ++copyNo, name = copyName(page, g);
+        if (unsaved(page, g)) { tell('Nothing was copied: ' + name + ' has unsaved changes. Save or cancel them first.', true); return; }
+        const from = savedValues(page, g);
+        if (from.error) { tell('Nothing was copied. ' + from.error, true); return; }
+        const left = [...from.secret, ...from.unsure], text = ChatbotPaste.makeCopy(copyFields, from.values, left);
+        const why = (from.secret.length ? ' Not copied because they are secret: ' + fieldNames(from.secret) + '.' : '')
+            + (from.unsure.length ? ' Not copied because they may be out of date: ' + fieldNames(from.unsure) + '. Reload the page to copy them too.' : '');
+        if (text === null) { tell('Nothing was copied: ' + (left.length < copyFields.length ? 'the values of ' + name + ' are too large.' : name + ' has no field that can be copied.') + why, true); return; }
+        try {
+            await window.navigator.clipboard.writeText(text);
+        } catch (e) {
+            if (n === copyNo) tell('Nothing was copied: the browser blocked the clipboard. Allow clipboard access for this site, then press Copy again.', true);
+            return;
+        }
+        if (n !== copyNo) return;
+        const keys = copyFields.filter(k => !left.includes(k)), blank = keys.filter(k => ownText(from.values, k) === '').length;
+        tell('Copied ' + plural(keys.length, 'field') + ' of ' + name + ' (' + (keys.length - blank) + ' with text, ' + blank + ' blank). Open Edit on another page or ad group and paste in the paste box at the top.' + why);
+    }
+    // Ang kopya ay sa paste box lang ng Edit: sa ibang lugar (grid, editor, field, hanap …) ay hindi ito naipapasok. Sa
+    // paste box, pinapalitan nito ang buong laman, kaya hindi ito nahahalo sa lumang paste. (Ang beforeinput ay para sa
+    // clipboard ng keyboard ng phone, na walang paste event.)
+    for (const type of ['paste', 'drop', 'beforeinput']) document.addEventListener(type, e => {
+        const from = e.clipboardData || e.dataTransfer, text = (from && from.getData('text/plain')) || e.data || '';
+        if (!ChatbotPaste.isCopy(text)) return;
+        if (e.target !== $('pe-paste')) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            tell(ChatbotPaste.COPY_ONLY, true);
+        } else if (type !== 'beforeinput') {
+            e.preventDefault(); e.stopImmediatePropagation();
+            $('pe-paste').value = text;
+            peAiPaste();
+        }
+    }, true);
 
     function previewButton(r) {
         const b = el('button', {type: 'button', class: 'mt-1 inline-flex items-center gap-1 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-normal text-slate-600 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
@@ -1713,14 +1833,22 @@
     async function restoreVersion(v, btn) {
         if (!confirm('Restore this ' + hist.label + ' value for ' + hist.page + '? The current value stays in the history.')) return;
         btn.disabled = true;
-        const {ok, status, data} = await post(url.restoreUrl, {id: v.id});
+        const {page, key} = hist, tracked = trackSave([[page, key]]);
+        const {ok, status, data} = await post(url.restoreUrl, {id: v.id}).catch(e => { tracked('unknown'); throw e; });
+        tracked(outcome({ok, status}, !!data.status));
         if (!ok) { btn.disabled = false; $('hist-note').className = 'px-4 pt-2 text-xs text-red-600'; $('hist-note').textContent = data.error || 'Not restored (' + status + ').'; return; }
         $('hist-note').className = 'px-4 pt-2 text-xs text-green-700';
         $('hist-note').textContent = data.status === 'unchanged' ? 'That is already the current value.' : 'Restored. It is now the current value.';
         // Ang bukas na Edit ng page: ang field na ito ay ang naibalik na ngayon (hindi "binago").
         const r = rows.find(x => x.page === hist.page);
         if (r) r.cells[data.key] = data.value;
-        if (pe && pe.r.page === hist.page && peInput(data.key)) { pe.orig[data.key] = data.value; peInput(data.key).value = data.value; grow(peInput(data.key)); paintPe(); }
+        if (pe && pe.r.page === hist.page && peInput(data.key)) {
+            pe.orig[data.key] = data.value; peInput(data.key).value = data.value;
+            pe.shown[data.key] = peInput(data.key).value;
+            if (pe.copy && data.key in pe.copy) delete pe.beforePaste[data.key]; // ang lumang value ay hindi na ibinabalik
+            notFromCopy(data.key);
+            grow(peInput(data.key)); paintPe();
+        }
         render();
         await loadHistory();
     }
@@ -2314,6 +2442,12 @@
     async function save(r, c, value) {
         r = current(r);
         value = value.trim();
+        if (ChatbotPaste.isCopy(value)) {
+            tell(ChatbotPaste.COPY_ONLY, true);
+            if ($('long').dataset.key === id(r.page, c.key)) $('long-mark').textContent = 'Not saved';
+            if (!editing) render();
+            return;
+        }
         if (pending.size && c.kind !== 'flow') {
             // Gaya ng paste: ang hindi link sa column ng larawan ay hindi isinasama (tatanggihan ng server ang buong Save).
             if (value !== '' && c.kind === 'image' && !ChatbotPaste.isImageLink(value)) notice(r.page + ' · ' + c.label + ': use an image link that starts with http:// or https://.', 'text-red-600');
@@ -2325,9 +2459,11 @@
         const k = id(r.page, c.key), seq = (seqs.get(k) || 0) + 1;
         seqs.set(k, seq);
         marks.set(k, {text: 'Saving…', cls: 'text-slate-400'});
+        const tracked = trackSave([[r.page, c.key]]);
         if (!editing) render();
         try {
             const {ok, status, data} = await post(url.cellUrl, {page_name: r.page, key: c.key, value});
+            tracked(outcome({ok, status}, !!data.status));
             if (seqs.get(k) !== seq) return; // mas bago ang ibang save ng parehong cell
             if (!ok) marks.set(k, {text: '!', cls: 'text-red-600', title: data.error || data.message || ('Not saved (' + status + ')')});
             else {
@@ -2339,6 +2475,7 @@
             }
             if (!ok && !editing) notice(r.page + ' · ' + c.label + ': ' + (data.error || 'not saved'), 'text-red-600');
         } catch (e) {
+            tracked('unknown');
             if (seqs.get(k) === seq) marks.set(k, {text: '!', cls: 'text-red-600', title: 'No connection: not saved.'});
         }
         if (!editing) render();
@@ -2463,12 +2600,15 @@
     }
     /** Isang Save (o Undo): isang request, isang transaction. Ang sagot ng server, o {error}. */
     async function saveCells(changes) {
+        const tracked = trackSave(changes.map(x => [x.page_name, x.key]));
         try {
             const {ok, status, data} = await post(url.cellsUrl, {blanks_empty: true, changes});
+            tracked(outcome({ok, status}, Array.isArray(data.undo)));
             if (ok) return data;
             const first = (data.errors || []).slice(0, 3).map(e => e.page_name + ' · ' + (columns.find(c => c.key === e.key)?.label || e.key) + ': ' + e.error).join(' ');
             return {error: (data.error || data.message || ('Not saved (' + status + ').')) + (first ? ' ' + first : '')};
         } catch (e) {
+            tracked('unknown');
             return {error: 'No connection: nothing was saved.'};
         }
     }
@@ -2557,6 +2697,7 @@
         e.preventDefault();
         let block = ChatbotPaste.parseTsv(e.clipboardData.getData('text/plain'));
         if (!block.length) return;
+        if (ChatbotPaste.hasCopyCell(block)) { tell(ChatbotPaste.COPY_ONLY, true); return; }
         if (block.length === 1 && block[0].length === 1) block = Array.from({length: b.bottom - b.top + 1}, () => Array(b.right - b.left + 1).fill(block[0][0]));
         let dropped = 0, flagged = 0, added = 0, linked = 0, auto = 0;
         block.forEach((line, i) => line.forEach((raw, j) => {
@@ -2601,10 +2742,11 @@
     function peState() {
         return peCols().map(c => {
             // Ikinukumpara sa trimmed na dating value: ang lumang value na may espasyo sa dulo ay hindi "binago" pagbukas.
-            const value = peInput(c.key).value.trim(), old = pe.orig[c.key], same = value === old.trim();
-            const flagged = value !== '' && !same && c.kind === 'image' && !ChatbotPaste.isImageLink(value);
+            const value = peInput(c.key).value.trim(), old = pe.orig[c.key], same = value === old.trim() || leftByCopy(c.key);
+            const copied = !same && ChatbotPaste.isCopy(value); // isang kopya sa loob ng field: hindi sine-save (spec 343)
+            const flagged = copied || (value !== '' && !same && c.kind === 'image' && !ChatbotPaste.isImageLink(value));
             const linked = value !== '' && c.kind !== 'image' && c.kind !== 'flow' && ChatbotPaste.isLinkOnly(value);
-            return {c, value, old, changed: !same && !flagged, flagged, linked};
+            return {c, value, old, changed: !same && !flagged, flagged, linked, copied};
         });
     }
     const peDirty = () => !!pe && peState().some(x => x.changed || x.flagged);
@@ -2614,13 +2756,14 @@
             const row = peInput(x.c.key).closest('.pe-field');
             row.classList.toggle('pe-changed', x.changed); row.classList.toggle('pe-flagged', x.flagged);
             const was = row.querySelector('.pe-was');
-            was.textContent = x.flagged ? 'Not a link (http:// or https://): will not be saved.' : x.linked ? ChatbotPaste.linkWarning(x.c, botCols()) : x.changed ? 'Was: ' + (x.old === '' ? '(empty)' : x.old) : '';
+            was.textContent = x.copied ? ChatbotPaste.COPY_ONLY : x.flagged ? 'Not a link (http:// or https://): will not be saved.' : x.linked ? ChatbotPaste.linkWarning(x.c, botCols()) : x.changed ? 'Was: ' + (x.old === '' ? '(empty)' : x.old) : '';
             was.className = 'pe-was whitespace-pre-line break-words text-xs ' + (x.flagged ? 'text-red-600' : x.linked ? 'text-amber-700' : 'text-slate-500');
             // Edit ng group: ang blangko ay ang default (ang page value, malabo).
             row.querySelector('.pe-default')?.classList.toggle('hidden', x.value !== '');
             const img = row.querySelector('img');
             if (img) { const ok = ChatbotPaste.isImageLink(x.value); img.classList.toggle('invisible', !ok); if (ok && img.getAttribute('src') !== x.value) img.src = x.value; }
         }
+        paintCopyCount(list);
         $('pe-save').disabled = !n;
         $('pe-save').textContent = n ? 'Save ' + plural(n, 'change') : 'Save';
     }
@@ -2630,7 +2773,8 @@
      * group (history at Restore ng group).
      */
     function openPe(r, g = null) {
-        pe = {r, g, orig: {}, beforePaste: {}, map: null};
+        pe = {r, g, orig: Object.create(null), shown: Object.create(null), beforePaste: Object.create(null), map: null, ...NO_COPY()};
+        $('pe-copy-item').textContent = '';
         peSeq++;
         $('pe-map').classList.add('hidden');
         $('pe-name').textContent = g ? r.page + ' · ' + g.name : r.page;
@@ -2668,7 +2812,7 @@
     }
     /** Isang field ng modal (label, input, History at template), na may value ng page nang buksan. */
     function peField(c) {
-        const r = pe.r, g = pe.g, v = pe.orig[c.key] = String((g ? (g.values || {})[c.key] : r.cells[c.key]) ?? ''), fid = 'pe-f-' + c.key;
+        const r = pe.r, g = pe.g, v = pe.orig[c.key] = ownText(g ? g.values : r.cells, c.key), fid = 'pe-f-' + c.key;
         if (c.kind === 'auto' && g) return el('div', {class: 'pe-field py-2', 'data-key': c.key}, [
             el('div', {class: 'mb-1 text-xs font-medium text-slate-600', text: c.label}), el('div', {class: 'text-xs text-slate-500', text: 'Built from the group\'s item'})]);
         if (c.kind === 'auto') return el('div', {class: 'pe-field py-2', 'data-key': c.key}, [
@@ -2680,7 +2824,8 @@
             ? el('input', {id: fid, type: 'url', class: 'pe-in w-full rounded-md border border-slate-300 px-2 py-1 text-sm', placeholder: 'https://…', autocomplete: 'off'})
             : el('textarea', {id: fid, rows: '1', class: 'pe-in w-full rounded-md border border-slate-300 px-2 py-1 text-sm'});
         input.value = v;
-        input.addEventListener('input', () => { grow(input); paintPe(); });
+        pe.shown[c.key] = input.value; // ang browser ay maaaring magpalit ng line break
+        input.addEventListener('input', () => { notFromCopy(c.key); grow(input); paintPe(); });
         const box = c.kind === 'image'
             ? el('div', {class: 'flex items-center gap-2'}, [el('img', {alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', class: 'invisible h-10 w-10 shrink-0 rounded border border-slate-200 object-cover'}), input])
             : input;
@@ -2693,13 +2838,13 @@
             tpl.addEventListener('click', () => {
                 for (const k of REPLY_KEYS.includes(c.key) ? REPLY_KEYS : [c.key]) {
                     const t = peInput(k);
-                    if (t) { t.value = commentTemplates[k]; grow(t); }
+                    if (t) { t.value = commentTemplates[k]; notFromCopy(k); grow(t); }
                 }
                 paintPe();
             });
             links.unshift(tpl);
         }
-        const def = String(r.cells[c.key] ?? '');
+        const def = ownText(r.cells, c.key);
         return el('div', {class: 'pe-field py-2', 'data-key': c.key}, [
             el('div', {class: 'mb-1 flex items-center justify-between gap-2'}, [el('label', {for: fid, class: 'text-xs font-medium text-slate-600', text: c.label}), el('div', {class: 'flex gap-3'}, links)]),
             box, g ? el('div', {class: 'pe-default whitespace-pre-line break-words text-xs text-slate-400'}, [el('span', {class: 'italic', text: 'uses default: '}), def === '' ? '(empty)' : def]) : null,
@@ -2730,10 +2875,13 @@
     /** Ibinabalik ang mga field bago ang huling paste, para ang bagong paste ay pumalit at hindi magpatong. */
     function peRestore() {
         for (const [key, v] of Object.entries(pe.beforePaste)) peInput(key).value = v;
-        pe.beforePaste = {};
+        pe.beforePaste = Object.create(null);
+        Object.assign(pe, NO_COPY());
+        $('pe-copy-item').textContent = '';
     }
     /** Ang paste box: isang row (ang una lang), ayon sa header kung mayroon, kung wala ay ayon sa ayos mula sa napiling field. */
     function pePaste() {
+        if (copyInBox()) return; // "Starting at field" o "Paste blanks as empty": walang kinalaman sa kopya
         peRestore();
         const text = $('pe-paste').value, notes = [];
         const current = Object.fromEntries(peCols().map(c => [c.key, peInput(c.key).value]));
@@ -2757,6 +2905,117 @@
         growAll();
         paintPe();
     }
+    // ---- Ang paste ng kopya (spec 343) ----
+    // Bawat value ay sa field na may parehong key lang, walang AI at walang header o ayos. Ang kopyang hindi tinanggap ay
+    // walang binabago. Ang estado nito sa pe:
+    // copy: ang mga value na inilagay ng kopya at hindi pa binabago ng tao (null = walang kopya); sinusuri ulit sa Save.
+    // skip: ang mga nilaktawang field (key => 'secret' o 'unsure') na hindi pa binabago ng tao; ang laman ay ang naka-save.
+    // dropped: may hindi pa naka-save na text na inalis sa nilaktawang field. copyItem: ang item ng kopya.
+    const NO_COPY = () => ({copy: null, skip: Object.create(null), dropped: false, copyItem: null});
+    const ITEM = 'item_name_in_jnt_dashboard';
+    const copyInBox = () => ChatbotPaste.hasCopy($('pe-paste').value);
+    const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+    /** Binago ng tao (o ng Restore o template) ang field: ang karaniwang tuntunin na ang sa kanya. */
+    function notFromCopy(key) {
+        delete pe.skip[key];
+        if (pe.copy) delete pe.copy[key];
+    }
+    /**
+     * Habang may kopya: ang field na hindi ginalaw ng kopya at ng tao (o pareho ang nasa kopya at ang naka-save) ay hindi
+     * "binago", kahit iba ang line break na ibinabalik ng browser.
+     */
+    function leftByCopy(key) {
+        if (!pe.copy && !Object.keys(pe.skip).length) return false;
+        return peInput(key).value === pe.shown[key] && (!pe.copy || !(key in pe.copy) || pe.copy[key] === pe.orig[key]);
+    }
+    /** Ang mga field na iba na sa listahan ang naka-save mula nang buksan ang window. */
+    const changedSinceOpen = (keys, now) => keys.filter(k => ownText(now.values, k) !== pe.orig[k]);
+    const CHANGED = keys => 'These values changed after this window was opened: ' + fieldNames(keys) + '. Close it, open Edit again, then paste.';
+    /**
+     * Ang nilaktawang field ay ibinabalik sa naka-save: hindi ito nagagalaw ng na-paste, ng blangko, o ng lumang laman ng
+     * input, at hindi na rin ibinabalik ang lumang laman kapag pinalitan ang paste.
+     */
+    function holdSkipped(skip) {
+        for (const k of Object.keys(skip)) {
+            const input = peInput(k);
+            if (input.value !== pe.shown[k]) { input.value = pe.shown[k]; pe.dropped = true; }
+            delete pe.beforePaste[k];
+            if (pe.copy) delete pe.copy[k];
+            pe.skip[k] = skip[k];
+        }
+    }
+    function peCopyPaste() {
+        clearTimeout(peTimer);
+        peSeq++; // ang sagot ng AI na hinihintay pa ay hindi na ginagamit
+        pe.map = null;
+        $('pe-map').classList.add('hidden');
+        const note = (text, cls = '') => el('li', {class: cls, text});
+        const stop = why => { $('pe-notes').replaceChildren(note('Nothing was pasted. ' + why, 'text-red-600')); growAll(); paintPe(); };
+        const text = $('pe-paste').value;
+        const copy = ChatbotPaste.startsCopy(text) ? ChatbotPaste.readCopy(text) : {error: 'There is a copy of page or ad group values mixed with other text. Empty the box, then paste only the copy.'};
+        if (copy.error) { stop(copy.error); return; }
+        const saved = savedValues(pe.r.page, pe.g);
+        if (saved.error) { stop(saved.error); return; }
+        const fields = copyFields.filter(k => peInput(k)), inCopy = Object.keys(copy.values), here = Object.create(null);
+        for (const k of fields) if (k in copy.values) here[k] = copy.values[k];
+        const notHere = inCopy.filter(k => !(k in here)), notHereText = notHere.length ? ' Skipped, not in this window: ' + fieldNames(notHere, MAX_SKIPPED) + '.' : '';
+        if (!Object.keys(here).length) { stop('None of its fields are in this window.' + notHereText.replace(', not in this window', '')); return; }
+        const {paste, skip} = ChatbotPaste.splitCopyForPaste(here, saved.secret, saved.unsure), keys = Object.keys(paste);
+        const hideItem = saved.secret.includes(ITEM) || saved.unsure.includes(ITEM);
+        if (!keys.length) {
+            holdSkipped(skip);
+            paintCopyItem(hideItem);
+            stop('Every field of this copy that is in this window is skipped, so nothing changes.' + notHereText);
+            return;
+        }
+        const old = changedSinceOpen(keys, saved);
+        if (old.length) { stop(CHANGED(old)); return; }
+        peRestore();
+        for (const k of keys) {
+            pe.beforePaste[k] = peInput(k).value;
+            peInput(k).value = paste[k];
+        }
+        pe.copy = paste;
+        holdSkipped(skip);
+        pe.copyItem = ITEM in here ? here[ITEM] : null;
+        const missing = fields.filter(k => !(k in here)), kept = missing.filter(k => saved.secret.includes(k)), rest = missing.filter(k => !kept.includes(k));
+        const out = [note('Pasted the copy: each value is in the field with the same name. Not saved yet.'),
+            note('Blank values in the copy clear their fields' + (pe.g ? ', so this ad group uses the page values there' : '') + '. "Paste blanks as empty" does not apply.')];
+        if (notHere.length) out.push(note(notHereText.trim(), 'text-amber-700'));
+        if (kept.length) out.push(note('Secret fields not in the copy, left as they are: ' + fieldNames(kept) + '.', 'text-amber-700'));
+        if (rest.length) out.push(note('Not in the copy, left as they are: ' + fieldNames(rest) + '.', 'text-amber-700'));
+        $('pe-notes').replaceChildren(...out);
+        paintCopyItem(hideItem);
+        growAll();
+        paintPe();
+    }
+    /** Sa Save: bakit hindi na puwedeng i-save ang na-paste ng kopya, o ''. sent: ang mga na-paste na field na ise-save. */
+    function copySaveProblem(sent) {
+        const now = savedValues(pe.r.page, pe.g);
+        paintCopyItem(!!now.error || now.secret.includes(ITEM) || now.unsure.includes(ITEM));
+        if (now.error) return now.error;
+        const locked = ChatbotPaste.pastedFieldsNowLocked(Object.keys(pe.copy), now.secret, now.unsure);
+        if (locked.length) return 'Since the paste, ' + (locked.length === 1 ? 'this field' : 'these fields') + ' became secret or may be out of date: ' + fieldNames(locked) + '. Paste the copy again.';
+        const old = changedSinceOpen(sent, now);
+        return old.length ? CHANGED(old) : '';
+    }
+    /** Ang babala kapag ibang item ang kopya, kahit nilaktawan ang item. hide: ang item dito ay secret o hindi tiyak, kaya hindi ipinapakita. */
+    function paintCopyItem(hide) {
+        const item = pe.copyItem === null ? null : ChatbotPaste.itemMismatch([pe.copyItem], [ITEM], ownText(pe.orig, ITEM) || ownText(pe.r.cells, ITEM));
+        setText($('pe-copy-item'), !item ? '' : 'The pasted texts mention ' + item.pasted + '; ' + (hide
+            ? "this page's item is different. It is not shown because it is secret or may be out of date."
+            : "this page's item is " + item.page + '.') + ' Check you copied the right row.');
+    }
+    /** Habang may kopya: ilang field ang papalitan ng Save, ilan ang buburahin, ilan ang hindi maise-save, at ang mga nilaktawan. */
+    function paintCopyCount(list) {
+        const changed = list.filter(x => x.changed), bad = list.filter(x => x.flagged).length;
+        setText($('pe-copy-count'), pe.copy ? 'Save will change ' + plural(changed.length, 'field') + ', and ' + changed.filter(x => x.value === '').length + ' of them will be cleared.'
+            + (bad ? ' ' + plural(bad, 'field') + ' cannot be saved: see the red notes.' : '') : '');
+        const skipped = why => Object.keys(pe.skip).filter(k => pe.skip[k] === why), secret = skipped('secret'), unsure = skipped('unsure');
+        setText($('pe-copy-skip'), secret.length || unsure.length ? 'Skipped fields stay as they are.' + (secret.length ? ' Secret on ' + pe.r.page + ': ' + fieldNames(secret) + '.' : '')
+            + (unsure.length ? ' May be out of date, so may be secret: ' + fieldNames(unsure) + '.' : '') + (pe.dropped ? ' Unsaved text in them was removed.' : '') : '');
+    }
+
     // ---- Ang AI ang pumipili ng field ng bawat value (paste sa Edit) ----
     // pe.map: ang mga cell, ang napiling key at confidence kada cell, at kung na-Apply na. Ang value ay hindi dumadaan sa
     // server pabalik: ang sagot ay mapping lang, at dito inilalagay ang value nang gaya ng na-paste. peSeq: ang huling
@@ -2765,6 +3024,7 @@
     const AI_WAIT_MS = 30000; // ang server ay hanggang 20 s sa AI; lampas dito, ang dating mapping na
     const short = v => { const one = String(v).trim().split(/\r?\n/)[0]; return one.length > 80 ? one.slice(0, 80) + '…' : one + (String(v).trim().includes('\n') ? ' …' : ''); };
     function peAiPaste() {
+        if (copyInBox()) { peCopyPaste(); return; } // bago ang lahat: walang AI, header o ayos
         clearTimeout(peTimer);
         const seq = ++peSeq;
         pe.map = null;
@@ -2905,6 +3165,11 @@
     $('pe-save').addEventListener('click', async () => {
         const changes = peState().filter(x => x.changed).map(x => ({page_name: pe.r.page, key: x.c.key, value: x.value}));
         if (!changes.length) return;
+        // Ang galing sa kopya ay sinusuri ulit: maaaring nagbago ang listahan (o naging secret ang field) pagkatapos ng paste.
+        if (pe.copy && Object.keys(pe.copy).length) {
+            const problem = copySaveProblem(changes.map(x => x.key).filter(k => k in pe.copy));
+            if (problem) { $('pe-error').textContent = 'Nothing was saved. ' + problem; return; }
+        }
         $('pe-save').disabled = true;
         $('pe-error').textContent = '';
         if (pe.g) {

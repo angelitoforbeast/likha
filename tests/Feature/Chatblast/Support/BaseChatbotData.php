@@ -20,6 +20,25 @@ use Illuminate\Support\Facades\Schema;
  */
 class BaseChatbotData
 {
+    /**
+     * The answer without the two fields of spec 343: secret (a list, in every row) and copy_fields (a list). Everything
+     * else keeps its bytes and order. Another answer (an error, or the old code's) comes back as it is.
+     */
+    public static function withoutCopyFields(string $json): string
+    {
+        $data = json_decode($json);
+        if (!isset($data->rows) || !property_exists($data, 'copy_fields')) return $json;
+        if (json_encode($data) !== $json) throw new \RuntimeException('The answer cannot be read and written back as the same bytes.');
+        if (!is_array($data->copy_fields)) throw new \RuntimeException('copy_fields is not a list.');
+        unset($data->copy_fields);
+        foreach ($data->rows as $row) {
+            if (!is_array($row->secret)) throw new \RuntimeException('secret is not a list.');
+            unset($row->secret);
+        }
+
+        return json_encode($data);
+    }
+
     public static function data(ChatbotController $controller)
     {
         return (function () {

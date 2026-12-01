@@ -6054,3 +6054,88 @@ Tests are in `tests/Feature/Jnt/JntCheckerLettersTest.php`.
 |------|------|---------------------|------|----------|
 | S-344.7.1 | happy | Upload an Excel file, then Update → each waybill is on its own order and no other, no other order data changes, and the names shown are as written | `test_S_344_7_1_*` | 2026-12-01 pass |
 | S-344.7.2 | edge | A large upload (12,000 rows) with the base matcher and the new one → the same matches, with about the same time and memory | `test_S_344_7_2_*` | 2026-12-01 pass |
+
+## Slice 343 – Copy a page's or ad group's values
+
+As staff, I want to copy the values of a page or ad group and paste them in the right fields of another, so that I don't retype them and no value goes to the wrong field.
+
+Slice 343: 43 cases. Spec: `docs/specs/343-copy-chatbot-values.md` with amendments 1 to 3. "Server" is `CopyValuesServerTest` (99 tests), "screen" is `CopyValuesScreenTest` (87 tests, which run the page's whole script), and "browser" is `tests/perf/browser343.mjs`. Trusted: signed-in staff, for values they can already edit. Untrusted: clipboard text, names and values. Deliberate breaks are in the result.
+
+### S-343.1 Copy (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-343.1.1 | happy | Given a page or an ad group with a few values, when Copy is pressed, then its own saved values are copied with no request, a blank never takes the page's value, and the message counts the fields | screen `test_S_343_1_copy_takes_*`, browser | 2026-12-02 passed |
+| S-343.1.2 | negative | Given unsaved changes in that row (grid, a save in progress, an open editor or Edit), when Copy is pressed, then nothing is copied, the message says to save or cancel, and other rows can still be copied (7 kinds) | screen `test_S_343_1_unsaved_*` | 2026-12-02 passed |
+| S-343.1.3 | negative | Given a blocked or missing clipboard, then the message says so | screen `test_S_343_1_a_blocked_*`, browser | 2026-12-02 passed |
+| S-343.1.4 | edge | Given two Copy presses where the first fails late, then only the last one shows a message | screen `test_S_343_1_a_blocked_*` | 2026-12-02 passed |
+
+### S-343.2 The copy keeps exact values (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-343.2.1 | happy | Given every copyable field, also blank ones, then the one-line copy has each key and its exact value | screen `test_S_343_1_copy_takes_*` | 2026-12-02 passed |
+| S-343.2.2 | edge | Given line breaks, tabs, quotes, emoji, HTML, U+2028 and 14,000 × Ñ, then they're copied exactly and pasted in the target | screen `test_S_343_1_copy_takes_*`, `test_S_343_4_each_*` | 2026-12-02 passed |
+
+### S-343.3 What is never copied (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-343.3.1 | happy | Given built-in and custom content fields, then the server lists all of them for copying, also one that only looks like a system key (`ai_notes`) | server `test_S_343_3_the_list_*`, `test_S_343_3_every_system_key_*` | 2026-12-02 passed |
+| S-343.3.2 | negative | Given identity, connection, flow, ad, AI, status and automatic values, also system keys that look like columns, then none is copied | server `test_S_343_3_the_list_*`, `test_S_343_3_every_system_key_*`; screen `test_S_343_3_nothing_else_*` | 2026-12-02 passed |
+| S-343.3.3 | negative | Given a secret on one page, whatever its field is called, then Copy of that page and its groups leaves it out (not as a blank) and names it, however many there are, and other pages still copy that field | server `test_S_343_3_a_secret_saved_*` (2 fields), `test_S_343_3_a_group_value_*`; screen `test_S_343_3_a_secret_is_*`, `test_S_343_3_every_secret_field_*` | 2026-12-02 passed |
+| S-343.3.4 | edge | Given two active rows for one field where only the older one is secret, then the field is secret; a secret that's only in the history doesn't count | server `test_S_343_3_any_active_*` | 2026-12-02 passed |
+| S-343.3.5 | edge | Given a save, clear, Restore, Undo or reload, then the flag is right; after an unclear answer or an older list, the field may be out of date and isn't copied | server `test_S_343_5_every_save_*`; screen `test_S_343_3_flags_*` | 2026-12-02 passed |
+| S-343.3.6 | negative | Given a list that's loading, failed or lacks the new fields, or group values that may be old, then nothing is copied or pasted | screen `test_S_343_3_flags_*`, `test_S_343_3_without_*`, `test_S_343_3_group_values_*` | 2026-12-02 passed |
+
+### S-343.4 Paste in the Edit paste box (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-343.4.1 | happy | Given a copy of a page or group, when it's pasted in another page's or group's Edit, then each value goes to the same field with no AI, paste-map or column request, and the real server saves only those (6 pairs, all four directions) | screen `test_S_343_4_each_*`, browser | 2026-12-02 passed |
+| S-343.4.2 | negative | Given fields the target doesn't have, system keys or `__proto__`, then they're skipped and named, and no column is made | screen `test_S_343_4_fields_*` | 2026-12-02 passed |
+| S-343.4.3 | edge | Given a custom field that only one site has, then it's copied there and skipped on the other site | screen `test_S_343_4_a_custom_*` | 2026-12-02 passed |
+| S-343.4.4 | edge | Given text in the box and an AI mapping that's waiting or running, when a copy is pasted or dropped, then it replaces the text, and the late answer changes nothing and causes no script error | screen `test_S_343_4_a_copy_replaces_*` | 2026-12-02 passed |
+
+### S-343.5 Blanks, secret fields and Save (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-343.5.1 | happy | Given blanks in the copy, then they clear their fields whether the blanks box is on or off, and the old values and both counts are shown before Save | screen `test_S_343_4_each_*`, browser | 2026-12-02 passed |
+| S-343.5.2 | negative | Given Cancel, or a paste box that's emptied, then the fields are as they were and nothing is saved; a new paste replaces the old one | screen `test_S_343_5_cancel_*`, browser | 2026-12-02 passed |
+| S-343.5.3 | negative | Given one, several or all target fields secret or uncertain, and a different, blank or same value, then they never change, are named without their values and aren't counted, and the rest is pasted and saved; if all are skipped, nothing changes (40 cases, all four directions) | screen `test_S_343_5_secret_and_uncertain_*`, browser | 2026-12-02 passed |
+| S-343.5.4 | negative | Given an older value in a skipped field (typed before, pasted before or from a header paste), then Save never sends it, also after a second paste or an emptied box; a normal paste afterwards works as today (page and group) | screen `test_S_343_5_an_older_value_*`, browser | 2026-12-02 passed |
+| S-343.5.5 | negative | Given a pasted field that became secret or uncertain, even if its value didn't change, when Save is pressed, then nothing is saved, the field is named, and it's skipped when the copy is pasted again (page and group); after an unclear save, a page names the uncertain fields, and a group refuses the whole save | screen `test_S_343_5_a_pasted_field_*`, `test_S_343_5_the_check_at_paste_*` | 2026-12-02 passed |
+| S-343.5.6 | happy | Given a value the person typed, or set with a template, after the paste or without one, then it follows today's rules, also in a secret field (page and group) | screen `test_S_343_5_what_the_person_types_*` | 2026-12-02 passed |
+| S-343.5.7 | edge | Given a Restore while Edit is open, then the restored value stays after the paste box is emptied | screen `test_S_343_5_a_restore_*` | 2026-12-02 passed |
+| S-343.5.8 | edge | Given Windows line breaks that the browser changes by itself, then they don't count as a change after a copy, and a secret field's database row stays exactly the same | screen `test_S_343_5_line_breaks_*`, browser | 2026-12-02 passed |
+| S-343.5.9 | negative | Given values that changed after Edit was opened, then they aren't pasted over | screen `test_S_343_5_values_that_changed_*` | 2026-12-02 passed |
+
+### S-343.6 The checks of today (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-343.6.1 | negative | Given a copy for another item, then the item warning is shown and escaped; a group without an item uses its page's item | screen `test_S_343_6_another_item_*`, browser | 2026-12-02 passed |
+| S-343.6.2 | negative | Given a copied value that isn't an image link, then it's named and not saved, and the other fields are | screen `test_S_343_6_another_item_*` | 2026-12-02 passed |
+| S-343.6.3 | edge | Given an item field that's skipped, or becomes secret before Save, then the warning still works but doesn't show that item (page and group) | screen `test_S_343_6_the_item_warning_*`, browser | 2026-12-02 passed |
+| S-343.6.4 | happy | Given a saved paste, then the target keeps every setting that isn't content | screen `test_S_343_4_each_*` | 2026-12-02 passed |
+
+### S-343.7 Broken copies (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-343.7.1 | negative | Given a copy that's cut, changed, repeated, too large, from another version or mixed with other text, typed or pasted, then nothing changes, a clear message shows, and there's no AI or mapping (29 texts) | screen `test_S_343_7_*` | 2026-12-02 passed |
+| S-343.7.2 | edge | Given names like `<img>` or `__proto__`, then they can't do anything | screen `test_S_343_7_*`, `test_S_343_4_fields_*` | 2026-12-02 passed |
+
+### S-343.8 A copy is never saved as a reply (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-343.8.1 | negative | Given a copy pasted, dropped or typed by a keyboard in another place on the page, then it's stopped and a message says where to paste it | screen `test_S_343_8_a_copy_cannot_*`, browser (grid) | 2026-12-02 passed |
+| S-343.8.2 | negative | Given a copy that got into an editor without one of those events, also hidden with invisible characters or placed inside other text, then it isn't sent, and from the paste box there's no AI or mapping (7 hidden copies) | screen `test_S_343_8_a_copy_that_got_*`, `test_S_343_8_a_hidden_copy_*`, browser (paste box) | 2026-12-02 passed |
+| S-343.8.3 | negative | Given the marker at the start, or anywhere if "{" follows it, also with invisible characters, then every page and group save and Restore, both page settings saves, the page values API and page transfers refuse it, and nothing is written (22 texts) | server `test_S_343_8_a_value_*`, `test_S_343_8_an_old_version_*`, `test_S_343_8_the_page_values_api_*` | 2026-12-02 passed |
+| S-343.8.4 | negative | Given invalid bytes before the marker or between it and "{", then page and group saves and Restore, page settings and page transfers still refuse it (6 texts) | server `test_S_343_8_invalid_bytes_*` | 2026-12-02 passed |
+| S-343.8.5 | happy | Given text that only mentions the marker later on, then it saves (7 texts) and still goes to the AI; page settings takes the marker for other providers | server `test_S_343_8_text_that_only_*`, `test_S_343_8_text_with_invalid_bytes_*`, `test_S_343_8_page_settings_*`; screen `test_S_343_9_the_copy_buttons_*` | 2026-12-02 passed |
+| S-343.8.6 | edge | Given every Unicode code point before the marker and between it and "{", and over 4,000 mixed texts, then the page and the server give the same answer | screen `test_S_343_8_the_page_and_the_server_agree_*` | 2026-12-02 passed |
+| S-343.8.7 | edge | Given values without the marker, or that only mention it, then they get the same answer as on the base | server `test_S_343_8_every_value_*` | 2026-12-02 passed |
+| S-343.8.8 | edge | Given long values with up to 1,000,000 invisible characters or 100,000 markers, then the check is fast on the page and the server | server `test_S_343_8_a_long_value_*` (9 values); screen `test_S_343_8_the_page_and_the_server_agree_on_a_shared_*` | 2026-12-02 passed |
+
+### S-343.9 Everything else stays the same (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-343.9.1 | happy | Given the old code's list answer, then only `copy_fields` and `secret` are new, and no query is added | server `test_S_343_9_only_*`; `PagesListTimerTest`, `PagesListFastTest`, `ChatbotDataSpeedTest` | 2026-12-02 passed |
+| S-343.9.2 | happy | Given the AI paste and the header paste, then they work as before; the related tests for saving, Undo, History, Restore, Changes and the grid show no new failures | screen `test_S_343_9_the_copy_buttons_*`, the related tests (122 files), browser (Undo) | 2026-12-02 passed; the related tests 2026-12-01 passed |
+| S-343.9.3 | edge | Given a keyboard, or a phone with touch, then Copy works, stays inside its cell and adds no sideways scrolling, and Save stays within reach | screen `test_S_343_9_the_copy_buttons_*`, browser (1400 and 390 px) | 2026-12-02 passed |
+| S-343.9.4 | edge | Given columns named `constructor` and `__proto__`, then Copy, Edit, its counts and the group value editor use only the row's own value | screen `test_S_343_9_columns_named_*` | 2026-12-02 passed |

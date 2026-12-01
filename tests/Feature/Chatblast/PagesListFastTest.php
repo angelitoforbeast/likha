@@ -198,7 +198,7 @@ class PagesListFastTest extends ChatblastTestCase
             $base = BaseChatbotData::data(app(ChatbotController::class))->getContent();
             if ($round === 'cold') $this->cold();
             $this->fresh();
-            $this->assertSame($base, $this->getJson('/chatbot/data')->assertOk()->getContent(), $round);
+            $this->assertSame($base, BaseChatbotData::withoutCopyFields($this->getJson('/chatbot/data')->assertOk()->getContent()), $round);
         }
     }
 
