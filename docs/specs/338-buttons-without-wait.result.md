@@ -18,9 +18,58 @@
 
 A wire can't start from a button label, or be dropped on one. The rest of the card still accepts a wire. Dragging a label moves the card, and clicking or tapping it opens the step.
 
+## The first click always works (added after the review of `57642e9c`)
+
+**Cause.** There were two, and the base before spec 338 has the same code:
+1. Leaving a title, payload, link or message text field fires `change`, and that redrew all of that message's button controls. Pressing the mouse moves the focus, so this happened between the press and the release. The pressed button was replaced, so Chrome sent no click. With the keyboard, Tab lost its place for the same reason, and on the base Space could replace a title with a blank.
+2. The red notes also changed when a field was left. That moved everything below them, so a click there could miss. For example, after making a title empty, a click on the next message's `+ Quick reply` or `Remove` was lost.
+
+**Fix (only in `editor.blade.php`).** The notes, the limits and which buttons are off now update **in place while the person types**. Leaving a field no longer changes the page. I chose this over holding back the redraw until the click is done. Holding it back wouldn't have kept the limits current, and it would need separate handling for mouse, touch and keys. There's no timer, so no click can be delayed, lost or repeated by one.
+
+| Control | Same problem? | Now |
+|---|---|---|
+| `+ Button`, `+ Quick reply` | Yes | The same buttons stay. Each click checks the limits again, adds one, and moves the focus to the new title |
+| `Remove button`, `Remove quick reply` | Yes | They stay while someone types. A click removes exactly that item, and a second event on one that's gone does nothing. The focus moves to the group around the buttons, so holding Enter can't press or type anything else |
+| Button Type list | Yes. The list was also replaced when its value changed, so it lost the focus | Only the payload or link field next to it is swapped. The list keeps the focus |
+| Message text | Yes, its `change` also redrew the controls | It updates the limits and notes on `input`, including when a variable is inserted |
+| The second message's `Remove` | Only because it moved | Nothing moves when a field is left |
+| `Done` | Not in the case checked (after making a title empty): it passed on both versions | No change |
+| The message's own Text/Image list, `+ Message`, Wait | Not by reading the code: typing doesn't replace them. Cause 2 could have moved them, and that's fixed. I didn't test them with real clicks | No change |
+
+The payload still follows the title by the same rule. It's read again when a field is left, without changing the page. **What staff will notice:** red notes now appear and go away while they type. For example, a link shows its note until it's a valid https:// link. After adding something, they can type its title right away. On a phone, that may also open the keyboard.
+
+**Red on `57642e9c`'s product files:** 8 of the 8 tests written first failed, and the other 16 passed (24 tests, 143 assertions). **Green:** 25 passed, 204 assertions, none skipped. The 25th, 11_4_b, is a guard for the payload rule that was added with the fix. It also passed on the old file.
+
+| Case | Red result |
+|---|---|
+| S-338.11.1, 11.2 | The first click after typing was lost |
+| S-338.11.3 | The click on Remove was lost |
+| S-338.11.4 | The pressed Type list had been replaced |
+| S-338.11.5 | Two events on one Remove removed two buttons, and two on the last quick reply crashed |
+| S-338.11.6 | At 641 characters, `+ Button` was still on, with no reason shown |
+| S-338.11.7 | The focus didn't go to the new title |
+| S-338.11.8 | The notes didn't change until the field was left |
+
+**Breaking the fix on purpose:** all 8 breaks failed their tests, and the file was restored byte for byte. They were: a gone Remove that still acts; no limit check at the click; not reading the payload rule again; text that doesn't update the limit; notes that wait until the field is left; no focus on the new title; no focus move after Remove; and redrawing again when a field is left.
+
+**Chrome, with real input straight after typing** (mouse press and release, touch, or Tab then Enter or Space, with nothing in between):
+
+| Code | Result of the full browser check (80 checks) |
+|---|---|
+| `57642e9c`'s editor file | **36 passed, 44 failed.** The 32 earlier checks passed. The other 4 that passed were `Done` and "nothing saved, no script error", each by mouse and touch. All the other new checks failed |
+| The fix | **80 passed, 0 failed** |
+
+With the keyboard, every add and remove was also tried with Enter held down (5 repeats): each happened once, and nothing was typed into the message. At 641 characters, `+ Button` is off, shows why, and adds nothing. At 640, the first click adds one.
+
+**Not fixed, on purpose:** a double-click is two clicks. If staff click a spot twice, the second click can land on whatever has moved there, as before.
+
+**Related tests on the fix:** this slice, both button editor files and the flow editor, graph, publish, Webhook, Upload and encode builder files, run one at a time: 17 files passed, 158 tests, none skipped. I didn't rerun the send, tap and sequence files. Their code hasn't changed since the 44-file run below.
+
+**Screenshots:** 5 of the 7 are byte for byte the same. I looked at the new versions of 3 and 7, and the only difference I saw was the "Draft saved" time. So the files didn't change.
+
 ## What changed
 
-- `resources/views/chatbot/editor.blade.php`: the card rows, notes, removed-wire message, drop check and styles. Wait no longer turns on by itself.
+- `resources/views/chatbot/editor.blade.php`: the card rows, notes, removed-wire message, drop check and styles. Wait no longer turns on by itself. The click fix described above is also here.
 - `public/js/chatbot-buttons.js`: `cardRows` (the order of exits and labels) and `droppedWires`. `tapPorts` now treats a title of only spaces as empty. `needsWait` is still there, but only decides whether to show the notes.
 - **No other product file changed.** `ports()` and the saved flow format are the same. Nothing changed in `FlowGraph`, `FlowEngine`, sending, taps or Publish. Wire positions use the existing code, which measures each card after it's drawn, so the taller cards work.
 - Test tools (not product code): `tests/perf/Seed338Test.php`, `serve338.php` and `browser338.mjs`. The seeder isn't in a test suite, and only runs on its own new, empty SQLite file.
@@ -29,7 +78,7 @@ A wire can't start from a button label, or be dropped on one. The rest of the ca
 
 ### New tests: red, then green
 
-Final test file, old product files: **16 tests, 13 failed, 3 passed** (the guards). With the change: **16 passed, 111 assertions, none skipped**. After that red run, the test helper changed in one way (how it looks for Node, explained under "Mistakes"). No test or expected result changed. They run the real page's script and the real `chatbot-buttons.js` in node, with a small stand-in for the browser's page.
+This section and the browser section below are about release 1 at `57642e9c`, before the click fix above. Final test file then, old product files: **16 tests, 13 failed, 3 passed** (the guards). With the change: **16 passed, 111 assertions, none skipped**. After that red run, the test helper changed in one way (how it looks for Node, explained under "Mistakes"). No test or expected result changed. They run the real page's script and the real `chatbot-buttons.js` in node, with a small stand-in for the browser's page.
 
 | Case | Red result on the old code | Green |
 |---|---|---|
@@ -74,11 +123,11 @@ Final code: all 5 breaks failed their tests again, after `TAP_NOTE` was moved. T
 
 `ChatbotButtonPortsEditorTest::test_S_237_1_4_editor…` **didn't need to change.** The line that it checks is still there, so its expected result is the same: `graph.edges = graph.edges.filter(e => e.from !== editing.n.id || keep.includes(e.port));`.
 
-Related test files, run one at a time on the final code: **44 files passed and none failed: 491 tests, 490 passed and 1 skipped.** The skipped test is `SequenceReRunTest::test_14_mysql_only…`. It only runs on MySQL, and its file hasn't changed. The run covers this slice, all the button and tap files, the flow editor, graph, publish, wait, Upload, Webhook and encode builder files, and every Chatblast file with "Sequence" in its name. PHPUnit's deprecation notices didn't fail any file. I didn't check whether the old code gives the same notices.
+Related test files, run one at a time on the code at `57642e9c`: **44 files passed and none failed: 491 tests, 490 passed and 1 skipped.** The skipped test is `SequenceReRunTest::test_14_mysql_only…`. It only runs on MySQL, and its file hasn't changed. The run covers this slice, all the button and tap files, the flow editor, graph, publish, wait, Upload, Webhook and encode builder files, and every Chatblast file with "Sequence" in its name. PHPUnit's deprecation notices didn't fail any file. I didn't check whether the old code gives the same notices.
 
 ## Browser check
 
-Final code: **32 checks passed and 0 failed.** The screenshots are from this run.
+At `57642e9c`: **32 checks passed and 0 failed.** The screenshots are from this run. With the click fix: **80 passed and 0 failed** (above).
 
 I used the installed Chrome (headless), a local server on 127.0.0.1:8338, a throwaway SQLite database and made-up flows. Every other host was blocked. The page asked for only one, the Tailwind CDN, and the check answered it locally. The check uses real mouse, touch and keyboard events, except for the button Type list, where it sets the value and sends a change event. It reads saved flows from SQLite.
 
@@ -107,7 +156,7 @@ All of them show made-up data, and only the page. I looked at each one.
 
 ## The reviewer's six points
 
-1. **Adding never turns Wait on: true.** The limits haven't changed. **There's an existing problem in the base too:** after typing a title, the first click on `+ Button` or `+ Quick reply` can be lost, because leaving the field redraws the buttons. A second click works. I ran the same browser steps on the old product files, and they failed at the same click, on `+ Button`. I didn't test `+ Quick reply` the same way, but it's redrawn by the same code. The point says these buttons must work exactly as they do now, so **I didn't fix this**. It does affect the owner's rule that staff can always add a button, so it needs its own decision.
+1. **Adding never turns Wait on: true.** The limits haven't changed. **The first click on `+ Button` and `+ Quick reply` now also works right after typing.** I found this problem at `57642e9c`, and the base has it too. It's fixed, as described above.
 2. **Everything is always on the card: true**, with one limit. A very wide title on a **Wait-on exit** is still shortened with "…", as before. The complete title is in the form. Labels without exits wrap instead.
 3. **Nothing can be connected that doesn't work: true for Wait off.** **It isn't fully true for Wait on in a sequence.** Those exits can still be connected, as before, but a tap there goes to the main flow. The form now says so, but the card doesn't: it can't tell whether the flow is in a sequence, and finding out would need another product file. The notes describe what happens when the bot runs. If the page is Off or the bot is paused, a tap starts nothing. Also, the existing "Postback (a tap is a reply)" option and the Publish message about taps starting from Start haven't changed. With Wait off, that Publish message leaves out that a tap may answer a waiting question. Fixing that needs `FlowGraph`, which had to stay the same.
 4. **No silent loss: true for Done.** It covers every type of step. Undo has 100 steps and is lost on a reload, as before. Drawing a new wire from a connected exit still replaces its old wire without a message, as before: that isn't Done. A wire whose exit no longer exists is still removed by Done, and is now named. Old flows save the same, but cards with buttons and Wait off are taller, so **they may overlap steps placed close below them**. Staff can move them or use Arrange. Nothing moves by itself.
@@ -133,10 +182,10 @@ Read-only at `e8d6ab00`. Its folder is unchanged.
 
 - **`chatbot-buttons.js`, the layout, the test harness and `ChatbotButtonsEditorTest.php` are the same** as on Likha before this change.
 - **`editor.blade.php`:** the differences are at base lines 189, 218-219, 243-244, 962-965, 967-978 and 987. They're the encode step's labels, ports, text and form, and one Webhook note. The closest changed lines are the card rows (after 273), and Done (after 999 and 1001).
-- **Conflicts:** a `git merge-file` check, with its output in a temporary folder, had **none in either product file**. The editor merge adds exactly Likha's lines, and none of Likha's `encodeWait`, `wait_result` or `timeout`. The first version had one conflict: `TAP_NOTE` was right below the different `PORT_LABEL` line (189). That's why I moved it.
+- **Conflicts:** a `git merge-file` check, with its output in a temporary folder, had **none in either product file**. The editor merge adds exactly Likha's lines, and none of Likha's `encodeWait`, `wait_result` or `timeout`. I ran it again with the click fix, writing only to my own folder, and the result was the same. The first version had one conflict: `TAP_NOTE` was right below the different `PORT_LABEL` line (189). That's why I moved it.
 - **A cherry-pick will conflict in `qa/stories.md`.** Slice 338 is at the end of that file, and the two sites' slices are different. Add slice 338 and the S-229.4.5 change by hand. The other files are new, or are the same there.
 - **Cherry-pick the release 1 commits only,** in order, starting with the red tests. Read the whole diff, and check for the three encode terms above. This check doesn't prove a full cherry-pick, or that Incepxion works.
-- **Test there,** on its own vendor: the red tests on its code before the change, then all 16 tests with **none skipped**. Also run the button, tap, editor, draft/publish, Upload and Webhook tests, plus its own encode builder tests. Then run the browser check on its page. Look especially at the encode step's `next` and `failed` exits, the Arrange order, wires on taller cards, and the removed-wire message for an encode step. `EncodeWaitBuilderTest` covers code that only Likha has, so don't copy it.
+- **Test there,** on its own vendor: the red tests on its code before the change, then all 25 tests with **none skipped**. Also run the button, tap, editor, draft/publish, Upload and Webhook tests, plus its own encode builder tests. Then run the browser check on its page. Look especially at the encode step's `next` and `failed` exits, the Arrange order, wires on taller cards, and the removed-wire message for an encode step. `EncodeWaitBuilderTest` covers code that only Likha has, so don't copy it.
 
 ## Merge danger
 
@@ -151,7 +200,7 @@ Read-only at `e8d6ab00`. Its folder is unchanged.
 2. That command also waited for input until I stopped it. It didn't change the worktree.
 3. My first related-test run was still going after I stopped its task: only the outer shell had ended. I checked that PID 130496's full command line was exactly my script, then stopped only that process and its children. `taskkill` couldn't stop one child, but it had ended when I checked. I didn't count that run.
 4. In that run, **3 of the 16 new tests were skipped** because the helper couldn't find Node. I couldn't reproduce it: three more checks found Node. I don't know why it happened. The helper now checks for Node once, with up to three tries. After it finds Node, a later failure fails the test instead of skipping it. Runs that count had no skips in the new tests.
-5. Some tests and browser steps needed fixes before their results counted. Two red tests crashed first, one read a value that the test page doesn't have, and the test flow wasn't published. In the browser check, I had to leave the title field before clicking `+ Button` (point 1), put a covered card back, and scroll to the map. A command that was too long for Windows never ran, so I wrote the file another way. Some small edit scripts stopped because of a backslash, so I changed how I made those edits.
+5. Some tests and browser steps needed fixes before their results counted. Two red tests crashed first, one read a value that the test page doesn't have, and the test flow wasn't published. In the browser check, I had to leave the title field before clicking `+ Button` (that was the lost click, now fixed and checked without leaving the field), put a covered card back, and scroll to the map. A command that was too long for Windows never ran, so I wrote the file another way. Some small edit scripts stopped because of a backslash, so I changed how I made those edits.
 
 ## Denied, and clean-up
 
