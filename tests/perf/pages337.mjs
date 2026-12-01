@@ -10,6 +10,7 @@
 //   node tests/perf/pages337.mjs one <cold|expired|repeat> <loads>
 //   node tests/perf/pages337.mjs five <cold|expired> <runs of five people> [--hold=stats|checks]   (--hold: that part takes 20 s more)
 //   node tests/perf/pages337.mjs slow <seconds per uncached page> <people> <runs>
+//   node tests/perf/pages337.mjs preload <seconds> <people> <runs>    each preload() of a new ads request that isn't cached takes that much longer
 //   node tests/perf/pages337.mjs lock <runs>            two pages have a 25 s lock that nobody releases
 //   node tests/perf/pages337.mjs delay <rounds>         the first answer with a 5 s step
 //   node tests/perf/pages337.mjs report
@@ -96,7 +97,7 @@ class Pool {
 /** One person opens the page: the first list, then ListParts until no value says Calculating... (the missing Checks are not run). */
 async function person(pool, t0, opts) {
     const now = () => performance.now() - t0, sent = [], answers = {};
-    let queueAt = null, done;
+    let queueAt = null, slept = 0, done;
     const first = await pool.request({what: 'first'});
     const firstAt = now(), pages = first.list.map(([p]) => p), ad = first.list.filter(([, reply]) => reply === 'ad').map(([p]) => p);
     const screen = new Set(pages.slice(0, ON_SCREEN)), shown = new Map();
@@ -105,7 +106,8 @@ async function person(pool, t0, opts) {
         ask: (part, names, signal) => {
             sent.push([now(), part]);
             return Promise.race([
-                pool.request({what: part, pages: names, ...(opts.hold === part ? {hold: HOLD} : {}), ...(opts.slow ? {slow: opts.slow} : {})}).then(r => {
+                pool.request({what: part, pages: names, ...(opts.hold === part ? {hold: HOLD} : {}), ...(opts.slow ? {slow: opts.slow} : {}), ...(opts.preload ? {preload: opts.preload} : {})}).then(r => {
+                    slept += r.slept || 0;
                     if (part === 'new_ads') for (const a of Object.values(r.answer || {})) answers[a.status] = (answers[a.status] || 0) + 1;
                     return {ok: r.status === 200, status: r.status, data: r.answer};
                 }),
@@ -128,7 +130,7 @@ async function person(pool, t0, opts) {
     await finished;
     const all = now(), s = parts.state;
 
-    return {first: firstAt, all, sent, answers, shown: Object.fromEntries(shown), queueAt, adPages: ad.length,
+    return {first: firstAt, all, sent, answers, slept, finished: shown.size, shown: Object.fromEntries(shown), queueAt, adPages: ad.length,
         unavailable: [...s.ads.values()].filter(v => v === 'failed').length, failedParts: ['stats', 'checks'].filter(p => s[p] === 'failed'), gap: s.gap};
 }
 
@@ -169,7 +171,7 @@ async function run({old, pool, monitor}, code, count, state, opts = {}) {
     }));
     await use.idle();
     const connections = (await monitor.do({do: 'connections'})).max - 1; // without the monitor's own
-    const row = {code, count, state, hold: opts.hold || '', slow: opts.slow || 0, lock: opts.lock ? opts.lock.length : 0, first: people.map(p => p.first), all: people.map(p => p.all),
+    const row = {code, count, state, hold: opts.hold || '', slow: opts.slow || 0, preload: opts.preload || 0, lock: opts.lock ? opts.lock.length : 0, first: people.map(p => p.first), all: people.map(p => p.all),
         most: use.most, connections, waitedForWorker: use.waited};
     if (code === 'new') {
         const calculated = (await pool.every({do: 'calculated'})).flatMap(r => r.list).sort((x, y) => x[1] - y[1]);
@@ -178,13 +180,13 @@ async function run({old, pool, monitor}, code, count, state, opts = {}) {
         const answers = {};
         for (const p of people) for (const [k, n] of Object.entries(p.answers)) answers[k] = (answers[k] || 0) + n;
         const times = p => p.sent.map(([t]) => t);
-        Object.assign(row, {calculated: calculated.length, overlaps, answers, unavailable: people.map(p => p.unavailable), failedParts: people.flatMap(p => p.failedParts), gaps: people.filter(p => p.gap).length,
+        Object.assign(row, {calculated: calculated.length, overlaps, answers, finished: people.map(p => p.finished), adPages: people.map(p => p.adPages), slept: people.map(p => p.slept), unavailable: people.map(p => p.unavailable), failedParts: people.flatMap(p => p.failedParts), gaps: people.filter(p => p.gap).length,
             requests: people.map(p => p.sent.length), in60: Math.max(...people.map(p => in60(times(p)))), in60OneLogin: in60(people.flatMap(times)), queueStarted: people.filter(p => p.queueAt !== null).length,
             ...(opts.lock ? {locked: people.map(p => opts.lock.map(x => p.shown[x] ?? null))} : {})});
     }
     appendFileSync(results, JSON.stringify(row) + '\n');
-    console.error(`${code} x${count} ${state}${row.hold ? ' hold ' + row.hold : ''}${row.slow ? ' slow ' + row.slow : ''}${row.lock ? ' lock' : ''}: first ${row.first.map(Math.round)}; all ${row.all.map(Math.round)}`
-        + (code === 'new' ? `; unavailable ${row.unavailable}; answers ${JSON.stringify(row.answers)}` : ''));
+    console.error(`${code} x${count} ${state}${row.hold ? ' hold ' + row.hold : ''}${row.slow ? ' slow ' + row.slow : ''}${row.preload ? ' preload ' + row.preload : ''}${row.lock ? ' lock' : ''}: first ${row.first.map(Math.round)}; all ${row.all.map(Math.round)}`
+        + (code === 'new' ? `; finished ${row.finished} of ${row.adPages}; unavailable ${row.unavailable}; slow preloads ${row.slept}; requests ${row.requests}; answers ${JSON.stringify(row.answers)}` : ''));
 }
 
 const compare = async (count, state, runs, opts = {}) => {
@@ -219,7 +221,7 @@ function report() {
     const rows = existsSync(results) ? readFileSync(results, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
     const groups = new Map();
     for (const r of rows) {
-        const k = JSON.stringify([r.count + (r.count === 1 ? ' person' : ' people') + ', ' + r.state + (r.hold ? ', ' + r.hold + ' held for ' + HOLD + ' s' : '') + (r.slow ? ', ' + r.slow + ' s per uncached page' : '') + (r.lock ? ', two leftover locks' : ''), r.code]);
+        const k = JSON.stringify([r.count + (r.count === 1 ? ' person' : ' people') + ', ' + r.state + (r.hold ? ', ' + r.hold + ' held for ' + HOLD + ' s' : '') + (r.slow ? ', ' + r.slow + ' s per uncached page' : '') + (r.preload ? ', ' + r.preload + ' s more per uncached preload()' : '') + (r.lock ? ', two leftover locks' : ''), r.code]);
         if (!groups.has(k)) groups.set(k, []);
         groups.get(k).push(r);
     }
@@ -244,6 +246,7 @@ function report() {
                 + `${Math.min(...g.flatMap(r => r.requests))} to ${Math.max(...g.flatMap(r => r.requests))} | ${most('in60')} / ${most('in60OneLogin')} |`)
             + (total('waitedForWorker') ? ' waited for a free process: ' + total('waitedForWorker') : ''));
     }
+    for (const r of rows.filter(r => r.preload)) console.log(`\nSlow preload(), ${r.count} at once: new ads finished ${r.finished.join(', ')} (of ${r.adPages.join(', ')}); Unavailable ${r.unavailable.join(', ')}; requests ${r.requests.join(', ')}; slow preloads ${r.slept.join(', ')}; every value after ${r.all.map(f).join(', ')} ms`);
     const locked = rows.filter(r => r.locked);
     if (locked.length) console.log('\nThe two pages with a leftover 25 s lock were shown after (ms): ' + locked.map(r => r.locked.map(p => p.map(v => v === null ? 'never' : f(v)).join(' and ')).join('; ')).join(' | '));
 }
@@ -251,8 +254,8 @@ function report() {
 const [cmd, x, y, z] = args;
 const run1 = {
     one: () => compare(1, x, Number(y)), five: () => compare(5, x, Number(y), {hold: option('hold')}),
-    slow: () => only(Number(y), 'cold', Number(z), {slow: Number(x)}), lock: () => only(1, 'cold', Number(x), ads => ({lock: [ads[10], ads[40]]})),
+    slow: () => only(Number(y), 'cold', Number(z), {slow: Number(x)}), preload: () => only(Number(y), 'cold', Number(z), {preload: Number(x)}), lock: () => only(1, 'cold', Number(x), ads => ({lock: [ads[10], ads[40]]})),
     delay: () => delay(Number(x)), report: async () => report(),
 }[cmd];
-if (!run1) { console.log('one <cold|expired|repeat> <loads> | five <cold|expired> <runs> [--hold=part] | slow <seconds> <people> <runs> | lock <runs> | delay <rounds> | report'); process.exit(1); }
+if (!run1) { console.log('one <cold|expired|repeat> <loads> | five <cold|expired> <runs> [--hold=part] | slow <seconds> <people> <runs> | preload <seconds> <people> <runs> | lock <runs> | delay <rounds> | report'); process.exit(1); }
 run1().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

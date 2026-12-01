@@ -212,6 +212,34 @@ class PagesScreenFixesTest extends PagesScreenTestCase
         }
     }
 
+    public function test_S_337_N3_a_check_that_ends_during_the_retry_after_a_429_starts_no_other(): void
+    {
+        $got = $this->run2(<<<'JS'
+            const S = start(), pages = ['A', 'B', 'C', 'D', 'E'];
+            await shown(S, row('X', 'ad'), ...pages);
+            await part(S, 'stats').answer(stats(1, 'X', ...pages));
+            await part(S, 'checks').answer({X: good, ...all(null, ...pages)});
+            await S.advance(50);
+            for (let i = 0; i < 2; i++) { await part(S, 'new_ads').answer({X: {status: 'failed'}}); await S.advance(5000); }
+            const check = p => S.sent.find(s => s.path === '/chatbot/check' && s.page === p), started = autoChecks(S);
+            // A and B run during the whole hold: the old queue still has its pages when the Retry clears the hold.
+            S.row('X').querySelector('[data-retry]').click();
+            await S.settle();
+            await part(S, 'new_ads').answer({}, 429);
+            await S.advance(50);
+            S.row('X').querySelector('[data-retry]').click();
+            await S.settle();
+            await check('A').answer({page: 'A', ...good});
+            await check('B').answer({page: 'B', ...good});
+            await S.advance(50);
+            const during = autoChecks(S);
+            await part(S, 'new_ads').answer({X: ok(1)});
+            await S.advance(50);
+            out({started, during, after: autoChecks(S)});
+            JS);
+        $this->assertSame([['A', 'B'], ['A', 'B'], ['A', 'B', 'C', 'D']], [$got['started'], $got['during'], $got['after']]);
+    }
+
     // Item 5 (N4)
 
     public function test_S_337_N4_a_failed_page_made_page_based_takes_its_retry_line_with_it(): void
@@ -247,10 +275,15 @@ class PagesScreenFixesTest extends PagesScreenTestCase
             const dropped = T.$('list-parts').textContent;
             // Another page that becomes Ad-based later wasn't retried by anyone: no line.
             await reply(T, 'Y', 'ad');
-            out({before, after, waiting, dropped, other: [T.ads('Y'), T.$('list-parts').textContent]});
+            const other = [T.ads('Y'), T.$('list-parts').textContent];
+            // The old answer repaints the lines while that page still waits.
+            await part(T, 'new_ads').answer({X: {status: 'failed'}});
+            await T.advance(50);
+            out({before, after, waiting, dropped, other, later: [T.ads('Y'), T.$('list-parts').textContent]});
             JS);
         $this->assertSame([true, ['', true]], [$got['before'], $got['after']]);
         $this->assertSame(['New ads of some pages: Calculating...', '', ['New ads: Calculating...', '']], [$got['waiting'], $got['dropped'], $got['other']]);
+        $this->assertSame(['New ads: Calculating...', ''], $got['later']);
     }
 
     /** @return array<string, array{0: int, 1: array<int, string>}> */

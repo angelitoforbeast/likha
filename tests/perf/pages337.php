@@ -126,8 +126,25 @@ DB::listen(function ($e) use (&$queries) { $queries[] = [$e->sql, $e->time, $e->
 // The new ads calculations of this process: [page, start, end], to see if two processes ever calculate one page at once.
 // $slow->s: how long a page takes that isn't in the cache of seen ads yet (a slow database, without its load).
 $calculated = new ArrayObject;
-$slow = (object) ['s' => 0.0];
+// $slow->preload: how much longer a preload() of a new ads request takes when a page's settings aren't in the shared cache
+// ($slow->slept: how often). preload() never fills that cache, so it can happen in every request.
+$slow = (object) ['s' => 0.0, 'preload' => 0.0, 'slept' => 0];
 if ($new) {
+    $app->scoped(PageSettings::class, fn () => new class($slow) extends PageSettings
+    {
+        public function __construct(private stdClass $slow)
+        {
+        }
+
+        public function preload(array $pages): void
+        {
+            if ($this->slow->preload > 0 && array_filter($pages, fn ($p) => !Cache::has(self::cacheKey($p)))) {
+                $this->slow->slept++;
+                usleep((int) ($this->slow->preload * 1e6));
+            }
+            parent::preload($pages);
+        }
+    });
     $app->bind(AdGroups::class, fn ($app) => new class($app->make(PageSettings::class), $calculated, $slow) extends AdGroups
     {
         public function __construct(private PageSettings $own, private ArrayObject $calculated, private stdClass $slow)
@@ -225,6 +242,8 @@ if ($cmd === 'worker') {
                 'connections' => ['max' => (int) DB::selectOne("SHOW GLOBAL STATUS LIKE 'Max_used_connections'")->Value],
                 'request' => (function () use ($in, $request, $slow) {
                     $slow->s = (float) ($in['slow'] ?? 0);
+                    $slow->preload = $in['what'] === 'new_ads' ? (float) ($in['preload'] ?? 0) : 0.0;
+                    $slow->slept = 0;
                     if ($in['hold'] ?? 0) {
                         DB::select('SELECT 1'); // a request that hangs has its connection open
                         usleep((int) ($in['hold'] * 1e6));
@@ -236,7 +255,7 @@ if ($cmd === 'worker') {
                     $list = $in['what'] === 'first' ? array_map(fn ($x) => [$x['page'], $x['reply']], json_decode($r['body'], true)['rows']) : null;
                     unset($r['body']);
 
-                    return $r + ['answer' => $body, 'list' => $list];
+                    return $r + ['answer' => $body, 'list' => $list, 'slept' => $slow->slept];
                 })(),
             });
         } catch (Throwable $e) {

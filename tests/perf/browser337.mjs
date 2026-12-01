@@ -33,19 +33,27 @@ const CSS = `*{box-sizing:border-box}body{margin:0;font:14px system-ui;color:#11
 // Before the page's own scripts: later parts (and automatic Checks) wait until they are let through, and every call is listed.
 const HOLD = `(() => {
     const real = window.fetch.bind(window), waiting = [];
-    window.__t = {mode: {stats: 'hold', checks: 'hold', new_ads: 'hold', check: 'hold', post: 'pass'}, answer: {}, calls: [], posts: [],
+    window.__t = {mode: {list: 'pass', stats: 'hold', checks: 'hold', new_ads: 'hold', check: 'hold', post: 'pass'}, answer: {}, calls: [], posts: [],
         set(mode) { Object.assign(this.mode, mode); for (const w of waiting.splice(0)) w(); }, waiting: () => waiting.length};
     window.fetch = async (u, o = {}) => {
         if ((o.method || 'GET') === 'POST') __t.posts.push([new URL(u, location.href).pathname, o.body]);
-        // A person's Check again (POST /chatbot/check) that the server can't answer.
+        // A person's Check again (POST /chatbot/check): a made-up answer, or one that the server can't give.
+        if ((o.method || 'GET') === 'POST' && new URL(u, location.href).pathname === '/chatbot/check' && __t.mode.post === 'answer') return new Response(JSON.stringify(__t.answer.post), {status: 200, headers: {'Content-Type': 'application/json'}});
         if ((o.method || 'GET') === 'POST' && new URL(u, location.href).pathname === '/chatbot/check' && __t.mode.post === 'fail') return new Response('{"message":"made-up failure"}', {status: 500});
         const q = new URL(u, location.href), what = q.pathname === '/chatbot/data/extra' ? q.searchParams.get('part') : q.pathname === '/chatbot/check' && (o.method || 'GET') === 'GET' ? 'check' : null;
         __t.calls.push(what || q.pathname + q.search);
+        // The list is asked for at once, and its answer waits: what it says is from before any later edit.
+        if (q.pathname === '/chatbot/data' && __t.mode.list === 'hold') {
+            const res = await real(u, o);
+            while (__t.mode.list === 'hold') await new Promise(ok => waiting.push(ok));
+            return res;
+        }
         if (!what) return real(u, o);
         while (__t.mode[what] === 'hold') {
             await new Promise((ok, no) => { waiting.push(ok); o.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))); });
         }
         if (__t.answer[what]) return new Response(JSON.stringify(__t.answer[what]), {status: 200, headers: {'Content-Type': 'application/json'}});
+        if (__t.mode[what] === '429') return new Response('{"message":"made-up limit"}', {status: 429});
         return __t.mode[what] === 'fail' ? new Response('{"message":"made-up failure"}', {status: 500}) : real(u, o);
     };
 })();`;
@@ -230,7 +238,60 @@ async function main() {
     check('Select all during a reload with a Check filter on: only the pages that matched', JSON.stringify(before7) === JSON.stringify([ALL[0], ALL[5]]) && JSON.stringify(during7) === JSON.stringify(before7)
         && picked7.apply === 'Apply to 2 selected' && JSON.stringify(picked7.ticked.sort()) === JSON.stringify([ALL[0], ALL[5]]), [before7, during7, picked7]);
 
-    const errors = [page, failed, phone, edit, dlg, broken, filter].flatMap(p => p.errors).filter(e => !/tailwind|alpine/i.test(e));
+    // 8. Amendment 2 (N1): paste, Save, the pencil and a typed link, and then the list arrives before the link's autosave.
+    const nested = await open();
+    const LINK = 'Perf Page 002', NOCHECK = 'Perf Page 004';
+    await nested.ev(`(() => { __t.answer.checks = ${canned(i => i === 3 ? null : result('ok'))}; __t.set({stats: 'pass', checks: 'pass', new_ads: 'pass'}); return true; })()`);
+    await nested.waitFor(`${row(LINK)}.querySelector('td[data-check]').innerText.includes('Check again') && ![...document.querySelectorAll('[data-new-ads]')].some(e => e.textContent)`, 120000);
+    await nested.ev(`(() => { __t.set({list: 'hold'}); __t.calls.length = 0; __t.posts.length = 0; const td = ${row(PAGE)}.querySelector('td[data-key="quantity"]'); td.click();
+        const data = new DataTransfer(); data.setData('text/plain', String(Date.now() % 90 + 2)); td.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); document.querySelector('#bar-save').click(); return true; })()`);
+    await nested.waitFor(`__t.calls.some(c => String(c).startsWith('/chatbot/data?')) && __t.waiting() > 0`, 60000);
+    const at8 = nested.errors.length;
+    await nested.ev(`(() => { __t.posts.length = 0; ${row(LINK)}.querySelector('td[data-key="picture"] .cb-edit').click(); return true; })()`);
+    await nested.send('Input.insertText', {text: 'https://example.test/typed-before-the-list.jpg'});
+    const typed8 = await nested.ev(`(() => { const a = document.activeElement, r = {tag: a.tagName, value: a.value, posts: __t.posts.filter(([p]) => p === '/chatbot/cell').length};
+        __t.blurs = 0; a.addEventListener('blur', () => { __t.blurs++; __t.blurConnected = a.isConnected; }); __t.answer.check = ${JSON.stringify(result('ok'))}; __t.set({list: 'pass', check: 'pass'}); return r; })()`);
+    await nested.waitFor(`__t.posts.some(([p, b]) => p === '/chatbot/cell' && b.includes('typed-before-the-list')) && __t.calls.includes('stats') && __t.calls.includes('checks')`, 20000).catch(() => {});
+    await nested.waitFor(`__t.calls.includes('check') && !/Calculating|Checking/.test(document.querySelector('#cb-table').innerText)`, 120000).catch(() => {});
+    const done8 = await nested.ev(`({post: __t.posts.filter(([p, b]) => p === '/chatbot/cell' && b.includes('typed-before-the-list')).length, calls: __t.calls.filter(c => ['stats', 'checks', 'new_ads', 'check'].includes(c)),
+        left: (document.querySelector('#cb-table').innerText.match(/Calculating/g) || []).length, unavailable: (document.querySelector('#cb-table').innerText.match(/Unavailable/g) || []).length,
+        auto: ${row(NOCHECK)}.querySelector('td[data-check]').innerText, ads: ${row(AD)}.querySelector('[data-ag-toggle]').innerText, blurs: __t.blurs, blurConnected: __t.blurConnected})`);
+    const errors8 = nested.errors.splice(at8), expected8 = errors8.filter(e => /NotFoundError/.test(e) && /no longer a child|not a child/.test(e));
+    console.log('     N1 in this Chrome: ' + JSON.stringify({blurs: done8.blurs, stillInThePageAtTheBlur: done8.blurConnected ?? null, errors: errors8.map(e => e.split('\n')[0])}));
+    check('a link typed when the list arrives: the edit is sent, stats, checks and new ads are asked for, and Check, new ads and the automatic Check finish', typed8.tag === 'INPUT' && typed8.value.includes('typed-before')
+        && typed8.posts === 0 && done8.post === 1 && ['stats', 'checks', 'new_ads', 'check'].every(c => done8.calls.includes(c)) && done8.left === 0 && done8.unavailable === 0 && done8.auto.includes('All values pass')
+        && /\d+ new/.test(done8.ads), [typed8, done8]);
+    check('that page: no error except the one that the nested render gives at base too', errors8.length === expected8.length && expected8.length <= 1, errors8);
+    await shot(nested, '337-7-link-typed-when-the-list-arrives.png');
+
+    // 9. Amendment 2 (N5): the popup is open only because Check again in it has the focus, and the cell is painted again.
+    const focus = await open();
+    await focus.ev(`(() => { __t.answer.checks = ${canned(() => result('x', ['Missing: Price', 'Missing: Landing page']))}; __t.set({checks: 'pass', stats: 'pass'}); return true; })()`);
+    await focus.waitFor(`${row(PAGE)}.querySelector('[data-chk="again"]') !== null`, 60000);
+    const popup = `(() => { const td = ${row(PAGE)}.querySelector('td[data-check]'), pop = td.querySelector('.cb-chk-pop'), a = document.activeElement;
+        return {chk: a.dataset.chk || a.tagName, inCell: td.contains(a), shown: !!pop && getComputedStyle(pop).display !== 'none', open: !!td.querySelector('.cb-chk-open'), hover: td.matches(':hover'), inPopup: !!a.closest('.cb-chk-pop')}; })()`;
+    // As the keyboard does it: the toggle shows the popup by its focus, and Tab goes into it.
+    await focus.ev(`${row(PAGE)}.querySelector('[data-chk="toggle"]').focus()`);
+    for (let i = 0; i < 5 && (await focus.ev(popup)).chk !== 'again'; i++) {
+        await focus.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9});
+        await focus.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9});
+    }
+    const p1 = await focus.ev(`(() => { window.__again = document.activeElement; return ${popup}; })()`);
+    // A 429 on the new ads starts a hold, which paints every Check cell again.
+    await focus.ev(`(() => { __t.set({new_ads: '429'}); return true; })()`);
+    await focus.waitFor('!window.__again.isConnected', 20000).catch(() => {});
+    const p2 = await focus.ev(`({...${popup}, replaced: !window.__again.isConnected})`);
+    // Enter on it, as the keyboard does: "Checking…" has no such control, so the cell has the focus until the result is there.
+    await focus.ev(`(() => { window.__again = document.activeElement; __t.mode.post = 'answer'; __t.answer.post = {page: '${PAGE}', ...${JSON.stringify(result('x', ['Missing: Price']))}}; document.activeElement.click(); return true; })()`);
+    await focus.waitFor(`!window.__again.isConnected && ${row(PAGE)}.querySelector('[data-chk="again"]') !== null`, 20000).catch(() => {});
+    const p3 = await focus.ev(`({...${popup}, replaced: !window.__again.isConnected})`);
+    console.log('     N5 in this Chrome: before ' + JSON.stringify(p1) + ', after the repaint ' + JSON.stringify(p2) + ', after Check again ' + JSON.stringify(p3));
+    check('Check again itself: when the new result is there, it has the focus again in a visible popup', p3.replaced && p3.chk === 'again' && p3.inCell && p3.shown && !p3.open, p3);
+    check('Check again in a popup that only its focus keeps open: after the cell is painted again it has the focus, the popup is visible, and cb-chk-open is not left on', p1.chk === 'again' && p1.inPopup && p1.shown && !p1.open && !p1.hover
+        && p2.replaced && p2.chk === 'again' && p2.inCell && p2.shown && !p2.open && !p2.hover, [p1, p2]);
+    await shot(focus, '337-8-popup-kept-by-its-focus.png');
+
+    const errors = [page, failed, phone, edit, dlg, broken, filter, nested, focus].flatMap(p => p.errors).filter(e => !/tailwind|alpine/i.test(e));
     check('no script errors', errors.length === 0, errors.slice(0, 3));
     cdp.close();
     stop();
