@@ -37,6 +37,7 @@
     .nd-tk { flex: none; color: #64748b; font-size: 10px; }
     .nd-n { padding: 2px 10px 6px; color: #64748b; font-size: 11px; line-height: 1.35; }
     /* Ang mga wire na inalis ng Done: hindi natatakpan ng autosave, at nakikita kahit naka-scroll ang page. */
+    #old-script:empty { display: none; }
     #wire-note { position: sticky; top: 0; z-index: 40; }
     #wire-note ul { max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }
     .dot { width: 14px; height: 14px; border-radius: 999px; border: 2px solid #64748b; background: #fff; margin-right: -8px; cursor: crosshair; flex: none; }
@@ -67,6 +68,7 @@
      data-sheet-preview-url="{{ route('chatbot.flows.sheet-preview', $flow->id) }}" data-max-columns="{{ \App\Services\Chatbot\FlowGraph::MAX_COLUMNS }}"
      data-encode-models="{{ json_encode($encodeModels) }}" data-encode-url="{{ \Illuminate\Support\Facades\Route::has('order-encode.index') ? route('order-encode.index') : '' }}"
      data-text-only-pages="{{ json_encode($textOnlyPages) }}">
+    <div id="old-script" class="mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert"></div>
     {{-- Ang draft: ang mga pagbabago ay hindi live hanggang Publish. --}}
     <div class="mb-2 flex flex-wrap items-center gap-2 text-sm">
         <span id="chip" class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700" aria-live="polite">…</span>
@@ -191,6 +193,12 @@
 <script>
 (function () {
     const ed = document.getElementById('ed'), $ = id => document.getElementById(id);
+    // Bagong page na may lumang script (hal. habang inilalabas ang bago): hindi binubuksan ang flow, kaya walang mae-edit o mase-save.
+    if (typeof ChatbotButtons === 'undefined' || !ChatbotButtons.cardRows || !ChatbotButtons.droppedWires) {
+        $('old-script').textContent = 'The editor was updated. Reload this page to continue.';
+        ed.querySelectorAll('button, input').forEach(b => { b.disabled = true; });
+        return;
+    }
     const csrf = document.querySelector('meta[name="csrf-token"]').content;
     const cv = $('cv'), world = $('world'), svg = $('wires');
     const W = 220, NS = 'http://www.w3.org/2000/svg';
@@ -282,19 +290,22 @@
         });
     }
     // Ang ginagawa ng tap kapag walang exit ang button (nasa card at form).
-    const TAP_NOTE = 'A tap answers a question the page\'s main flow is waiting on, or starts that flow.';
-    // Ang mga wire na inalis ng Done: nakikita hanggang Dismiss, o hanggang bumalik ang wire (Undo; ang Redo ay ipinapakita ulit).
-    let lost = [];
-    const sameWire = (a, b) => a.from === b.from && a.port === b.port && a.to === b.to;
-    function drawLost() {
-        lost.forEach(w => w.back = graph.edges.some(e => sameWire(e, w)));
-        const gone = lost.filter(w => !w.back);
-        if (!gone.length) return $('wire-note').replaceChildren();
+    const TAP_NOTE = 'A tap answers a question the customer\'s main flow is waiting on, or starts that flow (their ad group\'s flow, if it has one).';
+    // Ang mensahe ng isang Done (mga inalis na wire, mga row na umangat): hanggang sa susunod na pagbabago ng flow o Dismiss, at
+    // hindi na bumabalik. Kaya habang nakikita ito, ang unang Undo ang nagbabalik ng wire. Isinusulat lang kapag iba ang text
+    // (binabasa ito ng screen reader).
+    let noteText = '';
+    function setNote(wires = [], moved = '', hint = '') {
+        const text = [...wires, moved, hint].join('\n').trim();
+        if (text === noteText) return;
+        noteText = text;
+        if (text === '') return $('wire-note').replaceChildren();
         const close = el('button', {type: 'button', class: 'cb-btn cb-btn-sm', text: 'Dismiss'});
-        close.addEventListener('click', () => { lost = []; drawLost(); });
+        close.addEventListener('click', () => setNote());
         $('wire-note').replaceChildren(el('div', {class: 'mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900'}, [
-            el('ul', {}, gone.map(w => el('li', {class: 'wire-gone', text: 'Removed wire: ' + w.from + ' "' + w.label + '" → ' + w.to}))),
-            el('div', {class: 'mt-1 flex flex-wrap items-center gap-2 text-xs'}, [el('span', {text: gone.length === 1 ? 'Its exit is gone. Undo brings it back.' : 'Their exits are gone. Undo brings them back.'}), close])]));
+            el('ul', {}, wires.map(w => el('li', {class: 'wire-gone', text: w}))),
+            moved ? el('p', {class: 'rows-moved', text: moved}) : null,
+            el('div', {class: 'mt-1 flex flex-wrap items-center gap-2 text-xs'}, [hint ? el('span', {text: hint}) : null, close])]));
     }
     // Ang isang linya ng card: ang exit (may dugtungan), o ang button, quick reply o link na ipinapakita lang.
     function rowEls(n) {
@@ -318,7 +329,6 @@
             card.addEventListener('keydown', ev => { if (ev.key === 'Enter') openForm(n); });
             world.append(card);
         }
-        drawLost();
         measure();
         drawWires();
     }
@@ -337,6 +347,8 @@
     const ends = e => { const a = graph.nodes.find(n => n.id === e.from), b = graph.nodes.find(n => n.id === e.to); return a && b ? [dotPos(a, e.port), {x: b.x, y: b.y + 16}] : null; };
     const svgEl = (tag, attrs) => { const x = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) x.setAttribute(k, v); return x; };
     let wires = [], hoverId = null;
+    // Ang napiling wire ay puwesto sa listahan: kapag nagbago ang listahan, walang napili (kung hindi, iba na ang matatanggal).
+    function unpick() { selWire = null; $('del-wire').classList.add('hidden'); }
     function drawWires(temp) {
         svg.replaceChildren(); wires = [];
         graph.edges.forEach((e, i) => {
@@ -447,7 +459,7 @@
             if (to && to.id !== d.n.id && to.type !== 'start') {
                 graph.edges = graph.edges.filter(e => !(e.from === d.n.id && e.port === d.port));
                 graph.edges.push({from: d.n.id, port: d.port, to: to.id});
-                render(); changed();
+                unpick(); render(); changed();
             } else drawWires();
         }
     }
@@ -632,7 +644,12 @@
         if (n.type === 'condition') {
             const make = r => ifRow(r);
             make.blank = () => ({variable: 'last_input', rule: 'contains', value: ''});
-            body.append(el('p', {class: 'text-xs text-slate-500', text: 'The first row that matches wins; none matches → "no match".'}), rowsEditor(c.rows = c.rows || [], make, 20, '+ Row'));
+            // Ang exit ay ayon sa puwesto. May row bang umangat sa puwesto ng isang row na nasa card na (at sa wire nito)?
+            const had = [...(c.rows = c.rows || [])], up = new Set();
+            let last = had;
+            const track = () => { c.rows.forEach((r, i) => { if (last.indexOf(r) > i) up.add(r); }); last = [...c.rows]; };
+            editing.moved = () => had.some((r, i) => up.has(c.rows[i]));
+            body.append(el('p', {class: 'text-xs text-slate-500', text: 'The first row that matches wins; none matches → "no match".'}), rowsEditor(c.rows, make, 20, '+ Row', track));
         }
         if (n.type === 'condition_set') {
             const head = text => el('div', {class: 'mb-1 text-xs font-semibold text-slate-600', text});
@@ -671,7 +688,7 @@
             // Ang button ay hindi nagbubukas o nagsasara ng Wait (spec 338): ang form ay nagsasabi lang kung saan napupunta ang tap.
             const hint = text => el('p', {class: 'hidden text-xs text-slate-600', text});
             const offNote = hint('Wait is off: the flow goes on right away. ' + TAP_NOTE + ' It\'s the same in a sequence.');
-            const onNote = hint('In a sequence, this step doesn\'t wait: a tap goes to the page\'s main flow, not to this step\'s exits.');
+            const onNote = hint('In a sequence, this step doesn\'t wait: a tap goes to the customer\'s main flow (their ad group\'s flow, if it has one), not to this step\'s exits.');
             const quickNote = hint('Quick replies can disappear when the next message arrives. If this step goes on right away, use buttons so the customer can still tap them.');
             const tapNotes = () => {
                 const taps = ChatbotButtons.needsWait(c.items), quick = (c.items || []).some(it => (it.quick_replies || []).length);
@@ -703,7 +720,7 @@
                 let value = valueCell();
                 if (key === 'buttons') {
                     const type = el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm', 'aria-label': 'Button type'},
-                        [el('option', {value: 'postback', text: 'Postback (a tap is a reply)', selected: t.type !== 'web_url'}), el('option', {value: 'web_url', text: 'Link (opens a page)', selected: t.type === 'web_url'})]);
+                        [el('option', {value: 'postback', text: 'Postback (sends a tap)', selected: t.type !== 'web_url'}), el('option', {value: 'web_url', text: 'Link (opens a page)', selected: t.type === 'web_url'})]);
                     type.addEventListener('change', () => {
                         t.type = type.value;
                         if (t.type === 'web_url') { delete t.payload; t.url = t.url || ''; } else { delete t.url; t.payload = t.payload || B.payloadFor(t.title); }
@@ -772,7 +789,7 @@
                 const tapsBox = taps(it, i), typeNote = el('p', {class: 'text-xs text-amber-700 sm:col-span-2'});
                 const text = input({tag: 'textarea', rows: 3, maxlength: 2000}, it.value);
                 return el('div', {class: 'grid gap-2 sm:grid-cols-[8rem_1fr]'}, [
-                    label('Type', bind(el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'}, [el('option', {value: 'text', text: 'Text', selected: it.type !== 'image'}), el('option', {value: 'image', text: 'Image link', selected: it.type === 'image'})]), v => { typeNote.textContent = B.setType(it, v); tapsBox.draw(); })),
+                    label('Type', bind(el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'}, [el('option', {value: 'text', text: 'Text', selected: it.type !== 'image'}), el('option', {value: 'image', text: 'Image link', selected: it.type === 'image'})]), v => { if (v === (it.type === 'image' ? 'image' : 'text')) return; typeNote.textContent = B.setType(it, v); tapsBox.draw(); })), // isang beses bawat pili (input at change)
                     // Ang text na may button ay hanggang 640 letra sa Messenger.
                     label('Text or image link (variables allowed)', bind(text, v => { const w = B.clampText(it, v); if (w !== v) text.value = w; it.value = w; sync(); tapsBox.refresh(); })),
                     note, box, typeNote, tapsBox,
@@ -1081,11 +1098,14 @@
         const was = Object.assign({}, editing.n); // ang step bago ang Done: ang pangalan ng exit na nakita sa card
         editing.n.config = editing.c;
         const keep = ports(editing.n);
-        for (const e of ChatbotButtons.droppedWires(graph.edges, editing.n.id, keep)) {
-            lost = lost.filter(w => !sameWire(w, e)).concat(Object.assign({label: portLabel(was, e.port)}, e));
-        }
+        const dropped = ChatbotButtons.droppedWires(graph.edges, editing.n.id, keep), many = dropped.length > 1;
+        // Ang exit ng Condition ay ayon sa puwesto ng row: ang inalis na wire ay hindi laging sa row na tinanggal.
+        const byRow = editing.n.type === 'condition';
+        const wires = dropped.map(e => 'Removed wire: ' + e.from + (byRow ? '' : ' "' + portLabel(was, e.port) + '"') + ' → ' + e.to);
+        const moved = editing.moved && editing.moved() ? 'Rows moved up after a row was deleted. Check every exit\'s wire.' : '';
+        const hint = dropped.length ? (byRow ? '' : many ? 'Their exits are gone. ' : 'Its exit is gone. ') + (many ? 'Undo brings them back.' : 'Undo brings it back.') : '';
         graph.edges = graph.edges.filter(e => e.from !== editing.n.id || keep.includes(e.port)); // ang nawalang port ay walang wire
-        closeForm(); render(); changed();
+        unpick(); closeForm(); render(); changed(wires, moved, hint);
     });
     $('form-duplicate').addEventListener('click', () => {
         if (!editing || editing.n.type === 'start') return;
@@ -1098,7 +1118,7 @@
         const id = editing.n.id;
         graph.nodes = graph.nodes.filter(n => n.id !== id);
         graph.edges = graph.edges.filter(e => e.from !== id && e.to !== id);
-        closeForm(); render(); changed();
+        unpick(); closeForm(); render(); changed();
     });
 
     // ---- undo / redo ----
@@ -1110,11 +1130,11 @@
         if (now === current) return false;
         if (current !== null) { undoStack.push(current); if (undoStack.length > HISTORY) undoStack.shift(); }
         redoStack = []; current = now; updateUndo();
-        lost = lost.filter(w => !w.back); // bagong pagbabago: hindi na maibabalik ng Redo ang nabawi nang pag-alis
         return true;
     }
     function jump(from, to) {
         if (!from.length) return;
+        setNote();
         to.push(current); current = from.pop(); graph = JSON.parse(current);
         selWire = null; $('del-wire').classList.add('hidden');
         render(); updateUndo(); schedule();
@@ -1143,7 +1163,8 @@
         .then(async r => ({ok: r.ok, code: r.status, data: await r.json().catch(() => ({}))}));
     function showConflict(on) { conflict = on; $('conflict').classList.toggle('hidden', !on); $('conflict').classList.toggle('flex', on); }
 
-    function changed() { if (remember()) schedule(); }
+    /** Nagbago ang flow: ang mensahe ng naunang Done ay napapalitan (ng mensahe ng Done na ito, kung mayroon). */
+    function changed(...note) { if (remember()) { setNote(...note); schedule(); } }
     function schedule() { dirty = true; setState({}); status('Unsaved…'); clearTimeout(saveTimer); saveTimer = setTimeout(() => save(), 800); }
     /** Iisang save sa isang pagkakataon, sunod-sunod; ang huling graph ang ipinapadala. */
     function save(overwrite = false) { clearTimeout(saveTimer); saveTimer = null; pending = pending.then(() => saveNow(overwrite)); return pending; }
@@ -1169,7 +1190,7 @@
 
     /** Isang bagong graph mula sa server (Discard, Restore): mababawi ng Undo, at naka-save na. */
     function replaceGraph(g) {
-        lost = [];
+        setNote();
         graph = g; ChatbotButtons.withIds(graph); graph.nodes.forEach(n => n.config = n.config && !Array.isArray(n.config) ? n.config : {});
         remember(); dirty = false; selWire = null; $('del-wire').classList.add('hidden'); render();
     }
