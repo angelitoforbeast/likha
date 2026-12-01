@@ -4,6 +4,7 @@
 // comes from a CDN, so a small stand-in style is used: colors, spacing and fonts are only close to the real site. The
 // styles of the canvas, cards, rows and the place of the removed-wire message are the page's own.
 //   node tests/perf/browser338.mjs [--shots=folder]
+//   node tests/perf/browser338.mjs --requests=file    only records the exact save requests, to compare with other code
 // It makes its own SQLite file, web server (port 8338), Chrome (port 9378) and profile, then stops and deletes them.
 import {spawn, spawnSync} from 'node:child_process';
 import {existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
@@ -15,6 +16,7 @@ import {Cdp, Page, sleep} from './cdp.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const work = join(root, 'storage', 'framework', 'testing', '338'), db = join(work, 'db.sqlite');
 const shots = (process.argv.find(a => a.startsWith('--shots=')) || '').slice(8);
+const requestsFile = (process.argv.find(a => a.startsWith('--requests=')) || '').slice(11);
 const PHP = process.env.PHP || 'C:/Users/Forbeast/.config/herd/bin/php84/php.exe';
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const BASE = 'http://127.0.0.1:8338';
@@ -92,6 +94,7 @@ const FIT = id => `(() => {
 async function open(cdp, size, touch, outside) {
     const page = await Page.open(cdp, size);
     page.writes = [];
+    page.bodies = [];
     if (touch) {
         await page.send('Emulation.setDeviceMetricsOverride', {...size, deviceScaleFactor: 1, mobile: true});
         await page.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 2});
@@ -102,7 +105,9 @@ async function open(cdp, size, touch, outside) {
         if (m.sessionId !== page.sid || m.method !== 'Fetch.requestPaused') return;
         const {requestId, request} = m.params;
         if (request.url.startsWith(BASE + '/') || request.url.startsWith('data:')) {
-            if (request.method !== 'GET') page.writes.push(request.method + ' ' + request.url.slice(BASE.length));
+            if (request.method !== 'GET') { page.writes.push(request.method + ' ' + request.url.slice(BASE.length)); page.bodies.push(request.postData); }
+            if (page.oldScript && request.url.includes('/js/chatbot-buttons.js')) return void page.send('Fetch.fulfillRequest', {requestId, responseCode: 200,
+                responseHeaders: [{name: 'Content-Type', value: 'application/javascript'}], body: Buffer.from(page.oldScript).toString('base64')}).catch(() => {});
             return void page.send('Fetch.continueRequest', {requestId}).catch(() => {});
         }
         outside.add(new URL(request.url).host);
@@ -251,8 +256,8 @@ async function desktop(page) {
         await page.saved();
         states.push([await page.ev(GONE), wiresOf(2, 'n2')]);
     }
-    check('Wait off: all four removed wires are named. Ctrl+Z brings them back and hides the message; Ctrl+Y shows it again', four.split(',').length === 4
-        && JSON.stringify(states) === JSON.stringify([[gone, ''], ['', four], [gone, ''], ['', four]]), states);
+    check('Wait off: all four removed wires are named. Ctrl+Z brings them back and clears the message, and it doesn\'t come back with Ctrl+Y', four.split(',').length === 4
+        && JSON.stringify(states) === JSON.stringify([[gone, ''], ['', four], ['', ''], ['', four]]), states);
 
     // 6. 3 buttons, a link and 13 quick replies in three messages; long, emoji and empty titles; zoom, Fit, Arrange, the map.
     await page.flow(3);
@@ -472,6 +477,107 @@ async function clicks(page, how) {
 }
 const mouseAndKeys = page => clicks(page, 'mouse'), touches = page => clicks(page, 'touch');
 
+// The fixes after the independent review, on flow 7.
+async function review(page) {
+    const NOTE = `(() => { const b = document.querySelector('#wire-note > div'); return b ? b.innerText.replace(/\\s*\\n\\s*/g, '|') : ''; })()`;
+    const UNDO = 'document.querySelector("#undo")', SELECTED = `document.querySelectorAll('#wires path.sel').length + ',' + !document.querySelector('#del-wire').classList.contains('hidden')`;
+    const wait = async id => { await page.openStep(id); await page.click(WAIT); await page.click(DONE); await page.saved(); };
+    const middle = (from, to) => page.ev(`(() => { const s = document.querySelector('#wires'), p = [...s.querySelectorAll('path.w')].find(x => x.dataset.from === '${from}' && x.dataset.to === '${to}'), q = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(s.getScreenCTM()); return {x: q.x, y: q.y}; })()`);
+
+    // A selected wire, then a Wait change that removes it. Remove wire and Delete must not remove another one.
+    await page.flow(7);
+    await page.clickAt(await middle('n7', 'n8'));
+    const before = await page.ev(SELECTED), others = draft(7).edges.filter(e => e.from !== 'n7');
+    await wait('n7');
+    const after = await page.ev(SELECTED), note = await page.ev(NOTE);
+    await page.key('Delete', 'Delete', 46);
+    await sleep(1200);
+    check('a selected wire that Done removes: nothing else is selected, and Delete removes nothing', before === '1,true' && after === '0,false' && JSON.stringify(draft(7).edges) === JSON.stringify(others), {before, after, edges: draft(7).edges});
+    check('its message: the wire, the reason and Undo', note === 'Removed wire: n7 "continue" → n8|Its exit is gone. Undo brings it back.|Dismiss', note);
+    await page.click(UNDO);
+    await page.saved();
+    check('the first Undo brings that wire back and clears the message', wiresOf(7, 'n7') === 'continue>n8' && await page.ev(NOTE) === '', [wiresOf(7, 'n7'), await page.ev(NOTE)]);
+
+    // Two Undos: back to before the wire was made.
+    await page.flow(7);
+    await page.drag(await page.spot(card('n7') + '.querySelector(".dot")'), await page.spot(head('n9')));
+    await page.saved();
+    await wait('n7');
+    const shown = await page.ev(NOTE);
+    await page.click(UNDO); await page.click(UNDO);
+    await page.saved();
+    check('after two Undos, the message isn\'t there and Undo is off', shown.startsWith('Removed wire: n7 "continue" → n9|') && await page.ev(NOTE) === '' && await page.ev(UNDO + '.disabled') && wiresOf(7, 'n7') === 'continue>n8', [shown, await page.ev(NOTE)]);
+
+    // An unrelated change clears it for good; so does Undo and Redo after that.
+    await wait('n7');
+    const again = await page.ev(NOTE), at = await page.spot(head('n6'));
+    await page.drag(at, {x: at.x + 60, y: at.y + 30});
+    const notes = [await page.ev(NOTE)];
+    for (const id of ['undo', 'undo', 'redo', 'redo']) { await page.click(`document.querySelector("#${id}")`); notes.push(await page.ev(NOTE)); }
+    check('an unrelated change (moving a card) clears the message, and Undo and Redo don\'t bring it back', again !== '' && notes.join('') === '', [again, notes]);
+    await page.saved();
+
+    // A deleted Condition row: the wires stay on their numbers, as before.
+    await page.flow(7);
+    await page.openStep('n2');
+    await page.click(btn('Remove'));
+    await page.click(DONE);
+    await page.saved();
+    const rows = await page.ev(NOTE);
+    check('a deleted Condition row: the removed wire by step and target, and that rows moved up; not that an exit is gone',
+        rows === 'Removed wire: n2 → n5|Rows moved up after a row was deleted. Check every exit\'s wire.|Undo brings it back.|Dismiss' && wiresOf(7, 'n2') === 'no>n6,row_1>n3,row_2>n4', [rows, wiresOf(7, 'n2')]);
+    await page.shot('338-8-condition-rows.png');
+
+    // Text to Image: the message about its buttons stays. Cancel, so nothing is saved.
+    await page.flow(5);
+    await page.openStep('n2');
+    await page.ev(`(() => { const s = document.querySelector('#form-body select'); s.value = 'image'; s.dispatchEvent(new Event('input', {bubbles: true})); s.dispatchEvent(new Event('change', {bubbles: true})); })()`);
+    check('Text to Image: the message that its buttons were removed stays', (await page.ev('document.querySelector("#form-body").innerText')).includes('Buttons removed: an Image link can have quick replies only.'));
+    check('no script error (review)', !page.errors.length, page.errors);
+
+    // The new page with the script from before spec 338.
+    page.oldScript = spawnSync('git', ['show', '1c9350510448389dcda723e38a2db2929f69bceb:public/js/chatbot-buttons.js'], {cwd: root, encoding: 'utf8'}).stdout;
+    if (!page.oldScript.includes('needsWait') || page.oldScript.includes('cardRows')) throw new Error('not the old script');
+    page.writes.length = 0;
+    const row = JSON.stringify(flowRow(1));
+    await page.goto(BASE + '/chatbot/flows/1');
+    await sleep(500);
+    const cv = await page.ev('(() => { const r = document.querySelector("#cv").getBoundingClientRect(); return {x: r.left + 100, y: r.top + 50}; })()'); // where Start is drawn
+    await page.drag(cv, {x: cv.x + 200, y: cv.y + 60});
+    for (const id of ['undo', 'save-draft', 'publish', 'discard', 'history', 'arrange', 'c-overwrite', 'form-apply', 'pub-go']) await page.ev(`document.querySelector('#${id}').click()`);
+    await page.ev('document.querySelectorAll("[data-add]").forEach(b => b.click())');
+    await page.key('z', 'KeyZ', 90, 2);
+    await page.key('Delete', 'Delete', 46);
+    await sleep(1500);
+    const old = await page.ev(`({text: document.querySelector('#old-script').innerText, cards: document.querySelectorAll('.nd').length, on: [...document.querySelectorAll('#ed button, #ed input')].filter(b => !b.disabled).length})`);
+    check('an old script: it says to reload, nothing can be edited, and nothing is sent or saved', old.text === 'The editor was updated. Reload this page to continue.' && old.cards === 0 && old.on === 0 && !page.writes.length && JSON.stringify(flowRow(1)) === row, {old, writes: page.writes});
+    await page.shot('338-9-old-script.png');
+    page.oldScript = null;
+    await page.flow(1);
+    check('after a reload with the new script, the flow opens', await page.ev('document.querySelector("#old-script").innerText === "" && document.querySelectorAll(".nd").length > 0'));
+}
+
+// --requests: one small edit per flow that doesn't depend on the layout, and a deleted Condition row. New ids aren't random here.
+async function requests(page) {
+    await page.send('Page.addScriptToEvaluateOnNewDocument', {source: 'let __n = 0; crypto.getRandomValues = a => { for (let i = 0; i < a.length; i++) a[i] = (__n++ * 7) % 256; return a; };'});
+    const SAVE_TO = `[...document.querySelectorAll('#form-body label')].find(l => l.textContent.startsWith('Save the reply into')).querySelector('input')`;
+    for (const id of [1, 2, 3, 4, 5, 6, 7]) {
+        await page.flow(id);
+        await page.openStep(id === 7 ? 'n7' : 'n2');
+        await page.click(SAVE_TO);
+        await page.send('Input.insertText', {text: 'ANSWER'});
+        await page.click(DONE);
+        await page.saved();
+    }
+    await page.flow(7);
+    await page.openStep('n2');
+    await page.click(btn('Remove'));
+    await page.click(DONE);
+    await page.saved();
+    check('8 save requests were recorded', page.bodies.length === 8 && page.bodies.every(b => typeof b === 'string' && b.startsWith('{"graph":')), page.writes);
+    writeFileSync(requestsFile, page.bodies.join('\n') + '\n');
+}
+
 async function main() {
     if (existsSync(work)) rmSync(work, {recursive: true});
     mkdirSync(join(work, 'sessions'), {recursive: true});
@@ -485,8 +591,8 @@ async function main() {
     await up(BASE + '/chatbot/flows/1');
     const cdp = await Cdp.connect((await (await up('http://127.0.0.1:9378/json/version')).json()).webSocketDebuggerUrl), outside = new Set();
     // Each part also runs when an earlier one stops.
-    for (const [part, size, touch] of [[desktop, {width: 1400, height: 1000}, false], [phone, {width: 390, height: 844}, true],
-        [mouseAndKeys, {width: 1400, height: 1000}, false], [touches, {width: 390, height: 844}, true]]) {
+    for (const [part, size, touch] of requestsFile ? [[requests, {width: 1400, height: 1000}, false]] : [[desktop, {width: 1400, height: 1000}, false], [phone, {width: 390, height: 844}, true],
+        [mouseAndKeys, {width: 1400, height: 1000}, false], [touches, {width: 390, height: 844}, true], [review, {width: 1400, height: 1000}, false]]) {
         try { await part(await open(cdp, size, touch, outside)); } catch (e) { check(part.name + ' stopped: ' + (e.stack || e).split('\n').slice(0, 6).join(' | '), false); }
     }
     check('the only outside host asked for was the Tailwind CDN, and it was answered here', [...outside].join() === 'cdn.tailwindcss.com', [...outside]);

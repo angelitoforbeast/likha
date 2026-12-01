@@ -57,6 +57,10 @@ class Seed338Test extends ChatblastTestCase
             'Made-up flow 5 (typing)' => [[$start, $send('n2', 400, 48, [$text('Pick one', ['buttons' => [$b('One', 'one00001'), $b('Shop', 'shop0001', 'web_url')]]),
                 $text('Pick a size', ['quick_replies' => [['title' => 'Small', 'payload' => 'SMALL', 'id' => 'small001']]])])], [$edge('n1', 'next', 'n2')]],
             'Made-up flow 6 (text only)' => [[$start, $send('n2', 400, 48, [$text('Hello!')])], [$edge('n1', 'next', 'n2')]],
+            // The wire of n7 is first, so when it's removed, the next one takes its place in the list.
+            'Made-up flow 7 (condition)' => [[$start, ['id' => 'n2', 'type' => 'condition', 'x' => 400, 'y' => 48, 'config' => ['rows' => array_map(fn ($v) => ['variable' => 'status', 'rule' => 'is', 'value' => $v], ['red', 'green', 'blue'])]],
+                $end('n3', 752, 48), $end('n4', 752, 144), $end('n5', 752, 240), $end('n6', 752, 336), $send('n7', 400, 432, [$text('A made-up message')]), $end('n8', 752, 432), $end('n9', 752, 528)],
+                [$edge('n7', 'continue', 'n8'), $edge('n1', 'next', 'n2'), $edge('n2', 'row_1', 'n3'), $edge('n2', 'row_2', 'n4'), $edge('n2', 'row_3', 'n5'), $edge('n2', 'no', 'n6')]],
         ];
         foreach ($flows as $name => [$nodes, $edges]) {
             $flow = ChatbotFlow::create(['name' => $name, 'graph' => FlowGraph::clean(['nodes' => $nodes, 'edges' => $edges])]);
@@ -64,6 +68,6 @@ class Seed338Test extends ChatblastTestCase
         }
         // A made-up Botcake page uses flow 1: the form says that it gets the text only.
         app(PageSettings::class)->set('Made-up Botcake Page', 'chatbot', 'flow_id', '1', false, null, true);
-        $this->assertSame(6, ChatbotFlow::count());
+        $this->assertSame(7, ChatbotFlow::count());
     }
 }
