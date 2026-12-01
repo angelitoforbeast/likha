@@ -5963,3 +5963,43 @@ Tests: `CppSafeTextTest`, which runs the page's own script in Node. "Chrome" is 
 |------|------|---------------------|------|----------|
 | S-345.4.1 | negative | `</script>`, `<!--`, quotes, backslashes and Unicode line separators in every value the server puts in the script → the script doesn't end early, and the values read back the same | `test_S_345_4_1_*` | 2026-12-01 pass. **Exception:** a page named exactly `__proto__` is lost, as before (see the result) |
 | S-345.4.2 | edge | An `&` in the app's own address → both addresses inside the script read back the same | `test_S_345_4_2_*` | 2026-12-01 pass |
+
+## Slice 346 – the prices of the other items on the CPP page
+
+Tests: `CppOtherPricesTest`, which runs the page's own script in Node. "Chrome" is the local check in the result, with made-up data.
+
+### S-346.1 Each other item has its price (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-346.1.1 | happy | Ticked → each other name in page and ad group rows has its prices in that row's Item Price cell, below the main prices | `test_S_346_1_1_*` | 2026-12-02 pass |
+| S-346.1.2 | happy | Ticked → the prices have the size, weight and colour of the other names, and are aligned to the right | Chrome | 2026-12-02 pass |
+
+### S-346.2 Which prices show (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-346.2.1 | happy | One price, and several prices on one day and on different days → all on one line, the most orders first, then the lower price, each once | `test_S_346_2_1_*` | 2026-12-02 pass |
+| S-346.2.2 | edge | Blank and unusable CODs, CODs that look the same, and pairs with no orders → written as in the main lines, each once, and nothing for no orders | `test_S_346_2_2_*` | 2026-12-02 pass |
+| S-346.2.3 | edge | A main item that changes by day, and other dates → the prices are for the shown names and the selected dates | `test_S_346_2_3_*` | 2026-12-02 pass |
+| S-346.2.4 | happy | Ad groups → each one uses only its own orders | `test_S_346_2_4_*` (the server's own data) | 2026-12-02 pass |
+
+### S-346.3 Level with the name (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-346.3.1 | happy | Several main lines, ties, long names, long price lists and ad groups at 1600, 1280 and 1024 px → the first lines are level within 1 px | Chrome, `test_S_346_3_1_*` (the script that sets the heights) | 2026-12-02 pass |
+| S-346.3.2 | edge | Sort, filter, a date change, unticked and ticked again, a window resize, and a font that loads late → still level | Chrome, `test_S_346_3_2_*` | 2026-12-02 pass (sorted by 4 columns; the order by all 9) |
+| S-346.3.3 | edge | Ticked → the columns are as wide as when unticked, nothing new scrolls sideways, and long price lists wrap | Chrome | 2026-12-02 pass. **Limit:** if ticking makes the page taller than the window, its own scrollbar takes 10 px (see the result) |
+| S-346.3.4 | edge | Unticked → nothing is measured | `test_S_346_3_2_*` | 2026-12-02 pass |
+
+### S-346.4 Nothing else changes (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-346.4.1 | negative | Unticked, and unticked again after a tick → the same table as spec 345's version | `test_S_342_1_2_*`, `test_S_345_3_1_*`, `test_S_346_4_1_*` | 2026-12-02 pass |
+| S-346.4.2 | negative | Ticked → the main lines, numbers, TOTAL, charts, filters, tooltips, one-page view and requests are the same as unticked | `test_S_346_4_2_*`, `test_S_342_3_1_and_3_2_*` | 2026-12-02 pass |
+| S-346.4.3 | edge | Sort by every column, ticked before or after → the same order as unticked, and each row keeps its own prices | `test_S_346_4_3_*` | 2026-12-02 pass |
+| S-346.4.4 | edge | Both Copy buttons, ticked → the same text as unticked, one snapshot request, and the prices still show | `test_S_346_4_4_*` | 2026-12-02 pass |
+| S-346.4.5 | happy | A reload and a date change → the choice still applies, with the prices of the new dates | `test_S_346_4_5_*` | 2026-12-02 pass |
+
+### S-346.5 Plain text only (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-346.5.1 | negative | Names and CODs with tags, events, quotes and entities → shown as plain text, and nothing runs | `test_S_346_5_1_*`. Chrome only drew a name with tags | 2026-12-02 pass |

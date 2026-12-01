@@ -1,7 +1,7 @@
 // Runs /ads_manager/cpp in Node as the browser does, without a browser (spec 342): the HTML from the server is read into
 // the small DOM of dom-stub.cjs, then public/js/cpp-sort.js and the page's own whole script run on it, then onload.
 // Only what would leave the page is replaced: the charts, fetch, the clipboard, going to another address, and storage.
-// There is no layout here. open(html, sortFile, opts) returns the page; every open() is a new visit.
+// There is no layout here, so a test gives the sizes and then says that they changed (resized). open(html, sortFile, opts) returns the page; every open() is a new visit.
 //   opts.data: {rawData, allDates, adGroupRows, freshness} in place of the server's
 //   opts.pages: the picked pages; opts.storage: a Map that visits can share, or 'blocked', 'missing', 'full' or 'readonly'
 'use strict';
@@ -27,6 +27,7 @@ class Node extends El {
   }
   get dataset() { return Object.fromEntries(Object.entries(this.attrs).filter(([k]) => k.startsWith('data-')).map(([k, v]) => [k.slice(5), v])); }
   get parentElement() { return this.parentNode; }
+  get nextElementSibling() { const all = this.parentNode ? this.parentNode.children : []; return all[all.indexOf(this) + 1] || null; }
   contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
   closest(sel) { for (let n = this; n && n._matches; n = n.parentNode) if (n._matches(sel)) return n; return null; }
   appendChild(n) { this.append(n); return n; }
@@ -113,6 +114,7 @@ function open(source, sortFile, opts = {}) {
   parse(source, root);
   const calls = {fetch: [], went: [], copied: [], charts: [], destroyed: 0, errors: []};
   const on = {};
+  const observers = [];
   const document = {
     body: root.querySelector('body'),
     createElement: tag => new Node(tag),
@@ -129,6 +131,12 @@ function open(source, sortFile, opts = {}) {
     fetch: (url, o) => { calls.fetch.push([url, (o || {}).method, (o || {}).body]); return Promise.resolve({json: async () => ({ok: true, snapshot_bucket: '10AM', pages_saved: 1})}); },
     Chart: class { constructor(ctx, config) { calls.charts.push(config.data); } destroy() { calls.destroyed++; } },
     ChartDataLabels: {},
+    ResizeObserver: class {
+      constructor(callback) { this.callback = callback; this.targets = new Set(); observers.push(this); }
+      observe(el) { this.targets.add(el); }
+      unobserve(el) { this.targets.delete(el); }
+      disconnect() { this.targets.clear(); }
+    },
   };
   const store = opts.storage instanceof Map ? opts.storage : new Map();
   const denied = () => { throw new Error('storage is blocked'); };
@@ -179,6 +187,16 @@ function open(source, sortFile, opts = {}) {
       const cell = tr.children[7], extra = cell.children.filter(n => list(n).includes('cpp-other-items'));
       return [tr.children[0].textContent, cell.childNodes.filter(n => !extra.includes(n)).map(n => n.textContent).join(''), extra.flatMap(n => n.children.map(c => c.textContent))];
     }),
+    /** The prices of "Show other items" in every row, in the order on the page: [first cell, [[other name, its price text], ...]]. */
+    otherPrices: () => page.rows().map(tr => {
+      const lines = (cell, type) => cell.children.filter(n => list(n).includes(type)).flatMap(n => n.children.map(c => c.textContent));
+      const names = lines(tr.children[7], 'cpp-other-items'), prices = lines(tr.children[8], 'cpp-other-prices');
+      return [tr.children[0].textContent, Array.from({length: Math.max(names.length, prices.length)}, (_, i) => [names[i] ?? null, prices[i] ?? null])];
+    }),
+    /** The elements whose size the script watches. */
+    watched: () => observers.flatMap(o => [...o.targets]),
+    /** What the browser does when the watched elements change size, and when the script starts to watch them. */
+    resized: () => observers.filter(o => o.targets.size).forEach(o => o.callback([...o.targets].map(target => ({target})), o)),
     others: () => Object.fromEntries(page.items().map(([name, , others]) => [name, others])),
     sort: label => page.table().querySelectorAll('th').filter(th => th.textContent === label)[0].click(),
     /** What Copy Table copies on the one-page view. */
