@@ -296,15 +296,23 @@ PROCEED and makes no AI call. The result is as before when:
 - staff changed the place (a changed value, `edited_*`, or a person's line in HISTORICAL LOGS) before or during the AI call. Just before
   the code changes, one query by primary key reads this. An edit between that read and the write can be missed.
 
-AI ANALYZE then starts with ⚠ and the code, and the evidence has one `OWN CHECK` line with ✅ or ❌ for each part. Astra's block in CXD
+AI ANALYZE then starts with the marker `⚠ <code> (own check) · `, and the evidence has one `OWN CHECK` line with ✅ or ❌ for each part. Astra's block in CXD
 keeps the text it had before, so its `Check:` line still starts with ✅ and ends with `TO FIX`: other code reads CXD, e.g. Astra's next
 prompt and the notes builder. The stored check of the row's place doesn't change. The dry run and the replay don't make this check, so they still show `TO FIX` for such a row.
 The City of Manila is filed by district in the J&T list, so a form that says only "Manila" gives `City and Barangay`.
 
-**Forbeast:** an encode sends `encoded` when it changed a column of the row. It also sends when nothing changed but its code is exactly
-`Barangay`, `City and Barangay` or `Full Address` (both `encodeRow()` and `update()`), because Astra's code can already be the same. A row
-with a STATUS isn't sent this way, and `ForbeastOrders::queue()` makes its own checks as usual. So an unchanged re-encode with one of these
-codes sends again, also when Astra didn't set the code, and an imported order can get its first send this way.
+**Forbeast:** an encode sends `encoded` only when it changed a column of the row and the row accepted the write. For this, `LiveOrder` treats
+a code from the own check as `TO FIX`, as it was before spec 347. It finds such a row by the marker: AI ANALYZE starts with exactly
+`⚠ <code> (own check) · `, the code is one of the three, and APP SCRIPT CHECKER is exactly that code. The same words anywhere else don't
+count, and the text of the marker is in both `AstraAddressRules` and `LiveOrder`. On a marked row, in the same conditional UPDATE:
+- when the encode has a code and staff didn't change the row's code, the row gets the encode's code and the marker is removed (the encode's
+  new note wins, otherwise only ` (own check)` is removed). With the same code as the row's, that's a change, so it sends;
+- `TO FIX` with no other change writes `TO FIX` and removes the marker, but doesn't send, and the answer is true;
+- when the encode's code is blank, or staff changed the row's code, the code and the marker stay. If the encode writes a new note, it comes
+  after the marker and a second `· `, and it's written back exactly when the marker is removed.
+
+On an unmarked row, a marker for another code no longer counts, and it's removed when an encode writes a code. An edit, an import or the
+classic button can change only one of the two columns: see the limits in the result of spec 347.
 
 Spec 322: when the code (Astra's when it ran, else the encode's or the row's) is one of the eight Address Line codes, the place part from
 steps 1–5 gets `_address_line` (`barangay_address_line`, `city_address_line`, `province_address_line`, `full_address_address_line`), or it is
