@@ -119,7 +119,8 @@ class AstraOwnCheckReviewTest extends NightAstraTestCase
             'a part is another province, written another way' => ['Metro Manila', 'Novaliches, Iloilo Province', $none, 'TO FIX'],
             'a part is the same province' => ['Laguna', 'Novaliches, Laguna', $none, 'City and Barangay'],
             'two parts are two cities' => ['', 'Novaliches, Cebu City, Davao City', $none, 'TO FIX'],
-            'two parts are two cities of one province' => ['', 'Novaliches, Quezon City, Pasig', $none, 'TO FIX'],
+            'two parts are two cities of one province' => ['Metro Manila', 'Novaliches, Quezon City, Pasig', $none, 'TO FIX'],
+            'the same city twice' => ['Metro Manila', 'Novaliches, Pasig, Pasig', $none, 'City and Barangay'],
             'two parts are two provinces' => ['', 'Novaliches, Laguna, Cebu', $none, 'TO FIX'],
             'a province, then a city of another one' => ['', 'Novaliches, Laguna, Cebu City', $none, 'TO FIX'],
             'a city, then another province' => ['', 'Novaliches, Davao City, Laguna', $none, 'TO FIX'],
@@ -130,6 +131,7 @@ class AstraOwnCheckReviewTest extends NightAstraTestCase
             'a province as the city, no comma' => ['Metro Manila', 'Laguna', $none, 'City and Barangay'],
             'the province chooses the city of a part' => ['Antique', 'Novaliches, Pandan', $none, 'City and Barangay'],
             'a part that is a province and a city name is the province' => ['Quezon', 'Novaliches, Quezon', $none, 'City and Barangay'],
+            'a part that is a province, and a town name in other provinces' => ['', 'Novaliches, Rizal', $none, 'Full Address'],
             'blank parts' => ['Metro Manila', 'Novaliches, , ', $none, 'City and Barangay'],
             'a part that cannot be read' => ['Metro Manila', 'Novaliches, Bayan', $none, 'City and Barangay'],
             // May tumugmang city: ang dating mga salungatan.
