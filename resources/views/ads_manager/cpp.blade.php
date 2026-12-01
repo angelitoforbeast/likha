@@ -99,9 +99,15 @@
        kasama sa text na kinokopya ng Copy Table. */
     th[aria-sort="descending"]::after { content: " ▼"; }
     th[aria-sort="ascending"]::after { content: " ▲"; }
-    /* The names of "Show other items". The cell never wraps, so these wrap on their own and can break anywhere. They use
-       the width the cell already has (width 0, at least 100% of the cell), so no column gets wider or narrower. */
-    .cpp-other-items { width: 0; min-width: 100%; color: #6b7280; font-size: 0.75rem; font-weight: 400; line-height: 1.1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    /* The names and prices of "Show other items". The cells never wrap, so these wrap on their own and can break anywhere.
+       They use the width the cell already has (width 0, at least 100% of the cell), so no column gets wider or narrower.
+       Each name and each item's prices are a grid row: levelOtherItems() gives both lists the same row heights. */
+    .cpp-other-items, .cpp-other-prices { display: grid; align-items: start; width: 0; min-width: 100%; color: #6b7280; font-size: 0.75rem; font-weight: 400; line-height: 1.1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    /* A list of prices wraps between prices, so a number isn't split and can't be read as another price. In a narrow
+       column, one price can also use the empty space on its left: the two cells' padding, but not the names' space. Only
+       a price that is wider than that (a mistake in the order) is split. */
+    .cpp-other-prices > div { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 0.25em; }
+    .cpp-other-prices span { flex: none; max-width: calc(100% + 1rem); }
   </style>
 
   {{-- Filter Controls --}}
@@ -185,7 +191,7 @@
       <input type="hidden" id="itemHidden" value="">
     </div>
 
-    <label class="flex items-center gap-2 py-2 text-sm cursor-pointer" title="Also shows the other items each page had orders for in the selected dates. Names only.">
+    <label class="flex items-center gap-2 py-2 text-sm cursor-pointer" title="Also shows the other items each page had orders for in the selected dates, with their prices.">
       <input type="checkbox" id="cppOtherItems" autocomplete="off">
       Show other items
     </label>
@@ -440,45 +446,108 @@
       return lines.map(l => l.cods.map(fmtPrice).join(', ')).join('\n');
     }
 
-    // ── "Show other items": the other item names of each row, under its main lines ──
+    // ── "Show other items": the other item names of each row and their prices, under its main lines ──
     // They're added to the drawn table after its sort is attached (so they never change the order), always as plain
     // text, and are taken out while the table is copied. The rest of the table is the same with the checkbox on or off.
     const OTHER_ITEMS_KEY = 'likha.cpp.otherItems';
     const otherItemsBox = document.getElementById('cppOtherItems');
-    let otherItems = []; // [{cell, names}] of the drawn table: the Item Names cell and the element with the names
+    // [{cell, names, priceCell, prices}] of the drawn table: the Item Names and Item Price cells and the list for each
+    let otherItems = [];
+    // COD => its price as written. fmtPrice() is slow: a table of 200 rows has thousands of pairs but only a few CODs.
+    const otherPriceTexts = new Map();
 
     // Every name with an order on these dates that isn't a main item of the row: most orders first, then by name.
-    function otherItemNames(cells, dates, lines) {
+    // Its prices are from the same pairs, written as in the main lines and once each: most orders first, then the lower
+    // one (a blank price after the others). Returns [{name, prices}], with the prices as a list.
+    function otherItemLines(cells, dates, lines) {
       const main = new Set(lines.flatMap(l => l.items));
-      const orders = new Map();
+      const items = new Map(); // name => {n, prices: price as written => {n, amount}}
       dates.forEach(date => ((cells[date] || {}).item_pairs || []).forEach(p => {
         if (!(p.n > 0) || main.has(p.i) || String(p.i ?? '').trim() === '') return;
-        orders.set(p.i, (orders.get(p.i) || 0) + p.n);
+        if (!items.has(p.i)) items.set(p.i, { n: 0, prices: new Map() });
+        if (!otherPriceTexts.has(p.c)) otherPriceTexts.set(p.c, fmtPrice(p.c));
+        const item = items.get(p.i), price = otherPriceTexts.get(p.c);
+        if (!item.prices.has(price)) item.prices.set(price, { n: 0, amount: price === '—' ? Infinity : Number(p.c) });
+        item.n += p.n;
+        item.prices.get(price).n += p.n;
       }));
-      return [...orders].sort(([a, x], [b, y]) => y - x || a.localeCompare(b) || (a < b ? -1 : 1)).map(([name]) => name);
+      return [...items].sort(([a, x], [b, y]) => y.n - x.n || a.localeCompare(b) || (a < b ? -1 : 1)).map(([name, { prices }]) => ({
+        name,
+        prices: [...prices].sort(([, x], [, y]) => y.n - x.n || x.amount - y.amount).map(([price]) => price),
+      }));
     }
 
-    // rowNames: the names of each page and ad group row. While it's drawn, a row's Item Names cell has its number here
-    // (the rows may be sorted by now). The number is removed, so the cell is as it was before this checkbox existed.
-    function setOtherItems(table, rowNames) {
-      otherItems = [];
-      table.querySelectorAll('td[data-other-items]').forEach(cell => {
-        const list = rowNames[Number(cell.getAttribute('data-other-items'))] || [];
-        cell.removeAttribute('data-other-items');
-        if (!list.length) return;
-        const names = document.createElement('div');
-        names.className = 'cpp-other-items';
-        list.forEach(name => {
-          const line = document.createElement('div');
-          line.textContent = name;
-          names.append(line);
-        });
-        otherItems.push({ cell, names });
+    // A list with one line per item. fill(line, item) puts the text in.
+    function otherItemsList(className, items, fill) {
+      const list = document.createElement('div');
+      list.className = className;
+      items.forEach(item => {
+        const line = document.createElement('div');
+        fill(line, item);
+        list.append(line);
+      });
+      return list;
+    }
+
+    // Each price is its own element, with its comma, so a line only wraps between prices.
+    function fillOtherPrices(line, { prices }) {
+      prices.forEach((price, i) => {
+        const text = document.createElement('span');
+        text.textContent = i < prices.length - 1 ? price + ',' : price;
+        if (i) line.append(' ');
+        line.append(text);
       });
     }
 
+    // rowItems: the other items of each page and ad group row. While it's drawn, a row's Item Names cell has its number
+    // here (the rows may be sorted by now). The number is removed, so the cell is as it was before this checkbox existed.
+    // The Item Price cell is the next one.
+    function setOtherItems(table, rowItems) {
+      otherItems = [];
+      table.querySelectorAll('td[data-other-items]').forEach(cell => {
+        const list = rowItems[Number(cell.getAttribute('data-other-items'))] || [];
+        cell.removeAttribute('data-other-items');
+        if (!list.length) return;
+        otherItems.push({
+          cell, names: otherItemsList('cpp-other-items', list, (line, { name }) => { line.textContent = name; }),
+          priceCell: cell.nextElementSibling, prices: otherItemsList('cpp-other-prices', list, fillOtherPrices),
+        });
+      });
+    }
+
+    // A name and its prices are in two cells and either can wrap, so CSS alone can't keep them level. If the heights of
+    // any pair in a row differ, every pair gets the height of its taller one. Both lists start where the lower one starts:
+    // a main item name can have a line break, so its cell can have more main lines than the price cell. The lines keep
+    // their own height in a taller row, so they can be measured again at any time. Everything is read first, then set
+    // only where it's needed, so the table is laid out at most once more.
+    function levelOtherItems() {
+      const height = line => line.getBoundingClientRect().height;
+      const start = list => list.getBoundingClientRect().top - (parseFloat(list.style.marginTop) || 0);
+      otherItems.map(({ names, prices }) => ({
+        lists: [names, prices],
+        starts: [start(names), start(prices)],
+        pairs: Array.from(names.children, (line, i) => [height(line), height(prices.children[i])]),
+      })).forEach(({ lists, starts, pairs }) => {
+        const rows = pairs.some(([a, b]) => a !== b) ? pairs.map(pair => `minmax(${Math.max(...pair)}px, auto)`).join(' ') : '';
+        lists.forEach((list, i) => {
+          const lower = Math.max(...starts) - starts[i];
+          list.style.gridTemplateRows = rows;
+          list.style.marginTop = lower ? `${lower}px` : '';
+        });
+      });
+    }
+    // Watches the lines only while they show. It runs before the browser paints them, and again each time one changes
+    // size: another column width, window size or font.
+    const otherItemsSizes = new ResizeObserver(levelOtherItems);
+
     function showOtherItems(show) {
-      otherItems.forEach(({ cell, names }) => show ? cell.append(names) : names.remove());
+      otherItemsSizes.disconnect();
+      otherItems.forEach(({ cell, names, priceCell, prices }) => {
+        if (!show) return [names, prices].forEach(list => list.remove());
+        cell.append(names);
+        priceCell.append(prices);
+        [names, prices].forEach(list => Array.from(list.children).forEach(line => otherItemsSizes.observe(line)));
+      });
     }
 
     try { otherItemsBox.checked = localStorage.getItem(OTHER_ITEMS_KEY) === '1'; } catch (e) { /* storage is blocked */ }
@@ -595,7 +664,7 @@
       const isFiltered = selectedPages.length > 0;
       const isSinglePage = selectedPages.length === 1;
       const rangeDates = filterDates(); // the selected range: the hover times and other items of a row cover all of it
-      const rowNames = []; // the other item names of each page and ad group row
+      const rowItems = []; // the other items of each page and ad group row
       otherItems = [];
 
       // SINGLE-PAGE layout when exactly one page is selected (legacy behavior).
@@ -679,7 +748,7 @@
             const pageModeLines   = dailyModeLines(pagePairsByDate, filteredDates);
             const pageItemContent = modeItemsText(pageModeLines);
             const pagePriceContent = modePriceText(pageModeLines);
-            rowNames.push(otherItemNames(data, rangeDates, pageModeLines));
+            rowItems.push(otherItemLines(data, rangeDates, pageModeLines));
 
             const freshTip = esc(cppFreshTip(page, rangeDates));
             summaryHtml += `
@@ -691,7 +760,7 @@
                 <td class="border px-2 py-1">${cpi != null ? `₱${cpi.toFixed(2)}` : '—'}</td>
                 <td class="border px-2 py-1">${cpm != null ? `₱${cpm.toFixed(2)}` : '—'}</td>
                 <td class="border px-2 py-1">${tcpr != null ? tcprBadge(tcpr * 100) : '—'}</td>
-                <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowNames.length - 1}">${esc(pageItemContent)}</td>
+                <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowItems.length - 1}">${esc(pageItemContent)}</td>
                 <td class="border px-2 py-1 whitespace-pre align-top text-right">${pagePriceContent}</td>
               </tr>
             `;
@@ -708,7 +777,7 @@
               const gPairs = {};
               filteredDates.forEach(d => { gPairs[d] = ((g.cells[d] || {}).item_pairs) || []; });
               const gLines = dailyModeLines(gPairs, filteredDates);
-              rowNames.push(otherItemNames(g.cells, rangeDates, gLines));
+              rowItems.push(otherItemLines(g.cells, rangeDates, gLines));
               summaryHtml += `
                 <tr class="cpp-ag-row text-xs" data-ag-kind="${esc(g.kind)}">
                   <td class="border px-2 py-1">${esc(g.label)}</td>
@@ -718,7 +787,7 @@
                   <td class="border px-2 py-1">${gCpi != null ? `₱${gCpi.toFixed(2)}` : '—'}</td>
                   <td class="border px-2 py-1">${gCpm != null ? `₱${gCpm.toFixed(2)}` : '—'}</td>
                   <td class="border px-2 py-1">${gTcpr != null ? tcprBadge(gTcpr * 100) : '—'}</td>
-                  <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowNames.length - 1}">${esc(modeItemsText(gLines))}</td>
+                  <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowItems.length - 1}">${esc(modeItemsText(gLines))}</td>
                   <td class="border px-2 py-1 whitespace-pre align-top text-right">${modePriceText(gLines)}</td>
                 </tr>
               `;
@@ -834,7 +903,7 @@
         tableRight.innerHTML = summaryHtml + dateHtml;
         CppSort.attach(document.getElementById('summaryOfAdsTable'), cppSorts, 'page');
         CppSort.attach(document.getElementById('cppDateTable'), cppSorts, 'date');
-        setOtherItems(document.getElementById('summaryOfAdsTable'), rowNames);
+        setOtherItems(document.getElementById('summaryOfAdsTable'), rowItems);
         showOtherItems(otherItemsBox.checked);
         multiPageTables.innerHTML = '';
       }

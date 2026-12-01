@@ -432,7 +432,8 @@ class CppSafeTextTest extends ChatblastTestCase
               if (view.item) p.choose(view.item);
               const look = () => [p.right().innerHTML, p.document.getElementById('itemDdList').innerHTML, p.document.getElementById('cppFreshness').textContent, ...chosen(p)];
               seen.look = look();
-              p.tick(); seen.others = p.right().innerHTML; p.tick();
+              // Since spec 346, the last cell of a row can also end with a list of prices, and only prices.
+              p.tick(); seen.others = p.right().innerHTML.replace(/<div class="cpp-other-prices">(?:<div>(?: ?<span>[₱\d,.—]+<\/span>)+<\/div>)+<\/div>(?=<\/td>\s*<\/tr>)/g, ''); p.tick();
               seen.same = JSON.stringify(look()) === JSON.stringify(seen.look);
               seen.copied = p.table() ? [await p.copy(false), await p.copy(true)] : [p.copyOnePage()];
               seen.sorted = (p.table() ? ['summaryOfAdsTable', 'cppDateTable'] : ['singlePageTable']).map(id =>

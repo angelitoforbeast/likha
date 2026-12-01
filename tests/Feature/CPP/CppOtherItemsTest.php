@@ -237,7 +237,9 @@ class CppOtherItemsTest extends ChatblastTestCase
         $out = $this->js(self::VIEWS . <<<'JS'
 
             // The test takes the names out itself (the page doesn't): what is left must be the whole page as it was.
-            const strip = html => html.replace(/<div class="cpp-other-items">(?:<div>[^<]*<\/div>)+<\/div>/g, '');
+            // Since spec 346, the Item Price cell also ends with a list of prices, and only prices.
+            const strip = html => html.replace(/<div class="cpp-other-items">(?:<div>[^<]*<\/div>)+<\/div>/g, '')
+              .replace(/<div class="cpp-other-prices">(?:<div>(?: ?<span>[₱\d,.—]+<\/span>)+<\/div>)+<\/div>(?=<\/td>\s*<\/tr>)/g, '');
             for (const name of Object.keys(VIEWS)) {
               const off = await look(name), on = await look(name, p => p.tick());
               out[name] = {added: on.html !== off.html, off: off.html, on: strip(on.html), rest: [[off.choices, off.charts, off.asked], [on.choices, on.charts, on.asked]]};
