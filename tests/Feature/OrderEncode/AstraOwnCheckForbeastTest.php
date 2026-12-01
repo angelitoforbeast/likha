@@ -12,7 +12,9 @@ use App\Models\OrderEncode;
 use App\Services\AiCheckerRowRunner;
 use App\Services\AstraAddressRules;
 use App\Services\AstraEncoder;
+use App\Services\OrderEncode\Encoder;
 use App\Services\OrderEncode\ForbeastOrders;
+use App\Services\OrderEncode\Input;
 use App\Services\OrderEncode\LiveOrder;
 use App\Services\OrderEncode\Runner;
 use App\Services\PageSettings;
@@ -218,7 +220,7 @@ class AstraOwnCheckForbeastTest extends UploadEncodeTestCase
         // Blangko ang code, o binago ng staff: hindi ginagalaw ang code at ang marka, may remark man o wala.
         $staff = ['HISTORICAL LOGS' => '2026-10-23 10:00:00|Ana Staff|APP SCRIPT CHECKER|x|' . $own];
         foreach (['blank' => ['', []], 'staff' => [$own, $staff], 'staff, TO FIX' => ['TO FIX', $staff], 'staff, another code' => ['City', $staff]] as $name => [$final, $row]) {
-            foreach (['' => $rest, 'Barangay' => 'Barangay'] as $remark => $text) {
+            foreach (['' => $rest, 'Barangay' => '· Barangay'] as $remark => $text) {
                 [, $head] = $this->assertAsBase($method, $own, [[$final, ['remark' => $remark]], [$final, ['remark' => $remark]]], "$name, remark \"$remark\"", $row, null, false);
                 $this->assertSame([$own, '⚠ ' . $own . ' (own check) · ' . $text], [$head['code'], $head['note']], "$name, remark \"$remark\"");
             }
@@ -244,6 +246,9 @@ class AstraOwnCheckForbeastTest extends UploadEncodeTestCase
             'a blank code, then the code twice' => [[''], [$own], [$own]],
             'the same remark three times' => [[$own, $remark], [$own, $remark], [$own, $remark]],
             'a blank code with a remark, then the code' => [['', $remark], ['', $remark], [$own, $remark], [$own, $remark]],
+            'a blank code with a remark, the code with none, then both' => [['', $remark], [$own], [$own, $remark], [$own]],
+            'a blank code with a remark, TO FIX, then both' => [['', $remark], ['TO FIX'], ['TO FIX', $remark], [$own, $remark]],
+            'a remark that starts like a kept note' => [['', ['remark' => '· x']], ['', ['remark' => 'x']], ['', ['remark' => '· x']], [$own, ['remark' => '· x']], [$own, ['remark' => '· x']]],
             'the three replies' => [[$own, ['price' => '998', 'input' => 'reply one']], [$own, ['price' => '1500', 'input' => 'reply two']], [$own, ['price' => '499', 'input' => 'reply three']]],
         ] as $case => $steps) {
             [, $head] = $this->assertAsBase($method, $own, $steps, $case);
@@ -361,6 +366,8 @@ class AstraOwnCheckForbeastTest extends UploadEncodeTestCase
             DB::table('macro_output')->where('id', $m->id)->update(['APP SCRIPT CHECKER' => $code, 'AI ANALYZE' => $note]);
             $this->resetQueue();
             [$one, $two] = [$this->encode($m, 'Barangay', ['price' => '998', 'input' => 'REPLY ONE']), $this->encode($m, 'Barangay', ['price' => '1500', 'input' => 'REPLY TWO'])];
+            // Nasa row na ang usapan ng unang sagot (sinusulat din ito ng update()), kaya walang mababago ang huling encode nito.
+            DB::table('macro_output')->where('id', $m->id)->update(['all_user_input' => Encoder::allUserInput(new Input((array) $one->input['fields']))]);
             $this->travel(1)->minutes();
             app(ForbeastOrders::class)->queue($one, $m, ForbeastOrders::UPLOADED);
             $this->send();

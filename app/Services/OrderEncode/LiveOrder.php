@@ -36,6 +36,10 @@ class LiveOrder
     private const PLACES = ['PROVINCE', 'CITY', 'BARANGAY'];
     /** Ang mga code na naibibigay ng sariling check ni Astra (spec 347). */
     private const OWN_CHECK_CODES = ['Barangay', 'City and Barangay', 'Full Address'];
+    /** Ang marka ng mga code na iyon sa simula ng AI ANALYZE; sariling kopya ng AstraAddressRules (tingnan doon). */
+    private const OWN_CHECK_MARK = ' (own check)';
+    /** Pagkatapos ng marka: ang kasunod ay ang note ng encode (nananatili ang marka), hindi ang note ni Astra. */
+    private const ENCODE_NOTE = '· ';
     /** Ang mga column na binabasa ng placeEdited(), kasama ang mismong lugar. */
     public const PLACE_EDIT_COLUMNS = ['PROVINCE', 'CITY', 'BARANGAY', 'edited_province', 'edited_city', 'edited_barangay', 'HISTORICAL LOGS'];
 
@@ -137,11 +141,12 @@ class LiveOrder
     {
         $v = $this->values($o);
         $staff = self::staffFields((string) $row->{'HISTORICAL LOGS'});
+        $mark = self::ownCheckMark($row);
         $changes = [];
         $keptPlace = false;
         foreach (self::UPDATABLE as $col => $flag) {
             $new = $v[$col];
-            $old = $row->{$col};
+            $old = self::unmarked($row, $col, $mark);
             // Ang blangkong sagot (hal. GPT timeout) ay hindi nagbubura ng may lamang column, maliban sa ADDRESS na walang buong line.
             if ((string) $new === (string) $old || (trim((string) $new) === '' && trim((string) $old) !== '' && !self::clearsAddress($col, $o))) continue;
             if (($flag && !empty($row->{$flag})) || in_array($col, $staff, true)) {
@@ -153,7 +158,7 @@ class LiveOrder
         // PROCEED lang kapag ang lugar na nasa row ay ang mismong sinuri ng encode.
         if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes, $o);
 
-        return $this->writeAndSend($row, $changes, $o, $v['APP SCRIPT CHECKER']);
+        return $this->writeAndSend($row, $changes, $o, $mark, trim((string) $v['APP SCRIPT CHECKER']) !== '' && !in_array('APP SCRIPT CHECKER', $staff, true));
     }
 
     /**
@@ -198,10 +203,11 @@ class LiveOrder
         ];
         $flags = ['FULL NAME' => 'edited_full_name', 'PHONE NUMBER' => 'edited_phone_number'] + self::UPDATABLE;
         $staff = self::staffFields((string) $row->{'HISTORICAL LOGS'});
+        $mark = self::ownCheckMark($row);
         $changes = [];
         $keptPlace = false;
         foreach ($new as $col => $value) {
-            $old = $row->{$col};
+            $old = self::unmarked($row, $col, $mark);
             if ((string) $value === (string) $old || (trim((string) $value) === '' && trim((string) $old) !== '' && !self::clearsAddress($col, $o))) continue;
             // Iisang numero sa ibang anyo (09… at 9…) ay hindi pagbabago.
             if ($col === 'PHONE NUMBER' && OrderPhone::website((string) $old) === $value) continue;
@@ -213,7 +219,7 @@ class LiveOrder
         }
         if ($v['_proceed'] && !$keptPlace) $this->proceed($row, $changes, $o);
 
-        return $this->writeAndSend($row, $changes, $o, $v['APP SCRIPT CHECKER']);
+        return $this->writeAndSend($row, $changes, $o, $mark, trim((string) $v['APP SCRIPT CHECKER']) !== '' && !in_array('APP SCRIPT CHECKER', $staff, true));
     }
 
     /**
@@ -235,15 +241,50 @@ class LiveOrder
     }
 
     /**
-     * Ang write, saka ang padala sa Forbeast kapag may nabago sa row. Spec 347: kapag walang nabago pero ang code ng encode ($code)
-     * ay isa sa mga code ng sariling check ni Astra, ipinapadala pa rin: kung TO FIX ang inilagay ni Astra gaya ng dati, ang
-     * nabagong code ang magpapadala nito. Ang row na may STATUS ay hindi: tatanggihan ng write() ang pagbabago nito.
+     * Ang simula ng AI ANALYZE ng row na ang code ay galing sa sariling check ni Astra ("⚠ <code> (own check) · "), o null. Dapat
+     * nasa pinakasimula, isa sa tatlong code, at iyon mismo ang code ng row: ang parehong mga salita sa ibang bahagi ay hindi marka.
      */
-    private function writeAndSend(MacroOutput $row, array $changes, OrderEncode $o, string $code): bool
+    private static function ownCheckMark(MacroOutput $row): ?string
     {
-        $ok = $this->write($row, $changes);
-        $same = in_array($code, self::OWN_CHECK_CODES, true) && trim((string) $row->STATUS) === '';
-        if ($ok && ($changes || $same)) $this->toForbeast($o, $row, ForbeastOrders::ENCODED);
+        $code = (string) $row->{'APP SCRIPT CHECKER'};
+        $mark = '⚠ ' . $code . self::OWN_CHECK_MARK . ' · ';
+
+        return in_array($code, self::OWN_CHECK_CODES, true) && str_starts_with((string) $row->{'AI ANALYZE'}, $mark) ? $mark : null;
+    }
+
+    /** Ang value ng column na ikukumpara sa encode: sa row na may marka, ang code ay TO FIX (gaya ng dati) at ang note ay walang marka. */
+    private static function unmarked(MacroOutput $row, string $col, ?string $mark): mixed
+    {
+        if ($mark === null) return $row->{$col};
+
+        return match ($col) {
+            'APP SCRIPT CHECKER' => 'TO FIX',
+            'AI ANALYZE' => str_starts_with($note = substr((string) $row->{$col}, strlen($mark)), self::ENCODE_NOTE) ? substr($note, strlen(self::ENCODE_NOTE)) : $note,
+            default => $row->{$col},
+        };
+    }
+
+    /**
+     * Ang write, saka ang padala sa Forbeast kapag may nabago sa row (ang walang pagbabago ay walang bagong ipapadala).
+     * Spec 347: ang $changes ay ang mga pagbabago na parang TO FIX pa ang code ng sariling check, kaya ito lang ang nagpapasya ng
+     * padala at ng sagot, gaya ng dati. Sa parehong UPDATE ng row na may marka ($mark):
+     *  - $clear (may code ang encode at hindi ito binago ng staff): ang code ng row ay ang sa encode, o TO FIX, at inaalis ang
+     *    marka; ang bagong note ang nananalo, kung hindi ay ang marka lang ang tinatanggal (pati sa note na binago ng staff). Ang
+     *    naiwang note ng encode ay bumabalik nang eksakto, para ang parehong note sa susunod ay hindi pagbabago, gaya ng dati;
+     *  - kung hindi, nananatili ang marka sa unahan ng bagong note, maliban kapag may isinusulat na code (ang hold ng proceed()).
+     */
+    private function writeAndSend(MacroOutput $row, array $changes, OrderEncode $o, ?string $mark, bool $clear): bool
+    {
+        $write = $changes;
+        if ($mark !== null && $clear) {
+            $start = str_starts_with((string) $row->{'AI ANALYZE'}, $mark . self::ENCODE_NOTE) ? '' : str_replace(self::OWN_CHECK_MARK, '', $mark);
+            $write += ['APP SCRIPT CHECKER' => 'TO FIX', 'AI ANALYZE' => $start . self::unmarked($row, 'AI ANALYZE', $mark)];
+        } elseif ($mark !== null && isset($write['AI ANALYZE']) && !isset($write['APP SCRIPT CHECKER'])) {
+            $write['AI ANALYZE'] = $mark . self::ENCODE_NOTE . $write['AI ANALYZE'];
+        }
+        $ok = $this->write($row, $write);
+        if (!$changes) return true; // gaya ng dati: walang babaguhin, kaya walang padala, tanggihan man ang pag-alis ng marka
+        if ($ok) $this->toForbeast($o, $row, ForbeastOrders::ENCODED);
 
         return $ok;
     }
