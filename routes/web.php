@@ -466,6 +466,7 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatblast/page-setting
     Route::get('/', [PageSettingController::class, 'index'])->name('index');
     Route::post('/', [PageSettingController::class, 'store'])->name('store');
     Route::get('/grid', [PageSettingController::class, 'grid'])->name('grid');
+    Route::get('/customer-counts', [PageSettingController::class, 'customerCounts'])->middleware('throttle:60,1,page-settings-customer-counts')->name('customer-counts');
     Route::post('/cell', [PageSettingController::class, 'saveCell'])->middleware('throttle:120,1')->name('cell');
     Route::post('/setup', [PageSettingController::class, 'saveSetup'])->middleware('throttle:10,1,page-settings-setup')->name('setup');
     Route::post('/setup/check-all', [PageSettingController::class, 'checkAll'])->middleware('throttle:10,1,page-settings-setup')->name('setup.check-all');

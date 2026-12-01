@@ -381,7 +381,9 @@ class PageSettingsGridTest extends BotcakeApiTestCase
         BotcakePsidImportRun::create(['status' => 'done', 'source' => 'api', 'page_name' => 'Page Uno', 'stop_reason' => 'known_batch']);
 
         $uno = collect($this->grid()['rows'])->firstWhere('name', 'Page Uno');
-        $this->assertSame(2, $uno['info']['customers']);
+        // Ang bilang ng customers ay nasa sariling request (spec 341), wala sa grid.
+        $this->assertArrayNotHasKey('customers', $uno['info']);
+        $this->assertSame(['page uno' => 2], $this->getJson('/chatblast/page-settings/customer-counts')->assertOk()->json('counts'));
         $this->assertSame('known_batch', $uno['info']['last_sync']['stop_reason']);
         $this->assertTrue($uno['info']['botcake']);
 

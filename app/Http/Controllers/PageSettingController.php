@@ -131,6 +131,19 @@ class PageSettingController extends Controller
         return response()->json($grid->changes(Carbon::parse($since)));
     }
 
+    /** Ang bilang ng customers kada page, pagkatapos lumabas ng grid (spec 341): mga page key at bilang lang. */
+    public function customerCounts(PageSettingsGrid $grid)
+    {
+        $this->checkAccess();
+        $res = $grid->customers();
+
+        return match ($res['status']) {
+            'ok'      => response()->json(['counts' => (object) $res['counts']]),
+            'pending' => response()->json(['pending' => true], 202),
+            default   => response()->json(['error' => 'The customer counts are not available.'], 503),
+        };
+    }
+
     /**
      * Auto-save ng isang cell. Blangko = i-clear (deactivate), maliban sa secret: doon ang blangko ay walang binago,
      * at ang "clear" lang ang nagbubura. Last write wins.

@@ -11,11 +11,13 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Ang /page-settings bilang grid na parang Google Sheet: isang row kada page, isang column kada provider + key.
  * Ang storage ay Page | Key | Value pa rin (page_settings); dito lang ito inaayos bilang grid. Ilang query lang
- * kahit ilang page o key (settings, user names, customers, huling sync), walang query kada cell.
+ * kahit ilang page o key (settings, user names, huling sync), walang query kada cell. Ang bilang ng customers ay wala sa
+ * grid, sa poll at sa plano ng Sync lahat (spec 341): mabagal ito, kaya may sariling request (customers()).
  * Ang secret ay hindi kailanman lumalabas: displayValue() lang (•••• + huling 4).
  */
 class PageSettingsGrid
@@ -293,34 +295,107 @@ class PageSettingsGrid
         return $ids->isEmpty() ? collect() : User::whereIn('id', $ids)->pluck('name', 'id');
     }
 
+    /** Ang cache ng mga grupo ng bilang ng customers (hindi ng bilang kada page), at kung ilang segundo ito ginagamit. */
+    private const CUSTOMERS = 'page-settings-grid:customers';
+    public const CUSTOMERS_TTL = 600;
+    /** Mas mahaba sa pinakamabagal na bilang na nakita (54 s). Kusang natatapos kapag namatay ang nagbibilang. */
+    private const CUSTOMERS_LOCK_SECONDS = 180;
+    /** Pumalya ang bilang: walang susubok ulit nang ganito katagal, para hindi isa-isang umulit ang mga naghihintay na tab. */
+    private const CUSTOMERS_FAILED_SECONDS = 15;
+
     /**
-     * Customers (available na API rows) at ang huling API sync kada page: dalawang grouped query lang.
+     * Ang bilang ng customers (available na API rows) ng bawat page na mayroon; 0 ang wala rito. Isa lang ang nagbibilang
+     * at walang naghihintay sa lock: pending ang iba. Ang naka-cache (hanggang 10 minuto mula sa simula ng query) ay ang
+     * mga grupo lang ng query. Ang pagtatapat sa page ay ginagawa sa bawat sagot, pagkatapos ng query, kaya kasama ang page
+     * at page id na na-save habang nagbibilang o pagkatapos. Ang pumalya ay failed: hindi kailanman naka-cache o 0.
+     * @return array{status: 'ok'|'pending'|'failed', counts?: array<int|string, int>}
+     */
+    public function customers(): array
+    {
+        try {
+            $groups = $this->customerGroups();
+
+            return is_array($groups) ? ['status' => 'ok', 'counts' => $this->customerCounts($groups)] : ['status' => $groups];
+        } catch (Throwable $e) {
+            report($e);
+
+            return ['status' => 'failed'];
+        }
+    }
+
+    /** @return array<int, array{0: string, 1: string, 2: int}>|'pending'|'failed' ang mga grupo: pangalan, page id at bilang */
+    private function customerGroups(): array|string
+    {
+        $byId = BotcakePsid::hasPageId();
+        $key = self::CUSTOMERS . ($byId ? ':id' : ':name');
+        $groups = Cache::get($key);
+        if (is_array($groups)) return $groups;
+        if (Cache::get(self::CUSTOMERS . ':failed')) return 'failed';
+
+        $lock = Cache::lock(self::CUSTOMERS . ':lock', self::CUSTOMERS_LOCK_SECONDS);
+        if (!$lock->get()) return 'pending';
+
+        try {
+            // Maaaring natapos o pumalya ang bilang ng iba bago nakuha ang lock na ito.
+            $groups = Cache::get($key);
+            if (is_array($groups)) return $groups;
+            if (Cache::get(self::CUSTOMERS . ':failed')) return 'failed';
+
+            $until = now()->addSeconds(self::CUSTOMERS_TTL);
+            try {
+                $groups = $this->readCustomerGroups($byId);
+            } catch (Throwable $e) {
+                rescue(fn () => Cache::put(self::CUSTOMERS . ':failed', true, self::CUSTOMERS_FAILED_SECONDS));
+                throw $e;
+            }
+            rescue(fn () => Cache::put($key, $groups, $until));
+
+            return $groups;
+        } finally {
+            rescue(fn () => $lock->release());
+        }
+    }
+
+    private function readCustomerGroups(bool $byId): array
+    {
+        $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
+
+        return BotcakePsid::where('source', 'api')->where('status', 'available')
+            ->selectRaw("LOWER($trim(page)) as pk, " . ($byId ? 'page_id' : 'NULL') . ' as pid, COUNT(*) as n')
+            ->groupByRaw("LOWER($trim(page))" . ($byId ? ', page_id' : ''))->get()
+            ->map(fn ($c) => [(string) $c->pk, trim((string) $c->pid), (int) $c->n])->all();
+    }
+
+    /** @return array<int|string, int> pageKey => bilang */
+    private function customerCounts(array $groups): array
+    {
+        // Ang row na may page id ay sa page ng id na iyon (kahit pinalitan ang pangalan); ang wala pang page id, o ang id
+        // na wala na sa page settings, ay sa pangalan, maliban kung may sariling id ang page na iyon (ibang page ang row).
+        $idPage = [];
+        foreach (\App\Models\BotcakeChat::pageMap() as $id => $name) $idPage[(string) $id] = $this->settings->pageKey((string) $name);
+        $hasId = array_flip($idPage);
+        $out = [];
+        foreach ($groups as [$name, $pid, $n]) {
+            $pk = $this->settings->pageKey($name);
+            if ($pid !== '' && isset($idPage[$pid])) $pk = $idPage[$pid];
+            elseif ($pid !== '' && isset($hasId[$pk])) continue;
+            $out[$pk] = ($out[$pk] ?? 0) + $n;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Ang huling API sync kada page, sa isang grouped query.
      * @param array<int, string> $pageKeys
-     * @return array<string, array{customers:int, last_sync:?array}>
+     * @return array<string, array{last_sync:?array}>
      */
     private function info(array $pageKeys): array
     {
         if (!$pageKeys) return [];
 
         $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
-        $out  = array_fill_keys($pageKeys, ['customers' => 0, 'last_sync' => null]);
-
-        // Ang row na may page id ay sa page ng id na iyon (kahit pinalitan ang pangalan); ang wala pang page id, o ang id
-        // na wala na sa page settings, ay sa pangalan, maliban kung may sariling id ang page na iyon (ibang page ang row).
-        $idPage = [];
-        foreach (\App\Models\BotcakeChat::pageMap() as $id => $name) $idPage[(string) $id] = $this->settings->pageKey((string) $name);
-        $hasId = array_flip($idPage);
-        $byId = BotcakePsid::hasPageId();
-        $counts = BotcakePsid::where('source', 'api')->where('status', 'available')
-            ->selectRaw("LOWER($trim(page)) as pk, " . ($byId ? 'page_id' : 'NULL') . ' as pid, COUNT(*) as n')
-            ->groupByRaw("LOWER($trim(page))" . ($byId ? ', page_id' : ''))->get();
-        foreach ($counts as $c) {
-            $pid = trim((string) $c->pid);
-            $pk = $this->settings->pageKey((string) $c->pk);
-            if ($pid !== '' && isset($idPage[$pid])) $pk = $idPage[$pid];
-            elseif ($pid !== '' && isset($hasId[$pk])) continue;
-            if (isset($out[$pk])) $out[$pk]['customers'] += (int) $c->n;
-        }
+        $out  = array_fill_keys($pageKeys, ['last_sync' => null]);
 
         $runs = BotcakePsidImportRun::whereIn('id', function ($q) use ($trim) {
             $q->from('botcake_psid_import_runs')->where('source', 'api')->whereNotNull('page_name')
@@ -365,7 +440,7 @@ class PageSettingsGrid
 
     private function rowInfo(array $cells, array $info, string $pk): array
     {
-        return ($info[$pk] ?? ['customers' => 0, 'last_sync' => null])
+        return ($info[$pk] ?? ['last_sync' => null])
             + ['botcake' => isset($cells['botcake.page_id'], $cells['botcake.token'])];
     }
 }
