@@ -42,8 +42,10 @@ class AstraAddressRules
      *                   hindi TO FIX
      *   line_by_model   (spec 322 live) ang line ng row ay galing sa malakas na model ng encode: hindi ito pinapalitan ng form ni Astra
      * $gate: fn (array $final, bool $checkDuplicatePhone): ['hard' => [...], 'soft' => [...]]
+     * $placeUntouched: (spec 347) fn (): bool — hindi ba ginalaw ng staff ang lugar ng row, hanggang ngayon? Tinatawag nang isang
+     *                  beses lang, at kapag papalitan lang ng sariling check ang TO FIX. Wala nito = walang sariling check.
      */
-    public static function decide(array $in, callable $gate): array
+    public static function decide(array $in, callable $gate, ?callable $placeUntouched = null): array
     {
         $rules  = ($in['rules'] ?? 'old') === 'new' ? 'new' : 'old';
         $ai     = (array) $in['answer'];
@@ -232,6 +234,7 @@ class AstraAddressRules
 
         $gateResult = ['hard' => [], 'soft' => []];
         $proceed = false;
+        $own = null; // ang sariling check (spec 347), kapag ito ang nagbigay ng code
         $code = $intentCode ?? $statusCode;
         // Spec 312: walang PROCEED kapag walang tunay na address line (blangko, label, simbolo; lugar lang kapag "fix" ang setting): TO FIX na may
         // dahilan, kahit ✅ ang lugar, at walang gate na tinatawag.
@@ -241,8 +244,15 @@ class AstraAddressRules
             $gateResult = $addrReal ? $gate($final, $rules !== 'new') : ['hard' => [AddressLandmark::NO_ADDRESS_LINE], 'soft' => []];
             $fail = null;
             if (!$addrReal)                        $fail = [$lineCode ? AddressLineCode::with($statusCode, true) : 'TO FIX', AddressLandmark::NO_ADDRESS_LINE];
-            elseif ($needsHuman)                   $fail = ['TO FIX', 'Astra: ' . ($ai['human_reason'] ?: 'kailangan ng tao')];
-            elseif (!empty($gateResult['hard']))   $fail = ['TO FIX', implode('; ', $gateResult['hard'])];
+            elseif ($needsHuman) {
+                // Spec 347: hindi napagpasyahan ni Astra ang lugar, kaya ang lugar na nabasa niya (hindi ang nasa row) ang nagsasabi
+                // kung aling bahagi ang mali. Huli ang callback: nagbabasa lang ito kapag may papalitang TO FIX.
+                if ($placeUntouched !== null && !$astraDecided && !$twoLines && $ai['intent'] === 'order') {
+                    $own = self::ownCheck($form, $rules, [$chat, $history, $customerBlocks], $maps, $modelProv, $modelCity);
+                    if ($own !== null && !$placeUntouched()) $own = null;
+                }
+                $fail = [$own['code'] ?? 'TO FIX', 'Astra: ' . ($ai['human_reason'] ?: 'kailangan ng tao')];
+            } elseif (!empty($gateResult['hard']))   $fail = ['TO FIX', implode('; ', $gateResult['hard'])];
             elseif (!empty($gateResult['soft']))   $fail = ['TO FIX - SHOP DETAILS', implode('; ', $gateResult['soft'])];
             elseif ($webHold) {
                 $fail    = ['Barangay', 'barangay mula sa web search (' . $webBasis . '), kukumpirmahin ng tao'];
@@ -254,6 +264,11 @@ class AstraAddressRules
                 // Ang cancel o inquiry na hindi pumasa ay nananatili sa sarili nitong code; ang dahilan ay nasa evidence.
                 if ($intentCode === null) $code = $fail[0];
                 $evidence[] = 'GATE: ' . $fail[0] . ' — ' . $fail[1];
+                // Mga nakapirming salita lang: walang text ng customer o ng model.
+                if ($own !== null) {
+                    $evidence[] = 'OWN CHECK: lugar na nabasa ni Astra vs list at text ng customer (hiwalay sa check ng lugar ng row) → province '
+                        . ($own['province_ok'] ? '✅' : '❌') . ' · city ' . ($own['city_ok'] ? '✅' : '❌') . ' · barangay ' . ($own['barangay_ok'] ? '✅' : '❌') . ' → ' . $own['code'];
+                }
             }
         } elseif ($intentCode === null && $needsHuman && $ai['human_reason'] !== '') {
             $evidence[] = 'HUMAN: ' . $ai['human_reason'];
@@ -263,7 +278,9 @@ class AstraAddressRules
         $updates['APP SCRIPT CHECKER'] = mb_substr($code, 0, 60);
 
         // Isang linya para sa checker_1 (AI ANALYZE — existing column)
-        $summary = ($statusCode === '✅' ? '✅ ' : '⚠ ' . $statusCode . ' · ')
+        // (ang code ng sariling check ay nasa unahan, kaya wala na ito sa dulo)
+        $shown   = $own['code'] ?? $statusCode;
+        $summary = ($shown === '✅' ? '✅ ' : '⚠ ' . $shown . ' · ')
             . ($astraDecided
                 ? $prov . ' / ' . $city . ' / ' . $brgy
                 : (($final['PROVINCE'] !== '' && $final['CITY'] !== '' && $final['BARANGAY'] !== '')
@@ -271,7 +288,7 @@ class AstraAddressRules
                     : 'J&T: ' . ($listNote !== '' ? $listNote : 'hindi matukoy')))
             . ($issues ? ' · ⚠ ' . implode(' · ', $issues) : '')
             . (!$proceed && $heldAsToday && $ai['human_reason'] !== '' ? ' · 👤 ' . $ai['human_reason'] : '')
-            . ($proceed ? ($intentCode !== null ? ' · ' . $intentCode : '') . ' · PROCEED' : ($code !== $statusCode ? ' · ' . $code : ''));
+            . ($proceed ? ($intentCode !== null ? ' · ' . $intentCode : '') . ' · PROCEED' : ($code !== $shown ? ' · ' . $code : ''));
         // Ang barangay na galing sa web ay laging may marka sa linya ng tao: sa unahan kapag naghihintay ito ng kumpirmasyon,
         // sa dulo kapag pinayagan ng setting na mag-PROCEED.
         if ($webFound) {
@@ -324,7 +341,42 @@ class AstraAddressRules
                 'web_proceed' => $webProceed,
                 'two_lines'   => $twoLines,
             ] : []),
-        ];
+        ] + ($own !== null ? ['own_check' => $own] : []); // kapag ang sariling check lang ang nagbigay ng code (spec 347)
+    }
+
+    /**
+     * Spec 347: ang lugar na nabasa ni Astra (ang form) laban sa list at sa text ng customer, gamit ang parehong mapper at
+     * matcher ng mapForm() at ang parehong text check ng guard. Walang confidence dito: hindi ito nagsusulat ng lugar, at ang
+     * high confidence lang ay hindi kumpirmasyon ng barangay. Ang lugar ng row at ang dating code ay hindi binabasa.
+     * Ang unang mali ang code, gaya ng Validate: province, saka city, saka barangay. Null (TO FIX, gaya ng dati) kapag hindi
+     * alam kung aling bahagi ang mali, o kapag pasado ang lahat pero hindi pa rin nakumpirma ni Astra.
+     *
+     * @param array $sources ang chat, ang history at ang mga block ng customer, gaya ng sa guard
+     * @return array{province_ok: bool, city_ok: bool, barangay_ok: bool, code: string}|null
+     */
+    private static function ownCheck(array $form, string $rules, array $sources, array $maps, ?string $modelProv, ?string $modelCity): ?array
+    {
+        $c = trim((string) ($form['city'] ?? '')); $b = trim((string) ($form['brgy'] ?? '')); $p = trim((string) ($form['province'] ?? ''));
+        foreach ([$c, $b, $p] as $v) if (mb_strlen($v, 'UTF-8') > self::FORM_PLACE_MAX) return null;
+
+        $mc    = new MacroChecker();
+        $place = self::mapPlace($c, $p, $maps, $modelProv, $modelCity);
+        if ($place['result'] === 'unclear') return null;
+        if ($place['result'] === 'none') {
+            $prov = $p === '' ? null : ($mc->provinceLabelFromList($p, $maps) ?? self::looseProvince($p, $maps, $mc));
+            if ($prov !== null && $modelProv !== null && $prov !== $modelProv) return null;
+            $verdict = ['province_ok' => $prov !== null, 'city_ok' => false, 'barangay_ok' => false];
+        } else {
+            [$prov, $city] = [$place['province'], $place['city']];
+            $label = self::barangayOf($b, $prov, $city, $maps, $mc);
+            $said  = $label !== null && ($rules === 'new'
+                ? self::confirmedByText($label, $city, $prov, $b, $sources, $maps)['result'] !== 'none'
+                : self::mentions(implode("\n", $sources), $label) || self::mentions(implode("\n", $sources), $b));
+            $verdict = ['province_ok' => true, 'city_ok' => true, 'barangay_ok' => $said];
+        }
+        $code = $mc->computeStatusCode($verdict);
+
+        return $code === '✅' ? null : $verdict + ['code' => $code];
     }
 
     /**
@@ -352,18 +404,45 @@ class AstraAddressRules
         if ($confidence === 'low' || $c === '' || $b === '') return [null, ''];
         foreach ([$c, $b, $p] as $v) if (mb_strlen($v, 'UTF-8') > self::FORM_PLACE_MAX) return [null, ''];
 
+        $place = self::mapPlace($c, $p, $maps, $modelProv, $modelCity);
+        if ($place['result'] !== 'one') return [null, $place['note']];
+        $label = self::barangayOf($b, $place['province'], $place['city'], $maps, new MacroChecker());
+        if ($label === null) return [null, $place['note'] . ' · barangay "' . self::oneLine($b) . '" wala o hindi iisa sa list ng ' . $place['city']];
+
+        return [[$place['province'], $place['city'], $label], $place['note']];
+    }
+
+    /** Ang nag-iisang label ng barangay sa list ng city, o null kapag blangko, wala o hindi iisa. */
+    private static function barangayOf(string $brgy, string $prov, string $city, array $maps, MacroChecker $mc): ?string
+    {
+        $labels = $maps['brgysByCityProv'][MacroChecker::normPlace($city) . '|' . MacroChecker::normProv($prov)] ?? [];
+
+        return $labels ? $mc->matchBarangayInList($brgy, $labels) : null;
+    }
+
+    /**
+     * Ang province at city ng form sa list: ang mga hakbang ng mapForm() bago ang barangay, na gamit din ng ownCheck().
+     * result: `one` (iisa), `none` (blangko o walang tumugmang city) o `unclear` (higit sa isa, o may salungat). Walang
+     * confidence dito: ang tumatawag ang nagpapasya kung gagamitin ang low.
+     *
+     * @return array{result: string, note: string, province?: string, city?: string}
+     */
+    private static function mapPlace(string $c, string $p, array $maps, ?string $modelProv, ?string $modelCity): array
+    {
+        if ($c === '') return ['result' => 'none', 'note' => ''];
+
         $mc  = new MacroChecker();
-        $ask = fn (string $city): array => $mc->mapResolvedToList(['province' => $p, 'city' => $city, 'province_aliases' => [], 'confidence' => $confidence], $maps);
+        $ask = fn (string $city): array => $mc->mapResolvedToList(['province' => $p, 'city' => $city, 'province_aliases' => [], 'confidence' => 'high'], $maps);
         $one = $ask($c);
         $note = self::oneLine((string) $one['note'], 1000);
-        if ($one['city'] === null || $one['province'] === null) return [null, $note];
+        if ($one['city'] === null || $one['province'] === null) return ['result' => $one['city_ambiguous'] ? 'unclear' : 'none', 'note' => $note];
         $mapProv = (string) $one['province']; $mapCity = (string) $one['city'];
 
         // Mas pinipili ng mapper ang label na kapareho ng sulat kaysa sa label na may "city": tanungin ulit na may "City".
         // Walang sagot sa pangalawang tanong = walang ibang city na ganoon ang pangalan (hindi iyon tie).
         // Ganoon din pabalik: ang city na isinulat NA MAY "city" ay tinatanong ulit nang wala ito, dahil may tunay na city
         // na walang "city" sa label nito ("San Carlos City": Pangasinan o Negros Occidental?).
-        $tie     = fn (string $other): array => [null, self::oneLine('city "' . $c . '" ambiguous sa list: ' . $mapProv . '/' . $mapCity . ' | ' . $other . ' → tao', 1000)];
+        $tie     = fn (string $other): array => ['result' => 'unclear', 'note' => self::oneLine('city "' . $c . '" ambiguous sa list: ' . $mapProv . '/' . $mapCity . ' | ' . $other . ' → tao', 1000)];
         $differs = fn (array $r): bool => $r['city_ambiguous'] || ($r['city'] !== null && ((string) $r['city'] !== $mapCity || (string) $r['province'] !== $mapProv));
         $bare    = trim(explode(',', $c)[0]);
         $bareKey = MacroChecker::normCityKey($bare);
@@ -411,14 +490,10 @@ class AstraAddressRules
             if ($loose === null && !$isMappedCity) return $tie('"' . $part . '" hindi province at hindi city sa list');
         }
         if (($modelCity !== null && ($modelCity !== $mapCity || $modelProv !== $mapProv)) || ($modelCity === null && $modelProv !== null && $modelProv !== $mapProv)) {
-            return [null, $note . ' — iba sa line ng model (' . $modelProv . ($modelCity !== null ? '/' . $modelCity : '') . ') → tao'];
+            return ['result' => 'unclear', 'note' => $note . ' — iba sa line ng model (' . $modelProv . ($modelCity !== null ? '/' . $modelCity : '') . ') → tao'];
         }
 
-        $labels = $maps['brgysByCityProv'][MacroChecker::normPlace($mapCity) . '|' . MacroChecker::normProv($mapProv)] ?? [];
-        $label  = $labels ? $mc->matchBarangayInList($b, $labels) : null;
-        if ($label === null) return [null, $note . ' · barangay "' . self::oneLine($b) . '" wala o hindi iisa sa list ng ' . $mapCity];
-
-        return [[$mapProv, $mapCity, (string) $label], $note];
+        return ['result' => 'one', 'note' => $note, 'province' => $mapProv, 'city' => $mapCity];
     }
 
     /**

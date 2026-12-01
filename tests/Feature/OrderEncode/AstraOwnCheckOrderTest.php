@@ -69,6 +69,7 @@ class AstraOwnCheckOrderTest extends UploadEncodeTestCase
     /** @dataProvider cases */
     public function test_S_347_1_4_encode_then_astra_then_the_order_variables(string $mode, string $line, array $place, string $code, string $missing): void
     {
+        $this->travelTo(new \DateTimeImmutable('2026-10-23 10:20', new \DateTimeZone('Asia/Manila'))); // binabasa ng OrderVars ang huling 7 araw lang
         config(['services.openai.key' => 'test-key-not-real', 'app.url' => 'https://likha.example.test']);
         AppSetting::set(Settings::SPOT_ASTRA, 'on');
         AppSetting::set(Settings::ADDRESS_LINE_MODEL, 'off'); // ang encode: gaya ng dati; si Astra ay nasa $line
