@@ -4385,7 +4385,7 @@ Slice 229: 57 passed, 0 failed, 0 blocked, 0 skipped, 0 not run (57 cases, 72 te
 | S-229.4.2 | happy | The same for a quick reply | `test_S_229_4_2_a_quick_reply_tap_leaves_by_reply_and_saves_the_title` | 2026-11-05 passed |
 | S-229.4.3 | happy | Given a Condition after `reply` on the field, then the right branch is taken | `test_S_229_4_3_a_condition_on_the_saved_field_takes_the_right_branch` | 2026-11-05 passed |
 | S-229.4.4 | negative | Given a web_url button, then no event comes and the step keeps waiting | `test_S_229_4_4_a_link_button_sends_no_event_and_the_step_keeps_waiting` | 2026-11-05 passed |
-| S-229.4.5 | negative | Given a postback button added, then Wait turns on; when Wait is turned off again, Publish warns | `test_S_229_4_5_a_postback_or_quick_reply_turns_wait_on_and_a_link_alone_does_not`, `test_S_229_4_5_a_tap_step_that_does_not_wait_publishes_with_a_warning` | 2026-11-05 passed |
+| S-229.4.5 | negative | Given a postback button or quick reply, then the form says what a tap does and Wait never turns on (changed by spec 338, R1); when the step does not wait, Publish warns | `test_S_229_4_5_a_postback_or_quick_reply_shows_the_tap_note_and_never_turns_wait_on`, `test_S_229_4_5_a_tap_step_that_does_not_wait_publishes_with_a_warning` | 2026-11-05 passed |
 | S-229.4.6 | edge | Given the customer types instead of tapping, then `reply` with the typed text | `test_S_229_4_6_typing_instead_of_tapping_leaves_by_reply_with_the_typed_text` | 2026-11-05 passed |
 | S-229.4.7 | edge | Given the same tap delivered twice, then the flow moves once | `test_S_229_4_7_the_same_tap_delivered_twice_moves_the_flow_once` | 2026-11-05 passed |
 | S-229.4.8 | edge | Given a postback whose title and payload differ, then the field holds the title and the Inbox shows the title | `test_S_229_4_8_a_postback_whose_title_and_payload_differ_saves_the_title_and_the_inbox_shows_the_title` | 2026-11-05 passed |
@@ -5653,3 +5653,39 @@ Tests: `ChatblastFailedPercentTest` (`tests/Feature/Chatblast`). "Failed" = fail
 | S-337.6.2 | happy | The first answer: 2 s or less on average and 5 s at most, on this computer, in each case | `pages337.mjs report` | 2026-12-01 met |
 | S-337.6.3 | edge | A 5 s step adds only that delay. Five people, cold and expired, with stats or checks held for 20 s, slow pages (1.5 s and 4 s) and two leftover locks → no page calculated twice at once | `pages337.mjs five`, `slow`, `lock`, `delay` | 2026-12-01 (the result, amendment 1) |
 | S-337.6.4 | edge | The final SQL and plans of the first answer | `pages337.php explain` | 2026-12-01 (the result of spec 337) |
+
+## Slice 338 – Buttons that always show, with or without Wait
+
+As staff, I want to add a button or quick reply without "Wait for the reply", and always see it on the step's card.
+
+**Only release 1 is built: the editor (show).** Taps, sending, the engine, Publish and saved flows haven't changed. Releases 2a and 2b (exits and taps without Wait) are on hold: S-338.2.2, 2.5 to 2.7, 3.1, 3.2 and S-338.4 to S-338.10 in `docs/plans/338-buttons-without-wait.md` aren't built or tested.
+
+Slice 338, release 1: 11 cases, 16 tests (the five tests marked "extra" have no case of their own). 13 of the tests failed on the old code. S-338.1.2, S-338.3.5 and extra test 3_4_b are guards that passed on it, and each failed when the new code was broken on purpose. Threat model: what staff type in the editor and the stored graph are shown only as text. Risk tier: high. Tests: `tests/Feature/Chatblast/ButtonsWithoutWaitEditorTest.php` runs the page's own script and the real `chatbot-buttons.js` in node. Browser check (32 checks, headless Chrome with a stand-in style, made-up data): `tests/perf/browser338.mjs`.
+
+### S-338.1 Adding a button doesn't turn Wait on (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-338.1.1 | happy | Given Wait off, when a postback is added, then a quick reply on another step, then Wait stays off and both are saved; with Wait on, it stays on | `test_S_338_1_1_adding_a_button_or_a_quick_reply_leaves_wait_as_it_is` | 2026-12-01 passed |
+| S-338.1.2 | happy | Given buttons, a link and quick replies, when Wait is turned on and off, then they keep their titles, payloads and ids (guard) | `test_S_338_1_2_turning_wait_on_and_off_keeps_every_button` | 2026-12-01 passed |
+| S-338.1.3 | negative | Given a new button, then the form never says that Wait was turned on | `test_S_338_1_3_the_form_never_says_that_wait_was_turned_on` | 2026-12-01 passed |
+| S-338.1.4 | edge | Given a Link with Wait off, when it's changed to Postback, then Wait stays off | `test_S_338_1_4_a_link_changed_to_a_postback_leaves_wait_off` | 2026-12-01 passed |
+
+### S-338.2 Every button shows (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-338.2.1 | happy | Given Wait off and buttons, a link and quick replies in three messages, then each is a row on the card in form order, only `continue` has a connector, and the card says what a tap does (a link alone has no such line) | `test_S_338_2_1_with_wait_off_every_button_quick_reply_and_link_is_a_row_without_a_connector` | 2026-12-01 passed |
+| extra | negative | Given a row, then mouse, touch and Enter can't connect it, and a wire dropped on it isn't made; the rest of the card still takes a wire | `test_S_338_2_1_b_a_row_cannot_be_dragged_from_or_dropped_on_by_mouse_touch_or_keyboard` | 2026-12-01 passed |
+| extra | happy | Given something to tap, then the form says where a tap goes (Wait off or on, and in a sequence), and warns about quick replies with Wait off; it updates when buttons, messages or Wait change | `test_S_338_2_1_c_the_form_says_what_a_tap_does_and_warns_about_quick_replies` | 2026-12-01 passed |
+| extra | edge | Given a step that is duplicated, changed and undone, or brought back by Discard, then its rows show | `test_S_338_2_1_d_a_duplicated_undone_or_discarded_step_shows_its_rows` | 2026-12-01 passed |
+| S-338.2.3 | happy | Given Wait on, then `reply`, the button exits and `skipped` are the same as the server's, and a link is a row in form order | `test_S_338_2_3_with_wait_on_the_exits_stay_and_a_link_is_a_row_in_form_order` | 2026-12-01 passed |
+| S-338.2.4 | edge | Given a title that is empty or only spaces, then the card shows "(no title)", with Wait on or off | `test_S_338_2_4_a_button_with_no_title_shows_no_title` | 2026-12-01 passed |
+
+### S-338.3 Staff see which wires were removed (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-338.3.3 | happy | Given connected exits, when Wait is changed and Done is pressed, then each removed wire is named with its step, exit and target; Undo hides the message and Redo shows it again | `test_S_338_3_3_done_names_each_wire_it_removed_with_its_step_exit_and_target` | 2026-12-01 passed |
+| extra | edge | Given several removals, then each is listed once; Dismiss and Discard clear the list | `test_S_338_3_3_b_the_message_lists_every_removal_once_and_goes_away_on_dismiss_or_discard` | 2026-12-01 passed |
+| S-338.3.4 | negative | Given a connected button that is renamed and deleted in one edit, then only its wire is removed, and it's named by the title that was on the card | `test_S_338_3_4_deleting_a_connected_button_removes_and_names_only_its_wire` | 2026-12-01 passed |
+| extra | edge | Given a flow (one was saved before buttons had ids), when it's opened and a step is closed without a change, then nothing is saved and every wire stays (guard) | `test_S_338_3_4_b_opening_the_editor_or_a_step_without_a_change_saves_nothing_and_keeps_every_wire` | 2026-12-01 passed |
+| S-338.3.5 | edge | Given wires that Done removed, when Undo is pressed, then they and Wait come back, and are saved (guard) | `test_S_338_3_5_undo_brings_back_a_wire_that_done_removed` | 2026-12-01 passed |
+| S-338.3.6 | edge | Given a removed wire, when the autosave finishes, then the message is still there | `test_S_338_3_6_the_message_is_still_there_after_the_autosave` | 2026-12-01 passed |
