@@ -197,8 +197,6 @@
     const OPEN = String.fromCharCode(123, 123), CLOSE = String.fromCharCode(125, 125); // hindi isinusulat nang buo: may sariling echo ang Blade
     const LABEL = {start: 'Start', condition: 'Condition', condition_set: 'Condition + Set field', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', webhook: 'Webhook', sequence: 'Sequence', end: 'End'};
     const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', set: 'field set', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)'};
-    // Ang ginagawa ng tap kapag walang exit ang button (nasa card at form).
-    const TAP_NOTE = 'A tap answers a question the page\'s main flow is waiting on, or starts that flow.';
     let graph = {nodes: [], edges: []}, variables = [], variableGroups = [], rules = {}, sequences = [], webhooks = [];
     let view = {x: 40, y: 40, z: 1}, selWire = null, saveTimer = null, lastField = null;
     // Ang draft: version (para sa check ng dalawang nag-e-edit), kalagayan, at kung may lokal na pagbabagong hindi pa naise-save.
@@ -283,6 +281,8 @@
             box[c.dataset.id] = {h: c.offsetHeight, ports};
         });
     }
+    // Ang ginagawa ng tap kapag walang exit ang button (nasa card at form).
+    const TAP_NOTE = 'A tap answers a question the page\'s main flow is waiting on, or starts that flow.';
     // Ang mga wire na inalis ng Done: nakikita hanggang Dismiss, o hanggang bumalik ang wire (Undo; ang Redo ay ipinapakita ulit).
     let lost = [];
     const sameWire = (a, b) => a.from === b.from && a.port === b.port && a.to === b.to;

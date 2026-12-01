@@ -23,6 +23,8 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
     private const HINT = 'A tap answers a question the page\'s main flow is waiting on, or starts that flow.';
     private const SKIP = ['skip_after' => ['amount' => 30, 'unit' => 'minutes']];
 
+    private static ?bool $node = null;
+
     /** What the tests read from the page. rows(): the card below its summary, in order; note(): the removed-wire message. */
     private const HELPERS = <<<'JS'
         let puts = 0;
@@ -79,14 +81,17 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
 
     private function node(string $js): mixed
     {
-        try {
-            $probe = new Process(['node', '--version']);
-            $probe->run();
-            $found = $probe->isSuccessful();
-        } catch (\Throwable) {
-            $found = false;
+        // Asked once, with up to three tries: one failed start of node must not skip a test quietly. Later failures fail the test.
+        for ($try = 0; self::$node !== true && $try < 3; $try++) {
+            try {
+                $probe = new Process(['node', '--version']);
+                $probe->run();
+                self::$node = $probe->isSuccessful();
+            } catch (\Throwable) {
+                self::$node = false;
+            }
         }
-        if (!$found) $this->markTestSkipped('skipped: node not found');
+        if (!self::$node) $this->markTestSkipped('skipped: node not found');
         $process = new Process(['node', '-']);
         $process->setInput($js);
         $process->run();

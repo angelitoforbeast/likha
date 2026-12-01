@@ -1,0 +1,405 @@
+#!/usr/bin/env node
+// Spec 338, release 1: the real flow editor in the installed Chrome (headless), with real mouse, touch and keyboard input,
+// on the made-up flows of Seed338Test.php and serve338.php. Every host except 127.0.0.1 is blocked. The layout's Tailwind
+// comes from a CDN, so a small stand-in style is used: colors, spacing and fonts are only close to the real site. The
+// styles of the canvas, cards, rows and the place of the removed-wire message are the page's own.
+//   node tests/perf/browser338.mjs [--shots=folder]
+// It makes its own SQLite file, web server (port 8338), Chrome (port 9378) and profile, then stops and deletes them.
+import {spawn, spawnSync} from 'node:child_process';
+import {existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {join, dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {Cdp, Page, sleep} from './cdp.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const work = join(root, 'storage', 'framework', 'testing', '338'), db = join(work, 'db.sqlite');
+const shots = (process.argv.find(a => a.startsWith('--shots=')) || '').slice(8);
+const PHP = process.env.PHP || 'C:/Users/Forbeast/.config/herd/bin/php84/php.exe';
+const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const BASE = 'http://127.0.0.1:8338';
+const started = [];
+const stop = () => { for (const p of started.splice(0)) spawnSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], {stdio: 'ignore'}); };
+process.on('exit', stop);
+const up = async url => { for (let i = 0; i < 80; i++) { try { const r = await fetch(url); if (r.ok) return r; } catch (e) { /* not yet */ } await sleep(250); } throw new Error('not up: ' + url); };
+
+// A small stand-in for the Tailwind classes that the editor needs to lay out.
+const CSS = `*,*::before,*::after{box-sizing:border-box;border:0 solid #e5e7eb}body{margin:0;font:14px/1.5 system-ui,sans-serif;color:#111827}
+button,input,select,textarea{font:inherit;color:inherit;margin:0}h1,p,ol,ul{margin:0;padding:0;list-style:none;font-size:inherit}button{background:none;padding:0;cursor:pointer}
+textarea,input,select{padding:4px 8px;border:1px solid #cbd5e1}input[type=checkbox]{flex:none}svg:not(#wires){display:block}
+.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.block{display:block}.flex-col{flex-direction:column}
+.flex-wrap{flex-wrap:wrap}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.min-h-0{min-height:0}.min-w-0{min-width:0}.h-screen{height:100vh}.h-full{height:100%}.h-14{height:56px}.w-full{width:100%}
+.h-4{height:16px}.w-4{width:16px}.h-7{height:28px}.w-7{width:28px}.items-center{align-items:center}.items-start{align-items:flex-start}.items-end{align-items:flex-end}
+.justify-between{justify-content:space-between}.justify-center{justify-content:center}.gap-1{gap:4px}.gap-2{gap:8px}.gap-3{gap:12px}.ml-auto{margin-left:auto}.mx-auto{margin-inline:auto}
+.mb-1{margin-bottom:4px}.mb-2{margin-bottom:8px}.mb-3{margin-bottom:12px}.mt-1{margin-top:4px}.mt-4{margin-top:16px}.mx-1{margin-inline:4px}.p-2{padding:8px}.p-4{padding:16px}.p-5{padding:20px}
+.px-2{padding-inline:8px}.px-3{padding-inline:12px}.px-4{padding-inline:16px}.py-1{padding-block:4px}.py-2{padding-block:8px}.py-4{padding-block:16px}
+.space-y-1>*+*{margin-top:4px}.space-y-2>*+*{margin-top:8px}.space-y-3>*+*{margin-top:12px}.relative{position:relative}.absolute{position:absolute}.fixed{position:fixed}.inset-0{inset:0}.z-50{z-index:50}
+.overflow-hidden{overflow:hidden}.overflow-y-auto{overflow-y:auto}.overflow-x-auto{overflow-x:auto}.max-w-2xl{max-width:42rem}.max-w-md{max-width:28rem}.max-w-sm{max-width:24rem}
+.rounded-md{border-radius:6px}.rounded-lg,.cb-card{border-radius:8px}.rounded-xl{border-radius:12px}.rounded-full{border-radius:999px}.border,.cb-card{border-width:1px}.border-b{border-bottom-width:1px}
+.border-amber-300{border-color:#fcd34d}.border-slate-200{border-color:#e2e8f0}.bg-white,.cb-card{background:#fff}.bg-slate-50{background:#f8fafc}.bg-slate-100{background:#f1f5f9}
+.bg-amber-50{background:#fffbeb}.bg-amber-100{background:#fef3c7}.bg-green-100{background:#dcfce7}.bg-slate-900\\/30{background:rgb(15 23 42/.3)}.text-xs{font-size:12px}.text-sm{font-size:14px}
+.text-2xl{font-size:24px}.font-semibold{font-weight:600}.font-medium{font-weight:500}.text-slate-300{color:#cbd5e1}.text-slate-400{color:#94a3b8}.text-slate-500{color:#64748b}
+.text-slate-600{color:#475569}.text-amber-700{color:#b45309}.text-amber-900{color:#78350f}.text-red-700{color:#b91c1c}.text-green-700{color:#15803d}.text-green-800{color:#166534}.text-blue-700{color:#1d4ed8}
+.shadow-lg{box-shadow:0 10px 15px rgb(0 0 0/.1)}.cb-btn{display:inline-flex;align-items:center;border:1px solid #cbd5e1;border-radius:6px;background:#fff;padding:6px 12px}.cb-btn:disabled{opacity:.5}
+.cb-btn-sm{padding:2px 8px;font-size:12px}.cb-btn-primary{background:#2563eb;color:#fff}
+@media(min-width:640px){.sm\\:hidden{display:none}.sm\\:w-40{width:160px}.sm\\:w-48{width:192px}.sm\\:p-8{padding:32px}.sm\\:px-6{padding-inline:24px}.sm\\:grid-cols-\\[8rem_1fr\\]{grid-template-columns:8rem 1fr}.sm\\:col-span-2{grid-column:span 2}}
+@media(max-width:639px){.sm\\:inline{display:none}}.hidden{display:none!important}`;
+
+const results = [];
+const check = (name, ok, detail = '') => { results.push(!!ok); console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok || detail === '' ? '' : ': ' + JSON.stringify(detail).slice(0, 700))); };
+/** The row of a flow in the SQLite file, read-only. */
+const flowRow = id => { const d = new DatabaseSync(db, {readOnly: true}); try { return d.prepare('SELECT * FROM chatbot_flows WHERE id = ?').get(id); } finally { d.close(); } };
+const draft = id => { const f = flowRow(id); return JSON.parse(f.draft_graph || f.graph); };
+const wiresOf = (id, from) => draft(id).edges.filter(e => e.from === from).map(e => e.port + '>' + e.to).sort().join();
+
+// ---- what the checks read from the page ----
+const btn = (text, n = 0) => `[...document.querySelectorAll('#form-body button')].filter(b => b.textContent === ${JSON.stringify(text)})[${n}]`;
+const WAIT = `[...document.querySelectorAll('#form-body label')].find(l => l.textContent.startsWith('Wait for the reply')).querySelector('input')`;
+const DONE = 'document.querySelector("#form-apply")';
+const card = id => `document.querySelector('.nd[data-id="${id}"]')`;
+const head = id => card(id) + '.querySelector(".nd-h")';
+const row = (id, i) => `${card(id)}.querySelectorAll('.nd-t, .nd-n')[${i}]`;
+const ROWS = id => `[...${card(id)}.children].filter(c => /^nd-[pt]$/.test(c.className)).map(c => c.className === 'nd-p' ? '>' + c.querySelector('.truncate').textContent
+    : c.querySelector('.nd-tt').textContent + ' (' + c.querySelector('.nd-tk').textContent + ')').join('|')`;
+const NOTES = `[...document.querySelectorAll('#form-body p')].filter(p => p.offsetParent && /^(Wait is off|In a sequence|Quick replies can)/.test(p.textContent)).map(p => p.textContent.split(' ').slice(0, 3).join(' ')).join('|')`;
+const GONE = `[...document.querySelectorAll('.wire-gone')].map(x => x.textContent).join('|')`;
+const FORM_OPEN = '!document.querySelector("#form-box").classList.contains("hidden")';
+// Each wire starts in the middle of a connected dot of its step and ends at its target's entry, on the screen (any zoom).
+const WIRES = `(() => {
+    const svg = document.querySelector('#wires'), m = svg.getScreenCTM(), bad = [], paths = [...svg.querySelectorAll('path.w')];
+    for (const p of paths) {
+        const a = p.getPointAtLength(0).matrixTransform(m), b = p.getPointAtLength(p.getTotalLength()).matrixTransform(m);
+        const r = document.querySelector('.nd[data-id="' + p.dataset.to + '"]').getBoundingClientRect();
+        const dots = [...document.querySelectorAll('.nd[data-id="' + p.dataset.from + '"] .dot.on')].map(d => { const q = d.getBoundingClientRect(); return Math.hypot(q.left + q.width / 2 - a.x, q.top + q.height / 2 - a.y); });
+        const start = Math.min(...dots), end = Math.hypot(b.x - r.left, b.y - (r.top + 16 * m.a)), slack = 4 * Math.max(1, m.a);
+        if (start > slack || end > slack) bad.push([p.dataset.from, p.dataset.to, Math.round(start * 10) / 10, Math.round(end * 10) / 10]);
+    }
+    return {n: paths.length, bad, zoom: Math.round(m.a * 100) / 100};
+})()`;
+// Every row is inside its card, and no row title is cut. cutExits: exit titles shortened with "…", as before.
+const FIT = id => `(() => {
+    const c = ${card(id)}, r = c.getBoundingClientRect(), out = {n: 0, cut: [], outside: [], cutExits: []};
+    for (const e of c.querySelectorAll('.nd-t, .nd-n, .nd-p')) {
+        out.n++;
+        const q = e.getBoundingClientRect(), t = e.querySelector('.nd-tt'), x = e.querySelector('.truncate');
+        if (q.left < r.left - 1 || q.right > r.right + 1 || q.bottom > r.bottom + 1 || q.height < 4) out.outside.push(e.textContent);
+        if (t && (t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().right > r.right)) out.cut.push(t.textContent);
+        if (x && x.scrollWidth > x.clientWidth) out.cutExits.push(x.textContent);
+    }
+    return out;
+})()`;
+
+async function open(cdp, size, touch, outside) {
+    const page = await Page.open(cdp, size);
+    page.writes = [];
+    if (touch) {
+        await page.send('Emulation.setDeviceMetricsOverride', {...size, deviceScaleFactor: 1, mobile: true});
+        await page.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 2});
+    }
+    await page.send('Fetch.enable', {patterns: [{urlPattern: '*'}]});
+    const js = 'document.head.prepend(Object.assign(document.createElement("style"), {textContent: ' + JSON.stringify(CSS) + '}));';
+    cdp.on(m => {
+        if (m.sessionId !== page.sid || m.method !== 'Fetch.requestPaused') return;
+        const {requestId, request} = m.params;
+        if (request.url.startsWith(BASE + '/') || request.url.startsWith('data:')) {
+            if (request.method !== 'GET') page.writes.push(request.method + ' ' + request.url.slice(BASE.length));
+            return void page.send('Fetch.continueRequest', {requestId}).catch(() => {});
+        }
+        outside.add(new URL(request.url).host);
+        if (request.url.startsWith('https://cdn.tailwindcss.com')) page.send('Fetch.fulfillRequest', {requestId, responseCode: 200,
+            responseHeaders: [{name: 'Content-Type', value: 'application/javascript'}], body: Buffer.from(js).toString('base64')}).catch(() => {});
+        else page.send('Fetch.failRequest', {requestId, errorReason: 'BlockedByClient'}).catch(() => {});
+    });
+    Object.assign(page, {
+        async flow(id) { await page.goto(BASE + '/chatbot/flows/' + id); await page.waitFor('document.querySelector(".nd")'); await sleep(150); },
+        // The middle of an element; at() scrolls it into view first, spot() doesn't (for the canvas).
+        at: expr => page.ev(`(() => { const e = ${expr}; if (!e) throw new Error('not found'); e.scrollIntoView({block: 'nearest'}); const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`),
+        spot: expr => page.ev(`(() => { const r = (${expr}).getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`),
+        mouse: (type, p, buttons) => page.send('Input.dispatchMouseEvent', {type, x: p.x, y: p.y, button: 'left', buttons, clickCount: 1}),
+        async clickAt(p) { await page.mouse('mousePressed', p, 1); await page.mouse('mouseReleased', p, 0); await sleep(60); },
+        async click(expr) { await page.clickAt(await page.at(expr)); },
+        async openStep(id) { await page.clickAt(await page.spot(head(id))); await page.waitFor(FORM_OPEN, 3000); },
+        async drag(a, b) {
+            await page.mouse('mousePressed', a, 1);
+            for (let i = 1; i <= 8; i++) await page.mouse('mouseMoved', {x: a.x + (b.x - a.x) * i / 8, y: a.y + (b.y - a.y) * i / 8}, 1);
+            await page.mouse('mouseReleased', b, 0);
+            await sleep(120);
+        },
+        touch: (type, points) => page.send('Input.dispatchTouchEvent', {type, touchPoints: points.map((p, i) => ({x: p.x, y: p.y, id: i}))}),
+        async tapAt(p) { await page.touch('touchStart', [p]); await page.touch('touchEnd', []); await sleep(200); },
+        async swipe(a, b) {
+            await page.touch('touchStart', [a]);
+            for (let i = 1; i <= 8; i++) await page.touch('touchMove', [{x: a.x + (b.x - a.x) * i / 8, y: a.y + (b.y - a.y) * i / 8}]);
+            await page.touch('touchEnd', []);
+            await sleep(150);
+        },
+        async key(key, code, vk, modifiers = 0) {
+            for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', {type, key, code, modifiers, windowsVirtualKeyCode: vk, ...(key === 'Enter' && type === 'keyDown' ? {text: '\r'} : {})});
+            await sleep(80);
+        },
+        // It leaves the field at the end. Before and after spec 338, leaving a title field redraws its buttons, so a click on
+        // "+ Button" straight from the field is lost and needs a second click.
+        async type(label, n, value) { await page.click(`document.querySelectorAll('#form-body [aria-label="${label}"]')[${n}]`); await page.send('Input.insertText', {text: value}); await page.leave(); },
+        leave: () => page.ev('document.activeElement.blur()'),
+        async saved() { await page.waitFor('/^Draft saved/.test(document.querySelector("#status").textContent)', 8000); await sleep(50); },
+        status: start => page.waitFor(`document.querySelector("#status").textContent.startsWith(${JSON.stringify(start)})`, 8000),
+        // Only the page's own part (not the app bar above it), or the whole screen when a form is open.
+        async shot(name) {
+            if (!shots) return;
+            const clip = await page.ev(`${FORM_OPEN} ? {x: 0, y: 0, width: innerWidth, height: innerHeight} : (() => { const t = document.querySelector('main').getBoundingClientRect().top; return {x: 0, y: t, width: innerWidth, height: innerHeight - t}; })()`);
+            const {data} = await page.send('Page.captureScreenshot', {format: 'png', clip: {...clip, scale: 1}});
+            writeFileSync(join(shots, name), Buffer.from(data, 'base64'));
+        },
+    });
+    return page;
+}
+
+async function desktop(page) {
+    // 1. Opening and closing without a change (flow 4 was saved before buttons had ids).
+    for (const id of [1, 2, 3, 4]) {
+        const before = JSON.stringify(flowRow(id));
+        await page.flow(id);
+        await sleep(1200);
+        await page.openStep('n2');
+        await page.click('document.querySelector("#form-box [data-form-close].cb-btn")');
+        await page.openStep('n2');
+        await page.click(DONE);
+        await sleep(1200);
+        check(`flow ${id}: opened, a step closed with Cancel and with Done, no change: nothing is sent or saved`,
+            !page.writes.length && JSON.stringify(flowRow(id)) === before && !(await page.ev(GONE)), page.writes);
+    }
+    await page.goto('about:blank');
+    check('leaving the page asks nothing', page.dialogs === 0);
+
+    // 2. Enter opens the step. With Wait off, add a button, a link, a button with no title and a quick reply; save, reload.
+    await page.flow(1);
+    await page.ev(card('n2') + '.focus()');
+    await page.key('Enter', 'Enter', 13);
+    check('keyboard: Enter on the card only opens the step', await page.ev(FORM_OPEN) && !page.writes.length);
+    await page.click(btn('+ Button'));
+    const first = [await page.ev(WAIT + '.checked'), await page.ev(NOTES)];
+    await page.type('Button title', 0, 'Order na');
+    await page.click(btn('+ Button'));
+    await page.ev(`(() => { const s = document.querySelectorAll('#form-body [aria-label="Button type"]')[1]; s.value = 'web_url'; s.dispatchEvent(new Event('change', {bubbles: true})); })()`);
+    await page.type('Button title', 1, 'Shop');
+    await page.type('Link (https://)', 0, 'https://shop.example.test/');
+    await page.click(btn('+ Button')); // no title
+    await page.click(btn('+ Message'));
+    await page.click(`document.querySelectorAll('#form-body textarea')[1]`);
+    await page.send('Input.insertText', {text: 'Pick a size'});
+    await page.leave();
+    await page.click(btn('+ Quick reply', 1));
+    await page.type('Quick reply title', 0, 'Small');
+    const form = [await page.ev(WAIT + '.checked'), await page.ev(NOTES)], text = await page.ev('document.querySelector("#form-body").innerText');
+    check('adding a button, a link and a quick reply never turns Wait on', !first[0] && !form[0] && !text.includes('Wait turned on'), [first, form]);
+    check('the form says what a tap does, and warns about quick replies', first[1] === 'Wait is off:' && form[1] === 'Wait is off:|Quick replies can', [first, form]);
+    check('the Botcake warning is still there', text.includes('Botcake pages get the text only (no buttons or quick replies): Made-up Botcake Page'));
+    await page.ev(WAIT + '.scrollIntoView({block: "center"})');
+    await page.shot('338-1-form-wait-off.png');
+    await page.click(DONE);
+    await page.saved();
+    const want = '>continue|Order na (button)|Shop (link)|(no title) (button)|Small (quick reply)', shown = await page.ev(ROWS('n2'));
+    await page.flow(1);
+    const again = await page.ev(ROWS('n2')), dots = await page.ev(`[...${card('n2')}.querySelectorAll('.dot')].map(d => d.dataset.port).join()`);
+    check('every button, link and quick reply is on the card in form order, also after a reload', shown === want && again === want, [shown, again]);
+    check('only continue has a connector, and the step is saved with Wait off', dots === 'continue' && draft(1).nodes.find(n => n.id === 'n2').config.wait === false && wiresOf(1, 'n2') === 'continue>n3', dots);
+    await page.shot('338-2-card-wait-off.png');
+
+    // 3. A row can't be dragged from or dropped on. Dragging from a row moves the card, with its wires.
+    const n = await page.ev(`${card('n2')}.querySelectorAll('.nd-t, .nd-n').length`), edges = JSON.stringify(draft(1).edges);
+    let moved = 0;
+    for (let i = 0; i < n; i++) {
+        const from = await page.spot(row('n2', i)), to = await page.spot(head('n3')), was = await page.spot(head('n2'));
+        await page.drag(from, to);
+        const now = await page.spot(head('n2'));
+        if (Math.hypot(now.x - was.x, now.y - was.y) > 50) moved++;
+        await page.click('document.querySelector("#undo")'); // back: the two cards would cover each other
+        await page.drag(await page.spot(card('n1') + '.querySelector(".dot")'), await page.spot(row('n2', i)));
+    }
+    await page.saved();
+    check('mouse: no row (4 rows and the line about taps) can be dragged from or dropped on; dragging one moves the card', n === 5 && moved === n && JSON.stringify(draft(1).edges) === edges, {n, moved, edges: draft(1).edges});
+    const after = await page.ev(WIRES);
+    check('after the moves, the wires start at their dots and end at their steps', after.n === 2 && !after.bad.length, after);
+
+    // 4. Wait on with continue connected: the message, then the Undo button.
+    await page.flow(1);
+    await page.openStep('n2');
+    await page.click(WAIT);
+    const onNotes = await page.ev(NOTES);
+    await page.click(DONE);
+    await page.saved();
+    const on = [await page.ev(GONE), wiresOf(1, 'n2'), await page.ev(ROWS('n2'))];
+    await page.click('document.querySelector("#undo")');
+    await page.saved();
+    const back = [await page.ev(GONE), wiresOf(1, 'n2')];
+    check('Wait on: the form says a sequence doesn\'t use these exits', onNotes === 'In a sequence,', onNotes);
+    check('Wait on: the removed continue wire is named, also after the autosave; Undo brings it back', on[0] === 'Removed wire: n2 "continue" → n3' && on[1] === '' && back.join() === ',continue>n3', [on, back]);
+    check('Wait on: buttons and quick replies have exits, and the link is a row in form order', on[2] === '>reply|>Order na|Shop (link)|>(no title)|>Small', on[2]);
+
+    // 5. Wait off with four connected exits: the message, then Ctrl+Z and Ctrl+Y.
+    await page.flow(2);
+    const four = wiresOf(2, 'n2');
+    await page.openStep('n2');
+    await page.click(WAIT);
+    await page.click(DONE);
+    await page.saved();
+    const gone = 'Removed wire: n2 "reply" → n3|Removed wire: n2 "Order na" → n4|Removed wire: n2 "Magtanong" → n5|Removed wire: n2 "skipped (no reply in time)" → n6';
+    const states = [[await page.ev(GONE), wiresOf(2, 'n2')]];
+    await page.shot('338-3-removed-wires.png');
+    for (const [key, code, vk] of [['z', 'KeyZ', 90], ['y', 'KeyY', 89], ['z', 'KeyZ', 90]]) {
+        await page.key(key, code, vk, 2);
+        await page.saved();
+        states.push([await page.ev(GONE), wiresOf(2, 'n2')]);
+    }
+    check('Wait off: all four removed wires are named. Ctrl+Z brings them back and hides the message; Ctrl+Y shows it again', four.split(',').length === 4
+        && JSON.stringify(states) === JSON.stringify([[gone, ''], ['', four], [gone, ''], ['', four]]), states);
+
+    // 6. 3 buttons, a link and 13 quick replies in three messages; long, emoji and empty titles; zoom, Fit, Arrange, the map.
+    await page.flow(3);
+    const off = await page.ev(FIT('n2')), waits = await page.ev(FIT('n4')), list = (await page.ev(ROWS('n2'))).split('|');
+    check('Wait off, many buttons: 17 rows in form order, inside the card, no title cut', off.n === 19 && !off.cut.length && !off.outside.length && list.length === 18 && list[17] === 'Size 13 (quick reply)'
+        && list.slice(0, 6).join('|') === '>continue|WWWWWWWWWWWWWWWWWWWW (button)|😊🎉👍 Order na po! (button)|(no title) (button)|Our made-up shop (link)|Size 1 (quick reply)', [off, list]);
+    check('Wait on, many buttons: every exit and the link are inside the card', waits.n === 19 && !waits.cut.length && !waits.outside.length, waits);
+    console.log('     exit titles shortened with "…", as before: ' + JSON.stringify(waits.cutExits));
+    await page.shot('338-4-many-buttons.png');
+    const zooms = [];
+    for (const id of ['fit', 'zoom-in', 'zoom-in', 'zoom-in', 'zoom-out', 'zoom-out', 'zoom-out', 'zoom-out', 'zoom-out']) {
+        await page.click(`document.querySelector("#${id}")`);
+        zooms.push(await page.ev(WIRES));
+    }
+    check('wires start at their dots and end at their steps at every zoom (' + [...new Set(zooms.map(z => z.zoom))].join(', ') + ')', zooms.every(z => z.n === 5 && !z.bad.length), zooms);
+    await page.click('document.querySelector("#arrange")');
+    await page.saved();
+    const laid = await page.ev(`(() => { const r = [...document.querySelectorAll('.nd')].map(e => [e.dataset.id, e.getBoundingClientRect()]), cv = document.querySelector('#cv').getBoundingClientRect(), over = [];
+        r.forEach(([a, p], i) => r.slice(i + 1).forEach(([b, q]) => { if (p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom) over.push(a + b); }));
+        return {over, outside: r.filter(([, p]) => p.left < cv.left || p.right > cv.right || p.top < cv.top || p.bottom > cv.bottom).map(([a]) => a)}; })()`);
+    check('Arrange and Fit use the taller cards: no card overlaps another, and all are in view', !laid.over.length && !laid.outside.length && !(await page.ev(WIRES)).bad.length, laid);
+    const VIEW = 'document.querySelector("#world").style.transform';
+    const map = await page.ev(`(() => { const m = document.querySelector('#minimap'), d = m.getContext('2d').getImageData(0, 0, m.width, m.height).data; let cards = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] > 120 && d[i] < 190) cards++; return {cards, view: ${VIEW}}; })()`);
+    const middle = await page.at('document.querySelector("#minimap")'); // it can be below the screen
+    await page.clickAt({x: middle.x + 30, y: middle.y});
+    check('the map shows the cards, and a click on it moves the view', map.cards > 100 && map.view !== await page.ev(VIEW), map);
+
+    // 7. A wire still connects to a card, can be selected; Duplicate copies the rows.
+    await page.flow(2);
+    await page.drag(await page.spot(card('n1') + '.querySelector(".dot")'), await page.spot(head('n2')));
+    await page.clickAt(await page.ev(`(() => { const s = document.querySelector('#wires'), p = [...s.querySelectorAll('path.w')].find(x => x.dataset.to === 'n2'), q = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(s.getScreenCTM()); return {x: q.x, y: q.y}; })()`));
+    const picked = await page.ev('!document.querySelector("#del-wire").classList.contains("hidden")');
+    await page.openStep('n2');
+    await page.click('document.querySelector("#form-duplicate")');
+    await page.saved();
+    check('a wire still connects to a card and can be selected; Duplicate copies the rows without wires', picked && wiresOf(2, 'n1') === 'next>n2'
+        && await page.ev(ROWS('n7')) === await page.ev(ROWS('n2')) && wiresOf(2, 'n7') === '', {picked});
+
+    // 8. Publish, change, Discard, and Restore from History (native questions are answered yes).
+    await page.flow(1);
+    await page.openStep('n2');
+    await page.click(btn('Remove button', 2)); // no title: Publish refuses it, as before
+    await page.click(DONE);
+    await page.saved();
+    const kept = await page.ev(ROWS('n2'));
+    await page.click('document.querySelector("#publish")');
+    await page.click('document.querySelector("#pub-go")');
+    await page.status('Published');
+    await page.openStep('n2');
+    await page.click(WAIT);
+    await page.click(DONE);
+    await page.saved();
+    const changed = await page.ev(GONE);
+    await page.click('document.querySelector("#discard")');
+    await page.status('Draft discarded');
+    const discarded = [await page.ev(ROWS('n2')), await page.ev(GONE), wiresOf(1, 'n2')];
+    await page.openStep('n2');
+    await page.click(btn('Remove button'));
+    await page.click(DONE);
+    await page.saved();
+    const less = await page.ev(ROWS('n2'));
+    await page.click('document.querySelector("#history")');
+    await page.waitFor('document.querySelector("#hist-list button")', 8000);
+    await page.click('document.querySelector("#hist-list button")');
+    await page.status('Version of');
+    const restored = await page.ev(ROWS('n2'));
+    check('Discard brings back the rows and the wire and clears the message; Restore from History brings back the rows', kept === '>continue|Order na (button)|Shop (link)|Small (quick reply)'
+        && changed === 'Removed wire: n2 "continue" → n3' && discarded.join(';') === kept + ';;continue>n3' && less !== kept && restored === kept, {kept, changed, discarded, less, restored});
+    check('no script error (desktop)', !page.errors.length, page.errors);
+}
+
+async function phone(page) {
+    const sideways = () => page.ev('Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, document.querySelector("main").scrollWidth) > 390');
+    const zoom = () => page.ev('new DOMMatrix(getComputedStyle(document.querySelector("#world")).transform).a');
+    await page.flow(3);
+    await page.ev('document.querySelector("#cv").scrollIntoView({block: "end"})');
+    for (let i = 0; i < 12 && await zoom() < 0.75; i++) await page.tapAt(await page.ev('(() => { const r = document.querySelector("#zoom-in").getBoundingClientRect(); document.querySelector("#zoom-in").click(); return {x: 2, y: 2}; })()'));
+    // Pan on the empty canvas until the step is at its top left.
+    for (let i = 0; i < 8; i++) {
+        const to = await page.ev(`(() => { const r = ${card('n2')}.getBoundingClientRect(), c = document.querySelector('#cv').getBoundingClientRect(); let free = null;
+            for (let y = c.bottom - 12; y > c.top + 5 && !free; y -= 15) for (let x = 190; x < 380 && !free; x += 15) if (document.elementFromPoint(x, y)?.id === 'cv') free = {x, y};
+            return {free, dx: 60 - r.left, dy: c.top + 30 - r.top}; })()`);
+        if (!to.free || (Math.abs(to.dx) < 8 && Math.abs(to.dy) < 8)) break;
+        await page.swipe(to.free, {x: to.free.x + Math.max(-180, Math.min(180, to.dx)), y: to.free.y + Math.max(-200, Math.min(200, to.dy))});
+    }
+    const fit = await page.ev(FIT('n2')), wires = await page.ev(WIRES);
+    check('phone: the rows fit the card, the wires fit, and nothing scrolls sideways', fit.n === 19 && !fit.cut.length && !fit.outside.length && !wires.bad.length && !(await sideways()), {fit, wires, zoom: await zoom()});
+    await page.shot('338-5-phone-card.png');
+
+    const edges = JSON.stringify(draft(3).edges), inView = i => `(() => { const c = document.querySelector('#cv').getBoundingClientRect(), e = ${row('n2', i)}, r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        return x > 5 && x < 385 && y > c.top && y < Math.min(c.bottom, innerHeight) && document.elementFromPoint(x, y)?.closest('.nd-t, .nd-n') === e; })()`;
+    let tried = 0;
+    for (let i = 0; i < 4; i++) {
+        if (!(await page.ev(inView(i)))) continue;
+        const p = await page.spot(row('n2', i));
+        await page.swipe(p, {x: p.x + 70, y: p.y + 20});
+        const q = await page.spot(row('n2', i));
+        await page.swipe(q, p);
+        await page.swipe(await page.spot(card('n2') + '.querySelector(".dot")'), await page.spot(row('n2', i)));
+        tried++;
+    }
+    await sleep(1300);
+    check(`phone: touch can't connect a row (${tried} tried)`, tried >= 3 && JSON.stringify(draft(3).edges) === edges, {tried, edges: draft(3).edges});
+
+    await page.tapAt(await page.spot(row('n2', 0)));
+    const opened = await page.ev(FORM_OPEN);
+    await page.ev(WAIT + '.scrollIntoView({block: "center"})');
+    const wide = await page.ev('document.querySelector("#form-box").scrollWidth'), notes = await page.ev(NOTES);
+    check('phone: a tap on a row opens the step; the form shows both notes and doesn\'t scroll sideways', opened && wide <= 390 && notes === 'Wait is off:|Quick replies can', {opened, wide, notes});
+    await page.shot('338-6-phone-form.png');
+    await page.tapAt(await page.at(WAIT));
+    await page.tapAt(await page.at(DONE));
+    await page.saved();
+    const seen = await page.ev(`(() => { const e = document.querySelector('.wire-gone'); if (!e) return null; const r = e.getBoundingClientRect();
+        return {text: e.textContent, top: r.top, bottom: r.bottom, right: r.right, onTop: !!document.elementFromPoint(r.left + 20, r.top + r.height / 2)?.closest('#wire-note')}; })()`);
+    check('phone: the message is on the screen right after Done, without scrolling', seen && seen.text === 'Removed wire: n2 "continue" → n3' && seen.top >= 0 && seen.bottom <= 844 && seen.right <= 390 && seen.onTop && !(await sideways()), seen);
+    await page.shot('338-7-phone-removed-wire.png');
+    await page.tapAt(await page.at('[...document.querySelectorAll("#wire-note button")].find(b => b.textContent === "Dismiss")'));
+    const left = await page.ev(GONE);
+    await page.tapAt(await page.at('document.querySelector("#undo")'));
+    await page.saved();
+    check('phone: Dismiss hides the message, and Undo still brings back the wire', left === '' && wiresOf(3, 'n2') === 'continue>n3', [left, wiresOf(3, 'n2')]);
+    check('no script error (phone)', !page.errors.length, page.errors);
+}
+
+async function main() {
+    if (existsSync(work)) rmSync(work, {recursive: true});
+    mkdirSync(join(work, 'sessions'), {recursive: true});
+    writeFileSync(db, '');
+    const seed = spawnSync(PHP, ['-d', 'memory_limit=2G', 'vendor/phpunit/phpunit/phpunit', '--colors=never', 'tests/perf/Seed338Test.php'],
+        {cwd: root, encoding: 'utf8', env: {...process.env, DB_CONNECTION: 'sqlite', DB_DATABASE: db.replace(/\\/g, '/')}});
+    if (seed.status !== 0) throw new Error('seed: ' + String(seed.stdout).slice(-600));
+    started.push(spawn(PHP, ['-S', '127.0.0.1:8338', '-t', 'public', 'tests/perf/serve338.php'], {cwd: root, stdio: 'ignore'}));
+    started.push(spawn(CHROME, ['--headless=new', '--remote-debugging-port=9378', '--user-data-dir=' + join(work, 'chrome'), '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+        '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--disable-default-apps', 'about:blank'], {stdio: 'ignore'}));
+    await up(BASE + '/chatbot/flows/1');
+    const cdp = await Cdp.connect((await (await up('http://127.0.0.1:9378/json/version')).json()).webSocketDebuggerUrl), outside = new Set();
+    // The phone part also runs when the desktop part stops early.
+    for (const [part, size, touch] of [[desktop, {width: 1400, height: 1000}, false], [phone, {width: 390, height: 844}, true]]) {
+        try { await part(await open(cdp, size, touch, outside)); } catch (e) { check(part.name + ' stopped: ' + (e.stack || e).split('\n').slice(0, 6).join(' | '), false); }
+    }
+    check('the only outside host asked for was the Tailwind CDN, and it was answered here', [...outside].join() === 'cdn.tailwindcss.com', [...outside]);
+    cdp.close();
+}
+
+try { await main(); } catch (e) { check('stopped: ' + (e.stack || e), false); }
+stop();
+for (let i = 0; i < 20 && existsSync(work); i++) { try { rmSync(work, {recursive: true, force: true}); } catch (e) { await sleep(500); } }
+console.log(`${results.filter(Boolean).length} passed, ${results.filter(r => !r).length} failed; temporary folder deleted: ${!existsSync(work)}`);
+process.exit(results.includes(false) ? 1 : 0);
