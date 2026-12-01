@@ -6213,8 +6213,10 @@ Slice 348: 38 cases. Spec: `docs/specs/348-page-settings-lighter.md` with amendm
 | S-348.7.2 | negative | Given only the parts that nothing reads are left out, then the JSON isn't half the size. The first step stopped, and amendment 1 replaced that limit | scratch size tests | 2026-12-02 measured |
 ## Slice 347 – Astra checks the address it read when it can't confirm the place
 
-Spec: `docs/specs/347-astra-own-check.md` and `347-astra-own-check-amendment-1.md`. Result: `docs/specs/347-astra-own-check.result.md`. Tests: `NightRun\AstraOwnCheckTest` (the rule),
-`NightRun\AstraOwnCheckRunTest` (the real Astra encoder), `OrderEncode\AstraOwnCheckOrderTest` (encode → Astra → order variables).
+Spec: `docs/specs/347-astra-own-check.md` and its amendments 1 and 2. Result: `docs/specs/347-astra-own-check.result.md`. Tests: `NightRun\AstraOwnCheckTest` (the rule),
+`NightRun\AstraOwnCheckReviewTest` (amendment 2),
+`NightRun\AstraOwnCheckRunTest` (the real Astra encoder), `OrderEncode\AstraOwnCheckOrderTest` (encode → Astra → order variables) and
+`OrderEncode\AstraOwnCheckForbeastTest` (the sends).
 The first spec of this slice (`347-keep-place-code.md` and its amendments) was replaced and not built.
 
 ### S-347.1 Astra names the wrong part of the address it read (P1)
@@ -6222,10 +6224,10 @@ The first spec of this slice (`347-keep-place-code.md` and its amendments) was r
 |------|------|---------------------|------|----------|
 | S-347.1.1 | happy | "Testing Uno, Quezon City", ALICIA on the row, low confidence, needs_human → `Barangay`, STATUS blank, `partial`; the same by the encode, the night job and the button | `test_S_347_1_1_*` | 2026-12-02 pass |
 | S-347.1.2 | happy | Every row of the rule's table, old and new rules, three confidence levels → `Full Address`, `City and Barangay`, `Barangay`, or `TO FIX` as before | `test_S_347_1_2_*` | 2026-12-02 pass |
-| S-347.1.3 | happy | A listed barangay that isn't in the customer's text, or that the guard removed → `Barangay`; in the text → `TO FIX`. With the new rules and high confidence the program decides the whole place, so S-347.2.1 applies | `test_S_347_1_3_*` | 2026-12-02 pass |
+| S-347.1.3 | happy | A listed barangay that isn't in any customer text, or that the guard removed → `Barangay`; confirmed by either text check, in both rule sets → `TO FIX`, also when the text names another barangay (amendment 2). With the new rules and high confidence the program decides the whole place, so S-347.2.1 applies | `test_S_347_1_3_*` | 2026-12-02 pass |
 | S-347.1.4 | happy | Encode, then Astra → `order_missing` is `barangay`, `city` or `full_address` (Likha only; Incepxion has no `order_missing`) | `test_S_347_1_4_*` | 2026-12-02 pass |
 | S-347.1.5 | happy | Any code before Astra, and a second run with the same answer → the same new code | `test_S_347_1_5_*` | 2026-12-02 pass |
-| S-347.1.6 | edge | Part of a J&T line that agrees with the form → the check decides; one that contradicts it → `TO FIX` | `test_S_347_1_6_*` | 2026-12-02 pass |
+| S-347.1.6 | edge | Part of a J&T line that agrees with the form → the check decides; one that contradicts it → `TO FIX`. With no matching city: a line with a city or another province, or parts of the city that contradict each other or the province → `TO FIX`; anything that can't be read follows the table (amendment 2) | `test_S_347_1_6_*` | 2026-12-02 pass |
 | S-347.1.7 | edge | A hard or soft gate failure → the check still decides, and the gate is called once and recorded as before | `test_S_347_1_7_*` | 2026-12-02 pass |
 
 ### S-347.2 Everything else stays the same (P1)
@@ -6237,6 +6239,7 @@ The first spec of this slice (`347-keep-place-code.md` and its amendments) was r
 | S-347.2.4 | negative | Staff changed the place before or during the AI call, the row is gone, or the read fails → as before, with no customer text in the log. An edit to another field doesn't count. One read by primary key, and none for rows that don't change | `test_S_347_2_4_*` | 2026-12-02 pass |
 | S-347.2.5 | negative | No callback, or the dry run → exactly as before, with no extra read | `test_S_347_2_5_*` | 2026-12-02 pass |
 | S-347.2.6 | negative | Hostile form values → only the fixed codes, never PROCEED, never an Address Line code | `test_S_347_2_6_*` | 2026-12-02 pass |
+| S-347.2.7 | negative | Every Forbeast send of the base is also made, with the same body: the encode changes nothing and its code is one of the three codes, through `encodeRow()` and `update()`, never sent or last `sent`, `failed`, `paused` or `queued`, with and without a staff edit; also an imported order's first send. Other unchanged codes and rows with a STATUS send as at the base (amendment 2) | `test_S_347_2_7_*` | 2026-12-02 pass |
 
 ### S-347.3 The note matches the code (P2)
 | Case | Type | Given / When / Then | Test | Last run |
