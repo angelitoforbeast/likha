@@ -436,7 +436,7 @@ class AstraOwnCheckForbeastTest extends UploadEncodeTestCase
             $base = $queries(null, 'TO FIX');
             $head = $queries($own, 'TO FIX');
             $this->assertSame([1, 2], [count($base), count($head)]);
-            $this->assertSame([$base[0], 'update "macro_output" where "macro_output"."id" = ? and ("STATUS" is null or TRIM("STATUS") = \'\')'], $head);
+            $this->assertSame([$base[0], 'update "macro_output" where "macro_output"."id" = ? and ("STATUS" is null or TRIM("STATUS") = \'\') and ("APP SCRIPT CHECKER" = ? and "AI ANALYZE" = ?)'], $head);
             $unmarked = ['APP SCRIPT CHECKER' => $own, 'AI ANALYZE' => 'x'];
             $this->assertSame($base, $queries($own, $own, $unmarked), 'no marker, nothing changed: only the read of the row');
         }
@@ -471,5 +471,73 @@ class AstraOwnCheckForbeastTest extends UploadEncodeTestCase
             foreach (Queue::pushed(SendOrderToForbeast::class) as $job) $job->withFakeQueueInteractions()->handle(app(ForbeastOrders::class));
             $this->assertSame(['sent', 1, 'PUT', 'encoded'], [$o->fresh()->forbeast_state, count($this->bodies), $this->bodies[0][0], $this->bodies[0][1]['status']]);
         }
+    }
+
+    /**
+     * Amendment 4: ang import (walang row lock) ay sumulat pagkatapos mabasa ng encode ang row na may marka. Ang dagdag na UPDATE
+     * (TO FIX, walang ibang nabago) ay hindi pumapalit sa mas bagong value.
+     *
+     * @dataProvider methodsAndCodes
+     */
+    public function test_S_347_2_9_the_write_back_never_replaces_the_code_or_the_note_of_an_import(string $method, string $own): void
+    {
+        $another = self::CODES[(array_search($own, self::CODES, true) + 1) % 3];
+        $mark = '⚠ ' . $own . ' (own check) · METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 hindi makita';
+        $cases = [
+            'the code' => ['APP SCRIPT CHECKER' => 'City'], 'the code, another place code' => ['APP SCRIPT CHECKER' => $another],
+            'the note' => ['AI ANALYZE' => 'HOLD R4: x'], 'the note, blank' => ['AI ANALYZE' => ''], 'the note, null' => ['AI ANALYZE' => null],
+            'both' => ['APP SCRIPT CHECKER' => 'City', 'AI ANALYZE' => 'City'], 'both, the same code as a place code' => ['APP SCRIPT CHECKER' => $another, 'AI ANALYZE' => 'x'],
+        ];
+        foreach ($cases as $name => $values) {
+            $race = fn (int $id) => DB::table('macro_output')->where('id', $id)->update($values);
+            [, $head] = $this->assertAsBase($method, $own, [['TO FIX', [], $race]], $name, [], null, false);
+            $this->assertSame([true, 0, []], [$head['steps'][0]['ok'], $head['steps'][0]['sends'], $head['logs']], $name);
+            $now = $values + ['APP SCRIPT CHECKER' => $own, 'AI ANALYZE' => $mark];
+            $this->assertSame([$now['APP SCRIPT CHECKER'], $now['AI ANALYZE']], [$head['code'], $head['note']], $name);
+            // Kapag parehong sinulat ng import, ang mga susunod na encode ay gaya rin ng base.
+            if (count($values) === 2) {
+                foreach ([$values['APP SCRIPT CHECKER'], 'TO FIX', $own] as $next) $this->assertAsBase($method, $own, [['TO FIX', [], $race], [$next], [$next]], "$name, then $next");
+            }
+        }
+    }
+
+    /** @dataProvider methodsAndCodes */
+    public function test_S_347_2_9_the_write_back_still_works_and_no_other_write_has_its_condition(string $method, string $own): void
+    {
+        // Walang nagbago, o ibang column lang ang nagbago, sa pagitan: isinusulat ang TO FIX at inaalis ang marka.
+        $note = '⚠ ' . $own . ' · METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 hindi makita';
+        foreach ([null, fn (int $id) => DB::table('macro_output')->where('id', $id)->update(['extracted_details' => 'x'])] as $race) {
+            [, $head] = $this->assertAsBase($method, $own, [['TO FIX', [], $race]], 'write-back');
+            $this->assertSame([true, 0, 'TO FIX', $note], [$head['steps'][0]['ok'], $head['steps'][0]['sends'], $head['code'], $head['note']]);
+        }
+        // Ang write na ginagawa rin ng base ay hindi tinatanggihan: hindi nawawala ang padala nito.
+        $race = fn (int $id) => DB::table('macro_output')->where('id', $id)->update(['APP SCRIPT CHECKER' => 'Province', 'AI ANALYZE' => 'x']);
+        foreach ([[$own, []], ['City', []], ['TO FIX', ['address_line' => 'Blk 9 Lot 9']]] as [$final, $over]) {
+            [, $head] = $this->assertAsBase($method, $own, [[$final, $over, $race]], "a write of the base, $final", [], null, false);
+            $this->assertSame([true, 1], [$head['steps'][0]['ok'], $head['steps'][0]['sends']], $final);
+        }
+    }
+
+    /** @dataProvider methods */
+    public function test_S_347_2_7_a_refused_write_with_a_change_answers_false(string $method): void
+    {
+        $races = ['STATUS' => fn (int $id) => DB::table('macro_output')->where('id', $id)->update(['STATUS' => 'PROCEED']), 'deleted' => fn (int $id) => DB::table('macro_output')->where('id', $id)->delete()];
+        foreach ([null, 'Barangay'] as $own) {
+            foreach ($races as $name => $race) {
+                foreach (['Barangay', 'City'] as $final) {
+                    $step = $this->chain($method, $own, [[$final, [], $race]])['steps'][0];
+                    $this->assertSame([false, 0], [$step['ok'], $step['sends']], "$name, $final");
+                }
+            }
+        }
+    }
+
+    /** Isang encode lang: inaalis ng ikalawa ang maling marka, kaya hindi ito makikita roon. @dataProvider methodsAndCodes */
+    public function test_S_347_2_7_the_hold_of_proceed_has_no_marker_when_staff_changed_the_code(string $method, string $own): void
+    {
+        $staff = ['HISTORICAL LOGS' => '2026-10-23 10:00:00|Ana Staff|APP SCRIPT CHECKER|x|' . $own];
+        [$base, $head] = $this->assertAsBase($method, $own, [['✅', ['proceed' => true, 'address_line' => '.']]], 'the hold', $staff);
+        $this->assertStringStartsWith('HOLD R7', $head['note']);
+        $this->assertSame([$base['note'], 'TO FIX'], [$head['note'], $head['code']]);
     }
 }
