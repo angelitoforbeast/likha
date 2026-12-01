@@ -6140,3 +6140,75 @@ Slice 343: 43 cases. Spec: `docs/specs/343-copy-chatbot-values.md` with amendmen
 | S-343.9.2 | happy | Given the AI paste and the header paste, then they work as before; the related tests for saving, Undo, History, Restore, Changes and the grid show no new failures | screen `test_S_343_9_the_copy_buttons_*`, the related tests (122 files), browser (Undo) | 2026-12-02 passed; the related tests 2026-12-01 passed |
 | S-343.9.3 | edge | Given a keyboard, or a phone with touch, then Copy works, stays inside its cell and adds no sideways scrolling, and Save stays within reach | screen `test_S_343_9_the_copy_buttons_*`, browser (1400 and 390 px) | 2026-12-02 passed |
 | S-343.9.4 | edge | Given columns named `constructor` and `__proto__`, then Copy, Edit, its counts and the group value editor use only the row's own value | screen `test_S_343_9_columns_named_*` | 2026-12-02 passed |
+
+## Slice 348 – Page settings opens without the chatbot values
+
+As staff, I want page settings to open faster, so that I don't wait for chatbot texts until I open a page's row.
+
+Slice 348: 38 cases. Spec: `docs/specs/348-page-settings-lighter.md` with amendment 1. The first step stopped because staff use the chatbot values. Amendment 1 then allowed loading them when a row is opened. "Server" is `PageSettingsValuesTest` (37 tests). "Screen" is `PageSettingsValuesScreenTest` (32 tests), which runs the page's whole script. "Chrome" is `tests/perf/browser348.mjs`. "Scratch" means a test that isn't in the repository; the result describes it.
+
+### S-348.1 What's used (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-348.1.1 | happy | Given every field in the grid's data, then each one is marked as used or not, with the reason | the field list in the result (code reading) | 2026-12-02 listed |
+| S-348.1.2 | happy | Given a chatbot value on the old page, when its row is opened, then the full text is in the row, the editor and History's "Now" | scratch probe 1; screen `test_A5_1_*` | 2026-12-02 passed |
+| S-348.1.3 | negative | Given the old page with values that are left out or shortened, when the row is opened, then it shows none or a short one, and an edit of a short one sends only the short text. So a missing value needs its own state | scratch probe 2 | 2026-12-02 passed on the base |
+| S-348.1.4 | edge | Given a hidden setting, when a poll or `+ Column` adds its column, then an open row shows its value, and a secret shows only its last 4 characters | scratch probe 3; screen `test_A5_1_*`, `test_A5_2_*` | 2026-12-02 passed |
+
+### S-348.2 The first data, and the same page afterwards (P1; amendment items 1 and 5)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-348.2.1 | happy | Given the first HTML, then it's the old grid without the chatbot values. Each of those cells keeps its key, who and when, its secret mark, and a "not loaded" mark | server `test_A1_1_*`, `test_A1_2_*` | 2026-12-02 passed |
+| S-348.2.2 | happy | Given opened rows, then every value and action that's tested is the same as on the old page: chips, search, sort, editing, saving, History, Clear, `+ Column`, polls and `?q=` (4 addresses, more than 100 steps each in 3 of them) | screen `test_A5_1_*`; Chrome (texts, positions and sizes) | 2026-12-02 passed |
+| S-348.2.3 | edge | Given a chatbot column added by `+ Column` or a poll, before, during or after loading, then no left-out value shows `+ set` | screen `test_A5_2_*` | 2026-12-02 passed |
+| S-348.2.4 | happy | Given a `?q=` link, then its row opens and its values are asked for once | screen `test_A5_3_*` | 2026-12-02 passed |
+| S-348.2.5 | edge | Given a page name that a request can't carry, then that page has all its values from the start | server `test_A1_1_*`, `test_A1_2_*`; screen `test_A7_4_*` | 2026-12-02 passed |
+
+### S-348.3 A value that isn't loaded (P1; amendment item 3)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-348.3.1 | happy | Given a slow answer, then the values say `loading…`, never `+ set`, blank or shortened. The other cells and keys that are really blank work as before | screen `test_A3_1_*`; Chrome | 2026-12-02 passed |
+| S-348.3.2 | negative | Given 27 kinds of bad answers (such as 401, 403, 404, 419, 429, 500, unreadable, or another page's), then the values say `couldn't load`, with one Retry. It isn't asked again by itself, and nothing can be edited or saved | screen `test_A3_2_*`; Chrome (500, also at 390 px) | 2026-12-02 passed |
+| S-348.3.3 | edge | Given no answer for 60 seconds, then it says `couldn't load`, and a late answer isn't used, before or after Retry | screen `test_A3_3_*` | 2026-12-02 passed |
+| S-348.3.4 | negative | Given a click, Enter, F2, typing, paste, drop, History, Clear or `+ Column`, then a value that isn't loaded isn't opened, cleared or saved | screen `test_A3_4_*`; Chrome (click, Enter, F2 and typing) | 2026-12-02 passed |
+| S-348.3.5 | negative | Given an editor that's wrongly open, also if its value arrives, then no edit is sent while guard 2 (`save()`) or guard 4 (`sendCell()`) is left. Given a Clear that's wrongly shown, then no clear is sent while guard 4 or guard 5 (the click) is left. Without guards 1, 2 and 4 (edit), or 3, 4 and 5 (Clear), the save is sent, and the test sees it. The script sends cell saves from one place only, right after guard 4 | screen `test_A3_5_*` (4 runs), `test_A3_6_*` (4 runs), `test_A3_9_*`; independent check (all 32 combinations) | 2026-12-02 passed |
+| S-348.3.6 | edge | Given a "not loaded" mark that's missing or wrong, then the value still isn't treated as blank or saved | screen `test_A3_7_*` (3 runs) | 2026-12-02 passed |
+| S-348.3.7 | happy | Given History of a value that isn't loaded, then it shows that state with no Clear, and updates when the value arrives | screen `test_A3_8_*` | 2026-12-02 passed |
+| S-348.3.8 | happy | Given a loaded value, when it's edited, then the editor starts with the whole text (with line breaks only in Node, see the result), and the whole new text is saved | screen `test_A7_3_*` (the real server); Chrome (a one-line value) | 2026-12-02 passed |
+
+### S-348.4 The newest change wins (P1; amendment item 4)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-348.4.1 | negative | Given a late answer after a save, a clear or another person's change or clear, then the newer state stays | screen `test_A4_1_*` | 2026-12-02 passed |
+| S-348.4.2 | edge | Given a poll that started before an answer, save, clear or newer poll, then its older change isn't used. The next poll asks from the same time, so nothing is lost | screen `test_A4_2_*` (10 cases) | 2026-12-02 passed |
+| S-348.4.3 | edge | Given several open rows, and rows that are closed and opened again, then each page has one request at a time and its own answer. What's loaded isn't asked for again | screen `test_A4_3_*` | 2026-12-02 passed |
+| S-348.4.4 | edge | Given someone typing, or with focus in search, on ⋯ or on a loading cell, then an answer or failure doesn't change the focus, text, scroll or filters | screen `test_A4_4_*` | 2026-12-02 passed |
+| S-348.4.5 | edge | Given a focused input on the screen, when a row above it gets its values, then the input stays in place, whether that row is on the screen or above it | screen `test_A4_7_*`; Chrome (both) | 2026-12-02 passed |
+| S-348.4.6 | happy | Given a poll with a new value for a cell that isn't loaded, then that value is shown and can be edited, and the others still wait | screen `test_A4_5_*` | 2026-12-02 passed |
+| S-348.4.7 | negative | Given a key that's missing from the answer, then its cell says `couldn't load` until a poll says that it was cleared | screen `test_A4_6_*` (with the real poll) | 2026-12-02 passed |
+
+### S-348.5 The request for one page (P1; amendment item 2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-348.5.1 | happy | Given any page that can be asked for, in several spellings, then the answer has exactly its chatbot cells from the old grid, and their current values | server `test_A2_1_*`, `test_A2_2_*` | 2026-12-02 passed |
+| S-348.5.2 | negative | Given an unknown, reserved, inactive, analyst-only or ad-group-only page, or a name with wildcards or SQL, then 404 with a clear message. A blank or wrong name gets 422 | server `test_A2_3_*` | 2026-12-02 passed |
+| S-348.5.3 | negative | Given secrets, other providers, or other request input, then no secret, other setting or other page is sent. Names that differ only in accents, spaces or wildcards don't mix (on SQLite) | server `test_A2_4_*`, `test_A2_5_*` | 2026-12-02 passed |
+| S-348.5.4 | negative | Given six roles, a blocked address or someone signed out, then the request is refused whenever the page is | server `test_A2_7_*` | 2026-12-02 passed |
+| S-348.5.5 | edge | Given one person's 121st request in a minute, then 429. Other people and the page's other requests aren't affected | server `test_A2_8_*` | 2026-12-02 passed |
+| S-348.5.6 | edge | Given a page that's renamed or removed while its row is open, then 404, `couldn't load`, and nothing to edit or save | server `test_A7_1_*` (2 runs); screen `test_A7_2_*` (2 runs) | 2026-12-02 passed |
+| S-348.5.7 | edge | Given many more pages, then one request still makes 2 settings queries | server `test_A2_6_*` | 2026-12-02 passed |
+| S-348.5.8 | negative | Given a page name with invalid UTF-8 at its start, middle or end, or as the whole name, then 422, never 500. Ordinary and accented names, emoji and other letters still work | server `test_A2_9_*` (16 runs, red before the fix), `test_A2_10_*` | 2026-12-02 passed |
+
+### S-348.6 Full data, and old and new files (P1; amendment item 6)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-348.6.1 | happy | Given `build()`, `changes()`, History, the grid route or Sync all's plan, then each one works as before, whatever the request says | server `test_A6_1_*` (the old class is the standard, except for the plan) | 2026-12-02 passed |
+| S-348.6.2 | negative | Given the old page, or a missing route, then the page has every value and never gives a 500 | server `test_A6_2_*`, `test_A6_3_*` | 2026-12-02 passed |
+| S-348.6.3 | edge | Given all 16 mixes of the old and new files, with tabs opened before or after the change, then the page, polls and Sync all answer 200, and no value that isn't loaded is saved | scratch mix test (16 of 16); screen `test_A6_4_*` | 2026-12-02 passed |
+| S-348.6.4 | negative | Given a grid without `first()`, without `values()` or without both, or a controller without `values()`, then the new page answers 200 with every value, no "not loaded" cells and no address for the values | server `test_A6_5_*` (5 runs, each in its own process; one with nothing missing) | 2026-12-02 passed |
+
+### S-348.7 Size and time (P1; amendment item 7)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-348.7.1 | happy | Given made-up data close to the live page sizes, then base and head are measured: sizes, server times, one row's request, and the time from opening a row until its text shows | scratch size and time test (`Head348Test`); Chrome at both sizes | 2026-12-02 measured |
+| S-348.7.2 | negative | Given only the parts that nothing reads are left out, then the JSON isn't half the size. The first step stopped, and amendment 1 replaced that limit | scratch size tests | 2026-12-02 measured |

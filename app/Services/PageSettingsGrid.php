@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -181,6 +182,63 @@ class PageSettingsGrid
             'cells' => array_values($cells), 'info' => $info, 'now' => $now,
             'sync_lock' => $this->syncLock(), 'sync_all' => $this->syncAll->panel(),
         ];
+    }
+
+    /**
+     * Spec 348: ang unang data ng page na humihingi ng mga value ng chatbot kapag binuksan ang row (values()). Ang bagong page
+     * lang ang tumatawag nito: ang build(), changes() at /grid ay buong data pa rin, kaya hindi ito mapupunta sa lumang page.
+     * Ang cell na walang value ay may unloaded: hindi ito blangko. Ang page na hindi mahahanap sa pangalan nito (inaalis ng
+     * Laravel ang mga di-nakikitang character sa dulo ng input) ay may buong value.
+     */
+    public function first(array $grid): array
+    {
+        foreach ($grid['rows'] as &$row) {
+            $found = $this->settings->pageKey(Str::trim((string) $row['name'])) === (string) $row['key'];
+            foreach ($row['cells'] as $full => &$cell) {
+                if ($found && self::isLater((string) $full)) {
+                    $cell = ['by' => $cell['by'], 'at' => $cell['at'], 'secret' => $cell['secret'], 'unloaded' => true];
+                } elseif (PageSettings::isDetailKey((string) $full) && str_ends_with((string) $full, '.options')) {
+                    unset($cell['line'], $cell['tone']); // kopya ng buong listahan, na walang gumagamit
+                }
+            }
+            unset($cell);
+        }
+        unset($row);
+
+        return $grid;
+    }
+
+    /**
+     * Ang mga cell ng isang page na wala sa first(), gaya ng nasa build(); null kapag wala sa grid ang page. Ang pangalan ay
+     * inihahambing sa PHP (pageKey), gaya sa grid. Sa MySQL, pinagsasama ng GROUP BY ang mga pangalang halos pareho (hal. may
+     * accent at wala): kaya kasama sa binabasa ang key mismo at ang bawat pangalang kakaiba ang espasyo, at bawat row ay
+     * tinitingnan ulit bago gamitin.
+     * @return array{page: string, cells: array<string, array>}|null
+     */
+    public function values(string $page): ?array
+    {
+        $pk = $this->settings->pageKey($page);
+        if ($pk === '' || $pk === ChatblastSetupCheck::ALL_PAGE) return null;
+
+        $names = DB::table('page_settings')->select('page_name')->groupBy('page_name')->pluck('page_name')->map(fn ($n) => (string) $n)
+            ->filter(fn ($n) => $this->settings->pageKey($n) === $pk || $this->settings->normPage($n) !== $n)->push($pk)->unique()->values();
+        $rows = PageSetting::where('active', true)->whereIn('page_name', $names)
+            ->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->get()
+            ->filter(fn ($s) => $this->settings->pageKey($s->page_name) === $pk)->sortBy('id');
+        if ($rows->isEmpty() && !isset($this->orderCounts()[$pk])) return null;
+
+        $rows = $rows->filter(fn ($s) => self::isLater($s->fullKey()));
+        $users = $this->userNames($rows);
+        $cells = [];
+        foreach ($rows as $s) $cells[$s->fullKey()] = $this->cell($s, $users);
+
+        return ['page' => $pk, 'cells' => $cells];
+    }
+
+    /** Ang mga value na hinihingi kapag binuksan ang row: ang sa chatbot. Walang gumagamit ng mga ito bago iyon. */
+    private static function isLater(string $full): bool
+    {
+        return str_starts_with($full, 'chatbot.');
     }
 
     /** Ang dating values ng isang cell (pinalitan o na-clear), pinakabago muna. Secret = huling 4 lang. */

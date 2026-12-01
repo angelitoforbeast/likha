@@ -144,6 +144,19 @@ class PageSettingController extends Controller
         };
     }
 
+    /** Ang mga value ng chatbot ng isang page, kapag binuksan ang row nito (spec 348). Walang isinusulat. */
+    public function values(Request $request, PageSettingsGrid $grid)
+    {
+        $this->checkAccess();
+
+        $page = $request->query('page_name');
+        if (!is_string($page) || !mb_check_encoding($page, 'UTF-8') || $this->settings->normPage($page) === '') return response()->json(['error' => 'The page is required.'], 422);
+        $values = $grid->values($page);
+
+        return $values === null ? response()->json(['error' => 'This page isn\'t in the grid. Reload the page.'], 404)
+            : response()->json(['page' => $values['page'], 'cells' => (object) $values['cells']]);
+    }
+
     /**
      * Auto-save ng isang cell. Blangko = i-clear (deactivate), maliban sa secret: doon ang blangko ay walang binago,
      * at ang "clear" lang ang nagbubura. Last write wins.
