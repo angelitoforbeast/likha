@@ -5829,3 +5829,47 @@ Tests: `ClaudeActionRolesSettingsTest` (S-339.1) and `ClaudeActionRolesTest` (th
 |------|------|---------------------|------|----------|
 | S-339.6.1 | happy | Breakdown, Campaigns and Daily Summary → they send and save the same as before | `test_S_339_1_20_*` (3 runs), browser | 2026-12-01 pass |
 | S-339.6.2 | negative | The last box of both roles is unticked on Campaigns, or the last hidden column is shown on Daily Summary → **it isn't saved.** The code is older than this spec. The role-list part also applies to Breakdown, and the hidden-list part to every section. Not changed here, because the other tables must stay as before | browser | 2026-12-01 **fail** (old problem, reported) |
+
+## Slice 342 – the other items on the CPP page
+
+Tests: `CppOtherItemsTest`, which runs the page's own script in Node.
+
+### S-342.1 Off by default, and the same as before (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-342.1.1 | happy | Open the page for the first time → "Show other items" is beside the Item Name filter and unticked, and no other names show | | |
+| S-342.1.2 | edge | Unticked, and unticked again after a tick → the same table HTML, copied text and sort order as the base | | |
+
+### S-342.2 The other names of each row (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-342.2.1 | happy | Ticked, one day and several days → the names with orders that aren't main items, once each, the most orders first, then by name | | |
+| S-342.2.2 | edge | A tie; an item that's main on one day and not on another; the same item at two prices → a main name is never repeated, and the orders at each price are added together for the order of the names | | |
+| S-342.2.3 | edge | Blank names, pairs with no orders, a page with no orders, different spellings → nothing for the first three, and each spelling is its own name | | |
+| S-342.2.4 | happy | Ad groups → each one uses only its own orders | | |
+| S-342.2.5 | edge | An item ordered on a selected date with no ad spend → it shows | | |
+
+### S-342.3 Nothing else changes (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-342.3.1 | negative | Ticked → names only; the main lines, prices, numbers, TOTAL, by-date table, charts, item filter and one-page view are the same as before | | |
+| S-342.3.2 | edge | Ticked, with no data for the dates → the same message as before | | |
+
+### S-342.4 Sort and copy (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-342.4.1 | edge | Sort by Item Names, ticked before or after the sort → the same order as unticked | | |
+| S-342.4.2 | edge | Copy Table and Copy with ad groups, ticked → exactly the same text as unticked, one snapshot request, and the names still show | | |
+
+### S-342.5 The choice (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-342.5.1 | happy | Tick or untick → no request and no new charts, and the filters and sort stay | | |
+| S-342.5.2 | happy | Reload, a date change, a quick date, the page picker's Apply → the choice still applies | | |
+| S-342.5.3 | negative | Storage is blocked or missing, or the save fails → the checkbox works for that visit, with no error | | |
+
+### S-342.6 Untrusted and long names (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-342.6.1 | negative | Names with HTML, quotes and entities, in page and ad group rows → shown as plain text, and nothing runs | | |
+| S-342.6.2 | edge | Long names, with and without spaces, at desktop and phone widths → they wrap, and nothing scrolls sideways more than when unticked | | |
