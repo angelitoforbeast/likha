@@ -1,0 +1,24 @@
+Amendment 339-1: your three questions are answered below, so build spec 339 from 932f4e17. It was right to stop. Save this message word for word as docs/specs/339-amendment-1.md and commit it first. It changes the spec only where it says so. All the other limits still hold.
+
+1. **Settings page hash:** option A. In SharedPagesBasePinTest, you may change only the saved hash for `/owner/column-settings/owner-private`, and its note. Before that, compare the rendered page from the base with the new one for the same CEO and data, and put every difference in the result. Each must come from R1, R2 or R10. If you find any other difference, stop. Don't change the `/owner/private` hash, which already fails. Incepxion's hash will be worked out there later, so don't copy Likha's.
+
+2. **Label test:** `ClaudeActionColumnSettingsTest` may expect `Claude Action` instead of `Claude Action (CEO)`, but only on the Page Summary (owner-private) settings page. On the Breakdown settings page, the label and the lock stay as they are now. If both pages must share one label, keep `Claude Action (CEO)` on the Breakdown page through a separate label there, and say how.
+
+3. **The breakdown isn't part of this.** The owner asked only about `/owner/column-settings/owner-private`. This replaces "every breakdown" in R3 and S-339.2 as follows:
+   - The **separate breakdown page** (`private-breakdown.blade.php`), its `breakdown_cols` settings and its checkbox stay exactly as they are: CEO-only and locked. It never gets the text for another role, even if `owner_private` is ticked. Prove it with tests.
+   - **Expanded rows inside `/owner/private`:** if its own table shows a Claude Action cell in an expanded row, that cell follows the same tick. Don't show an empty cell or "—" that looks like there's no note. If that data comes from `page-range-breakdown`, the server adds the action text for a role that isn't CEO **only if all of these are true**: the request says it's for `/owner/private`, the role is ticked, and the page key is one that role would get from `item-summary` for the same dates, with the same excluded-page rules. The request is never enough on its own. If that can't be done cheaply (no heavy query for each request) or safely, leave out the Claude Action cell and header in the expanded rows for other roles, and report it. The main row must still work. Don't change the existing access of `page-range-breakdown` itself, but list its missing page check as a separate finding.
+
+4. **R2:** your `claude_action:ticked` value is approved, if all of this is proven:
+   - It's accepted only for `owner_private`, only for Marketing and Marketing - OIC, and only from a CEO's save. A plain `claude_action` in old or new data never turns it on.
+   - No other code can treat it as a column id, or show, sort, count or copy it as one: the column order, new column placement, `REPLACED_UNTIL_SAVED`, defaults, resets, `/item`, campaigns, JSON and script. Test each place.
+   - The browser never decides it. If the page sends a normal tick, the server checks it and stores the value itself. A request that already contains `claude_action:ticked` from anyone else, or for another table or role, is ignored or refused.
+   - Cover an order-only save, a partial save, two CEOs saving at once (say what happens, as today), and Save as default then Reset. **A Reset that brings back an old tick must be one a CEO saved in a default after this release.** Say so in the result.
+   - Going back: as you described, plus the exact steps to remove a leftover tick from a saved default. Don't run them.
+
+5. **`/item` and `/item/photo` stay as they are** (R9). Your plan is approved: `loadConfig()` keeps hiding the column for other roles, and `item-summary` adds the text only when the request says it's for `/owner/private` **and** the server check passes. Show that `/item`, `/item/photo`, a copied `/owner/private` request from a role that isn't ticked, and a made-up flag never return the text. A ticked role can make the `/owner/private` request itself, so for that role, say plainly that the flag keeps other pages the same but isn't the access check. The access check is the tick.
+
+6. **View as Marketing:** your plan is approved. It follows Marketing's tick and shows a text-only cell. The CEO's own JSON can still have the notes. Say so in the result, because it isn't a test of what a Marketing account receives.
+
+7. **334:** don't change it. Put your list in the result as a "must check before releasing 334" section.
+
+Start with the red tests, then follow the rest of the spec. If one of these answers can't be followed, stop on that part and report it. Report as the spec says, starting with the final commit. If you've used much of your budget, you now have about 120 more tool calls and 3 more hours.

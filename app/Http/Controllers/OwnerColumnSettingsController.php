@@ -183,11 +183,28 @@ class OwnerColumnSettingsController extends Controller
         'campaigns' => ['ad_rdt' => ['ad_delivered', 'ad_in_transit', 'ad_for_return', 'ad_returned', 'ad_rts_pct']],
     ];
 
-    /** Mga column na CEO lang ang puwedeng makakita — laging hidden sa ibang role. */
-    public const CEO_ONLY = ['claude_action', 'claude_reason', 'ceo_action', 'ceo_reason'];
+    /** Columns that are always CEO only: hidden from every other role, and never saved for one. */
+    public const CEO_ONLY = ['claude_reason', 'ceo_action', 'ceo_reason'];
 
     /**
-     * New columns that a saved order gets right after the catalog column before them (like CEO_ONLY), not at the end:
+     * Columns that are CEO only until the CEO ticks them for a role on the Page Summary settings page (spec 339).
+     * On every other table they stay CEO only, and loadConfig() always hides them from other roles:
+     * /owner/private alone opens the column, and only after roleSeesClaudeAction().
+     */
+    public const CEO_ONLY_UNTIL_TICKED = ['claude_action'];
+
+    /** Both lists, in catalog order. */
+    private const CEO_COLUMNS = [...self::CEO_ONLY_UNTIL_TICKED, ...self::CEO_ONLY];
+
+    /**
+     * A tick of a CEO_ONLY_UNTIL_TICKED column is saved in visible_by_role as "<id>:ticked", never as the plain id.
+     * save() has always kept catalog ids only, so no list saved before spec 339 can hold it: a plain id in an old list
+     * or default is not a tick. It is not a column id, so every reader that keeps catalog ids (also older code) drops it.
+     */
+    private const TICKED = ':ticked';
+
+    /**
+     * New columns that a saved order gets right after the catalog column before them (like CEO_COLUMNS), not at the end:
      * the video views (spec 244) belong next to Link clicks, and their rates (spec 246) next to the video views.
      */
     private const PLACED_AFTER_PREVIOUS = ['video_plays_3s', 'video_thruplays', 'video_p50', 'hook_rate', 'hold_rate', 'hold_rate_50'];
@@ -733,49 +750,118 @@ class OwnerColumnSettingsController extends Controller
             return $out;
         };
 
-        // Partial-update support: only fields actually present in the request
-        // overwrite existing. So drag-to-reorder sa /owner/private (POSTs only
-        // 'order') won't wipe out the saved 'hidden' + 'visible_by_role' lists.
-        $existing = $this->loadConfigMatrix($table); // returns ['order','hidden','visible_by_role']
+        $payload = $this->oneAtATime($table, function () use ($request, $table, $clean) {
+            // Partial-update support: only fields actually present in the request
+            // overwrite existing. So drag-to-reorder sa /owner/private (POSTs only
+            // 'order') won't wipe out the saved 'hidden' + 'visible_by_role' lists.
+            $existing = $this->loadConfigMatrix($table); // returns ['order','hidden','visible_by_role']
 
-        if ($request->has('order')) {
-            $order = $clean((array) $request->input('order', []));
-        } else {
-            $order = $existing['order'] ?? [];
-        }
-
-        if ($request->has('hidden')) {
-            $hidden = $clean((array) $request->input('hidden', []));
-        } else {
-            $hidden = $existing['hidden'] ?? [];
-        }
-
-        if ($request->has('visible_by_role')) {
-            $visibleByRoleInput = (array) $request->input('visible_by_role', []);
-            $visibleByRole = [];
-            foreach (self::NON_CEO_ROLES as $r) {
-                $list = $visibleByRoleInput[$r] ?? [];
-                if (!is_array($list)) $list = [];
-                // CEO_ONLY: hindi kailanman nase-save bilang visible sa non-CEO role.
-                $visibleByRole[$r] = array_values(array_diff($clean($list), self::CEO_ONLY));
+            if ($request->has('order')) {
+                $order = $clean((array) $request->input('order', []));
+            } else {
+                $order = $existing['order'] ?? [];
             }
-        } else {
-            $visibleByRole = $existing['visible_by_role'] ?? [];
-        }
 
-        $payload = [
-            'order'           => $order,
-            'hidden'          => $hidden,
-            'visible_by_role' => $visibleByRole,
-        ];
+            if ($request->has('hidden')) {
+                $hidden = $clean((array) $request->input('hidden', []));
+            } else {
+                $hidden = $existing['hidden'] ?? [];
+            }
 
-        $key = $this->keyFor($table);
-        DB::table('app_settings')->updateOrInsert(
-            ['key' => $key],
-            ['value' => json_encode($payload, JSON_UNESCAPED_SLASHES), 'updated_at' => now(), 'created_at' => now()]
-        );
+            if ($request->has('visible_by_role')) {
+                $visibleByRoleInput = (array) $request->input('visible_by_role', []);
+                $visibleByRole = [];
+                foreach (self::NON_CEO_ROLES as $r) {
+                    $list = $visibleByRoleInput[$r] ?? [];
+                    if (!is_array($list)) $list = [];
+                    $visibleByRole[$r] = $clean($list);
+                }
+            } else {
+                $visibleByRole = $existing['visible_by_role'] ?? [];
+                // A form without any role list is a full save from a settings page that was opened before it sent its
+                // empty lists: no role had a box ticked, so the ticks go and the other columns stay. Partial saves are JSON.
+                if ($table === 'owner_private' && !$request->isJson()) {
+                    $visibleByRole = array_map(fn (array $list) => array_diff($list, self::CEO_ONLY_UNTIL_TICKED), $visibleByRole);
+                }
+            }
+            $visibleByRole = array_map(fn (array $list) => $this->roleListToSave($table, $list), $visibleByRole);
+
+            $payload = [
+                'order'           => $order,
+                'hidden'          => $hidden,
+                'visible_by_role' => $visibleByRole,
+            ];
+
+            $key = $this->keyFor($table);
+            DB::table('app_settings')->updateOrInsert(
+                ['key' => $key],
+                ['value' => json_encode($payload, JSON_UNESCAPED_SLASHES), 'updated_at' => now(), 'created_at' => now()]
+            );
+
+            return $payload;
+        });
 
         return response()->json(['ok' => true, 'config' => $payload]);
+    }
+
+    /**
+     * Save, Save as default and Reset of a table wait for each other (spec 339): each first locks the table's live row
+     * and then reads and writes in the same transaction, so none can write back a tick that it read before an untick.
+     * Without a live row everything works as it did before: MySQL would lock the gap of a missing row, which other
+     * settings share, and two tables' first saves could then fail. Whether it exists is looked up before the
+     * transaction: an ordinary read inside it, before the lock, would fix what the reads after the lock see.
+     */
+    private function oneAtATime(string $table, callable $step): mixed
+    {
+        $live = DB::table('app_settings')->where('key', $this->keyFor($table));
+        if (!$live->exists()) return $step();
+
+        return DB::transaction(function () use ($live, $step) {
+            $live->clone()->lockForUpdate()->first(['key']);
+
+            return $step();
+        });
+    }
+
+    /** A role's list of catalog ids as it is saved: no CEO column, except a tick on the Page Summary table. */
+    private function roleListToSave(string $table, array $ids): array
+    {
+        $out = array_values(array_diff($ids, self::CEO_COLUMNS));
+        if ($table !== 'owner_private') return $out;
+        foreach (array_intersect(self::CEO_ONLY_UNTIL_TICKED, $ids) as $id) $out[] = $id . self::TICKED;
+        return $out;
+    }
+
+    /** The CEO_ONLY_UNTIL_TICKED columns ticked for a role in a decoded owner_private_cols value. */
+    private function tickedColumns(mixed $saved, string $role): array
+    {
+        $list = is_array($saved) && is_array($saved['visible_by_role'] ?? null) ? ($saved['visible_by_role'][$role] ?? null) : null;
+        if (!is_array($list) || !array_is_list($list)) return [];
+        return array_values(array_filter(self::CEO_ONLY_UNTIL_TICKED, fn ($id) => in_array($id . self::TICKED, $list, true)));
+    }
+
+    /**
+     * May this role see the Claude Action text and header on /owner/private now? The one check for it (spec 339).
+     * $role is the normalized real role. Read from the saved row every time, never cached; an unknown role, a missing
+     * or broken setting and a failed read all mean no.
+     */
+    public function roleSeesClaudeAction(string $role): bool
+    {
+        if ($role === 'CEO') return true;
+        if (!in_array($role, self::NON_CEO_ROLES, true)) return false;
+        try {
+            $value = DB::table('app_settings')->where('key', self::KEY_OWNER_PRIVATE)->value('value');
+            return in_array('claude_action', $this->tickedColumns(json_decode((string) $value, true), $role), true);
+        } catch (\Throwable $e) {
+            \Log::warning('Claude Action setting could not be read, hidden: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** The columns whose role checkboxes the settings page locks. */
+    public static function lockedForRoles(string $table): array
+    {
+        return $table === 'owner_private' ? self::CEO_ONLY : self::CEO_COLUMNS;
     }
 
     /**
@@ -853,7 +939,7 @@ class OwnerColumnSettingsController extends Controller
             $vSet = array_flip($visible);
             $hidden = array_values(array_filter($allowedIds, fn($id) => !isset($vSet[$id])));
             // CEO-only columns: laging hidden sa ibang role, kahit ibigay ng visible_by_role.
-            $hidden = array_merge($hidden, array_intersect(self::CEO_ONLY, $allowedIds));
+            $hidden = array_merge($hidden, array_intersect(self::CEO_COLUMNS, $allowedIds));
         }
 
         return ['order' => $order, 'hidden' => array_values(array_unique($hidden))];
@@ -880,7 +966,7 @@ class OwnerColumnSettingsController extends Controller
     }
 
     /**
-     * Idagdag sa dulo ang catalog ids na wala sa saved order; ang CEO_ONLY ay isiningit
+     * Idagdag sa dulo ang catalog ids na wala sa saved order; ang CEO_COLUMNS ay isiningit
      * sa kasunod ng naunang catalog column nila (claude_* = kasunod ng Action).
      */
     private function appendMissingIds(array $valid, array $allowedIds): array
@@ -894,7 +980,7 @@ class OwnerColumnSettingsController extends Controller
                 array_splice($valid, array_search($before[0], $valid, true), 0, [$id]);
                 continue;
             }
-            $pos = ($i > 0 && (in_array($id, self::CEO_ONLY, true) || in_array($id, self::PLACED_AFTER_PREVIOUS, true)))
+            $pos = ($i > 0 && (in_array($id, self::CEO_COLUMNS, true) || in_array($id, self::PLACED_AFTER_PREVIOUS, true)))
                 ? array_search($allowedIds[$i - 1], $valid, true) : false;
             if ($pos === false) $valid[] = $id;
             else array_splice($valid, $pos + 1, 0, [$id]);
@@ -918,6 +1004,7 @@ class OwnerColumnSettingsController extends Controller
         $order = $allowedIds;
         $hidden = [];
         $visibleByRole = [];
+        $decoded = null;
 
         if ($row && $row->value) {
             $decoded = json_decode($row->value, true);
@@ -960,8 +1047,11 @@ class OwnerColumnSettingsController extends Controller
             if (!array_key_exists($r, $visibleByRole)) {
                 $visibleByRole[$r] = ($table === 'breakdown') ? $allowedIds : [];
             }
-            // CEO_ONLY: laging unchecked sa settings page, kahit ano ang naka-store.
-            $visibleByRole[$r] = array_values(array_diff($visibleByRole[$r], self::CEO_ONLY));
+            // CEO columns: a stored plain id is never checked; on the Page Summary table a saved tick is.
+            $visibleByRole[$r] = array_values(array_merge(
+                array_diff($visibleByRole[$r], self::CEO_COLUMNS),
+                $table === 'owner_private' ? $this->tickedColumns($decoded, $r) : []
+            ));
         }
 
         return [
@@ -1010,16 +1100,18 @@ class OwnerColumnSettingsController extends Controller
         $k = $this->keysForReset($table);
         $now = now();
 
-        // Copy live → default for both cols and col_format. Empty live row →
-        // empty default (consistent).
-        foreach ([['cols', 'cols_default'], ['format', 'format_default']] as [$liveK, $defK]) {
-            $live = DB::table('app_settings')->where('key', $k[$liveK])->first(['value']);
-            $val  = $live?->value;
-            DB::table('app_settings')->updateOrInsert(
-                ['key' => $k[$defK]],
-                ['value' => $val, 'updated_at' => $now, 'created_at' => $now]
-            );
-        }
+        $this->oneAtATime($table, function () use ($k, $now) {
+            // Copy live → default for both cols and col_format. Empty live row →
+            // empty default (consistent).
+            foreach ([['cols', 'cols_default'], ['format', 'format_default']] as [$liveK, $defK]) {
+                $live = DB::table('app_settings')->where('key', $k[$liveK])->first(['value']);
+                $val  = $live?->value;
+                DB::table('app_settings')->updateOrInsert(
+                    ['key' => $k[$defK]],
+                    ['value' => $val, 'updated_at' => $now, 'created_at' => $now]
+                );
+            }
+        });
 
         return back()->with('status', "✓ Saved current {$table} settings as the new default.");
     }
@@ -1039,41 +1131,43 @@ class OwnerColumnSettingsController extends Controller
         $k = $this->keysForReset($table);
         $now = now();
 
-        // ── cols ──
-        $colsDefault = DB::table('app_settings')->where('key', $k['cols_default'])->first(['value']);
-        if ($colsDefault && $colsDefault->value) {
-            DB::table('app_settings')->updateOrInsert(
-                ['key' => $k['cols']],
-                ['value' => $colsDefault->value, 'updated_at' => $now, 'created_at' => $now]
-            );
-        } else {
-            // No snapshot → build a sensible code-default: catalog order, hide
-            // anything not in DEFAULT_VISIBLE for that table, no per-role grants.
-            $allowedIds  = array_column(self::CATALOG[$table] ?? [], 'id');
-            $visibleSet  = array_flip(self::DEFAULT_VISIBLE[$table] ?? []);
-            $hidden      = array_values(array_filter($allowedIds, fn ($id) => !isset($visibleSet[$id])));
-            $payload     = json_encode([
-                'order'           => $allowedIds,
-                'hidden'          => $hidden,
-                'visible_by_role' => [],
-            ]);
-            DB::table('app_settings')->updateOrInsert(
-                ['key' => $k['cols']],
-                ['value' => $payload, 'updated_at' => $now, 'created_at' => $now]
-            );
-        }
+        $this->oneAtATime($table, function () use ($table, $k, $now) {
+            // ── cols ──
+            $colsDefault = DB::table('app_settings')->where('key', $k['cols_default'])->first(['value']);
+            if ($colsDefault && $colsDefault->value) {
+                DB::table('app_settings')->updateOrInsert(
+                    ['key' => $k['cols']],
+                    ['value' => $colsDefault->value, 'updated_at' => $now, 'created_at' => $now]
+                );
+            } else {
+                // No snapshot → build a sensible code-default: catalog order, hide
+                // anything not in DEFAULT_VISIBLE for that table, no per-role grants.
+                $allowedIds  = array_column(self::CATALOG[$table] ?? [], 'id');
+                $visibleSet  = array_flip(self::DEFAULT_VISIBLE[$table] ?? []);
+                $hidden      = array_values(array_filter($allowedIds, fn ($id) => !isset($visibleSet[$id])));
+                $payload     = json_encode([
+                    'order'           => $allowedIds,
+                    'hidden'          => $hidden,
+                    'visible_by_role' => [],
+                ]);
+                DB::table('app_settings')->updateOrInsert(
+                    ['key' => $k['cols']],
+                    ['value' => $payload, 'updated_at' => $now, 'created_at' => $now]
+                );
+            }
 
-        // ── col_format ──
-        $formatDefault = DB::table('app_settings')->where('key', $k['format_default'])->first(['value']);
-        if ($formatDefault && $formatDefault->value) {
-            DB::table('app_settings')->updateOrInsert(
-                ['key' => $k['format']],
-                ['value' => $formatDefault->value, 'updated_at' => $now, 'created_at' => $now]
-            );
-        } else {
-            // No snapshot → clear formatting entirely.
-            DB::table('app_settings')->where('key', $k['format'])->delete();
-        }
+            // ── col_format ──
+            $formatDefault = DB::table('app_settings')->where('key', $k['format_default'])->first(['value']);
+            if ($formatDefault && $formatDefault->value) {
+                DB::table('app_settings')->updateOrInsert(
+                    ['key' => $k['format']],
+                    ['value' => $formatDefault->value, 'updated_at' => $now, 'created_at' => $now]
+                );
+            } else {
+                // No snapshot → clear formatting entirely.
+                DB::table('app_settings')->where('key', $k['format'])->delete();
+            }
+        });
 
         return back()->with('status', "↺ Reset {$table} settings to default.");
     }

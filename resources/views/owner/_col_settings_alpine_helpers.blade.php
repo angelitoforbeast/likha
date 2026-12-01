@@ -381,6 +381,7 @@
             // Per-role visible lists.
             this.roles.forEach((role) => {
               const set = this.visibleByRole[role] || new Set();
+              if (this.table === 'owner_private') fd.append(`visible_by_role[${role}][]`, '');
               [...set].filter((id) => !this.isCeoOnly(id)).forEach((id) => fd.append(`visible_by_role[${role}][]`, id));
             });
             const r = await fetch(COL_SAVE_URL, { method: 'POST', body: fd });

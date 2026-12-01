@@ -147,7 +147,7 @@
             @if($showRoleColumns)
               <template x-for="role in roles" :key="role">
                 <span class="role-cell">
-                  {{-- CEO-only ang claude_* columns: disabled at unchecked para sa team --}}
+                  {{-- CEO-only columns (COL_CEO_ONLY): disabled at unchecked para sa team --}}
                   <input type="checkbox" :checked="isVisibleForRole(id, role)"
                          :disabled="isCeoOnly(id)"
                          :title="isCeoOnly(id) ? 'CEO only' : null"
@@ -227,7 +227,7 @@
   <script>
     const COL_CATALOG       = @json($catalog);
     const COL_DEFAULT_VIS   = @json($defaultVisible);
-    const COL_CEO_ONLY      = @json(\App\Http\Controllers\OwnerColumnSettingsController::CEO_ONLY);
+    const COL_CEO_ONLY      = @json(\App\Http\Controllers\OwnerColumnSettingsController::lockedForRoles($sectionId));
     const COL_SAVE_URL      = '{{ route('owner.column-settings.save') }}';
     const COL_CSRF          = document.querySelector('meta[name="csrf-token"]')?.content || '';
 

@@ -19,7 +19,8 @@ namespace App\Support;
  *   sort      row field the header sorts by
  *   align     cell text-align
  *   minw      minimum width in px
- *   ceo_only  only CEO viewers get the column in the page source
+ *   ceo_only  only CEO viewers get the column in the page source (claude_action also goes to a role the CEO ticked
+ *             for it: $claudeAction, from OwnerColumnSettingsController::roleSeesClaudeAction(), spec 339)
  *   item_only used by /item rows only, not part of the /owner/private page
  */
 final class OwnerPrivateColumns
@@ -76,7 +77,7 @@ final class OwnerPrivateColumns
         ['id' => 'cod_fee', 'label' => 'COD Fee', 'sort' => 'cod_fee', 'align' => 'center', 'minw' => 72],
         ['id' => 'hold', 'label' => 'Hold', 'sort' => 'hold_units', 'align' => 'center', 'minw' => 60],
         ['id' => 'action', 'label' => 'Action', 'sort' => 'action_at', 'align' => 'left', 'minw' => 160],
-        ['id' => 'claude_action', 'label' => 'Claude Action (CEO)', 'header' => 'Claude Action', 'sort' => 'claude_action', 'align' => 'left', 'minw' => 160, 'ceo_only' => true],
+        ['id' => 'claude_action', 'label' => 'Claude Action', 'header' => 'Claude Action', 'sort' => 'claude_action', 'align' => 'left', 'minw' => 160, 'ceo_only' => true],
         ['id' => 'claude_reason', 'label' => 'Claude Reason (CEO)', 'header' => 'Claude Reason', 'sort' => 'claude_reason', 'align' => 'left', 'minw' => 200, 'ceo_only' => true],
         ['id' => 'ceo_action', 'label' => 'CEO Action', 'sort' => 'ceo_action', 'align' => 'left', 'minw' => 160, 'ceo_only' => true],
         ['id' => 'ceo_reason', 'label' => 'CEO Reason', 'sort' => 'ceo_reason', 'align' => 'left', 'minw' => 200, 'ceo_only' => true],
@@ -97,12 +98,12 @@ final class OwnerPrivateColumns
      * @param  array<int, array<string, mixed>>|null  $columns  defaults to COLUMNS
      * @return array<int, array<string, mixed>>
      */
-    public static function forPage(bool $isCeo, ?array $columns = null): array
+    public static function forPage(bool $isCeo, ?array $columns = null, bool $claudeAction = false): array
     {
         $out = [];
         foreach ($columns ?? self::COLUMNS as $c) {
             if (!empty($c['item_only'])) continue;
-            if (!empty($c['ceo_only']) && !$isCeo) continue;
+            if (!empty($c['ceo_only']) && !$isCeo && !($claudeAction && $c['id'] === 'claude_action')) continue;
             $col = ['id' => $c['id'], 'label' => $c['header'] ?? $c['label'], 'sort' => $c['sort'], 'align' => $c['align'], 'minw' => $c['minw']];
             if (!empty($c['label_fn'])) $col['label_fn'] = $c['label_fn'];
             $out[] = $col;
@@ -117,10 +118,10 @@ final class OwnerPrivateColumns
      *
      * @param  array<int, array<string, mixed>>|null  $columns  defaults to COLUMNS
      */
-    public static function jsList(bool $isCeo, ?array $columns = null, string $indent = '          '): string
+    public static function jsList(bool $isCeo, ?array $columns = null, string $indent = '          ', bool $claudeAction = false): string
     {
         $lines = [];
-        foreach (self::forPage($isCeo, $columns) as $c) {
+        foreach (self::forPage($isCeo, $columns, $claudeAction) as $c) {
             $label = isset($c['label_fn']) && preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $c['label_fn'])
                 ? 'this.' . $c['label_fn'] . '()'
                 : self::js($c['label']);
