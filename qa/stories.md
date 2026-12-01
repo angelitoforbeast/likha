@@ -5832,44 +5832,44 @@ Tests: `ClaudeActionRolesSettingsTest` (S-339.1) and `ClaudeActionRolesTest` (th
 
 ## Slice 342 – the other items on the CPP page
 
-Tests: `CppOtherItemsTest`, which runs the page's own script in Node.
+Tests: `CppOtherItemsTest`, which runs the page's own script in Node. "Chrome" is the local check in the result, with made-up data and stand-in styles.
 
 ### S-342.1 Off by default, and the same as before (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-342.1.1 | happy | Open the page for the first time → "Show other items" is beside the Item Name filter and unticked, and no other names show | | |
-| S-342.1.2 | edge | Unticked, and unticked again after a tick → the same table HTML, copied text and sort order as the base | | |
+| S-342.1.1 | happy | Open the page for the first time → "Show other items" is beside the Item Name filter and unticked, and no other names show | `test_S_342_1_1_*`, Chrome | 2026-12-01 pass |
+| S-342.1.2 | edge | Unticked, and unticked again after a tick → the same table HTML, copied text and sort order as the base | `test_S_342_1_2_*` (2 tests; the fixture is the base's own output) | 2026-12-01 pass |
 
 ### S-342.2 The other names of each row (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-342.2.1 | happy | Ticked, one day and several days → the names with orders that aren't main items, once each, the most orders first, then by name | | |
-| S-342.2.2 | edge | A tie; an item that's main on one day and not on another; the same item at two prices → a main name is never repeated, and the orders at each price are added together for the order of the names | | |
-| S-342.2.3 | edge | Blank names, pairs with no orders, a page with no orders, different spellings → nothing for the first three, and each spelling is its own name | | |
-| S-342.2.4 | happy | Ad groups → each one uses only its own orders | | |
-| S-342.2.5 | edge | An item ordered on a selected date with no ad spend → it shows | | |
+| S-342.2.1 | happy | Ticked, one day and several days → the names with orders that aren't main items, once each, the most orders first, then by name | `test_S_342_2_1_*` (2 tests) | 2026-12-01 pass |
+| S-342.2.2 | edge | A tie; an item that's main on one day and not on another; the same item at two prices → a main name is never repeated, and the orders at each price are added together for the order of the names | `test_S_342_2_1_and_2_2_*` | 2026-12-01 pass |
+| S-342.2.3 | edge | Blank names, pairs with no orders, a page with no orders, different spellings → nothing for the first three, and each spelling is its own name | `test_S_342_2_3_*` | 2026-12-01 pass |
+| S-342.2.4 | happy | Ad groups → each one uses only its own orders | `test_S_342_2_4_and_2_5_*` (the server's own data), `test_S_342_2_1_and_2_2_*` | 2026-12-01 pass |
+| S-342.2.5 | edge | An item ordered on a selected date with no ad spend → it shows | `test_S_342_2_4_and_2_5_*`, `test_S_342_2_1_and_2_2_*` | 2026-12-01 pass |
 
 ### S-342.3 Nothing else changes (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-342.3.1 | negative | Ticked → names only; the main lines, prices, numbers, TOTAL, by-date table, charts, item filter and one-page view are the same as before | | |
-| S-342.3.2 | edge | Ticked, with no data for the dates → the same message as before | | |
+| S-342.3.1 | negative | Ticked → names only; the main lines, prices, numbers, TOTAL, by-date table, charts, item filter and one-page view are the same as before | `test_S_342_3_1_and_3_2_*`, Chrome (cells, level lines, widths, one-page view) | 2026-12-01 pass |
+| S-342.3.2 | edge | Ticked, with no data for the dates → the same message as before | `test_S_342_3_1_and_3_2_*` | 2026-12-01 pass |
 
 ### S-342.4 Sort and copy (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-342.4.1 | edge | Sort by Item Names, ticked before or after the sort → the same order as unticked | | |
-| S-342.4.2 | edge | Copy Table and Copy with ad groups, ticked → exactly the same text as unticked, one snapshot request, and the names still show | | |
+| S-342.4.1 | edge | Sort by Item Names, ticked before or after the sort → the same order as unticked | `test_S_342_4_1_*`, Chrome (unticked while sorted) | 2026-12-01 pass |
+| S-342.4.2 | edge | Copy Table and Copy with ad groups, ticked → exactly the same text as unticked, one snapshot request, and the names still show | `test_S_342_4_2_*`, Chrome | 2026-12-01 pass |
 
 ### S-342.5 The choice (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-342.5.1 | happy | Tick or untick → no request and no new charts, and the filters and sort stay | | |
-| S-342.5.2 | happy | Reload, a date change, a quick date, the page picker's Apply → the choice still applies | | |
-| S-342.5.3 | negative | Storage is blocked or missing, or the save fails → the checkbox works for that visit, with no error | | |
+| S-342.5.1 | happy | Tick or untick → no request and no new charts, and the filters and sort stay | `test_S_342_5_1_*`, Chrome (no request or new chart) | 2026-12-01 pass |
+| S-342.5.2 | happy | Reload, a date change, a quick date, the page picker's Apply → the choice still applies | `test_S_342_5_2_*`, Chrome (reload only) | 2026-12-01 pass |
+| S-342.5.3 | negative | Storage is blocked or missing, or the save fails → the checkbox works for that visit, with no error | `test_S_342_5_3_*` | 2026-12-01 pass |
 
 ### S-342.6 Untrusted and long names (P1)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-342.6.1 | negative | Names with HTML, quotes and entities, in page and ad group rows → shown as plain text, and nothing runs | | |
-| S-342.6.2 | edge | Long names, with and without spaces, at desktop and phone widths → they wrap, and nothing scrolls sideways more than when unticked | | |
+| S-342.6.1 | negative | Names with HTML, quotes and entities, in page and ad group rows → shown as plain text, and nothing runs | `test_S_342_6_1_*`, Chrome. Only the new names: the old item filter still runs HTML (follow-up 1) | 2026-12-01 pass |
+| S-342.6.2 | edge | Long names, with and without spaces, at desktop and phone widths → they wrap, and nothing scrolls sideways more than when unticked | Chrome at 1600, 1024 and 390 px, with stand-in styles. At 390 px the main table is hidden, as before, so the test showed it | 2026-12-01 pass |
