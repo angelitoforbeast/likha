@@ -275,6 +275,32 @@ class AstraOwnCheckForbeastTest extends UploadEncodeTestCase
         }
     }
 
+    /**
+     * Ang naiwang marka (hal. ang classic button ay code lang ang binabago) ay hindi binibilang, at hindi na babalik: inaalis ito
+     * kapag may isinusulat na code ang encode.
+     *
+     * @dataProvider methodsAndCodes
+     */
+    public function test_S_347_2_7_a_stale_marker_never_counts_again(string $method, string $own): void
+    {
+        $another = self::CODES[(array_search($own, self::CODES, true) + 1) % 3];
+        foreach (['TO FIX', 'City', '✅', $another] as $code) {
+            foreach (['METRO-MANILA · x' => '⚠ ' . $own . ' · METRO-MANILA · x', '· Barangay' => 'Barangay'] as $rest => $clean) {
+                $row = fn (string $note) => ['APP SCRIPT CHECKER' => $code, 'AI ANALYZE' => $note];
+                foreach ([[[$own], [$own], [$own]], [[$own, ['remark' => 'Barangay']], [$own, ['remark' => 'Barangay']]]] as $steps) {
+                    $base = $this->chain($method, null, $steps, $row($rest === '· Barangay' ? 'Barangay' : 'x'));
+                    $head = $this->chain($method, null, $steps, $row('⚠ ' . $own . ' (own check) · ' . $rest));
+                    $case = "$code, $rest, " . json_encode($steps);
+                    $this->assertSame([$base['steps'], $base['kept'], $base['code']], [$head['steps'], $head['kept'], $head['code']], $case);
+                    $this->assertSame(isset($steps[0][1]) ? 'Barangay' : $clean, $head['note'], $case);
+                }
+            }
+        }
+        // Walang isinusulat na code: hindi ginagalaw ang naiwang marka, at walang padala.
+        $head = $this->chain($method, null, [['City']], ['APP SCRIPT CHECKER' => 'City', 'AI ANALYZE' => '⚠ ' . $own . ' (own check) · x']);
+        $this->assertSame([true, 0, '⚠ ' . $own . ' (own check) · x', []], [$head['steps'][0]['ok'], $head['steps'][0]['sends'], $head['note'], $head['logs']]);
+    }
+
     /** @dataProvider methods */
     public function test_S_347_2_7_the_words_of_the_marker_in_a_reason_or_a_remark_never_count(string $method): void
     {
