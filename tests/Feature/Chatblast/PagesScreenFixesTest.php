@@ -398,7 +398,9 @@ class PagesScreenFixesTest extends PagesScreenTestCase
             const tap = S.tap(target, () => S.row(S.shown()[0]).querySelector('.cb-pick'));
             await arrive(S);
             tap.up();
-            await S.advance(300);
+            await S.advance(100);
+            S.fire(S.row('C'), 'pointermove', {pointerType: 'mouse', buttons: 0}); // a mouse that moves doesn't end the wait for the click
+            await S.advance(200);
             const waiting = S.shown();
             tap.click();
             const ticked = S.picked();
@@ -555,9 +557,30 @@ class PagesScreenFixesTest extends PagesScreenTestCase
                 await S.advance(50);
                 return [S.selected(), S.$('notice').textContent, S.$('notice').className === cls];
             };
-            out({late: await run({A: bad, B: good, C: bad}), same: await run({A: bad, B: bad, C: bad}), added: await reload(['A', 'A2', 'B', 'C']), kept: await reload(['A', 'B', 'C'])});
+            // Cleared twice with no other notice in between: said once.
+            const twice = async () => {
+                const S = start(), pages = ['A', 'B', 'C'];
+                await shown(S, ...pages);
+                S.filterCheck(['x']);
+                await S.advance(50);
+                const select = () => { S.cell('A', 'price').click(); S.fire(S.cell('C', 'price'), 'click', {shiftKey: true}); S.document.activeElement.blur?.(); };
+                select();
+                await part(S, 'stats').answer(stats(1, ...pages));
+                await part(S, 'checks').answer({A: bad, B: good, C: bad});
+                await S.advance(50);
+                select();
+                const again1 = S.selected();
+                S.button('Check again', S.row('C')).click();
+                await S.settle();
+                await S.one('/chatbot/check').answer({page: 'C', ...good});
+                S.search('');
+                await S.advance(50);
+                return [again1, S.shown(), S.selected(), S.$('notice').textContent];
+            };
+            out({twice: await twice(), late: await run({A: bad, B: good, C: bad}), same: await run({A: bad, B: bad, C: bad}), added: await reload(['A', 'A2', 'B', 'C']), kept: await reload(['A', 'B', 'C'])});
             JS);
         $this->assertSame([[], 'Selection cleared because the list changed.'], $got['late']);
+        $this->assertSame([['A', 'C'], ['A'], [], 'Selection cleared because the list changed.'], $got['twice']);
         $this->assertSame([['A', 'B', 'C'], ''], $got['same'], 'nothing was cleared');
         $this->assertSame([[], 'Saved 1 field on 1 page. Selection cleared because the list changed.', true], $got['added']);
         $this->assertSame([['A', 'B', 'C'], 'Saved 1 field on 1 page.', true], $got['kept']);
