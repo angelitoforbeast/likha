@@ -397,4 +397,180 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
 
         $this->assertSame([1, 'Draft saved 10:00', ['Removed wire: n2 "continue" → n3']], [$out['puts'], $out['status'], $out['note']]);
     }
+
+    /**
+     * A click as the browser does it: the press moves the focus, so the field that was typed in fires its change event; the
+     * click only happens when the control under the release is the same one that was pressed, and it's on at both moments.
+     */
+    private const MOUSE = <<<'JS'
+        let typedIn = null;
+        const off = b => b.disabled || 'disabled' in b.attrs;
+        const button = (text, n = 0) => () => E.body().querySelectorAll('button').filter(b => b.textContent === text)[n];
+        const field = (name, n = 0) => E.body().querySelectorAll('input').concat(E.body().querySelectorAll('select')).filter(x => x.attrs['aria-label'] === name)[n];
+        const area = n => E.body().querySelectorAll('textarea')[n];
+        const titles = name => E.body().querySelectorAll('input').filter(x => x.attrs['aria-label'] === name).map(x => x.value);
+        const write = (control, value) => { control.focus(); control.dispatch('focus'); control.value = value; control.dispatch('input'); typedIn = control; };
+        const leave = () => { const was = typedIn; typedIn = null; if (was) was.dispatch('change'); };
+        const mouse = find => {
+            const down = find(), wasOff = off(down);
+            leave();
+            if (find() !== down || wasOff || off(down)) return 'lost';
+            down.focus(); down.click();
+            return 'clicked';
+        };
+
+        JS;
+
+    /** Two messages: "Order na" and the link "Site" on the first, the quick reply "Small" on the last. */
+    private function typing(): ChatbotFlow
+    {
+        return $this->flow([self::text('Ano po?', [self::ORDER, self::SITE]), self::text('Size?', [], [self::SMALL])]);
+    }
+
+    public function test_S_338_11_1_the_first_click_on_add_button_works_right_after_typing_in_any_field(): void
+    {
+        foreach (['title' => "write(field('Button title'), 'Bili na')", 'payload' => "write(field('Payload'), 'BILI')", 'link' => "write(field('Link (https://)'), 'https://new.example.test/')",
+            'message text' => "write(area(0), 'Ano po ang order?')", 'a title made empty' => "write(field('Button title'), '')",
+            'the title of another message' => "write(field('Quick reply title'), 'Maliit')"] as $where => $type) {
+            $out = $this->editor($this->typing(), self::MOUSE . "E.edit('n2'); {$type}; const click = mouse(button('+ Button')); return {click, titles: titles('Button title')};");
+            $this->assertSame('clicked', $out['click'], $where);
+            $this->assertCount(3, $out['titles'], $where . ': one more button, once');
+        }
+    }
+
+    public function test_S_338_11_2_the_first_click_on_add_quick_reply_works_right_after_typing_in_any_field(): void
+    {
+        foreach (['title' => "write(field('Quick reply title'), 'Maliit')", 'payload' => "write(field('Payload', 1), 'MALIIT')", 'message text' => "write(area(1), 'Anong size?')",
+            'the message above' => "write(area(0), 'Ano po ang order?')"] as $where => $type) {
+            $out = $this->editor($this->typing(), self::MOUSE . "E.edit('n2'); {$type}; const click = mouse(button('+ Quick reply', 1)); return {click, titles: titles('Quick reply title')};");
+            $this->assertSame('clicked', $out['click'], $where);
+            $this->assertCount(2, $out['titles'], $where . ': one more quick reply, once');
+        }
+    }
+
+    public function test_S_338_11_3_the_first_click_on_remove_works_right_after_typing_and_removes_only_that_one(): void
+    {
+        $out = $this->editor($this->typing(), self::MOUSE . <<<'JS'
+            E.edit('n2');
+            write(field('Button title'), 'Bili na');
+            const other = mouse(button('Remove button', 1)), kept = titles('Button title');
+            write(area(0), 'Ano po ang order?');
+            const last = mouse(button('Remove button')), none = titles('Button title');
+            write(field('Quick reply title'), 'Maliit');
+            const quick = mouse(button('Remove quick reply'));
+            E.done();
+            return {other, kept, last, none, quick, items: step(await E.save(), 'n2').config.items};
+            JS);
+
+        $this->assertSame(['clicked', ['Bili na'], 'clicked', [], 'clicked'], [$out['other'], $out['kept'], $out['last'], $out['none'], $out['quick']]);
+        $this->assertSame([['type' => 'text', 'value' => 'Ano po ang order?'], ['type' => 'text', 'value' => 'Size?']], $out['items']);
+    }
+
+    public function test_S_338_11_4_the_type_list_stays_under_the_press_and_keeps_the_focus_when_it_changes(): void
+    {
+        $out = $this->editor($this->typing(), self::MOUSE . <<<'JS'
+            E.edit('n2');
+            const type = () => field('Button type'), down = type(), fields = () => E.body().querySelectorAll('input').map(x => x.attrs['aria-label']).filter(x => x === 'Payload' || x === 'Link (https://)');
+            write(field('Button title'), 'Bili na'); leave();
+            const pressed = type() === down;
+            const change = v => { down.focus(); down.value = v; down.dispatch('input'); down.dispatch('change'); };
+            change('web_url');
+            const link = {same: type() === down, focus: document.activeElement === down, fields: fields()};
+            write(field('Link (https://)'), 'https://new.example.test/'); leave();
+            change('postback');
+            const back = {same: type() === down, focus: document.activeElement === down, fields: fields(), payload: field('Payload').value};
+            write(field('Button title'), 'Order po'); // the payload follows the title again
+            const follows = field('Payload').value;
+            E.done();
+            return {pressed, link, back, follows, button: step(await E.save(), 'n2').config.items[0].buttons[0]};
+            JS);
+
+        $this->assertTrue($out['pressed'], 'the list that was pressed is still there after the title was typed');
+        $this->assertSame(['same' => true, 'focus' => true, 'fields' => ['Link (https://)', 'Link (https://)', 'Payload']], $out['link']);
+        $this->assertSame(['same' => true, 'focus' => true, 'fields' => ['Payload', 'Link (https://)', 'Payload'], 'payload' => 'BILI_NA'], $out['back']);
+        $this->assertSame('ORDER_PO', $out['follows']);
+        $this->assertEquals(['title' => 'Order po', 'type' => 'postback', 'payload' => 'ORDER_PO', 'id' => 'ordr0001'], $out['button']);
+    }
+
+    public function test_S_338_11_5_one_click_never_adds_or_removes_twice_even_on_a_control_that_is_gone(): void
+    {
+        $out = $this->editor($this->typing(), self::MOUSE . <<<'JS'
+            E.edit('n2');
+            const errors = [];
+            const fire = (b, n) => { for (let i = 0; i < n; i++) try { b.dispatch('click'); } catch (e) { errors.push(e.message); } };
+            const remove = button('Remove button')();
+            fire(remove, 2);
+            const removed = titles('Button title');
+            mouse(button('+ Button'));
+            const one = titles('Button title').length, add = button('+ Button')();
+            fire(add, 1); // the third and last
+            const three = titles('Button title').length;
+            fire(add, 1); // at the limit, and on the same control
+            const most = titles('Button title').length, quick = button('Remove quick reply')();
+            fire(quick, 2);
+            E.done();
+            return {removed, one, three, most, errors, quick: step(await E.save(), 'n2').config.items[1]};
+            JS);
+
+        $this->assertSame([['Site'], 2, 3, 3, []], [$out['removed'], $out['one'], $out['three'], $out['most'], $out['errors']]);
+        $this->assertSame(['type' => 'text', 'value' => 'Size?'], $out['quick']);
+    }
+
+    public function test_S_338_11_6_the_640_limit_is_current_at_the_click_after_typing_or_a_variable(): void
+    {
+        $out = $this->editor($this->flow([self::text('Ano po?')]), self::MOUSE . <<<'JS'
+            E.edit('n2');
+            const why = () => says('A message with buttons can have at most 640 characters.'), state = () => [off(button('+ Button')()), why(), titles('Button title').length];
+            write(area(0), 'x'.repeat(641));
+            const typed = state(), over = mouse(button('+ Button'));
+            button('+ Button')().dispatch('click'); // a click that still arrives is checked again
+            const after = state();
+            write(area(0), 'x'.repeat(635));
+            const shorter = state();
+            E.$('vars').querySelectorAll('button')[0].click(); // the first variable, put in the text: over the limit again
+            const variable = [area(0).value.length > 640, ...state()];
+            write(area(0), 'x'.repeat(640));
+            return {typed, over, after, shorter, variable, works: mouse(button('+ Button')), last: titles('Button title').length};
+            JS);
+
+        $this->assertSame([[true, true, 0], 'lost', [true, true, 0], [false, false, 0]], [$out['typed'], $out['over'], $out['after'], $out['shorter']]);
+        $this->assertSame([true, true, true, 0], $out['variable']);
+        $this->assertSame(['clicked', 1], [$out['works'], $out['last']], 'exactly 640: the first click works');
+    }
+
+    public function test_S_338_11_7_the_focus_goes_to_the_new_title_and_never_to_another_button_or_text_after_a_remove(): void
+    {
+        $out = $this->editor($this->typing(), self::MOUSE . <<<'JS'
+            E.edit('n2');
+            const at = () => { const a = document.activeElement; return a && [a.tagName, a.attrs['aria-label'] ?? '', a.value ?? '']; };
+            mouse(button('+ Button'));
+            const added = [...at(), document.activeElement === field('Button title', 2)];
+            mouse(button('+ Quick reply', 1));
+            const quick = [...at(), document.activeElement === field('Quick reply title', 1)];
+            mouse(button('Remove button', 2));
+            return {added, quick, removed: at().slice(0, 2), tab: document.activeElement.attrs.tabindex};
+            JS);
+
+        $this->assertSame([['INPUT', 'Button title', '', true], ['INPUT', 'Quick reply title', '', true]], [$out['added'], $out['quick']]);
+        $this->assertSame([['DIV', 'Buttons and quick replies'], '-1'], [$out['removed'], $out['tab']]);
+    }
+
+    public function test_S_338_11_8_the_notes_change_while_typing_so_nothing_moves_when_the_field_is_left(): void
+    {
+        $out = $this->editor($this->typing(), self::MOUSE . <<<'JS'
+            E.edit('n2');
+            const body = () => E.body().querySelectorAll('p').filter(p => !E.hidden(p)).map(p => p.textContent).join('|'), out = {};
+            const step = (name, control, value) => { const before = body(); write(control(), value); const typed = body(); leave(); out[name] = [typed !== before, typed === body()]; };
+            step('empty title', () => field('Button title'), '');
+            step('title again', () => field('Button title'), 'Order na');
+            step('empty payload', () => field('Payload'), '');
+            step('wrong link', () => field('Link (https://)'), 'http://shop.example.test/');
+            step('empty text', () => area(0), '');
+            step('empty quick title', () => field('Quick reply title'), '');
+            return out;
+            JS);
+
+        foreach ($out as $name => $result) $this->assertSame([true, true], $result, $name . ': the note changes while typing, and leaving the field changes nothing');
+        $this->assertCount(6, $out);
+    }
 }
