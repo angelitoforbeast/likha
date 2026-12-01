@@ -48,7 +48,7 @@ const make = tag => {
 };
 
 async function open(html, buttonsJs, data) {
-  const ids = {}, saved = [], windowEvents = {};
+  const ids = {}, saved = [], windowEvents = {}, close = make('button'); // close = ang Cancel ng form
   const byId = id => ids[id] = ids[id] || Object.assign(make(id === 'minimap' ? 'canvas' : 'div'), {attrs: {id}});
   const adds = [...html.matchAll(/<button[^>]*data-add="([a-z_]+)"[^>]*>([^<]*)<\/button>/g)].map(m => {
     const b = make('button');
@@ -62,7 +62,7 @@ async function open(html, buttonsJs, data) {
   dom.getElementById = byId;
   dom.addEventListener = () => {};
   dom.querySelector = s => s.startsWith('meta') ? {content: 'csrf'} : null;
-  dom.querySelectorAll = s => s === '[data-add]' ? adds : [];
+  dom.querySelectorAll = s => s === '[data-add]' ? adds : s === '[data-form-close]' ? [close] : [];
   dom.elementFromPoint = () => dom.under || null;
   byId('cv').append(byId('world'));
   byId('form-box').append(make('div'));
@@ -94,6 +94,7 @@ async function open(html, buttonsJs, data) {
     edit: id => card(id).dispatch('keydown', {key: 'Enter'}),
     add: type => adds.find(b => b.dataset.add === type).click(),
     done: () => byId('form-apply').click(),
+    cancel: () => close.click(),
     // Ang nakikita sa canvas: ang buod at ang mga port ng card.
     shown: id => ({summary: card(id).querySelector('.nd-b')?.textContent ?? '', ports: card(id).querySelectorAll('.nd-p').map(p => [p.querySelector('.dot').dataset.port, p.children[0].textContent])}),
     // Ang control sa form ayon sa label nito (ang ika-n kapag maraming row), at ang pagsulat dito.

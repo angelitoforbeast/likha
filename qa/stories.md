@@ -5708,11 +5708,63 @@ Slice 338, release 1: 29 cases, 36 tests (the seven tests marked "extra" have no
 | S-338.12.1 | negative | Given a message from Done, when each of 8 series of changes is made (such as two Undos, the wire made elsewhere, 101 changes, or a step number used again), then the message never comes back (Discard, then Undo, is a guard) | `test_S_338_12_1_the_message_never_comes_back_when_it_is_false` | 2026-12-01 passed |
 | S-338.12.2 | happy | Given a message from Done, when the draft is saved, the flow is published, or a step is closed without a change, then it stays; the first Undo brings the wire back, and Redo shows no message | `test_S_338_12_2_the_message_stays_until_the_flow_changes_and_the_first_undo_brings_the_wire_back` | 2026-12-01 passed |
 | S-338.12.3 | edge | Given a message from Done, when the flow changes in any of 10 ways (also Discard and Restore), then it goes away for good | `test_S_338_12_3_the_next_change_of_any_kind_clears_the_message_for_good` | 2026-12-01 passed |
-| S-338.12.4 | edge | Given a Condition, when a deleted row lets a row move up into a saved row's place, then it says that rows moved up, even if no wire was removed; removed wires are named by step and target, never as a missing exit; other edits and Cancel show neither | `test_S_338_12_4_a_condition_says_when_rows_moved_up_and_never_that_an_exit_is_gone` | 2026-12-01 passed |
-| extra | edge | Given a deleted Condition row, then the save request is byte for byte the same as before (guard) | `test_S_338_12_4_b_the_saved_request_for_a_deleted_condition_row_is_byte_for_byte_as_before` | 2026-12-01 passed |
+| S-338.12.4 | edge | Given a Condition, when a row with a wire is deleted, then only its wire is named, with the row that was on the card, and nothing says that rows moved up; other edits and Cancel show no message (changed by spec 340, rule 7) | `test_S_338_12_4_a_condition_names_only_the_deleted_rows_wire_and_never_says_that_rows_moved` | 2026-12-01 passed |
+| extra | edge | Given a deleted last Condition row, then the save request is byte for byte the same as before (guard; changed by spec 340: for other rows, the wires now move with their rows, see S-340.5) | `test_S_338_12_4_b_the_saved_request_for_a_deleted_condition_row_is_byte_for_byte_as_before` | 2026-12-01 passed |
 | S-338.12.5 | edge | Given a Condition + Set field, when its first row is deleted, then the other wires stay with their own rows, and nothing says that rows moved (guard) | `test_S_338_12_5_condition_set_exits_keep_their_wires_so_it_never_says_that_rows_moved` | 2026-12-01 passed |
 | S-338.12.6 | negative | Given a selected wire, when Done, a new wire or a deleted step changes the list of wires, then nothing is selected, and Remove wire removes nothing | `test_S_338_12_6_no_other_wire_becomes_selected_when_the_list_of_wires_changes` | 2026-12-01 passed |
 | S-338.12.7 | edge | Given a message with buttons, when Text is changed to Image, then the message that they were removed stays until the type is changed again | `test_S_338_12_7_the_message_about_removed_buttons_stays_after_text_is_changed_to_image` | 2026-12-01 passed |
 | S-338.12.8 | edge | Given the screen reader message, then it's written only when its text changes | `test_S_338_12_8_the_screen_reader_message_is_written_only_when_its_text_changes` | 2026-12-01 passed |
 | S-338.12.9 | negative | Given the new page and a script without `cardRows` or `droppedWires`, or no script, then it says to reload, the flow isn't loaded, and nothing is saved, even after trying to drag Start and press the buttons | `test_S_338_12_9_a_new_page_with_an_old_script_says_reload_and_never_saves` | 2026-12-01 passed |
 | S-338.12.10 | happy | Given a customer in an ad group with its own flow, in a group without one, or in no group, when they tap twice, then the real runner starts and answers their own main flow, as the notes say (guard) | `test_S_338_12_10_a_tap_starts_or_answers_the_flow_of_the_customers_ad_group_or_else_the_pages` | 2026-12-01 passed |
+
+## Slice 340 – A deleted Condition row keeps every other answer on its own wire
+
+As staff, I want to delete a row of a Condition step without changing where any other answer goes, so that no customer is sent to the wrong step.
+
+Slice 340: 18 cases, 48 tests (S-340.1.1 has 22, S-340.3.1 has 5 and S-340.5.1 has 5). On the code before the fix (`01a273fd`), 37 tests failed. The other 11 are guards: 4 of S-340.1.1, all of S-340.5.1, S-340.6.1 and S-340.9.1. Threat model: the saved format, the server and who can open the editor don't change. What staff type is still shown only as text. The risk is a customer sent to the wrong step, so the real engine also runs the published flow. Risk tier: high. Tests: `tests/Feature/Chatblast/ConditionWiresEditorTest.php` runs the page's own script in node, and uses the real save, publish, restore, discard and duplicate routes and the real engine. Browser check (31 checks at 1400 × 1000 and 390 × 844; mouse, keyboard and touch; headless Chrome with a stand-in style, made-up data): `tests/perf/browser340.mjs`.
+
+### S-340.1 Every other row keeps its own wire (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-340.1.1 | happy, edge | Given rows with and without wires, when the first, middle, last, two or all are deleted, also with rows added or changed before Done, the same text, no text, two wires to one step, or `no` connected or not, then every remaining row keeps its own wire or stays without one, and `no` never changes (22 cases) | `test_S_340_1_1_every_remaining_row_keeps_its_own_wire` | 2026-12-01 passed |
+| S-340.1.2 | edge | Given 20 rows with wires, when two are deleted and two are added, then `row_1` isn't mixed up with `row_10` to `row_19` | `test_S_340_1_2_with_20_rows_row_1_and_rows_10_to_19_are_not_mixed_up` | 2026-12-01 passed |
+| S-340.1.3 | happy | Given a deleted and an added row, then the card shows the right rows as connected, and a second edit is right too | `test_S_340_1_3_the_card_shows_each_wire_on_its_own_row_and_a_second_edit_is_right_too` | 2026-12-01 passed |
+
+### S-340.2 Done names only the wires it removed (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-340.2.1 | happy, negative | Given deleted rows, when Done is pressed, then each of their wires is named with the row that was on the card, and nothing else is; a deleted row with no wire shows no message | `test_S_340_2_1_done_names_only_the_wires_of_deleted_rows_by_the_row_that_was_on_the_card` | 2026-12-01 passed |
+
+### S-340.3 A new or copied row never gets another row's wire (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-340.3.1 | negative | Given a deleted row and a new one before Done, also with the same text, then the new row has no wire (5 cases) | `test_S_340_3_1_a_new_row_never_gets_a_deleted_rows_wire` | 2026-12-01 passed |
+| S-340.3.2 | edge | Given a duplicated step with its own wires, when rows are deleted in each, then each keeps its own wires | `test_S_340_3_2_a_duplicated_step_and_the_first_one_each_keep_their_own_wires` | 2026-12-01 passed |
+
+### S-340.4 Cancel, Undo, Redo, saving, versions and copies (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-340.4.1 | negative | Given changes in the form, when Cancel is pressed, then nothing is sent and the next edit is right; one Undo of that edit brings back the exact flow | `test_S_340_4_1_cancel_changes_nothing_also_for_the_next_edit` | 2026-12-01 passed |
+| S-340.4.2 | happy | Given two edits, when Undo and Redo are used, then the rows and their wires change together, and an edit after Undo is right | `test_S_340_4_2_undo_and_redo_change_the_rows_and_their_wires_together` | 2026-12-01 passed |
+| S-340.4.3 | happy | Given an edit, when Discard or Restore is used, then the rows and wires match, the next edit is right, and Undo brings back the first edit | `test_S_340_4_3_discard_and_restore_bring_back_matching_rows_and_wires_and_undo_returns_the_edit` | 2026-12-01 passed |
+| S-340.4.4 | negative | Given an open form, when Undo (reached with the keyboard) or a late answer to Discard replaces the flow, then Done changes no wire | `test_S_340_4_4_done_changes_no_wire_when_the_flow_was_replaced_while_the_form_was_open` | 2026-12-01 passed |
+| S-340.4.5 | happy | Given deleted rows, when the flow is saved, opened again, published, restored, discarded and duplicated with the real routes, then every row has its own wire each time, and the live flow changes only on Publish | `test_S_340_4_5_the_wires_stay_right_through_save_reload_publish_restore_discard_and_a_copied_flow` | 2026-12-01 passed |
+
+### S-340.5 The saved format doesn't change (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-340.5.1 | edge | Given Done without a change, Cancel, a changed text, an added row or a deleted last row, then the save request is byte for byte the same as before (guard, 5 cases) | `test_S_340_5_1_these_save_requests_are_byte_for_byte_the_same_as_before` | 2026-12-01 passed |
+| S-340.5.2 | negative | Given a deleted first row and a new row, then only the rows and exit numbers differ, the wires keep their order, and nothing used to track rows is sent | `test_S_340_5_2_after_a_delete_only_the_rows_and_exit_numbers_differ_and_nothing_else_is_sent` | 2026-12-01 passed |
+
+### S-340.6 Wires that are already wrong are never repaired (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-340.6.1 | negative | Given wires that an old delete left wrong, when the flow is opened, changed, saved, published and restored, then they stay as they are (guard) | `test_S_340_6_1_wires_that_are_already_wrong_stay_as_they_are_on_load_save_publish_and_restore` | 2026-12-01 passed |
+| S-340.6.2 | edge | Given a wire on a number that has no row (the server never saves one), when a row is added, then the new row doesn't get it | `test_S_340_6_2_a_wire_on_a_number_that_has_no_row_never_goes_to_a_new_row` | 2026-12-01 passed |
+
+### S-340.7 to S-340.9 The old warning, the engine and Condition + Set field (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-340.7.1 | happy | Given a deleted row, then nothing says that rows moved up | `test_S_340_7_1_nothing_says_that_rows_moved_up` | 2026-12-01 passed |
+| S-340.8 | happy, negative | Given a published edit, when the real engine runs, then "blue" and "green" reach their own steps, the deleted "red" goes to `no`, and a new row never reaches a deleted row's step (2 tests) | `test_S_340_8_1_after_the_edit_the_real_engine_sends_each_answer_to_its_own_step`, `test_S_340_8_2_a_new_row_in_a_deleted_rows_place_never_reaches_that_rows_step` | 2026-12-01 passed |
+| S-340.9.1 | edge | Given a Condition + Set field, when its last row is deleted, a new one is added, and then its first row is deleted, then the other wires stay with their rows (guard) | `test_S_340_9_1_condition_set_rows_keep_their_wires_as_before` | 2026-12-01 passed |

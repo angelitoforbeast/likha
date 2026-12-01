@@ -517,15 +517,15 @@ async function review(page) {
     check('an unrelated change (moving a card) clears the message, and Undo and Redo don\'t bring it back', again !== '' && notes.join('') === '', [again, notes]);
     await page.saved();
 
-    // A deleted Condition row: the wires stay on their numbers, as before.
+    // A deleted Condition row: the other rows keep their own wires (changed by spec 340; browser340.mjs has the rest).
     await page.flow(7);
     await page.openStep('n2');
     await page.click(btn('Remove'));
     await page.click(DONE);
     await page.saved();
     const rows = await page.ev(NOTE);
-    check('a deleted Condition row: the removed wire by step and target, and that rows moved up; not that an exit is gone',
-        rows === 'Removed wire: n2 → n5|Rows moved up after a row was deleted. Check every exit\'s wire.|Undo brings it back.|Dismiss' && wiresOf(7, 'n2') === 'no>n6,row_1>n3,row_2>n4', [rows, wiresOf(7, 'n2')]);
+    check('a deleted Condition row: only its own wire is removed and named, and the other rows keep theirs',
+        rows === 'Removed wire: n2 "status is red" → n3|Its exit is gone. Undo brings it back.|Dismiss' && wiresOf(7, 'n2') === 'no>n6,row_1>n4,row_2>n5', [rows, wiresOf(7, 'n2')]);
     await page.shot('338-8-condition-rows.png');
 
     // Text to Image: the message about its buttons stays. Cancel, so nothing is saved.

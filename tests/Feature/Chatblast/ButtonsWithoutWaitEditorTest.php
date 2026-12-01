@@ -21,7 +21,6 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
     private const SMALL = ['title' => 'Small', 'payload' => 'SMALL', 'id' => 'size000s'];
     private const LARGE = ['title' => 'Large', 'payload' => 'LARGE', 'id' => 'size000l'];
     private const HINT = 'A tap answers a question the customer\'s main flow is waiting on, or starts that flow (their ad group\'s flow, if it has one).';
-    private const MOVED = 'Rows moved up after a row was deleted. Check every exit\'s wire.';
     private const SKIP = ['skip_after' => ['amount' => 30, 'unit' => 'minutes']];
 
     private static ?bool $node = null;
@@ -409,7 +408,7 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
         const picked = () => drawn().filter(p => / sel$/.test(p.className)).map(p => p.attrs['data-from'] + '>' + p.attrs['data-to']);
         const canRemove = () => !E.$('del-wire').className.split(/\s+/).includes('hidden');
         const move = id => { document.under = E.card(id); point('pointerdown', E.card(id)); point('pointermove', E.card(id), {clientX: 95, clientY: 95}); point('pointerup', E.card(id), {clientX: 95, clientY: 95}); };
-        const all = () => note().concat(of(E.$('wire-note'), 'rows-moved'));
+        const all = note;
         const text = () => E.$('wire-note').textContent;
         const post = async extra => {
             const plain = global.fetch, graph = (await (await answer('/graph')).json()).graph;
@@ -505,24 +504,26 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
         $this->assertSame(array_fill_keys(array_keys($changes), [1, [], [], []]), $out);
     }
 
-    public function test_S_338_12_4_a_condition_says_when_rows_moved_up_and_never_that_an_exit_is_gone(): void
+    /** Changed by spec 340: every row keeps its own wire, so the removed wire is the deleted row's and no warning is needed. */
+    public function test_S_338_12_4_a_condition_names_only_the_deleted_rows_wire_and_never_says_that_rows_moved(): void
     {
+        $gone = fn (string $row, string $to) => ["Removed wire: n2 \"status is {$row}\" → {$to}"];
         $row = "const row = n => E.body().querySelectorAll('button').filter(b => b.textContent === 'Remove')[n].click();\n";
         $three = ['row_1' => 'n3', 'row_2' => 'n4', 'row_3' => 'n5', 'no' => 'n6'];
         $cases = [
-            'a row above others' => [$three, 'row(0);', ['Removed wire: n2 → n5', self::MOVED]],
-            'the same, and no wire removed' => [['row_1' => 'n3'], 'row(0);', [self::MOVED]],
-            'the last row' => [$three, 'row(2);', ['Removed wire: n2 → n5']],
-            'a row above others, and a new one at the end' => [$three, "row(0); press('+ Row');", [self::MOVED]],
-            'a new row moves into a deleted row\'s place' => [$three, "press('+ Row'); row(2);", [self::MOVED]],
+            'a row above others' => [$three, 'row(0);', $gone('a', 'n3')],
+            'the same, and no wire removed' => [['row_2' => 'n4'], 'row(0);', []],
+            'the last row' => [$three, 'row(2);', $gone('c', 'n5')],
+            'a row above others, and a new one at the end' => [$three, "row(0); press('+ Row');", $gone('a', 'n3')],
+            'a new row moves into a deleted row\'s place' => [$three, "press('+ Row'); row(2);", $gone('c', 'n5')],
             'only a new row added and deleted' => [$three, "press('+ Row'); row(3);", []],
             'a changed text' => [$three, "E.type(E.control('Value (contains any of: one per line or comma)'), 'x');", []],
         ];
         $out = [];
         $want = [];
         foreach ($cases as $name => [$wires, $script, $lines]) {
-            $out[$name] = $this->editor($this->condition(['a', 'b', 'c'], $wires), self::REVIEW . $row . "E.edit('n2'); {$script} E.done(); return [all(), /exits? (is|are) gone/.test(text()), text().includes('Undo brings')];");
-            $want[$name] = [$lines, false, str_starts_with($lines[0] ?? '', 'Removed')];
+            $out[$name] = $this->editor($this->condition(['a', 'b', 'c'], $wires), self::REVIEW . $row . "E.edit('n2'); {$script} E.done(); return [all(), text().includes('moved up'), text().includes('Its exit is gone. Undo brings it back.')];");
+            $want[$name] = [$lines, false, $lines !== []];
         }
         $this->assertSame($want, $out);
 
@@ -530,6 +531,7 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
         $this->assertSame([], $this->editor($this->condition(['a', 'b', 'c'], $three), self::REVIEW . $row . "E.edit('n2'); row(0); E.edit('n2'); E.done(); return all();"));
     }
 
+    /** Changed by spec 340: the last row, the only deleted row whose request is still the same as before (S-340.5 has the others). */
     public function test_S_338_12_4_b_the_saved_request_for_a_deleted_condition_row_is_byte_for_byte_as_before(): void
     {
         $out = $this->editor($this->condition(['a', 'b', 'c'], ['row_1' => 'n3', 'row_2' => 'n4', 'row_3' => 'n5', 'no' => 'n6']), self::REVIEW . <<<'JS'
@@ -538,9 +540,9 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
             global.fetch = (url, o) => { if (o && o.body) body = o.body; return plain(url, o); };
             const data = await (await answer('/graph')).json(), g = data.graph;
             g.nodes.forEach(n => n.config = Array.isArray(n.config) ? {} : n.config);
-            step(g, 'n2').config.rows.shift();
-            g.edges = g.edges.filter(e => e.port !== 'row_3'); // the wires of rows 1 and 2 stay on those numbers
-            E.edit('n2'); E.body().querySelectorAll('button').find(b => b.textContent === 'Remove').click(); E.done(); await E.save();
+            step(g, 'n2').config.rows.pop();
+            g.edges = g.edges.filter(e => e.port !== 'row_3');
+            E.edit('n2'); E.body().querySelectorAll('button').filter(b => b.textContent === 'Remove').pop().click(); E.done(); await E.save();
             return [body, JSON.stringify({graph: g, version: data.version, overwrite: false})];
             JS);
 
@@ -552,10 +554,10 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
     {
         $out = $this->editor($this->condition(['a', 'b', 'c'], ['exit_row0000a' => 'n3', 'exit_row0000b' => 'n4', 'exit_row0000c' => 'n5', 'no' => 'n6'], 'condition_set'), self::REVIEW . <<<'JS'
             E.edit('n2'); E.body().querySelectorAll('button').find(b => b.textContent === 'Remove').click(); E.done();
-            return [all(), text().includes('Its exit is gone. Undo brings it back.'), edges(await E.save(), 'n2')];
+            return [all(), text(), edges(await E.save(), 'n2')];
             JS);
 
-        $this->assertSame([['Removed wire: n2 "status is a" → n3'], true, ['exit_row0000b n4', 'exit_row0000c n5', 'no n6']], $out);
+        $this->assertSame([['Removed wire: n2 "status is a" → n3'], 'Removed wire: n2 "status is a" → n3Its exit is gone. Undo brings it back.Dismiss', ['exit_row0000b n4', 'exit_row0000c n5', 'no n6']], $out);
     }
 
     public function test_S_338_12_6_no_other_wire_becomes_selected_when_the_list_of_wires_changes(): void
@@ -591,7 +593,8 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
 
     public function test_S_338_12_8_the_screen_reader_message_is_written_only_when_its_text_changes(): void
     {
-        $out = $this->editor($this->condition(['a', 'b', 'c', 'd'], ['no' => 'n6']), self::REVIEW . <<<'JS'
+        // Rows 1 and 2 have the same text and step, so deleting each of them says the same.
+        $out = $this->editor($this->condition(['a', 'a', 'b', 'c'], ['row_2' => 'n3', 'no' => 'n6']), self::REVIEW . <<<'JS'
             const box = E.$('wire-note'), write = box.replaceChildren;
             let writes = 0;
             box.replaceChildren = function (...a) { writes++; return write.apply(this, a); };
