@@ -5769,3 +5769,63 @@ Slice 340: 18 cases, 48 tests (S-340.1.1 has 22, S-340.3.1 has 5 and S-340.5.1 h
 | S-340.7.1 | happy | Given a deleted row, then nothing says that rows moved up | `test_S_340_7_1_nothing_says_that_rows_moved_up` | 2026-12-01 passed |
 | S-340.8 | happy, negative | Given a published edit, when the real engine runs, then "blue" and "green" reach their own steps, the deleted "red" goes to `no`, and a new row never reaches a deleted row's step (2 tests) | `test_S_340_8_1_after_the_edit_the_real_engine_sends_each_answer_to_its_own_step`, `test_S_340_8_2_a_new_row_in_a_deleted_rows_place_never_reaches_that_rows_step` | 2026-12-01 passed |
 | S-340.9.1 | edge | Given a Condition + Set field, when its last row is deleted, a new one is added, and then its first row is deleted, then the other wires stay with their rows (guard) | `test_S_340_9_1_condition_set_rows_keep_their_wires_as_before` | 2026-12-01 passed |
+## Slice 339 – Claude Action per role
+
+Tests: `ClaudeActionRolesSettingsTest` (S-339.1) and `ClaudeActionRolesTest` (the rest). "Ticked" is the CEO's tick on the Page Summary settings page. "Browser" is the run of `tests/perf/browser339.mjs` on 2c2816bc (the fixed code), at 1600 × 900 and 390 × 844: 322 passed, 8 failed. Each tick or untick counted only when Save's own answer, the saved row and the boxes after a reload agreed. The 8 failures are two problems on other settings pages that are older than this spec (S-339.6.2).
+
+### S-339.1 Choose (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-339.1.1 | happy | Neither role, Marketing only, OIC only, both → each is saved on its own, reloads, survives a second save, and an untick ends it at once | `test_S_339_1_1_*` (4 runs), `test_S_339_1_17_*` (the page script in Node), browser | 2026-12-01 pass |
+| S-339.1.2 | happy | The Page Summary settings page → `Claude Action`, unlocked; the other three stay locked. The Breakdown settings page → `Claude Action (CEO)`, locked and unticked, also after a tick | `test_S_339_1_2_*`, `test_S_339_1_17_*`, `ClaudeActionColumnSettingsTest`, browser | 2026-12-01 pass |
+| S-339.1.3 | negative | Old, odd or broken saved data with `claude_action`, or a tick value in the wrong place, in the live row or the default, and after Reset and Save as default → nobody is ticked | `test_S_339_1_3_*` (11 runs, with a keyed list: amendment 2), `test_S_339_1_5_*` (the seeded settings), browser (old lists start unticked) | 2026-12-01 pass |
+| S-339.1.4 | negative | An old list, then an order-only, a hidden-only and a full save → nobody is ticked | `test_S_339_1_4_*` | 2026-12-01 pass |
+| S-339.1.5 | negative | A posted `claude_action:ticked` (also by a CEO), another table, made-up roles, columns and tables → ignored or 422. The other three columns are never stored | `test_S_339_1_6_*` to `test_S_339_1_9_*` | 2026-12-01 pass |
+| S-339.1.6 | negative | Marketing, OIC, another role, no role, signed out → save, Save as default, Reset and the settings page are refused, and nothing changes | `test_S_339_1_10_*` | 2026-12-01 pass |
+| S-339.1.7 | edge | Order-only and hidden-only saves keep the tick, once. Save as default and Reset handle it like other columns. With two CEOs, the last full save wins, as for every column | `test_S_339_1_11_*` to `test_S_339_1_13_*`, browser (Save as default and Reset) | 2026-12-01 pass |
+| S-339.1.8 | edge | The tick value in every order, hidden and role list, and in a formatting rule → never a column, and the order and placement stay the same | `test_S_339_1_14_*`, `test_S_339_1_15_*` | 2026-12-01 pass |
+| S-339.1.9 | negative | The setting can't be read, or its row is missing → hidden | `test_S_339_1_16_*` | 2026-12-01 pass |
+
+### S-339.2 See (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-339.2.1 | happy | A ticked role, with HTML, emoji, Filipino and long text, a note with only a reason, no note, and another end date → only the action text of its own rows; nothing of an excluded, missing or other page; the rest of the answer is unchanged | `test_S_339_2_1_*` (2 runs), browser | 2026-12-01 pass |
+| S-339.2.2 | negative | A role that isn't ticked (the other one is; nothing saved; old data) → no text from the page, JSON, refresh, async, other date forms, breakdown, matrix, `/item`, `/item/photo`, a copied `/owner/private` request or a made-up flag. Each address answers 200, including ad-delivery. `/owner/private/data` isn't included: its SQL can't run on SQLite, so it was only read (amendment 2) | `test_S_339_2_2_*`, browser (`/owner/private` and its JSON) | 2026-12-01 pass |
+| S-339.2.3 | negative | A ticked role → no text except in the `/owner/private` request. `/item`, `/item/photo`, the breakdown page and its JSON, and the matrix are the same with and without a tick | `test_S_339_2_3_*`, `test_S_339_2_4_*`, browser (`/item`) | 2026-12-01 pass |
+| S-339.2.4 | happy | The page source: ticked → one header and one text-only cell, with no edit control, reason, source, time or CEO note. Not ticked → no header or cell, and the same page as with nobody ticked | `test_S_339_2_5_*` (2 runs), browser | 2026-12-01 pass |
+| S-339.2.5 | edge | Dashes, spaces and capitals in the role → the same role as elsewhere on the page | `test_S_339_2_6_*` (4 runs) | 2026-12-01 pass |
+| S-339.2.6 | happy | Load, each poll and Refresh → the request says it's for `/owner/private` only on a ticked role's page, and never in the address bar | `test_S_339_2_7_*` (Node) | 2026-12-01 pass |
+| S-339.2.7 | edge | Each role, not ticked, in a browser at desktop size and 390 × 844 → no text, header or column in any answer or on the page, and no script errors | browser | 2026-12-01 pass |
+| S-339.2.8 | edge | Each role, ticked, in a browser at both sizes → one header and only the exact action text (HTML, emoji, Filipino, long; `—` for none). Marketing also: hover, sort, more / less, and the copied header of an expanded row. The campaign panel isn't proven: its requests answer 500 on SQLite | browser | 2026-12-01 pass, except the campaign panel |
+
+### S-339.3 Never mixed (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-339.3.1 | negative | CEO, Marketing and OIC in all six orders; warm, refreshed, expired and empty caches; each change of the ticks → each role gets only its own, and no note text is in the cache | `test_S_339_3_1_*` (6 runs) | 2026-12-01 pass |
+| S-339.3.2 | edge | A changed note or an untick → seen on the next load | `test_S_339_3_2_*`, browser (an open tab: the old text until Refresh; then the header and `—` until a full reload) | 2026-12-01 pass |
+| S-339.3.3 | negative | Broken settings, or a failed read of only that row in the JSON → the answer comes without the text | `test_S_339_3_3_*` | 2026-12-01 pass |
+| S-339.3.5 | edge | Three roles at the same time on three servers with one database and one cache → each gets only its own | browser | not checked; only one request at a time was tested (S-339.3.1) |
+
+### S-339.4 Nothing else (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-339.4.1 | negative | A ticked role → both edit routes, the snapshots, the daily page and the settings page still answer 404, and nothing is written | `test_S_339_4_1_*` (2 runs), `ClaudeActionSaveRouteTest` | 2026-12-01 pass |
+| S-339.4.2 | happy | A CEO → the same pages and JSON whatever is ticked, and the same as the base | `test_S_339_4_2_*`, the comparison in the result, browser | 2026-12-01 pass |
+| S-339.4.3 | happy | View as Marketing → follows Marketing's tick, with a text-only cell. The CEO's own JSON still has the whole note | `test_S_339_4_3_*` (page source), browser (the cells on the screen) | 2026-12-01 pass |
+| S-339.4.4 | negative | Other roles → 404; signed out → sent to sign in, or 401. No text | `test_S_339_4_4_*` | 2026-12-01 pass |
+| S-339.4.5 | negative | The page's column list → only `claude_action` can be opened for a role | `test_S_339_4_5_*` | 2026-12-01 pass |
+
+### S-339.5 An untick is always saved (P1, amendment 2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-339.5.1 | negative | C1 case 1: one or both roles have only Claude Action, and it's unticked. C1 case 2: one or both roles have it, with or without other columns, then **Reset to defaults** and Save → the saved row, the boxes after a reload, `item-summary` and `/owner/private` have none of it, for both roles | `test_S_339_3_4_*` (6 runs, from the page's own script to the real save route), browser (4 setups at each size) | 2026-12-01 pass (red before the fix) |
+| S-339.5.2 | happy | The page saved without a change → the same saved row, with the ticks and the other columns | `test_S_339_1_18_*` (4 runs) | 2026-12-01 pass |
+| S-339.5.3 | negative | Lists posted empty, as JSON or as a form → both roles are unticked | `test_S_339_1_19_*` (5 runs) | 2026-12-01 pass |
+| S-339.5.4 | edge | A tab opened before the fix saves its form without lists → only the ticks go. Order-only and hidden-only saves (JSON) keep the ticks | `test_S_339_1_21_*` | 2026-12-01 pass |
+| S-339.5.5 | edge | Save, Save as default and Reset overlap an untick → they wait for each other, and no tick comes back. Without a live row, all of it is as before | `test_S_339_1_22_*` (4 tables: the order of the queries), `tests/perf/lock339.php` on a throwaway MySQL 8.0.42 (the lock) | 2026-12-01 pass (the old code brings the tick back) |
+
+### S-339.6 The other settings pages (P2, amendment 2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-339.6.1 | happy | Breakdown, Campaigns and Daily Summary → they send and save the same as before | `test_S_339_1_20_*` (3 runs), browser | 2026-12-01 pass |
+| S-339.6.2 | negative | The last box of both roles is unticked on Campaigns, or the last hidden column is shown on Daily Summary → **it isn't saved.** The code is older than this spec. The role-list part also applies to Breakdown, and the hidden-list part to every section. Not changed here, because the other tables must stay as before | browser | 2026-12-01 **fail** (old problem, reported) |

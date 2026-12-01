@@ -272,7 +272,8 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
 
         $this->assertSame(1, preg_match('/const COL_CATALOG\s*=\s*(\{.*\});/', $html, $c));
         $labels = array_column(json_decode($c[1], true)[$table], 'label', 'id');
-        $this->assertSame('Claude Action (CEO)', $labels['claude_action']);
+        // Spec 339: the Page Summary section has no "(CEO)" on this one column; Breakdown keeps it.
+        $this->assertSame($table === 'owner_private' ? 'Claude Action' : 'Claude Action (CEO)', $labels['claude_action']);
         $this->assertSame('Claude Reason (CEO)', $labels['claude_reason']);
         $this->assertSame('CEO Action', $labels['ceo_action']);
         $this->assertSame('CEO Reason', $labels['ceo_reason']);
@@ -286,7 +287,8 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
         $html = $this->get($this->settingsUrl($table))->assertOk()->getContent();
 
         $this->assertSame(1, preg_match('/const COL_CEO_ONLY\s*=\s*(\[[^\]]*\]);/', $html, $m), 'missing: COL_CEO_ONLY constant');
-        $this->assertSame(self::NOTES, json_decode($m[1], true));
+        // Spec 339: the CEO can tick claude_action per role, on the Page Summary section only.
+        $this->assertSame($table === 'owner_private' ? ['claude_reason', 'ceo_action', 'ceo_reason'] : self::NOTES, json_decode($m[1], true));
 
         $has = fn (string $needle) => str_contains($html, $needle);
         $this->assertTrue($has(':disabled="isCeoOnly(id)"'), 'missing: :disabled="isCeoOnly(id)" on the role checkbox');
@@ -308,12 +310,13 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
 
     private const TEAM = ['Marketing - OIC', 'Marketing'];
 
-    private function assertClaudeLockedForTeam(string $table, string $msg): void
+    /** @param list<string> $ticked the note columns the settings page shows as ticked for the team (spec 339) */
+    private function assertClaudeLockedForTeam(string $table, string $msg, array $ticked = []): void
     {
         $ctl = new OwnerColumnSettingsController();
         $matrix = $ctl->loadConfigMatrix($table);
         foreach (self::TEAM as $role) {
-            $this->assertEmpty(array_intersect(self::NOTES, $matrix['visible_by_role'][$role]), "{$msg}: matrix {$role}");
+            $this->assertSame($ticked, array_values(array_intersect(self::NOTES, $matrix['visible_by_role'][$role])), "{$msg}: matrix {$role}");
             $hidden = $ctl->loadConfig($table, $role)['hidden'];
             foreach (self::NOTES as $id) {
                 $this->assertContains($id, $hidden, "{$msg}: {$role} {$id}");
@@ -329,13 +332,15 @@ class ClaudeActionColumnSettingsTest extends OwnerPrivateTestCase
         $grant = array_merge(['action'], self::NOTES);
         $response = $this->postSave($table, ['visible_by_role' => ['Marketing - OIC' => $grant, 'Marketing' => $grant]]);
 
+        // Spec 339: on the Page Summary table the CEO's tick of claude_action, and only it, is saved.
+        $tick = $table === 'owner_private' ? ['claude_action:ticked'] : [];
         $stored = json_decode($this->raw($key), true)['visible_by_role'];
         foreach (self::TEAM as $role) {
-            $this->assertSame(['action'], $stored[$role], "stored {$role}");
-            $this->assertSame(['action'], $response->json("config.visible_by_role.{$role}"), "response {$role}");
+            $this->assertSame(array_merge(['action'], $tick), $stored[$role], "stored {$role}");
+            $this->assertSame(array_merge(['action'], $tick), $response->json("config.visible_by_role.{$role}"), "response {$role}");
             $this->assertNotContains('action', (new OwnerColumnSettingsController())->loadConfig($table, $role)['hidden']);
         }
-        $this->assertClaudeLockedForTeam($table, 'after save');
+        $this->assertClaudeLockedForTeam($table, 'after save', $tick ? ['claude_action'] : []);
     }
 
     #[DataProvider('sections')]

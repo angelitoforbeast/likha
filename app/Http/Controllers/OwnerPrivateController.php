@@ -381,6 +381,12 @@ class OwnerPrivateController extends Controller
         $colsCtrl = new \App\Http\Controllers\OwnerColumnSettingsController();
         $ownerPrivateColsConfig = $colsCtrl->loadConfig('owner_private', $viewRoleForCols);
         $campaignsColsConfig    = $colsCtrl->loadConfig('campaigns', $viewRoleForCols);
+        // Claude Action for a role the CEO ticked (spec 339), also in the CEO's view as Marketing: the column with a
+        // text-only cell. loadConfig() always hides it from other roles, so only this page opens it.
+        $claudeActionText = !$effectiveIsCEO && $colsCtrl->roleSeesClaudeAction($viewRoleForCols);
+        if ($claudeActionText) {
+            $ownerPrivateColsConfig['hidden'] = array_values(array_diff($ownerPrivateColsConfig['hidden'], ['claude_action']));
+        }
         // Computed-column settings (also CEO-managed in the same page).
         $breakevenTargetPct     = $colsCtrl->loadBreakevenTargetPct();    // e.g. 5.0
         // loadColFormat($table) returns ['groups' => [...], 'byCol' => {...}].
@@ -398,7 +404,7 @@ class OwnerPrivateController extends Controller
         $feeVatRate   = FeeSetting::getRate('cod_fee_vat_rate',       $host, $today);
 
         return view('owner.private', compact(
-            'pages', 'isCEO', 'isMarketingOIC', 'viewAs', 'effectiveIsCEO',
+            'pages', 'isCEO', 'isMarketingOIC', 'viewAs', 'effectiveIsCEO', 'claudeActionText',
             'ownerPrivateColsConfig', 'campaignsColsConfig',
             'breakevenTargetPct', 'colFormatRules', 'campaignsColFormatRules',
             'feeShipping', 'feeCodRate', 'feeVatRate'
@@ -1688,6 +1694,21 @@ class OwnerPrivateController extends Controller
         ]);
     }
 
+    /**
+     * item-summary's Claude notes of a date, by page key (spec 339). A CEO gets the whole notes. Another role gets only
+     * the action texts, and only when the CEO ticked Claude Action for it: that is the access check, read live on every
+     * request, and none of this is ever cached. `for=owner_private` gives no access; it only keeps /item and
+     * /item/photo, which read the same JSON, as they are.
+     */
+    private function claudeNotesFor(Request $request, string $date): array
+    {
+        $notes = new \App\Services\PageDayClaudeActionService();
+        if ($this->isCEO()) return $notes->forDate($date);
+        if ($request->query('for') !== 'owner_private') return [];
+        if (!(new \App\Http\Controllers\OwnerColumnSettingsController())->roleSeesClaudeAction($this->getNormalizedRole())) return [];
+        return array_map(fn (array $n) => ['action' => $n['action']], $notes->forDate($date));
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Item Summary (one-day view, grouped by page, dominant item used for calcs)
     // ─────────────────────────────────────────────────────────────────────────
@@ -2351,8 +2372,8 @@ class OwnerPrivateController extends Controller
                 ];
             }
         }
-        // Claude Action/Reason (page_day_claude_actions) — CEO lang; walang laman ang map sa iba kaya hindi lumalabas ang text.
-        $pageClaudeMap = $isCEO ? (new \App\Services\PageDayClaudeActionService())->forDate($endDate) : [];
+        // Claude Action/Reason (page_day_claude_actions): whole for a CEO, the action only for a ticked role, else empty.
+        $pageClaudeMap = $this->claudeNotesFor($request, $endDate);
         // CEO Action/Reason (page_day_ceo_actions) — sariling note ng CEO; CEO lang din.
         $pageCeoMap = $isCEO ? (new \App\Services\PageDayCeoActionService())->forDate($endDate) : [];
 

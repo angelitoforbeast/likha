@@ -1271,10 +1271,40 @@
                     </span>
                   </template>
 
+@if(!empty($claudeActionText))
+                  {{-- Claude Action for a ticked role, also in the CEO's view as Marketing (spec 339): the text only. --}}
+                  <!-- claude-text-start -->
+                  <template x-if="col.id==='claude_action'">
+                    <span style="display:flex;width:100%;align-items:flex-start;">
+                    <div style="flex:1;text-align:left;min-width:0;">
+                      <template x-if="row.claude_action">
+                        <div :title="row.claude_action">
+                          <div :style="row._claudeActionOpen
+                                        ? 'white-space:normal;max-width:200px;'
+                                        : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px;'"
+                               style="font-size:11px;color:#0f172a;line-height:1.3;">
+                            <span x-text="row.claude_action"></span>
+                          </div>
+                          <template x-if="(row.claude_action||'').length > 24">
+                            <button type="button" @click="row._claudeActionOpen = !row._claudeActionOpen"
+                                    style="background:none;border:none;color:#2563eb;font-size:9px;cursor:pointer;padding:0;font-weight:600;"
+                                    x-text="row._claudeActionOpen ? '▾ less' : '▸ more'"></button>
+                          </template>
+                        </div>
+                      </template>
+                      <template x-if="!row.claude_action">
+                        <span style="color:#cbd5e1;" title="no Claude action yet">—</span>
+                      </template>
+                    </div>
+                    </span>
+                  </template>
+                  <!-- claude-text-end -->
+@endif
                   @if(!empty($isCEO))
                   {{-- Claude columns (CEO lang). Plain text via x-text; ✎ chip → Claude modal
                        (hiwalay sa Action note modal ng team). --}}
                   <!-- claude-cells-start -->
+@if(empty($claudeActionText))
                   <template x-if="col.id==='claude_action'">
                     <span style="display:flex;width:100%;align-items:flex-start;justify-content:space-between;gap:6px;">
                     <div style="flex:1;text-align:left;min-width:0;">
@@ -1308,6 +1338,7 @@
                     </span>
                   </template>
 
+@endif
                   <template x-if="col.id==='claude_reason'">
                     <span style="display:flex;width:100%;align-items:flex-start;justify-content:space-between;gap:6px;">
                     <div style="flex:1;text-align:left;min-width:0;">
@@ -2217,7 +2248,7 @@
       defaultCols() {
         // One column list for this table and its column settings (App\Support\OwnerPrivateColumns, spec 258).
         return [
-{!! \App\Support\OwnerPrivateColumns::jsList(!empty($isCEO)) !!}
+{!! \App\Support\OwnerPrivateColumns::jsList(!empty($isCEO), claudeAction: !empty($claudeActionText)) !!}
         ];
       },
 
@@ -2238,7 +2269,11 @@
         if (!isEffectivelyCeo) hiddenSet.add('item_val_ceo');
 @if(!empty($isCEO))
         // Claude columns — CEO lang din (defence in depth, kahit may nagbago sa server config)
+@if(!empty($claudeActionText))
+        if (!isEffectivelyCeo) { hiddenSet.add('claude_reason'); hiddenSet.add('ceo_action'); hiddenSet.add('ceo_reason'); }
+@else
         if (!isEffectivelyCeo) { hiddenSet.add('claude_action'); hiddenSet.add('claude_reason'); hiddenSet.add('ceo_action'); hiddenSet.add('ceo_reason'); }
+@endif
 @endif
 
         let orderedIds;
@@ -2352,6 +2387,9 @@
         history.replaceState(null,'','?'+qs.toString());
         if (forceRefreshFlag) qs.set('refresh', '1');
         qs.set('async', '1');
+@if(!empty($claudeActionText))
+        qs.set('for', 'owner_private');
+@endif
         try{
           const r = await fetch('{{ route('owner.private.item-summary') }}?'+qs.toString());
           if (seq !== this.loadSeq) return;
@@ -2640,8 +2678,10 @@
           const p = colId === 'claude_action' ? 'claude' : 'ceo';
           if (!row[p + '_action']) return null;
           L.push(row[p + '_action']);
+@if(empty($claudeActionText))
           const meta = [row[p + '_source'], row[p + '_at']].filter(Boolean).join(' · ');
           if (meta) L.push(meta);
+@endif
         } else {
           return null;
         }
