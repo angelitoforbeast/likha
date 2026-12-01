@@ -2965,7 +2965,7 @@ class AstraAddressRulesTest extends NightAstraTestCase
             'a blacklisted address keyword'  => [[], $good, [AddressKeywordBlacklist::class, 'keyword', 'sampaguita'], 'TO FIX', ['hard' => ['ADDRESS keyword blacklisted: sampaguita'], 'soft' => []]],
             // Walang line si Astra (walang ganoong lugar) at ang province na nasa row ay wala sa list. Ang nabasa niyang lugar
             // (Atlantis City, Atlantis) ay wala sa list, kaya ang sariling check niya ang nagbibigay ng code (spec 347; dati ay TO FIX).
-            'a province not on the list'     => [$filled, $atlantis, null, 'Full Address',['hard' => ['PROVINCE wala sa J&T list'], 'soft' => []]],
+            'a province not on the list'     => [$filled, $atlantis, null, 'Full Address', ['hard' => ['PROVINCE wala sa J&T list'], 'soft' => []]],
             'a mismatch with the shop details' => [['SHOP DETAILS' => "ITEM: Slimming Tea\nPRICE: 799"], $good, null, 'TO FIX - SHOP DETAILS', ['hard' => [], 'soft' => ['COD ≠ shop details (799 vs 599)']]],
         ];
         $this->assertGreaterThan(50, mb_strlen($rows['item over 50 characters'][0]['ITEM_NAME']));

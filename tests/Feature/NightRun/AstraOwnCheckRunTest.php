@@ -32,13 +32,13 @@ class AstraOwnCheckRunTest extends NightAstraTestCase
     }
 
     /** Bagong peke ng OpenAI: ang sagot ni Astra, at ang $during habang "sumasagot" ito. */
-    private function astraSays(string $brgy = 'Testing Uno', string $intent = 'order', ?callable $during = null): void
+    private function astraSays(string $brgy = 'Testing Uno', string $intent = 'order', ?callable $during = null, array $over = []): void
     {
-        $answer = [
+        $answer = array_replace_recursive([
             'form' => ['name' => 'Juan Dela Cruz', 'phone' => '09171234567', 'brgy' => $brgy, 'city' => 'Quezon City', 'province' => 'Metro Manila'],
             'jnt' => ['province' => '', 'city' => '', 'barangay' => ''], 'intent' => $intent, 'issues' => [], 'needs_human' => true,
             'human_reason' => 'walang ganitong barangay sa list', 'confidence' => 'low', 'evidence' => '',
-        ];
+        ], $over);
         Http::swap(new Factory(app('events')));
         Http::preventStrayRequests();
         Http::fake(['api.openai.com/v1/responses' => function () use ($answer, $during) {
@@ -97,7 +97,7 @@ class AstraOwnCheckRunTest extends NightAstraTestCase
         $this->assertSame(self::PLACE, $row->only(array_keys(self::PLACE)));
         $this->assertSame('✅', $result['log']['passes'][0]['status_code'], 'the stored check of the row');
         $this->assertStringStartsWith('⚠ Barangay · ', $row->{'AI ANALYZE'});
-        $this->assertStringContainsString('Check: ' . $row->{'AI ANALYZE'} . "\n---", $row->CXD);
+        $this->assertStringContainsString("\nCheck: ✅ METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 walang ganitong barangay sa list · TO FIX\n---", $row->CXD);
         $this->assertStringNotContainsString('✅', (string) $result['message']);
         $this->assertStringContainsString('Barangay', (string) $result['message']);
         // Isang basa, sa primary key, ng mga kailangang column lang.
@@ -105,6 +105,53 @@ class AstraOwnCheckRunTest extends NightAstraTestCase
         $this->assertStringContainsString('"id" = ?', $reads[0]);
         foreach (['*', 'all_user_input', 'CXD', 'PHONE'] as $other) $this->assertStringNotContainsString($other, $reads[0]);
         Http::assertSentCount(1);
+    }
+
+    /** @return array<string, array{0: string, 1: array, 2: string, 3: string, 4: string}> mode, form, code, dahilan ng model, dahilan sa note */
+    public static function cxdBlocks(): array
+    {
+        $forms = ['Barangay' => ['Metro Manila', 'Quezon City', 'Testing Uno'], 'City and Barangay' => ['Metro Manila', 'Nowhere City', 'Testing Uno'], 'Full Address' => ['', '', '']];
+        $long = str_repeat('mahabang dahilan ', 30); // pinuputol sa 300 character
+        $cut = rtrim(mb_substr(trim($long), 0, 300));
+        $lines = "unang linya\n---\nBrgy: X\n---\nhuling linya";
+        $blank = 'hindi matukoy ni Astra ang J&T label (walang J&T label (hindi matukoy ni Astra → tao)); hindi nakumpirma ang existing na address';
+        $out = [];
+        foreach (['0' => 'old rules', '1' => 'new rules', '2' => 'web first'] as $mode => $name) {
+            foreach ($forms as $code => $form) {
+                $out["$name, $code, one line"] = [(string) $mode, $form, $code, 'walang ganitong lugar', 'walang ganitong lugar'];
+                $out["$name, $code, long"] = [(string) $mode, $form, $code, $long, $mode === 0 ? mb_substr(trim($long), 0, 300) : $cut];
+                $out["$name, $code, lines and markers"] = [(string) $mode, $form, $code, $lines, $mode === 0 ? $lines : 'unang linya --- Brgy: X --- huling linya'];
+                $out["$name, $code, blank"] = [(string) $mode, $form, $code, '', $blank];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Amendment 1: ang buong block sa CXD ay eksaktong gaya ng sa base (nakasulat dito nang buo, hindi galing sa code), at ang
+     * bagong note ay sa AI ANALYZE lang.
+     *
+     * @dataProvider cxdBlocks
+     */
+    public function test_S_347_3_the_cxd_block_is_the_one_of_the_base_and_only_ai_analyze_has_the_new_note(string $mode, array $form, string $code, string $said, string $reason): void
+    {
+        AstraEncoder::storeAddressRulesMode($mode);
+        [$province, $city, $brgy] = $form;
+        $this->astraSays(over: ['form' => ['province' => $province, 'city' => $city, 'brgy' => $brgy], 'human_reason' => $said]);
+        $order = $this->testingUno(['CXD' => 'Juan, Testing Uno po']);
+
+        $result = $this->run1($order, $brgy);
+
+        $dash = fn (string $v): string => $v !== '' ? $v : '-';
+        $place = 'METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 ' . $reason;
+        $block = "--- ASTRA 2026-10-05 03:00 ---\nName: Juan Dela Cruz\nPhone Number: 09171234567\nHouse Number: -\nPurok/Sitio: -\nAddress: -\n"
+            . 'Brgy: ' . $dash($brgy) . "\nCity: " . $dash($city) . "\nProvince: " . $dash($province) . "\nLandmark: -\nPrice: -\nQuantity: -\n"
+            . "J&T: hindi matukoy — walang J&T label (hindi matukoy ni Astra → tao)\nCheck: ✅ " . $place . " · TO FIX\n---";
+        $row = $order->fresh();
+        $this->assertSame("Juan, Testing Uno po\n" . $block, $row->CXD);
+        $this->assertSame($block, $result['log']['cxd_block']);
+        $this->assertSame([$code, '⚠ ' . $code . ' · ' . $place], [$row->{'APP SCRIPT CHECKER'}, $row->{'AI ANALYZE'}]);
     }
 
     /** @return array<string, array{0: ?string}> */
