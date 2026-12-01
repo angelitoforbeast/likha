@@ -99,8 +99,9 @@
        kasama sa text na kinokopya ng Copy Table. */
     th[aria-sort="descending"]::after { content: " ▼"; }
     th[aria-sort="ascending"]::after { content: " ▲"; }
-    /* The names of "Show other items". The cell never wraps, so these wrap on their own and can break anywhere. */
-    .cpp-other-items { max-width: 18rem; color: #6b7280; font-size: 0.75rem; font-weight: 400; line-height: 1.1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    /* The names of "Show other items". The cell never wraps, so these wrap on their own and can break anywhere. They use
+       the width the cell already has (width 0, at least 100% of the cell), so no column gets wider or narrower. */
+    .cpp-other-items { width: 0; min-width: 100%; color: #6b7280; font-size: 0.75rem; font-weight: 400; line-height: 1.1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   </style>
 
   {{-- Filter Controls --}}
