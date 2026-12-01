@@ -6213,7 +6213,7 @@ Slice 348: 38 cases. Spec: `docs/specs/348-page-settings-lighter.md` with amendm
 | S-348.7.2 | negative | Given only the parts that nothing reads are left out, then the JSON isn't half the size. The first step stopped, and amendment 1 replaced that limit | scratch size tests | 2026-12-02 measured |
 ## Slice 347 – Astra checks the address it read when it can't confirm the place
 
-Spec: `docs/specs/347-astra-own-check.md` and its amendments 1, 2 and 3. Result: `docs/specs/347-astra-own-check.result.md`. Tests: `NightRun\AstraOwnCheckTest` (the rule),
+Spec: `docs/specs/347-astra-own-check.md` and its amendments 1 to 4. Result: `docs/specs/347-astra-own-check.result.md`. Tests: `NightRun\AstraOwnCheckTest` (the rule),
 `NightRun\AstraOwnCheckReviewTest` (amendment 2),
 `NightRun\AstraOwnCheckRunTest` (the real Astra encoder), `OrderEncode\AstraOwnCheckOrderTest` (encode → Astra → order variables) and
 `OrderEncode\AstraOwnCheckForbeastTest` (the sends).
@@ -6241,6 +6241,7 @@ The first spec of this slice (`347-keep-place-code.md` and its amendments) was r
 | S-347.2.6 | negative | Hostile form values → only the fixed codes, never PROCEED, never an Address Line code | `test_S_347_2_6_*` | 2026-12-02 pass |
 | S-347.2.7 | negative | The Forbeast sends, their bodies and the answers are the same as at the base, through `encodeRow()` and `update()`: the marker has the same text in both files, every row of the marker's table, later unchanged encodes, late encodes, refused writes, staff edits, the marker's words in other text, a stale marker, an imported order's first send and three replies. The data Forbeast keeps is the same too (amendment 3, instead of amendment 2's rule) | `test_S_347_2_7_*` | 2026-12-02 pass |
 | S-347.2.8 | edge | With the old `LiveOrder`, the own check fails safely: `TO FIX`, with no error (amendment 3) | `test_S_347_2_8_*` | 2026-12-02 pass |
+| S-347.2.9 | negative | After an encode loads a marked row, an import changes the code, the note or both, and the encode gives `TO FIX` with no other change → the import's values stay, no log line, the answer is true, no send. If neither changed, `TO FIX` is written. No other write has this condition (amendment 4) | `test_S_347_2_9_*` | 2026-12-02 pass |
 
 ### S-347.3 The note matches the code (P2)
 | Case | Type | Given / When / Then | Test | Last run |
