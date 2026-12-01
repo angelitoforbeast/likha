@@ -66,9 +66,9 @@ class BotcakePsidPageIdTest extends ChatblastTestCase
             $customers = $this->actingAs(\App\Models\User::first() ?? $this->user())->get('/chatblast/page-settings/customers?page=' . rawurlencode($page))->assertOk()->viewData('customers');
             return collect($customers->items())->pluck('psid')->sort()->values()->all();
         }
-        // settingsGrid
-        $key = app(PageSettings::class)->pageKey($page);
-        return (fn () => $this->info([$key]))->call(app(PageSettingsGrid::class))[$key]['customers'];
+        // settingsGrid: ang sariling request ng bilang (spec 341); bagong bilang sa bawat tanong.
+        \Illuminate\Support\Facades\Cache::forget('page-settings-grid:customers:id');
+        return app(PageSettingsGrid::class)->customers()['counts'][app(PageSettings::class)->pageKey($page)] ?? 0;
     }
 
     /** Ang dahilan ng PSID coverage para sa order na walang PSID. */

@@ -5872,3 +5872,59 @@ Tests: `CppOtherItemsTest`, which runs the page's own script in Node. "Chrome" i
 |------|------|---------------------|------|----------|
 | S-342.6.1 | negative | Names with HTML, quotes and entities, in page and ad group rows → shown as plain text, and nothing runs | `test_S_342_6_1_*`, Chrome. Only the new names: the old item filter still runs HTML (follow-up 1) | 2026-12-01 pass |
 | S-342.6.2 | edge | Long names, with and without spaces, at desktop and phone widths → they wrap, and nothing scrolls sideways more than when unticked | Chrome at 1600, 1024 and 390 px, with stand-in styles. At 390 px the main table is hidden, as before, so the test showed it | 2026-12-01 pass |
+
+## Slice 341 – Page settings opens without the customer counts
+
+### S-341.1 Opening the page (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-341.1.1 | happy | The page opened with empty and with filled caches → no query on botcake_psids rows, and no customer number in any row | `PageSettingsCountsTest::test_S_341_1_1_*` | 2026-12-01 pass |
+| S-341.1.2 | happy | The same data with the old code → the same columns, rows, cells, order, Ready data, last sync, next sync, order counts and plan; only the customer numbers are missing | `test_S_341_1_2_*` | 2026-12-01 pass |
+
+### S-341.2 Counts after the page (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-341.2.1 | happy | The counts are held back → the table is drawn, and the cell and the open row say `loading…`, never 0. Then the numbers arrive; a page that isn't in the answer shows 0 | `PageSettingsScreenTest::test_S_341_2_1_*` (2), `tests/perf/browser341.mjs` | 2026-12-01 pass |
+| S-341.2.2 | negative | The load fails, times out, or answers something that isn't counts → `unavailable` and Retry. Retry gets the numbers | `test_S_341_2_2_*` (2), browser (a 503; Retry with the keyboard) | 2026-12-01 pass |
+| S-341.2.3 | edge | Another request is counting → asked again every 5 s, at most 24 times, then `unavailable` | `test_S_341_2_3_*` | 2026-12-01 pass |
+| S-341.2.4 | edge | Counts held back or failed → edits, search, filters, polls and the row order still work | `test_S_341_2_4_*`, browser (a poll after a failure, and an edit saved after the numbers came) | 2026-12-01 pass |
+
+### S-341.3 The same numbers (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-341.3.1 | happy | Page id first, then name; another page owns the id; spaces and capitals; unknown page ids; other sources and statuses → the old numbers for every page | `PageSettingsCountsTest::test_S_341_3_1_*` (2; one has 12 rounds of made-up data) | 2026-12-01 pass |
+| S-341.3.2 | edge | A page or a page id saved while the count runs, or after it → used in the answer | `test_S_341_3_2_*` (2) | 2026-12-01 pass |
+| S-341.3.3 | edge | No page_id column → the old numbers, by name | `test_S_341_3_3_*` | 2026-12-01 pass |
+
+### S-341.4 One count at a time (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-341.4.1 | happy | A second request during the count → pending at once, and no second count. A result is used for at most 10 minutes from the start of its query | `test_S_341_4_1_*` (2), `tests/perf/settings341.php together` (5 processes on MySQL) | 2026-12-01 pass |
+| S-341.4.2 | negative | The cache read, lock, query or mapping fails → 503 and nothing stored, never zeros. Saving or releasing fails → the right numbers are still sent. The page itself still opens | `test_S_341_4_2_*` (6 runs) | 2026-12-01 pass |
+| S-341.4.3 | edge | Another request holds the lock, or it's never released → the page opens without waiting. The lock ends by itself | `test_S_341_4_3_*` (2) | 2026-12-01 pass |
+
+### S-341.5 Access (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-341.5.1 | negative | Signed out, a blocked address, or a role without access → the same refusal as the page, and nothing is counted | `test_S_341_5_1_*` | 2026-12-01 pass |
+| S-341.5.2 | happy | A role with access → only page keys and whole numbers. Request input changes nothing, and errors show no SQL | `test_S_341_5_2_*` | 2026-12-01 pass |
+
+### S-341.6 Late answers and polls (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-341.6.1 | edge | A late answer after a newer one or a newer number → dropped. A row added since stays on `loading…` and gets its number from a new request | `PageSettingsScreenTest::test_S_341_6_1_*` (2) | 2026-12-01 pass |
+| S-341.6.2 | edge | An answer while someone types, or has an open row, a search, a filter or a scrolled table → only the count texts change | `test_S_341_6_2_*` (3, Node); browser (third run): typing, cursor, focus, scroll, filter, and the row positions and heights | 2026-12-01 pass |
+| S-341.6.3 | happy | A poll after a sync → the sync details and next sync update without a count. A known number stays | `PageSettingsCountsTest::test_S_341_6_3_*`, `PageSettingsScreenTest::test_S_341_6_3_*`, browser | 2026-12-01 pass |
+
+### S-341.7 Sync all (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-341.7.1 | happy | Sync all starts → the old code's pages, order and skipped number, with no count | `PageSettingsCountsTest::test_S_341_7_1_*` | 2026-12-01 pass |
+
+### S-341.8 A missing route and the limit (P1, amendment 1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-341.8.1 | negative | The new route isn't loaded → the page opens, and polls and edits work; the counts request gets 404 | `PageSettingsCountsTest::test_S_341_8_1_*` (red before the fix) | 2026-12-01 pass |
+| S-341.8.2 | edge | This host, another host and port, HTTPS, a subfolder, subfolders named `grid`, a forced address → exactly the new route's address | `test_S_341_8_2_*` (6 runs) | 2026-12-01 pass |
+| S-341.8.3 | negative | One person's 61st request in a minute → 429, with nothing counted. Grid requests don't use up the limit; another person has their own; the next minute works | `test_S_341_8_3_*` | 2026-12-01 pass |
+| S-341.8.4 | negative | The server's real 404 (no route) or 429 → `unavailable` and Retry, not tried again by itself; edits, search, polls and the row order work, and Retry gets the numbers | `PageSettingsScreenTest::test_S_341_8_4_*` (2 runs; the 404 one was red before the fix) | 2026-12-01 pass |

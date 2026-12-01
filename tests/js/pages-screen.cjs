@@ -290,7 +290,8 @@ function dom(hooks) {
 
 /**
  * Buksan ang page. $file: ang HTML mula sa server. opts: random (Math.random), wide (false = mas makitid sa 1024 px),
- * rectOf (ang sukat ng isang element), confirm.
+ * rectOf (ang sukat ng isang element), confirm. Para sa ibang page: marker (text na nasa script nito lang), libs (ang mga
+ * script ng public/js), path at search; at intervals: true para tumakbo rin ang setInterval sa pekeng orasan.
  */
 function open(file, opts = {}) {
     const html = fs.readFileSync(file, 'utf8');
@@ -319,7 +320,7 @@ function open(file, opts = {}) {
         await settle();
     }
     const fetch = (u, o = {}) => new Promise((ok, fail) => {
-        const q = new NodeURL(u, 'http://x/chatbot/pages');
+        const q = new NodeURL(u, 'http://x' + (opts.path || '/chatbot/pages'));
         const s = {path: q.pathname, part: q.searchParams.get('part'), pages: q.searchParams.getAll('pages[]'), page: q.searchParams.get('page_name'), first: q.searchParams.get('first'),
             method: (o.method || 'GET').toUpperCase(), body: o.body ? JSON.parse(o.body) : null, url: u, at: clock.t, open: true, aborted: false};
         s.answer = async (data, status = 200) => {
@@ -337,19 +338,19 @@ function open(file, opts = {}) {
         document, fetch, console, URL, URLSearchParams, AbortController, structuredClone,
         addEventListener: El.prototype.addEventListener, removeEventListener: El.prototype.removeEventListener,
         setTimeout: (f, ms, ...args) => timer(f, ms, args), clearTimeout: id => { clock.timers = clock.timers.filter(x => x.id !== id); },
-        setInterval: () => 0, clearInterval: () => {},
+        setInterval: (f, ms) => { if (!opts.intervals) return 0; const again = () => { timer(again, ms, []); f(); }; return timer(again, ms, []); }, clearInterval: () => {},
         requestAnimationFrame: f => timer(() => f(clock.t), 0, []), cancelAnimationFrame: () => {},
         performance: {now: () => clock.t}, confirm: opts.confirm || (() => true), alert: () => {}, prompt: () => null,
         matchMedia: q => { const m = {media: q, matches: opts.wide !== false, _on: [], addEventListener: El.prototype.addEventListener}; media.push(m); return m; },
-        innerHeight: 800, innerWidth: 1400, location: {search: '', href: 'http://x/chatbot/pages', reload: () => {}}, navigator: {},
+        innerHeight: 800, innerWidth: 1400, location: {search: opts.search || '', href: 'http://x' + (opts.path || '/chatbot/pages') + (opts.search || ''), reload: () => {}}, navigator: {},
         localStorage: {getItem: () => null, setItem: () => {}}, CSS: {escape: s => String(s).replace(/["\\]/g, '\\$&')},
     });
     window.window = window.self = window.globalThis = window;
     vm.createContext(window);
     if (opts.random) { window.__random = opts.random; vm.runInContext('Math.random = __random', window); }
     const root = path.join(__dirname, '..', '..');
-    for (const js of ['chatbot-paste.js', 'chatbot-adgroups.js']) vm.runInContext(fs.readFileSync(path.join(root, 'public', 'js', js), 'utf8'), window, {filename: js});
-    const script = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(s => s.includes('// list-load:start'));
+    for (const js of opts.libs || ['chatbot-paste.js', 'chatbot-adgroups.js']) vm.runInContext(fs.readFileSync(path.join(root, 'public', 'js', js), 'utf8'), window, {filename: js});
+    const script = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(s => s.includes(opts.marker || '// list-load:start'));
     if (!script) throw new Error('the script of the page was not found');
     const rejections = [];
     process.on('unhandledRejection', e => rejections.push(String(e && e.message)));

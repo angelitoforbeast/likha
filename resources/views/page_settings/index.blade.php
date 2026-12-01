@@ -109,7 +109,10 @@
     </div>
 
     {{-- Ang plano ng Sync lahat, mula sa "Susunod na sync" ng bawat page. --}}
-    <p class="mb-3 text-xs text-gray-700">Sync all plan: <span id="plan-summary">{{ $grid['plan_summary'] ?: 'none' }}</span></p>
+    <p class="mb-3 text-xs text-gray-700">Sync all plan: <span id="plan-summary">{{ $grid['plan_summary'] ?: 'none' }}</span>
+        {{-- Spec 341: kapag hindi nakuha ang bilang ng customers. Nasa labas ng table, kaya hindi ito nabubuo ulit. --}}
+        <span id="counts-text" class="ml-2 text-red-600" role="status"></span>
+        <button id="counts-retry" type="button" class="hidden text-blue-700 hover:underline">Retry</button></p>
 
     {{-- Ang lock ng Botcake sync: habang hawak, "Skipped" ang ibang sync (schedule, button, command). --}}
     <div id="sync-lock" class="mb-3 px-4 py-2 rounded bg-amber-100 text-amber-900 text-sm {{ $grid['sync_lock'] ? '' : 'hidden' }}">
@@ -122,6 +125,8 @@
     <div id="grid"
          class="cb-card cb-scroll"
          data-grid-url="{{ route('page-settings.grid') }}"
+         {{-- Mula sa address ng grid, hindi sa pangalan ng bagong route: hindi 500 ang page kapag hindi pa naka-load ang route. --}}
+         data-counts-url="{{ preg_replace('~/grid$~', '/customer-counts', route('page-settings.grid')) }}"
          data-cell-url="{{ route('page-settings.cell') }}"
          data-history-url="{{ route('page-settings.history') }}"
          data-page-check-url="{{ route('page-settings.page-check') }}"
@@ -355,7 +360,8 @@
 
     function ensureRow(pk, name) {
         if (rows.has(pk)) return false;
-        rows.set(pk, {key: pk, name, cells: {}, info: {customers: 0, last_sync: null, botcake: false, orders: 0}});
+        rows.set(pk, {key: pk, name, cells: {}, info: {last_sync: null, botcake: false, orders: 0}});
+        setTimeout(needCounts, 0);
         return true;
     }
 
@@ -686,7 +692,10 @@
         paintState(pk);
     }
 
-    function infoOc(r) { return String(r.info.orders || 0) + ' / ' + String(r.info.customers ?? 0); }
+    // Ang bilang ng customers ay dumarating pagkatapos ng grid (spec 341): hindi ito 0 hangga't hindi pa alam.
+    const countText = (r, show) => r.info.customers !== undefined ? show(r.info.customers) : countsFailed ? 'unavailable' : 'loading…';
+    function infoOc(r) { return String(r.info.orders || 0) + ' / ' + countText(r, String); }
+    function countsLine(r) { return ORDERS_LABEL + ': ' + fmt(r.info.orders) + ' · Customers: ' + countText(r, fmt); }
 
     function infoSync(r) {
         const s = r.info.last_sync;
@@ -768,8 +777,7 @@
                 s ? '+' + fmt(s.new) + ' new · ' + fmt(s.updated) + ' updated · ' + fmt(s.matched) + ' matched · ' + fmt(s.ad_filled) + ' ad id' : null,
                 s && s.error ? 'Error: ' + s.error : null,
                 'Next sync: ' + (r.info.next ? r.info.next.label : '—'),
-                ORDERS_LABEL + ': ' + fmt(r.info.orders) + ' · Customers: ' + fmt(r.info.customers),
-            ].filter(Boolean).map(text => el('div', {class: 'break-words', text}))]),
+            ].filter(Boolean).map(text => el('div', {class: 'break-words', text})), el('div', {class: 'break-words', 'data-counts': ''}, countsLine(r))]),
         ];
     }
 
@@ -1070,6 +1078,75 @@
     }
     setInterval(poll, POLL_MS);
 
+    // ---- bilang ng customers (spec 341): sariling request, pagkatapos lumabas ng table ----
+
+    // Pending = may ibang request na nagbibilang: itinatanong ulit. Ang ibang pagkabigo ay hindi inuulit nang kusa (Retry).
+    const COUNTS_WAIT_MS = 5000, COUNTS_TRIES = 24, COUNTS_LIMIT_MS = 90000;
+    let countsSeq = 0, countsBusy = false, countsFailed = false;
+    const countsText = document.getElementById('counts-text'), countsRetry = document.getElementById('counts-retry');
+
+    // Mga page key at bilang lang ang tinatanggap: ang iba (hal. listahan o null) ay pagkabigo, hindi 0.
+    const countsOk = c => !!c && typeof c === 'object' && !Array.isArray(c) && Object.values(c).every(n => Number.isInteger(n) && n >= 0);
+
+    // Ang mga text ng bilang lang ang binabago, walang render(): hindi nagagalaw ang ine-edit, ang focus at ang scroll.
+    function paintCounts() {
+        const byKey = new Map([...rows.values()].map(r => [String(r.key), r])); // number ang key ng page na puro digit ang pangalan
+        const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+        for (const td of table.querySelectorAll('[data-info="oc"]')) { const r = byKey.get(td.parentElement.dataset.pk); if (r) set(td, infoOc(r)); }
+        for (const d of table.querySelectorAll('[data-counts]')) { const r = byKey.get(d.closest('tr').dataset.detail); if (r) set(d, countsLine(r)); }
+        // Ang Retry na may focus ay nananatili hanggang umalis ang focus dito.
+        const again = countsBusy && !countsRetry.classList.contains('hidden'), stay = document.activeElement === countsRetry;
+        set(countsText, countsFailed ? 'Customers: unavailable' : again ? 'Customers: loading…' : stay ? 'Customers: loaded' : '');
+        countsText.classList.toggle('text-red-600', countsFailed);
+        countsRetry.classList.toggle('hidden', !(countsFailed || again || stay));
+        countsRetry.setAttribute('aria-disabled', String(countsBusy));
+    }
+
+    function endCounts(failed) {
+        countsBusy = false;
+        countsFailed = failed;
+        paintCounts();
+    }
+
+    async function loadCounts(tries = COUNTS_TRIES) {
+        const seq = ++countsSeq, ctl = new AbortController();
+        // Ang sagot ay para lang sa mga row na narito na ngayon at hindi nagbago ang bilang hanggang dumating ito.
+        const asked = new Map([...rows.values()].map(r => [r, r.info.customers]));
+        countsBusy = true;
+        countsFailed = false;
+        paintCounts();
+        const limit = setTimeout(() => {
+            if (seq === countsSeq) { countsSeq++; endCounts(true); } // ang sagot na darating pa ay luma na
+            ctl.abort();
+        }, COUNTS_LIMIT_MS);
+        let counts = null, pending = false;
+        try {
+            const res = await fetch(url.countsUrl, {headers: {'Accept': 'application/json'}, signal: ctl.signal});
+            const data = await res.json();
+            pending = res.status === 202 && data?.pending === true;
+            if (res.status === 200 && countsOk(data?.counts)) counts = data.counts;
+        } catch (err) { /* unavailable */ }
+        clearTimeout(limit);
+        if (seq !== countsSeq) return;
+        if (pending && tries > 0) {
+            setTimeout(() => { if (seq === countsSeq) loadCounts(tries - 1); }, COUNTS_WAIT_MS);
+            return;
+        }
+        // Ang page na wala sa sagot ay walang customer. hasOwn: ang page ay maaaring may pangalang gaya ng "constructor".
+        if (counts) for (const [r, was] of asked) if (r.info.customers === was) r.info.customers = Object.hasOwn(counts, r.key) ? counts[r.key] : 0;
+        endCounts(!counts);
+        needCounts();
+    }
+
+    // Kapag may row na wala pang bilang (hal. idinagdag habang naghihintay). Pagkatapos ng pagkabigo, ang Retry lang.
+    function needCounts() {
+        if (!countsBusy && !countsFailed && [...rows.values()].some(r => r.info.customers === undefined)) loadCounts();
+    }
+
+    countsRetry.addEventListener('click', () => { if (!countsBusy) loadCounts(); });
+    // May antala: ang pag-alis ng Retry ay hindi dapat maglipat ng pinipindot.
+    countsRetry.addEventListener('blur', () => setTimeout(paintCounts, 500));
+
     // ---- history ----
 
     async function openHistory(pk, key) {
@@ -1345,6 +1422,7 @@
     document.getElementById('setup-check-all').addEventListener('click', () => setupPost(setupBox.dataset.checkUrl, {}));
     showSetup(initial.setup.progress);
     render();
+    needCounts();
 })();
 </script>
 @endsection
