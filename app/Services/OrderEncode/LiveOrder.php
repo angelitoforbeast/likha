@@ -299,7 +299,8 @@ class LiveOrder
         } elseif (isset($write['APP SCRIPT CHECKER']) && ($stale = self::noteMark($row)) !== null) {
             $write += ['AI ANALYZE' => self::withoutMark($row, $stale)]; // ang naiwang marka ay hindi na magiging wasto ulit
         }
-        $ok = $this->write($row, $write);
+        // Ang dagdag na UPDATE (TO FIX lang, wala nito dati) ay hindi pumapalit sa mas bagong code o note, hal. ng import na walang row lock.
+        $ok = $this->write($row, $write, $changes ? [] : ['APP SCRIPT CHECKER', 'AI ANALYZE']);
         if (!$changes) return true; // gaya ng dati: walang babaguhin, kaya walang padala, tanggihan man ang pag-alis ng marka
         if ($ok) $this->toForbeast($o, $row, ForbeastOrders::ENCODED);
 
@@ -381,9 +382,10 @@ class LiveOrder
 
     /**
      * Ang mga pagbabago sa row na walang STATUS pa, sa isang kondisyonal na UPDATE, na may linya sa HISTORICAL LOGS ang bawat isa.
+     * @param string[] $unchanged mga column na dapat ay ang nabasang value pa rin; kung hindi, walang isusulat
      * @return bool false kapag nagka-STATUS na ang row (hindi na ginalaw); true kapag walang babaguhin
      */
-    private function write(MacroOutput $row, array $changes): bool
+    private function write(MacroOutput $row, array $changes, array $unchanged = []): bool
     {
         if (!$changes) return true;
 
@@ -397,6 +399,7 @@ class LiveOrder
 
         return MacroOutput::query()->whereKey($row->id)
             ->where(fn ($s) => $s->whereNull('STATUS')->orWhereRaw("TRIM({$STATUS}) = ''"))
+            ->where($row->only($unchanged))
             ->update($changes) === 1;
     }
 
