@@ -231,6 +231,18 @@ class AstraOwnCheckRunTest extends NightAstraTestCase
         }
     }
 
+    public function test_S_347_2_4_spaces_around_a_value_are_not_a_change_but_letter_case_is(): void
+    {
+        foreach (['PROVINCE' => 'metro-manila', 'CITY' => 'quezon-city', 'BARANGAY' => 'alicia'] as $column => $lower) {
+            foreach ([' ' . self::PLACE[$column] . '  ' => 'Barangay', $lower => 'TO FIX'] as $value => $code) {
+                $order = $this->testingUno();
+                $this->astraSays(during: fn () => DB::table('macro_output')->where('id', $order->id)->update([$column => $value]));
+
+                $this->assertSame($code, $this->run1($order)['final_code'], $column . ' "' . $value . '"');
+            }
+        }
+    }
+
     public function test_S_347_2_4_a_row_that_is_gone_or_a_failed_read_is_as_today_with_a_log_without_customer_text(): void
     {
         $gone = $this->testingUno();
