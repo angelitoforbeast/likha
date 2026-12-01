@@ -5928,3 +5928,37 @@ Tests: `CppOtherItemsTest`, which runs the page's own script in Node. "Chrome" i
 | S-341.8.2 | edge | This host, another host and port, HTTPS, a subfolder, subfolders named `grid`, a forced address → exactly the new route's address | `test_S_341_8_2_*` (6 runs) | 2026-12-01 pass |
 | S-341.8.3 | negative | One person's 61st request in a minute → 429, with nothing counted. Grid requests don't use up the limit; another person has their own; the next minute works | `test_S_341_8_3_*` | 2026-12-01 pass |
 | S-341.8.4 | negative | The server's real 404 (no route) or 429 → `unavailable` and Retry, not tried again by itself; edits, search, polls and the row order work, and Retry gets the numbers | `PageSettingsScreenTest::test_S_341_8_4_*` (2 runs; the 404 one was red before the fix) | 2026-12-01 pass |
+
+## Slice 345 – text from data can't run as code on the CPP page
+
+Tests: `CppSafeTextTest`, which runs the page's own script in Node. "Chrome" is the local check in the result, with made-up data and stand-ins for the outside scripts.
+
+### S-345.1 Every place that shows data is safe (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-345.1.1 | negative | Item names with tags, event attributes, quotes, `&` and `</script>` → the filter shows them as text | `test_S_345_1_1_to_1_4_*` (item filter), `test_S_345_1_2_*`, Chrome | 2026-12-01 pass |
+| S-345.1.2 | negative | The same text as page, item and ad group names, all pages and picked pages → page rows, ad group rows and TOTAL show it as text | `test_S_345_1_1_to_1_4_*` (page name, main items, TOTAL), `test_S_345_1_2_*` (the server's own data), Chrome | 2026-12-01 pass |
+| S-345.1.3 | negative | One of those items is chosen → the table title shows it as text | `test_S_345_1_1_to_1_4_*` (table title), Chrome | 2026-12-01 pass |
+| S-345.1.4 | negative | One page → its title, items, CODs and the CODs' tooltip show it as text | `test_S_345_1_1_to_1_4_*` (4 one-page places), `test_S_345_1_2_*`, Chrome | 2026-12-01 pass |
+| S-345.1.5 | negative | The same text in the address, the dates and the page picker → text only, and an unknown page adds nothing | `test_S_345_1_5_*`, `test_S_345_1_2_*` (the picker), `test_S_345_4_1_*` (the dates), Chrome (an unknown page and the picker) | 2026-12-01 pass |
+| S-345.1.6 | negative | An ad group kind with quotes and a tag (the server only sends fixed kinds today) → it stays in its attribute, and no element is made from it | `test_S_345_1_6_*` | 2026-12-01 pass |
+
+### S-345.2 The filters use the exact value (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-345.2.1 | happy | Choose an item with `&`, quotes, `<`, `>`, accents, emoji or spaces → the exact name, the right rows, and the choice is marked | `test_S_345_2_1_*`, Chrome | 2026-12-01 pass |
+| S-345.2.2 | happy | Search for an item, then go back to All Items → as before | `test_S_345_2_2_*` | 2026-12-01 pass |
+| S-345.2.3 | happy | Pick one or several pages with those names, or change the date → the address has the exact names, and they're still picked when it opens | `test_S_345_2_3_*` | 2026-12-01 pass |
+| S-345.2.4 | edge | Spaces at the start or end of an item name → the same as before | `test_S_345_2_4_*` | 2026-12-01 pass (the filter still takes the spaces off, as before) |
+
+### S-345.3 Ordinary text is the same as before (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-345.3.1 | happy | Ordinary names, in every view → the same screen, numbers, choices, charts, sort, copies and snapshot as the base | `test_S_345_3_1_*` (the fixture is the base's own output), `test_S_342_1_2_*` | 2026-12-01 pass |
+| S-345.3.2 | happy | Special names → every Copy button copies the original names, and the sort goes by them | `test_S_345_3_2_*`, Chrome (the copies) | 2026-12-01 pass |
+
+### S-345.4 Data inside the script (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-345.4.1 | negative | `</script>`, `<!--`, quotes, backslashes and Unicode line separators in every value the server puts in the script → the script doesn't end early, and the values read back the same | `test_S_345_4_1_*` | 2026-12-01 pass. **Exception:** a page named exactly `__proto__` is lost, as before (see the result) |
+| S-345.4.2 | edge | An `&` in the app's own address → both addresses inside the script read back the same | `test_S_345_4_2_*` | 2026-12-01 pass |

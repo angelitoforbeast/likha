@@ -60,8 +60,18 @@ class Node extends El {
     });
   }
   get innerHTML() { return this.childNodes.map(html).join(''); }
-  set innerHTML(v) { this.written = String(v); this.replaceChildren(); parse(this.written, this); }
+  set innerHTML(v) {
+    this.written = String(v);
+    this.replaceChildren();
+    parse(this.written, this);
+    let top = this;
+    while (top.parentNode) top = top.parentNode;
+    (top.drawn = top.drawn || []).push(...all(this));
+  }
 }
+
+/** Every element inside this one. */
+const all = n => n.children.flatMap(c => [c, ...all(c)]);
 
 /** The element or text as HTML, the way a browser writes it. */
 function html(n) {
@@ -148,6 +158,17 @@ function open(source, sortFile, opts = {}) {
     calls, document,
     run: code => vm.runInContext(code, context),
     box: () => root.querySelectorAll('label').filter(l => l.textContent.trim() === 'Show other items').map(l => l.querySelector('input[type="checkbox"]') || document.getElementById(l.getAttribute('for')))[0] || null,
+    /** Every element the script has drawn from HTML, with the ones it has replaced since: a browser may already have run them (spec 345). */
+    drawn: () => root.drawn || [],
+    /** Every element on the page now, with the server's. */
+    all: () => all(root),
+    /** A click on the choice with this exact value in the item filter. */
+    choose: value => {
+      const menu = document.getElementById('itemDdList');
+      const choice = menu.children.find(c => c.getAttribute('data-value') === value);
+      if (!choice) throw new Error('not in the item filter: ' + JSON.stringify(value));
+      menu.dispatch('click', {target: choice});
+    },
     /** A click on the checkbox. */
     tick: () => { const b = page.box(); if (!b) throw new Error('there is no "Show other items" checkbox'); b.checked = !b.checked; b.dispatch('change'); },
     table: () => document.getElementById('summaryOfAdsTable'),
@@ -160,6 +181,8 @@ function open(source, sortFile, opts = {}) {
     }),
     others: () => Object.fromEntries(page.items().map(([name, , others]) => [name, others])),
     sort: label => page.table().querySelectorAll('th').filter(th => th.textContent === label)[0].click(),
+    /** What Copy Table copies on the one-page view. */
+    copyOnePage: () => { page.run('copySinglePageTable()'); return calls.copied[calls.copied.length - 1]; },
     /** What is copied, after the clipboard and the snapshot request. */
     copy: async groups => { page.run(`copySummaryOfAds(${groups ? 'true' : ''})`); await new Promise(r => setTimeout(r, 5)); return calls.copied[calls.copied.length - 1]; },
   };

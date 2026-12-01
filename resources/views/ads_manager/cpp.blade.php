@@ -244,6 +244,7 @@
     const freshness = @json($freshness ?? []);
     // Ang sort ng bawat table (page, date, single) sa pagbisitang ito; inilalapat ulit sa bawat re-render, hindi sine-save.
     const cppSorts = {};
+    // Text from data (names, CODs, the address) is never HTML: esc() it in every HTML string, as text or inside "…".
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
     // Ang kabuuan ng isang row sa mga araw: gaya ng row ng page. gate = ang mga cell ng page: ang orders at TCPR ay
@@ -535,7 +536,7 @@
       const e = endDateInput.value;
       if (!s || !e) return;
 
-      const url = new URL("{{ route('ads_manager.cpp') }}", window.location.origin);
+      const url = new URL(@json(route('ads_manager.cpp')), window.location.origin);
       url.searchParams.set('start', s);
       url.searchParams.set('end',   e);
       // Multi-select: ?pages=A,B,C (or omit for all)
@@ -565,11 +566,17 @@
       const list = document.getElementById('itemDdList');
       const current = getSelectedItemName();
 
-      // Keep "All Items" first
-      list.innerHTML = `<div class="page-dd-item ${current === '' ? 'selected' : ''}" data-value="">All Items</div>`;
-      sorted.forEach(name => {
-        list.innerHTML += `<div class="page-dd-item ${current === name ? 'selected' : ''}" data-value="${name.replace(/"/g, '&quot;')}">${name}</div>`;
-      });
+      // Built as elements, never as HTML, so data-value is always the exact name.
+      const addChoice = (value, text) => {
+        const choice = document.createElement('div');
+        choice.className = `page-dd-item ${current === value ? 'selected' : ''}`;
+        choice.setAttribute('data-value', value);
+        choice.textContent = text;
+        list.append(choice);
+      };
+      list.textContent = '';
+      addChoice('', 'All Items'); // always first
+      sorted.forEach(name => addChoice(name, name));
 
       // Update label if current selection no longer exists
       if (current !== '' && !sorted.includes(current)) {
@@ -617,7 +624,7 @@
         let summaryHtml = `
           <div class="w-fit max-w-full">
           <div class="flex justify-between items-center gap-6 mb-2">
-            <h2 class="font-bold text-lg">${title}</h2>
+            <h2 class="font-bold text-lg">${esc(title)}</h2>
             <div class="flex gap-2 shrink-0">
               <button onclick="copySummaryOfAds()" class="bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600">Copy Table</button>
               <button onclick="copySummaryOfAds(true)" class="bg-white text-blue-600 border border-blue-500 px-3 py-1 rounded text-sm hover:bg-blue-50"
@@ -677,14 +684,14 @@
             const freshTip = esc(cppFreshTip(page, rangeDates));
             summaryHtml += `
               <tr class="cpp-page-row">
-                <td class="border px-2 py-1">${page}</td>
+                <td class="border px-2 py-1">${esc(page)}</td>
                 <td class="border px-2 py-1" title="${freshTip}">₱${sumSpent.toFixed(2)}</td>
                 <td class="border px-2 py-1" title="${freshTip}">${sumOrders}</td>
                 <td class="border px-2 py-1">${cpp != null ? `₱${cpp.toFixed(2)}` : '—'}</td>
                 <td class="border px-2 py-1">${cpi != null ? `₱${cpi.toFixed(2)}` : '—'}</td>
                 <td class="border px-2 py-1">${cpm != null ? `₱${cpm.toFixed(2)}` : '—'}</td>
                 <td class="border px-2 py-1">${tcpr != null ? tcprBadge(tcpr * 100) : '—'}</td>
-                <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowNames.length - 1}">${pageItemContent}</td>
+                <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowNames.length - 1}">${esc(pageItemContent)}</td>
                 <td class="border px-2 py-1 whitespace-pre align-top text-right">${pagePriceContent}</td>
               </tr>
             `;
@@ -748,7 +755,7 @@
               <td class="border px-2 py-1">${tCpi != null ? `₱${tCpi.toFixed(2)}` : '—'}</td>
               <td class="border px-2 py-1">${tCpm != null ? `₱${tCpm.toFixed(2)}` : '—'}</td>
               <td class="border px-2 py-1">${tTcpr != null ? tcprBadge(tTcpr * 100) : '—'}</td>
-              <td class="border px-2 py-1 whitespace-pre align-top">${totalItems}</td>
+              <td class="border px-2 py-1 whitespace-pre align-top">${esc(totalItems)}</td>
               <td class="border px-2 py-1 whitespace-pre align-top text-right">${totalPrices}</td>
             </tr>
           `;
@@ -844,7 +851,7 @@
 
       let html = `
           <div class="flex justify-between items-center mb-2">
-            <h2 class="font-bold text-lg">${pageFilter} – Performance by Date (${fmtISO(titleStart)} to ${fmtISO(titleEnd)})</h2>
+            <h2 class="font-bold text-lg">${esc(pageFilter)} – Performance by Date (${fmtISO(titleStart)} to ${fmtISO(titleEnd)})</h2>
             <button onclick="copySinglePageTable()" class="bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600">Copy Table</button>
           </div>
 
@@ -886,8 +893,8 @@
               <td class="border px-2 py-1 text-center">${r.cpp != null ? `₱${r.cpp.toFixed(2)}` : '—'}</td>
               <td class="border px-2 py-1 text-center">${r.cpm != null ? `₱${r.cpm.toFixed(2)}` : '—'}</td>
               <td class="border px-2 py-1 text-center">${tcpr != null ? tcprBadge(tcpr * 100) : '—'}</td>
-              <td class="border px-2 py-1 text-left whitespace-pre-line">${itemContent || '—'}</td>
-              <td class="border px-2 py-1 text-left whitespace-nowrap overflow-hidden text-ellipsis max-w-[300px]" title="${cods}">${cods || '—'}</td>
+              <td class="border px-2 py-1 text-left whitespace-pre-line">${esc(itemContent || '—')}</td>
+              <td class="border px-2 py-1 text-left whitespace-nowrap overflow-hidden text-ellipsis max-w-[300px]" title="${esc(cods)}">${esc(cods || '—')}</td>
               <td class="border px-2 py-1 text-center">${r.proceed ?? '—'}</td>
             </tr>
           `;
@@ -1095,7 +1102,7 @@
     // Shows a small toast so user knows na nai-save (or na may error).
     function saveCppSnapshot() {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
-      fetch('{{ route('ads_manager.cpp.snapshot') }}', {
+      fetch(@json(route('ads_manager.cpp.snapshot')), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
