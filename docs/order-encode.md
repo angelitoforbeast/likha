@@ -262,8 +262,9 @@ writes a place, never gives PROCEED and makes no AI call. The result is as befor
 - staff changed the place (a changed value, `edited_*`, or a person's line in HISTORICAL LOGS) before or during the AI call. Just before
   the code changes, one query by primary key reads this. An edit between that read and the write can be missed.
 
-AI ANALYZE and its copy in CXD then start with ⚠ and the code, and the evidence has one `OWN CHECK` line with ✅ or ❌ for each part. The
-stored check of the row's place doesn't change. The dry run and the replay don't make this check, so they still show `TO FIX` for such a row.
+AI ANALYZE then starts with ⚠ and the code, and the evidence has one `OWN CHECK` line with ✅ or ❌ for each part. Astra's block in CXD
+keeps the text it had before, so its `Check:` line still starts with ✅ and ends with `TO FIX`: other code reads CXD, e.g. Astra's next
+prompt and the notes builder. The stored check of the row's place doesn't change. The dry run and the replay don't make this check, so they still show `TO FIX` for such a row.
 The City of Manila is filed by district in the J&T list, so a form that says only "Manila" gives `City and Barangay`.
 
 **Forbeast:** after a reply, the encode sends `encoded` only when it changed a column of the row. When the new code of Astra and the code

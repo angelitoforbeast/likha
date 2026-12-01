@@ -6213,7 +6213,7 @@ Slice 348: 38 cases. Spec: `docs/specs/348-page-settings-lighter.md` with amendm
 | S-348.7.2 | negative | Given only the parts that nothing reads are left out, then the JSON isn't half the size. The first step stopped, and amendment 1 replaced that limit | scratch size tests | 2026-12-02 measured |
 ## Slice 347 – Astra checks the address it read when it can't confirm the place
 
-Spec: `docs/specs/347-astra-own-check.md`. Result: `docs/specs/347-astra-own-check.result.md`. Tests: `NightRun\AstraOwnCheckTest` (the rule),
+Spec: `docs/specs/347-astra-own-check.md` and `347-astra-own-check-amendment-1.md`. Result: `docs/specs/347-astra-own-check.result.md`. Tests: `NightRun\AstraOwnCheckTest` (the rule),
 `NightRun\AstraOwnCheckRunTest` (the real Astra encoder), `OrderEncode\AstraOwnCheckOrderTest` (encode → Astra → order variables).
 The first spec of this slice (`347-keep-place-code.md` and its amendments) was replaced and not built.
 
@@ -6241,4 +6241,4 @@ The first spec of this slice (`347-keep-place-code.md` and its amendments) was r
 ### S-347.3 The note matches the code (P2)
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-347.3 | happy | When the code changes: AI ANALYZE and its copy in CXD start with ⚠ and the code, the message has no ✅, the evidence has one line of fixed words, and the stored check of the row doesn't change | `test_S_347_3_*`, `test_S_347_1_1_the_row_*` | 2026-12-02 pass |
+| S-347.3 | happy | When the code changes: AI ANALYZE starts with ⚠ and the code, the block in CXD is exactly as before (amendment 1), the message has no ✅, the evidence has one line of fixed words, and the stored check of the row doesn't change | `test_S_347_3_*`, `test_S_347_1_1_the_row_*` | 2026-12-02 pass |
