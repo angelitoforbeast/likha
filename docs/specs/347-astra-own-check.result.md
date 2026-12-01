@@ -1,7 +1,8 @@
-# 347 result: Astra checks the address it read
+# 347 result: Astra checks the address it read (with amendments 1 and 2)
 
-Built and tested locally on both sites. Nothing was pushed, deployed or released. **One item stopped and needs a decision:** the copy of the note
-in CXD (check 5). The first spec of this slice (`347-keep-place-code.md` and amendments 1 and 2) was replaced and not built.
+Built and tested locally on both sites. Nothing was pushed, deployed or released, and nothing is stopped. **The full suites weren't run on this code:** they run
+on the release candidate, after it's rebuilt on what's live. The first spec of this slice (`347-keep-place-code.md` and its amendments) was replaced
+and not built.
 
 | Site | Branch | Base |
 |---|---|---|
@@ -10,206 +11,212 @@ in CXD (check 5). The first spec of this slice (`347-keep-place-code.md` and ame
 
 ## The change
 
-The three product files are byte-identical on the two sites (`cmp`), +144 and -21 lines:
-- `AstraAddressRules.php` (+90/-15): `decide()` has a third, optional callback. `ownCheck()` is the rule. `mapPlace()` and `barangayOf()` are
-  `mapForm()`'s own steps, moved so that both use them. `mapResolvedToList()` only reads the confidence to stop at `low`, so `mapPlace()` gives it
-  a fixed `high`; `mapForm()` still stops at `low` itself.
-- `AstraEncoder.php` (+38/-6): `placeUntouched()` is the callback (one query by primary key, seven columns). Only `processRow()` passes it. The message.
-- `LiveOrder.php` (+16): `placeEdited()` (new, public) uses the existing `staffFields()`, `UPDATABLE` and `PLACES`. `update()`, `encodeRow()` and
-  `keptAddress()` aren't changed, and nothing that writes or sends changed.
+The three product files are byte-identical on both sites (`cmp`), and so are their base versions:
 
-**Where the table needed a reading** (the code follows the table as written):
-- The form's city matches nothing but Astra's partial line has a city: that isn't a conflict, so the code is `City and Barangay` or `Full Address`.
-- A province written another way ("Iloilo Province") counts as in the list, as in `mapForm()`.
-- "All six fields are filled" and "the row's place is ✅" are checked after Astra's own writes, as in today's branch. A part of a J&T line can fill
-  a blank field first (1,974 of the 9,894 changed inputs in check 1).
-- With the new rules and high confidence, `mapForm()` decides a fully matching place itself, so S-347.2.1 applies instead of S-347.1.3.
+| File | Since the base | Since `648d741c` |
+|---|---|---|
+| `AstraAddressRules.php` | +125 -15 | +48 -13 |
+| `AstraEncoder.php` | +40 -8 | +2 -2 |
+| `LiveOrder.php` | +28 -5 | +12 -5 |
+
+- **The check:** `decide()` has an optional callback. `ownCheck()` is the rule. `mapPlace()` and `barangayOf()` are `mapForm()`'s own steps, used by both.
+  Only `processRow()` passes the callback, `placeUntouched()` (one query by primary key, seven columns).
+- **Amendment 1:** one closure in `decide()` makes both texts. `cxd_summary` exists only when the own check gives the code, and `processRow()` uses it for
+  the CXD block. AI ANALYZE has the new note.
+- **Amendment 2, barangay:** it's confirmed when `confirmedByText()` or `mentions()` (of the list label or the form's wording) confirms it, in both rule sets.
+- **Amendment 2, conflicts:** `noCityConflicts()` runs when the form has no city or none that matches.
+- **Amendment 2, Forbeast:** `writeAndSend()` also sends when nothing changed, the encode's code is exactly one of the three codes, and the loaded row has no STATUS.
+
+**Where the rulings needed a reading:**
+- **Asking the mapper again without the form's province** (ruling 3) has no code of its own, because it can't change a result. In `mapResolvedToList()`, the province
+  only adds candidates (the labels with a province prefix) or chooses between them, so a city that isn't found with it isn't found without it. A search
+  of 34,713 made-up forms had 9,876 cities not found with the province. None was found without it. A test checks this too. A city that is found, but with
+  a wrong province, was already `TO FIX`, except a city name that's unique in the whole list: `mapForm()`'s existing filing exception still accepts that.
+- **`Novaliches, Cebu City` with Metro Manila:** `mapPlace()` accepts another province when the city name is unique in the list ("Cotabato City" under
+  Maguindanao), and Cebu City is one of those. In `noCityConflicts()` only, a part's province is compared with the form's directly. So "Novaliches, Cotabato City" with
+  Maguindanao also stays `TO FIX`.
+- **Every part of a city with commas is checked, the first one too** ("Laguna, Novaliches" with Metro Manila). A part in more than one place counts as a conflict, as in `mapPlace()`.
+  A city with no comma isn't split: "Laguna" as the city, with Metro Manila, still gives `City and Barangay`.
+- **The waybill:** the base's `encodeRow()` refuses a row with a waybill, but its `update()` checks only STATUS. The new send is the same in each path. Otherwise, a send
+  that the base makes would be lost.
+- **STATUS:** with no change, `write()` doesn't read the database, so the send checks the row that was already loaded (no new query). A STATUS set between that
+  read and the send isn't seen. The base's conditional UPDATE would have refused that write.
+- **As before:** a province written another way counts as listed, "filled" and ✅ are checked after Astra's own writes, and with the new rules, high confidence
+  and a full match in the form, the program already decides the place (S-347.2.1).
 
 ## Tests first
 
-On `546d6a79`, 63 of the 94 new tests failed because the code was today's `TO FIX`, the note was today's, or the callback wasn't called. The other 31
-check today's results and passed. Two of my own mistakes were fixed with the code: a row with the province `#N/A` passes today's row check (the list
-corrects it), and the whole-path tests needed a fixed date. Two tests were added later, so there are now 95 (52, 31 and 12).
+| Commit | Failed first | Why |
+|---|---|---|
+| `546d6a79` (the first version) | 63 of 94 | today's code or note, or the callback wasn't called |
+| `79a3bebc` (amendment 1) | 42 | CXD had the new note, or `decide()` had no separate text |
+| `4c4cc37f` (amendment 2) | 41 | 28 rule cases, 1 changed test and 12 Forbeast tests. In the Forbeast comparison, the base's row made its send and the head's row made none |
 
-**Changed existing test:** one row of `AstraAddressRulesTest::test_S_28_5_*`, "a province not on the list". The form is "Atlantis City, Atlantis"
-and the gate fails. Old expected code: `TO FIX`. New: `Full Address` (S-347.1.2 and S-347.1.7). The gate result, STATUS and the comparison with
-the switch off are the same.
+One more case ("Laguna, Novaliches") failed before its fix, and two conflict tests
+were made stronger because their mutations survived (below). The final 347 tests: 65 (`AstraOwnCheckReviewTest`), 52 (`AstraOwnCheckTest`), 68 (`AstraOwnCheckRunTest`),
+14 (`AstraOwnCheckForbeastTest`) and 12 (`AstraOwnCheckOrderTest`), 211 in all.
 
-## Checks
+**Changed tests** (each checks exactly what a rule here changes):
+- `AstraAddressRulesTest::test_S_28_5_*`, "a province not on the list": old `TO FIX`, new `Full Address` (S-347.1.2 and 1.7). Amendment 1 only added a missing space.
+- `AstraOwnCheckRunTest::test_S_347_1_1_the_row_*`: CXD had to contain `Check: ` and the AI ANALYZE text (`⚠ Barangay · …`). It now has to contain today's
+  `Check: ✅ METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 … · TO FIX` (amendment 1).
+- `AstraOwnCheckTest::test_S_347_1_3_each_rule_set_uses_the_text_check_of_its_guard`, now `…either_text_check_is_enough_in_both_rule_sets`: the new rules' result was `Barangay`,
+  and is now `TO FIX` (ruling 2).
 
-PHP is Herd's `php84/php.exe`. Base and head ran in separate processes. Only three product files differ, so the base process loaded the base
-commit's copies of them (checked with `cmp`), and every run printed which files it used.
+## Checks on the final code
 
-**1. Before and after.** 235,872 inputs to `decide()`. For each one, the expected code was worked out from the base's own result (the needsHuman
-branch, Astra decided, two lines) and the spec's table. **Every input had exactly that code.** PROCEED: 5,234 on both sides. The fields,
-gate calls, verdict and replay block are the same. 135,288 inputs reached the branch, and 9,894 changed, all from `TO FIX`:
+They ran on `eef79720` (the final product files; later commits change only tests and docs). Base, `648d741c` and head ran in separate processes, each with its own copies of the three
+files. Every run printed the file it used. Every script forced in-memory SQLite before the app started, gave the other connections an invalid host and stopped
+with any other database. A test run of that stop refused Postgres before any query.
+
+**Forbeast.** Only `version` (the time of the send) is left out when bodies are compared.
+
+| Check | Base sends | Final sends | Base sends missing | Different bodies |
+|---|---|---|---|---|
+| Likha matrix, 1,728 cases | 861 | 1,227 | **0** | 0 |
+| Likha chain, 98 flows, 536 steps | 262 | 262 | **0**: all 98 flows are identical | 0 |
+| Incepxion matrix, 1,728 cases | 861 | 1,227 | **0** | 0 |
+| Incepxion chain, 98 flows, 536 steps | 262 | 262 | **0**: all 98 flows are identical | 0 |
+
+The matrix runs both methods with the encode codes, earlier send states and staff edits (name, price, place or the code itself), and rows with a STATUS or a waybill. Each
+side uses its own `LiveOrder` and the code its own Astra would leave. Before the fix, a trial of the matrix found **153 base sends missing** on `648d741c`. (That trial didn't save
+the staff edit to the code, so its totals differ from this table.)
+
+**The 366 extra sends in the matrix, by reason:**
+- **123:** an unchanged encode with one of the three codes, when 347 didn't set the code;
+- **120:** staff changed the code, so the encode can't change it. The base sends nothing, because nothing changed;
+- **123:** the encode changes the own check's code to `TO FIX`. At the base, it was already `TO FIX`. This was already so on `648d741c`.
+
+These are counts of made-up cases, not a live rate. The review's probe: an imported order that was never sent, then the Astra button, then an unchanged encode. The base makes
+one send, `648d741c` made none, and the final code makes one, **on both sites**. An unchanged re-encode with one of the three codes adds exactly the queries of `ForbeastOrders::queue()`.
+
+**`decide()`:** all 235,872 inputs have exactly the code the spec and ruling 3 give. PROCEED is 5,234 on both sides. The fields, gate calls, verdict and replay block match the base,
+and the text for CXD is identical for every input. 6,102 changed, all from `TO FIX`:
 
 | New code | Why | Inputs |
 |---|---|---|
-| `Barangay` | the barangay is blank or not in the list | 3,192 |
-| `Barangay` | the customer's text doesn't confirm it | 1,086 |
-| `City and Barangay` | no city, the province is in the list | 2,040 |
-| `Full Address` | no city, the province is blank or not in the list | 3,576 |
+| `Barangay` | the barangay is blank or has no single match | 3,192 |
+| `Barangay` | no text confirms it | 1,086 |
+| `City and Barangay` | no city, the province is in the list | 1,248 |
+| `Full Address` | no city, the province is blank or not in the list | 576 |
 
-- A version without the "Astra didn't decide a place" condition failed the comparison (2,156 wrong codes), so the comparison can fail.
-- My first checker looked at the row before Astra's writes and reported 1,974 of these inputs as failures. I replaced it with the exact one above
-  instead of relaxing it. Its one extra assumption, that the branch always gives `TO FIX`, was also wrong: with the new rules, cancel and inquiry
-  keep their own code there (40,236 inputs, the same on both sides).
-- Staff edits are "untouched", "edited" and "no callback" here. Edits before and during the AI call are in the encoder's tests and check 4.
-- **`mapForm()`:** 21,576 forms from the list with changed spellings gave byte-identical results, and every kind of result appeared.
+3,792 differ from `648d741c`, all back to `TO FIX` by ruling 3: 2,448 because Astra's line has a city, and 1,344 because its province doesn't match the form's. No other input differs.
+These inputs don't cover ruling 2, which is covered by its own tests, the false questions and the replies below. All 21,576 `mapForm()` results are the same as the base's.
 
-**2. False questions.** Texts from real J&T lines, the form equal to the text, no J&T line from Astra, low confidence. **This doesn't predict how often
-it happens on live orders.** The last two columns are place codes:
+**CXD:** all 3,381 reader cases (`customerBlocks`, `OrdersPlaceholderMixups` and `NotesBuilder`, with whole, cut and unclosed blocks) match the base. No CXD
+differs in any step below. So the prompt of `order-encode:address-line-backtest` can't differ because of CXD. Its report can still follow the code. That
+command is manual. From the code, it has no write, queue or sender, and its only request is its AI call. I didn't find that an automatic process runs it.
 
-| Spelling | Texts per rule set | `Barangay`, old / new rules | `City and Barangay`, old / new |
-|---|---|---|---|
-| Exact, with "Brgy" | 2,500 | 62 / 33 | 0 |
-| Exact, without "Brgy" | 2,500 | 62 / 36 | 0 |
-| Title case, no hyphens | 600 | 13 / 9 | 0 |
-| No "City" | 600 | 26 / 28 | 0 |
-| No province | 600 | 12 / 9 | 0 |
-| No parentheses | 600 | 115 / 26 | 0 |
-| Shortened (Sta., Sto., Gen., Pob.) | 600 | 4 / 13 | 0 |
-| N for Ñ, or Ñ for N | 308 | 2 / 2 | 0 |
-| Roman numeral or digit | 600 | 173 / 44 | 0 |
-| One letter missing in the barangay | 600 | 533 / 535 | 0 |
-| One letter missing in the city | 600 | 0 | 597 / 597 |
-| **"Manila" for a Manila district** | 600 | 0 | **600 / 600** |
+**The whole path and what happens next:** 272 scenarios and 908 steps on each side on Likha, and the same number on Incepxion, with the same results (Incepxion has no `order_missing`). In every step, the order's fields, STATUS, AI calls and cost, TeleSMS bodies, sequence subscriptions and
+queued jobs (except Forbeast sends) match the base. 366 Astra runs had one more query, the callback's read, and 172 had none. (SQLite's schema queries and the column list of the row's UPDATE were left out.)
+Selection, button lists, filters, Validate and the classic button match. The differences left are the code, AI ANALYZE, the message, logs and log lines, `order_checker` and `order_missing`.
 
-`Full Address` never appeared. All 43,152 lines of the list, written exactly with "Brgy", were then checked for the matcher's own reason:
-- **old rules, 660:** the name is one character ("BARANGAY 3"), and `mentions()` needs at least two. One more (JALA-JALA) wasn't found in the text;
-- **new rules, 536:** the existing text matcher doesn't find the name. Many of these have dots or dashes, but the exact cause of each wasn't traced;
-- **both, 80:** two labels of the city have the same normalized name, so these lines are ambiguous.
+**False questions, with the same made-up texts.** This isn't a live forecast. At the base, every text gives `TO FIX`, so it has 0 place codes. Place codes, old / new rules:
 
-71 lines gave `TO FIX` because their place is unclear. The matcher wasn't tuned. For unambiguous lines, the 661 and 536 are the failures that the spec asks
-to explain: the customer wrote the barangay correctly, but today's guard check doesn't confirm it.
+| Spelling | Texts per rule set | Base | `648d741c` | Final |
+|---|---|---|---|---|
+| Exact, with "Brgy" | 2,500 | 0 / 0 | 62 / 33 | 4 / 4 |
+| Exact, without "Brgy" | 2,500 | 0 / 0 | 62 / 36 | 4 / 4 |
+| Title case, no hyphens | 600 | 0 / 0 | 13 / 9 | 0 / 0 |
+| No "City" | 600 | 0 / 0 | 26 / 28 | 3 / 3 |
+| No province | 600 | 0 / 0 | 12 / 9 | 0 / 0 |
+| No parentheses | 600 | 0 / 0 | 115 / 26 | 13 / 13 |
+| Shortened (Sta., Sto., Gen., Pob.) | 600 | 0 / 0 | 4 / 13 | 4 / 4 |
+| N for Ñ, or Ñ for N | 308 | 0 / 0 | 2 / 2 | 2 / 2 |
+| Roman numeral or digit | 600 | 0 / 0 | 173 / 44 | 16 / 16 |
+| One letter missing in the barangay | 600 | 0 / 0 | 533 / 535 | 532 / 532 |
+| One letter missing in the city | 600 | 0 / 0 | 597 / 597 | 597 / 597 |
+| **"Manila" for a Manila district** | 600 | 0 / 0 | 600 / 600 | 600 / 600 |
 
-**Cost:** today's slowest `decide()` here took 103 ms, for three 60,000-character texts with a Quezon City barangay. The own check alone took up to
-110 ms, and the guard followed by the own check up to 225 ms. A form value of 2,000,000 characters took 5.8 ms (cut by the length check).
+The last two rows give `City and Barangay`; the others give `Barangay`. Every change from `648d741c` in this table is ruling 2. Over all 43,152 lines written exactly with "Brgy", place codes fell
+from 741 / 616 to 81 / 81. 80 of those are two labels of one city with the same normalized name. The other is `RIZAL|JALA-JALA|FIRST (SPECIAL) DISTRICT (POB.)`, which neither text check finds.
 
-**3 and 4. The whole path and what happens next.** 272 scenarios and 908 steps per side, from each side's real first Astra run. Each Astra run checked that
-the fake answer was parsed. The encode → Astra → `OrderVars` path, spot Astra with the address sequence, the night job and the button ran with
-the old and new rules and the address-line setting off and live. The Checker 1 readers also ran with web first.
-- **The same in every step:** the order's fields, STATUS, AI calls and cost, TeleSMS bodies, address sequence subscriptions, and every other queued
-  job except Forbeast sends.
-- **Queries:** 538 Astra runs. 366 had exactly one more query, the callback's read, and 172 had the same queries. The UPDATE of the row can name
-  different columns, because Eloquent writes only those that changed. SQLite schema queries were left out.
-- **The same:** night selection, start and top-up, button counts and lists in both scopes, all the Checker 1 filters, Validate 1, Validate, Validate
-  items and the classic button (fields, code and calls). Their JSON answers are the same too.
-- **Second runs:** answers that still can't confirm the place, decide it or cancel, with no edit or an edit to the place, the address or the name.
-  The edit came between the runs (the real route) or during the AI call (written straight to the row, with the same columns and a staff log line).
-- **Forbeast:** the order data never differs. In 36 of the 66 flows, the last `encoded` send isn't made or is `uploaded`: 24 normal flows, and 4 each with
-  paused, sent-again or superseded sends (the table in "merge danger"). When the reply fixes the place, all 12 flows send `PROCEED` on both sides.
-- The results are from one full run of each harness per side. Before that, short trials found and fixed a helper whose name clashed with PHPUnit's, and a
-  comparison that counted every query after the new one as different.
+**Cost:** on this busier PC, the slowest `decide()` with today's guard took 175 ms. The own check alone took up to 192 ms, and the guard followed by the own check up to 279 ms (three 60,000-character texts). The own
+check can now run a second text search. A 2,000,000-character form value took 8 ms, and a form with 60 commas 1.4 ms.
 
-**5. Everything that reads the new values** (read from the code unless it says run):
-- **Display, counts, logs and exports:** Checker 1 (filter run; the red cells now follow the place code), the buttons, AI logs and answers, night rows and
-  summary by code, the live notes on `/order-encode`, `/order-encode/final` (the scheduled `compare-final` compares the code and stores the result),
-  Macro export and HISTORICAL LOGS.
-- **Flows:** `order_checker`, and on Likha `order_missing` (run).
-- **The same for `TO FIX` and a place code:** `AddressQuestion` and `holdReason` (run). `OrderVars` looks for `HOLD R<number>` at the start of AI ANALYZE;
-  neither text has it. `LiveOrder` compares the code and AI ANALYZE with the encode's to find what changed (run; that's the Forbeast difference).
-- **TeleSMS and Forbeast** don't send the code, AI ANALYZE, or the row's CXD.
-- **Imports:** the Macro import can overwrite the code, AI ANALYZE and CXD, whatever they were. The Likha import sets AI ANALYZE only on new rows.
-- **Dashboards:** a search found no other code that names the checker column. Not every page that reads `macro_output` was traced.
-- **Dry run and replay** don't make the check. The dry run was tested. Replay looks for evidence lines that start with `GUARD: barangay "`,
-  `CHECK: existing prov/city/brgy vs list` and `PANCAKE:`, and the new line starts with none of them.
-- **`order-encode:address-line-backtest`** (manual) passes the row's whole CXD to its paid AI call, so its prompt can differ, and its report uses the old code's
-  place. The command has no write, queue or sender; the only request is that AI call.
-- **The copy in CXD: this item stopped.** See the next section.
+**Repeated questions:** one encode and four replies with the same place, with Astra's answer faked to stay the same and the encode's check never confirming the barangay. Each ran with
+both rule sets, in a flow (`order_missing`) and with Astra on the spot. The code was the same after all five:
 
-**6. Each rule removed:** 38 broken versions, one at a time, loaded from a copy in my folder, so the worktree was never changed. **A test catches each of
-them.** In the full run, one wasn't caught (Astra's line with another city of the same province). I added a test, and that version, run again by itself,
-was then caught.
-
-**7. Test suites** (SQLite, `-d memory_limit=4G`):
-
-| Run | Commit | Result |
+| The customer wrote | `648d741c`, old / new rules | Final, old / new rules |
 |---|---|---|
-| Likha, 82 related files, one at a time | `948e4a8a` | 81 passed. `AstraAddressRulesTest` had 1 failure: the changed test above. With its new expected code it passes (100 tests, `acb1fe46`) |
-| Likha, full suite, once | `948e4a8a` | 7,758 tests, 130,166 assertions, 15 skipped, **4 failures:** the 3 known ones and that same test |
-| Incepxion, 79 related files, one at a time | `d7d9e30e` | all passed |
-| Incepxion, full suite, once | `d7d9e30e` | 7,691 tests, 129,807 assertions, 15 skipped, **3 failures:** the known ones |
+| Commonwealth, then Batasan Hills; 12 Commonwealth Ave, Brgy Batasan Hills; Commonwealth in a customer block | `TO FIX` / `Barangay` | `TO FIX` / `TO FIX` |
+| Barangay 5, Malilipot; Barangay 3, Himamaylan | `Barangay` / `TO FIX` | `TO FIX` / `TO FIX` |
+| Laoag `BGY. NO. 46`; Mt. Ararat | `TO FIX` / `Barangay` | `TO FIX` / `TO FIX` |
+| Only the AI gave the barangay; the guard removed it; Testing Uno | `Barangay` / `Barangay` | `Barangay` / `Barangay` (`barangay`) |
+| Manila only | `City and Barangay` / same | `City and Barangay` / same (`city`) |
 
-The known failures are `ExampleTest`, `ItemTableFitScriptTest` and `SharedPagesBasePinTest` (`/owner/private`), and the 15 skips are as expected. No run ran out of
-memory. No other test failed, so no base worktree was needed. Likha's full suite wasn't repeated after the change to the test's expected code.
+- `TO FIX` gives a blank `order_missing`, so a flow has nothing to ask. Where a place code remains, it was the same every time, so **a flow can ask the same thing again after every reply**.
+- **Limits in the repository:** the address sequence starts at most once per order row (seen in all 22 spot runs). The flow engine limits the steps and AI calls in one run, and I found no
+  limit per customer or order on a question that a flow sends. Nothing was added. **The live flow's own limit must be checked before the release.**
+- Another barangay in the Pancake history is covered by a `decide()` test, not by this run. If the encode itself confirms the place, the order can be PROCEED and there's no question. In an earlier run, that happened
+  for Mt. Ararat with the place in the customer's form.
 
-## The item that stopped: the note's copy in CXD
+**Every rule removed:** 83 one-line changes, loaded from copies, so the worktree wasn't changed: the earlier ones that still apply, the ones for amendments 1 and 2, and the review's nine.
+The two about "each rule set uses its own text check" no longer apply. In the full run, 81 were caught. Two weren't, because of weak tests:
+"Quezon City" with no province is already unclear by itself, and no test had a province that's also a town name elsewhere (Rizal). With the stronger tests, both were caught when run again by themselves.
+**So a test catches each of the 83.**
+**The review's nine** (the length limit's boundary, the old rules' form wording, label and line break, the new rules' form wording, near and compact matches, the partial line's province, spaces in staff
+values, and letter case) can all change a result. Each now has a test that catches it. A compact match alone can't change a result any more, because `mentions()` has the same check; a near match can.
 
-S-347.3 says the copy in CXD must use the new text. Check 5 says that `customerBlocks`, `OrdersPlaceholderMixups` and `NotesBuilder` (with a blank
-`extracted_details`) must give the same results, also for a block that has been cut short or has no end marker. **Both can't be true.** I ran the real
-readers on 3,381 made-up cases per side:
+**The amendment 1 mutation run didn't count:** all its 14 versions "survived" because PHPUnit couldn't open a bootstrap file with the wrong name. The script's own check showed that. All 14 are in the final 83.
 
-| The ASTRA block | Result |
-|---|---|
-| Whole, and the AI's reason is one line | **the same** for all three |
-| Cut before the note | **the same** for all three |
-| No end marker, or cut inside the note | `customerBlocks` and `OrdersPlaceholderMixups` can include the note's text, so they can differ. `NotesBuilder` is the same with a one-line reason |
-| Only the end of a block is left | all three can differ |
-| **Old rules**, and the AI's reason has line breaks and `---` | the block ends early, so all three differ even when it's whole, e.g. `NotesBuilder` reads the barangay `X  TO FIX` on the base and `X` on the head |
+**Related tests** (every file that mentions the changed classes, Forbeast orders, uploads or flow encodes, and all of `OrderEncode`), one file at a time, SQLite only:
 
-- The base has the same weakness: these blocks already let the note into what the readers see. The text is what changed.
-- `customerBlocks` feeds Astra's next prompt and the barangay check, and `NotesBuilder` runs on a schedule and can save address notes. So in these cases, the
-  difference isn't only display. How often they happen on live wasn't checked. With the new rules, the reason is always one line.
-- **Suggestion:** keep today's text for the `Check:` line in CXD, and use the new text only in AI ANALYZE. Both texts would come from `decide()`, in the
-  same files. The readers would then get today's bytes. That changes S-347.3, so I didn't build it.
+| Site | Commit | Files | Tests | Failed | Skipped |
+|---|---|---|---|---|---|
+| Likha | `6c26d61e` | 95 of 95 | 2,115 | 0 | 0 |
+| Incepxion | `84e454a9` | 92 of 92 | 2,051 | 0 | 0 |
+
+They include every Forbeast, `LiveOrder`, upload and flow-encode test found by that search. An earlier run was thrown away because it ran only one file on each site. The script now reports an invalid run if a file is skipped.
+Only the result file was added after these commits.
 
 ## For the owner to know
 
-1. **"Manila" alone gives `City and Barangay`** for every Manila district address tested (600 of 600), because the J&T list files Manila by district. The
-   bot may ask for a city the customer already gave.
-2. **Small spelling mistakes give a question:** one missing letter in the barangay (about 89%) or the city (99.5%).
-3. **Old rules and one-character barangays** ("Barangay 3"): the customer's text never confirms them, so the code is `Barangay`.
-4. **An edit can still be missed** between the callback's read and the write. Locally that took 0.4 ms on average and 0.67 ms at most (40 runs on SQLite,
-   with no other query between them). Today's code has no check at all, so its gap is the whole AI call. The night and spot runs write only while STATUS
-   is blank; the button writes without that condition. Live timing wasn't measured.
-5. **Paused Forbeast sends:** when the `encoded` send is missing, the waiting `uploaded` send can have one more recorded try and another
-   stored reason. The order data is the same.
+1. **Extra Forbeast sends.** An unchanged re-encode whose code is `Barangay`, `City and Barangay` or `Full Address` now sends `encoded` again, even when Astra didn't set the code.
+   It uses the same reference and the row's current data. Example: a customer replies "ok po", the encode gives `Barangay` again, and nothing changes. It's also sent when staff changed the code.
+2. **A first send for an imported order.** Example: an imported order already has `Barangay`, and an Encode order without an upload gives `Barangay` and changes nothing. The base
+   doesn't send it, but now it's sent for the first time. This can also happen when 347 didn't set the code.
+3. **Text from an older order can confirm a barangay,** so the code stays `TO FIX`, as today.
+4. **A question can repeat** when the place really is missing or wrong, and for "Manila" only (600 of 600 tested districts). Check the live flow's limit.
+5. **One missing letter** in the barangay (89%) or the city (99.5%) still gives a place code.
+6. **`update()`'s answer:** when a row already has a STATUS, its write answer can differ from the base (6 of 1,728 matrix cases). `Runner` then adds or leaves out its note "got a status meanwhile". Nothing is written or sent.
+   This was already so on `648d741c`.
+7. **Edits that can be missed:** an edit between the callback's read and Astra's write (0.4 ms on average and 0.67 ms at most on local SQLite; not measured again on the final code).
+   Today's gap is the whole AI call. Also, a STATUS set between the encode's read and the new send.
 
 ## Merge danger
 
-- **Restart:** the workers for `astra-live` and `astra` (spot, encode and night Astra), `encode-live` and `encode`, and any other worker that loaded these
-  classes. Reload PHP-FPM or OPcache for the button. `queue:work` keeps the old code until it restarts. There's no migration, setting or job change.
-- **Old and new code together:** each run uses one version. An old worker still gives `TO FIX`, and the next run by a new worker can give a place code, and
-  the other way around. Never mix the old `AstraEncoder` with the new `AstraAddressRules` or the reverse on purpose; deploy the three files together.
-- **What staff see:** some rows that had `TO FIX` now show `Barangay`, `City and Barangay` or `Full Address`, with red place cells, a ⚠ note and another
-  button message. They're still under "To Fix". The night summary's counts move between codes.
-- **What customers see:** published flows that use `order_missing` (Likha) or `order_checker` (both sites) can ask for that part, including the false questions
-  above. The address sequence starts in the same cases as before.
-- **Forbeast:** in the cases below, the order data is the same, but the status of the last send isn't. The reviewer read Forbeast at
-  `0e1646cb3496b4abe2e41b3bbda77cb65354f0e8`, which stores that status but doesn't use it. Which version is live wasn't checked. A re-encode that changes
-  no column already skips `encoded` today (read from the code).
-
-  | Sends after the first | Base | Head |
-  |---|---|---|
-  | Normal | `uploaded`, `encoded` | `uploaded` |
-  | Both waiting, the newer one wins | `encoded` | `uploaded` |
-  | Paused, then resumed | `uploaded`, `encoded` | `uploaded`, `uploaded` |
-  | Then Send again | `uploaded`, `encoded`, `encoded` | `uploaded`, `uploaded` |
-
-- **How to go back:** deploy the old three files and restart the same workers. Rows that already have a new code keep it: a later Astra run on the old code can
-  set them to `TO FIX` again, and no data needs repair. They were never PROCEED. The notes in AI ANALYZE, CXD and the logs stay. A question that a flow
-  already sent can't be taken back.
-- **Read-only checks before the release:** decide the CXD item; the live Forbeast version and how it uses the status; the published flows (and their drafts) that
-  name `order_checker` or `order_missing`, and what each does for the three codes; the rule mode and the address-line setting on each site; that the live
-  `macro_output` has the seven columns; and the live versions of the three files. The release must be rebuilt on what's live.
-- **After the release:** the workers' start times; counts by code and by hour; `ASTRA_PLACE_READ` errors; a sample of new codes against the customer's
-  text, above all "Manila" and one-character barangays; PROCEED and AI cost, which shouldn't change because of this; and the Forbeast sends.
-- **Could a read-only replay show how often each code would appear?** Yes, in part. Recent rows in `ai_checker_logs.detail` hold Astra's form, the six fields
-  before the run, the evidence, the J&T answer and the `replay` block. It would need those, the chat, history and CXD as they were then (only today's
-  texts and the stored lengths are available, so some rows would be inexact), the rule mode, the address list of that day (`list_crc`), the
-  gate's inputs, and the staff edits at that time. It would run `decide()` on them with a callback that always returns true and print only counts. It would need no
-  AI call and no write. Logs older than 90 days are deleted. It wasn't built or run.
+- **Deploy the three files together.** Restart the workers for `astra-live` and `astra` (spot, encode and night Astra), `encode-live` and `encode` (`LiveOrder`), and any other worker that loaded these
+  classes. Reload PHP-FPM or OPcache for the Astra button. There's no migration, setting or job change.
+- **Old and new code together:** a new Astra process can write a place code while an old encode worker uses the old `LiveOrder`. **That pair can lose a Forbeast send.** Restart the encode workers
+  first or at the same time, and don't leave old ones running. An old Astra with a new `LiveOrder` can only make extra sends. Workers can also switch a row between `TO FIX` and a place code.
+- **What staff see:** some `TO FIX` rows become `Barangay`, `City and Barangay` or `Full Address`, with red place cells, a ⚠ note in AI ANALYZE and another button message. They're still under
+  "To Fix", and the night counts move between codes. The CXD block still says `TO FIX`.
+- **What customers see:** published flows that use `order_missing` (Likha) or `order_checker` (both sites) can ask for the part, including the false and repeated questions above. The address sequence
+  starts in the same cases as before.
+- **Forbeast:** in the final tests, no base send is missing and every body that both sides send matches. **My earlier claim that the order data never differed was wrong.** It only covered flows
+  with an earlier upload. On `648d741c`, an order's first send could be lost, and so could later data or a replacement for a failed send. What Forbeast does with the extra sends wasn't checked.
+- **How to go back:** deploy the old three files together and restart the same workers. **Rows with an own-check code keep it, and the old `LiveOrder` can then lose a send:** an unchanged re-encode with the same
+  code sends nothing, where a base `TO FIX` row would have sent. No data repair was built. To find them read-only: open orders (no STATUS or waybill) with one of the three codes whose last Astra log (`ai_checker_logs`)
+  has the same `final_code` and `OWN CHECK` in its evidence. Then compare the times of their later live encodes with each order's last Forbeast send (`order_encodes.forbeast`).
+  Orders with no send, or with a later encode than their last send, need a person to check. This wasn't run.
+- **Read-only checks before the release:** the live versions of the three files; the live Forbeast version, and how it handles repeated and first sends; the published flows and drafts that use
+  `order_checker` or `order_missing`, and their limits on repeated questions; the rule mode and address-line setting on each site; the seven columns of `macro_output`; and the worker list.
+- **After the release:** the workers' start times; codes by hour; `ASTRA_PLACE_READ` errors; a sample of new codes against the customers' text, above all "Manila"; Forbeast sends, failures and
+  first sends of imported orders; repeated questions; and PROCEED and AI cost.
+- **A read-only replay of stored answers** could estimate how often each code would appear. `ai_checker_logs.detail` has Astra's form, the six fields before the run, the J&T answer and the `replay` block. It would also
+  need that day's chat, history, CXD, address list, gate inputs and staff edits. Only today's texts and the stored lengths are available, so some rows would be inexact, and older logs are deleted
+  after 90 days. It would run `decide()` with a callback that returns true and print only counts, with no AI call or write. It wasn't built or run.
 
 ## Mistakes, and what isn't verified
 
-- **The SQLite rule was broken once.** My first `decide()` comparison ran outside PHPUnit without the database settings. There's no `.env`, so the app's default is
-  a local Postgres (`127.0.0.1:5432`, database `forge`), and a setting read tried to connect to it. Each read took about 2 seconds, which fits a
-  refused connection, but I didn't confirm that. The code only reads a setting there. I stopped that process (checked by its ID), threw away its
-  output, and made the scripts stop unless the database is SQLite in memory. The earlier feasibility and `mapForm()` scripts also ran without those
-  settings. The code they called doesn't read the database, but I didn't log its connections.
-- A full Likha run was done on `948e4a8a`. After it, only the expected code in the changed test above was edited (`acb1fe46`), and that file was run again.
-  The full suite wasn't repeated.
-- **Not verified:** real customers, real AI answers, live data or timing, MySQL or Postgres, two real processes writing at the same moment, the live Forbeast, and
-  published flows. Check 2 and the query counts were done on Likha only; Incepxion has the same three product files and ran the tests.
+- **The SQLite rule was broken once, before the amendments.** A `decide()` script outside PHPUnit used the app's default, a local Postgres (`127.0.0.1:5432`), and tried to read a setting. Each read took about
+  2 seconds, which fits a refused connection, but that wasn't confirmed. I stopped it (checked by its process ID) and threw away its output. Two earlier scripts also lacked the settings. Their code doesn't
+  read the database, but their connections weren't logged. All amendment 1 and 2 scripts had the stricter rules above.
+- **My first version lost Forbeast sends, and my comparison missed it.** Its flows always had an earlier upload. The independent review found it.
+- A few test inputs and scripts needed fixing: a fake AI answer that never arrived, a staff edit that wasn't saved, a helper name that clashed with PHPUnit's, backslashes lost in the shell, a wrong file
+  name, and a related-test loop that ran only one file on each site (PHPUnit read the rest of the list). Results from runs with those mistakes weren't used, except the matrix trial's count of 153, as explained above.
+- **The full suites ran only on the first version:** Likha on `948e4a8a` (7,758 tests, 15 skipped; the 3 known failures and the S-28.5 test that was then changed) and Incepxion on `d7d9e30e` (7,691 tests, 15 skipped; the 3 known
+  failures). **They weren't run on this code.** That's for the release candidate.
+- **Not verified:** real customers, real AI answers, live data and timing, MySQL or Postgres, two processes writing at the same moment, the live Forbeast, the published flows, the server's workers, and going back.
+  The `decide()`, `mapForm()`, CXD reader, false-question, repeated-question and mutation runs were on Likha only. Incepxion has the same three files.
