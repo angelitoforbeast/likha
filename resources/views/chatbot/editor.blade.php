@@ -1096,16 +1096,18 @@
     document.querySelectorAll('[data-form-close]').forEach(b => b.addEventListener('click', closeForm));
     $('form-apply').addEventListener('click', () => {
         if (!editing) return;
-        const {n, exit} = editing, was = Object.assign({}, n); // ang step bago ang Done: ang mga exit nito na nakita sa card
+        const exit = editing.exit; // sa Condition lang
         // Napalitan ang flow habang bukas ang form (Undo, Discard): wala na rito ang step na ito, kaya hindi ginagalaw ang mga wire.
-        if (exit && !graph.nodes.includes(n)) return closeForm();
-        n.config = editing.c;
-        const keep = exit ? ports(was).filter(p => exit(p)) : ports(n);
-        const dropped = ChatbotButtons.droppedWires(graph.edges, n.id, keep), many = dropped.length > 1;
+        if (exit && !graph.nodes.includes(editing.n)) return closeForm();
+        const was = Object.assign({}, editing.n); // ang step bago ang Done: ang mga exit nito na nakita sa card
+        editing.n.config = editing.c;
+        const keep = exit ? ports(was).filter(p => exit(p)) : ports(editing.n);
+        const dropped = ChatbotButtons.droppedWires(graph.edges, editing.n.id, keep), many = dropped.length > 1;
         const wires = dropped.map(e => 'Removed wire: ' + e.from + ' "' + portLabel(was, e.port) + '" → ' + e.to);
         const hint = !dropped.length ? '' : many ? 'Their exits are gone. Undo brings them back.' : 'Its exit is gone. Undo brings it back.';
-        // Ang nawalang exit ay walang wire; ang mga wire ng mga natirang row ng Condition ay sabay-sabay na lumilipat kasama nila.
-        graph.edges = graph.edges.filter(e => e.from !== n.id || keep.includes(e.port)).map(e => exit && e.from === n.id ? {...e, port: exit(e.port)} : e);
+        graph.edges = graph.edges.filter(e => e.from !== editing.n.id || keep.includes(e.port)); // ang nawalang port ay walang wire
+        // Ang mga wire ng mga natirang row ay sabay-sabay na lumilipat kasama nila.
+        if (exit) graph.edges = graph.edges.map(e => e.from === editing.n.id ? {...e, port: exit(e.port)} : e);
         unpick(); closeForm(); render(); changed(wires, hint);
     });
     $('form-duplicate').addEventListener('click', () => {
