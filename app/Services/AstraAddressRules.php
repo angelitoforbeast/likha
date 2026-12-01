@@ -21,6 +21,11 @@ class AstraAddressRules
     public const FORM_PLACE_MAX = 120;
     /** Pinakamahabang value ng form sa isang linya ng block. */
     public const BLOCK_VALUE_MAX = 250;
+    /**
+     * Ang marka ng code ng sariling check (spec 347): ang AI ANALYZE ay nagsisimula sa "⚠ <code> (own check) · ". Binabasa ito ng
+     * LiveOrder, na may sariling kopya: ang lumang klase ng isa ay puwedeng kasama ng bago ng isa sa iisang worker.
+     */
+    private const OWN_CHECK_MARK = ' (own check)';
 
     /**
      * $in:
@@ -288,9 +293,10 @@ class AstraAddressRules
             . ($issues ? ' · ⚠ ' . implode(' · ', $issues) : '')
             . (!$proceed && $heldAsToday && $ai['human_reason'] !== '' ? ' · 👤 ' . $ai['human_reason'] : '')
             . ($proceed ? ($intentCode !== null ? ' · ' . $intentCode : '') . ' · PROCEED' : ($last !== $shown ? ' · ' . $last : ''));
-        // Spec 347: ang code ng sariling check ay nasa unahan ng AI ANALYZE. Ang nasa CXD ay ang note na gaya ng dati (TO FIX),
+        // Spec 347: ang code ng sariling check, at ang marka nito, ay nasa unahan ng AI ANALYZE. Ang nasa CXD ay ang note na gaya ng dati (TO FIX),
         // dahil binabasa ng ibang code ang CXD. Kapag hindi galing sa sariling check ang code, iisa ang dalawa.
-        $summary = $note($own['code'] ?? $statusCode, $code);
+        $marked  = $own === null ? null : $own['code'] . self::OWN_CHECK_MARK;
+        $summary = $marked === null ? $note($statusCode, $code) : $note($marked, $marked);
         // Ang barangay na galing sa web ay laging may marka sa linya ng tao: sa unahan kapag naghihintay ito ng kumpirmasyon,
         // sa dulo kapag pinayagan ng setting na mag-PROCEED.
         if ($webFound) {
