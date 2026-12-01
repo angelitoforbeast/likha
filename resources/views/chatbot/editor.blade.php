@@ -291,12 +291,12 @@
     }
     // Ang ginagawa ng tap kapag walang exit ang button (nasa card at form).
     const TAP_NOTE = 'A tap answers a question the customer\'s main flow is waiting on, or starts that flow (their ad group\'s flow, if it has one).';
-    // Ang mensahe ng isang Done (mga inalis na wire, mga row na umangat): hanggang sa susunod na pagbabago ng flow o Dismiss, at
-    // hindi na bumabalik. Kaya habang nakikita ito, ang unang Undo ang nagbabalik ng wire. Isinusulat lang kapag iba ang text
-    // (binabasa ito ng screen reader).
+    // Ang mensahe ng isang Done (mga inalis na wire): hanggang sa susunod na pagbabago ng flow o Dismiss, at hindi na bumabalik.
+    // Kaya habang nakikita ito, ang unang Undo ang nagbabalik ng wire. Isinusulat lang kapag iba ang text (binabasa ito ng
+    // screen reader).
     let noteText = '';
-    function setNote(wires = [], moved = '', hint = '') {
-        const text = [...wires, moved, hint].join('\n').trim();
+    function setNote(wires = [], hint = '') {
+        const text = [...wires, hint].join('\n').trim();
         if (text === noteText) return;
         noteText = text;
         if (text === '') return $('wire-note').replaceChildren();
@@ -304,7 +304,6 @@
         close.addEventListener('click', () => setNote());
         $('wire-note').replaceChildren(el('div', {class: 'mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900'}, [
             el('ul', {}, wires.map(w => el('li', {class: 'wire-gone', text: w}))),
-            moved ? el('p', {class: 'rows-moved', text: moved}) : null,
             el('div', {class: 'mt-1 flex flex-wrap items-center gap-2 text-xs'}, [hint ? el('span', {text: hint}) : null, close])]));
     }
     // Ang isang linya ng card: ang exit (may dugtungan), o ang button, quick reply o link na ipinapakita lang.
@@ -644,12 +643,14 @@
         if (n.type === 'condition') {
             const make = r => ifRow(r);
             make.blank = () => ({variable: 'last_input', rule: 'contains', value: ''});
-            // Ang exit ay ayon sa puwesto. May row bang umangat sa puwesto ng isang row na nasa card na (at sa wire nito)?
-            const had = [...(c.rows = c.rows || [])], up = new Set();
-            let last = had;
-            const track = () => { c.rows.forEach((r, i) => { if (last.indexOf(r) > i) up.add(r); }); last = [...c.rows]; };
-            editing.moved = () => had.some((r, i) => up.has(c.rows[i]));
-            body.append(el('p', {class: 'text-xs text-slate-500', text: 'The first row that matches wins; none matches → "no match".'}), rowsEditor(c.rows, make, 20, '+ Row', track));
+            // Ang exit ay ayon sa puwesto ng row, kaya ang wire ay sumasama sa row mismo: ang object nito sa bukas na form, hindi ang
+            // text o puwesto (spec 340). Ang bagong exit ng isang exit na nasa card, o null kapag tinanggal ang row. Hindi naise-save.
+            const had = [...(c.rows = c.rows || [])];
+            editing.exit = port => {
+                const at = c.rows.indexOf(had.find((_, i) => port === 'row_' + (i + 1)));
+                return port === 'no' ? port : at < 0 ? null : 'row_' + (at + 1);
+            };
+            body.append(el('p', {class: 'text-xs text-slate-500', text: 'The first row that matches wins; none matches → "no match".'}), rowsEditor(c.rows, make, 20, '+ Row'));
         }
         if (n.type === 'condition_set') {
             const head = text => el('div', {class: 'mb-1 text-xs font-semibold text-slate-600', text});
@@ -1095,17 +1096,17 @@
     document.querySelectorAll('[data-form-close]').forEach(b => b.addEventListener('click', closeForm));
     $('form-apply').addEventListener('click', () => {
         if (!editing) return;
-        const was = Object.assign({}, editing.n); // ang step bago ang Done: ang pangalan ng exit na nakita sa card
-        editing.n.config = editing.c;
-        const keep = ports(editing.n);
-        const dropped = ChatbotButtons.droppedWires(graph.edges, editing.n.id, keep), many = dropped.length > 1;
-        // Ang exit ng Condition ay ayon sa puwesto ng row: ang inalis na wire ay hindi laging sa row na tinanggal.
-        const byRow = editing.n.type === 'condition';
-        const wires = dropped.map(e => 'Removed wire: ' + e.from + (byRow ? '' : ' "' + portLabel(was, e.port) + '"') + ' → ' + e.to);
-        const moved = editing.moved && editing.moved() ? 'Rows moved up after a row was deleted. Check every exit\'s wire.' : '';
-        const hint = dropped.length ? (byRow ? '' : many ? 'Their exits are gone. ' : 'Its exit is gone. ') + (many ? 'Undo brings them back.' : 'Undo brings it back.') : '';
-        graph.edges = graph.edges.filter(e => e.from !== editing.n.id || keep.includes(e.port)); // ang nawalang port ay walang wire
-        unpick(); closeForm(); render(); changed(wires, moved, hint);
+        const {n, exit} = editing, was = Object.assign({}, n); // ang step bago ang Done: ang mga exit nito na nakita sa card
+        // Napalitan ang flow habang bukas ang form (Undo, Discard): wala na rito ang step na ito, kaya hindi ginagalaw ang mga wire.
+        if (exit && !graph.nodes.includes(n)) return closeForm();
+        n.config = editing.c;
+        const keep = exit ? ports(was).filter(p => exit(p)) : ports(n);
+        const dropped = ChatbotButtons.droppedWires(graph.edges, n.id, keep), many = dropped.length > 1;
+        const wires = dropped.map(e => 'Removed wire: ' + e.from + ' "' + portLabel(was, e.port) + '" → ' + e.to);
+        const hint = !dropped.length ? '' : many ? 'Their exits are gone. Undo brings them back.' : 'Its exit is gone. Undo brings it back.';
+        // Ang nawalang exit ay walang wire; ang mga wire ng mga natirang row ng Condition ay sabay-sabay na lumilipat kasama nila.
+        graph.edges = graph.edges.filter(e => e.from !== n.id || keep.includes(e.port)).map(e => exit && e.from === n.id ? {...e, port: exit(e.port)} : e);
+        unpick(); closeForm(); render(); changed(wires, hint);
     });
     $('form-duplicate').addEventListener('click', () => {
         if (!editing || editing.n.type === 'start') return;
