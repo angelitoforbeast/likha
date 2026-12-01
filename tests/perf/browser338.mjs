@@ -137,8 +137,8 @@ async function open(cdp, size, touch, outside) {
             for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', {type, key, code, modifiers, windowsVirtualKeyCode: vk, ...(key === 'Enter' && type === 'keyDown' ? {text: '\r'} : {})});
             await sleep(80);
         },
-        // It leaves the field at the end. Before and after spec 338, leaving a title field redraws its buttons, so a click on
-        // "+ Button" straight from the field is lost and needs a second click.
+        // It leaves the field at the end, so the parts that use it also run on code that loses a click right after typing.
+        // clicks() below never leaves a field first.
         async type(label, n, value) { await page.click(`document.querySelectorAll('#form-body [aria-label="${label}"]')[${n}]`); await page.send('Input.insertText', {text: value}); await page.leave(); },
         leave: () => page.ev('document.activeElement.blur()'),
         async saved() { await page.waitFor('/^Draft saved/.test(document.querySelector("#status").textContent)', 8000); await sleep(50); },
@@ -378,6 +378,100 @@ async function phone(page) {
     check('no script error (phone)', !page.errors.length, page.errors);
 }
 
+// Clicks straight from a field that was just typed in: real presses and releases (or touches, or keys), with nothing between.
+const FIELD = (label, n = 0) => `document.querySelectorAll('#form-body [aria-label="${label}"]')[${n}]`;
+const AREA = n => `document.querySelectorAll('#form-body textarea')[${n}]`;
+const COUNT = `['Button title', 'Quick reply title'].map(l => document.querySelectorAll('#form-body [aria-label="' + l + '"]').length).join()`; // at first "2,1"
+async function clicks(page, how) {
+    const touch = how === 'touch';
+    const press = async expr => {
+        const p = await page.at(expr);
+        if (touch) return page.tapAt(p);
+        await page.mouse('mousePressed', p, 1); await sleep(40); await page.mouse('mouseReleased', p, 0); await sleep(100);
+    };
+    const fresh = async (id = 5) => {
+        await page.send('Page.bringToFront');
+        await page.flow(id);
+        if (touch) { await page.ev('document.querySelector("#cv").scrollIntoView({block: "end"})'); await page.tapAt(await page.spot(head('n2'))); await page.waitFor(FORM_OPEN, 3000); } else await page.openStep('n2');
+    };
+    const write = async (field, value) => {
+        await press(field);
+        if (await page.ev(`document.activeElement !== ${field}`)) throw new Error('the field did not get the focus: ' + field);
+        await page.ev('document.activeElement.select()');
+        if (value === '') await page.key('Backspace', 'Backspace', 8); else await page.send('Input.insertText', {text: value});
+    };
+    const after = async (name, field, value, control, want, got = COUNT) => {
+        await fresh();
+        await write(field, value);
+        await press(control);
+        const result = await page.ev(got);
+        check(`${how}: ${name}`, result === want, {want, result});
+    };
+    const add = btn('+ Button'), quick = btn('+ Quick reply', 1);
+    for (const [where, field, value] of [['a title', FIELD('Button title'), 'Two'], ['a payload', FIELD('Payload'), 'OTHER'], ['a link', FIELD('Link (https://)'), 'https://new.example.test/'],
+        ['the message text', AREA(0), 'Pick one please'], ['a title made empty', FIELD('Button title'), '']]) await after(`+ Button right after typing in ${where} adds one`, field, value, add, '3,1');
+    for (const [where, field, value] of [['a title', FIELD('Quick reply title'), 'Large'], ['a payload', FIELD('Payload', 1), 'OTHER'], ['the message text', AREA(1), 'Pick a size please'],
+        ['a title made empty in the message above (its note moves this one)', FIELD('Button title'), '']]) await after(`+ Quick reply right after typing in ${where} adds one`, field, value, quick, '2,2');
+    await after('Remove button right after typing a title removes one', FIELD('Button title'), 'Two', btn('Remove button'), '1,1');
+    await after('Remove button right after typing the message text removes one', AREA(0), 'Pick one please', btn('Remove button', 1), '1,1');
+    await after('Remove quick reply right after typing its title removes one', FIELD('Quick reply title'), 'Large', btn('Remove quick reply'), '2,0');
+    await after('Remove (the second message) right after making a title empty above it removes one message', FIELD('Button title'), '', btn('Remove', 1), '2,0');
+    await after('Done right after making a title empty closes the form', FIELD('Button title'), '', DONE, false, FORM_OPEN);
+
+    // The 640 limit: typed past it, and back to exactly 640.
+    await fresh(6);
+    await write(AREA(0), 'x'.repeat(641));
+    const over = [await page.ev(add + '.disabled'), await page.ev('document.querySelector("#form-body").innerText.includes("A message with buttons can have at most 640 characters.")')];
+    await press(add);
+    over.push(await page.ev(COUNT));
+    await write(AREA(0), 'x'.repeat(640));
+    await press(add);
+    check(`${how}: at 641 characters + Button is off, says why and adds nothing; at 640 the first click adds one`, JSON.stringify(over) === '[true,true,"0,0"]' && await page.ev(COUNT) === '1,0', [over, await page.ev(COUNT)]);
+    check(`${how}: the focus is in the new title`, await page.ev(`document.activeElement === ${FIELD('Button title')}`));
+
+    if (!touch) {
+        // The Type list: still the same control after the press, and it keeps the focus (Escape closes the list).
+        await fresh();
+        await write(FIELD('Button title'), 'Two');
+        await page.ev(`window.__type = ${FIELD('Button type')}`);
+        const p = await page.at('__type');
+        await page.mouse('mousePressed', p, 1); await sleep(40); await page.mouse('mouseReleased', p, 0); await sleep(100);
+        const held = await page.ev('__type.isConnected && document.activeElement === __type');
+        await page.key('Escape', 'Escape', 27);
+        check('mouse: the Type list pressed right after typing a title is still there, with the focus', held);
+
+        // Keys: Tab from the field that was typed in, then Enter or Space. Enter is also held down (5 repeats).
+        const tab = () => page.key('Tab', 'Tab', 9);
+        const hit = async key => {
+            const e = key === 'Space' ? {key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' '} : {key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r'};
+            for (let i = 0; i < (key === 'Enter held' ? 6 : 1); i++) { await page.send('Input.dispatchKeyEvent', {type: 'keyDown', ...e, autoRepeat: i > 0}); await sleep(30); }
+            await page.send('Input.dispatchKeyEvent', {type: 'keyUp', ...e, text: undefined});
+            await sleep(100);
+        };
+        const WHERE = `(() => { const a = document.activeElement; return a.tagName + ' ' + (a.getAttribute('aria-label') || a.textContent.slice(0, 20)) + (a.value ? ' = ' + a.value : ''); })()`;
+        const TEXT = 'document.querySelectorAll("#form-body textarea")[0].value';
+        for (const key of ['Enter', 'Space', 'Enter held']) {
+            for (const [name, field, tabs, want, end] of [['+ Button', FIELD('Link (https://)'), 2, '3,1', 'INPUT Button title'], ['Remove button', FIELD('Link (https://)'), 1, '1,1', 'DIV Buttons and quick replies'],
+                ['+ Quick reply', FIELD('Payload', 1), 2, '2,2', 'INPUT Quick reply title'], ['Remove quick reply', FIELD('Payload', 1), 1, '2,0', 'DIV Buttons and quick replies']]) {
+                await fresh();
+                await write(field, field.includes('Link') ? 'https://new.example.test/' : 'OTHER');
+                for (let i = 0; i < tabs; i++) await tab();
+                const on = await page.ev('document.activeElement.textContent');
+                await hit(key);
+                const result = [on, await page.ev(COUNT), await page.ev(WHERE), await page.ev(TEXT)];
+                check(`keyboard: type, Tab to ${name}, ${key}: exactly once, and the focus is in a safe place`, JSON.stringify(result) === JSON.stringify([name, want, end, 'Pick one']), result);
+            }
+        }
+        // The Type list changed with the keyboard keeps the focus.
+        await fresh();
+        await page.ev(FIELD('Button type') + '.focus()');
+        await page.key('ArrowDown', 'ArrowDown', 40);
+        check('keyboard: changing the Type list keeps its focus and shows the link field', await page.ev(WHERE) === 'SELECT Button type = web_url' && await page.ev(`document.querySelectorAll('#form-body [aria-label="Link (https://)"]').length`) === 2, await page.ev(WHERE));
+    }
+    check(`${how}: nothing was saved by these clicks, and no script error`, !page.writes.length && !page.errors.length, [page.writes, page.errors]);
+}
+const mouseAndKeys = page => clicks(page, 'mouse'), touches = page => clicks(page, 'touch');
+
 async function main() {
     if (existsSync(work)) rmSync(work, {recursive: true});
     mkdirSync(join(work, 'sessions'), {recursive: true});
@@ -390,8 +484,9 @@ async function main() {
         '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--disable-default-apps', 'about:blank'], {stdio: 'ignore'}));
     await up(BASE + '/chatbot/flows/1');
     const cdp = await Cdp.connect((await (await up('http://127.0.0.1:9378/json/version')).json()).webSocketDebuggerUrl), outside = new Set();
-    // The phone part also runs when the desktop part stops early.
-    for (const [part, size, touch] of [[desktop, {width: 1400, height: 1000}, false], [phone, {width: 390, height: 844}, true]]) {
+    // Each part also runs when an earlier one stops.
+    for (const [part, size, touch] of [[desktop, {width: 1400, height: 1000}, false], [phone, {width: 390, height: 844}, true],
+        [mouseAndKeys, {width: 1400, height: 1000}, false], [touches, {width: 390, height: 844}, true]]) {
         try { await part(await open(cdp, size, touch, outside)); } catch (e) { check(part.name + ' stopped: ' + (e.stack || e).split('\n').slice(0, 6).join(' | '), false); }
     }
     check('the only outside host asked for was the Tailwind CDN, and it was answered here', [...outside].join() === 'cdn.tailwindcss.com', [...outside]);

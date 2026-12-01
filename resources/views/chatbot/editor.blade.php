@@ -679,8 +679,11 @@
                 onNote.classList.toggle('hidden', !taps || !c.wait);
                 quickNote.classList.toggle('hidden', !quick || !!c.wait);
             };
-            const tapRow = (it, key, t, k, redraw) => {
-                let follow = !t.payload || t.payload === B.payloadFor(t.title); // ang payload ay sumusunod sa title hanggang baguhin
+            // Habang nagta-type, ang mga paalala at limit lang ang binabago (refresh), hindi ang mga control. Kapag umalis sa field
+            // dahil pinindot ang isang control, walang napapalitan o gumagalaw sa pagitan ng pagpindot at pagbitaw (spec 338).
+            const tapRow = (it, key, t, refresh, removed) => {
+                const follows = () => !t.payload || t.payload === B.payloadFor(t.title);
+                let follow = follows(); // ang payload ay sumusunod sa title hanggang baguhin
                 const title = input({placeholder: key === 'buttons' ? 'e.g. Yes' : 'e.g. Medium', 'aria-label': key === 'buttons' ? 'Button title' : 'Quick reply title'}, t.title);
                 const payload = input({maxlength: 1000, 'aria-label': 'Payload'}, t.payload);
                 const url = input({type: 'url', maxlength: 2000, placeholder: 'https://…', 'aria-label': 'Link (https://)'}, t.url);
@@ -692,40 +695,72 @@
                 });
                 payload.addEventListener('input', () => { t.payload = payload.value; follow = false; });
                 url.addEventListener('input', () => { t.url = url.value; });
-                [title, payload, url].forEach(f => f.addEventListener('change', redraw)); // ang mga paalala ay binabasa ulit
+                [title, payload, url].forEach(f => f.addEventListener('input', refresh)); // ang mga paalala ay binabasa ulit
+                [title, payload].forEach(f => f.addEventListener('change', () => { follow = follows(); })); // walang binabago sa page
                 const cell = (text, control) => el('div', {class: 'w-full min-w-0 sm:w-40'}, label(text, control));
                 const parts = [cell(key === 'buttons' ? 'Button title' : 'Quick reply title', title)];
+                const valueCell = () => t.type === 'web_url' ? cell('Link (https://)', url) : cell('Payload', payload);
+                let value = valueCell();
                 if (key === 'buttons') {
                     const type = el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm', 'aria-label': 'Button type'},
                         [el('option', {value: 'postback', text: 'Postback (a tap is a reply)', selected: t.type !== 'web_url'}), el('option', {value: 'web_url', text: 'Link (opens a page)', selected: t.type === 'web_url'})]);
                     type.addEventListener('change', () => {
                         t.type = type.value;
                         if (t.type === 'web_url') { delete t.payload; t.url = t.url || ''; } else { delete t.url; t.payload = t.payload || B.payloadFor(t.title); }
-                        redraw();
+                        payload.value = t.payload ?? ''; url.value = t.url ?? ''; follow = follows();
+                        // Ang field lang ang pinapalitan: ang listahan (at ang focus nito) ay naiiwan.
+                        const next = valueCell();
+                        value.replaceWith(next); value = next;
+                        refresh();
                     });
                     parts.push(cell('Type', type));
                 }
-                parts.push(t.type === 'web_url' ? cell('Link (https://)', url) : cell('Payload', payload));
+                parts.push(value);
                 const remove = el('button', {type: 'button', class: 'text-xs text-red-700 hover:underline', text: key === 'buttons' ? 'Remove button' : 'Remove quick reply'});
-                remove.addEventListener('click', () => { it[key].splice(k, 1); if (!it[key].length) delete it[key]; redraw(); });
+                remove.addEventListener('click', () => {
+                    const at = (it[key] || []).indexOf(t);
+                    if (at < 0) return; // naalis na ito
+                    it[key].splice(at, 1); if (!it[key].length) delete it[key];
+                    removed();
+                });
                 return el('div', {class: 'flex flex-wrap items-end gap-2 min-w-0'}, [...parts, remove]);
             };
             const taps = (it, i) => {
-                const box = el('div', {class: 'min-w-0 space-y-1 sm:col-span-2'});
-                const draw = () => {
-                    const rows = [...(it.buttons || []).map((b, k) => tapRow(it, 'buttons', b, k, draw)), ...(it.quick_replies || []).map((q, k) => tapRow(it, 'quick_replies', q, k, draw))];
-                    const cb = B.canAddButton(it), cq = B.canAddQuick(c.items, i);
-                    const addB = el('button', {type: 'button', class: 'cb-btn cb-btn-sm' + (it.type === 'image' ? ' hidden' : ''), text: '+ Button', title: cb.why || null, disabled: !cb.ok});
-                    const addQ = el('button', {type: 'button', class: 'cb-btn cb-btn-sm', text: '+ Quick reply', title: cq.why || null, disabled: !cq.ok});
-                    addB.addEventListener('click', () => { (it.buttons = it.buttons || []).push({title: '', type: 'postback', payload: '', id: B.newId()}); draw(); });
-                    addQ.addEventListener('click', () => { (it.quick_replies = it.quick_replies || []).push({title: '', payload: '', id: B.newId()}); draw(); });
+                const box = el('div', {class: 'min-w-0 space-y-1 sm:col-span-2', role: 'group', 'aria-label': 'Buttons and quick replies', tabindex: '-1'});
+                const addB = el('button', {type: 'button', class: 'cb-btn cb-btn-sm', text: '+ Button'});
+                const addQ = el('button', {type: 'button', class: 'cb-btn cb-btn-sm', text: '+ Quick reply'});
+                const info = el('div', {class: 'space-y-1'});
+                // Ang mga limit at paalala ngayon, sa parehong mga button.
+                const refresh = () => {
+                    const cb = B.canAddButton(it), cq = B.canAddQuick(c.items, i), any = (it.buttons || []).length + (it.quick_replies || []).length;
+                    addB.disabled = !cb.ok; addB.title = cb.why || ''; addB.classList.toggle('hidden', it.type === 'image');
+                    addQ.disabled = !cq.ok; addQ.title = cq.why || '';
                     const notes = B.notes(c.items, i).map(t => el('p', {class: 'text-xs text-red-700', text: t}));
                     const why = [cb, cq].filter(x => !x.ok && x.why && !(it.type === 'image' && x === cb)).map(x => el('p', {class: 'text-xs text-slate-500', text: x.why}));
-                    const warn = rows.length && textOnly.length ? el('p', {class: 'text-xs text-amber-700', text: 'Botcake pages get the text only (no buttons or quick replies): ' + textOnly.join(', ')}) : null;
-                    box.replaceChildren(...[...rows, el('div', {class: 'flex flex-wrap gap-2'}, [addB, addQ]), ...(rows.length || it.type === 'image' ? [] : why), ...notes, warn].filter(Boolean));
+                    const warn = any && textOnly.length ? el('p', {class: 'text-xs text-amber-700', text: 'Botcake pages get the text only (no buttons or quick replies): ' + textOnly.join(', ')}) : null;
+                    info.replaceChildren(...[...(any || it.type === 'image' ? [] : why), ...notes, warn].filter(Boolean));
+                    info.classList.toggle('hidden', !info.firstElementChild);
                     tapNotes();
                 };
+                const bar = el('div', {class: 'flex flex-wrap gap-2'}, [addB, addQ]);
+                // Pagkatapos ng Remove, ang focus ay nasa grupo: ang Enter na nakadiin pa ay walang napipindot o naisusulat.
+                const removed = () => { draw(); box.focus({preventScroll: true}); };
+                const draw = () => {
+                    const rows = [...(it.buttons || []).map(b => tapRow(it, 'buttons', b, refresh, removed)), ...(it.quick_replies || []).map(q => tapRow(it, 'quick_replies', q, refresh, removed))];
+                    box.replaceChildren(...rows, bar, info);
+                    refresh();
+                    return rows;
+                };
+                // Ang limit ay sinusuri ulit sa mismong click; ang focus ay sa title ng bago.
+                const add = (can, push) => {
+                    if (!can().ok) return refresh();
+                    push();
+                    draw().pop().querySelector('input').focus();
+                };
+                addB.addEventListener('click', () => add(() => B.canAddButton(it), () => (it.buttons = it.buttons || []).push({title: '', type: 'postback', payload: '', id: B.newId()})));
+                addQ.addEventListener('click', () => add(() => B.canAddQuick(c.items, i), () => (it.quick_replies = it.quick_replies || []).push({title: '', payload: '', id: B.newId()})));
                 box.draw = draw;
+                box.refresh = refresh;
                 draw();
                 return box;
             };
@@ -736,11 +771,10 @@
                 sync();
                 const tapsBox = taps(it, i), typeNote = el('p', {class: 'text-xs text-amber-700 sm:col-span-2'});
                 const text = input({tag: 'textarea', rows: 3, maxlength: 2000}, it.value);
-                text.addEventListener('change', () => tapsBox.draw());
                 return el('div', {class: 'grid gap-2 sm:grid-cols-[8rem_1fr]'}, [
                     label('Type', bind(el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'}, [el('option', {value: 'text', text: 'Text', selected: it.type !== 'image'}), el('option', {value: 'image', text: 'Image link', selected: it.type === 'image'})]), v => { typeNote.textContent = B.setType(it, v); tapsBox.draw(); })),
                     // Ang text na may button ay hanggang 640 letra sa Messenger.
-                    label('Text or image link (variables allowed)', bind(text, v => { const w = B.clampText(it, v); if (w !== v) text.value = w; it.value = w; sync(); })),
+                    label('Text or image link (variables allowed)', bind(text, v => { const w = B.clampText(it, v); if (w !== v) text.value = w; it.value = w; sync(); tapsBox.refresh(); })),
                     note, box, typeNote, tapsBox,
                 ]);
             };

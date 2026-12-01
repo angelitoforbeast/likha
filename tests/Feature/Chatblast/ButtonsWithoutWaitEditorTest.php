@@ -492,6 +492,21 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
         $this->assertEquals(['title' => 'Order po', 'type' => 'postback', 'payload' => 'ORDER_PO', 'id' => 'ordr0001'], $out['button']);
     }
 
+    public function test_S_338_11_4_b_the_payload_follows_the_title_by_the_same_rule_as_before(): void
+    {
+        $out = $this->editor($this->typing(), self::MOUSE . <<<'JS'
+            E.edit('n2');
+            const out = {}, title = v => { write(field('Button title'), v); leave(); return field('Payload').value; }, payload = v => { write(field('Payload'), v); leave(); };
+            out.follows = title('Bili na');
+            payload('MINE'); out.own = title('Order po');
+            payload(''); out.emptied = title('Sige po');
+            payload('OTHER'); payload('SIGE_PO'); out.same = title('Tara na');
+            return out;
+            JS);
+
+        $this->assertSame(['follows' => 'BILI_NA', 'own' => 'MINE', 'emptied' => 'SIGE_PO', 'same' => 'TARA_NA'], $out);
+    }
+
     public function test_S_338_11_5_one_click_never_adds_or_removes_twice_even_on_a_control_that_is_gone(): void
     {
         $out = $this->editor($this->typing(), self::MOUSE . <<<'JS'

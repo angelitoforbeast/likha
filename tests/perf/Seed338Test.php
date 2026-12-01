@@ -53,6 +53,10 @@ class Seed338Test extends ChatblastTestCase
             // Saved before buttons had ids.
             'Made-up flow 4 (old)' => [[$start, $send('n2', 400, 48, [$text('An old made-up question', ['buttons' => [['title' => 'Yes', 'type' => 'postback', 'payload' => 'YES'], ['title' => 'No', 'type' => 'postback', 'payload' => 'NO']]])],
                 ['wait' => true]), $end('n3', 752, 48)], [$edge('n1', 'next', 'n2'), $edge('n2', 'reply', 'n3')]],
+            // For the clicks right after typing; browser338.mjs never saves these two.
+            'Made-up flow 5 (typing)' => [[$start, $send('n2', 400, 48, [$text('Pick one', ['buttons' => [$b('One', 'one00001'), $b('Shop', 'shop0001', 'web_url')]]),
+                $text('Pick a size', ['quick_replies' => [['title' => 'Small', 'payload' => 'SMALL', 'id' => 'small001']]])])], [$edge('n1', 'next', 'n2')]],
+            'Made-up flow 6 (text only)' => [[$start, $send('n2', 400, 48, [$text('Hello!')])], [$edge('n1', 'next', 'n2')]],
         ];
         foreach ($flows as $name => [$nodes, $edges]) {
             $flow = ChatbotFlow::create(['name' => $name, 'graph' => FlowGraph::clean(['nodes' => $nodes, 'edges' => $edges])]);
@@ -60,6 +64,6 @@ class Seed338Test extends ChatblastTestCase
         }
         // A made-up Botcake page uses flow 1: the form says that it gets the text only.
         app(PageSettings::class)->set('Made-up Botcake Page', 'chatbot', 'flow_id', '1', false, null, true);
-        $this->assertSame(4, ChatbotFlow::count());
+        $this->assertSame(6, ChatbotFlow::count());
     }
 }
