@@ -174,9 +174,19 @@
     </div>
 </div>
 
+@php
+    // Spec 348: ang page na ito lang ang humihingi ng maliit na unang data, at kapag narito lang ang lahat ng kailangan para
+    // makuha ang mga value kapag binuksan ang row. Kung may kulang (hal. magkahalong luma at bagong file), buong data.
+    $later = \Illuminate\Support\Facades\Route::has('page-settings.values')
+        && method_exists(\App\Http\Controllers\PageSettingController::class, 'values')
+        && method_exists(\App\Services\PageSettingsGrid::class, 'values') && method_exists(\App\Services\PageSettingsGrid::class, 'first');
+    $first = $later ? app(\App\Services\PageSettingsGrid::class)->first($grid) : $grid;
+    $valuesUrl = $later ? route('page-settings.values') : '';
+@endphp
 <script>
 (function () {
-    const initial = @json($grid);
+    const initial = @json($first);
+    const VALUES_URL = @json($valuesUrl);
     const box = document.getElementById('grid');
     const table = document.getElementById('grid-table');
     const url = box.dataset;
@@ -195,6 +205,17 @@
     const open = new Set(); // mga page na bukas ang detalye: nasa labas ng render(), kaya hindi nagsasara sa poll o filter
 
     const cellId = (pk, key) => pk + '|' + key;
+
+    // Spec 348: ang mga value ng chatbot ay hinihingi kapag binuksan ang row. Ang cell na hindi pa naka-load ay hindi blangko:
+    // hindi ito nabubuksan, nabubura o nase-save. Kahit nawala ang marka nito, ang cell na walang text ay hindi naka-load.
+    const unloaded = c => !!c && (c.unloaded === true || typeof c.value !== 'string');
+    const NOT_LOADED = 'Not saved: this value isn\'t loaded.';
+    const loads = new Map(); // page key → {failed, why}: ang paghingi na tumatakbo, o ang huling pumalya
+    const waitText = r => loads.get(r.key)?.failed ? 'couldn\'t load' : 'loading…';
+    // Ang huling pagbabago ng bawat cell ng chatbot, para hindi ito mapalitan ng poll na mas naunang nagsimula.
+    const stamps = new Map();
+    let tick = 0;
+    const stamp = (pk, key) => { if (key.startsWith('chatbot.')) stamps.set(cellId(pk, key), ++tick); };
 
     function el(tag, attrs = {}, children = []) {
         const e = document.createElement(tag);
@@ -565,7 +586,7 @@
         const mark = el('span', {class: 'block text-xs'});
         put(td, select, mark);
         select.focus();
-        editing = {pk: row.key, key: col.key, td, input: select, mark, original, secret: false, timer: null};
+        editing = {pk: row.key, key: col.key, td, input: select, mark, original, secret: false, timer: null, was: row.cells[col.key]};
 
         select.addEventListener('change', () => {
             if (select.value !== TYPE_ID) { finishEdit(true); refocus(row.key, col.key); return; }
@@ -602,11 +623,11 @@
             return;
         }
         // Walang laman at nae-edit: maliit na "+ set" para makitang mapipindot (dashed outline sa hover).
-        const empty = !col.readonly && !(cell && cell.value !== '');
+        const wait = unloaded(cell), empty = !wait && !col.readonly && !(cell && cell.value !== '');
         td.classList.toggle('empty', empty);
         put(td,
-            empty ? el('span', {class: 'text-xs text-gray-400', text: '+ set'}) : el('span', {class: 'font-mono break-all', text: cell ? cell.value : ''}),
-            !empty && col.key === FIELD_KEY ? fieldName(row, String(cell.value)) : null,
+            wait ? el('span', {class: 'text-xs text-gray-400', text: waitText(row)}) : empty ? el('span', {class: 'text-xs text-gray-400', text: '+ set'}) : el('span', {class: 'font-mono break-all', text: cell ? cell.value : ''}),
+            !wait && !empty && col.key === FIELD_KEY ? fieldName(row, String(cell.value)) : null,
             mark ? el('span', {class: 'ml-1 text-xs ' + mark.cls, title: mark.title || '', text: mark.text}) : null,
             mark && mark.title ? el('div', {class: 'text-xs text-red-600', text: mark.title}) : null,
             col.readonly ? null : el('button', {class: 'hist ml-1 text-xs text-gray-400 hover:text-gray-700', type: 'button', title: 'History', text: '⋯'}),
@@ -723,6 +744,7 @@
 
     function detailTr(r) {
         const other = inGroup('other');
+        loadValues(r);
         return el('tr', {class: 'detail bg-gray-50', 'data-detail': r.key}, el('td', {class: 'px-4 py-2 border-b text-xs', colspan: String(WIDTHS.length)}, [
             el('div', {class: 'grid grid-cols-3 gap-4'}, [
                 el('div', {}, [el('div', {'data-detail-flows': ''}, detailFlows(r)), ...otherFlows(r)]),
@@ -732,6 +754,7 @@
             ]),
             el('div', {class: 'mt-2'}, [
                 el('div', {class: 'font-semibold text-gray-600', text: 'Other keys'}),
+                valuesBox(r),
                 other.length ? el('div', {class: 'grid grid-cols-2 gap-x-4'}, other.map(c => line(r, c, 'w-40')))
                     : el('div', {class: 'text-gray-400', text: 'None (use + Column).'}),
             ]),
@@ -792,9 +815,105 @@
     }
 
     function toggle(pk) {
-        if (open.has(pk)) open.delete(pk); else open.add(pk);
+        if (open.has(pk)) open.delete(pk);
+        else {
+            open.add(pk);
+            if (loads.get(pk)?.failed) loads.delete(pk); // ang pagbukas ulit ay panibagong paghingi
+        }
         render();
         table.querySelector(`.toggle[data-pk="${CSS.escape(pk)}"]`)?.focus();
+    }
+
+    // ---- ang mga value ng chatbot ng isang bukas na row (spec 348) ----
+
+    const VALUES_LIMIT_MS = 60000;
+    const left = r => Object.keys(r.cells).filter(k => unloaded(r.cells[k]));
+
+    // Ang mga cell ng sagot, o null kapag hindi ito ang sagot para sa page na ito o may hindi buong cell.
+    function valuesOf(r, data, asked) {
+        const cells = data?.cells;
+        if (String(data?.page) !== String(r.key) || !cells || typeof cells !== 'object' || Array.isArray(cells)) return null;
+        return asked.every(k => !Object.hasOwn(cells, k) || (cells[k] && typeof cells[k] === 'object' && !unloaded(cells[k]))) ? cells : null;
+    }
+
+    // Isang paghingi lang sa bawat page. Ang pumalya ay hindi inuulit nang kusa: Retry, o buksan ulit ang row.
+    async function loadValues(r, again = false) {
+        const last = loads.get(r.key), asked = new Map(left(r).map(k => [k, r.cells[k]]));
+        if (!asked.size || (last && !(last.failed && again))) return;
+        const load = {failed: false, why: ''}, ctl = new AbortController();
+        const fail = why => { Object.assign(load, {failed: true, why}); paintValues(r); };
+        loads.set(r.key, load);
+        paintValues(r);
+        const limit = setTimeout(() => { if (loads.get(r.key) === load) fail('No answer'); ctl.abort(); }, VALUES_LIMIT_MS);
+        let cells = null, why = 'No connection';
+        try {
+            const res = await fetch(VALUES_URL + '?' + new URLSearchParams({page_name: r.name}), {headers: {'Accept': 'application/json'}, cache: 'no-store', signal: ctl.signal});
+            why = res.status === 200 ? 'The answer can\'t be read' : 'HTTP ' + res.status;
+            const data = await res.json();
+            if (res.status === 200) cells = valuesOf(r, data, [...asked.keys()]);
+            else if (typeof data?.error === 'string') why += ': ' + data.error;
+        } catch (err) { /* couldn't load */ }
+        clearTimeout(limit);
+        if (load.failed || loads.get(r.key) !== load) return; // lampas na sa oras, o may mas bagong paghingi: luma ang sagot na ito
+        if (!cells) { fail(why); return; }
+        // Pinupunan lang ang mismong cell na hindi pa naka-load nang humingi: ang binago, na-save o na-clear mula noon ay ibang
+        // object na o wala na. Ang sagot ay hindi kailanman nagpapablangko ng cell.
+        for (const [k, was] of asked) {
+            if (r.cells[k] === was && Object.hasOwn(cells, k)) { r.cells[k] = cells[k]; stamp(r.key, k); }
+        }
+        if (left(r).length) Object.assign(load, {failed: true, why: 'Some values are missing from the answer'}); else loads.delete(r.key);
+        paintValues(r, [...asked.keys()]);
+    }
+
+    // Ang mga cell na ito lang, ang linya sa itaas nila, at ang "Now" ng history ang binabago; walang render(), kaya hindi
+    // nagagalaw ang ine-edit, ang focus, ang hinahanap at ang scroll.
+    function paintValues(r, keys = left(r)) {
+        if (!left(r).length && loads.get(r.key)?.failed) loads.delete(r.key); // naibigay na ng poll ang lahat
+        const tr = table.querySelector(`tr[data-detail="${CSS.escape(r.key)}"]`);
+        if (tr) {
+            // Ang may focus na nakikita sa grid (hal. ang tina-type) ay hindi gumagalaw kapag humaba ang row sa itaas nito.
+            const used = document.activeElement, view = box.getBoundingClientRect(), at = box.contains(used) ? used.getBoundingClientRect() : null;
+            for (const td of tr.querySelectorAll('.cell')) {
+                const col = keys.includes(td.dataset.key) && columns.find(c => c.key === td.dataset.key);
+                if (col && !(editing && editing.td === td)) paintKeep(td, r, col);
+            }
+            const line = tr.querySelector('[data-values]');
+            if (line) valuesLine(line, r);
+            if (at && at.bottom > view.top && at.top < view.bottom) box.scrollTop += used.getBoundingClientRect().top - at.top;
+        }
+        if (historyOf && historyOf.wait && historyOf.pk === r.key && keys.includes(historyOf.key)) historyNow(historyOf.pk, historyOf.key);
+    }
+
+    // Gaya ng paint(), pero hindi inaalis ang ⋯, dahil mawawala ang focus nito.
+    function paintKeep(td, row, col) {
+        const keep = td.querySelector('.hist'), next = cellEl(row, col);
+        if (!keep) { paint(td, row, col); return; }
+        td.title = next.title;
+        td.className = next.className;
+        for (const n of [...td.childNodes]) if (n !== keep) n.remove();
+        keep.before(...[...next.childNodes].filter(n => !n.classList?.contains('hist')));
+    }
+
+    function valuesBox(r) {
+        if (!left(r).length) return null;
+        const again = el('button', {type: 'button', class: 'ml-2 text-blue-700 hover:underline', text: 'Retry'});
+        const box = el('div', {'data-values': '', role: 'status'}, [el('span', {}), again]);
+        again.addEventListener('click', () => loadValues(r, true));
+        // May antala: ang pag-alis ng Retry ay hindi dapat maglipat ng pinipindot.
+        again.addEventListener('blur', () => setTimeout(() => { if (box.isConnected) valuesLine(box, r); }, 500));
+        valuesLine(box, r);
+        return box;
+    }
+
+    // Ang Retry na may focus ay nananatili hanggang umalis ang focus dito.
+    function valuesLine(box, r) {
+        const load = loads.get(r.key), again = box.querySelector('button'), text = box.querySelector('span');
+        const stay = document.activeElement === again, failed = !!load?.failed;
+        if (!left(r).length && !stay) { box.remove(); return; }
+        text.textContent = 'Chatbot values: ' + (!left(r).length ? 'loaded' : failed ? 'couldn\'t load (' + load.why + ')' : 'loading…');
+        text.className = failed ? 'text-red-600' : 'text-gray-500';
+        again.classList.toggle('hidden', !failed && !stay);
+        again.setAttribute('aria-disabled', String(!failed));
     }
 
     // Kapareho ng BotcakeSyncAll::summary(): bilang kada uri ng susunod na sync.
@@ -919,6 +1038,7 @@
 
     // typing: ang text input kahit flow ID o message field ("Type an ID…").
     function startEdit(td, row, col, typing = false) {
+        if (unloaded(row.cells[col.key])) { notice(col.label + (loads.get(row.key)?.failed ? ' couldn\'t load. Use Retry.' : ' isn\'t loaded yet.'), 'text-amber-700'); return; } // save guard 1
         if (editing) {
             finishEdit(true);
             // Kung nabuo ulit ang table, ang bagong td ng parehong cell ang gagamitin.
@@ -926,7 +1046,7 @@
         }
         const cell = row.cells[col.key];
         const secret = col.secret || !!(cell && cell.secret);
-        const original = secret ? '' : (cell ? cell.value : '');
+        const original = secret || unloaded(cell) ? '' : (cell ? cell.value : '');
         if (PICK_KEYS.includes(col.key) && !secret && !typing) return startPick(td, row, col, original);
         const input = el('input', {class: 'w-full border border-blue-500 rounded px-1 font-mono', autocomplete: 'off',
             placeholder: secret ? 'new value (blank = no change)' : ''});
@@ -936,7 +1056,7 @@
         if (col.key === 'order_encode.mode') mark.textContent = 'off or shadow. Use the Encode order step in the flow instead of live.';
         put(td, input, mark);
         input.focus();
-        editing = {pk: row.key, key: col.key, td, input, mark, original, secret, timer: null};
+        editing = {pk: row.key, key: col.key, td, input, mark, original, secret, timer: null, was: cell};
 
         input.addEventListener('input', () => {
             clearTimeout(editing.timer);
@@ -962,6 +1082,7 @@
         if ('server' in ed) {
             const row = rows.get(ed.pk);
             if (ed.server) row.cells[ed.key] = ed.server; else delete row.cells[ed.key];
+            stamp(ed.pk, ed.key);
         }
         editing = null;
         if (doSave) save(ed, true);
@@ -984,10 +1105,22 @@
     }
     // clear-ask:end
 
+    // Dito lang ipinapadala ang bawat save at clear. Ang cell na hindi naka-load, ngayon o nang buksan ang editor o history (was),
+    // ay hindi kailanman ipinapadala, kahit pumalya ang ibang pagsusuri.
+    function sendCell(row, was, body) {
+        if (unloaded(was) || unloaded(row.cells[body.provider + '.' + body.key])) throw new Error(NOT_LOADED); // save guard 4
+        return fetch(url.cellUrl, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf},
+            body: JSON.stringify(body),
+        });
+    }
+
     async function save(ed, leaving = false) {
         const value = ed.input.value.trim();
         if (value === ed.original.trim() && !(ed.secret && value !== '')) return;
         const row = rows.get(ed.pk), col = columns.find(c => c.key === ed.key);
+        if (unloaded(ed.was) || unloaded(row.cells[ed.key])) { notice(NOT_LOADED, 'text-red-600'); return; } // save guard 2
         // Cancel: ang lumang value ang naiiwan sa cell (hindi nagalaw ang row.cells), walang request.
         const body = cellBody(row, col, row.cells[ed.key], value, ed.secret, leaving, q => confirm(q));
         if (!body) return;
@@ -1000,11 +1133,7 @@
         repaint(ed.pk, ed.key);
 
         try {
-            const res = await fetch(url.cellUrl, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf},
-                body: JSON.stringify(body),
-            });
+            const res = await sendCell(row, ed.was, body);
             const data = await res.json().catch(() => ({}));
             // Huling dumating ang sagot ng mas lumang save (hal. mabagal na Botcake): ang mas bagong save ang masusunod.
             if (saveSeq.get(id) !== seq) return;
@@ -1012,6 +1141,7 @@
                 marks.set(id, {text: '!', cls: 'text-red-600', title: data.error || data.message || ('Not saved (' + res.status + ')')});
             } else {
                 if (data.cell) row.cells[ed.key] = data.cell; else delete row.cells[ed.key];
+                stamp(ed.pk, ed.key);
                 delete ed.server; // mas bago ang naisave kaysa sa itinabing value mula sa poll
                 applyCells(row, data.cells);
                 if (ed.key === 'botcake.page_id' || ed.key === 'botcake.token') {
@@ -1031,7 +1161,7 @@
             }
         } catch (err) {
             if (saveSeq.get(id) !== seq) return;
-            marks.set(id, {text: '!', cls: 'text-red-600', title: 'No connection: not saved.'});
+            marks.set(id, {text: '!', cls: 'text-red-600', title: err.message === NOT_LOADED ? NOT_LOADED : 'No connection: not saved.'});
         }
         if (needsRender && !editing) render(); else paintedBy(ed.key).forEach(k => repaint(ed.pk, k));
     }
@@ -1040,12 +1170,17 @@
 
     async function poll() {
         if (document.hidden) return;
+        const started = tick;
+        let held = false;
         try {
             const res = await fetch(url.gridUrl + '?since=' + encodeURIComponent(since), {headers: {'Accept': 'application/json'}});
             if (!res.ok) return;
             const data = await res.json();
             let structure = false;
             for (const c of data.cells) {
+                // Nagbago na ang cell pagkatapos magsimula ng poll na ito (spec 348), kaya maaaring mas luma ang sagot: nilalaktawan,
+                // at hindi iniuusad ang since, kaya itatanong ulit ito ng susunod na poll at walang nawawala.
+                if ((stamps.get(cellId(c.page, c.key)) || 0) > started) { held = true; continue; }
                 structure = ensureRow(c.page, c.name) || structure;
                 if (DETAIL_KEY.test(c.key)) {
                     // Hindi sariling column: iginuguhit sa loob ng cell ng flow o template.
@@ -1054,6 +1189,8 @@
                 }
                 if (c.cell) structure = ensureColumn(c.key, c.cell.secret) || structure;
                 const row = rows.get(c.page);
+                const wait = unloaded(row.cells[c.key]);
+                stamp(c.page, c.key);
                 if (editing && editing.pk === c.page && editing.key === c.key) {
                     // Itatabi; ilalapat pagkatapos ng edit kung walang bagong value na nai-save.
                     editing.server = c.cell;
@@ -1062,6 +1199,7 @@
                 if (c.cell) row.cells[c.key] = c.cell; else delete row.cells[c.key];
                 row.info.botcake = !!(row.cells['botcake.page_id'] && row.cells['botcake.token']);
                 if (!structure) { paintedBy(c.key).forEach(k => repaint(c.page, k)); refreshActions(c.page); }
+                if (wait) paintValues(row, [c.key]);
             }
             for (const [pk, info] of Object.entries(data.info || {})) {
                 const row = rows.get(pk);
@@ -1069,7 +1207,7 @@
                 Object.assign(row.info, info);
                 refreshInfo(pk);
             }
-            since = data.now;
+            if (!held) since = data.now;
             document.getElementById('sync-lock').classList.toggle('hidden', !data.sync_lock);
             document.getElementById('sync-lock-since').textContent = data.sync_lock || '';
             showSyncAll(data.sync_all);
@@ -1149,37 +1287,46 @@
 
     // ---- history ----
 
-    async function openHistory(pk, key) {
+    let historyOf = null; // {pk, key, wait}: ang nakabukas na history; wait = hindi pa naka-load ang value nito nang iguhit
+
+    // Ang "Now" at ang Clear. Kapag hindi pa naka-load ang value: ang kalagayan lang, walang Clear.
+    function historyNow(pk, key) {
         const row = rows.get(pk), col = columns.find(c => c.key === key);
-        const panel = document.getElementById('history');
-        document.getElementById('history-title').textContent = row.name + ' · ' + col.label;
         const cur = row.cells[key];
         const current = document.getElementById('history-current');
+        historyOf = {pk, key, wait: unloaded(cur)};
+        const shown = unloaded(cur) ? waitText(row) : cur ? cur.value : '(empty)';
+        let has = !!cur;
+        if (unloaded(cur)) has = false; // save guard 3
         put(current,
             el('div', {class: 'text-xs text-gray-500', text: 'Now'}),
-            el('div', {class: 'font-mono break-all', text: cur ? cur.value : '(empty)'}),
-            cur ? el('div', {class: 'text-xs text-gray-500', text: cur.by + ' · ' + cur.at}) : null,
-            cur ? el('button', {class: 'mt-1 text-xs text-red-600 hover:underline', type: 'button', id: 'history-clear', text: 'Clear the value'}) : null,
+            el('div', {class: 'font-mono break-all', text: shown}),
+            has ? el('div', {class: 'text-xs text-gray-500', text: cur.by + ' · ' + cur.at}) : null,
+            has ? el('button', {class: 'mt-1 text-xs text-red-600 hover:underline', type: 'button', id: 'history-clear', text: 'Clear the value'}) : null,
         );
-        const list = document.getElementById('history-list');
-        list.replaceChildren(el('li', {class: 'text-gray-400', text: 'Loading…'}));
-        panel.classList.remove('hidden');
-
         const clear = document.getElementById('history-clear');
         if (clear) clear.addEventListener('click', async () => {
+            if (unloaded(cur) || unloaded(row.cells[key])) { notice(NOT_LOADED, 'text-red-600'); return; } // save guard 5
             if (!confirm('Clear ' + col.key + ' of ' + row.name + '?')) return;
-            const res = await fetch(url.cellUrl, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf},
-                body: JSON.stringify({page_name: row.name, provider: col.provider, key: col.name, clear: true}),
-            });
+            const res = await sendCell(row, cur, {page_name: row.name, provider: col.provider, key: col.name, clear: true});
             const data = await res.json().catch(() => ({}));
             if (!res.ok) { notice(data.error || 'Not cleared.', 'text-red-600'); return; }
+            stamp(pk, key);
             delete row.cells[key];
             applyCells(row, data.cells);
             render();
             openHistory(pk, key);
         });
+    }
+
+    async function openHistory(pk, key) {
+        const row = rows.get(pk), col = columns.find(c => c.key === key);
+        const panel = document.getElementById('history');
+        document.getElementById('history-title').textContent = row.name + ' · ' + col.label;
+        historyNow(pk, key);
+        const list = document.getElementById('history-list');
+        list.replaceChildren(el('li', {class: 'text-gray-400', text: 'Loading…'}));
+        panel.classList.remove('hidden');
 
         const q = new URLSearchParams({page_name: row.name, provider: col.provider, key: col.name});
         const res = await fetch(url.historyUrl + '?' + q, {headers: {'Accept': 'application/json'}});
@@ -1197,7 +1344,7 @@
     guide.addEventListener('click', e => { if (e.target === guide) guide.classList.add('hidden'); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') guide.classList.add('hidden'); });
 
-    const closeHistory = () => document.getElementById('history').classList.add('hidden');
+    const closeHistory = () => { document.getElementById('history').classList.add('hidden'); historyOf = null; };
     document.getElementById('history-close').addEventListener('click', closeHistory);
     document.getElementById('history').addEventListener('click', e => { if (e.target.id === 'history') closeHistory(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('history').classList.contains('hidden')) closeHistory(); });
