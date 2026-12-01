@@ -545,6 +545,7 @@ class PagesScreenPartsTest extends PagesScreenTestCase
             T.$('bar-save').click();
             await T.settle();
             await T.one('/chatbot/cells').answer({saved: 1, unchanged: 0, skipped: 0, pages: 1, undo: []});
+            toggle().click(); // opens the list that Escape closed: nothing in a closed list can take the focus
             T.button('Check again', T.row('A')).focus();
             await T.one('/chatbot/data').answer(list('A', 'Z'));
             await T.advance(50);

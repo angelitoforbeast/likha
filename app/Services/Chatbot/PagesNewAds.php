@@ -12,8 +12,9 @@ use Throwable;
 /**
  * Ang bilang ng bagong ad ng ilang page, hiwalay sa listahan ng /chatbot/pages (spec 337): parehong kuwenta at cache ng
  * AdGroups::newUnassigned(), walang sariling cache ng bilang, at walang tawag sa labas. Isang proseso kada page (lock,
- * walang hintay), walang bagong page pagkatapos ng START_SECONDS, at PAGE_SECONDS ang lahat ng basa ng database ng isang
- * page. Ang lumampas ay "failed" at hindi inuulit nang SLOW_SECONDS. Ang palya ng lock o cache ay "failed", hindi
+ * walang hintay), walang bagong page pagkatapos ng START_SECONDS (maliban sa una ng request: kahit gaano kabagal ang
+ * preload(), nagsisimula ito, kaya may natatapos ang bawat request maliban kung naka-lock o pumalya ang una), at
+ * PAGE_SECONDS ang lahat ng basa ng database ng isang page. Ang lumampas ay "failed" at hindi inuulit nang SLOW_SECONDS. Ang palya ng lock o cache ay "failed", hindi
  * kuwenta nang walang lock.
  */
 class PagesNewAds
@@ -55,7 +56,7 @@ class PagesNewAds
             return array_fill_keys($pages, ['status' => 'failed']);
         }
         $out = [];
-        foreach ($pages as $page) $out[$page] = $this->clock() - $start >= self::START_SECONDS ? ['status' => 'pending'] : $this->page($page);
+        foreach ($pages as $page) $out[$page] = $this->clock() - $start >= self::START_SECONDS && $out !== [] ? ['status' => 'pending'] : $this->page($page);
 
         return $out;
     }

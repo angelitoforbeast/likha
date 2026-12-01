@@ -647,7 +647,13 @@
                 return run;
             };
             const queue = me => { if (me === run && me.adsDone && !me.pumping && !state.hold && !me.queued && state.checks === 'ok') { me.queued = true; d.queue(); } };
-            const hold = value => { if (state.hold !== value) { state.hold = value; d.changed('hold'); } };
+            // Ang bagong hold ay nagpapahinto sa tumatakbong pila (changed), at pagkatapos nito ay puwede ang isang bago.
+            const hold = value => {
+                if (state.hold === value) return;
+                state.hold = value;
+                if (value && run) run.queued = false;
+                d.changed('hold');
+            };
             /** Isang request, hanggang limit ang hintay (late: naubos ito). null: hindi na ito ang kasalukuyang takbo. */
             async function ask(me, part, pages, limit) {
                 const one = new AbortController(), stop = () => one.abort();
@@ -762,12 +768,15 @@
                     state.loading = true;
                     d.changed('loading');
                 },
-                /** Pumalya ang bagong load: ang naiwang Calculating... ay Unavailable na may Retry. $lacking: may page na walang Check. */
-                lost(lacking) {
+                /**
+                 * Pumalya ang bagong load: ang naiwang Calculating... ay Unavailable na may Retry. lacking: may page na walang
+                 * Check; noCount: ang mga Ad-based na page na walang bilang (hal. ginawang Ad-based habang nagre-reload).
+                 */
+                lost(lacking, noCount = []) {
                     if (!state.later) return;
                     Object.assign(fresh(), {started: true, adsDone: true});
                     for (const p of ['stats', 'checks']) if (state[p] === 'wait' || (p === 'checks' && lacking)) state[p] = 'failed';
-                    for (const p of state.ads.keys()) state.ads.set(p, 'failed');
+                    for (const p of [...state.ads.keys(), ...noCount]) state.ads.set(p, 'failed');
                     for (const p of ['stats', 'checks']) d.changed(p);
                     d.changed('new_ads', [...state.ads.keys()]);
                 },
@@ -796,7 +805,16 @@
                     if (run.started) pump(run);
                     return true;
                 },
-                drop(page) { run?.jobs.delete(page); state.ads.delete(page); },
+                /** Ginawang Page-based ng tao ang page. Kapag wala nang page na naghihintay o pumalya, wala nang i-re-Retry sa new ads. */
+                drop(page) {
+                    run?.jobs.delete(page);
+                    state.ads.delete(page);
+                    if (!state.ads.size) {
+                        state.again.delete('new_ads');
+                        if (state.hold === 'retry') { hold(null); if (run) queue(run); }
+                    }
+                    d.changed('new_ads', [page]);
+                },
             };
         },
     };
@@ -806,6 +824,10 @@
     // Bawat load() ay may numero: ang huling sagot ng mas lumang load (listahan, bahagi, Check, mali, ulit) ay hindi ginagamit.
     let loadNo = 0, loading = null;
     const mine = new Set(); // mga page na may Check na sinimulan ng tao sa load na ito: hindi ito pinapalitan ng naka-save
+    // Ang bawat pila ng kusang Check ay may numero, at ang pinakabago lang ang nagsisimula ng Check. autoChecked: ang mga page
+    // na kusa nang sinuri sa load na ito (isang beses lang bawat isa, pumalya man).
+    let queueNo = 0;
+    const autoChecked = new Set();
     const parts = ListParts.create({
         ask: (part, pages, signal) => fetch(url.extraUrl + '?part=' + part + pages.map(p => '&pages%5B%5D=' + encodeURIComponent(p)).join(''), {headers: {'Accept': 'application/json'}, signal})
             .then(async r => ({ok: r.ok, status: r.status, data: await r.json().catch(() => null)})),
@@ -830,6 +852,7 @@
         // Ang sariling cell lang ng bahagi ang pinipintura. Kapag may filter ang Check, sinasala ulit ang listahan, pero hindi
         // habang may nagta-type o may focus sa table (agStale: pagkatapos nito).
         changed(part, pages) {
+            if (part === 'hold' && parts.state.hold) queueNo++; // wala nang bagong Check mula sa tumatakbong pila
             if (part === 'new_ads') paintAds(pages);
             else if (part === 'loading') paintAds([...parts.state.ads.keys()]);
             else if (part === 'stats') { if (parts.state.stats === 'failed') rows.forEach(dropStats); paintStats(); }
@@ -846,15 +869,19 @@
         return loading = loadList(++loadNo);
     }
     async function loadList(n) {
-        let res, data;
-        const lost = () => parts.lost(rows.some(r => !checks.get(r.page)?.status));
+        let res = null, data;
+        const lost = () => parts.lost(rows.some(r => !checks.get(r.page)?.status), rows.filter(r => r.reply === 'ad' && !('ad_new' in r)).map(r => r.page));
         try {
             res = await fetch(url.dataUrl + '?first=1', {headers: {'Accept': 'application/json'}});
-            if (res.ok) data = await res.json();
+            if (res.ok) {
+                data = await res.json();
+                // Bago galawin ang anumang nasa page: ang sagot na hindi listahan ay pumalyang load.
+                if (!Array.isArray(data?.rows) || !Array.isArray(data?.columns)) throw new TypeError('The answer is not a list of pages.');
+            }
         } catch (e) {
             if (n !== loadNo) return loading;
             lost();
-            paintLost('The list could not be loaded: no connection. ' + (rows.length ? 'The values on screen may be old.' : 'Reload the page.'));
+            paintLost('The list could not be loaded' + (res ? '' : ': no connection') + '. ' + (rows.length ? 'The values on screen may be old.' : 'Reload the page.'));
             throw e;
         }
         if (n !== loadNo) return loading; // ang naghihintay sa load na ito ay naghihintay sa pinakabago
@@ -867,18 +894,24 @@
         // Ang Check ng lumang load ay hindi na hinihintay, maliban sa sinimulan ng tao (runCheck).
         for (const p of [...checking.keys()]) if (!mine.has(p)) checking.delete(p);
         for (const p of [...mine]) if (!checking.has(p)) mine.delete(p);
+        autoChecked.clear();
         checks.clear();
         for (const r of rows) if (r.check) checks.set(r.page, r.check);
         for (const p of [...kinds.keys()]) if (!rows.some(r => r.page === p)) kinds.delete(p);
         lateChange = true;
         // May later: kinukuha pa ang mga bahagi. Wala (lumang server habang nagre-release o nagre-revert): buo na ang sagot.
         const go = data.later === true ? parts.begin(rows.filter(r => r.reply === 'ad').map(r => r.page)) : parts.full();
-        render();
-        paintParts();
-        firstPages.clear(); // ang reload na ito ang hinihintay nila
         // Pagkatapos ng frame ng render: ang pila ay tumitingin kung aling row ang nasa screen (layout), at sa loob ng
-        // parehong task ay buong layout iyon ng bagong table, kasama ang render.
+        // parehong task ay buong layout iyon ng bagong table, kasama ang render. Inilalagay ito bago ang render(): kapag may
+        // tina-type sa isang cell, ang blur nito ay isa pang render sa loob nito, na may error (gaya ng dati), at ang error
+        // ay hindi dapat pumigil sa mga bahagi, sa mga linya nila o sa firstPages.
         requestAnimationFrame(() => setTimeout(() => { if (n === loadNo) go(); }));
+        try {
+            render();
+        } finally {
+            paintParts();
+            firstPages.clear(); // ang reload na ito ang hinihintay nila
+        }
     }
     async function runCheck(page, again = false, own = again) {
         const n = loadNo, run = {};
@@ -911,23 +944,39 @@
         if (hfOn.check) lateChange = true; // ang susunod na render ay maaaring mag-iba ng listahan
         checking.delete(page); paintCheck(page);
     }
-    // Ang pila ng load na ito: humihinto kapag may mas bago, at hindi na kinukuha ang sinusuri na ng tao.
+    // Ang pila ng load na ito: humihinto kapag may mas bagong load o pila o may hold, at hindi kinukuha ang page na sinuri o
+    // sinusuri na (ng tao o ng naunang pila). Tinitingnan ito bago ang bawat Check, hindi lang sa simula.
     function queueChecks() {
-        const n = loadNo;
-        return checkQueue(staleChecks(rows).filter(p => !mine.has(p)), p => n === loadNo ? runCheck(p) : null, nextCheck);
+        const n = loadNo, q = ++queueNo;
+        const free = p => n === loadNo && q === queueNo && !parts.state.hold && !mine.has(p) && !checking.has(p) && !autoChecked.has(p);
+        return checkQueue(staleChecks(rows).filter(free), p => {
+            if (!free(p)) return null;
+            autoChecked.add(p);
+            return runCheck(p);
+        }, nextCheck);
     }
     // list-load:end
     const pause = ms => new Promise(done => setTimeout(done, ms)), tick = () => performance.now();
     function paintLost(text) { $('list-lost').textContent = text; $('list-lost').classList.toggle('hidden', !text); }
     // Hindi ginagalaw ang listahan habang may nagta-type, may focus sa table, o nakapindot pa ang pointer (ang click ay
     // mapupunta sa ibang row o sa wala). Ang refilter() ay pagkatapos ng click: ang click ay kasunod ng pointerup.
-    let pressed = false;
+    // Sa touch, ang click ay huli sa pointerup: hinihintay ito, hanggang TAP_MS. Ang dragend at ang galaw na walang nakapindot
+    // na button ay tapos na ring pindot (walang pointerup ang drag, at ang binitawan sa labas ng window).
+    const TAP_MS = 350;
+    let pressed = false, tap = null;
     const busy = () => pressed || !!(editing || pe) || table.contains(document.activeElement);
     const refilter = () => setTimeout(() => { if (agStale && !busy()) { agStale = false; render(); } });
-    const released = () => { pressed = false; refilter(); };
+    const released = () => { clearTimeout(tap); tap = null; pressed = false; refilter(); };
     table.addEventListener('focusout', refilter);
-    document.addEventListener('pointerdown', () => { pressed = true; }, true);
-    document.addEventListener('pointerup', released, true);
+    document.addEventListener('pointerdown', () => { clearTimeout(tap); tap = null; pressed = true; }, true);
+    document.addEventListener('pointerup', e => {
+        if (e.pointerType !== 'touch') { released(); return; }
+        clearTimeout(tap);
+        tap = setTimeout(released, TAP_MS);
+    }, true);
+    document.addEventListener('click', () => { if (tap !== null) released(); }, true);
+    document.addEventListener('pointermove', e => { if (pressed && tap === null && e.buttons === 0) released(); }, true);
+    document.addEventListener('dragend', released, true);
     document.addEventListener('pointercancel', released, true);
     window.addEventListener('blur', released);
     function paintStats() { for (const entry of rowCache.values()) if (entry.nodes) paintVolatile(entry); }
@@ -1112,12 +1161,18 @@
     // susunod na render ang tumitingin kung mag-iiba ang mga page na sakop ng napili; kung oo, inaalis ang napili (hindi ang
     // mga naka-tick na page). Ang filter na pinalitan ng tao ay gaya ng dati.
     let listed = [], lateChange = false;
+    const RANGE_CLEARED = 'Selection cleared because the list changed.';
     const rangePages = () => { const b = selBox(); return b && b.list.slice(b.top, b.bottom + 1).map(r => r.page); };
     function render() {
         header();
         const list = visible(), shown = new Set(list.map(r => r.page)), range = lateChange ? rangePages() : null;
         listed = list;
-        if (range && JSON.stringify(range) !== JSON.stringify(rangePages())) sel = null;
+        if (range && JSON.stringify(range) !== JSON.stringify(rangePages())) {
+            sel = null;
+            // Kasunod ng mensaheng naroon na (hal. "Saved 1 field…"), hindi kapalit nito.
+            const was = $('notice').textContent;
+            if (!was) notice(RANGE_CLEARED); else if (!was.endsWith(RANGE_CLEARED)) $('notice').textContent = was + ' ' + RANGE_CLEARED;
+        }
         lateChange = false;
         // Ang bawat row ay mula sa cache kapag pareho ang signature; ang nakatago ng filter ay nasa table pa rin (hidden),
         // kaya ang filter ay nagpapakita at nagtatago lang, at ang Save ay ang row lang ng page na nagbago ang binubuo.
@@ -1531,18 +1586,24 @@
     /**
      * fillCheck() ng cell na nakikita na: naiiwan ang bukas (o isinara ng Escape) na listahan, at ang focus sa parehong
      * control. Kapag wala muna ang control (hal. habang Checking…), ang cell ang may focus hanggang bumalik ito (cbFocus).
+     * Ang listahang bukas dahil lang sa focus sa loob nito (cbPopup) ay inilalabas muna, para makuha ulit ng control ang
+     * focus; pagkatapos, ang focus na ang nagpapanatiling bukas nito. Kapag hindi pa rin: ang toggle, saka ang cell.
      */
     function repaintCheck(td, page) {
         const at = document.activeElement, focused = td.contains(at), open = !!td.querySelector('.cb-chk-open'), shut = !!td.querySelector('.cb-chk-shut');
-        if (!focused) td.cbFocus = null; else if (at !== td) td.cbFocus = at.dataset.chk || null;
+        if (!focused) td.cbFocus = null;
+        else if (at !== td) { td.cbFocus = at.dataset.chk || null; td.cbPopup = !!at.closest('.cb-chk-pop'); }
         fillCheck(td, page);
         const box = td.querySelector('.cb-chk');
         if (box && open) { box.classList.add('cb-chk-open'); td.querySelector('.cb-chk > button').setAttribute('aria-expanded', 'true'); }
         if (box && shut) box.classList.add('cb-chk-shut');
         if (!focused) return;
-        const to = td.cbFocus && td.querySelector('[data-chk="' + td.cbFocus + '"]');
+        const to = td.cbFocus && td.querySelector('[data-chk="' + td.cbFocus + '"]'), show = box && !open && to && td.cbPopup;
+        if (show) box.classList.add('cb-chk-open');
         if (to) to.focus({preventScroll: true});
-        else if (!td.contains(document.activeElement)) { td.tabIndex = -1; td.focus({preventScroll: true}); }
+        if (to && document.activeElement !== to || !td.contains(document.activeElement)) td.querySelector('[data-chk="toggle"]')?.focus({preventScroll: true});
+        if (show) box.classList.remove('cb-chk-open');
+        if (!td.contains(document.activeElement)) { td.tabIndex = -1; td.focus({preventScroll: true}); }
     }
     // Ang Check cell lang ng page ang pinipintura; ang naka-cache na row ay may bagong signature (hindi binubuo ulit sa
     // susunod na render).
