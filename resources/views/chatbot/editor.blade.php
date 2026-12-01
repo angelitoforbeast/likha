@@ -31,6 +31,14 @@
     /* Ang Condition + Set field: ang buod nito ay ilang linya lang (ChatbotButtons.rowSummary), kaya buo itong nakikita. */
     .t-condition_set .nd-b { max-height: none; }
     .nd-p { display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding: 2px 0 2px 10px; color: #334155; }
+    /* Ang button, quick reply o link na walang exit: ipinapakita lang. Nasa kaliwa, walang dugtungan, at buo ang title. */
+    .nd-t { display: flex; align-items: baseline; gap: 6px; padding: 2px 10px; }
+    .nd-tt { min-width: 0; overflow-wrap: anywhere; padding: 0 6px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; color: #334155; }
+    .nd-tk { flex: none; color: #64748b; font-size: 10px; }
+    .nd-n { padding: 2px 10px 6px; color: #64748b; font-size: 11px; line-height: 1.35; }
+    /* Ang mga wire na inalis ng Done: hindi natatakpan ng autosave, at nakikita kahit naka-scroll ang page. */
+    #wire-note { position: sticky; top: 0; z-index: 40; }
+    #wire-note ul { max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }
     .dot { width: 14px; height: 14px; border-radius: 999px; border: 2px solid #64748b; background: #fff; margin-right: -8px; cursor: crosshair; flex: none; }
     .dot.on { background: #64748b; }
     .in { position: absolute; left: -8px; top: 9px; width: 14px; height: 14px; border-radius: 999px; border: 2px solid #64748b; background: #fff; }
@@ -117,6 +125,8 @@
         <button type="button" class="cb-btn cb-btn-sm hidden" id="del-wire">Remove wire</button>
     </div>
 
+    {{-- Ang mga wire na inalis ng Done (laging nasa page para mabasa ng screen reader). --}}
+    <div id="wire-note" aria-live="polite"></div>
     <div id="cv" class="cb-card relative overflow-hidden">
         <div id="world">
             <svg id="wires" style="position:absolute; left:0; top:0; overflow:visible" width="1" height="1"></svg>
@@ -187,6 +197,8 @@
     const OPEN = String.fromCharCode(123, 123), CLOSE = String.fromCharCode(125, 125); // hindi isinusulat nang buo: may sariling echo ang Blade
     const LABEL = {start: 'Start', condition: 'Condition', condition_set: 'Condition + Set field', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', webhook: 'Webhook', sequence: 'Sequence', end: 'End'};
     const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', set: 'field set', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)'};
+    // Ang ginagawa ng tap kapag walang exit ang button (nasa card at form).
+    const TAP_NOTE = 'A tap answers a question the page\'s main flow is waiting on, or starts that flow.';
     let graph = {nodes: [], edges: []}, variables = [], variableGroups = [], rules = {}, sequences = [], webhooks = [];
     let view = {x: 40, y: 40, z: 1}, selWire = null, saveTimer = null, lastField = null;
     // Ang draft: version (para sa check ng dalawang nag-e-edit), kalagayan, at kung may lokal na pagbabagong hindi pa naise-save.
@@ -271,6 +283,29 @@
             box[c.dataset.id] = {h: c.offsetHeight, ports};
         });
     }
+    // Ang mga wire na inalis ng Done: nakikita hanggang Dismiss, o hanggang bumalik ang wire (Undo; ang Redo ay ipinapakita ulit).
+    let lost = [];
+    const sameWire = (a, b) => a.from === b.from && a.port === b.port && a.to === b.to;
+    function drawLost() {
+        lost.forEach(w => w.back = graph.edges.some(e => sameWire(e, w)));
+        const gone = lost.filter(w => !w.back);
+        if (!gone.length) return $('wire-note').replaceChildren();
+        const close = el('button', {type: 'button', class: 'cb-btn cb-btn-sm', text: 'Dismiss'});
+        close.addEventListener('click', () => { lost = []; drawLost(); });
+        $('wire-note').replaceChildren(el('div', {class: 'mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900'}, [
+            el('ul', {}, gone.map(w => el('li', {class: 'wire-gone', text: 'Removed wire: ' + w.from + ' "' + w.label + '" → ' + w.to}))),
+            el('div', {class: 'mt-1 flex flex-wrap items-center gap-2 text-xs'}, [el('span', {text: gone.length === 1 ? 'Its exit is gone. Undo brings it back.' : 'Their exits are gone. Undo brings them back.'}), close])]));
+    }
+    // Ang isang linya ng card: ang exit (may dugtungan), o ang button, quick reply o link na ipinapakita lang.
+    function rowEls(n) {
+        const exit = p => el('div', {class: 'nd-p'}, [el('span', {class: 'truncate', text: portLabel(n, p)}),
+            el('span', {class: 'dot' + (graph.edges.some(e => e.from === n.id && e.port === p) ? ' on' : ''), 'data-port': p, title: 'Drag to the next step'})]);
+        if (n.type !== 'send') return ports(n).map(exit);
+        const rows = ChatbotButtons.cardRows(ports(n), n.config.items).map(r => r.port ? exit(r.port)
+            : el('div', {class: 'nd-t'}, [el('span', {class: 'nd-tt', text: r.title}), el('span', {class: 'nd-tk', text: r.kind})]));
+        if (!n.config.wait && ChatbotButtons.needsWait(n.config.items)) rows.push(el('div', {class: 'nd-n', text: TAP_NOTE}));
+        return rows;
+    }
     function render() {
         world.querySelectorAll('.nd').forEach(e => e.remove());
         for (const n of graph.nodes) {
@@ -278,12 +313,12 @@
                 n.type === 'start' ? null : el('span', {class: 'in'}),
                 el('div', {class: 'nd-h'}, [el('span', {text: LABEL[n.type]}), el('span', {class: 'font-mono text-[10px] text-slate-400', text: n.id})]),
                 summary(n) ? el('div', {class: 'nd-b', text: summary(n)}) : null,
-                ...ports(n).map(p => el('div', {class: 'nd-p'}, [el('span', {class: 'truncate', text: portLabel(n, p)}),
-                    el('span', {class: 'dot' + (graph.edges.some(e => e.from === n.id && e.port === p) ? ' on' : ''), 'data-port': p, title: 'Drag to the next step'})])),
+                ...rowEls(n),
             ]);
             card.addEventListener('keydown', ev => { if (ev.key === 'Enter') openForm(n); });
             world.append(card);
         }
+        drawLost();
         measure();
         drawWires();
     }
@@ -406,7 +441,8 @@
         drag = null; cv.classList.remove('moving');
         if (d.kind === 'move') { if (d.moved) drop(d); else openForm(d.n); }
         else if (d.kind === 'wire') {
-            const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.nd');
+            // Ang linyang ipinapakita lang ay hindi tumatanggap ng wire: magmumukhang nakakabit ito sa button.
+            const at = document.elementFromPoint(ev.clientX, ev.clientY), hit = at?.closest('.nd-t, .nd-n') ? null : at?.closest('.nd');
             const to = hit && graph.nodes.find(x => x.id === hit.dataset.id);
             if (to && to.id !== d.n.id && to.type !== 'start') {
                 graph.edges = graph.edges.filter(e => !(e.from === d.n.id && e.port === d.port));
@@ -557,7 +593,7 @@
     const grow = t => { const fit = () => t.rows = Math.min(8, Math.max(2, t.value.split('\n').length)); fit(); t.addEventListener('input', fit); return t; };
     const label = (text, control) => el('label', {class: 'block text-xs text-slate-600'}, [el('span', {class: 'mb-0.5 block', text}), control]);
     const listId = 'var-list';
-    function rowsEditor(items, make, max, addText) {
+    function rowsEditor(items, make, max, addText, drawn = () => {}) {
         const box = el('div', {class: 'space-y-2'});
         const draw = () => {
             box.replaceChildren(...items.map((it, i) => el('div', {class: 'rounded-md border border-slate-200 p-2'}, [make(it, i),
@@ -569,6 +605,7 @@
                 add.addEventListener('click', () => { items.push(make.blank()); draw(); });
                 box.append(add);
             }
+            drawn();
         };
         draw();
         return box;
@@ -631,8 +668,17 @@
             // Ang mga button (Text lang) at quick reply (huling mensahe lang) ng isang mensahe: ChatbotButtons ang mga patakaran.
             const B = ChatbotButtons, textOnly = JSON.parse(ed.dataset.textOnlyPages || '[]');
             const waitBox = el('input', {type: 'checkbox', checked: !!c.wait});
-            const waitNote = el('p', {class: 'hidden text-xs text-amber-700', text: 'Wait turned on: a tap is a reply. The step\'s continue wire is removed when you press Done.'});
-            const tapAdded = () => { if (ChatbotButtons.needsWait(c.items) && !c.wait) { c.wait = true; waitBox.checked = true; waitNote.classList.remove('hidden'); } };
+            // Ang button ay hindi nagbubukas o nagsasara ng Wait (spec 338): ang form ay nagsasabi lang kung saan napupunta ang tap.
+            const hint = text => el('p', {class: 'hidden text-xs text-slate-600', text});
+            const offNote = hint('Wait is off: the flow goes on right away. ' + TAP_NOTE + ' It\'s the same in a sequence.');
+            const onNote = hint('In a sequence, this step doesn\'t wait: a tap goes to the page\'s main flow, not to this step\'s exits.');
+            const quickNote = hint('Quick replies can disappear when the next message arrives. If this step goes on right away, use buttons so the customer can still tap them.');
+            const tapNotes = () => {
+                const taps = ChatbotButtons.needsWait(c.items), quick = (c.items || []).some(it => (it.quick_replies || []).length);
+                offNote.classList.toggle('hidden', !taps || !!c.wait);
+                onNote.classList.toggle('hidden', !taps || !c.wait);
+                quickNote.classList.toggle('hidden', !quick || !!c.wait);
+            };
             const tapRow = (it, key, t, k, redraw) => {
                 let follow = !t.payload || t.payload === B.payloadFor(t.title); // ang payload ay sumusunod sa title hanggang baguhin
                 const title = input({placeholder: key === 'buttons' ? 'e.g. Yes' : 'e.g. Medium', 'aria-label': key === 'buttons' ? 'Button title' : 'Quick reply title'}, t.title);
@@ -655,7 +701,7 @@
                     type.addEventListener('change', () => {
                         t.type = type.value;
                         if (t.type === 'web_url') { delete t.payload; t.url = t.url || ''; } else { delete t.url; t.payload = t.payload || B.payloadFor(t.title); }
-                        tapAdded(); redraw();
+                        redraw();
                     });
                     parts.push(cell('Type', type));
                 }
@@ -671,12 +717,13 @@
                     const cb = B.canAddButton(it), cq = B.canAddQuick(c.items, i);
                     const addB = el('button', {type: 'button', class: 'cb-btn cb-btn-sm' + (it.type === 'image' ? ' hidden' : ''), text: '+ Button', title: cb.why || null, disabled: !cb.ok});
                     const addQ = el('button', {type: 'button', class: 'cb-btn cb-btn-sm', text: '+ Quick reply', title: cq.why || null, disabled: !cq.ok});
-                    addB.addEventListener('click', () => { (it.buttons = it.buttons || []).push({title: '', type: 'postback', payload: '', id: B.newId()}); tapAdded(); draw(); });
-                    addQ.addEventListener('click', () => { (it.quick_replies = it.quick_replies || []).push({title: '', payload: '', id: B.newId()}); tapAdded(); draw(); });
+                    addB.addEventListener('click', () => { (it.buttons = it.buttons || []).push({title: '', type: 'postback', payload: '', id: B.newId()}); draw(); });
+                    addQ.addEventListener('click', () => { (it.quick_replies = it.quick_replies || []).push({title: '', payload: '', id: B.newId()}); draw(); });
                     const notes = B.notes(c.items, i).map(t => el('p', {class: 'text-xs text-red-700', text: t}));
                     const why = [cb, cq].filter(x => !x.ok && x.why && !(it.type === 'image' && x === cb)).map(x => el('p', {class: 'text-xs text-slate-500', text: x.why}));
                     const warn = rows.length && textOnly.length ? el('p', {class: 'text-xs text-amber-700', text: 'Botcake pages get the text only (no buttons or quick replies): ' + textOnly.join(', ')}) : null;
                     box.replaceChildren(...[...rows, el('div', {class: 'flex flex-wrap gap-2'}, [addB, addQ]), ...(rows.length || it.type === 'image' ? [] : why), ...notes, warn].filter(Boolean));
+                    tapNotes();
                 };
                 box.draw = draw;
                 draw();
@@ -698,8 +745,8 @@
                 ]);
             };
             make.blank = () => ({type: 'text', value: ''});
-            body.append(rowsEditor(c.items = c.items || [], make, 10, '+ Message'));
-            body.append(el('label', {class: 'flex items-center gap-2 text-sm'}, [bind(waitBox, v => c.wait = v, true), 'Wait for the reply (exits on "reply")']), waitNote);
+            body.append(rowsEditor(c.items = c.items || [], make, 10, '+ Message', tapNotes));
+            body.append(el('label', {class: 'flex items-center gap-2 text-sm'}, [bind(waitBox, v => { c.wait = v; tapNotes(); }, true), 'Wait for the reply (exits on "reply")']), offNote, onNote, quickNote);
             // Skip: walang sagot sa takdang oras → "skipped". Hanggang 23 oras (ang padala ay nasa 24 oras ng Messenger pa).
             const skip = c.skip_after || {amount: '', unit: 'hours'};
             const amount = input({type: 'number', min: 1, max: skip.unit === 'hours' ? 23 : 1380, placeholder: 'never', 'aria-label': 'Skip after', class: 'w-24 rounded-md border border-slate-300 px-2 py-1 text-sm'}, skip.amount);
@@ -997,8 +1044,12 @@
     document.querySelectorAll('[data-form-close]').forEach(b => b.addEventListener('click', closeForm));
     $('form-apply').addEventListener('click', () => {
         if (!editing) return;
+        const was = Object.assign({}, editing.n); // ang step bago ang Done: ang pangalan ng exit na nakita sa card
         editing.n.config = editing.c;
         const keep = ports(editing.n);
+        for (const e of ChatbotButtons.droppedWires(graph.edges, editing.n.id, keep)) {
+            lost = lost.filter(w => !sameWire(w, e)).concat(Object.assign({label: portLabel(was, e.port)}, e));
+        }
         graph.edges = graph.edges.filter(e => e.from !== editing.n.id || keep.includes(e.port)); // ang nawalang port ay walang wire
         closeForm(); render(); changed();
     });
@@ -1025,6 +1076,7 @@
         if (now === current) return false;
         if (current !== null) { undoStack.push(current); if (undoStack.length > HISTORY) undoStack.shift(); }
         redoStack = []; current = now; updateUndo();
+        lost = lost.filter(w => !w.back); // bagong pagbabago: hindi na maibabalik ng Redo ang nabawi nang pag-alis
         return true;
     }
     function jump(from, to) {
@@ -1083,6 +1135,7 @@
 
     /** Isang bagong graph mula sa server (Discard, Restore): mababawi ng Undo, at naka-save na. */
     function replaceGraph(g) {
+        lost = [];
         graph = g; ChatbotButtons.withIds(graph); graph.nodes.forEach(n => n.config = n.config && !Array.isArray(n.config) ? n.config : {});
         remember(); dirty = false; selWire = null; $('del-wire').classList.add('hidden'); render();
     }

@@ -66,7 +66,10 @@ class ButtonsWithoutWaitEditorTest extends ChatblastTestCase
             array_map(fn ($id) => ['id' => $id, 'type' => 'end'], ['n3', 'n4', 'n5', 'n6']),
             [['id' => 'n7', 'type' => 'send', 'config' => ['items' => [['type' => 'text', 'value' => 'Hi']]]]]), 'edges' => $edges]);
 
-        return ChatbotFlow::create(['name' => 'Main ' . random_int(1, 99999), 'graph' => $graph, 'published_at' => now()]);
+        $flow = ChatbotFlow::create(['name' => 'Main ' . random_int(1, 99999), 'graph' => $graph]);
+        $flow->forceFill(['published_at' => now()])->save(); // not fillable; Discard needs a published flow
+
+        return $flow;
     }
 
     private static function text(string $value, array $buttons = [], array $quick = []): array
