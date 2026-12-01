@@ -99,6 +99,8 @@
        kasama sa text na kinokopya ng Copy Table. */
     th[aria-sort="descending"]::after { content: " ▼"; }
     th[aria-sort="ascending"]::after { content: " ▲"; }
+    /* The names of "Show other items". The cell never wraps, so these wrap on their own and can break anywhere. */
+    .cpp-other-items { max-width: 18rem; color: #6b7280; font-size: 0.75rem; font-weight: 400; line-height: 1.1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   </style>
 
   {{-- Filter Controls --}}
@@ -181,6 +183,11 @@
       </div>
       <input type="hidden" id="itemHidden" value="">
     </div>
+
+    <label class="flex items-center gap-2 py-2 text-sm cursor-pointer" title="Also shows the other items each page had orders for in the selected dates. Names only.">
+      <input type="checkbox" id="cppOtherItems" autocomplete="off">
+      Show other items
+    </label>
 
     {{-- Quick Date Filter Buttons --}}
     <div class="flex items-end gap-2" id="quickDateBtns">
@@ -431,6 +438,50 @@
       return lines.map(l => l.cods.map(fmtPrice).join(', ')).join('\n');
     }
 
+    // ── "Show other items": the other item names of each row, under its main lines ──
+    // They're added to the drawn table after its sort is attached (so they never change the order), always as plain
+    // text, and are taken out while the table is copied. The table's own HTML is the same with the checkbox on or off.
+    const OTHER_ITEMS_KEY = 'likha.cpp.otherItems';
+    const otherItemsBox = document.getElementById('cppOtherItems');
+    let otherItems = []; // [{cell, names}] of the drawn table: the Item Names cell and the element with the names
+
+    // Every name with an order on these dates that isn't a main item of the row: most orders first, then by name.
+    function otherItemNames(cells, dates, lines) {
+      const main = new Set(lines.flatMap(l => l.items));
+      const orders = new Map();
+      dates.forEach(date => ((cells[date] || {}).item_pairs || []).forEach(p => {
+        if (!(p.n > 0) || main.has(p.i) || String(p.i ?? '').trim() === '') return;
+        orders.set(p.i, (orders.get(p.i) || 0) + p.n);
+      }));
+      return [...orders].sort(([a, x], [b, y]) => y - x || a.localeCompare(b) || (a < b ? -1 : 1)).map(([name]) => name);
+    }
+
+    // rowNames: the names of each page and ad group row, in the order the rows were drawn (before any sort).
+    function setOtherItems(table, rowNames) {
+      otherItems = [];
+      table.querySelectorAll('tr.cpp-page-row, tr.cpp-ag-row').forEach((tr, i) => {
+        if (!rowNames[i]?.length) return;
+        const names = document.createElement('div');
+        names.className = 'cpp-other-items';
+        rowNames[i].forEach(name => {
+          const line = document.createElement('div');
+          line.textContent = name;
+          names.append(line);
+        });
+        otherItems.push({ cell: tr.children[7], names });
+      });
+    }
+
+    function showOtherItems(show) {
+      otherItems.forEach(({ cell, names }) => show ? cell.append(names) : names.remove());
+    }
+
+    try { otherItemsBox.checked = localStorage.getItem(OTHER_ITEMS_KEY) === '1'; } catch (e) { /* storage is blocked */ }
+    otherItemsBox.addEventListener('change', () => {
+      showOtherItems(otherItemsBox.checked);
+      try { localStorage.setItem(OTHER_ITEMS_KEY, otherItemsBox.checked ? '1' : '0'); } catch (e) { /* only for this visit */ }
+    });
+
     // Pisahin ang pairs ng maraming page bawat araw (para sa TOTAL row).
     function mergePairsByDate(pageDatas, filteredDates) {
       const byDate = {};
@@ -532,7 +583,9 @@
       const pageSet    = new Set(selectedPages);
       const isFiltered = selectedPages.length > 0;
       const isSinglePage = selectedPages.length === 1;
-      const rangeDates = filterDates(); // the selected range: the hover times of a page row cover all of it
+      const rangeDates = filterDates(); // the selected range: the hover times and other items of a row cover all of it
+      const rowNames = []; // the other item names of each page and ad group row, as drawn
+      otherItems = [];
 
       // SINGLE-PAGE layout when exactly one page is selected (legacy behavior).
       if (isSinglePage) {
@@ -615,6 +668,7 @@
             const pageModeLines   = dailyModeLines(pagePairsByDate, filteredDates);
             const pageItemContent = modeItemsText(pageModeLines);
             const pagePriceContent = modePriceText(pageModeLines);
+            rowNames.push(otherItemNames(data, rangeDates, pageModeLines));
 
             const freshTip = esc(cppFreshTip(page, rangeDates));
             summaryHtml += `
@@ -643,6 +697,7 @@
               const gPairs = {};
               filteredDates.forEach(d => { gPairs[d] = ((g.cells[d] || {}).item_pairs) || []; });
               const gLines = dailyModeLines(gPairs, filteredDates);
+              rowNames.push(otherItemNames(g.cells, rangeDates, gLines));
               summaryHtml += `
                 <tr class="cpp-ag-row text-xs" data-ag-kind="${esc(g.kind)}">
                   <td class="border px-2 py-1">${esc(g.label)}</td>
@@ -766,7 +821,9 @@
         // Content-width (w-auto) ang summary kaya kasya sa 2/3 panel nang walang
         // stretch/gap; may overflow-x-auto fallback lang kung sobrang liit ng screen.
         tableRight.innerHTML = summaryHtml + dateHtml;
+        setOtherItems(document.getElementById('summaryOfAdsTable'), rowNames);
         CppSort.attach(document.getElementById('summaryOfAdsTable'), cppSorts, 'page');
+        showOtherItems(otherItemsBox.checked);
         CppSort.attach(document.getElementById('cppDateTable'), cppSorts, 'date');
         multiPageTables.innerHTML = '';
       }
@@ -1008,6 +1065,7 @@
       const table = document.getElementById('summaryOfAdsTable');
       if (!table) return;
 
+      showOtherItems(false); // the copied text never has the other items; they're put back right after it's read
       // Copy Table: gaya ng dati (isang row kada page). Copy with ad groups: kasama ang row ng bawat ad group sa ilalim ng page.
       const rows = Array.from(table.querySelectorAll('tr')).filter(row => withAdGroups || !row.classList.contains('cpp-ag-row'));
       const copiedText = rows.map(row => {
@@ -1015,6 +1073,8 @@
           .map(cell => cell.textContent.replace(/₱/g, '').replace(/\n+/g, ', ').trim())
           .join('\t');
       }).join('\n');
+
+      showOtherItems(otherItemsBox.checked);
 
       navigator.clipboard.writeText(copiedText)
         .then(() => {
