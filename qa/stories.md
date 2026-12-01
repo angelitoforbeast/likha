@@ -6002,3 +6002,55 @@ Tests: `CppOtherPricesTest`, which runs the page's own script in Node. "Chrome" 
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-346.5.1 | negative | Names and CODs with tags, events, quotes and entities → shown as plain text, and nothing runs | `test_S_346_5_1_*`. Chrome only drew a name with tags | 2026-12-02 pass |
+
+## Slice 344 – the J&T checker matches Ñ and other letters in capitals and small letters
+
+Tests are in `tests/Feature/Jnt/JntCheckerLettersTest.php`.
+
+### S-344.1 Capital and small letters are the same (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-344.1.1 | happy | The name on the row and the order differ only in capital or small Ñ, É or another accented letter → matched, and the phone isn't "shared" | `test_S_344_1_1_*` | 2026-12-01 pass |
+| S-344.1.2 | happy | Only the item, page or sender name differs that way → matched, with and without a receiver name column | `test_S_344_1_2_*` | 2026-12-01 pass |
+| S-344.1.3 | happy | The two spellings of the name are on a different item's row → they don't make the phone "shared" for other rows | `test_S_344_1_3_*` | 2026-12-01 pass |
+
+### S-344.2 Ã‘ is Ñ (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-344.2.1 | edge | Ã‘ in a name, item, page or sender, on either side → the same as Ñ and ñ, and what's shown still has Ã‘ | `test_S_344_2_1_*` | 2026-12-01 pass |
+
+### S-344.3 Letters are never removed or swapped (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-344.3.1 | negative | Pina and Piña, E and É, "?" and ñ, with and without an emoji or symbol, on a shared phone → never matched | `test_S_344_3_1_*` | 2026-12-01 pass |
+| S-344.3.2 | negative | Two real people on one phone → each only gets the order with their own name | `test_S_344_3_2_*` | 2026-12-01 pass |
+| S-344.3.3 | edge | Every Unicode character → it becomes the same as another only if the two are a capital and its small letter | `test_S_344_3_3_*` | 2026-12-01 pass |
+
+### S-344.4 Invalid UTF-8 (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-344.4.1 | negative | Different invalid bytes in names, items, pages and senders → never the same text, and invalid text is compared as it is today | `test_S_344_4_1_*` | 2026-12-01 pass |
+
+### S-344.5 Sender names (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-344.5.1 | negative | Today's rule finds the sender, and another spelling leads to another page → its page stays the same | `test_S_344_5_1_*` | 2026-12-01 pass |
+| S-344.5.2 | negative | Only the new rule finds the sender, and its spellings lead to different pages, one of which today's lookup drops → not found, whatever the order of the rows | `test_S_344_5_2_*` | 2026-12-01 pass |
+| S-344.5.3 | edge | Its spellings lead to one page → found, with the same page shown whatever the order of the rows | `test_S_344_5_3_*` | 2026-12-01 pass |
+| S-344.5.4 | negative | A row found only by the new rule comes before a row today's rule matches → it never takes that row's order | `test_S_344_5_4_*` | 2026-12-01 pass |
+
+### S-344.6 Today's matches stay, and new ones are clear (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-344.6.1 | negative | The new rule joins two orders for one row, or two waybills for one order, or both → none of them is newly matched. An order with another COD, phone or item, a cancelled row, and an order without a name on a shared phone aren't part of the choice | `test_S_344_6_1_*` (2 tests) | 2026-12-01 pass |
+| S-344.6.2 | negative | Today's rule matched a row or an order the new rule joins → that match stays, and what's left over isn't given out | `test_S_344_6_2_*` | 2026-12-01 pass |
+| S-344.6.3 | edge | The same row and waybill is in the file twice → only the first gets the order | `test_S_344_6_3_*` | 2026-12-01 pass |
+| S-344.6.4 | negative | No phone, or only the number 0 → the new rule needs the same name | `test_S_344_6_4_*` | 2026-12-01 pass |
+| S-344.6.5 | edge | "\|" in a page or item makes two different keys look the same → no order is used twice, and no match moves | `test_S_344_6_5_*` | 2026-12-01 pass |
+| S-344.6.6 | edge | Many random uploads, with the base matcher and the new one → every difference is a new match that the test's own check allows | `test_S_344_6_6_*` | 2026-12-01 pass |
+
+### S-344.7 From the upload to the saved waybill (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-344.7.1 | happy | Upload an Excel file, then Update → each waybill is on its own order and no other, no other order data changes, and the names shown are as written | `test_S_344_7_1_*` | 2026-12-01 pass |
+| S-344.7.2 | edge | A large upload (12,000 rows) with the base matcher and the new one → the same matches, with about the same time and memory | `test_S_344_7_2_*` | 2026-12-01 pass |

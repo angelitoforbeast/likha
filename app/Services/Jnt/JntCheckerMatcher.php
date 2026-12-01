@@ -17,6 +17,10 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
  * na sa web request, dahil lumalampas ito sa 60 s ng nginx sa malalaking upload. Pareho ang mga patakaran
  * ng pagtutugma; ang binago lang ay kung saan ito tumatakbo. Ang regression test sa
  * tests/Feature/Jnt/JntCheckerTest.php ay nagpapatunay na pareho ang resulta sa lumang code.
+ *
+ * Spec 344: the rule above ("today's rule") runs first, and its matches are final. After it, senders, pages,
+ * items and names are compared with Ñ, É and other letters in capitals or small letters as the same (anyCase),
+ * but only for rows and orders that are left over, and only when the choice is clear (matchAnyCase).
  */
 class JntCheckerMatcher
 {
@@ -35,13 +39,15 @@ class JntCheckerMatcher
         string $workDir
     ): array {
         // Preload Sender -> Page mapping (NO N+1)
-        $senderToPage = PageSenderMapping::select('SENDER_NAME', 'PAGE')->get()
+        $mappings = PageSenderMapping::select('SENDER_NAME', 'PAGE')->get();
+        $senderToPage = $mappings
             ->mapWithKeys(function ($m) {
                 $sender = strtolower($this->normText($m->SENDER_NAME));
                 $page   = $this->normText($m->PAGE);
                 return [$sender => $page];
             })
             ->all();
+        $anyCaseSenderToPage = $this->anyCaseSenderToPage($mappings);
 
         // =========================
         // Step A: Read Excel(s)
@@ -74,7 +80,7 @@ class JntCheckerMatcher
                     $processedFilesCount++;
                     $label = basename($filePath);
 
-                    $parsed = $this->parseExcelFileToResults($filePath, $senderToPage, $label);
+                    $parsed = $this->parseExcelFileToResults($filePath, $senderToPage, $anyCaseSenderToPage, $label);
                     if ($parsed['error']) {
                         return $this->error("File {$label}: " . $parsed['error']);
                     }
@@ -90,7 +96,7 @@ class JntCheckerMatcher
 
             $label = $originalName;
 
-            $parsed = $this->parseExcelFileToResults($path, $senderToPage, $label);
+            $parsed = $this->parseExcelFileToResults($path, $senderToPage, $anyCaseSenderToPage, $label);
             if ($parsed['error']) {
                 return $this->error($parsed['error']);
             }
@@ -256,7 +262,7 @@ class JntCheckerMatcher
 
         foreach ($allResults as &$res) {
             if (!$res['key']) {
-                $mappingMissingCount++;
+                if ($res['page'] === '❌ Not Found in Mapping') $mappingMissingCount++;
                 $res['matched'] = false;
                 $res['matched_id'] = null;
                 continue;
@@ -319,6 +325,16 @@ class JntCheckerMatcher
         // faster membership lookup
         $extraIdSet = [];
         foreach ($extraMacroIds as $id) $extraIdSet[$id] = true;
+
+        // =========================
+        // Step E2: rows and orders that are left over, compared with any capital or small letters (spec 344)
+        // =========================
+        foreach ($this->matchAnyCase($allResults, $macroOutputRecords, $extraIdSet) as $i => $mo) {
+            $allResults[$i]['matched'] = true;
+            $allResults[$i]['matched_id'] = (int) $mo->id;
+            $allResults[$i]['macro_full_name'] = $this->normText($mo->{'FULL NAME'} ?? '');
+            unset($extraIdSet[(int) $mo->id]);
+        }
 
         // Plain arrays (hindi Eloquent model) dahil isinusulat ito sa JSON file ng run.
         $notInExcelRows = $macroOutputRecords->filter(function ($row) use ($extraIdSet) {
@@ -401,6 +417,108 @@ class JntCheckerMatcher
     }
 
     /**
+     * Sender => page under the new rule, for senders today's rule doesn't find. It reads every mapping row (today's
+     * lookup keeps only one of the names it sees as the same), and a sender is left out when its names lead to
+     * more than one page. When the page itself has several spellings, the first in byte order is shown, so the
+     * order of the rows never decides anything.
+     */
+    private function anyCaseSenderToPage(iterable $mappings): array
+    {
+        $pages = [];
+        foreach ($mappings as $m) {
+            $page = $this->normText($m->PAGE);
+            $pages[$this->anyCase(strtolower($this->normText($m->SENDER_NAME)))][$this->anyCase(strtolower($page))][] = $page;
+        }
+
+        $senderToPage = [];
+        foreach ($pages as $sender => $samePages) {
+            if (count($samePages) !== 1) continue;
+            $spellings = reset($samePages);
+            sort($spellings, SORT_STRING);
+            $senderToPage[$sender] = $spellings[0];
+        }
+
+        return $senderToPage;
+    }
+
+    /**
+     * The matches the new rule adds. It never changes a match today's rule made.
+     *
+     * The rows and orders that the new rule makes the same form a group: the same page, phone, item and COD. They
+     * also need the same name if two or more people use the phone (checked with the new rule), or if there's no
+     * phone. A group counts all its rows and orders, including the ones today's rule matched. It adds a match only
+     * when it has exactly one order and one row, and both are still free. Rows with the same waybill are one parcel,
+     * so they count as one row, and the first one gets the order. Any other group is unclear and adds nothing.
+     *
+     * @param array $freeIds order id => true, for the orders today's rule didn't use
+     * @return array<int, MacroOutput> index in $results => the order
+     */
+    private function matchAnyCase(array $results, iterable $orders, array $freeIds): array
+    {
+        // Only a phone that still has an unmatched row can get a match.
+        $phones = [];
+        foreach ($results as $res) {
+            if (!$res['matched'] && $res['page'] !== '❌ Not Found in Mapping') $phones[$res['receiver']] = true;
+        }
+
+        // The phones that need the name: no phone ('' or '0'), and any phone with two or more names.
+        $needName = ['' => true, '0' => true];
+        $nameOn = []; // phone => its first name
+        $addName = function (string $phone, string $name) use (&$needName, &$nameOn): void {
+            if ($name === '') return;
+            $nameOn[$phone] ??= $name;
+            if ($nameOn[$phone] !== $name) $needName[$phone] = true;
+        };
+        foreach ($results as $res) {
+            if (isset($phones[$res['receiver']])) $addName($res['receiver'], $this->anyCase($res['receiver_name_norm']));
+        }
+        foreach ($orders as $mo) {
+            $phone = $this->normPhone($mo->{'PHONE NUMBER'});
+            if (isset($phones[$phone])) $addName($phone, $this->anyCase(strtolower($this->normText($mo->{'FULL NAME'} ?? ''))));
+        }
+
+        // null: the name is needed and there isn't one. Texts never have a line break (normText), so groups can't mix.
+        $groupOf = function (string $phone, string $key, string $name) use (&$needName): ?string {
+            if (!isset($needName[$phone])) return $key;
+            $name = $this->anyCase($name);
+
+            return $name !== '' ? $key . "\n" . $name : null;
+        };
+
+        $firstRow = [];   // group => index in $results
+        $foundOrder = []; // group => the order
+        $unclear = [];    // group => true
+        foreach ($results as $i => $res) {
+            $phone = $res['receiver'];
+            if (!isset($phones[$phone]) || $res['page'] === '❌ Not Found in Mapping') continue;
+            $g = $groupOf($phone, $this->anyCaseKey($res['page'], $phone, $res['item'], $res['cod']), $res['receiver_name_norm']);
+            if ($g === null) continue;
+
+            $firstRow[$g] ??= $i;
+            if ($res['matched']) $unclear[$g] = true;
+            if ($i !== $firstRow[$g] && ($res['waybill'] === '' || $res['waybill'] !== $results[$firstRow[$g]]['waybill'])) $unclear[$g] = true;
+        }
+        foreach ($orders as $mo) {
+            $phone = $this->normPhone($mo->{'PHONE NUMBER'});
+            if (!isset($phones[$phone])) continue;
+            $g = $groupOf($phone, $this->anyCaseKey($mo->PAGE, $phone, $mo->ITEM_NAME, $mo->COD),
+                strtolower($this->normText($mo->{'FULL NAME'} ?? '')));
+            if ($g === null || !isset($firstRow[$g])) continue;
+
+            if (isset($foundOrder[$g])) $unclear[$g] = true;
+            if (!isset($freeIds[(int) $mo->id])) $unclear[$g] = true;
+            $foundOrder[$g] ??= $mo;
+        }
+
+        $matches = [];
+        foreach ($foundOrder as $g => $mo) {
+            if (!isset($unclear[$g])) $matches[$firstRow[$g]] = $mo;
+        }
+
+        return $matches;
+    }
+
+    /**
      * Ang mabilis na ZIP check sa web request: bukas ba at may .xlsx/.xls sa loob. Binabasa lang ang
      * listahan ng entries (walang extract), para agad makita ng staff ang parehong error gaya ng dati.
      */
@@ -433,7 +551,7 @@ class JntCheckerMatcher
     // ============================================================
     // Excel parsing (supports Order Status filter != "Cancel Order")
     // ============================================================
-    private function parseExcelFileToResults(string $path, array $senderToPage, string $fileLabel): array
+    private function parseExcelFileToResults(string $path, array $senderToPage, array $anyCaseSenderToPage, string $fileLabel): array
     {
         try {
             $spreadsheet = IOFactory::load($path);
@@ -532,6 +650,10 @@ class JntCheckerMatcher
 
             $mappedPage = $senderToPage[strtolower($sender)] ?? '';
             $key = $mappedPage ? $this->makeKey($mappedPage, $receiver, $item, $cod) : null;
+            // Only when today's rule finds no page. The row still has no key, so it takes no part in Step D.
+            if (!$mappedPage) {
+                $mappedPage = $anyCaseSenderToPage[$this->anyCase(strtolower($sender))] ?? '';
+            }
 
             $results[] = [
                 'source_file'  => $fileLabel,
@@ -642,5 +764,36 @@ class JntCheckerMatcher
             $this->normPhone($phone) . '|' .
             strtolower($this->normText($item)) . '|' .
             $this->normCod($cod);
+    }
+
+    /** makeKey() for the new rule. Each text is compared on its own, so an invalid one doesn't affect the others. */
+    private function anyCaseKey($page, $phone, $item, $cod): string
+    {
+        return $this->anyCase(strtolower($this->normText($page))) . "\n" .
+            $this->normPhone($phone) . "\n" .
+            $this->anyCase(strtolower($this->normText($item))) . "\n" .
+            $this->normCod($cod);
+    }
+
+    /**
+     * The new rule for one text: takes the text today's rule compares (normText, then strtolower) and also makes
+     * Ñ, É and the other capital letters small. Only for comparing, never for showing or saving.
+     *
+     * - Texts that are the same today stay the same.
+     * - "Ã‘" (a capital Ñ saved or read with the wrong encoding) becomes ñ.
+     * - A capital changes only if it and its small letter are a pair both ways. So İ doesn't become i, and the
+     *   Kelvin sign doesn't become k. No letter or symbol is removed or replaced with another one.
+     * - Text that isn't valid UTF-8 stays as it is.
+     */
+    private function anyCase(string $text): string
+    {
+        if (!preg_match('/[\x80-\xFF]/', $text)) return $text; // faster for plain text; changes nothing
+
+        // preg gives null when the text isn't valid UTF-8, and then the text stays as it is.
+        return preg_replace_callback('/\p{Lu}/u', function (array $m): string {
+            $small = mb_convert_case($m[0], MB_CASE_LOWER_SIMPLE, 'UTF-8');
+
+            return mb_convert_case($small, MB_CASE_UPPER_SIMPLE, 'UTF-8') === $m[0] ? $small : $m[0];
+        }, str_replace("\u{C3}\u{2018}", "\u{D1}", $text)) ?? $text;
     }
 }
