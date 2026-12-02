@@ -6295,3 +6295,44 @@ Slice 349: 18 cases. Spec: `docs/specs/349-page-settings-line-breaks.md`. "Scree
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-349.6.1 | happy | Given the page, then its only inputs are the Setup names, the search, `+ Page` and `+ Column`; the script makes one input (the secret editor) and one textarea; History has no field and no Restore; the Setup names are made one line on the server | screen `test_S6_1_*` | 2026-12-02 passed |
+## Slice 350 – /jnt/status-summary answers well under a minute
+
+Spec: `docs/specs/350-jnt-status-summary-faster.md`. Result: `docs/specs/350-jnt-status-summary-faster.result.md`. Tests: `Jnt\StatusSummarySameOutputTest`
+(base copy `Jnt\Legacy\StatusSummaryBefore350` as the standard) and the gated MySQL profile `Jnt\StatusSummaryPerfTest` (`PERF_350=1` + `PERF_DB_*`).
+
+### S-350.1 Profile the whole request on live-like data (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-350.1.1 | happy | Given 2,538,690 made-up ids shaped like Incepxion's (60-day window, ~47k rows with a log on the date), then each query, the PHP between them and the view are timed for base and head, average and max of 3 | `StatusSummaryPerfTest::test_profile_base_and_head` | 2026-12-02 measured (base 9.9 s, head 1.8 s) |
+| S-350.1.2 | happy | The PHP steps inside the main loop are timed one by one (json_decode, day filter + usort, the For Return helpers) | `StatusSummaryPerfTest::test_php_parts_of_the_main_loop` | 2026-12-02 measured |
+| S-350.1.3 | edge | The same profile at a quarter size shows what grows fastest (the walk to the window), and 1/3/6 requests at once show the effect of load | `StatusSummaryPerfTest` (`PERF_350_DIV=4`, `test_one_request`) | 2026-12-02 measured |
+
+### S-350.2 Start at the window's first id, losing no row (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-350.2.1 | happy | A new submission with the lowest id, one at exactly the window start with the highest window id, older rows between → all counted, the main query is sent `id between 1 and 950` | `test_ids_out_of_submission_order_lose_no_row` | 2026-12-02 pass |
+| S-350.2.2 | edge | A window row and a later row past the window → the range is that one id, the page is the same | `test_the_id_range_also_drops_rows_past_the_window` | 2026-12-02 pass |
+| S-350.2.3 | negative | An empty window or table → the loops are skipped and the page and details are the same as base | `test_dates_with_no_rows_and_an_empty_table` | 2026-12-02 pass |
+| S-350.2.4 | edge | The window's highest id at exactly 23:59:59 of the window end, and one second past it → the last-second row is counted and listed by both details endpoints, the next one isn't; the main query is sent `id between 1 and 2` (after QA) | `test_the_highest_window_id_at_the_last_second_of_the_window_is_kept` | 2026-12-02 pass |
+| S-350.2.5 | happy | The details list query has the id range and ends with `order by "id" asc` (after QA) | `test_the_details_list_is_read_in_id_order` | 2026-12-02 pass |
+
+### S-350.3 The RTS loop is read in the main loop (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-350.3.1 | happy | The RTS counts, group order (equal volumes), labels and sender/item are the same as base in all three groupings | `test_edge_rows_give_the_same_page_and_details`, `test_generated_rows_*` | 2026-12-02 pass |
+| S-350.3.2 | edge | For Return text the database's LIKE doesn't see (escaped JSON), "RTS" only in a `from`, and numeric group names → the same as base | `test_edge_rows_give_the_same_page_and_details` | 2026-12-02 pass |
+
+### S-350.4 Same output on many dates and data shapes (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-350.4.1 | happy | Edge rows (out of order, duplicates, For Return before/on/after, Returned after For Return, missing batch_at, bad JSON, blank waybills, odd provinces, window edges) → the same view data and HTML on 7 dates, with every details link | `test_edge_rows_*` | 2026-12-02 pass |
+| S-350.4.2 | happy | Generated rows with 20× the odd-data rates → the same page on 13 dates × 3 modes, and every details link on 2 dates | `test_generated_rows_*` | 2026-12-02 pass |
+| S-350.4.3 | edge | The macro province lookup on (a `jnt_mailno` column) → the same breakdown | `test_the_macro_province_lookup_gives_the_same_breakdown` | 2026-12-02 pass |
+| S-350.4.4 | negative | An array in a log's batch_at, to or from → the same error as base | `test_an_array_in_a_log_fails_the_same_way` | 2026-12-02 pass |
+| S-350.4.5 | happy | Full-size MySQL: the page, the page 30 days earlier and both details endpoints are identical to base on every run | `StatusSummaryPerfTest::test_profile_base_and_head` | 2026-12-02 pass |
+
+### S-350.5 Inputs and defaults stay the same (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-350.5.1 | happy | No date → today in Asia/Manila (16:30 UTC is the next day there); default grouping sender_item | `test_the_default_date_is_today_in_manila_and_inputs_are_handled_the_same` | 2026-12-02 pass |
+| S-350.5.2 | negative | Odd dates and groupings, and missing or invalid details inputs → the same output or the same error as base | `test_the_default_date_is_today_in_manila_and_inputs_are_handled_the_same` | 2026-12-02 pass |
