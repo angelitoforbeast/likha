@@ -308,13 +308,13 @@ count, and the text of the marker is in both `AstraAddressRules` and `LiveOrder`
 - when the encode has a code and staff didn't change the row's code, the row gets the encode's code and the marker is removed (the encode's
   new note wins, otherwise only ` (own check)` is removed). With the same code as the row's, that's a change, so it sends;
 - `TO FIX` with no other change writes `TO FIX` and removes the marker, but doesn't send, and the answer is true. Only this UPDATE also
-  requires that the code and the note still have the loaded values. If not (e.g. an import changed them), nothing is written;
+  requires that the code, the note and HISTORICAL LOGS still have the loaded values. If not (e.g. an import or staff changed them), nothing is written;
 - when the encode's code is blank, or staff changed the row's code, the code and the marker stay. If the encode writes a new note, it comes
   after the marker and a second `· `, and it's written back exactly when the marker is removed.
 
 On an unmarked row, a marker for another code no longer counts, and it's removed when an encode writes a code. An edit, an import or the
-classic button can change only one of the two columns, and an import can overlap with Astra or an encode: see the limits and the open
-stop in the result of spec 347.
+classic button can change only one of the two columns, and an import can overlap with Astra or an encode: see the accepted limits
+in the result of spec 347.
 
 Spec 322: when the code (Astra's when it ran, else the encode's or the row's) is one of the eight Address Line codes, the place part from
 steps 1–5 gets `_address_line` (`barangay_address_line`, `city_address_line`, `province_address_line`, `full_address_address_line`), or it is

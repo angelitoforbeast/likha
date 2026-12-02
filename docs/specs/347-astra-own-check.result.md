@@ -1,8 +1,7 @@
-# 347 result: Astra checks the address it read (with amendments 1 to 4)
+# 347 result: Astra checks the address it read (with amendments 1 to 5)
 
-**Amendment 4 settles amendment 3's stop, but there's a new stop under its ruling 3.** An encode can write between the scheduled Macro import's load and its write (C1 and C2 below). Both processes are automatic,
-the sends differ from the base, and ruling 2 doesn't list this case. **It needs a ruling.** Ruling 1's fix, both missing tests and every listed check are finished. Outside the recorded cases, the repeated Forbeast comparisons
-found no missing, extra or different send. No product or test code changed after C1 and C2 were found.
+**Nothing is stopped. Amendment 5 settles amendment 4's stop:** C1, C2 and B4 are accepted limits, under one rule for overlaps between a load and its write. The write-back now also leaves a newer edit history alone.
+Since amendment 4, the only product change is that condition, with its comment and one space. The sequences, the 1,728 cases, the 98 flows and the 76 cases weren't run again, because an independent review compares the sends of the final code.
 
 Everything was built and tested locally on both sites. Nothing was pushed, deployed or released. **The full suites weren't run on this code:** they run
 on the release candidate, after it's rebuilt on what's live. The first spec of this slice (`347-keep-place-code.md` and its amendments) was replaced
@@ -21,7 +20,7 @@ The three product files are byte-identical on both sites (`cmp`), and so are the
 |---|---|---|---|
 | `AstraAddressRules.php` | +131 -15 | +8 -2 | none (blob `6f549502e3ea8d4089fc561df378ae7aa15b60f1`) |
 | `AstraEncoder.php` | +40 -8 | none | none (blob `446e2095c3472065137a5b9e3c3bf037529fda5b`) |
-| `LiveOrder.php` | +93 -9 | +69 -11 | +5 -2 |
+| `LiveOrder.php` | +93 -9 | +69 -11 | +5 -2, then +2 -2 in amendment 5 (the history condition, its comment and one space) |
 
 - **The check:** `decide()` has an optional callback. `ownCheck()` is the rule. `mapPlace()` and `barangayOf()` are `mapForm()`'s own steps, used by both.
   Only `processRow()` passes the callback, `placeUntouched()` (one query by primary key, seven columns).
@@ -53,7 +52,7 @@ The three product files are byte-identical on both sites (`cmp`), and so are the
 - **As before:** a province written another way counts as listed, "filled" and ✅ are checked after Astra's own writes, and with the new rules, high confidence
   and a full match in the form, the program already decides the place (S-347.2.1).
 
-## The scheduled Macro import (amendment 3's stop, settled, and the new stop)
+## The scheduled Macro import (settled by amendments 4 and 5)
 
 `night:import macro` can start at two set times (01:00 and 02:00 by default), if its switch is on. The live switches weren't checked. The import has no row lock. It loads the row, then calls `$existing->update($data)`,
 and Eloquent writes only the columns that differ from what it loaded. Spot Astra and the encodes hold the row lock, but that doesn't stop the import. Night Astra doesn't start while an import runs.
@@ -64,7 +63,8 @@ The import file is the same on both sites.
   It's the same single UPDATE, with no extra read or lock. Every other write has the same SQL as before.
 - **Case 3's reason, corrected:** case 3 of amendment 3's result is B1 here. The base makes no UPDATE there, but the head did. Its condition checked only STATUS, so it replaced the import's newer code and note with
   values based on the older ones it had loaded. The earlier result also said that another change in the same encode might leave no difference. **B3 shows that this isn't always true.**
-- **The new stop, C1 and C2:** an encode writes between the import's load and its write. Ruling 2 lists only Spot Astra there. Both processes are automatic, so ruling 3 says to stop. Nothing was built for these cases, and no product or test code changed after they were found.
+- **C1 and C2:** an encode writes between the import's load and its write. Amendment 4 stopped here. Amendment 5 accepts them under its ruling 2: another writer writes between one writer's load and its write, with no AI call in between, and the added write-back doesn't replace a newer code, note or edit history.
+  **Outside this rule, and still a stop:** any difference without an overlap, and one caused by a write during spot or night Astra's AI call. The Astra button stays a recorded staff limit.
 
 **The overlaps, run with the real import, Astra and encode code.** There are 10 cases. Each ran with both methods and both endings (two later encodes, or one late encode after a newer upload), so 40 in all. Both sites have the same results.
 The other process ran at the exact point between the load and the write. It ran in the same process, so two processes never wrote at once. "Later sends" are for two encodes, then for one late encode. `✅ …` is the base's note
@@ -80,22 +80,19 @@ and `⚠ …` is the head's, after `⚠ Barangay` (`(own check)` is written wher
 | **B2:** as B1, but the sheet has `City`, `x` | `City`, `x` on both | the same | the same | the same |
 | **B3:** as B1, but the encode also has another address | `Barangay`, `x` → `TO FIX`, `⚠ …` | `[0,0]` and `[0]` → `[1,0]` and `[1]`: **extra** | `Barangay`, `x` → `Barangay`, `⚠ …` | **upload → late** |
 | **B4:** the import (`City`, `x`) writes between the load and write of an encode with `Barangay`. The later encodes have `Barangay` and the remark `x` | `Barangay`, `x` → `Barangay`, `⚠ …` | `[0,0]` and `[0]` → `[1,0]` and `[1]`: **extra** | `Barangay`, `x` on both | **upload → late** |
-| **C1, the new stop:** an encode with `Barangay` writes between the import's load of a marked row and its write (the sheet has `TO FIX`, `x`) | `Barangay`, `x` → `TO FIX`, `x` | `[0,0]` and `[0]` → `[1,0]` and `[1]`: **extra** | `Barangay`, `x` on both | **upload → late** |
-| **C2, the new stop:** as C1, but the encode has `City` and the sheet has `Barangay`, `x` | `Barangay`, `x` → `City`, `x` | `[1,0]` and `[1]` → `[0,0]` and `[0]`: **missing** | `City`, `x` on both | late → upload |
+| **C1:** an encode with `Barangay` writes between the import's load of a marked row and its write (the sheet has `TO FIX`, `x`) | `Barangay`, `x` → `TO FIX`, `x` | `[0,0]` and `[0]` → `[1,0]` and `[1]`: **extra** | `Barangay`, `x` on both | **upload → late** |
+| **C2:** as C1, but the encode has `City` and the sheet has `Barangay`, `x` | `Barangay`, `x` → `City`, `x` | `[1,0]` and `[1]` → `[0,0]` and `[0]`: **missing** | `City`, `x` on both | late → upload |
 
 - **The overlap itself:** every import answered `done, updated 1, inserted 0`. The sends and answers during the overlap are the same on both sides: no send in A1 to A4, B1 and B2, one in B3 to C2, and every encode in B1 to C2 answers true.
   Every later encode answers true on both sides too.
 - **Data kept after two later encodes:** A1 and A2 keep the first one's on the base and none on the head. A3 keeps none on the base and the first one's on the head. B3, B4 and C1 keep the overlap encode's on the base and the first later one's on the head, and C2 is the reverse.
   A4, B1 and B2 keep none on both sides.
-- **Accepted by ruling 2:** A1, A2, A3 and B3 differ in their sends. A4 differs only in the note. **B4 also counts as accepted, but only as I read it:** the encode's change is the code, which the base also writes, and the head replaces the import's note too.
-  **This reading needs checking.**
+- **Accepted (amendment 5, ruling 2):** every case in this table that differs: A1, A2, A3, A4 (the note only), B3, B4, C1 and C2.
 - **These overlaps can cause missing sends and extra sends.** With an extra send, **a late encode could then replace newer Forbeast data,** as A3, B3, B4 and C1 show. Nobody has measured how often these overlaps happen.
 - **The gap is only between one process's load and its write,** with no AI call in between. Its length wasn't measured. Spot and night Astra write the code and the note together, so their AI call doesn't cause a partial write.
-- **A staff edit in the same gap (from reading the code, not run):** the write-back checks the code and the note, but not HISTORICAL LOGS. If staff save another field between the encode's load and the write-back, it can replace the log without their new line.
-  The base makes no UPDATE there. Places, the address and some other fields also have an `edited_*` flag, but fields that rely only on the log line could lose their protection, and later sends could then differ.
-  **This is a newly found staff case. It isn't in the earlier result, so ruling 3 doesn't accept it.**
-- **The new conditions use the database's normal `=`.** On MySQL, that can depend on the collation. The app's default, `utf8mb4_unicode_ci`, can treat letter case, accents, trailing spaces and some symbols as equal, so a change in only those may not count. The live collation wasn't checked,
-  and the conditions ran only on SQLite. From reading the code, an import could get past the note condition only if its note were almost the same as the marked one, so the marker would have to be in the sheet. A hand-made request could too.
+- **A staff edit in the same gap is fixed (amendment 5):** the write-back also requires that HISTORICAL LOGS still has the loaded value, so a staff edit's value and log line stay. Tests cover an empty (null) history, an empty string and one with lines.
+- **The three conditions use the database's normal `=`.** With some MySQL collations, text that differs only in case, accents, trailing spaces or some symbols counts as the same, and the write-back could then replace such a change. The app's default is `utf8mb4_unicode_ci`.
+  The conditions ran only on SQLite. **Check the live collation before the release** (below). No raw or binary comparison was added, as amendment 5 says.
 
 ## Tests first
 
@@ -106,10 +103,11 @@ and `⚠ …` is the head's, after `⚠ Barangay` (`(own check)` is written wher
 | `4c4cc37f` (amendment 2) | 41 | 28 rule cases, 1 changed test and 12 Forbeast tests. In the Forbeast comparison, the base's row made its send and the head's row made none |
 | `a42ec5e8` (amendment 3) | 78 | 36 Forbeast tests (1 was an error: the marker's constant didn't exist), 3 in `AstraOwnCheckTest` and 39 in `AstraOwnCheckRunTest`. There was no marker, and amendment 2's extra sends were still there |
 | `9b7f4536` (amendment 3, the stale marker) | 6 | a stale marker counted again |
+| `e5b1211c` (amendment 5) | 6 | 4 new tests: the write-back replaced a staff edit's history. 2 existing data sets: the SQL didn't check the history |
 | `e8b68491` (amendment 4) | 8 | 6 new tests: the write-back replaced the import's values. 2 existing tests: its SQL didn't have the new conditions |
 
 These are the Likha commits. The old `LiveOrder` test (S-347.2.8) and the two missing `mentions` tests passed at once, because that code didn't change. The broken versions below check the `mentions` tests.
-The final 347 tests: 67 (`AstraOwnCheckReviewTest`), 52 (`AstraOwnCheckTest`), 69 (`AstraOwnCheckRunTest`), 72 (`AstraOwnCheckForbeastTest`) and 12 (`AstraOwnCheckOrderTest`), 272 in all.
+The final 347 tests: 67 (`AstraOwnCheckReviewTest`), 52 (`AstraOwnCheckTest`), 69 (`AstraOwnCheckRunTest`), 78 (`AstraOwnCheckForbeastTest`) and 12 (`AstraOwnCheckOrderTest`), 278 in all. Amendment 5 added 6 Forbeast tests. 2 of them check that the write-back still works and passed at once.
 Amendment 4 added 20 Forbeast tests. 6 failed first. The other 14 passed at once: 6 check that the write-back still works and that the other writes aren't refused, and 8 are for the two mutations that survived before.
 
 **Changed tests** (each checks exactly what a rule here changes):
@@ -123,6 +121,18 @@ Amendment 4 added 20 Forbeast tests. 6 failed first. The other 14 passed at once
   `⚠ Full Address (own check) · ` before the encode and `⚠ Full Address · ` after it. There's still exactly one send.
 - **Amendment 4:** `test_S_347_2_7_the_only_added_update_writes_to_fix_back` checks the write-back's exact SQL. Old: it ended with `and ("STATUS" is null or TRIM("STATUS") = '')`. New: after that, it also has
   `and ("APP SCRIPT CHECKER" = ? and "AI ANALYZE" = ?)`. The checks of the other writes' SQL didn't change.
+- **Amendment 5:** the same test. Old: `and ("APP SCRIPT CHECKER" = ? and "AI ANALYZE" = ?)`. New: `and ("APP SCRIPT CHECKER" = ? and "AI ANALYZE" = ? and "HISTORICAL LOGS" is null)`. The history is null in that test.
+
+## Checks of amendment 5
+
+They ran on Likha `edd6bde8` and Incepxion `7d8c693e`, which have the final product and test files. Later commits change only docs.
+- **The import overlaps, base against head:** all 40 runs per site (10 cases, both methods and both endings) have the same results as in amendment 4, on both sites. B1 and B2 still match the base.
+- **Conditions removed, one at a time (Likha):** 8 changes to `LiveOrder`, all caught: the history condition removed, and amendment 4's seven changes to the write-back again (no condition, no code condition, no note condition, the conditions on every write, only on the other writes, left out of the SQL, and a refused write-back answering false). An unchanged copy passes.
+- **All five 347 test files and all related test files,** one file at a time, SQLite only. The full suites weren't run. Likha has 95 files and 2,182 tests. Incepxion has 92 files and 2,118 tests. 0 files fail.
+- **Where the other checks last ran:**
+  - The sequences, the 1,728 cases, the 98 flows, the 76 cases and the new `LiveOrder` with the old Astra files ran on Likha `4816445e` and Incepxion `f8da385d` (amendment 4).
+  - `decide()` ran on Likha `ac113f2b`, and the CXD cases ran on Likha `ac113f2b` and Incepxion `dd189c13` (amendment 3).
+  - Since `4816445e`, `git diff` shows only the history condition, its comment and one space in `LiveOrder.php`. Both Astra blobs are unchanged.
 
 ## Checks of amendment 4
 
@@ -288,8 +298,7 @@ both rule sets, in a flow (`order_missing`) and with Astra on the spot. The code
 
 ## For the owner to know
 
-1. **There's a new stop: C1 and C2 need a ruling** (an encode writes between the scheduled import's load and its write). B4 and the staff edit that can be lost from the log also need checking. The import overlaps that ruling 2
-   accepts can cause missing and extra sends, and a late encode could then replace newer Forbeast data. Nobody has measured how often they happen.
+1. **Import overlaps are accepted limits (amendment 5).** They can cause missing and extra sends, and a late encode could then replace newer Forbeast data. Nobody has measured how often they happen.
 2. **Staff actions, hand-made requests and the marker text in a sheet can still make the sends differ,** as shown in the table above.
 3. **Text from an older order can confirm a barangay,** so the code stays `TO FIX`, as today.
 4. **A question can repeat** when the place really is missing or wrong, and for "Manila" only (600 of 600 tested districts). Check the live flow's limit.
@@ -303,7 +312,7 @@ both rule sets, in a flow (`order_missing`) and with Astra on the spot. The code
 
 ## Merge danger
 
-**Don't release this before the ruling on the new stop (C1 and C2).** The steps below are for after that, and none of them has been run.
+**Nothing is stopped. An independent review follows.** The steps below are for after that, and none of them has been run.
 
 - **Release order:**
   1. Release `LiveOrder.php` alone. Restart the workers for `encode-live`, `encode`, `astra-live` and `astra`, and any other worker that uses it. Reload PHP-FPM or OPcache. Check that all of them loaded the new file.
@@ -323,8 +332,8 @@ both rule sets, in a flow (`order_missing`) and with Astra on the spot. The code
   "To Fix", and the night counts move between codes. The CXD block still says `TO FIX`.
 - **What customers see:** published flows that use `order_missing` (Likha) or `order_checker` (both sites) can ask for the part, including the false and repeated questions above. The address sequence
   starts in the same cases as before.
-- **Forbeast:** amendment 2 was wrong: its extra sends could replace newer Forbeast data, and some writes that the base refuses queued a send. Both are fixed in the cases tested here, but the limits and the new stop above remain. The live Forbeast wasn't checked.
-- **Read-only checks before the release:** the live versions of the three files; the live Forbeast version, and how it handles repeated and first sends; the published flows and drafts that use
+- **Forbeast:** amendment 2 was wrong: its extra sends could replace newer Forbeast data, and some writes that the base refuses queued a send. Both are fixed in the cases tested here, but the limits above remain. The live Forbeast wasn't checked.
+- **Read-only checks before the release:** the collation of `APP SCRIPT CHECKER`, `AI ANALYZE` and `HISTORICAL LOGS` in the live `macro_output` (see the import section); the live versions of the three files; the live Forbeast version, and how it handles repeated and first sends; the published flows and drafts that use
   `order_checker` or `order_missing`, and their limits on repeated questions; the rule mode and address-line setting on each site; the seven columns of `macro_output`; and the worker list.
 - **After the release:** the workers' start times; codes by hour; `ASTRA_PLACE_READ` errors; a sample of new codes against the customers' text, above all "Manila"; Forbeast sends and failures, above all around the import times; repeated questions; and PROCEED and AI cost.
 - **A read-only replay of stored answers** could estimate how often each code would appear. `ai_checker_logs.detail` has Astra's form, the six fields before the run, the J&T answer and the `replay` block. It would also
@@ -335,6 +344,7 @@ both rule sets, in a flow (`order_missing`) and with Astra on the spot. The code
 
 - **In amendment 3, the import case wasn't reproduced.** The first try changed a copied variable, and the second had a missing backslash in a class name. Neither reached the sequence. In amendment 4, the corrected script worked on its first try on both sites.
 - **Amendment 3 missed two mutations.** Amendment 4's tests catch both.
+- **Amendment 5:** a `sed` edit put `$changes` in twice, and PHP's syntax check caught it before any test ran. I fixed it with the Edit tool. That `sed` also dropped a space, which a separate commit put back.
 - **Amendment 3's result didn't include the encode overlaps (C1 and C2).** It also said that another change in the encode might leave no difference, and B3 shows that this isn't always true.
 - **Earlier scripts deleted my own generated test output with `rm -f` and variables in the path.** The spec doesn't allow that. In amendment 3, a command with another one was denied and didn't run. The scripts were then written again with new file names and no delete.
 - **The SQLite rule was broken once, before the amendments.** A `decide()` script outside PHPUnit used the app's default, a local Postgres (`127.0.0.1:5432`), and tried to read a setting. Each read took about
