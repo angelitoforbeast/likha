@@ -161,11 +161,24 @@ class FromJntController extends Controller
         }
     };
 
-    DB::table('from_jnts')
+    // Spec 350: the rows of the RTS table's For Return count, found in this same loop (the RTS loop below used to read
+    // them again). Per group key, in the order of their first hit: the first row's sender and item, and the count.
+    $rtsHits = [];
+
+    // Spec 350: start at the first id inside the window instead of id 1 (MySQL walked PRIMARY up to the window first).
+    $idRange = $this->statusSummaryIdRange($windowStart, $windowEnd);
+
+    if ($idRange !== null) DB::table('from_jnts')
         ->whereNotNull('status_logs')
         ->whereBetween('submission_time', [$windowStart, $windowEnd])
+        ->whereBetween('id', $idRange)
         ->where('status_logs', 'like', "%{$date}%")
-        ->select('id', 'waybill_number', 'status', 'status_logs', 'province')
+        ->select('id', 'waybill_number', 'status', 'status_logs', 'province', 'sender', 'item_name')
+        // The RTS loop's own filter, worked out by the database exactly as its WHERE did.
+        ->selectRaw(
+            "CASE WHEN (status_logs LIKE ? OR status_logs LIKE ? OR status_logs LIKE ? OR status_logs LIKE ?) THEN 1 ELSE 0 END AS rts_match",
+            ['%For Return%', '%for return%', '%RTS%', '%rts%']
+        )
         ->chunkById(1000, function ($rows) use (
             &$batches,
             $date,
@@ -176,7 +189,9 @@ class FromJntController extends Controller
             $hasForReturnBefore,
             &$inTransitTodayWaybills,
             &$fallbackProvinceByWb,
-            $normalizeProvince
+            $normalizeProvince,
+            $makeGroupKey,
+            &$rtsHits
         ) {
             foreach ($rows as $row) {
                 $waybill = trim((string)($row->waybill_number ?? ''));
@@ -237,6 +252,43 @@ if (!$forReturnCounted && $isForReturnStatus($toRaw)) {
 }
 
                 }
+
+                // RTS table (was its own loop): the row counts once if, on the selected date, it became For Return
+                // for the first time ever.
+                if ((int)($row->rts_match ?? 0) !== 1) continue;
+
+                $wasDeliveringToday = false;
+                $hit = false;
+
+                foreach ($dayLogs as $e) {
+                    $ba      = (string)($e['batch_at'] ?? '');
+                    $toRaw   = (string)($e['to'] ?? '');
+                    $fromRaw = (string)($e['from'] ?? '');
+
+                    $toLc = strtolower(trim($toRaw));
+                    if ($ba !== '' && str_contains($toLc, 'delivering') && !$hasForReturnBefore($logs, $ba)) {
+                        $wasDeliveringToday = true;
+                    }
+
+                    // ✅ HIT if For Return happened on selected date AND it's the first ever For Return
+                    if ($isForReturnStatus($toRaw) && !$hasForReturnBefore($logs, $ba)) {
+                        $hit = true;
+                        break;
+                    }
+                }
+
+                if (!$hit) continue;
+
+                $key = $makeGroupKey($row->sender, $row->item_name);
+                if (!isset($rtsHits[$key])) {
+                    $rtsHits[$key] = [
+                        'label'     => $key,
+                        'sender'    => trim((string)$row->sender),
+                        'item_name' => trim((string)$row->item_name),
+                        'count'     => 0,
+                    ];
+                }
+                $rtsHits[$key]['count']++;
             }
         }, 'id');
 
@@ -386,82 +438,20 @@ if (!$forReturnCounted && $isForReturnStatus($toRaw)) {
         $rtsAgg[$key]['delivered']++;
     }
 
-    DB::table('from_jnts')
-        ->whereNotNull('status_logs')
-        ->whereBetween('submission_time', [$windowStart, $windowEnd])
-        ->where('status_logs', 'like', "%{$date}%")
-        ->where(function($q){
-            $q->where('status_logs','like','%For Return%')
-              ->orWhere('status_logs','like','%for return%')
-              ->orWhere('status_logs','like','%RTS%')
-              ->orWhere('status_logs','like','%rts%');
-        })
-        ->select('id','waybill_number','status','status_logs','sender','item_name')
-        ->chunkById(1000, function($rows) use (
-            &$rtsAgg,
-            $date,
-            $makeGroupKey,
-            $isForReturnStatus,
-            $isDeliveringStatus,
-            $isReturnedStatus,
-            $hasForReturnBefore
-        ){
-            foreach ($rows as $row) {
-                $waybill = trim((string)($row->waybill_number ?? ''));
-                if ($waybill === '') continue;
-
-                
-
-                $decoded = json_decode((string)($row->status_logs ?? ''), true);
-                if (!is_array($decoded) || empty($decoded)) continue;
-
-                $dayLogs = [];
-                foreach ($decoded as $e) {
-                    $ba = $e['batch_at'] ?? null;
-                    if (!$ba) continue;
-                    if (substr((string)$ba, 0, 10) !== $date) continue;
-                    $dayLogs[] = $e;
-                }
-                if (empty($dayLogs)) continue;
-
-                usort($dayLogs, fn($a,$b) => strcmp((string)($a['batch_at'] ?? ''), (string)($b['batch_at'] ?? '')));
-
-                $wasDeliveringToday = false;
-                $hit = false;
-
-                foreach ($dayLogs as $e) {
-                    $ba      = (string)($e['batch_at'] ?? '');
-                    $toRaw   = (string)($e['to'] ?? '');
-                    $fromRaw = (string)($e['from'] ?? '');
-
-                    $toLc = strtolower(trim($toRaw));
-                    if ($ba !== '' && str_contains($toLc, 'delivering') && !$hasForReturnBefore($decoded, $ba)) {
-                        $wasDeliveringToday = true;
-                    }
-
-                    // ✅ HIT if For Return happened on selected date AND it's the first ever For Return
-if ($isForReturnStatus($toRaw) && !$hasForReturnBefore($decoded, $ba)) {
-    $hit = true;
-    break;
-}
-
-                }
-
-                if (!$hit) continue;
-
-                $key = $makeGroupKey($row->sender, $row->item_name);
-                if (!isset($rtsAgg[$key])) {
-                    $rtsAgg[$key] = [
-                        'label'     => $key,
-                        'sender'    => trim((string)$row->sender),
-                        'item_name' => trim((string)$row->item_name),
-                        'delivered' => 0,
-                        'for_return'=> 0,
-                    ];
-                }
-                $rtsAgg[$key]['for_return']++;
-            }
-        }, 'id');
+    // The For Return counts found in the main loop (spec 350), added in the order the RTS loop used to add them.
+    foreach ($rtsHits as $h) {
+        $key = $h['label'];
+        if (!isset($rtsAgg[$key])) {
+            $rtsAgg[$key] = [
+                'label'     => $key,
+                'sender'    => $h['sender'],
+                'item_name' => $h['item_name'],
+                'delivered' => 0,
+                'for_return'=> 0,
+            ];
+        }
+        $rtsAgg[$key]['for_return'] += $h['count'];
+    }
 
     $rtsRows = [];
     $rtsTotals = ['delivered'=>0,'for_return'=>0,'rts_rate'=>0];
@@ -669,9 +659,13 @@ public function statusSummaryRtsDetails(Request $request)
     // =========================
     $itemsByWaybill = [];
 
-    DB::table('from_jnts')
+    // Spec 350: start at the first id inside the window, not id 1.
+    $idRange = $this->statusSummaryIdRange($windowStart->toDateTimeString(), $windowEnd->toDateTimeString());
+
+    if ($idRange !== null) DB::table('from_jnts')
         ->whereNotNull('status_logs')
         ->whereBetween('submission_time', [$windowStart->toDateTimeString(), $windowEnd->toDateTimeString()])
+        ->whereBetween('id', $idRange)
         ->where('status_logs', 'like', "%{$date}%")
         ->where(function($q){
             $q->where('status_logs','like','%For Return%')
@@ -845,11 +839,17 @@ public function statusSummaryDetails(Request $request)
     }
 
     // delivering / in_transit / for_return: parse status_logs, match exact batchAt
-    $candidates = DB::table('from_jnts')
+    // Spec 350: only the ids inside the window, not the whole table.
+    $idRange = $this->statusSummaryIdRange($windowStart->toDateTimeString(), $windowEnd->toDateTimeString());
+
+    $candidates = $idRange === null ? collect() : DB::table('from_jnts')
         ->whereNotNull('status_logs')
         ->whereBetween('submission_time', [$windowStart->toDateTimeString(), $windowEnd->toDateTimeString()])
+        ->whereBetween('id', $idRange)
         ->where('status_logs', 'like', '%' . $batchAt . '%')
         ->select('waybill_number', 'status_logs', 'status', 'province', 'signingtime', 'submission_time')
+        // The order MySQL gave before: it read this query by scanning the table in id order.
+        ->orderBy('id')
         ->get();
 
     $items = [];
@@ -952,6 +952,26 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
 
 
 
+
+    /**
+     * Spec 350: the lowest and highest id among the rows whose submission_time is in [$from, $to], or null if none is.
+     * The status-summary queries add it as an id range, so MySQL starts at the window instead of walking PRIMARY from
+     * id 1. It is the min and max over exactly the rows those queries can return (they all have this same window), so
+     * no row is lost even when ids aren't in submission_time order.
+     *
+     * @return array{0:int,1:int}|null
+     */
+    private function statusSummaryIdRange($from, $to): ?array
+    {
+        $r = DB::table('from_jnts')
+            ->whereBetween('submission_time', [$from, $to])
+            ->selectRaw('MIN(id) AS lo, MAX(id) AS hi')
+            ->first();
+
+        if ($r === null || $r->lo === null) return null;
+
+        return [(int)$r->lo, (int)$r->hi];
+    }
 
     // FROM_JNT: always insert
     public function store(Request $request)
