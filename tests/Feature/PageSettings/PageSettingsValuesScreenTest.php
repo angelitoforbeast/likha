@@ -30,7 +30,7 @@ class PageSettingsValuesScreenTest extends PageSettingsValuesCase
             S.toggle = async pk => { S.tr(pk).querySelector('.toggle').click(); await S.settle(); };
             S.c = (pk, key) => S.q('.cell[data-pk="' + pk + '"][data-key="' + key + '"]');
             S.text = (pk, key) => S.c(pk, key)?.querySelector('span')?.textContent ?? null;
-            S.input = (pk, key) => S.c(pk, key)?.querySelector('input') ?? null;
+            S.input = (pk, key) => S.c(pk, key)?.querySelector('textarea, input') ?? null; // spec 349: a textarea, or an input for a secret
             S.line = pk => { const b = S.detail(pk)?.querySelector('[data-values]'); return b ? b.querySelector('span').textContent + (b.querySelector('button').classList.contains('hidden') ? '' : ' [Retry]') : null; };
             S.retry = pk => S.detail(pk).querySelector('[data-values] button');
             S.values = () => S.sent.filter(s => s.path === VALUES);
@@ -53,7 +53,10 @@ class PageSettingsValuesScreenTest extends PageSettingsValuesCase
             };
             return S;
         };
-        const dump = n => n.nodeType === 3 ? n.data : '<' + n.tagName.toLowerCase() + Object.entries(n.attrs).sort().map(([k, v]) => ' ' + k + '="' + v + '"').join('')
+        // Spec 349: the cell editor is a textarea (an input for a secret) on the new page and an input on the old one, so the
+        // comparison shows only what staff see in it: its placeholder and its value.
+        const dump = n => n.nodeType === 3 ? n.data : /^(INPUT|TEXTAREA)$/.test(n.tagName) && n.parentNode?.classList?.contains('cell') ? '<editor PLACEHOLDER ' + (n.attrs.placeholder || '') + ' VALUE ' + n.value + '></>'
+            : '<' + n.tagName.toLowerCase() + Object.entries(n.attrs).sort().map(([k, v]) => ' ' + k + '="' + v + '"').join('')
             + (n.title ? ' TITLE ' + n.title : '') + (/^(INPUT|SELECT)$/.test(n.tagName) ? ' VALUE ' + n.value : '') + '>' + n.childNodes.map(dump).join('') + '</>';
         JS;
 

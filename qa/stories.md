@@ -6248,3 +6248,51 @@ The first spec of this slice (`347-keep-place-code.md` and its amendments) was r
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-347.3 | happy | When the code changes: AI ANALYZE starts with `⚠ <code> (own check) · ` (amendment 3), the block in CXD is exactly as before (amendment 1), the message has no ✅, the evidence has one line of fixed words, and the stored check of the row doesn't change | `test_S_347_3_*`, `test_S_347_1_1_the_row_*` | 2026-12-02 pass |
+
+## Slice 349 – Multi-line values keep their line breaks on page settings
+
+As staff, I want to open and edit a chatbot value of several lines on page settings, so that its lines stay as they are unless I change them.
+
+Slice 349: 18 cases. Spec: `docs/specs/349-page-settings-line-breaks.md`. "Screen" is `PageSettingsLineBreaksTest` (11 tests; the screen tests run the page's whole script in Node with the browser's rules for form values). "Chrome" is `tests/perf/browser349.mjs`, on made-up pages. "348 screen" is `PageSettingsValuesScreenTest`, whose old-page comparison still runs.
+
+### S-349.1 An unchanged value is never sent (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-349.1.1 | negative | Given a value with `\n`, `\r\n`, `\r`, blank lines, outer spaces or line breaks, tabs, emoji and non-Latin text, or one plain line, when it's clicked open and left with Enter, then nothing is sent, the cell shows the same text and the focus is back on the cell. Fails on the base: Enter sent `First lineSecond lineThird line` | screen `test_S1_2_*`; Chrome (old page 1 save, this page 0) | 2026-12-02 passed; failed on `99dea005` |
+| S-349.1.2 | negative | Given the same values, when they're left with Escape, Shift+Enter then Enter, Tab, a click away, a click on another cell, the row closing, a poll with a new row or a new value in the row, the typing pause and the same text typed again, or opened with F2, then nothing is sent | screen `test_S1_3_*` (11 ways × 11 values); Chrome (click away, Tab, Escape, pause) | 2026-12-02 passed |
+| S-349.1.3 | edge | Given a poll that changes the open cell, when it's left with Enter, Escape or a click away, then nothing is sent and the cell shows the poll's value | screen `test_S1_4_*` | 2026-12-02 passed |
+| S-349.1.4 | edge | Given the test's browser rules, then an input drops `\r` and `\n` and a textarea gives `\n` for `\r\n` and `\r`, as Chrome does | screen `test_S1_1_*`; Chrome | 2026-12-02 passed |
+
+### S-349.2 A box that keeps every line (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-349.2.1 | happy | Given a one-line value, when it's opened, then the editor is a textarea one line tall that grows as lines are added, with no scroll of its own | screen `test_S2_1_*`; Chrome (21 px, then 36 px after Shift+Enter; 368 px of text in 368 px) | 2026-12-02 passed |
+| S-349.2.2 | happy | Given a multi-line value, when Shift+Enter is pressed, then a line is added and nothing is sent; when Enter is pressed, then one save is sent with every inner line kept and only the outer trim | screen `test_S2_2_*` (7 values); Chrome | 2026-12-02 passed |
+| S-349.2.3 | edge | Given a `\r\n` value that's edited, then the save has `\n` line breaks (the textarea's), and the server stores that | screen `test_S2_2_*` | 2026-12-02 passed |
+
+### S-349.3 The save after a typing pause (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-349.3.1 | happy | Given a changed multi-line value, when typing stops for 1.5 s, then one save keeps every line; no second save follows without new typing, and Enter after it sends nothing | screen `test_S3_1_*` | 2026-12-02 passed |
+| S-349.3.2 | negative | Given an opened value with no typing, or the same text typed again (also `\r\n` typed back), when the pause passes, then nothing is sent | screen `test_S3_1_*` | 2026-12-02 passed |
+
+### S-349.4 The server keeps the lines (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-349.4.1 | happy | Given a cell save with `\n`, blank lines, tabs, emoji or non-Latin text, then the database, the save answer, the values request and the grid all have the same text, with only the outer trim | screen `test_S4_1_*`, `test_S2_2_*` (the bodies the page sent, to the real route) | 2026-12-02 passed |
+| S-349.4.2 | edge | Given `\r\n` in a save, then it's stored as `\r\n`, as before; the same text again is `unchanged` | screen `test_S4_1_*` | 2026-12-02 passed |
+| S-349.4.3 | edge | Given a secret with a line break, then it's stored encrypted and read back with the line break | screen `test_S4_1_*` | 2026-12-02 passed |
+
+### S-349.5 Everything else stays (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-349.5.1 | happy | Given a secret, also a secret cell in a column that is not secret, then its editor is still a one-line input, blank means no change, a pause never saves it, and Enter (also Shift+Enter) or leaving saves it | screen `test_S5_1_*` | 2026-12-02 passed |
+| S-349.5.2 | happy | Given an important cell emptied, then the pause doesn't send it, Enter asks first, Cancel sends nothing and OK clears it | screen `test_S5_2_*` | 2026-12-02 passed |
+| S-349.5.3 | happy | Given the flow or message field, then a pick list opens, and "Type an ID…" opens the text editor; an unchanged ID sends nothing | screen `test_S5_2_*` | 2026-12-02 passed |
+| S-349.5.4 | negative | Given a value that isn't loaded, then a click or F2 opens no editor and sends nothing; the keyboard opens and leaves an editor as before | screen `test_S5_2_*`; 348 screen (all 32 tests) | 2026-12-02 passed |
+| S-349.5.5 | happy | Given the old page of spec 348's comparison, then every value and action is the same, apart from the editor element | 348 screen `test_A5_1_*` | 2026-12-02 passed |
+
+### S-349.6 Other single-line fields (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-349.6.1 | happy | Given the page, then its only inputs are the Setup names, the search, `+ Page` and `+ Column`; the script makes one input (the secret editor) and one textarea; History has no field and no Restore; the Setup names are made one line on the server | screen `test_S6_1_*` | 2026-12-02 passed |
