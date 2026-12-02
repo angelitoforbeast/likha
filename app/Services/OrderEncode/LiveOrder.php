@@ -300,7 +300,7 @@ class LiveOrder
             $write += ['AI ANALYZE' => self::withoutMark($row, $stale)]; // ang naiwang marka ay hindi na magiging wasto ulit
         }
         // Ang dagdag na UPDATE (TO FIX lang, wala nito dati) ay hindi pumapalit sa mas bagong code, note o kasaysayan, hal. ng import o ng staff.
-        $ok = $this->write($row, $write, $changes ? [] :['APP SCRIPT CHECKER', 'AI ANALYZE', 'HISTORICAL LOGS']);
+        $ok = $this->write($row, $write, $changes ? [] : ['APP SCRIPT CHECKER', 'AI ANALYZE', 'HISTORICAL LOGS']);
         if (!$changes) return true; // gaya ng dati: walang babaguhin, kaya walang padala, tanggihan man ang pag-alis ng marka
         if ($ok) $this->toForbeast($o, $row, ForbeastOrders::ENCODED);
 
