@@ -312,7 +312,28 @@ both rule sets, in a flow (`order_missing`) and with Astra on the spot. The code
 
 ## Merge danger
 
-**Nothing is stopped. An independent review follows.** The steps below are for after that, and none of them has been run.
+**Nothing is stopped. The third independent review found no blocker** (Likha `090535e846b96b1ff79ae855ac305224aa0eb06e`, Incepxion `ccf77f2f5d6f1fb893bcbf0486e6a5ed2f7c1122`).
+
+**Rebuilt on the newer site versions.** Release from these branches, not the old ones:
+
+| Site | New base | 347 head (before this result update) | Branch |
+|---|---|---|---|
+| Likha | `2478e99fd616b71b8ca0614a4454887d14a20098` (spec 343) | `624e5cd08acbf099685f8f9c953851ce44e33786` | `fix/347-astra-own-check-r` |
+| Incepxion | `7a32ab6947fb05aa0491ed82d05b3ef6902ff8cf` (spec 343) | `f85a96cca56245f395f19f68f4b9fa2da7bee387` | `fix/347-astra-own-check-incx-r` |
+
+- **The cherry-picks:** all 38 commits, in order, on each site, with the same messages. One commit conflicted on each site, both in `qa/stories.md` only: Likha `af7d4e7a` and Incepxion `9439f2c5`, the docs and stories commit. Both blocks were kept, the base's slices 341 to 346 first and then 347,
+  and only the conflict markers were removed. Compared with the old branches, the new ones touch the same 23 files. Every file except `qa/stories.md` is byte-identical. `qa/stories.md` has the same added lines, except one blank line, and no base line is removed.
+- **The three product files** have the same blobs on both sites: `6f549502e3ea8d4089fc561df378ae7aa15b60f1` (`AstraAddressRules.php`), `446e2095c3472065137a5b9e3c3bf037529fda5b` (`AstraEncoder.php`) and
+  `b31130303323ba1455c48310cad43362d2a2be89` (`LiveOrder.php`). The new bases didn't change these files, `composer.json` or `composer.lock`.
+- **Tests on the 347 heads,** SQLite in memory only:
+  - All five 347 files and the related tests pass: Likha 95 files, 2,182 tests; Incepxion 92 files, 2,118 tests.
+  - The full suites with PHP 8.4: Likha 8,225 tests with 3 failures and 15 skipped; Incepxion 8,158 tests with 3 failures and 15 skipped. The failures on both sites are only the known three: `ExampleTest`, `ItemTableFitScriptTest` and
+    `SharedPagesBasePinTest` (`/owner/private`).
+- **Way-back branches,** one commit each on top of the head that has this update. Neither was released:
+  - `revert/347-astra-only-likha` and `revert/347-astra-only-incx` put both Astra files back as they are at the base, and keep the new `LiveOrder` (the first going-back step below).
+  - `revert/347-all-likha` and `revert/347-all-incx` put back every file that 347 changed, so their tree is the new base's tree.
+
+The steps below are for the release. None of them has been run.
 
 - **Release order:**
   1. Release `LiveOrder.php` alone. Restart the workers for `encode-live`, `encode`, `astra-live` and `astra`, and any other worker that uses it. Reload PHP-FPM or OPcache. Check that all of them loaded the new file.
