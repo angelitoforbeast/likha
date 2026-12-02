@@ -140,9 +140,9 @@ async function held(page) {
     await page.answer(answer);
     await page.waitFor(`${OC(1)}.textContent !== '40 / loading…'`, 15000);
     const after = await page.ev(STATE);
-    check('typing: the cell was open with its text and cursor, in a scrolled table', before.tag === 'INPUT' && before.value === '12345' && before.caret === 3 && before.top > 0 && before.chip === 'true' && before.n === 35, before);
+    check('typing: the cell was open with its text and cursor, in a scrolled table', ['INPUT', 'TEXTAREA'].includes(before.tag) && /* spec 349: a textarea */ before.value === '12345' && before.caret === 3 && before.top > 0 && before.chip === 'true' && before.n === 35, before);
     same('the answer changes no element in use, cursor, scroll, filter, row position or row height', after, before);
-    check('the same input still has the focus', before.tag === 'INPUT' && await page.ev('document.activeElement === window.__input'));
+    check('the same input still has the focus', ['INPUT', 'TEXTAREA'].includes(before.tag) && /* spec 349: a textarea */ await page.ev('document.activeElement === window.__input'));
     const want = numbers(), shown = await page.ev(ALL_OC);
     check('the numbers are the ones in the database', Object.keys(shown).length === 35 && Object.entries(shown).every(([pk, n]) => n === String(want[pk])), shown);
     const days = (await page.ev(DETAIL(5))).split(' · ');

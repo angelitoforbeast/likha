@@ -184,7 +184,7 @@ async function loading(page) {
     await page.waitFor(LOADED(3), 10000);
     await page.ev('new Promise(ok => requestAnimationFrame(() => setTimeout(ok, 50)))');
     const after = await page.ev(STATE);
-    check('typing: the row above was loading and grew, in a scrolled and filtered table', before.tag === 'INPUT' && before.value.endsWith('98765') && before.caret === before.value.length - 2 && before.chip === 'true' && wide > 0 && await page.ev(`${DETAIL(3)}.offsetHeight`) > height + 300, [before, wide, height]);
+    check('typing: the row above was loading and grew, in a scrolled and filtered table', ['INPUT', 'TEXTAREA'].includes(before.tag) && /* spec 349: a textarea */ before.value.endsWith('98765') && before.caret === before.value.length - 2 && before.chip === 'true' && wide > 0 && await page.ev(`${DETAIL(3)}.offsetHeight`) > height + 300, [before, wide, height]);
     same('the answer keeps the same input, its text, cursor, place on the screen and the filter', after, before);
     await page.shot('348-2-loaded-while-typing.png');
     await page.key('Escape', 'Escape', 27);
@@ -220,7 +220,7 @@ async function still(page) {
         await page.waitFor(LOADED(3), 10000);
         for (let i = 0; i < 3; i++) await page.ev('new Promise(ok => requestAnimationFrame(() => setTimeout(ok, 100)))'); // Chrome may also adjust the scroll by itself, later
         const after = await page.ev(AT);
-        check(`the input stays in the same place (${where}); the row grew by ${after.height - before.height} px`, before.tag === 'INPUT' && before.inside && before.rowOnScreen === where.startsWith('on')
+        check(`the input stays in the same place (${where}); the row grew by ${after.height - before.height} px`, ['INPUT', 'TEXTAREA'].includes(before.tag) && /* spec 349: a textarea */ before.inside && before.rowOnScreen === where.startsWith('on')
             && after.height > before.height + 300 && Math.abs(after.y - before.y) <= 1 && after.inside, {before, after});
         await page.key('Escape', 'Escape', 27);
         page.hold = false;

@@ -1048,27 +1048,43 @@
         const secret = col.secret || !!(cell && cell.secret);
         const original = secret || unloaded(cell) ? '' : (cell ? cell.value : '');
         if (PICK_KEYS.includes(col.key) && !secret && !typing) return startPick(td, row, col, original);
-        const input = el('input', {class: 'w-full border border-blue-500 rounded px-1 font-mono', autocomplete: 'off',
-            placeholder: secret ? 'new value (blank = no change)' : ''});
+        // Spec 349: a textarea keeps every line of the value (an input element drops line breaks). A secret starts blank, so it keeps
+        // its one-line input.
+        const input = secret
+            ? el('input', {class: 'w-full border border-blue-500 rounded px-1 font-mono', autocomplete: 'off', placeholder: 'new value (blank = no change)'})
+            : el('textarea', {class: 'block w-full resize-none overflow-hidden border border-blue-500 rounded px-1 font-mono', autocomplete: 'off', rows: '1', spellcheck: 'false'});
         input.value = original;
         const mark = el('span', {class: 'block text-xs'});
         // Ang go-live ng order encode ay ang Encode order step ng flow; ang mode dito ay off o shadow.
         if (col.key === 'order_encode.mode') mark.textContent = 'off or shadow. Use the Encode order step in the flow instead of live.';
         put(td, input, mark);
+        grow(input);
         input.focus();
         editing = {pk: row.key, key: col.key, td, input, mark, original, secret, timer: null, was: cell};
 
         input.addEventListener('input', () => {
+            grow(input);
             clearTimeout(editing.timer);
             // Ang secret ay sine-save lang sa Enter o pag-alis sa cell, para hindi masave ang kalahating token.
             if (!secret) editing.timer = setTimeout(() => save(editing), PAUSE_MS);
         });
         input.addEventListener('keydown', ev => {
-            if (ev.key === 'Enter') { ev.preventDefault(); finishEdit(true); refocus(row.key, col.key); }
+            // Spec 349: Shift+Enter adds a line in the textarea; Enter alone saves and leaves, as before.
+            if (ev.key === 'Enter' && !(ev.shiftKey && input.tagName === 'TEXTAREA')) { ev.preventDefault(); finishEdit(true); refocus(row.key, col.key); }
             if (ev.key === 'Escape') { ev.preventDefault(); finishEdit(false); refocus(row.key, col.key); }
         });
         input.addEventListener('blur', () => { if (editing && editing.input === input) finishEdit(true); });
     }
+
+    // Spec 349: the editor is as tall as its lines (one line for a one-line value), with its border, so no line is cut.
+    function grow(box) {
+        if (box.tagName !== 'TEXTAREA') return;
+        box.style.height = 'auto';
+        box.style.height = box.scrollHeight + Math.max(0, box.offsetHeight - box.clientHeight) + 'px';
+    }
+
+    // Spec 349: the same text apart from the outer trim, and \r\n or \r against \n (a textarea gives \n for both).
+    const sameText = (a, b) => String(a).replace(/\r\n?/g, '\n').trim() === String(b).replace(/\r\n?/g, '\n').trim();
 
     // Bumabalik ang focus sa cell, kahit nabuo ulit ang table.
     function refocus(pk, key) {
@@ -1118,7 +1134,7 @@
 
     async function save(ed, leaving = false) {
         const value = ed.input.value.trim();
-        if (value === ed.original.trim() && !(ed.secret && value !== '')) return;
+        if (sameText(value, ed.original) && !(ed.secret && value !== '')) return; // an unchanged value is never sent (spec 349)
         const row = rows.get(ed.pk), col = columns.find(c => c.key === ed.key);
         if (unloaded(ed.was) || unloaded(row.cells[ed.key])) { notice(NOT_LOADED, 'text-red-600'); return; } // save guard 2
         // Cancel: ang lumang value ang naiiwan sa cell (hindi nagalaw ang row.cells), walang request.
