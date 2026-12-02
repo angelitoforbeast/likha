@@ -290,8 +290,7 @@ class AstraEncoder
         $webFirst   = $mode === '2';
         $webProceed = $webFirst ? self::webBarangayProceed() : '0';
 
-        // Ang callback ng sariling check (spec 347) ay dito lang ibinibigay: ang dry run at ang replay ay gaya ng dati.
-        $decided = $this->decideOnly($apiKey, $row, $chat, $rules, $maps, $webFirst, $webProceed, fn (): bool => $this->placeUntouched($row));
+        $decided = $this->decideOnly($apiKey, $row, $chat, $rules, $maps, $webFirst, $webProceed);
         if ($decided === null) {
             return $this->finish(['status' => 'failed', 'final_code' => null, 'message' => 'Astra: walang sagot mula sa AI'], $t0);
         }
@@ -310,8 +309,8 @@ class AstraEncoder
         $listNote   = $d['list_note'];
         $ai['issues'] = $d['issues']; $ai['needs_human'] = $d['needs_human']; $ai['human_reason'] = $d['human_reason'];
 
-        // ── 2. CXD: idagdag ang block ni Astra bilang pinakabago (gaya ng dati ang note nito: spec 347) ─────────
-        $block = $this->formatBlock($form, $d['line'], $listNote, $d['cxd_summary'] ?? $summary, $rules === 'new');
+        // ── 2. CXD: idagdag ang block ni Astra bilang pinakabago ─────────
+        $block = $this->formatBlock($form, $d['line'], $listNote, $summary, $rules === 'new');
         $updates['CXD'] = $this->appendBlock((string) $row->CXD, $block);
 
         if ($this->onlyWhenStatusBlank) {
@@ -366,55 +365,24 @@ class AstraEncoder
         ];
 
         $gateMsg = implode('; ', array_merge($gate['hard'], $gate['soft']));
-        $why     = $gateMsg ?: ($ai['human_reason'] ?: $code);
         return $this->finish([
             'engine'     => 'astra',
             'status'     => $proceed ? 'fixed' : 'partial',
             'final_code' => $code,
             'all_filled' => $allFilled,
             'gate'       => $gate,
-            'message'    => isset($d['own_check'])
-                ? 'Hindi nakumpirma ang lugar (' . $code . '), hindi PROCEED: ' . $why
-                : (($statusCode === '✅' && !$allFilled)
-                    ? 'Address verified but may blank na required field (di pa PROCEED)'
-                    : (($statusCode === '✅' && !$proceed) ? 'Address ✅ pero hindi PROCEED: ' . $why : null)),
+            'message'    => ($statusCode === '✅' && !$allFilled)
+                ? 'Address verified but may blank na required field (di pa PROCEED)'
+                : (($statusCode === '✅' && !$proceed) ? 'Address ✅ pero hindi PROCEED: ' . ($gateMsg ?: ($ai['human_reason'] ?: $code)) : null),
         ], $t0);
-    }
-
-    /**
-     * Spec 347: hindi ba ginalaw ng staff ang lugar ng row, bago ang tawag sa AI o habang sumasagot ito? Isang basa sa primary
-     * key, ng mga column lang na kailangan. Ang nagbagong value, ang inayos ng staff (ang panuntunan ng LiveOrder), ang row na
-     * nawala at ang pumalyang basa ay false: ang resulta ay gaya ng dati.
-     */
-    private function placeUntouched(MacroOutput $row): bool
-    {
-        try {
-            $now = MacroOutput::query()->whereKey($row->getKey())->first(OrderEncode\LiveOrder::PLACE_EDIT_COLUMNS);
-            if ($now === null) {
-                Log::error('ASTRA_PLACE_READ', ['macro_output_id' => $row->getKey(), 'reason' => 'row_gone']);
-
-                return false;
-            }
-            foreach (['PROVINCE', 'CITY', 'BARANGAY'] as $col) {
-                if (trim((string) $now->{$col}) !== trim((string) $row->{$col})) return false;
-            }
-
-            return !OrderEncode\LiveOrder::placeEdited($now);
-        } catch (\Throwable $e) {
-            // Class lang ng exception: ang message ay maaaring may text ng customer.
-            Log::error('ASTRA_PLACE_READ', ['macro_output_id' => $row->getKey(), 'exception' => get_class($e)]);
-
-            return false;
-        }
     }
 
     /**
      * Ang bahaging NAGPAPASYA ng isang row: ang tawag sa model at ang rules, hanggang sa gate. Walang isinusulat dito
      * (hindi ang row, hindi ang log), kaya magagamit din ito ng dry run na tumitingin lang kung ano ang mangyayari.
      * Ibinabalik ang [sagot ng model, form, anim na field bago, pasya], o null kapag walang magagamit na sagot.
-     * $placeUntouched: ang callback ng sariling check (spec 347); null = walang sariling check.
      */
-    private function decideOnly(string $apiKey, MacroOutput $row, string $chat, string $rules, array $maps, bool $webFirst = false, string $webProceed = '0', ?callable $placeUntouched = null): ?array
+    private function decideOnly(string $apiKey, MacroOutput $row, string $chat, string $rules, array $maps, bool $webFirst = false, string $webProceed = '0'): ?array
     {
         $before = $this->sixFields($row);
         $this->webForced = null; $this->forceRefused = false;
@@ -445,7 +413,7 @@ class AstraEncoder
             $mc = new MacroChecker();
             $mc->setHost($this->host);
             return $mc->validateRow($row, $final, $maps, $checkDuplicatePhone);
-        }, $placeUntouched);
+        });
 
         return [$ai, $form, $before, $d];
     }
