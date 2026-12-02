@@ -1,7 +1,7 @@
 # 347 result: Astra checks the address it read (with amendments 1 to 5)
 
 **Nothing is stopped. Amendment 5 settles amendment 4's stop:** C1, C2 and B4 are accepted limits, under one rule for overlaps between a load and its write. The write-back now also leaves a newer edit history alone.
-Since amendment 4, the only product change is that condition, with its comment and one space. The sequences, the 1,728 cases, the 98 flows and the 76 cases weren't run again, because an independent review compares the sends of the final code.
+Since amendment 4, the only product change is that condition, with its comment. The sequences, the 1,728 cases, the 98 flows and the 76 cases weren't run again, because an independent review compares the sends of the final code.
 
 Everything was built and tested locally on both sites. Nothing was pushed, deployed or released. **The full suites weren't run on this code:** they run
 on the release candidate, after it's rebuilt on what's live. The first spec of this slice (`347-keep-place-code.md` and its amendments) was replaced
@@ -20,7 +20,7 @@ The three product files are byte-identical on both sites (`cmp`), and so are the
 |---|---|---|---|
 | `AstraAddressRules.php` | +131 -15 | +8 -2 | none (blob `6f549502e3ea8d4089fc561df378ae7aa15b60f1`) |
 | `AstraEncoder.php` | +40 -8 | none | none (blob `446e2095c3472065137a5b9e3c3bf037529fda5b`) |
-| `LiveOrder.php` | +93 -9 | +69 -11 | +5 -2, then +2 -2 in amendment 5 (the history condition, its comment and one space) |
+| `LiveOrder.php` | +93 -9 | +69 -11 | +5 -2, then +2 -2 in amendment 5 (the history condition and its comment) |
 
 - **The check:** `decide()` has an optional callback. `ownCheck()` is the rule. `mapPlace()` and `barangayOf()` are `mapForm()`'s own steps, used by both.
   Only `processRow()` passes the callback, `placeUntouched()` (one query by primary key, seven columns).
@@ -132,7 +132,7 @@ They ran on Likha `edd6bde8` and Incepxion `7d8c693e`, which have the final prod
 - **Where the other checks last ran:**
   - The sequences, the 1,728 cases, the 98 flows, the 76 cases and the new `LiveOrder` with the old Astra files ran on Likha `4816445e` and Incepxion `f8da385d` (amendment 4).
   - `decide()` ran on Likha `ac113f2b`, and the CXD cases ran on Likha `ac113f2b` and Incepxion `dd189c13` (amendment 3).
-  - Since `4816445e`, `git diff` shows only the history condition, its comment and one space in `LiveOrder.php`. Both Astra blobs are unchanged.
+  - Since `4816445e`, `git diff` shows only the history condition and its comment in `LiveOrder.php`. Both Astra blobs are unchanged.
 
 ## Checks of amendment 4
 
