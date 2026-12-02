@@ -436,7 +436,7 @@ class AstraOwnCheckForbeastTest extends UploadEncodeTestCase
             $base = $queries(null, 'TO FIX');
             $head = $queries($own, 'TO FIX');
             $this->assertSame([1, 2], [count($base), count($head)]);
-            $this->assertSame([$base[0], 'update "macro_output" where "macro_output"."id" = ? and ("STATUS" is null or TRIM("STATUS") = \'\') and ("APP SCRIPT CHECKER" = ? and "AI ANALYZE" = ?)'], $head);
+            $this->assertSame([$base[0], 'update "macro_output" where "macro_output"."id" = ? and ("STATUS" is null or TRIM("STATUS") = \'\') and ("APP SCRIPT CHECKER" = ? and "AI ANALYZE" = ? and "HISTORICAL LOGS" is null)'], $head);
             $unmarked = ['APP SCRIPT CHECKER' => $own, 'AI ANALYZE' => 'x'];
             $this->assertSame($base, $queries($own, $own, $unmarked), 'no marker, nothing changed: only the read of the row');
         }
@@ -539,5 +539,51 @@ class AstraOwnCheckForbeastTest extends UploadEncodeTestCase
         [$base, $head] = $this->assertAsBase($method, $own, [['✅', ['proceed' => true, 'address_line' => '.']]], 'the hold', $staff);
         $this->assertStringStartsWith('HOLD R7', $head['note']);
         $this->assertSame([$base['note'], 'TO FIX'], [$head['note'], $head['code']]);
+    }
+
+    /** @return array<string, array{0: string, 1: ?string}> */
+    public static function methodsAndHistories(): array
+    {
+        $out = [];
+        foreach (['encodeRow', 'update'] as $method) foreach (['null' => null, 'a line' => '2026-10-23 09:00:00|Ana Staff|COD|1|998'] as $name => $history) $out["$method, history $name"] = [$method, $history];
+
+        return $out;
+    }
+
+    /**
+     * Amendment 5: inayos ng staff ang ibang column (at may linya sa HISTORICAL LOGS) pagkatapos basahin ng encode ang row na may marka.
+     * Ang dagdag na UPDATE (TO FIX, walang ibang nabago) ay hindi pumapalit sa mas bagong kasaysayan.
+     *
+     * @dataProvider methodsAndHistories
+     */
+    public function test_S_347_2_9_the_write_back_never_replaces_a_newer_edit_history(string $method, ?string $history): void
+    {
+        $line = '2026-10-23 10:20:30|Ana Staff|ADDRESS|Blk 5 Lot 3|Blk 7 Lot 1';
+        $staff = function (int $id) use ($line) {
+            $old = trim((string) DB::table('macro_output')->where('id', $id)->value('HISTORICAL LOGS'));
+            DB::table('macro_output')->where('id', $id)->update(['ADDRESS' => 'Blk 7 Lot 1', 'edited_address' => 1, 'HISTORICAL LOGS' => ($old === '' ? '' : $old . "\n") . $line]);
+        };
+        $mark = '⚠ Barangay (own check) · METRO-MANILA / QUEZON-CITY / ALICIA (existing, hindi nakumpirma ni Astra) · 👤 hindi makita';
+        foreach (self::CODES as $own) {
+            [, $head] = $this->assertAsBase($method, $own, [['TO FIX', [], $staff]], "$own, history " . json_encode($history), ['HISTORICAL LOGS' => $history], null, false);
+            $logs = array_values(array_filter([$history, $line]));
+            $this->assertSame([true, 0], [$head['steps'][0]['ok'], $head['steps'][0]['sends']], $own);
+            $this->assertSame([$own, str_replace('Barangay', $own, $mark), array_map(fn ($l) => implode('|', array_slice(explode('|', $l), 1)), $logs)], [$head['code'], $head['note'], $head['logs']], $own);
+            $this->assertSame('Blk 7 Lot 1', DB::table('macro_output')->value('ADDRESS'));
+        }
+    }
+
+    /** @dataProvider methods */
+    public function test_S_347_2_9_the_write_back_works_with_any_edit_history_when_nothing_changed(string $method): void
+    {
+        foreach (['null' => null, 'empty' => '', 'lines' => "2026-10-23 09:00:00|Ana Staff|COD|1|998\n2026-10-23 09:01:00|Ana Staff|ITEM_NAME|a|b"] as $name => $history) {
+            foreach (self::CODES as $own) {
+                $head = $this->chain($method, $own, [['TO FIX']], ['HISTORICAL LOGS' => $history]);
+                $this->assertSame([true, 0, 'TO FIX'], [$head['steps'][0]['ok'], $head['steps'][0]['sends'], $head['code']], "$name, $own");
+                $this->assertStringStartsWith('⚠ ' . $own . ' · ', $head['note'], "$name, $own");
+                $this->assertContains('Likha encode|APP SCRIPT CHECKER|' . $own . '|TO FIX', $head['logs'], "$name, $own");
+                $this->assertSame($name === 'lines' ? 4 : 2, count($head['logs']), "$name, $own");
+            }
+        }
     }
 }
