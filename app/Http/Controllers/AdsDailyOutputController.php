@@ -28,12 +28,22 @@ use Illuminate\Support\Facades\Schema;
  * Spec 268: bawat campaign ay may Item (tugma sa pangalan, o ang main item ng page sa daily_page_primary_item), ang
  * promo ng item na iyon, at ang main flow picture ng page (page_settings chatbot/picture na may bisa noon). Ang araw
  * na ginagamit: D, maliban sa Turned off: D-1 (ang huling araw na gumastos ang ad).
+ *
+ * Spec 351: bawat row ng ad set ay may "Video" (ang creative preview ng /owner/private, level=adset) at ang resulta ng
+ * ad set: spend, messages, orders, purchases, CPP (Orders), CPP (Meta) at CPM, sa araw ng listahan (D, o D-1 sa Turned
+ * off) at sa buong buhay nito hanggang D. Ang mga ad ng ad set ay LAHAT ng ad nito (ad_catalog ayon sa ad_set_id, at
+ * ang mga row ng D-1..D), hindi lang ang nagbago; ang row na walang ad_set_id ay ang sarili nitong mga ad lang. Ang
+ * orders ay ang macro_output ayon sa botcake_ad_id at ts_date (lahat ng status). Tatlong grouped query para sa lahat ng
+ * row: ad_catalog sa ad_set_id IN, ads_manager_reports sa ad_id IN, macro_output sa botcake_ad_id IN.
  */
 class AdsDailyOutputController extends Controller
 {
     public const NAV_URL = '/ads_manager/daily-output';
 
     public const MINI_DAYS = 14;
+
+    /** Spec 351: ang unang araw na naitatala ang ad id sa order (macro_output.botcake_ad_id). */
+    public const ORDER_AD_SINCE = '2026-10-17';
 
     public const KINDS = [
         'new' => 'New',
@@ -109,8 +119,9 @@ class AdsDailyOutputController extends Controller
             if ($sid === '') {
                 continue;
             }
-            $s = $sets[$sid] ?? $a + ['ads' => 0, 'spend' => 0.0, 'prev_spend' => 0.0, 'budget' => null, 'prev_budget' => null];
+            $s = $sets[$sid] ?? $a + ['ads' => 0, 'spend' => 0.0, 'prev_spend' => 0.0, 'budget' => null, 'prev_budget' => null, 'ad_ids' => []];
             $s['ads'] = ($sets[$sid]['ads'] ?? 0) + 1;
+            $s['ad_ids'][] = $a['ad_id'];
             $s['spend'] = ($sets[$sid]['spend'] ?? 0) + $a['spend'];
             $s['prev_spend'] = ($sets[$sid]['prev_spend'] ?? 0) + $a['prev_spend'];
             $s['budget'] = self::maxOf($sets[$sid]['budget'] ?? null, $a['budget']);
@@ -150,6 +161,9 @@ class AdsDailyOutputController extends Controller
                 ? $this->group($budgetSets[$kind], $ctx, true, $on, $at)
                 : $this->group($items[$kind], $ctx, false, $on, $at);
         }
+
+        // Spec 351: ang resulta ng bawat ad set row (araw ng listahan at lifetime hanggang D), isang beses para sa lahat.
+        $lists = $this->withResults($lists, $ads, $catalog, $d, $prev);
 
         $offCampaigns = count(array_unique(array_map(fn ($a) => $a['page'].'|'.$a['campaign_id'].'|'.$a['campaign'], $items['off'])));
 
@@ -526,13 +540,17 @@ class AdsDailyOutputController extends Controller
             $row = $out[$page][$campaign]['rows'][$setKey] ?? [
                 'ad_set' => $e['ad_set'] !== '' ? $e['ad_set'] : ($e['ad_set_id'] !== '' ? 'Ad set '.$e['ad_set_id'] : '—'),
                 'ads' => 0, 'prev_spend' => 0.0, 'spend' => 0.0, 'prev_budget' => null, 'budget' => null,
+                // Spec 351: para sa Video at sa resulta (withResults); ad_ids = ang mga ad na nakalista sa row.
+                'ad_set_id' => $e['ad_set_id'], 'ad_ids' => [],
             ];
             if ($isBudget) {
                 $row['ads'] = $e['ads'];
                 $row['prev_budget'] = $e['prev_budget'];
                 $row['budget'] = $e['budget'];
+                $row['ad_ids'] = $e['ad_ids'];
             } else {
                 $row['ads']++;
+                $row['ad_ids'][] = $e['ad_id'];
             }
             $row['prev_spend'] += $e['prev_spend'];
             $row['spend'] += $e['spend'];
@@ -551,6 +569,197 @@ class AdsDailyOutputController extends Controller
         unset($campaigns);
 
         return $out;
+    }
+
+    /**
+     * Spec 351: idinadagdag sa bawat row ang set_ads (ang mga ad ng ad set), day (sa araw ng listahan: D, o D-1 sa
+     * Turned off) at life (lahat ng araw <= D). Tatlong query para sa lahat ng row, wala kung walang row.
+     *
+     * @param  array<string, array>  $ads  ang mga ad na may row sa D-1..D (adsOfDay)
+     * @param  array<string, array>  $catalog  ang ad_catalog na nabasa na (catalog)
+     */
+    private function withResults(array $lists, array $ads, array $catalog, string $d, string $prev): array
+    {
+        // Ang mga ad set ng lahat ng row, at ang mga ad ng row na walang ad_set_id.
+        $setIds = [];
+        $adIds = [];
+        foreach ($lists as $pages) {
+            foreach ($pages as $campaigns) {
+                foreach ($campaigns as $c) {
+                    foreach ($c['rows'] as $r) {
+                        if ($r['ad_set_id'] !== '') {
+                            $setIds[$r['ad_set_id']] = true;
+                        }
+                        foreach ($r['ad_ids'] as $id) {
+                            $adIds[$id] = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (! $adIds) {
+            return $lists;
+        }
+
+        // Ang mga ad ng bawat ad set: ang nasa ad_catalog (lahat ng araw) at ang may row sa D-1..D.
+        $setAds = [];
+        $firstStarted = [];
+        foreach ([$ads, $catalog] as $known) {
+            foreach ($known as $a) {
+                if (isset($setIds[$a['ad_set_id']])) {
+                    $setAds[$a['ad_set_id']][$a['ad_id']] = true;
+                }
+            }
+        }
+        foreach ($catalog as $id => $c) {
+            $firstStarted[$id] = $c['first_started'];
+        }
+        if ($setIds && Schema::hasTable('ad_catalog')) {
+            $rows = DB::table('ad_catalog')
+                ->select('ad_id', 'ad_set_id', 'first_started')
+                ->whereIn('ad_set_id', array_map('strval', array_keys($setIds)))
+                ->get();
+            foreach ($rows as $r) {
+                $setAds[(string) $r->ad_set_id][(string) $r->ad_id] = true;
+                $firstStarted[(string) $r->ad_id] = $r->first_started === null ? null : substr((string) $r->first_started, 0, 10);
+            }
+        }
+        foreach ($setAds as $ids) {
+            $adIds += $ids;
+        }
+        $adIds = array_map('strval', array_keys($adIds));
+
+        $reports = $this->adReports($adIds, $d, $prev);
+        $orders = $this->adOrders($adIds, $d, $prev);
+
+        foreach ($lists as $kind => &$pages) {
+            $pre = $kind === 'off' ? 'p_' : 'd_';
+            foreach ($pages as &$campaigns) {
+                foreach ($campaigns as &$c) {
+                    foreach ($c['rows'] as &$r) {
+                        sort($r['ad_ids'], SORT_STRING);
+                        $set = $r['ad_ids'];
+                        if ($r['ad_set_id'] !== '') {
+                            $set = array_values(array_unique(array_merge($set, array_map('strval', array_keys($setAds[$r['ad_set_id']] ?? [])))));
+                        }
+                        sort($set, SORT_STRING);
+                        $r['set_ads'] = $set;
+
+                        $sum = fn (array $from, string $key, string $ad) => $from[$ad][$key] ?? 0;
+                        $day = ['on' => $kind === 'off' ? $prev : $d, 'spend' => 0.0, 'messages' => 0, 'orders' => $orders === null ? null : 0, 'purchases' => 0];
+                        $life = ['spend' => 0.0, 'messages' => 0, 'orders' => $orders === null ? null : 0, 'purchases' => 0];
+                        $first = null;
+                        foreach ($set as $ad) {
+                            $day['spend'] += $sum($reports, $pre.'spend', $ad);
+                            $day['messages'] += $sum($reports, $pre.'messages', $ad);
+                            $day['purchases'] += $sum($reports, $pre.'purchases', $ad);
+                            $life['spend'] += $sum($reports, 'l_spend', $ad);
+                            $life['messages'] += $sum($reports, 'l_messages', $ad);
+                            $life['purchases'] += $sum($reports, 'l_purchases', $ad);
+                            if ($orders !== null) {
+                                $day['orders'] += $sum($orders, $pre.'orders', $ad);
+                                $life['orders'] += $sum($orders, 'l_orders', $ad);
+                            }
+                            foreach ([$reports[$ad]['first_day'] ?? null, $firstStarted[$ad] ?? null] as $f) {
+                                if ($f !== null && $f <= $d && ($first === null || $f < $first)) {
+                                    $first = $f;
+                                }
+                            }
+                        }
+                        $r['day'] = self::ratios($day);
+                        $r['life'] = self::ratios($life) + [
+                            'first_day' => $first,
+                            'since_mark' => $first !== null && $first < self::ORDER_AD_SINCE,
+                        ];
+                    }
+                    unset($r);
+                }
+                unset($c);
+            }
+            unset($campaigns);
+        }
+        unset($pages);
+
+        return $lists;
+    }
+
+    /**
+     * ads_manager_reports ng mga ad, isang grouped query sa ad_id IN (ads_report_adid_idx): spend, messages at
+     * purchases ng D (d_), ng D-1 (p_) at ng lahat ng araw <= D (l_), at ang unang araw nito <= D.
+     *
+     * @param  string[]  $adIds
+     * @return array<string, array<string, mixed>>
+     */
+    private function adReports(array $adIds, string $d, string $prev): array
+    {
+        $sums = [];
+        $bindings = [];
+        foreach (['d_' => ['=', $d], 'p_' => ['=', $prev], 'l_' => ['<=', $d]] as $pre => [$op, $day]) {
+            foreach (['spend' => 'amount_spent_php', 'messages' => 'messaging_conversations_started', 'purchases' => 'purchases'] as $key => $col) {
+                $sums[] = "SUM(CASE WHEN day {$op} ? THEN COALESCE({$col}, 0) ELSE 0 END) AS {$pre}{$key}";
+                $bindings[] = $day;
+            }
+        }
+        $bindings[] = $d;
+
+        $rows = DB::table('ads_manager_reports')
+            ->selectRaw('ad_id, '.implode(', ', $sums).', MIN(CASE WHEN day <= ? THEN day END) AS first_day', $bindings)
+            ->whereIn('ad_id', $adIds)
+            ->groupBy('ad_id')
+            ->get();
+
+        $out = [];
+        foreach ($rows as $r) {
+            $a = ['first_day' => $r->first_day === null ? null : substr((string) $r->first_day, 0, 10)];
+            foreach (['d_', 'p_', 'l_'] as $pre) {
+                $a[$pre.'spend'] = (float) $r->{$pre.'spend'};
+                $a[$pre.'messages'] = (int) $r->{$pre.'messages'};
+                $a[$pre.'purchases'] = (int) $r->{$pre.'purchases'};
+            }
+            $out[(string) $r->ad_id] = $a;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Bilang ng orders ng mga ad (macro_output, lahat ng status), isang grouped query sa botcake_ad_id IN
+     * (macro_output_botcake_ad_id_idx): ng D (d_), ng D-1 (p_) at ng lahat ng ts_date <= D (l_). Ang order na walang ad
+     * id o walang ts_date ay hindi kasama. Null kapag walang macro_output.botcake_ad_id (walang mabilang).
+     *
+     * @param  string[]  $adIds
+     * @return array<string, array<string, int>>|null
+     */
+    private function adOrders(array $adIds, string $d, string $prev): ?array
+    {
+        if (! Schema::hasTable('macro_output') || ! Schema::hasColumn('macro_output', 'botcake_ad_id') || ! Schema::hasColumn('macro_output', 'ts_date')) {
+            return null;
+        }
+
+        $rows = DB::table('macro_output')
+            ->selectRaw('botcake_ad_id AS ad_id,
+                SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS d_orders,
+                SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS p_orders,
+                SUM(CASE WHEN ts_date <= ? THEN 1 ELSE 0 END) AS l_orders', [$d, $prev, $d])
+            ->whereIn('botcake_ad_id', $adIds)
+            ->groupBy('botcake_ad_id')
+            ->get();
+
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(string) $r->ad_id] = ['d_orders' => (int) $r->d_orders, 'p_orders' => (int) $r->p_orders, 'l_orders' => (int) $r->l_orders];
+        }
+
+        return $out;
+    }
+
+    /** CPP (Orders) = spend ÷ orders, CPP (Meta) = spend ÷ purchases, CPM = spend ÷ messages; 0 o walang divisor → null. */
+    private static function ratios(array $v): array
+    {
+        $v['spend'] = round($v['spend'], 2);
+        $div = fn ($n) => $n !== null && $n > 0 ? $v['spend'] / $n : null;
+
+        return $v + ['cpp_orders' => $div($v['orders']), 'cpp_meta' => $div($v['purchases']), 'cpm' => $div($v['messages'])];
     }
 
     /** Ang 14 araw hanggang D, pinakabago muna: bilang ng New, Off, Back on at Budget changes. */

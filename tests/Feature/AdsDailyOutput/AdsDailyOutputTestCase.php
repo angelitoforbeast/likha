@@ -72,6 +72,8 @@ abstract class AdsDailyOutputTestCase extends TestCase
             $t->string('ad_set_budget_type')->nullable();
             $t->bigInteger('results')->nullable();
             $t->decimal('amount_spent_php', 12, 2)->nullable();
+            $t->bigInteger('messaging_conversations_started')->nullable(); // spec 351: read for the day and lifetime columns
+            $t->bigInteger('purchases')->nullable();
             $t->timestamps();
             // The live indexes (2025_11_07_171101 and 2026_05_11_120000).
             $t->unique(['day', 'campaign_id', 'ad_set_id', 'ad_id'], 'ads_report_day_campaign_adset_ad_unique');
@@ -89,6 +91,19 @@ abstract class AdsDailyOutputTestCase extends TestCase
             $t->date('effective_date');
             $t->timestamps();
             $t->index(['page_name', 'item_name', 'effective_date']);
+        });
+        // Spec 351: the orders, counted by their ad id. The columns the page reads, with the live indexes on ts_date and
+        // botcake_ad_id (2025_12_17_114924, 2026_10_17_100400).
+        Schema::create('macro_output', function (Blueprint $t) {
+            $t->id();
+            $t->string('TIMESTAMP')->nullable();
+            $t->string('PAGE')->nullable();
+            $t->string('STATUS')->nullable();
+            $t->string('waybill')->nullable();
+            $t->date('ts_date')->nullable();
+            $t->string('botcake_ad_id', 64)->nullable();
+            $t->index('ts_date');
+            $t->index('botcake_ad_id', 'macro_output_botcake_ad_id_idx');
         });
 
         Artisan::call('migrate', ['--path' => [
@@ -142,15 +157,27 @@ abstract class AdsDailyOutputTestCase extends TestCase
      * @param  array{0: string, 1: string}  $campaign  [id, name]
      * @param  array{0: string, 1: string}  $adSet  [id, name]
      */
-    protected function report(string $day, string $page, array $campaign, array $adSet, string $adId, float $spend, ?float $budget = null, ?string $updatedAt = null): void
+    protected function report(string $day, string $page, array $campaign, array $adSet, string $adId, float $spend, ?float $budget = null, ?string $updatedAt = null, ?int $messages = null, ?int $purchases = null): void
     {
         $updatedAt ??= $day.' 18:46:00';
         DB::table('ads_manager_reports')->insert([
             'day' => $day, 'page_name' => $page, 'campaign_id' => $campaign[0], 'campaign_name' => $campaign[1],
             'ad_set_id' => $adSet[0], 'ad_set_name' => $adSet[1], 'ad_id' => $adId, 'ad_set_budget' => $budget,
             'ad_set_budget_type' => $budget === null ? null : 'daily', 'amount_spent_php' => $spend, 'results' => 0,
+            'messaging_conversations_started' => $messages, 'purchases' => $purchases,
             'created_at' => $updatedAt, 'updated_at' => $updatedAt,
         ]);
+    }
+
+    /** $count macro_output orders dated $day with the ad id $adId (null = no ad id), as the encoders write them. */
+    protected function orders(string $day, ?string $adId, int $count = 1, string $status = 'SHIPPED', string $page = 'Page X'): void
+    {
+        $ts = '10:15 '.substr($day, 8, 2).'-'.substr($day, 5, 2).'-'.substr($day, 0, 4);
+        for ($i = 0; $i < $count; $i++) {
+            DB::table('macro_output')->insert([
+                'TIMESTAMP' => $ts, 'PAGE' => $page, 'STATUS' => $status, 'waybill' => uniqid('WB'), 'ts_date' => $day, 'botcake_ad_id' => $adId,
+            ]);
+        }
     }
 
     /** One ad_catalog row (first_started = first day the ad was seen). */

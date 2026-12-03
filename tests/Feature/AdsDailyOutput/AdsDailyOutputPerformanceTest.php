@@ -65,7 +65,8 @@ class AdsDailyOutputPerformanceTest extends AdsDailyOutputTestCase
         // read of those names (spec 333). Plus the table checks. The same number for another day.
         $isSchema = fn ($q) => str_contains($q['sql'], 'sqlite_master') || str_contains($q['sql'], 'pragma') || str_contains($q['sql'], 'information_schema');
         $data = array_values(array_filter($queries, fn ($q) => ! $isSchema($q)));
-        $this->assertCount(8, $data, implode("\n", array_column($data, 'sql')));
+        // Spec 351 adds two of these tables (the ad sets' ads from ad_catalog, the reports by ad id; see AdsDailyOutputResultsTest).
+        $this->assertCount(10, $data, implode("\n", array_column($data, 'sql')));
         $this->assertCount(count($queries), $other);
 
         // Spec 268: the main items are read for the listed pages by page_key and a bounded ts_date range (D-14..D,
@@ -90,7 +91,8 @@ class AdsDailyOutputPerformanceTest extends AdsDailyOutputTestCase
         }
 
         // Every read of ads_manager_reports is bounded by day: D-1..D, and D-13..D with D-14..D-1 for the table.
-        $reports = array_values(array_filter($data, fn ($q) => str_contains($q['sql'], '"ads_manager_reports"')));
+        // (Spec 351's grouped read by ad id is checked in AdsDailyOutputResultsTest.)
+        $reports = array_values(array_filter($data, fn ($q) => str_contains($q['sql'], '"ads_manager_reports"') && ! str_contains($q['sql'], '"ad_id" in (')));
         $this->assertCount(3, $reports);
         foreach ($reports as $q) {
             $whole = substr_count($q['sql'], 'from "ads_manager_reports"');

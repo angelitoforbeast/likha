@@ -2,6 +2,15 @@
 @php
   use App\Http\Controllers\AdsDailyOutputController as Output;
   $peso = fn ($v) => '₱' . number_format((float) $v, 2);
+  // Spec 351: a ratio without a divisor (null) or an unread count is a dash, never 0.
+  $ratio = fn ($v) => $v === null ? '—' : $peso($v);
+  $count = fn ($v) => $v === null ? '—' : number_format((int) $v);
+  $resultCols = [
+    'spend' => ['Spend', null], 'messages' => ['Messages', null], 'orders' => ['Orders', null], 'purchases' => ['Purchases (Meta)', null],
+    'cpp-orders' => ['CPP (Orders)', 'Spend ÷ orders (macro_output, by the ad id on the order)'],
+    'cpp-meta' => ['CPP (Meta)', 'Spend ÷ purchases (Meta)'],
+    'cpm' => ['CPM', 'Cost per message = spend ÷ messaging conversations started'],
+  ];
   $budget = fn ($v) => $v === null ? '—' : '₱' . number_format((float) $v, 0);
   $dayLabel = \Carbon\Carbon::parse($day)->format('D, M j, Y');
   $tileDefs = [
@@ -80,10 +89,31 @@
     </table>
   </div>
 
+  {{-- Spec 351: the creative preview modal's styles, the same rules as /owner/private's (which keeps its own). --}}
+  <style>
+    .spin{display:inline-block;width:15px;height:15px;border:2px solid #475569;border-top-color:#60a5fa;border-radius:50%;animation:rot .7s linear infinite;vertical-align:middle;}
+    @keyframes rot{to{transform:rotate(360deg);}}
+    .ow-modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,0.5);z-index:80;display:flex;align-items:center;justify-content:center;padding:1rem;}
+    .ow-modal-card{background:#fff;border-radius:8px;box-shadow:0 10px 25px rgba(0,0,0,0.2);max-width:480px;width:100%;max-height:90vh;overflow:auto;font-size:13px;}
+    .ow-modal-card .ow-modal-section{padding:14px 18px;border-bottom:1px solid #f1f5f9;}
+    .ow-modal-card .ow-modal-section:last-of-type{border-bottom:0;}
+    .creative-modal-grid{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:stretch;}
+    .creative-modal-grid > .ow-modal-section{border-top:1px solid #e2e8f0;border-right:1px solid #e2e8f0;border-bottom:0;min-width:0;}
+    .creative-modal-grid > .ow-modal-section:last-child{border-right:0;}
+    @media (max-width: 900px){
+      .creative-modal-grid{grid-template-columns:1fr;}
+      .creative-modal-grid > .ow-modal-section{border-right:0;border-bottom:1px solid #e2e8f0;}
+    }
+  </style>
+
   {{-- Isang listahan bawat uri: page → campaign → ad set --}}
-  <div class="px-4 pb-8 space-y-6">
+  <div class="px-4 pb-8 space-y-6" x-data="adsDailyOutputVideo()">
     @foreach (Output::KINDS as $kind => $label)
-      @php $isBudget = str_starts_with($kind, 'budget'); @endphp
+      @php
+        $isBudget = str_starts_with($kind, 'budget');
+        // Spec 351: the list's own day (Turned off = D-1, the ads' last spending day); lifetime always ends at D.
+        $listDay = \Carbon\Carbon::parse($kind === 'off' ? $prevDay : $day)->format('M j');
+      @endphp
       <section data-list="{{ $kind }}">
         <h2 class="text-lg font-semibold mb-2">{{ $label }} <span class="text-sm font-normal text-gray-500">({{ $tiles[$kind] }})</span></h2>
         @if (!$lists[$kind])
@@ -93,16 +123,25 @@
             <table class="min-w-full text-sm border">
               <thead class="bg-gray-100">
                 <tr>
-                  <th class="border px-2 py-1 text-left">Page</th>
-                  <th class="border px-2 py-1 text-left">Picture</th>
-                  <th class="border px-2 py-1 text-left">Campaign</th>
-                  <th class="border px-2 py-1 text-left">Item</th>
-                  <th class="border px-2 py-1 text-left">Promo</th>
-                  <th class="border px-2 py-1 text-left">Ad set</th>
-                  <th class="border px-2 py-1 text-right">Ads</th>
-                  @if ($isBudget)<th class="border px-2 py-1 text-right">Budget</th>@endif
-                  <th class="border px-2 py-1 text-right">Spend kahapon</th>
-                  <th class="border px-2 py-1 text-right">Spend ngayon</th>
+                  <th rowspan="2" class="border px-2 py-1 text-left">Page</th>
+                  <th rowspan="2" class="border px-2 py-1 text-left">Picture</th>
+                  <th rowspan="2" class="border px-2 py-1 text-left">Campaign</th>
+                  <th rowspan="2" class="border px-2 py-1 text-left">Item</th>
+                  <th rowspan="2" class="border px-2 py-1 text-left">Promo</th>
+                  <th rowspan="2" class="border px-2 py-1 text-left">Ad set</th>
+                  <th rowspan="2" class="border px-2 py-1 text-right">Ads</th>
+                  @if ($isBudget)<th rowspan="2" class="border px-2 py-1 text-right">Budget</th>@endif
+                  <th rowspan="2" class="border px-2 py-1 text-right">Spend kahapon</th>
+                  <th rowspan="2" class="border px-2 py-1 text-right">Spend ngayon</th>
+                  <th colspan="7" class="border px-2 py-1 text-center bg-sky-100" data-group="day">Araw <span class="text-xs font-normal text-gray-600">({{ $listDay }})</span></th>
+                  <th colspan="7" class="border px-2 py-1 text-center bg-violet-100" data-group="life">Lifetime <span class="text-xs font-normal text-gray-600">(hanggang {{ \Carbon\Carbon::parse($day)->format('M j') }})</span></th>
+                </tr>
+                <tr>
+                  @foreach (['day' => 'bg-sky-50', 'life' => 'bg-violet-50'] as $group => $bg)
+                    @foreach ($resultCols as $col => [$colLabel, $tip])
+                      <th class="border px-2 py-1 text-right whitespace-nowrap {{ $bg }}" data-sub="{{ $group }}"@if ($tip) title="{{ $tip }}"@endif>{{ $colLabel }}</th>
+                    @endforeach
+                  @endforeach
                 </tr>
               </thead>
               <tbody>
@@ -120,7 +159,7 @@
                       }
                     @endphp
                     @foreach ($c['rows'] as $i => $r)
-                      <tr data-page="{{ $page }}" data-campaign="{{ $campaign }}" class="align-top">
+                      <tr data-page="{{ $page }}" data-campaign="{{ $campaign }}" data-ad-set-row="{{ $r['ad_set_id'] }}" class="align-top">
                         <td class="border px-2 py-1 whitespace-nowrap">{{ $page }}</td>
                         <td class="border px-1 py-1" data-col="picture">
                           @if ($c['picture'] !== null)
@@ -148,13 +187,32 @@
                             —
                           @endif
                         </td>
-                        <td class="border px-2 py-1">{{ $r['ad_set'] }}</td>
+                        <td class="border px-2 py-1" data-col="ad-set">
+                          {{ $r['ad_set'] }}
+                          @if ($r['ad_set_id'] !== '')
+                            {{-- Spec 351: the ad set's creatives, as on /owner/private (level=adset). Values go through data-*, never into the script. --}}
+                            <button type="button" class="ml-1 inline-flex items-center gap-1 rounded border border-blue-300 bg-white px-1.5 py-0.5 text-xs text-blue-700 hover:bg-blue-50 whitespace-nowrap"
+                                    data-test="video" data-ad-set-id="{{ $r['ad_set_id'] }}" data-ad-set-name="{{ $r['ad_set'] }}" data-page="{{ $page }}"
+                                    @click="openCreativePreview('adset', $el.dataset.adSetId, $el.dataset.adSetName, $el.dataset.page)"
+                                    title="Buksan ang video at creative ng ad set">▶ Video</button>
+                          @endif
+                        </td>
                         <td class="border px-2 py-1 text-right" data-col="ads">{{ $r['ads'] }}</td>
                         @if ($isBudget)
                           <td class="border px-2 py-1 text-right whitespace-nowrap font-mono" data-col="budget">{{ $budget($r['prev_budget']) }} → {{ $budget($r['budget']) }}</td>
                         @endif
                         <td class="border px-2 py-1 text-right font-mono" data-col="prev-spend">{{ $peso($r['prev_spend']) }}</td>
                         <td class="border px-2 py-1 text-right font-mono" data-col="spend">{{ $peso($r['spend']) }}</td>
+                        @foreach (['day' => $r['day'], 'life' => $r['life']] as $group => $v)
+                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-spend">{{ $peso($v['spend']) }}</td>
+                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-messages">{{ $count($v['messages']) }}</td>
+                          <td class="border px-2 py-1 text-right font-mono whitespace-nowrap" data-col="{{ $group }}-orders">{{ $count($v['orders']) }}@if ($group === 'life' && $v['since_mark'])
+                            <span class="ml-1 rounded bg-amber-100 px-1 text-[10px] font-sans text-amber-800" data-test="since-oct17" title="Ang ad id sa order ay naitatala mula 2026-10-17 lang: kulang ang orders bago noon">since Oct 17</span>@endif</td>
+                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-purchases">{{ $count($v['purchases']) }}</td>
+                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-cpp-orders">{{ $ratio($v['cpp_orders']) }}</td>
+                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-cpp-meta">{{ $ratio($v['cpp_meta']) }}</td>
+                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-cpm">{{ $ratio($v['cpm']) }}</td>
+                        @endforeach
                       </tr>
                     @endforeach
                   @endforeach
@@ -165,5 +223,19 @@
         @endif
       </section>
     @endforeach
+
+    {{-- Spec 351 S-351.5 --}}
+    <p class="text-xs text-gray-600" data-test="orders-note"><b>Orders</b>: Orders are counted by the ad id on the order, which has been recorded since 2026-10-17. For ads that ran before that, lifetime orders are low and lifetime CPP (Orders) is high. Orders without an ad id are not in any row. <b>CPP (Orders)</b> = spend ÷ orders (all statuses); <b>CPP (Meta)</b> = spend ÷ purchases (Meta); <b>CPM</b> = spend ÷ messages. <b>Araw</b> = the list's own day (Turned off: the day before); <b>Lifetime</b> = every day of the ad set up to {{ \Carbon\Carbon::parse($day)->format('M j') }}, for all its ads.</p>
+
+    @include('ads_manager._creative_preview_modal')
   </div>
+
+  <script>
+    // Spec 351: the Video button's Alpine scope: the creative preview state and helpers shared with /owner/private.
+    function adsDailyOutputVideo() {
+      return {
+      @include('ads_manager._creative_preview_alpine')
+      };
+    }
+  </script>
 </x-layout>
