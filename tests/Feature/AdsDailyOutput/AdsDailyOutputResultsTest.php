@@ -383,6 +383,9 @@ class AdsDailyOutputResultsTest extends AdsDailyOutputTestCase
             $this->assertMatchesRegularExpression('/^\s*select\b/i', $q['sql']);
             $this->assertDoesNotMatchRegularExpression('/\b(create|insert|update|delete|drop|alter|replace|temporary)\b/i', $q['sql']);
         }
+        // The ad id indexes are forced (MySQL may scan otherwise; see the result): SQLite writes it as "indexed by".
+        $this->assertStringContainsString('from "ads_manager_reports" indexed by ads_report_adid_idx', $reports[0]['sql']);
+        $this->assertStringContainsString('from "macro_output" indexed by macro_output_botcake_ad_id_idx', $orders[0]['sql']);
         $this->assertStringContainsString('group by "ad_id"', $reports[0]['sql']);
         $this->assertStringContainsString('group by "botcake_ad_id"', $orders[0]['sql']);
         $this->assertStringContainsString('"botcake_ad_id" in (', $orders[0]['sql']);

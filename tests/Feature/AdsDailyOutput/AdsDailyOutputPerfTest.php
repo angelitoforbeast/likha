@@ -77,7 +77,7 @@ class AdsDailyOutputPerfTest extends TestCase
         if (getenv('PERF_351_KEEP') === '1' && Schema::hasTable('macro_output') && DB::table('macro_output')->count() === self::MACRO_ROWS) {
             return;
         }
-        foreach (['ads_manager_reports', 'ad_catalog', 'macro_output', 'page_item_settings', 'daily_page_primary_item', 'page_settings', 'users', 'employee_profiles', 'tasks', 'nav_links', 'nav_link_role_visibility', 'migrations'] as $t) {
+        foreach (['ads_manager_reports', 'ad_catalog', 'macro_output', 'page_item_settings', 'daily_page_primary_item', 'page_settings', 'users', 'employee_profiles', 'tasks', 'nav_link_role_visibility', 'nav_links', 'migrations'] as $t) {
             DB::statement("DROP TABLE IF EXISTS $t");
         }
         DB::statement('CREATE TABLE users (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255) UNIQUE,
@@ -118,14 +118,14 @@ class AdsDailyOutputPerfTest extends TestCase
             }
         };
 
-        // Reports: 60 days (10-03..12-01) of 1,500 ads, each with a run of 10..49 days, ~5% paused days, 2 zero days
+        // Reports: 60 days (10-03..12-01) of 1,500 ads, each starting on any of the 60 days with a run of 10..49 days, a budget step every 7 days (on a different day per ad), ~5% paused days, 2 zero days
         // after its run; ~600 run on a day. Plus 60 older days (08-04..10-02) of 1,500 other ads.
         $rows = [];
         $catalog = [];
         foreach (['' => '2026-10-03', 'old' => '2026-08-04'] as $prefix => $start) {
             for ($a = 0; $a < self::ADS; $a++) {
                 $p = self::parents($prefix, $a);
-                $first = ($a * 7) % 50;
+                $first = ($a * 7) % 60; // ~25 ads start on each day, D included (New)
                 $len = 10 + ($a * 13) % 40;
                 $catalog[] = ['ad_id' => $prefix.'ad'.$a, 'first_started' => Carbon::parse($start)->addDays($first)->toDateString(), 'page_name' => $p['page'],
                     'campaign_id' => $p['campaign_id'], 'campaign_name' => $p['campaign_name'], 'ad_set_id' => $p['ad_set_id'], 'ad_set_name' => $p['ad_set_name'],
@@ -135,7 +135,7 @@ class AdsDailyOutputPerfTest extends TestCase
                     $running = $k < $first + $len && (($a * 31 + $k * 17) % 20) !== 0;
                     $rows[] = ['day' => $day, 'page_name' => $p['page'], 'campaign_id' => $p['campaign_id'], 'campaign_name' => $p['campaign_name'],
                         'ad_set_id' => $p['ad_set_id'], 'ad_set_name' => $p['ad_set_name'], 'ad_id' => $prefix.'ad'.$a,
-                        'ad_set_budget' => 500 + (($a + intdiv($k, 7)) % 3) * 100, 'ad_set_budget_type' => 'daily', 'results' => 0,
+                        'ad_set_budget' => 500 + (($a + intdiv($k + $a % 7, 7)) % 3) * 100, 'ad_set_budget_type' => 'daily', 'results' => 0,
                         'amount_spent_php' => $running ? 80 + ($a * 7 + $k) % 400 : 0, 'messaging_conversations_started' => $running ? ($a + $k) % 30 : 0,
                         'purchases' => $running ? ($a + $k) % 4 : 0, 'impressions' => $running ? 1000 : 0,
                         'created_at' => $day.' 18:46:00', 'updated_at' => $day.' 18:46:00'];

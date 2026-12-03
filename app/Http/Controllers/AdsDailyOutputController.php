@@ -45,6 +45,11 @@ class AdsDailyOutputController extends Controller
     /** Spec 351: ang unang araw na naitatala ang ad id sa order (macro_output.botcake_ad_id). */
     public const ORDER_AD_SINCE = '2026-10-17';
 
+    /** Spec 351: the indexes the results are read by (the reports by ad id, the orders by their ad id). */
+    private const REPORTS_AD_INDEX = 'ads_report_adid_idx';
+
+    private const ORDERS_AD_INDEX = 'macro_output_botcake_ad_id_idx';
+
     public const KINDS = [
         'new' => 'New',
         'off' => 'Turned off',
@@ -702,7 +707,10 @@ class AdsDailyOutputController extends Controller
         }
         $bindings[] = $d;
 
+        // FORCE INDEX: with more than 200 ids MySQL estimates from the index statistics and may scan instead; the ad id
+        // index is always the right bound here (only the ads of the listed ad sets).
         $rows = DB::table('ads_manager_reports')
+            ->when(Schema::hasIndex('ads_manager_reports', self::REPORTS_AD_INDEX), fn ($q) => $q->forceIndex(self::REPORTS_AD_INDEX))
             ->selectRaw('ad_id, '.implode(', ', $sums).', MIN(CASE WHEN day <= ? THEN day END) AS first_day', $bindings)
             ->whereIn('ad_id', $adIds)
             ->groupBy('ad_id')
@@ -736,7 +744,10 @@ class AdsDailyOutputController extends Controller
             return null;
         }
 
+        // FORCE INDEX: the index statistics count the many orders without an ad id as one value, so MySQL thinks each id
+        // has several times its rows and reads the whole index (made-up 200k orders: 132 ms; forced: 21 ms).
         $rows = DB::table('macro_output')
+            ->when(Schema::hasIndex('macro_output', self::ORDERS_AD_INDEX), fn ($q) => $q->forceIndex(self::ORDERS_AD_INDEX))
             ->selectRaw('botcake_ad_id AS ad_id,
                 SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS d_orders,
                 SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS p_orders,
