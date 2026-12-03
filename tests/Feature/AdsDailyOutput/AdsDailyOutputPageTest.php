@@ -83,6 +83,12 @@ class AdsDailyOutputPageTest extends AdsDailyOutputTestCase
         $this->item('Page Tumbler', '2 x TUMBLER', '299', '2026-11-01');
     }
 
+    /** The row keys from before spec 351 (which added ad_set_id, ad_ids, set_ads, day and life; AdsDailyOutputResultsTest). */
+    private static function oldKeys(array $rows): array
+    {
+        return array_map(fn ($r) => array_intersect_key($r, array_flip(['ad_set', 'ads', 'prev_spend', 'spend', 'prev_budget', 'budget'])), $rows);
+    }
+
     /** @return array<string, array<string, array>> page => campaign => {promo, rows} of one list */
     private function list($response, string $kind): array
     {
@@ -144,7 +150,7 @@ class AdsDailyOutputPageTest extends AdsDailyOutputTestCase
         $this->assertSame([self::TUMBLER2[1], self::TUMBLER1[1]], array_keys($off['Page Tumbler'])); // natural order of the names
         $this->assertSame(
             [['ad_set' => 'T1 set', 'ads' => 2, 'prev_spend' => 500.0, 'spend' => 0.0, 'prev_budget' => null, 'budget' => null]],
-            $off['Page Tumbler'][self::TUMBLER1[1]]['rows'],
+            self::oldKeys($off['Page Tumbler'][self::TUMBLER1[1]]['rows']),
         );
         $this->assertSame(1, $off['Page Tumbler'][self::TUMBLER2[1]]['rows'][0]['ads']);
         $this->assertSame(50.0, $off['Page Tumbler'][self::TUMBLER2[1]]['rows'][0]['prev_spend']);
@@ -164,7 +170,7 @@ class AdsDailyOutputPageTest extends AdsDailyOutputTestCase
         $up = $this->list($response, 'budget_up')['Page Fan'][self::FAN[1]]['rows'];
         $this->assertSame(
             [['ad_set' => 'Fan set', 'ads' => 2, 'prev_spend' => 150.0, 'spend' => 260.0, 'prev_budget' => 500.0, 'budget' => 1000.0]],
-            $up,
+            self::oldKeys($up),
         );
         $down = $this->list($response, 'budget_down')['Page Fan'][self::FAN[1]]['rows'];
         $this->assertSame([1000.0, 800.0], [$down[0]['prev_budget'], $down[0]['budget']]);
