@@ -6336,3 +6336,53 @@ Spec: `docs/specs/350-jnt-status-summary-faster.md`. Result: `docs/specs/350-jnt
 |------|------|---------------------|------|----------|
 | S-350.5.1 | happy | No date → today in Asia/Manila (16:30 UTC is the next day there); default grouping sender_item | `test_the_default_date_is_today_in_manila_and_inputs_are_handled_the_same` | 2026-12-02 pass |
 | S-350.5.2 | negative | Odd dates and groupings, and missing or invalid details inputs → the same output or the same error as base | `test_the_default_date_is_today_in_manila_and_inputs_are_handled_the_same` | 2026-12-02 pass |
+
+## Slice 351 – /ads_manager/daily-output: Video and the ad set's results
+
+Spec: `docs/specs/351-ads-daily-output-video-and-results.md`. Result: `docs/specs/351-ads-daily-output-video-and-results.result.md`. Tests:
+`AdsDailyOutput\AdsDailyOutputResultsTest`, `OwnerPrivate\CreativeModalSharedTest` (fixture taken from the base render) and the gated MySQL timing
+`AdsDailyOutput\AdsDailyOutputPerfTest` (`PERF_351=1` + `PERF_DB_*`).
+
+### S-351.1 Video on every ad set row (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-351.1.1 | happy | Rows of New, Turned off and Back on → each has one "Video" button with the ad set id, name and page as data, calling `openCreativePreview('adset', …)`; the page carries the shared modal (embed, ad buttons, Open on Facebook, empty and error states) | `test_S1_every_ad_set_row_has_a_video_button_except_a_row_without_an_ad_set_id` | 2026-12-04 pass |
+| S-351.1.2 | negative | A row whose ads have no ad_set_id → no button, its own ad's numbers | same | 2026-12-04 pass |
+| S-351.1.3 | negative | Ad set name, id and page with HTML and quotes → escaped in the row and its data attributes | `test_S1_stored_names_are_escaped` | 2026-12-04 pass |
+| S-351.1.4 | happy | /owner/private (CEO, Marketing) → modal markup, state and helpers identical to the base render; the embed stays on facebook.com plugins | `CreativeModalSharedTest` (3) | 2026-12-04 pass |
+
+### S-351.2 Day columns (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-351.2.1 | happy | Turned off → the day is D-1 for every ad of the set; header "Araw (Nov 11)" | `test_S2_S3_turned_off_uses_d_minus_1_for_the_day_and_lifetime_up_to_d` | 2026-12-04 pass |
+| S-351.2.2 | edge | Zero or NULL orders, purchases, messages → ratios "—"; a 0 spend over real divisors → ₱0.00 | `test_S2_zero_orders_purchases_and_messages_show_a_dash_never_0_or_an_error` | 2026-12-04 pass |
+| S-351.2.3 | negative | Orders with no or empty ad id, of another ad set, after D, or undated → not counted | `test_S2_orders_without_an_ad_id_of_another_ad_set_after_d_or_undated_are_not_counted` | 2026-12-04 pass |
+| S-351.2.4 | happy | Headers: "Araw" and "Lifetime" groups of 7 (Spend, Messages, Orders, Purchases (Meta), CPP (Orders), CPP (Meta), CPM with its tooltip), after the old columns; no site name | `test_S2_S3_headers_group_the_day_and_lifetime_columns` | 2026-12-04 pass |
+
+### S-351.3 Lifetime columns up to D (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-351.3.1 | happy | Lifetime sums every day <= D (D included for Turned off), never the day after | `test_S2_S3_turned_off_…`, `test_S4_…` | 2026-12-04 pass |
+| S-351.3.2 | happy | The page for a D in the past → lifetime ends at that D | `test_S3_the_same_page_for_a_day_in_the_past_ends_the_lifetime_at_that_day` | 2026-12-04 pass |
+
+### S-351.4 All ads of the ad set (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-351.4.1 | happy | An ad set of 3 ads where 1 changed (one only in ad_catalog) → the row lists 1 ad, the day and lifetime numbers are of all 3 | `test_S4_an_ad_set_with_several_ads_where_only_one_changed_counts_every_ad_of_the_set` | 2026-12-04 pass |
+
+### S-351.5 The note and the "since Oct 17" mark (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-351.5.1 | happy | The note under the lists; an ad set started 2026-10-01 → mark on lifetime orders; one started 11-01 → none; a report row on 10-16 → mark | `test_S5_the_note_and_the_since_oct_17_mark_on_ad_sets_that_started_before` | 2026-12-04 pass |
+
+### S-351.6 Speed (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-351.6.1 | happy | 10× the ad sets → the same 11 page queries (3 new: ad_catalog by ad_set_id, reports by ad_id, macro_output by botcake_ad_id), plain grouped SELECTs, each a SEARCH on its index | `test_S6_a_fixed_number_of_grouped_read_only_queries_bounded_by_the_ad_id_indexes` | 2026-12-04 pass |
+| S-351.6.2 | edge | An empty day → none of the new queries | `test_S6_an_empty_day_reads_nothing_more` | 2026-12-04 pass |
+| S-351.6.3 | happy | Live-like size on MySQL 8.0.42 → page average and max of 3, base and head | `AdsDailyOutputPerfTest` | 2026-12-04 measured |
+
+### S-351.7 Nothing else changes (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-351.7.1 | happy | Tiles, lists, item, promo, picture, 14-day table, access and the day input → as before | `AdsDailyOutputPageTest`, `AdsDailyOutputItemTest`, `AdsDailyOutputAccessTest`, `AdsDailyOutputPerformanceTest`, `test_S7_the_existing_lists_and_tiles_are_the_same_with_the_new_columns` | 2026-12-04 pass |
