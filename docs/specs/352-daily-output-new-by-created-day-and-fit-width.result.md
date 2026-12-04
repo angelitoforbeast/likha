@@ -1,13 +1,14 @@
 # Result: spec 352, "New" by the day the ad was created, and the tables fit the screen
 
-**Status: S-352.1 to S-352.4 and S-352.6 built and tested on both bases. S-352.5 hit its stop point: the lists cannot fit at
-1366 px (or 1512 px) without removing or reformatting data; the narrowest window where everything fits is 1,792 px. The
-layout work that was done is in its own commit, so it can be kept or dropped. Pushed only
+**Status: built and tested on both bases. S-352.5's stop point (1,792 px) is settled by amendment 352-1
+(`docs/specs/352-amendment-1.md`): Araw and Lifetime are one group, the lifetime value under the day value; the lists now
+fit at 1512×795 and 1366×768 with the sidebar open (narrowest fit 1,359 px). Pushed only
 `feat/352-daily-output-new-by-created-day`. Nothing merged, released or deployed; no live server, live site or Meta was
 contacted (every Meta answer is faked).**
 **Date:** 2026-12-04
 **Branches:** Likha `feat/352-daily-output-new-by-created-day` from `2b9d1a67`: `d8b6a572` (spec), `1816c687` (failing tests),
-`53b13a5a` (S-352.1–.4, .6), `f590f4f4` (S-352.5 fit), `2d735d5e` (test tweaks, perf data), and this result. Incepxion
+`53b13a5a` (S-352.1–.4, .6), `f590f4f4` (S-352.5 fit), `2d735d5e` (test tweaks, perf data), `9823e8b5` (result),
+`51c96846` (amendment 1, word for word), `e17896ca` (the stacked group), and this update. Incepxion
 `test/incx-352` from `1a3f7f23`: the same five cherry-picked as `011836aa`, `2c9546bf`, `bd0c3400`, `8d319ca5`, `1e99fc47`,
 plus this result (not pushed). The 20 files those commits touch are byte-identical on both branches; none of them differed
 between the sites at base. `qa/stories.md` differs between the sites (as before); the same 352 slice is appended to both.
@@ -67,7 +68,59 @@ call for the older ad), as against 2 + 1 before.
   first report row, so it drops out of those two counts meanwhile. It is listed under New on its creation day, with the
   ad set id as its name if the list didn't name it.
 
-## S-352.5: the stop point
+## S-352.5 after amendment 352-1 (settled)
+
+One group of 7 columns (Spend, Messages, Orders, Purchases (Meta), CPP (Orders), CPP (Meta), CPM), labelled once:
+"Araw (Nov 12) / Lifetime (hanggang Nov 12)". Each cell: the Araw value (13 px) on the first line, the Lifetime value under
+it (12 px, gray `#6b7280`); the "since Oct 17" mark stays on the lifetime orders line; the CPM tooltip stays on its header.
+Values and formats are the 351 ones (same helpers). To close the last 65 px at 1366, cell padding is 2×3 px and the
+text columns' minimum widths are a little lower (Page 4 rem, Campaign 5 rem, Item and Promo 4.5 rem, Ad set 5.5 rem).
+
+Measured the same way as below (same made-up long data, offline headless Chrome, sidebar open):
+
+| Window | Lists' box | Widest list (Budget up/down) | New / Off / Back on | Page | Smallest text | Fits |
+|---|---|---|---|---|---|---|
+| 1512×795 | 1,168 | 1,168 | 1,168 / 1,168 / 1,168 | 1,512 / 1,512 | 12 px | **yes** |
+| 1366×768 | 1,022 | 1,022 | 1,022 / 1,022 / 1,022 | 1,366 / 1,366 | 12 px | **yes** |
+
+Narrowest window where everything fits: **1,359 px** (was 1,792 before the amendment, base never). The margin at 1366 is
+7 px for this data: a lifetime spend of ₱1,000,000+ or a longer budget amount would widen the number columns by a few
+pixels, and live uses Tailwind's v3 CDN, not the built v4 CSS used here (not verified in a real signed-in browser).
+
+**Tests changed for the stacked form** (`AdsDailyOutputResultsTest`; the 351 values asserted are unchanged):
+
+| Where | Old | New |
+|---|---|---|
+| `test_S2_S3_turned_off_…` | `'#data-list="off".*?data-group="day"[^>]*>\s*Araw\s*<span[^>]*>\(Nov 11\)</span>#s'` (and `"on"`, `Nov 12`) | the same with `data-group="day-life"` |
+| `test_S2_S3_headers_…` | `'#<th[^>]*colspan="7"[^>]*data-group="day"[^>]*>\s*Araw#'` and `'#<th[^>]*colspan="7"[^>]*data-group="life"[^>]*>\s*Lifetime#'`, plus `assertStringContainsString('(hanggang Nov 12)', …)` | one header: `'#<th[^>]*colspan="7"[^>]*data-group="day-life"[^>]*>\s*Araw\s*<span[^>]*>\(Nov 12\)</span>\s*/\s*<span[^>]*>Lifetime\s*<span[^>]*>\(hanggang Nov 12\)</span>#'` and `assertSame(1, substr_count($section, 'colspan="7"'))` |
+| same | sub-headers `data-sub="(day\|life)"` = the 7 labels twice | `data-sub="day-life"` = the 7 labels once |
+| same | `assertSame(2, …CPM tooltip…)` | `assertSame(1, …)` |
+| same | `'…>Spend ngayon</th>.*data-group="day"#s'` | `'…>Spend ngayon</th>.*data-group="day-life"#s'` |
+| helper `cells()` | `'#<td[^>]*data-col="'.$group.'-'.$col.'"[^>]*>(.*?)</td>#s'` | `'#<td[^>]*data-res="'.$col.'"[^>]*>\s*<div[^>]*data-col="day-'.$col.'"[^>]*>(.*?)</div>\s*<div[^>]*data-col="life-'.$col.'"[^>]*>(.*?)</div>\s*</td>#s'`, taking line 1 for Araw, line 2 for Lifetime |
+
+Unchanged and still passing: the value assertions (e.g. `['₱400.00', '40', '4', '0', '₱100.00', '—', '₱10.00']` and
+`['₱550.00', '45', '5', '0', '₱110.00', '—', '₱12.22']`) and the "since Oct 17" regex on `data-col="life-orders"`.
+`AdsDailyOutputResultsTest` goes from 186 to 185 assertions (two header regexes became one). New:
+`test_S_352_5_a1_each_result_cell_stacks_the_lifetime_value_under_the_araw_value` (`AdsDailyOutputFitWidthTest`).
+
+**After the amendment, one file at a time** (AdsDailyOutput files, the promo unit test, /owner/private's
+`CreativeModalSharedTest`): Likha 10 files, 55 tests, 923 assertions, all OK (2 skipped by design); Incepxion the same
+(see below). The full suite was not run again.
+
+**Breaks on the stacked layout** (scratch copy, one at a time, restored and hash-checked):
+
+| # | Break | Caught by |
+|---|---|---|
+| A1 | Araw line shows the Lifetime value | `ResultsTest` (2: `test_S4_…`, `test_S2_S3_turned_off_…`), `FitWidthTest` (`…a1_each_result_cell…`) |
+| A2 | Lifetime line not smaller or gray | `…a1_each_result_cell…` |
+| A3 | "since Oct 17" moves to the Araw line | `test_S5_the_note_and_the_since_oct_17_mark…` |
+| A4 | Group header without "Araw (day)" | `test_S2_S3_turned_off_…`, `test_S2_S3_headers_…` |
+| A5 | CPM tooltip dropped | `test_S2_S3_headers_…` |
+
+Screenshots replaced: `352-fit-1512.png`, `352-fit-1366-new-not-spending.png` (stacked; New has an ad created today with
+₱0.00 and "—"). `352-base-1366.png` is the base for comparison.
+
+## S-352.5 before the amendment: the stop point (kept for the record)
 
 The page itself never scrolls sideways (the layout hides overflow); the lists do. Measured in local headless Chrome
 (offline: the rendered page with the built CSS, made-up long names: a 32-character page, 80-character campaigns, 64-character

@@ -6439,7 +6439,8 @@ width check `tests/browser/ads-daily-output-fit-352.mjs` (on the page the fit te
 | S-352.5.1 | happy | Page, Campaign, Item, Promo, Ad set wrap within set widths; numbers and their format unchanged | `test_S_352_5_long_text_columns_wrap_within_a_set_width_and_numbers_keep_their_format` | 2026-12-04 pass |
 | S-352.5.2 | edge | No text under 12 px in the lists; each list keeps its own scroll box | `test_S_352_5_no_text_under_12_px_and_the_tables_still_scroll_inside_their_box_on_narrow_screens` | 2026-12-04 pass |
 | S-352.5.3 | happy | This page alone drops the layout's max-width | `test_S_352_5_this_page_alone_drops_the_layouts_max_width` | 2026-12-04 pass |
-| S-352.5.4 | happy | 1512×795 and 1366×768, sidebar open, long made-up names: no horizontal scrollbar on the page or any list | `tests/browser/ads-daily-output-fit-352.mjs` | 2026-12-04 **fail (stop point)**: page OK, lists 1,368–1,448 px wide in 1,168 / 1,022 px; everything fits from a 1,792 px window (base: lists 2,868 px, never fits up to 2,560) |
+| S-352.5.4 | happy | 1512×795 and 1366×768, sidebar open, long made-up names: no horizontal scrollbar on the page or any list | `tests/browser/ads-daily-output-fit-352.mjs` | 2026-12-04 pass after amendment 352-1: every list 1,168 / 1,022 px in its 1,168 / 1,022 px box, page 1,512 / 1,366; fits from 1,359 px (before: 1,792; base: never) |
+| S-352.5.5 | happy | Amendment 352-1: one "Araw / Lifetime" group of 7; each cell has the Araw value (13 px) and the Lifetime value under it (12 px, gray); the mark on the lifetime orders line; the CPM tooltip once | `test_S_352_5_a1_each_result_cell_stacks_the_lifetime_value_under_the_araw_value`, `AdsDailyOutputResultsTest` (stacked header and cells) | 2026-12-04 pass |
 
 ### S-352.6 Nothing else changes (P1)
 | Case | Type | Given / When / Then | Test | Last run |
