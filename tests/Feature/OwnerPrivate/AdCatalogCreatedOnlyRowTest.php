@@ -130,6 +130,23 @@ class AdCatalogCreatedOnlyRowTest extends OwnerPrivateTestCase
         }
     }
 
+    /** Review fix-up 4: an ids-only row (AdGroups) counted by the viewer stays counted after it gets its creation day. */
+    public function test_S_352_6_an_ids_only_row_that_gets_its_creation_day_stays_counted_by_the_catalog_viewer(): void
+    {
+        DB::table('ad_catalog')->insert(['ad_id' => 'g1', 'ad_set_id' => 's1', 'campaign_id' => 'c1', 'first_started' => null,
+            'created_at' => '2026-10-06 10:00:00', 'updated_at' => '2026-10-06 10:00:00']);
+        $before = $this->answers();
+        $this->assertSame(4, $before['catalog totalAds']);
+
+        \App\Services\MetaAds\CreatedDay::store([['ad_id' => 'g1', 'ad_set_id' => 's1', 'ad_set_name' => 'Set s1', 'campaign_id' => 'c1',
+            'campaign_name' => 'Campaign Uno', 'page_name' => 'Page Uno', 'ad_name' => null, 'account_id' => '111', 'ad_created_day' => '2026-10-06']]);
+        // Only the day is filled (updated_at too); the counts stay.
+        $after = $this->answers();
+        $this->assertSame($before['catalog totalAds'], $after['catalog totalAds']);
+        $this->assertSame($before['catalog totalAdSets'], $after['catalog totalAdSets']);
+        $this->assertSame(array_column($before['catalog ads']['rows'], 'ad_id'), array_column($after['catalog ads']['rows'], 'ad_id'));
+    }
+
     public function test_S_352_6_once_the_created_ad_has_a_report_row_the_pages_count_it_as_before(): void
     {
         $this->createdOnly();

@@ -59,4 +59,20 @@ class AdGroupsCreatedOnlyRowTest extends ChatblastTestCase
 
         $this->assertSame($before, $this->snapshot($g));
     }
+
+    /** Review fix-up 4: an AdGroups ids-only row (no first_started) that gets its creation day is still counted. */
+    public function test_S_352_6_an_ids_only_row_that_gets_its_creation_day_is_still_counted(): void
+    {
+        DB::table('ad_catalog')->insert(['ad_id' => '40005', 'ad_set_id' => '50005', 'campaign_id' => '60005', 'first_started' => null,
+            'created_at' => now(), 'updated_at' => now()]);
+        $g = $this->ag()->save('Page P', null, 'Group', ['50005'], [])['id'];
+        $before = $this->snapshot($g) + ['kind' => AdGroups::kindOf('50005')];
+        $this->assertSame('adset', $before['kind']);
+
+        \App\Services\MetaAds\CreatedDay::store([['ad_id' => '40005', 'ad_set_id' => '50005', 'ad_set_name' => 'S', 'campaign_id' => '60005',
+            'campaign_name' => 'C', 'page_name' => 'Page P', 'ad_name' => null, 'account_id' => '111', 'ad_created_day' => '2026-12-03']]);
+        $this->assertSame('2026-12-03', substr((string) DB::table('ad_catalog')->where('ad_id', '40005')->value('ad_created_day'), 0, 10));
+
+        $this->assertSame($before, $this->snapshot($g) + ['kind' => AdGroups::kindOf('50005')]);
+    }
 }
