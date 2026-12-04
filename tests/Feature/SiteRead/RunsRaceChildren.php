@@ -45,23 +45,25 @@ trait RunsRaceChildren
             $env = ['APP_ENV' => 'testing', 'APP_KEY' => 'base64:VVvUiS3qw3zt5eRUlZFUn/3twiQXv9WDMBv373TmXjg=', 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => $this->raceDb,
                 'CACHE_STORE' => 'database', 'QUEUE_CONNECTION' => 'sync', 'SESSION_DRIVER' => 'array', 'TELESCOPE_ENABLED' => 'false', 'PULSE_ENABLED' => 'false',
                 'SystemRoot' => getenv('SystemRoot') ?: 'C:\\Windows', 'TEMP' => sys_get_temp_dir(), 'TMP' => sys_get_temp_dir(), 'PATH' => getenv('PATH'), 'RACE_LOG' => 'stderr'];
-            $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, base_path(), $env);
+            // stderr goes to a file: a child writing a long error to a full stderr pipe would wait forever while this
+            // process waits for its stdout.
+            $errFile = tempnam(sys_get_temp_dir(), 'site354err');
+            $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']], $pipes, base_path(), $env);
             $this->assertIsResource($p);
-            $procs[$i] = [$p, $pipes];
+            $procs[$i] = [$p, $pipes, $errFile];
         }
         $out = [];
-        foreach ($procs as $i => [$p, $pipes]) {
+        foreach ($procs as $i => [$p, $pipes, $errFile]) {
             $stdout = stream_get_contents($pipes[1]);
-            $stderr = stream_get_contents($pipes[2]);
             fclose($pipes[1]);
-            fclose($pipes[2]);
             proc_close($p);
+            $stderr = (string) @file_get_contents($errFile);
+            @unlink($errFile);
             $lines = array_values(array_filter(explode("\n", trim($stdout))));
             $decoded = $lines ? json_decode(end($lines), true) : null;
             $this->assertNotNull($decoded, "child $i: " . mb_substr($stdout . $stderr, 0, 2000));
             $out[$i] = $decoded;
-            if (getenv("RACE_DEBUG")) fwrite(STDERR, "child $i: " . $stderr . "
-");
+            if (getenv('RACE_DEBUG')) fwrite(STDERR, "child $i: " . $stderr . "\n");
         }
 
         return $out;
