@@ -25,6 +25,9 @@ class BackfillAdCreatedDayTest extends MetaAdsTestCase
     /** Answers with an error (code) on these call numbers (1-based). */
     private array $failOn = [];
 
+    /** account => Graph error code answered to every call of that account. */
+    private array $accountError = [];
+
     protected function migrationPaths(): array
     {
         return array_merge(parent::migrationPaths(), [
@@ -44,6 +47,11 @@ class BackfillAdCreatedDayTest extends MetaAdsTestCase
                 'fields' => (string) ($q['fields'] ?? ''), 'field' => $filter['field'] ?? null];
             if (in_array(count($this->asked), $this->failOn, true)) {
                 return Http::response(['error' => ['message' => 'User request limit reached', 'type' => 'OAuthException', 'code' => 17]], 400);
+            }
+            if (preg_match('#^act_(\d+)/ads$#', $path, $m) && isset($this->accountError[$m[1]])) {
+                $code = $this->accountError[$m[1]];
+
+                return Http::response(['error' => ['message' => 'Error '.$code, 'type' => 'OAuthException', 'code' => $code]], $code === 190 ? 401 : 400);
             }
             if (preg_match('#^act_(\d+)/ads$#', $path, $m)) {
                 $out = [];
@@ -175,6 +183,39 @@ class BackfillAdCreatedDayTest extends MetaAdsTestCase
         $this->assertCount(140, $this->filled());
         $this->assertNotContains('9000001', array_merge(...array_column($this->asked, 'ids')), 'resumed after the last done row');
         $this->assertCount(2, $this->asked, 'rows 51-150: two calls');
+    }
+
+    /** Review fix-up 3: a permanent error on one account (no permission) skips that account; the others go on. */
+    public function test_S_352_4_a_permanent_error_on_one_account_skips_it_and_the_run_goes_on(): void
+    {
+        $this->ready();
+        $this->rows(60);
+        $this->accountError['111'] = 200;
+        for ($i = 1; $i <= 60; $i++) {
+            $this->meta['222'][(string) (9000000 + $i)] = '2026-10-10T12:00:00+0800';
+        }
+
+        [$code, $out] = $this->run352(['--write' => true, '--pause' => 0]);
+
+        $this->assertSame(0, $code);
+        $this->assertStringContainsString('Skipped act_111', $out);
+        $this->assertCount(60, $this->filled());
+        $this->assertSame(1, count(array_filter($this->asked, fn ($a) => $a['path'] === 'act_111/ads')), 'asked once, then left out for the rest of the run');
+        $this->assertSame(2, count(array_filter($this->asked, fn ($a) => $a['path'] === 'act_222/ads')));
+    }
+
+    public function test_S_352_4_an_expired_token_stops_the_run(): void
+    {
+        $this->ready();
+        $this->rows(60);
+        $this->accountError['111'] = 190;
+
+        [$code, $out] = $this->run352(['--write' => true, '--pause' => 0]);
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('Stopped', $out);
+        $this->assertStringContainsString('--after=0', $out);
+        $this->assertSame(['act_111/ads'], array_column($this->asked, 'path'));
     }
 
     public function test_S_352_4_without_a_usable_connection_nothing_is_asked(): void

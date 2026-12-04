@@ -316,6 +316,33 @@ class MetaAdsCreatedDayTest extends MetaAdsTestCase
         $this->assertCount(1, $this->createdCalls(), 'the next page is not read: never a broad list');
     }
 
+    /** Review fix-up 2: a list that reaches the 20-page cap stops there and is logged (account and counts only). */
+    public function test_S_352_2_the_created_list_stops_at_the_page_cap_with_a_warning(): void
+    {
+        $this->ready();
+        $n = 0;
+        Http::fake(function (Request $req) use (&$n) {
+            $path = trim(preg_replace('#^/v25\.0#', '', (string) parse_url($req->url(), PHP_URL_PATH)), '/');
+            $this->calls[] = ['path' => $path, 'query' => []];
+            if (str_ends_with($path, '/insights')) {
+                return Http::response(['data' => []]);
+            }
+            $n++;
+
+            return Http::response(['data' => [self::created('cap'.$n, '2026-11-10T08:00:00+0800')],
+                'paging' => ['next' => 'https://graph.facebook.com/v25.0/act_111/ads?after=p'.$n]]);
+        });
+        \Illuminate\Support\Facades\Log::spy();
+
+        $log = $this->sync();
+
+        $this->assertSame('done', $log->status);
+        $this->assertSame(Insights::CREATED_PAGES, $n, 'no page after the cap');
+        $this->assertSame(Insights::CREATED_PAGES, DB::table('ad_catalog')->count());
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')->withArgs(fn ($msg, $ctx = []) => str_contains($msg, 'page cap')
+            && $ctx === ['account' => '111', 'pages' => Insights::CREATED_PAGES, 'ads' => Insights::CREATED_PAGES])->once();
+    }
+
     public function test_S_352_2_a_failed_created_list_does_not_stop_the_report_sync(): void
     {
         $this->ready();
