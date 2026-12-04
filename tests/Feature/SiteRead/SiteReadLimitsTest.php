@@ -40,6 +40,17 @@ class SiteReadLimitsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
+    public function test_354_12_refusals_from_many_ips_log_at_most_sixty_lines_a_minute(string $site): void
+    {
+        $this->onSite($site);
+        // A caller who picks a new IP for every request (the IP comes from proxy headers) still can't fill the log.
+        for ($i = 1; $i <= 100; $i++) {
+            $this->assertError($this->send('GET', '/api/gateway/site/reads/nav', [], '', ['REMOTE_ADDR' => '10.5.' . intdiv($i, 250) . '.' . ($i % 250)]), 401, 'refused');
+        }
+        $this->assertCount(60, array_filter($this->logs, fn ($l) => str_contains($l, 'site read refused')));
+    }
+
+    #[DataProvider('sites')]
     public function test_354_12_thirty_one_reads_by_one_actor_in_a_minute_get_429(string $site): void
     {
         $this->onSite($site);

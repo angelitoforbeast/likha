@@ -25,7 +25,12 @@ final class SiteReadResponse
     /** The success envelope; over 1 MiB → 503 too_large. */
     public static function ok(string $site, array $data, int $status = 200): Response
     {
-        $json = json_encode(['v' => 1, 'site' => $site, 'generated_at' => now('Asia/Manila')->format('Y-m-d\TH:i:sP'), 'data' => $data], self::FLAGS);
+        try {
+            $json = json_encode(['v' => 1, 'site' => $site, 'generated_at' => now('Asia/Manila')->format('Y-m-d\TH:i:sP'), 'data' => $data], self::FLAGS);
+        } catch (\JsonException) {
+            // A stored value that isn't valid UTF-8 (e.g. a page name): no partial or framework answer, only ours.
+            return self::error('unavailable');
+        }
         if (strlen($json) > self::MAX_BYTES) return self::error('too_large');
 
         return self::raw($json, $status);

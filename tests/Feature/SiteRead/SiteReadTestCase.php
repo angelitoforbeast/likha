@@ -92,7 +92,7 @@ abstract class SiteReadTestCase extends TestCase
     /** Keys written to the cache since the last reset, without the rate-limit counters. */
     protected function writtenKeys(): array
     {
-        return array_values(array_filter(RecordingStore::$written, fn ($k) => !str_contains($k, 'site-read:ip:') && !str_contains($k, 'site-read:actor:')));
+        return array_values(array_filter(RecordingStore::$written, fn ($k) => !str_contains($k, 'site-read:ip:') && !str_contains($k, 'site-read:actor:') && !str_contains($k, 'site-read:refusal-log')));
     }
 
     // ---- Signing, written independently of the app's signer ----

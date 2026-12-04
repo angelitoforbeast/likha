@@ -115,6 +115,8 @@ final class ReplyRows
     public static function viaLabel(?string $via, ?string $route): ?string
     {
         if ($via === null || !isset(self::VIA_LABELS[$via])) return null;
+        // The route column holds a config key; anything else stored there is never shown.
+        if ($route !== null && !preg_match('/^[a-z0-9_-]{1,30}$/D', $route)) $route = null;
 
         return ChatbotProvider::routeLabelOf($via, $route) ?? self::VIA_LABELS[$via];
     }

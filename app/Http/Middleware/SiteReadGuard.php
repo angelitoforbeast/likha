@@ -33,6 +33,7 @@ class SiteReadGuard
     public const NONCE_SECONDS = 180;
     /** Refusals are logged only while the caller's IP count for the minute is at most this, so a flood can't fill the log. */
     public const LOG_REFUSALS_PER_IP = 10;
+    public const LOG_REFUSALS_SITE = 60;
     public const HEADERS = ['x-site-read-version', 'x-site-read-timestamp', 'x-site-read-nonce', 'x-site-read-actor', 'x-site-read-signature'];
 
     public function handle(Request $request, Closure $next): Response
@@ -136,7 +137,15 @@ class SiteReadGuard
 
     private function refuse(string $code, string $route, bool $log): Response
     {
-        if ($log) Log::warning('site read refused', ['route' => $route, 'reason' => $code]);
+        // Also at most LOG_REFUSALS_SITE lines a minute for the whole site: the IP behind the proxies can be chosen by the
+        // caller (every proxy is trusted), so the per-IP cap alone can't keep a flood out of the log. A rate-limit
+        // counter, the only kind of write allowed before the signature passes.
+        try {
+            if ($log && RateLimiter::increment('site-read:refusal-log', 60) <= self::LOG_REFUSALS_SITE) {
+                Log::warning('site read refused', ['route' => $route, 'reason' => $code]);
+            }
+        } catch (Throwable) {
+        }
 
         return SiteReadResponse::error($code);
     }
