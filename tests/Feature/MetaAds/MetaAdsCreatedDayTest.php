@@ -271,7 +271,8 @@ class MetaAdsCreatedDayTest extends MetaAdsTestCase
         $this->sync();
 
         $byPath = array_count_values(array_column($this->calls, 'path'));
-        $this->assertSame(['act_111/insights' => 2, 'act_111/ads' => 2], $byPath, 'insights per day, one created list, one detail call for a1 only');
+        ksort($byPath);
+        $this->assertSame(['act_111/ads' => 2, 'act_111/insights' => 2], $byPath, 'insights per day, one created list, one detail call for a1 only');
         $this->assertSame([['a1']], $this->idCalls());
         $this->assertSame([self::D2, self::D1], [substr((string) $this->catalogRow('n1')['first_started'], 0, 10), substr((string) $this->catalogRow('n1')['ad_created_day'], 0, 10)]);
     }

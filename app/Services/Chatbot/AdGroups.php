@@ -115,8 +115,10 @@ class AdGroups
     public static function kindOf(string $id): string
     {
         try {
+            $created = \App\Services\MetaAds\CreatedDay::enabled();
             foreach (['ad_set_id' => 'adset', 'campaign_id' => 'campaign'] as $col => $kind) {
-                if (DB::table('ad_catalog')->where($col, $id)->exists()) return $kind;
+                // Spec 352: an ad created but not reported yet (the sync's created-ads row) does not count here yet.
+                if (\App\Services\MetaAds\CreatedDay::withoutCreatedOnly(DB::table('ad_catalog')->where($col, $id), $created)->exists()) return $kind;
             }
         } catch (QueryException) {
             // walang ad_catalog
@@ -895,10 +897,12 @@ class AdGroups
         if (!$ids) return $out;
 
         return Cache::remember('chatbot-adgroups:levels:' . sha1(implode(',', $ids)), self::STATUS_TTL, function () use ($ids, $out) {
+            // Spec 352: the rows of ads created but not reported yet (first_started null) are left out, as before they existed.
+            $created = \App\Services\MetaAds\CreatedDay::enabled();
             foreach (array_chunk($ids, 500) as $chunk) {
                 foreach (['ad_set_id' => ['adset', 'ad_set_name'], 'campaign_id' => ['campaign', 'campaign_name']] as $col => [$kind, $nameCol]) {
                     try {
-                        $rows = DB::table('ad_catalog')->whereIn($col, $chunk)->get(['ad_id', $col, $nameCol]);
+                        $rows = \App\Services\MetaAds\CreatedDay::withoutCreatedOnly(DB::table('ad_catalog')->whereIn($col, $chunk), $created)->get(['ad_id', $col, $nameCol]);
                     } catch (QueryException) {
                         return $out;
                     }

@@ -59,7 +59,7 @@
       <div class="text-xs text-gray-500">ads sa <span data-test="pages">{{ $tiles['running_pages'] }}</span> pages</div>
     </div>
   </div>
-  <p class="mx-4 mb-3 text-xs text-gray-500">Mula sa gastos (spend) ng bawat ad: <b>Turned off</b> = may gastos kahapon, wala ngayon; <b>Back on</b> = walang gastos kahapon, may gastos ngayon (lumang ad); <b>New</b> = unang nakita ngayon; <b>Budget</b> = iba ang ad set budget kaysa kahapon. Hindi naka-tala kung sino ang gumawa.</p>
+  <p class="mx-4 mb-3 text-xs text-gray-500">Mula sa gastos (spend) ng bawat ad: <b>Turned off</b> = may gastos kahapon, wala ngayon; <b>Back on</b> = walang gastos kahapon, may gastos ngayon (lumang ad); <b>New</b> = ginawa sa Ads Manager ngayon, gumastos man o hindi (kung hindi pa alam ang araw ng pagkagawa: unang nakita ngayon); <b>Budget</b> = iba ang ad set budget kaysa kahapon. Hindi naka-tala kung sino ang gumawa.</p>
 
   {{-- 14 araw --}}
   <div class="mx-4 mb-6 overflow-x-auto">

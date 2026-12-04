@@ -50,6 +50,9 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
     /** True while importRows runs (the Meta sync): its creative text then updates the ad's own row (spec 254). */
     private bool $fromSync = false;
 
+    /** Spec 352: whether ad_catalog has ad_created_day (read once per job). */
+    private ?bool $catalogCreatedDay = null;
+
     /** Spec 326: ang mga araw na may binago o idinagdag na row, para ang mga araw lang na iyon ang basahin ulit ng /owner/private. */
     private array $changedDays = [];
 
@@ -1055,6 +1058,14 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
      * kung walang ad_id (orphan row) or kung ad_catalog table doesn't exist
      * (e.g., pre-migration state).
      */
+    /** Spec 352: the row's creation day (Y-m-d, from Insights::map), or null. */
+    private static function createdDay(array $r): ?string
+    {
+        $v = $r['ad_created_day'] ?? null;
+
+        return is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $v) === 1 ? $v : null;
+    }
+
     private function upsertAdCatalogForChunk(array $rows, string $now): void
     {
         if (!\Illuminate\Support\Facades\Schema::hasTable('ad_catalog')) return;
@@ -1084,6 +1095,8 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     'ad_name'         => $r['headline']      ?? null,
                     'first_started'   => $day,
                     'first_spend_day' => $spend > 0 ? $day : null,
+                    // Spec 352: the Manila day the ad was created (Meta sync only; the export has none).
+                    'ad_created_day'  => self::createdDay($r),
                 ];
             } else {
                 $b = &$byAdId[$adId];
@@ -1099,14 +1112,18 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     $src = $f === 'ad_name' ? ($r['headline'] ?? null) : ($r[$f] ?? null);
                     if (empty($b[$f]) && !empty($src)) $b[$f] = $src;
                 }
+                $b['ad_created_day'] ??= self::createdDay($r);
                 unset($b);
             }
         }
 
         if (empty($byAdId)) return;
 
+        // Spec 352: the creation day is kept only once ad_catalog has its column; a stored day is never replaced.
+        $this->catalogCreatedDay ??= \App\Services\MetaAds\CreatedDay::enabled();
         foreach ($byAdId as &$b) {
             if (is_string($b['ad_name'])) $b['ad_name'] = mb_substr($b['ad_name'], 0, self::AD_NAME_MAX);
+            if (!$this->catalogCreatedDay) unset($b['ad_created_day']);
         }
         unset($b);
 
@@ -1116,8 +1133,10 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
         if ($driver === 'mysql') {
             $valuesSql = [];
             $bindings  = [];
+            $created = $this->catalogCreatedDay;
             foreach ($byAdId as $b) {
-                $valuesSql[] = '(?,?,?,?,?,?,?,?,?,?,?)';
+                $valuesSql[] = $created ? '(?,?,?,?,?,?,?,?,?,?,?,?)' : '(?,?,?,?,?,?,?,?,?,?,?)';
+                if ($created) $bindings[] = $b['ad_created_day'];
                 $bindings    = array_merge($bindings, [
                     $b['ad_id'],
                     $b['ad_set_id'],
@@ -1133,7 +1152,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
             }
             $sql = "
                 INSERT INTO ad_catalog (
-                    ad_id, ad_set_id, ad_set_name, campaign_id, campaign_name,
+                    " . ($created ? 'ad_created_day, ' : '') . "ad_id, ad_set_id, ad_set_name, campaign_id, campaign_name,
                     page_name, ad_name, first_started, first_spend_day,
                     created_at, updated_at
                 ) VALUES " . implode(',', $valuesSql) . "
@@ -1149,6 +1168,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                                         COALESCE(ad_catalog.first_spend_day, VALUES(first_spend_day), '9999-12-31'),
                                         COALESCE(VALUES(first_spend_day),    ad_catalog.first_spend_day, '9999-12-31')
                                       ),
+                    " . ($created ? 'ad_created_day  = COALESCE(ad_catalog.ad_created_day, VALUES(ad_created_day)),' : '') . "
                     updated_at      = VALUES(updated_at)
             ";
             DB::statement($sql, $bindings);
@@ -1172,6 +1192,10 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     }
                     if ($b['first_spend_day'] && (!$existing->first_spend_day || $b['first_spend_day'] < $existing->first_spend_day)) {
                         $updates['first_spend_day'] = $b['first_spend_day'];
+                    }
+                    // Spec 352: only fills a missing creation day.
+                    if (!empty($b['ad_created_day']) && empty($existing->ad_created_day)) {
+                        $updates['ad_created_day'] = $b['ad_created_day'];
                     }
                     DB::table('ad_catalog')->where('ad_id', $b['ad_id'])->update($updates);
                 }
