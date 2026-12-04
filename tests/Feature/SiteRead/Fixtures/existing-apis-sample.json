@@ -1,0 +1,77 @@
+{
+    "export signed, unknown page": {
+        "status": 404,
+        "body": {
+            "error": "unknown_page",
+            "message": "This page is not on this site."
+        }
+    },
+    "export signed by the other gateway": {
+        "status": 404,
+        "body": {
+            "error": "unknown_page",
+            "message": "This page is not on this site."
+        }
+    },
+    "export bad signature": {
+        "status": 401,
+        "body": {
+            "error": "bad_signature",
+            "message": "The signature does not match."
+        }
+    },
+    "export with a read signature": {
+        "status": 401,
+        "body": {
+            "error": "bad_signature",
+            "message": "The signature does not match."
+        }
+    },
+    "export with a read signature in its headers": {
+        "status": 401,
+        "body": {
+            "error": "bad_signature",
+            "message": "The signature does not match."
+        }
+    },
+    "hold bad page id": {
+        "status": 404,
+        "body": {
+            "error": "unknown_page",
+            "message": "This page is not on this site."
+        }
+    },
+    "hold no signature": {
+        "status": 401,
+        "body": {
+            "error": "bad_signature",
+            "message": "The signature does not match."
+        }
+    },
+    "page values, unknown page": {
+        "status": 404,
+        "body": {
+            "error": "unknown_page",
+            "message": "This page is not on this site."
+        }
+    },
+    "page flow, unknown page": {
+        "status": 404,
+        "body": {
+            "error": "unknown_page",
+            "message": "This page is not on this site."
+        }
+    },
+    "events, bad signature": {
+        "status": 401,
+        "body": {
+            "ok": false
+        }
+    },
+    "events, read signature": {
+        "status": 401,
+        "body": {
+            "ok": false
+        }
+    }
+}
