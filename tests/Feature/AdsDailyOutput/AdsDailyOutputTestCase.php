@@ -108,6 +108,8 @@ abstract class AdsDailyOutputTestCase extends TestCase
 
         Artisan::call('migrate', ['--path' => [
             'database/migrations/2026_05_22_140000_create_ad_catalog_table.php',
+            // Spec 352: the ad's creation day in Ads Manager (New = created that day).
+            'database/migrations/2026_12_04_352000_add_ad_created_day_to_ad_catalog.php',
             // Spec 268: the page's main item per day and the chatbot page settings (main flow picture).
             'database/migrations/2026_04_24_000009_create_daily_page_primary_item_table.php',
             'database/migrations/2026_10_17_100000_create_page_settings_table.php',
