@@ -112,15 +112,19 @@
   <style data-352>
     main > div:has([data-page-352]) { max-width: none; }
     .do-table { font-size: 12px; line-height: 1.25; }
-    .do-table th, .do-table td { padding: 2px 4px; }
+    .do-table th, .do-table td { padding: 2px 3px; }
     .do-table th { font-weight: 600; white-space: normal; }
     .do-table .do-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    /* Amendment 352-1: the Araw value (13 px) over the Lifetime value (12 px, gray). */
+    .do-table .do-day { font-size: 13px; }
+    .do-table .do-life { font-size: 12px; color: #6b7280; }
+    .do-table .do-life-label { color: #6b7280; font-weight: 500; }
     .do-wrap { white-space: normal; overflow-wrap: anywhere; }
-    .do-table [data-col="page"] { width: 5.5rem; min-width: 4.5rem; }
-    .do-table [data-col="campaign"] { width: 9rem; min-width: 6rem; }
-    .do-table [data-col="item"] { width: 6.5rem; min-width: 5rem; }
-    .do-table [data-col="promo"] { width: 6.5rem; min-width: 5rem; }
-    .do-table [data-col="ad-set"] { width: 8rem; min-width: 6rem; }
+    .do-table [data-col="page"] { width: 5.5rem; min-width: 4rem; }
+    .do-table [data-col="campaign"] { width: 9rem; min-width: 5rem; }
+    .do-table [data-col="item"] { width: 6.5rem; min-width: 4.5rem; }
+    .do-table [data-col="promo"] { width: 6.5rem; min-width: 4.5rem; }
+    .do-table [data-col="ad-set"] { width: 8rem; min-width: 5.5rem; }
   </style>
 
   {{-- Isang listahan bawat uri: page → campaign → ad set --}}
@@ -150,14 +154,12 @@
                   @if ($isBudget)<th rowspan="2" class="border text-right">Budget</th>@endif
                   <th rowspan="2" class="border text-right">Spend kahapon</th>
                   <th rowspan="2" class="border text-right">Spend ngayon</th>
-                  <th colspan="7" class="border text-center bg-sky-100" data-group="day">Araw <span class="text-xs font-normal text-gray-600">({{ $listDay }})</span></th>
-                  <th colspan="7" class="border text-center bg-violet-100" data-group="life">Lifetime <span class="text-xs font-normal text-gray-600">(hanggang {{ \Carbon\Carbon::parse($day)->format('M j') }})</span></th>
+                  {{-- Amendment 352-1: one group; each cell has the Araw value, and the Lifetime value under it (gray). --}}
+                  <th colspan="7" class="border text-center bg-sky-100" data-group="day-life">Araw <span class="text-xs font-normal text-gray-600">({{ $listDay }})</span> / <span class="do-life-label">Lifetime <span class="text-xs font-normal">(hanggang {{ \Carbon\Carbon::parse($day)->format('M j') }})</span></span></th>
                 </tr>
                 <tr>
-                  @foreach (['day' => 'bg-sky-50', 'life' => 'bg-violet-50'] as $group => $bg)
-                    @foreach ($resultCols as $col => [$colLabel, $tip])
-                      <th class="border text-right {{ $bg }}" data-sub="{{ $group }}"@if ($tip) title="{{ $tip }}"@endif>{{ $colLabel }}</th>
-                    @endforeach
+                  @foreach ($resultCols as $col => [$colLabel, $tip])
+                    <th class="border text-right bg-sky-50" data-sub="day-life"@if ($tip) title="{{ $tip }}"@endif>{{ $colLabel }}</th>
                   @endforeach
                 </tr>
               </thead>
@@ -221,15 +223,14 @@
                         @endif
                         <td class="border text-right do-num" data-col="prev-spend">{{ $peso($r['prev_spend']) }}</td>
                         <td class="border text-right do-num" data-col="spend">{{ $peso($r['spend']) }}</td>
-                        @foreach (['day' => $r['day'], 'life' => $r['life']] as $group => $v)
-                          <td class="border text-right do-num" data-col="{{ $group }}-spend">{{ $peso($v['spend']) }}</td>
-                          <td class="border text-right do-num" data-col="{{ $group }}-messages">{{ $count($v['messages']) }}</td>
-                          <td class="border text-right do-num" data-col="{{ $group }}-orders">{{ $count($v['orders']) }}@if ($group === 'life' && $v['since_mark'])
-                            <span class="mt-0.5 block whitespace-normal rounded bg-amber-100 px-1 text-xs font-sans text-amber-800" data-test="since-oct17" title="Ang ad id sa order ay naitatala mula 2026-10-17 lang: kulang ang orders bago noon">since Oct 17</span>@endif</td>
-                          <td class="border text-right do-num" data-col="{{ $group }}-purchases">{{ $count($v['purchases']) }}</td>
-                          <td class="border text-right do-num" data-col="{{ $group }}-cpp-orders">{{ $ratio($v['cpp_orders']) }}</td>
-                          <td class="border text-right do-num" data-col="{{ $group }}-cpp-meta">{{ $ratio($v['cpp_meta']) }}</td>
-                          <td class="border text-right do-num" data-col="{{ $group }}-cpm">{{ $ratio($v['cpm']) }}</td>
+                        {{-- Amendment 352-1: Araw on the first line, Lifetime under it (smaller, gray); same values and formats as 351. --}}
+                        @foreach (['spend' => $peso, 'messages' => $count, 'orders' => $count, 'purchases' => $count, 'cpp-orders' => $ratio, 'cpp-meta' => $ratio, 'cpm' => $ratio] as $col => $fmt)
+                          @php $key = str_replace('-', '_', $col); @endphp
+                          <td class="border text-right" data-res="{{ $col }}">
+                            <div class="do-num do-day" data-col="day-{{ $col }}">{{ $fmt($r['day'][$key]) }}</div>
+                            <div class="do-num do-life" data-col="life-{{ $col }}">{{ $fmt($r['life'][$key]) }}@if ($col === 'orders' && $r['life']['since_mark'])
+                              <span class="mt-0.5 block whitespace-normal rounded bg-amber-100 px-1 text-xs font-sans text-amber-800" data-test="since-oct17" title="Ang ad id sa order ay naitatala mula 2026-10-17 lang: kulang ang orders bago noon">since Oct 17</span>@endif</div>
+                          </td>
                         @endforeach
                       </tr>
                     @endforeach

@@ -92,6 +92,23 @@ class AdsDailyOutputFitWidthTest extends AdsDailyOutputTestCase
         $this->assertSame(5, substr_count($page, 'class="do-scroll'), 'each list table keeps its own scroll box');
     }
 
+    /** Amendment 352-1: one group of 7 cells per row, the Araw value over the Lifetime value (smaller, gray). */
+    public function test_S_352_5_a1_each_result_cell_stacks_the_lifetime_value_under_the_araw_value(): void
+    {
+        $this->seedLong();
+        $html = $this->open()->assertOk()->getContent();
+
+        $tr = substr($html, strpos($html, 'data-ad-set-row="s-long5"'));
+        $tr = substr($tr, 0, strpos($tr, '</tr>'));
+        preg_match_all('#<td[^>]*data-res="([a-z-]+)"[^>]*>\s*<div class="do-num do-day" data-col="day-\1">(.*?)</div>\s*<div class="do-num do-life" data-col="life-\1">(.*?)</div>\s*</td>#s', $tr, $m);
+        $this->assertSame(['spend', 'messages', 'orders', 'purchases', 'cpp-orders', 'cpp-meta', 'cpm'], $m[1]);
+        $this->assertSame('₱9,654.32', $m[2][0], 'Araw spend (budget up ad set, D)');
+        $this->assertSame('₱148,172.84', $m[3][0], 'Lifetime spend under it');
+        $this->assertStringNotContainsString('data-col="day-spend"></td>', $tr);
+        $this->assertMatchesRegularExpression('#\.do-table \.do-life\s*\{[^}]*font-size:\s*12px;[^}]*color:\s*\#6b7280#', $html);
+        $this->assertMatchesRegularExpression('#\.do-table \.do-day\s*\{[^}]*font-size:\s*13px#', $html);
+    }
+
     public function test_S_352_5_this_page_alone_drops_the_layouts_max_width(): void
     {
         $html = $this->open()->assertOk()->getContent();

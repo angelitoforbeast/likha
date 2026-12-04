@@ -138,8 +138,9 @@ class AdsDailyOutputResultsTest extends AdsDailyOutputTestCase
         $this->assertSame(['₱400.00', '40', '4', '0', '₱100.00', '—', '₱10.00'], $this->cells($tr, 'day'));
         $this->assertSame(['₱550.00', '45', '5', '0', '₱110.00', '—', '₱12.22'], $this->cells($tr, 'life'));
         // The day header of the Turned off list says which day it is.
-        $this->assertMatchesRegularExpression('#data-list="off".*?data-group="day"[^>]*>\s*Araw\s*<span[^>]*>\(Nov 11\)</span>#s', $response->getContent());
-        $this->assertMatchesRegularExpression('#data-list="on".*?data-group="day"[^>]*>\s*Araw\s*<span[^>]*>\(Nov 12\)</span>#s', $response->getContent());
+        // Amendment 352-1: one "Araw / Lifetime" group.
+        $this->assertMatchesRegularExpression('#data-list="off".*?data-group="day-life"[^>]*>\s*Araw\s*<span[^>]*>\(Nov 11\)</span>#s', $response->getContent());
+        $this->assertMatchesRegularExpression('#data-list="on".*?data-group="day-life"[^>]*>\s*Araw\s*<span[^>]*>\(Nov 12\)</span>#s', $response->getContent());
     }
 
     public function test_S2_zero_orders_purchases_and_messages_show_a_dash_never_0_or_an_error(): void
@@ -275,15 +276,15 @@ class AdsDailyOutputResultsTest extends AdsDailyOutputTestCase
         $html = $this->open()->getContent();
         $section = substr($html, strpos($html, 'data-list="on"'), strpos($html, 'data-list="budget_up"') - strpos($html, 'data-list="on"'));
 
-        $this->assertMatchesRegularExpression('#<th[^>]*colspan="7"[^>]*data-group="day"[^>]*>\s*Araw#', $section);
-        $this->assertMatchesRegularExpression('#<th[^>]*colspan="7"[^>]*data-group="life"[^>]*>\s*Lifetime#', $section);
-        $this->assertStringContainsString('(hanggang Nov 12)', $section);
+        // Amendment 352-1: one group of 7, labelled once: "Araw (D) / Lifetime (hanggang D)"; each cell has both values.
+        $this->assertMatchesRegularExpression('#<th[^>]*colspan="7"[^>]*data-group="day-life"[^>]*>\s*Araw\s*<span[^>]*>\(Nov 12\)</span>\s*/\s*<span[^>]*>Lifetime\s*<span[^>]*>\(hanggang Nov 12\)</span>#', $section);
+        $this->assertSame(1, substr_count($section, 'colspan="7"'));
         $labels = ['Spend', 'Messages', 'Orders', 'Purchases (Meta)', 'CPP (Orders)', 'CPP (Meta)', 'CPM'];
-        preg_match_all('#<th[^>]*data-sub="(day|life)"[^>]*>(.*?)</th>#s', $section, $m);
-        $this->assertSame(array_merge($labels, $labels), array_map(fn ($s) => trim(strip_tags($s)), $m[2]));
-        $this->assertSame(2, substr_count($section, 'title="Cost per message = spend ÷ messaging conversations started"'));
-        // The existing columns are still there, in their order, before the groups.
-        $this->assertMatchesRegularExpression('#>Ad set</th>.*>Ads</th>.*>Spend kahapon</th>.*>Spend ngayon</th>.*data-group="day"#s', $section);
+        preg_match_all('#<th[^>]*data-sub="day-life"[^>]*>(.*?)</th>#s', $section, $m);
+        $this->assertSame($labels, array_map(fn ($s) => trim(strip_tags($s)), $m[1]));
+        $this->assertSame(1, substr_count($section, 'title="Cost per message = spend ÷ messaging conversations started"'));
+        // The existing columns are still there, in their order, before the group.
+        $this->assertMatchesRegularExpression('#>Ad set</th>.*>Ads</th>.*>Spend kahapon</th>.*>Spend ngayon</th>.*data-group="day-life"#s', $section);
         $this->assertStringNotContainsString('Likha', strip_tags($section));
         $this->assertStringNotContainsString('Incepxion', strip_tags($section));
     }
@@ -438,7 +439,9 @@ class AdsDailyOutputResultsTest extends AdsDailyOutputTestCase
     {
         $out = [];
         foreach (['spend', 'messages', 'orders', 'purchases', 'cpp-orders', 'cpp-meta', 'cpm'] as $col) {
-            $this->assertSame(1, preg_match('#<td[^>]*data-col="'.$group.'-'.$col.'"[^>]*>(.*?)</td>#s', $tr, $m), "{$group}-{$col}");
+            // Amendment 352-1: the Araw value is the cell's first line, the Lifetime value the second line of the same cell.
+            $this->assertSame(1, preg_match('#<td[^>]*data-res="'.$col.'"[^>]*>\s*<div[^>]*data-col="day-'.$col.'"[^>]*>(.*?)</div>\s*<div[^>]*data-col="life-'.$col.'"[^>]*>(.*?)</div>\s*</td>#s', $tr, $mm), "{$group}-{$col}");
+            $m = [1 => $group === 'day' ? $mm[1] : $mm[2]];
             $out[] = trim(preg_replace('#<span[^>]*data-test="since-oct17"[^>]*>.*?</span>#s', '', $m[1]));
         }
 
