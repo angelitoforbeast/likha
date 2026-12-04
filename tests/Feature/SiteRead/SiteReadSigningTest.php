@@ -30,7 +30,7 @@ class SiteReadSigningTest extends SiteReadTestCase
         ],
     ];
 
-    public function test_354_8_the_signer_gives_the_agreed_vector_values(): void
+    public function test_354_2_vector_the_signer_gives_the_agreed_values(): void
     {
         $k = SiteReadSigning::key('test-root-secret');
         $this->assertSame(self::VECTOR['k'], bin2hex($k));
@@ -48,7 +48,7 @@ class SiteReadSigningTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_8_the_vector_request_passes_the_signature_and_stops_at_its_future_date(string $site): void
+    public function test_354_2_vector_the_request_passes_the_signature_and_stops_at_its_future_date(string $site): void
     {
         $this->onSite($site);
         $this->travelTo(\Carbon\Carbon::createFromTimestamp(1764547200));

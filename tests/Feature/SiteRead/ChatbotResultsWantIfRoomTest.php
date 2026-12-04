@@ -23,7 +23,7 @@ class ChatbotResultsWantIfRoomTest extends TestCase
         $this->results = app(ChatbotResults::class);
     }
 
-    public function test_354_request_id_is_the_key_of_the_copy_and_of_the_wanted_entry_as_before(): void
+    public function test_354_9_shared_request_id_is_the_key_of_the_copy_and_of_the_wanted_entry_as_before(): void
     {
         foreach ([[], ['from' => '2026-12-01', 'to' => '2026-12-03'], ['page_id' => '1001', 'via' => 'botcake'], ['compare' => 'flow', 'a' => '1', 'b' => '2']] as $in) {
             // The formula the private method had, unchanged.
@@ -35,7 +35,7 @@ class ChatbotResultsWantIfRoomTest extends TestCase
         $this->assertSame([ChatbotResults::requestId(['from' => '2026-11-01', 'to' => '2026-11-02'])], array_keys($this->results->wanted()));
     }
 
-    public function test_354_want_if_room_adds_a_new_set_like_want_does(): void
+    public function test_354_9_shared_want_if_room_adds_a_new_set_like_want_does(): void
     {
         $in = ['from' => '2026-11-01', 'to' => '2026-11-02'];
         $this->assertSame('added', $this->results->wantIfRoom($in, fn () => true, 1.0));
@@ -45,7 +45,7 @@ class ChatbotResultsWantIfRoomTest extends TestCase
         $this->assertCount(2, $list);
     }
 
-    public function test_354_a_listed_set_is_not_claimed_again(): void
+    public function test_354_9_shared_a_listed_set_is_not_claimed_again(): void
     {
         $in = ['from' => '2026-11-01', 'to' => '2026-11-02'];
         $this->results->want($in);
@@ -54,7 +54,7 @@ class ChatbotResultsWantIfRoomTest extends TestCase
         $this->assertSame(0, $claimed);
     }
 
-    public function test_354_a_full_list_is_left_as_it_is_and_nothing_is_claimed(): void
+    public function test_354_9_shared_a_full_list_is_left_as_it_is_and_nothing_is_claimed(): void
     {
         for ($i = 1; $i <= ChatbotResults::WANTED_MAX; $i++) $this->results->want(['from' => '2026-01-01', 'to' => sprintf('2026-%02d-%02d', intdiv($i, 28) + 1, $i % 28 + 1)]);
         $before = $this->results->wanted();
@@ -65,13 +65,13 @@ class ChatbotResultsWantIfRoomTest extends TestCase
         $this->assertSame($before, $this->results->wanted());
     }
 
-    public function test_354_a_refused_claim_adds_nothing(): void
+    public function test_354_9_shared_a_refused_claim_adds_nothing(): void
     {
         $this->assertSame('capped', $this->results->wantIfRoom(['from' => '2026-11-01', 'to' => '2026-11-02'], fn () => false, 1.0));
         $this->assertSame([], $this->results->wanted());
     }
 
-    public function test_354_a_held_lock_changes_nothing_and_waits_at_most_the_given_time(): void
+    public function test_354_9_shared_a_held_lock_changes_nothing_and_waits_at_most_the_given_time(): void
     {
         $lock = Cache::lock('chatbot-results:wanted-lock', 30);
         $this->assertTrue($lock->get());
