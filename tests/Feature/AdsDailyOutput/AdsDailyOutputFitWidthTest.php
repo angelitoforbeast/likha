@@ -78,10 +78,17 @@ class AdsDailyOutputFitWidthTest extends AdsDailyOutputTestCase
     {
         $this->seedLong();
         $html = $this->open()->assertOk()->getContent();
-        $page = substr($html, strpos($html, 'data-page-352'));
+        // The lists (from the first list to the note under them) and the page's own styles.
+        $start = strpos($html, 'data-list="new"');
+        $page = substr($html, $start, strpos($html, 'data-test="orders-note"') - $start);
+        $css = substr($html, strpos($html, '<style data-352>'));
+        $css = substr($css, 0, strpos($css, '</style>'));
 
-        $this->assertDoesNotMatchRegularExpression('#text-\[(\d|1[01])px\]#', $page, 'no text under 12 px');
-        $this->assertDoesNotMatchRegularExpression('#font-size:\s*(\d|1[01])px#', $page, 'no text under 12 px');
+        $this->assertNotSame('', $css);
+        foreach (['lists' => $page, 'styles' => $css] as $name => $part) {
+            $this->assertDoesNotMatchRegularExpression('#text-\[(\d|1[01])px\]#', $part, "{$name}: no text under 12 px");
+            $this->assertDoesNotMatchRegularExpression('#font-size:\s*(\d|1[01])px#', $part, "{$name}: no text under 12 px");
+        }
         $this->assertSame(5, substr_count($page, 'class="do-scroll'), 'each list table keeps its own scroll box');
     }
 
