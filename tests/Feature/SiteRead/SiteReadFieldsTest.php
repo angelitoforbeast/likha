@@ -71,6 +71,19 @@ class SiteReadFieldsTest extends SiteReadTestCase
         $this->assertNull($sheet['error_code']);
     }
 
+    #[DataProvider('sites')]
+    public function test_354_6_a_stored_route_that_isnt_a_config_key_is_never_shown_and_a_bad_page_name_fails_whole(string $site): void
+    {
+        $this->onSite($site);
+        $this->reply(['via' => 'forbeast', 'route' => 'MARK Route <b>']);
+        $this->reply(['via' => 'forbeast', 'route' => 'incepxion']);
+        $rows = $this->okData($this->read('replies', 'date=2026-12-05'))['rows'];
+        $this->assertSame(['Incepxion', 'Forbeast'], array_column($rows, 'via_label'));
+        // A page name that isn't valid UTF-8: the whole answer is refused (no partial rows, no framework 500).
+        $this->page("Bad \xff name", '1001');
+        $this->assertError($this->read('replies', 'date=2026-12-05'), 503, 'unavailable');
+    }
+
     /** A stored copy with every field the staff screen has, each excluded one carrying a marker. */
     public static function markedCopy(string $builtAt = '2026-12-05T09:55:00+08:00'): array
     {

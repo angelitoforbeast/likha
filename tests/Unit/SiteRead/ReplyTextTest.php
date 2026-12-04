@@ -92,6 +92,14 @@ class ReplyTextTest extends TestCase
             'underscores' => implode('_', str_split($p, 2)),
             'line breaks' => implode("\n", str_split($p, 5)),
             'mixed' => '2468-0135 7911.13',
+            'tab' => "2468\t0135791113",
+            'no-break space' => "2468\u{00A0}0135791113",
+            'narrow no-break space' => "2468\u{202F}0135791113",
+            'line separator' => "2468\u{2028}0135791113",
+            'paragraph separator' => "2468\u{2029}0135791113",
+            'zero-width space' => "2468\u{200B}0135791113",
+            'zero-width joiner' => "24680\u{200D}135791113",
+            'byte order mark' => "2468\u{FEFF}0135791113",
             'inside a word' => 'psid' . $p . 'x',
         ];
         foreach ($forms as $why => $form) {
@@ -165,9 +173,17 @@ class ReplyTextTest extends TestCase
         // A link carrying the psid: gone either way.
         [$t] = $this->text([['type' => 'text', 'text' => 'https://m.me/x?psid=' . self::PSID]]);
         $this->assertSame('[link]', $t);
-        // A link split across two items is joined first, then replaced.
-        [$t] = $this->text([['type' => 'text', 'text' => 'go https://'], ['type' => 'text', 'text' => 'split.test']]);
-        $this->assertSame("go [link]\nsplit.test", $t);
+        // A link split across two items is joined first, then replaced whole (host and path included).
+        [$t] = $this->text([['type' => 'text', 'text' => 'go https://'], ['type' => 'text', 'text' => 'evil.test/x?y=1 now']]);
+        $this->assertSame('go [link] now', $t);
+        [$t] = $this->text([['type' => 'text', 'text' => 'go https://evil'], ['type' => 'text', 'text' => '.test/path']]);
+        $this->assertSame('go [link]', $t);
+        // A plain next message stays.
+        [$t] = $this->text([['type' => 'text', 'text' => 'Order: https://m.me/shop'], ['type' => 'text', 'text' => 'Salamat po']]);
+        $this->assertSame("Order: [link]\nSalamat po", $t);
+        // Known effect, recorded: a next word that looks like an address part goes with the link.
+        [$t] = $this->text([['type' => 'text', 'text' => 'https://m.me/shop'], ['type' => 'text', 'text' => 'Thanks. Bye']]);
+        $this->assertSame('[link] Bye', $t);
     }
 
     public function test_354_13_names_phones_and_addresses_stay_and_known_limits_are_recorded(): void

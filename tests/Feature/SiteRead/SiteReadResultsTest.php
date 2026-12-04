@@ -57,14 +57,42 @@ class SiteReadResultsTest extends SiteReadTestCase
         foreach (['from=2026-12-05&to=2026-12-05', 'from=2026-11-29&to=2026-12-05', 'from=2026-09-05&to=2026-12-05', 'to=2026-12-05&from=2026-12-01'] as $q) {
             $this->assertSame(202, $this->read('results', $q)->getStatusCode(), $q);
         }
-        DB::enableQueryLog();
+        // From here on, ChatbotResults must not even be asked: refusals come before it.
+        $untouched = Mockery::mock(ChatbotResults::class);
+        $untouched->shouldNotReceive('stored', 'wanted', 'wantIfRoom', 'want', 'report', 'output', 'buildCopy', 'warm', 'compare');
+        $this->app->instance(ChatbotResults::class, $untouched);
+        RecordingStore::$written = [];
         foreach (['from=2026-09-04&to=2026-12-05' /* 93 */, 'from=2026-12-05&to=2026-12-04' /* reversed */, 'from=2026-12-05', 'to=2026-12-05',
             'from=2026-12-01&to=2026-12-06' /* future end */, 'from=2026-02-30&to=2026-03-01', 'from=2026-12-1&to=2026-12-05', 'from=&to=',
             'from=2026-12-01&to=2026-12-05&page_id=1', 'from=2026-12-01&to=2026-12-05&flow_id=1', 'via=botcake', 'version_id=1', 'compare=flow&a=1&b=2',
             'from=2026-12-01&to=2026-12-05&from2=x'] as $q) {
             $this->assertError($this->read('results', $q), 422, 'filters');
         }
-        $this->assertSame([], $this->wanted() === [] ? [] : array_filter($this->wanted(), fn ($w) => isset($w['in']['page_id'])));
+        $this->assertSame([], array_filter($this->writtenKeys(), fn ($k) => !str_starts_with($k, 'site-read:nonce:')), 'only nonces were written');
+    }
+
+    #[DataProvider('sites')]
+    public function test_354_9_an_old_copy_is_queued_at_most_once_a_minute(string $site): void
+    {
+        $this->onSite($site);
+        $id = ChatbotResults::requestId([]);
+        Cache::put($this->key([]), SiteReadFieldsTest::markedCopy('2026-12-05T06:00:00+08:00'), 3600);
+        $this->okData($this->read('results'));
+        $this->assertSame([$id], array_keys($this->wanted()));
+        // The warm run takes it off the list; within the minute the API doesn't ask again.
+        Cache::put(ChatbotResults::WANTED, [], 3600);
+        $this->travel(30)->seconds();
+        $this->okData($this->read('results'));
+        $this->assertSame([], $this->wanted());
+        // After the minute it does (and a set already queued once in the hour still uses a new slot only if it is new).
+        $this->travel(31)->seconds();
+        $this->okData($this->read('results'));
+        $this->assertSame([$id], array_keys($this->wanted()));
+        // A missing copy within its minute: not on the list → try_later, never "building".
+        $in = 'from=2026-11-01&to=2026-11-02';
+        $this->assertSame(['status' => 'building'], $this->okData($this->read('results', $in), 202));
+        Cache::put(ChatbotResults::WANTED, [], 3600);
+        $this->assertSame(['status' => 'try_later'], $this->okData($this->read('results', $in), 202));
     }
 
     #[DataProvider('sites')]

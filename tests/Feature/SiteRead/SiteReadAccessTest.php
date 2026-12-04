@@ -69,10 +69,17 @@ class SiteReadAccessTest extends SiteReadTestCase
     public function test_354_1_no_code_default_migration_or_seeder_turns_it_on(string $site): void
     {
         $this->onSite($site);
-        // The migrations this test ran (app_settings included) leave the row absent, and no migration, seeder or config names it.
-        $this->actors(null);
-        $this->assertNull(DB::table('app_settings')->where('key', 'site_read.actors')->value('value'));
+        // A fresh app_settings table (its own migration) has no row: the API is off. No migration, seeder or config
+        // names the row, and no code supplies a default for it.
+        \Illuminate\Support\Facades\Schema::drop('app_settings');
+        \Illuminate\Support\Facades\Artisan::call('migrate:refresh', ['--path' => ['database/migrations/2026_04_10_000003_create_app_settings_table.php']]);
+        $this->assertSame(0, DB::table('app_settings')->where('key', 'site_read.actors')->count());
         $this->assertError($this->read('nav'), 404, 'not_enabled');
+        $files = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('app'), \FilesystemIterator::SKIP_DOTS)) as $f) {
+            if (str_contains((string) file_get_contents($f->getPathname()), 'site_read.actors')) $files[] = str_replace('\\', '/', substr($f->getPathname(), strlen(base_path()) + 1));
+        }
+        $this->assertSame(['app/Services/SiteRead/SiteReadActors.php'], $files, 'only the class that reads the row names it');
         $this->assertSame(0, preg_match_all('/site_read\.actors/', implode("\n", array_map('file_get_contents', array_merge(
             glob(base_path('database/migrations/*.php')), glob(base_path('database/seeders/*.php')), glob(base_path('config/*.php')))))));
     }
