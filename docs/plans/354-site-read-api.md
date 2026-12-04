@@ -32,7 +32,7 @@ Shared code changed (each with its own test):
 |---|---|---|
 | `routes/api.php` | Three `Route::any('/gateway/site/reads/{replies,results,nav}')` lines with `SiteReadGuard` | `any`, so POST, PUT, PATCH, DELETE, HEAD and OPTIONS reach the guard and get the 405 envelope instead of the framework's own 405 |
 | `app/Services/Chatbot/ChatbotResults.php` | `requestId()` private → public static (no other change to it). New public `wantIfRoom()` (section 7.3) | Option (a). `want()`, `stored()`, `warm()` and the staff controller are unchanged |
-| `bootstrap/app.php` | `TrimStrings::skipWhen` and `ConvertEmptyStringsToNull::skipWhen` for the three read paths only. `PostTooLargeException` on those paths renders the 413 `body` envelope | Both framework middlewares call `$request->json()` when the content type is JSON, which **reads the body** before any route middleware (confirmed in Laravel 12 `TransformsRequest::clean`). The spec says a body is refused without being read. `ValidatePostSize` reads only the Content-Length header; its exception would otherwise answer in the framework's format |
+| `bootstrap/app.php` | `PostTooLargeException` on the three read paths renders the API's own answer (405 for a wrong method, else 413 `body`) | `ValidatePostSize` refuses a body over `post_max_size` before routing, in the framework's format. **Changed during the build:** the planned `TrimStrings` / `ConvertEmptyStringsToNull` skips were dropped, because Laravel's `Request::capture()` (`createFromBase`) already decodes a JSON-typed body before any middleware runs, so skipping them would not keep the body unread. The API code never reads the body and decides on its headers alone |
 
 Not changed: `GatewaySiteController` and its signing, `GatewayEventController`, `GatewayPageValuesController`,
 `ChatbotTabsController`, `ChatbotResultsController`, `ForbeastSite`, `Gateways`, any staff controller, migration, seeder,
@@ -153,8 +153,12 @@ Only `date` (required; `^\d{4}-\d{2}-\d{2}$`, `checkdate`, not after today in Ma
 
 Query builder, read-only, explicit columns: `id, page_id, psid, kind, status, via, route, content, error,
 sent_at` (`via` and `route` only when `ChatbotReply::hasVia()` / `hasRoute()`). `id` is kept for paging only and never
-returned. `WHERE sent_at >= ? AND sent_at < ? [AND status = ?] [AND id <= upper AND id < last] ORDER BY id DESC LIMIT
-101`. 101 read, 100 returned, `next` from the 100th row's id. `ChatbotTabsController` is not touched.
+returned. Two statements (built after measuring, see "Index" below):
+1. `SELECT MIN(id), MAX(id) FROM chatbot_replies WHERE sent_at >= ? AND sent_at < ?` (a covering index read; exact,
+   since every row of the day has an id between the two).
+2. `… WHERE id BETWEEN lo AND hi AND sent_at >= ? AND sent_at < ? [AND status = ?] [AND id <= upper AND id < last]
+   ORDER BY id DESC LIMIT 101` (a primary-key range read inside the day).
+101 read, 100 returned, `next` from the 100th row's id. `ChatbotTabsController` is not touched.
 
 - **3 s limit, this statement only:** MySQL → optimizer hint `SELECT /*+ MAX_EXECUTION_TIME(3000) */ …` (per
   statement; no session variable, so the next query keeps its usual limit). MariaDB (detected by `VERSION()`, as
@@ -167,6 +171,10 @@ returned. `WHERE sent_at >= ? AND sent_at < ? [AND status = ?] [AND id <= upper 
   from the `sent_at` index alone (it holds `id`), then the 101 rows by id. Made-up data: a busy day of N rows plus older and
   newer days, every status, a few % failed. The worst case is a status filter on a past day. If no candidate stays under
   3 s with a cold buffer pool at the agreed N, I stop and report (no index, no migration). See Q3 for N.
+  **Measured** (1M rows a day, 4M in all): the plain query walks PRIMARY down from the newest row of the table, about
+  1 s per million newer rows (2.2 s for a day two days back, so too slow for older days). The two statements above take
+  0.36 to 0.51 s on any day, and 1.5 s in the worst case (a status no row of the day has). Both share the 3 s budget:
+  each carries the time left. Evidence in the result.
 
 ### 6.4 Cursor
 
@@ -288,7 +296,8 @@ running normally. All with made-up data on the throwaway server.
 ### 7.2 Answers
 
 - Copy stored → 200 with the copy, old or not; `built_at` from the copy (re-formatted as `+08:00`). If old
-  (`isStale()`), also try to queue (7.3), and the answer stays 200.
+  (`isStale()`), also try to queue (7.3), and the answer stays 200, even when that queueing is busy or the cache
+  fails (the copy is there; nothing claims it was queued).
 - No copy → queue (7.3): added or already listed → 202 `{"status":"building"}`; otherwise 202
   `{"status":"try_later"}`. Never zeros.
 
