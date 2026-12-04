@@ -24,6 +24,8 @@ class ForbeastPageTokenTest extends ChatblastTestCase
     private const TOKEN_UNO = 'fbp_page_uno_token_a1b2c3d4e5f6';
     private const GLOBAL_SECRET = 'gw-global-secret-test-5t6y7u';
     private const PSID = '6012345678901234';
+    /** Spec 354: the move error also points to the CEO's button. */
+    private const NEW_TOKEN_HINT = 'A CEO can get one with "Get a new token from incepxionbot" in the page\'s Connections.';
 
     protected function setUp(): void
     {
@@ -169,19 +171,19 @@ class ForbeastPageTokenTest extends ChatblastTestCase
         $ready = fn () => collect($this->getJson('/chatbot/data')->json('rows'))->pluck('forbeast.ready', 'page')->all();
 
         $this->assertSame(['Page Dos' => false, 'Page Uno' => false], collect($ready())->sortKeys()->all());
-        $this->postJson('/chatbot/provider', ['page_name' => 'Page Uno', 'provider' => 'gateway'])->assertStatus(422)->assertJson(['error' => 'Add the Forbeast token first: Page Uno']);
+        $this->postJson('/chatbot/provider', ['page_name' => 'Page Uno', 'provider' => 'gateway'])->assertStatus(422)->assertJson(['error' => 'Add the Forbeast token first: Page Uno. ' . self::NEW_TOKEN_HINT]);
         $this->saveToken();
         $this->postJson('/chatbot/provider', ['page_name' => 'Page Uno', 'provider' => 'gateway'])->assertStatus(422);
 
         $this->saveToken('fbp_page_uno_token_second_9k8j');
         $this->assertTrue($ready()['Page Uno']);
         $this->postJson('/chatbot/provider', ['page_name' => 'Page Uno', 'provider' => 'gateway'])->assertOk();
-        $this->postJson('/chatbot/provider', ['page_names' => ['Page Uno', 'Page Dos'], 'provider' => 'gateway'])->assertStatus(422)->assertJson(['error' => 'Add the Forbeast token first: Page Dos']);
+        $this->postJson('/chatbot/provider', ['page_names' => ['Page Uno', 'Page Dos'], 'provider' => 'gateway'])->assertStatus(422)->assertJson(['error' => 'Add the Forbeast token first: Page Dos. ' . self::NEW_TOKEN_HINT]);
         $this->postJson('/chatbot/provider', ['page_names' => ['Page Uno', 'Page Dos'], 'provider' => 'botcake'])->assertOk();
 
         // The global key is no proof that a page is set up (Alexa Angeles, 2026-10-23): Page Dos still needs its own token.
         config(['services.gateway.key' => 'gw_global_key_9z8x']);
-        $this->postJson('/chatbot/provider', ['page_names' => ['Page Uno', 'Page Dos'], 'provider' => 'gateway'])->assertStatus(422)->assertJson(['error' => 'Add the Forbeast token first: Page Dos']);
+        $this->postJson('/chatbot/provider', ['page_names' => ['Page Uno', 'Page Dos'], 'provider' => 'gateway'])->assertStatus(422)->assertJson(['error' => 'Add the Forbeast token first: Page Dos. ' . self::NEW_TOKEN_HINT]);
         $this->assertFalse($ready()['Page Dos']);
         $this->get('/chatbot/pages')->assertOk()->assertSee('Add the Forbeast token first', false);
     }

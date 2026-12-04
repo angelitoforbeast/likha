@@ -54,7 +54,12 @@
                 <ol class="mt-2 space-y-2 text-sm">
                     @foreach($history['items'] as $t)
                         <li class="break-words rounded-md border border-slate-100 p-2">
+                            @if(($t['direction'] ?? null) === \App\Services\Chatbot\ForbeastSite::TOKEN_DIRECTION)
+                                {{-- Amendment 354-1: isang bagong token para sa site na ito, hindi paglipat. --}}
+                                <div class="font-medium text-slate-800">#{{ $text($t['id'] ?? '') }} · {{ \App\Services\Chatbot\ForbeastSite::TOKEN_RECORD }} → {{ $label($text($t['to'] ?? '')) }} · {{ $text($t['status'] ?? '') }}</div>
+                            @else
                             <div class="font-medium text-slate-800">#{{ $text($t['id'] ?? '') }} · {{ $text($t['direction'] ?? '') }} {{ $label($text($t['from'] ?? '')) }} → {{ $label($text($t['to'] ?? '')) }} · {{ $text($t['status'] ?? '') }}</div>
+                            @endif
                             <div class="text-slate-500">asked by {{ $text($t['requested_by'] ?? '') }} · {{ $at($text($t['requested_at'] ?? '') ?: null) }}</div>
                             @if(is_array($t['steps'] ?? null))
                                 <ul class="mt-1 space-y-0.5 text-xs text-slate-600">

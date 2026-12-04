@@ -6487,3 +6487,43 @@ Spec: `docs/specs/353-failover-held-and-sequences.md`. Result: `docs/specs/353-f
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-353.5.1 | negative | Inbox (manual) sends failing #2022 or held, and a flow test run the gateway refuses → not sent on Botcake | `test_S_353_5_inbox_sends_and_test_runs_are_still_not_resent_on_botcake` | 2026-12-04 pass |
+
+## Slice 354 – a page can get a new incepxionbot token with one button
+
+Spec: `docs/specs/354-get-new-gateway-token.md`. Result: `docs/specs/354-get-new-gateway-token.result.md`. Tests:
+`Chatblast\GatewayNewTokenTest` (`test_S_354_*`); the move message also in `Chatblast\ForbeastPageTokenTest`.
+
+### S-354.1 Adopt with mode token (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-354.1.1 | happy | A signed adopt `{name, token, mode: token}` for an existing page → only `<gateway>.token` is written (secret, source "new token from incepxionbot"), provider, active, page_id, chatbot.gateway, transfer.adopted and transfer.hold rows untouched, the name in Meta ignored, connect called; the token is not in the answer | `test_S_354_1_a_token_adopt_writes_only_the_gateway_token_and_connects` | 2026-12-05 pass |
+| S-354.1.2 | negative | The Meta page ID is not on this site → 404 unknown_page, no row and no page created, no connect | `test_S_354_1_an_unknown_page_is_404_and_no_page_is_created` | 2026-12-05 pass |
+| S-354.1.3 | negative | A wrong signature → 401 bad_signature, nothing saved (passes on the base too: the check is today's) | `test_S_354_1_a_token_adopt_with_a_bad_signature_is_refused_and_nothing_is_saved` | 2026-12-05 pass |
+| S-354.1.4 | edge | The page is on Botcake → it gets the token and stays on Botcake | `test_S_354_1_a_page_on_botcake_gets_the_token_and_stays_on_botcake` | 2026-12-05 pass |
+| S-354.1.5 | edge | The adopt is signed with the incepxionbot site secret → `incepxionbot.token`, the active gateway unchanged | `test_S_354_1_a_token_signed_by_incepxionbot_is_written_to_the_incepxionbot_token` | 2026-12-05 pass |
+
+### S-354.2 The button (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-354.2.1 | happy | A CEO clicks "Get a new token from incepxionbot" → `POST /v1/site/pages/1001/token {actor: <user name>}` with the site key, 202 "Requested…", nothing written here | `test_S_354_2_a_ceo_asks_forbeast_for_a_new_token_for_the_page_with_the_user_name_as_actor` | 2026-12-05 pass |
+| S-354.2.2 | happy | The button shows when the token is missing or the last test failed; the card's token, status or test time changing is "arrived", and the test shows as "New token arrived. Test: …" | `test_S_354_2_the_button_shows_when_the_token_is_missing_or_the_last_test_failed_and_the_test_shows_when_the_token_arrives` | 2026-12-05 pass |
+| S-354.2.3 | negative | Marketing: no button, no URL on the page, 403 on the route, nothing sent | `test_S_354_2_the_button_is_in_the_forbeast_panel_for_the_ceo_only` | 2026-12-05 pass |
+| S-354.2.4 | negative | Forbeast answers 404, 409 not_owner, 409 moving, 409 not_connected or 429 → 422 with the refusal in plain words | `test_S_354_2_each_forbeast_refusal_is_shown_in_plain_words` (7 sets with A-354.1.3) | 2026-12-05 pass |
+| S-354.2.5 | negative | The new token is in no answer: the request, /chatbot/pages, Connections, Changes | `test_S_354_2_no_token_reaches_the_page_or_the_answers` | 2026-12-05 pass |
+
+### S-354.3 The move message (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-354.3.1 | happy | Replies via gateway for a page without a working token → "Add the Forbeast token first: Page Uno. A CEO can get one with "Get a new token from incepxionbot" in the page's Connections."; nothing moves; the bulk Apply uses the same hint | `test_S_354_3_add_the_forbeast_token_first_names_the_button`, `test_S_113_7_replies_via_forbeast_needs_a_working_token_of_the_page` | 2026-12-05 pass |
+
+### S-354.4 Nothing else changes (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-354.4.1 | negative | Take and transfer adopts as before; an unknown mode → 422 "The mode is take, transfer or token." | `test_S_354_4_the_mode_is_take_transfer_or_token`, `GatewaySitePagesTest` (unchanged, all pass) | 2026-12-05 pass |
+
+### A-354.1 Amendment 1: the confirmed Forbeast 076 contract (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| A-354.1.1 | edge | Forbeast retries the token adopt with the same token (up to 3 times) → no new row, a working page is not connected again; a page whose last test failed is connected again, still one token row | `test_A_354_1_a_retried_token_adopt_with_the_same_token_changes_nothing_more` | 2026-12-05 pass |
+| A-354.1.2 | edge | Forbeast's transfer history has a `direction: token` record → /chatbot/owners shows "#61 · New token from incepxionbot → Likha · done"; a token in the pending list is no request to answer; a failed token record with a running take's id is not that take's failure | `test_A_354_1_a_token_record_in_the_forbeast_history_is_shown_as_a_new_token_and_never_as_a_move` | 2026-12-05 pass |
+| A-354.1.3 | negative | 409 moving for a token request on its way, and 422 invalid_request → plain words | `test_S_354_2_each_forbeast_refusal_is_shown_in_plain_words` (7 sets) | 2026-12-05 pass |

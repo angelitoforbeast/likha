@@ -24,6 +24,9 @@ class ForbeastPageSetup
 {
     public const PROVIDER = 'forbeast';
     public const NEEDS_TOKEN = 'Add the Forbeast token first';
+    /** Spec 354: ang button ng CEO sa Connections, at ang turo dito sa NEEDS_TOKEN. */
+    public const NEW_TOKEN_BUTTON = 'Get a new token from incepxionbot';
+    public const NEW_TOKEN_HINT = 'A CEO can get one with "' . self::NEW_TOKEN_BUTTON . '" in the page\'s Connections.';
     private const TIMEOUT = 15;
     /** Ang comment permission ng isang Meta app ng gateway (ang "comments" ng page check). */
     public const NO_COMMENT_PERMISSION = 'no_permission';
