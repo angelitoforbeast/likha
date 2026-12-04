@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\MetaAds\CreatedDay;
 use App\Services\PageSettings;
 use App\Support\NavAccess;
 use Carbon\Carbon;
@@ -19,7 +20,8 @@ use Illuminate\Support\Facades\Schema;
  * Walang bagong table, column o index.
  *
  * Mga kahulugan (per ad_id; spend = SUM(amount_spent_php) ng mga row ng ad sa araw na iyon):
- *   New          ad_catalog.first_started = D
+ *   New          ad_catalog.ad_created_day = D (spec 352: ang araw na ginawa ang ad sa Ads Manager, Manila, gumastos man
+ *                o hindi); ang ad na wala pang ad_created_day: first_started = D (ang dating tuntunin)
  *   Turned off   spend(D-1) > 0 at spend(D) <= 0 (kasama ang ad na walang row sa D)
  *   Back on      spend(D-1) <= 0 o walang row, spend(D) > 0, at first_started < D
  *   Budget up/dn per ad_set_id, MAX(ad_set_budget) sa D kumpara sa D-1 (parehong may halaga)
@@ -112,7 +114,7 @@ class AdsDailyOutputController extends Controller
             }
         }
         foreach ($catalog as $id => $c) {
-            if ($c['first_started'] === $d) {
+            if ($c['new_day'] === $d) {
                 $items['new'][] = $ads[$id] ?? $c + ['spend' => 0.0, 'prev_spend' => 0.0];
             }
         }
@@ -335,17 +337,24 @@ class AdsDailyOutputController extends Controller
     }
 
     /**
-     * ad_catalog: ang mga ad na unang nakita sa 14 araw (New) at ang first_started ng mga nagsimulang gumastos.
+     * ad_catalog: ang mga ad na ginawa (o, kung wala pang araw ng pagkagawa, unang nakita) sa 14 araw (New) at ang
+     * first_started ng mga nagsimulang gumastos. Spec 352: new_day = ad_created_day, o first_started kung wala pa; isang
+     * araw lang bawat ad. Bawat bahagi ng OR ay may sariling index (ad_created_day, first_started, ad_id).
      *
      * @param  string[]  $adIds
      * @return array<string, array>
      */
     private function catalog(string $from, string $d, array $adIds): array
     {
+        $created = CreatedDay::enabled();
         $rows = DB::table('ad_catalog')
-            ->select('ad_id', 'first_started', 'page_name', 'campaign_id', 'campaign_name', 'ad_set_id', 'ad_set_name')
-            ->where(function ($w) use ($from, $d, $adIds) {
-                $w->whereBetween('first_started', [$from, $d]);
+            ->select(array_merge(['ad_id', 'first_started', 'page_name', 'campaign_id', 'campaign_name', 'ad_set_id', 'ad_set_name'], $created ? [CreatedDay::COLUMN] : []))
+            ->where(function ($w) use ($from, $d, $adIds, $created) {
+                if ($created) {
+                    $w->whereBetween(CreatedDay::COLUMN, [$from, $d])->orWhereBetween('first_started', [$from, $d]);
+                } else {
+                    $w->whereBetween('first_started', [$from, $d]);
+                }
                 if ($adIds) {
                     $w->orWhereIn('ad_id', $adIds);
                 }
@@ -354,9 +363,12 @@ class AdsDailyOutputController extends Controller
 
         $out = [];
         foreach ($rows as $r) {
+            $first = $r->first_started === null ? null : substr((string) $r->first_started, 0, 10);
+            $made = $created && $r->{CreatedDay::COLUMN} !== null ? substr((string) $r->{CreatedDay::COLUMN}, 0, 10) : null;
             $out[(string) $r->ad_id] = [
                 'ad_id' => (string) $r->ad_id,
-                'first_started' => $r->first_started === null ? null : substr((string) $r->first_started, 0, 10),
+                'first_started' => $first,
+                'new_day' => $made ?? $first,
                 'page' => trim((string) $r->page_name),
                 'campaign_id' => (string) ($r->campaign_id ?? ''),
                 'campaign' => (string) ($r->campaign_name ?? ''),
@@ -781,8 +793,8 @@ class AdsDailyOutputController extends Controller
             $days[$p->toDateString()] = ['day' => $p->toDateString(), 'new' => 0, 'off' => 0, 'on' => 0, 'budget_up' => 0, 'budget_down' => 0];
         }
         foreach ($catalog as $c) {
-            if ($c['first_started'] !== null && isset($days[$c['first_started']])) {
-                $days[$c['first_started']]['new']++;
+            if ($c['new_day'] !== null && isset($days[$c['new_day']])) {
+                $days[$c['new_day']]['new']++;
             }
         }
         foreach ($moves as $m) {

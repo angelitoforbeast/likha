@@ -36,9 +36,17 @@ class Insights
     public const ASYNC_WAIT  = 5;
     public const HOURLY = 'hourly_stats_aggregated_by_advertiser_time_zone';
 
-    public const AD_FIELDS = 'id,effective_status,'
-        . 'adset{id,effective_status,daily_budget,lifetime_budget,start_time,end_time,optimization_goal},'
-        . 'campaign{id,effective_status},creative{id,title,body,object_story_spec,page_welcome_message,actor_id,effective_object_story_id}';
+    /**
+     * Spec 352: created_time (the day the ad was made, kept on ad_catalog) and the ad set's and campaign's names (for
+     * the catalog row of an ad created but not yet spending, which has no insights row to name them).
+     */
+    public const AD_FIELDS = 'id,created_time,effective_status,'
+        . 'adset{id,name,effective_status,daily_budget,lifetime_budget,start_time,end_time,optimization_goal},'
+        . 'campaign{id,name,effective_status},creative{id,title,body,object_story_spec,page_welcome_message,actor_id,effective_object_story_id}';
+
+    /** Spec 352: ads per page of the created-ads list, and at most this many pages per account and sync. */
+    public const CREATED_LIMIT = 100;
+    public const CREATED_PAGES = 20;
 
     public const MESSAGING = 'onsite_conversion.messaging_conversation_started_7d';
     /** Purchases: ang unang meron sa actions (dapat patunayan sa pilot kung alin ang tugma sa export). */
@@ -225,6 +233,84 @@ class Insights
         return $out;
     }
 
+    /**
+     * Spec 352 S-352.2: the ads of one account created from the start of $from to the end of $to (Manila), with the
+     * same fields as the detail call, from Meta's `act_<account>/ads` with a created-time filter, paged. Every answer is
+     * checked: an ad outside the bounds means Meta did not apply the filter, so it is left out and no further page is
+     * read (never a broad list). An ad without a valid id or time is left out.
+     * @return array{ads: array<string, array>, honoured: bool, calls: int}
+     * @throws GraphException
+     */
+    public function createdAds(string $accountId, string $from, string $to, string $token): array
+    {
+        $since = Carbon::parse($from . ' 00:00:00', CreatedDay::TZ)->getTimestamp();
+        $until = Carbon::parse($to . ' 00:00:00', CreatedDay::TZ)->addDay()->getTimestamp();
+        $page  = $this->graph->get('act_' . $accountId . '/ads', [
+            'fields'    => self::AD_FIELDS,
+            'filtering' => json_encode([
+                ['field' => 'ad.created_time', 'operator' => 'GREATER_THAN', 'value' => $since - 1],
+                ['field' => 'ad.created_time', 'operator' => 'LESS_THAN', 'value' => $until],
+            ]),
+            'limit'     => self::CREATED_LIMIT,
+        ], $token, true, 1); // one try: a busy Meta skips the list this run, the next sync covers the same days
+        $out = [];
+        $honoured = true;
+        $calls = 1;
+        $seen = [];
+        while (true) {
+            foreach ($page['data'] ?? [] as $ad) {
+                if (!is_array($ad)) continue;
+                $t = CreatedDay::timestamp($ad['created_time'] ?? null);
+                if ($t === null) continue;
+                if ($t < $since || $t >= $until) { $honoured = false; continue; }
+                $id = is_scalar($ad['id'] ?? null) ? trim((string) $ad['id']) : '';
+                if (preg_match('/^[0-9A-Za-z_-]{1,64}$/D', $id) === 1) $out[$id] = $ad;
+            }
+            $next = $page['paging']['next'] ?? null;
+            if (!$honoured || !is_string($next) || $next === '' || isset($seen[$next]) || empty($page['data']) || $calls >= self::CREATED_PAGES) break;
+            $seen[$next] = true;
+            $page = $this->graph->get($next, [], $token, true, 1); // a link to another host is refused by Graph
+            $calls++;
+        }
+
+        return ['ads' => $out, 'honoured' => $honoured, 'calls' => $calls];
+    }
+
+    /**
+     * Spec 352: the ad_catalog rows of created ads (createdAds()): ids, names, the account, the Likha page by the
+     * pageNames() rule and the Manila creation day. An ad whose page is not a Likha page is left out, as the sync leaves
+     * out its report rows. Names are cut to their columns.
+     * @param array<string, array> $ads
+     * @return list<array<string, ?string>>
+     */
+    public function createdRows(string $accountId, array $ads): array
+    {
+        $pages = $this->pageNames($ads);
+        $cut = fn (mixed $v, int $n) => ($v = self::str($v)) === null ? null : mb_substr($v, 0, $n);
+        $out = [];
+        foreach ($ads as $id => $ad) {
+            $day  = CreatedDay::day($ad['created_time'] ?? null);
+            $page = $pages[(string) self::pageId($ad)] ?? null;
+            if ($day === null || $page === null) continue;
+            $cr  = $ad['creative'] ?? [];
+            $oss = $cr['object_story_spec'] ?? [];
+            $out[] = [
+                'ad_id'          => (string) $id,
+                'ad_set_id'      => $cut($ad['adset']['id'] ?? null, 191),
+                'ad_set_name'    => $cut($ad['adset']['name'] ?? null, 255),
+                'campaign_id'    => $cut($ad['campaign']['id'] ?? null, 191),
+                'campaign_name'  => $cut($ad['campaign']['name'] ?? null, 255),
+                'page_name'      => mb_substr($page, 0, 255),
+                // The catalog's ad name is the headline, as the upload writes it.
+                'ad_name'        => $cut($cr['title'] ?? ($oss['link_data']['name'] ?? ($oss['video_data']['title'] ?? null)), 500),
+                'account_id'     => $accountId,
+                CreatedDay::COLUMN => $day,
+            ];
+        }
+
+        return $out;
+    }
+
     /** ad id => detalye, 50 kada tawag. */
     private function ads(string $accountId, array $adIds, string $token, bool $retry = false): array
     {
@@ -331,6 +417,8 @@ class Insights
             $goal = strtoupper((string) ($set['optimization_goal'] ?? ''));
 
             $row['page_id']            = self::pageId($ad); // hindi column: para sa talaan ng nilaktawan (Sync)
+            // Spec 352: not a report column; the upsert keeps it on the ad's ad_catalog row (never replaces a stored day).
+            $row['ad_created_day']     = CreatedDay::day($ad['created_time'] ?? null);
             $row['page_name']          = $pages[(string) $row['page_id']] ?? null;
             $row['ad_link']            = self::adLink($cr); // ad_campaign_creatives lang (spec 252/257)
             $row['ad_set_delivery']    = self::delivery($set['effective_status'] ?? null);

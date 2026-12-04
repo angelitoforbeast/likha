@@ -267,6 +267,8 @@ class Sync
         $tot      = ['processed' => 0, 'inserted' => 0, 'updated' => 0, 'skipped' => 0, 'protected' => []];
         $noPage   = []; // ad id => page id ng mga row na nilaktawan dahil walang page_name
         $refused  = []; // ang mga row na tinanggihan dahil may numerong bumaba (DataHealth)
+        // Spec 352: the ads created in the sync's days, listed once per account (only once ad_catalog can keep the day).
+        $withCreated = CreatedDay::enabled();
 
         foreach ($all as $c) {
             $who   = (string) ($c['fb_user_name'] ?? ('user ' . $c['user_id']));
@@ -287,6 +289,8 @@ class Sync
                 $missing = [];
                 $error   = null;
                 $expired = false;
+                $created = $withCreated ? $this->createdAds($accId, $from, $to, $token) : [];
+                $adCache += $created; // their details are not asked again by the day's ad.id call
                 foreach ($days as $i => $day) {
                     try {
                         $rows = $this->withPageNames($this->insights->dayRows($accId, $day, $token, $adCache));
@@ -326,6 +330,7 @@ class Sync
                         $error = 'failed';
                     }
                 }
+                if ($created) $this->storeCreated($accId, $created);
                 if ($expired) break; // the account may still be read through another connection, as before
 
                 if ($missing) $accLines[$accId] = self::accountLine($accId, $missing, $days, (string) $error);
@@ -357,6 +362,37 @@ class Sync
         }
 
         return $log;
+    }
+
+    /**
+     * Spec 352 S-352.2: the account's ads created from..to (Insights::createdAds). Best effort: a failure, or an answer
+     * where Meta did not apply the created-time filter, is logged and the report sync goes on as before.
+     * @return array<string, array> ad id => detail
+     */
+    private function createdAds(string $accId, string $from, string $to, string $token): array
+    {
+        try {
+            $list = $this->insights->createdAds($accId, $from, $to, $token);
+            if (!$list['honoured']) {
+                Log::warning('MetaAds sync: Meta answered ads created outside the asked days; the list was not paged further', ['account' => $accId]);
+            }
+
+            return $list['ads'];
+        } catch (Throwable $e) {
+            Log::warning('MetaAds sync: the created ads list failed', ['account' => $accId, 'error' => Graph::clean($e->getMessage())]);
+
+            return [];
+        }
+    }
+
+    /** Spec 352: a catalog row for each created ad not known yet; a known one only gets its creation day when missing. */
+    private function storeCreated(string $accId, array $created): void
+    {
+        try {
+            CreatedDay::store($this->insights->createdRows($accId, $created));
+        } catch (Throwable $e) {
+            Log::error('MetaAds sync: the created ads were not written', ['account' => $accId, 'error' => Graph::clean($e->getMessage())]);
+        }
     }
 
     /** @return list<string> every day from..to (Y-m-d) */

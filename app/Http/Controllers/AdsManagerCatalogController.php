@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\MetaAds\CreatedDay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -45,7 +46,9 @@ class AdsManagerCatalogController extends Controller
         $toDate     = trim((string) $request->query('to_date', ''));
 
         // Base query — apply filters that affect campaign-level aggregation.
-        $base = DB::table('ad_catalog');
+        // Spec 352: an ad created but not reported yet (the sync's created-ads row) is not counted until its first report.
+        $created = CreatedDay::enabled();
+        $base = CreatedDay::withoutCreatedOnly(DB::table('ad_catalog'), $created);
         if ($pageFilter !== '') $base->where('page_name', $pageFilter);
         if ($qFilter !== '') {
             $like = '%' . $qFilter . '%';
@@ -87,7 +90,7 @@ class AdsManagerCatalogController extends Controller
         $totalPages     = (clone $base)->distinct('page_name')->whereNotNull('page_name')->count('page_name');
 
         // Dropdown options (unfiltered — show all available pages)
-        $allPages = DB::table('ad_catalog')
+        $allPages = CreatedDay::withoutCreatedOnly(DB::table('ad_catalog'), $created)
             ->whereNotNull('page_name')
             ->where('page_name', '!=', '')
             ->distinct()
@@ -120,7 +123,7 @@ class AdsManagerCatalogController extends Controller
             return response()->json(['ok' => false, 'message' => 'campaign_id required'], 422);
         }
 
-        $rows = DB::table('ad_catalog')
+        $rows = CreatedDay::withoutCreatedOnly(DB::table('ad_catalog'))
             ->where('campaign_id', $campaignId)
             ->whereNotNull('ad_set_id')
             ->where('ad_set_id', '!=', '')
@@ -151,7 +154,7 @@ class AdsManagerCatalogController extends Controller
         }
 
         // Return ALL columns from ad_catalog — para sa debugging visibility.
-        $rows = DB::table('ad_catalog')
+        $rows = CreatedDay::withoutCreatedOnly(DB::table('ad_catalog'))
             ->where('ad_set_id', $adSetId)
             ->orderBy('first_started', 'desc')
             ->get();
