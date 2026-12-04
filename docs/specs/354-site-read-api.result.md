@@ -286,7 +286,28 @@ None found.
 Full suite in two processes (`tests/Feature/Chatblast`, then everything else through a copy of `phpunit.xml` that
 excludes Chatblast), `-d memory_limit=-1`, Herd PHP 8.4.16. Other test runs were on the machine at the same time.
 
-SUITE_TABLE
+| Run | Chatblast | Everything else |
+|---|---|---|
+| Likha base `3b62b709` | 2,951 tests, 0 failures, 2 skipped | 5,434 tests, 4 failures, 18 skipped |
+| Likha branch `2daad025` | 2,951 tests, 2 failures (`BigBroadcastTest`, load), 2 skipped | 5,565 tests (+131 new), 3 failures, 18 skipped |
+| Incepxion base `7e5d0058` | 2,947 tests, 1 failure (`BigBroadcastTest`, load), 2 skipped | 5,371 tests, 3 failures, 18 skipped |
+| Incepxion branch `da350a1d` | 2,947 tests, 0 failures, 2 skipped | 5,502 tests (+131 new), 3 failures, 18 skipped |
+
+**No new failure.**
+- **The three known base failures** are on every run:
+  - `ExampleTest`: "Expected response status code [200] but received 302".
+  - `ItemTableFitScriptTest`: "Failed asserting that actual size 0 matches expected size 45".
+  - `SharedPagesBasePinTest` for `/owner/private`: "nagbago ang render ng /owner/private".
+- **The other failures are timing tests that failed under load.** Other suites were running on the machine at the same
+  time (memory was down to about 1 GB free). Each also failed on a base run, and each passed when run alone:
+  - `NightRun\AstraAddressRulesTest::test_S_26_18_…` failed on Likha base only: "Failed asserting that 25.3958844 is
+    less than 25.0".
+  - `Chatblast\BigBroadcastTest::test_S_167_1_5000_messages_…`: "3441 is identical to 5000" on Incepxion base, "3586 is
+    identical to 5000" on the Likha branch.
+  - `test_S_167_1_a_waybill_…`: "0 is identical to 2" on the Likha branch.
+  - `BigBroadcastTest` run alone on the Likha branch afterwards: 10 tests, no failure.
+- **The touched tests on both lines** (SiteRead plus the three staff Results test files): OK (167 tests, 6029
+  assertions) on Likha and on Incepxion.
 
 ## Query plan and timeout (local MySQL 8.0.42, made-up data)
 
