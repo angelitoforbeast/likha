@@ -376,7 +376,9 @@ int belongs) → 503 `unavailable`, never a partial copy. Over 1 MiB → 503 `to
 - Accepted read: one `info` line `site read` with site, gateway, actor, route name, HTTP status, milliseconds.
 - Refused (steps 2 to 11): `warning` `site read refused` with only route name and reason code, and only while this IP's
   count at step 2 is ≤ 10 for the minute (that counter exists already, so no extra write); a 429 is logged once, at the
-  61st. 405 has no counter yet and isn't logged (Q6).
+  61st. 405 has no counter yet and isn't logged (Q6). **Added during the build:** also at most 60 refusal lines a minute
+  for the whole site (a rate-limit counter, `site-read:refusal-log`), because every proxy is trusted and a caller can
+  choose the IP the app sees. A 422 is answered after the guard, so it is logged as an accepted read with status 422.
 - Never logged: secrets, K, signatures, nonces, cursors, query strings, bodies, reply content, IDs, error text. Query
   and other exceptions are logged as class name and SQL error code only, never `report($e)` (its message carries
   bindings).
