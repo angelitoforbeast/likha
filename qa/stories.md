@@ -6386,3 +6386,64 @@ Spec: `docs/specs/351-ads-daily-output-video-and-results.md`. Result: `docs/spec
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-351.7.1 | happy | Tiles, lists, item, promo, picture, 14-day table, access and the day input → as before | `AdsDailyOutputPageTest`, `AdsDailyOutputItemTest`, `AdsDailyOutputAccessTest`, `AdsDailyOutputPerformanceTest`, `test_S7_the_existing_lists_and_tiles_are_the_same_with_the_new_columns` | 2026-12-04 pass |
+
+## Slice 352 – /ads_manager/daily-output: "New" is the day the ad was created, and the tables fit
+
+Spec: `docs/specs/352-daily-output-new-by-created-day-and-fit-width.md`. Result: `docs/specs/352-daily-output-new-by-created-day-and-fit-width.result.md`.
+Tests: `AdsDailyOutput\AdsDailyOutputNewByCreatedDayTest`, `MetaAds\MetaAdsCreatedDayTest`, `MetaAds\BackfillAdCreatedDayTest`,
+`OwnerPrivate\AdCatalogCreatedOnlyRowTest`, `Chatblast\AdGroupsCreatedOnlyRowTest`, `AdsDailyOutput\AdsDailyOutputFitWidthTest` and the headless
+width check `tests/browser/ads-daily-output-fit-352.mjs` (on the page the fit test renders with `RENDER_352_DIR`).
+
+### S-352.1 Creation day is kept (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-352.1.1 | happy | The sync's `act_<account>/ads` detail call asks `created_time`; an ad created 09:30 −08:00 → its ad_catalog row has the Manila day (the next day), one detail call as before | `test_S_352_1_the_existing_ads_call_asks_created_time_and_the_catalog_keeps_the_manila_creation_day` | 2026-12-04 pass |
+| S-352.1.2 | edge | created_time 15:59:59Z / 16:00:00Z / +08:00 / −05:00 near midnight → 23:59:59 and 00:00 Manila fall on the right days | `test_S_352_1_created_time_near_midnight_with_other_offsets_is_converted_to_the_manila_day` | 2026-12-04 pass |
+| S-352.1.3 | negative | A stored day, then a sync without created_time, a created_time that is not a time, or an upload row → the stored day stays; nothing stored for the bad time | `test_S_352_1_a_stored_creation_day_is_never_overwritten_with_null_by_the_sync_or_an_upload` | 2026-12-04 pass |
+
+### S-352.2 Ads created but not yet spending are found (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-352.2.1 | happy | An ad created in the sync's days with no insights → a catalog row: ids, ad set and campaign names, headline, account, Likha page, creation day; first_started null; no report row | `test_S_352_2_an_ad_created_in_the_sync_days_without_spend_gets_a_catalog_row_with_no_first_started` | 2026-12-04 pass |
+| S-352.2.2 | happy | Two accounts → one created-time list per account: the detail fields, `ad.created_time` GREATER_THAN start−1 and LESS_THAN end of the days in Manila (Unix) | `test_S_352_2_the_created_list_asks_each_connected_account_once_with_the_created_time_bounds_of_the_sync_days` | 2026-12-04 pass |
+| S-352.2.3 | happy | Meta calls per sync: insights per day + 1 list per account; an ad already in the list is not asked again by `ad.id` | `test_S_352_2_extra_meta_calls_per_sync_are_one_list_per_account_and_listed_ads_are_not_asked_again` | 2026-12-04 pass |
+| S-352.2.4 | edge | Meta returns an ad already known → no second row; a row without a day gets it, a row with one keeps it; nothing else changes | `test_S_352_2_a_created_ad_already_known_only_gets_its_creation_day_when_missing` | 2026-12-04 pass |
+| S-352.2.5 | negative | Meta ignores the filter (an ad from 2025, a next page) → that ad not written, the next page not read, the run done | `test_S_352_2_if_meta_ignores_the_filter_no_ad_outside_the_days_is_written_and_no_further_page_is_read` | 2026-12-04 pass |
+| S-352.2.6 | negative | The list fails (error 100) → the report sync is done as before | `test_S_352_2_a_failed_created_list_does_not_stop_the_report_sync` | 2026-12-04 pass |
+| S-352.2.7 | negative | A bad id, a page that is not a Likha page → not written; a 400-character ad set name → cut to 255 | `test_S_352_2_untrusted_answers_a_bad_id_a_bad_time_or_an_unknown_page_write_nothing` | 2026-12-04 pass |
+
+### S-352.3 New = created that day (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-352.3.1 | happy | Created D, first spend D+2 → New on D, not on D+2 (and not Back on) | `test_S_352_3_created_on_D_but_first_spend_two_days_later_is_new_on_D_not_on_the_spend_day` | 2026-12-04 pass |
+| S-352.3.2 | happy | Created D−3, first report D → New on D−3 only; the 14-day table agrees | `test_S_352_3_created_three_days_before_its_first_report_is_new_on_the_creation_day_only` | 2026-12-04 pass |
+| S-352.3.3 | edge | Created D, never spent → listed with ₱0.00 and "—" for the Araw and Lifetime ratios | `test_S_352_3_created_on_D_and_never_spent_is_listed_with_zero_spend_and_dashes` | 2026-12-04 pass |
+| S-352.3.4 | edge | No creation day (not backfilled, deleted) → first_started = D, as before | `test_S_352_3_an_ad_without_a_creation_day_falls_back_to_its_first_report_day` | 2026-12-04 pass |
+| S-352.3.5 | happy | 14-day New counts by creation day with the fallback; each ad on one day; the tile equals the table | `test_S_352_3_the_14_day_table_counts_new_by_creation_day_with_the_fallback_and_each_ad_once` | 2026-12-04 pass |
+| S-352.3.6 | edge | Every day Nov 1–12 opened → each ad under New on exactly one day | `test_S_352_3_an_ad_never_appears_under_new_on_two_different_days` | 2026-12-04 pass |
+| S-352.3.7 | happy | Turned off, Back on and Budget up are unchanged by the creation day | `test_S_352_3_turned_off_back_on_and_budget_are_unchanged_by_the_creation_day` + the 266/268/351 page tests | 2026-12-04 pass |
+
+### S-352.4 Backfill (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-352.4.1 | happy | `ads:backfill-created-day` (dry run) → prints rows to fill, found, not found; writes nothing; 50 ids per call, the sync's token, `act_111` then `act_222` | `test_S_352_4_dry_run_by_default_prints_counts_only_and_writes_nothing` | 2026-12-04 pass |
+| S-352.4.2 | happy | `--write` → Manila days written; a row that has a day is neither asked nor changed | `test_S_352_4_write_fills_the_manila_day_and_never_touches_a_row_that_has_one` | 2026-12-04 pass |
+| S-352.4.3 | edge | `--limit=100 --pause=1500` → 2 calls, one 1.5 s pause between them, prints `--after=<last id>` | `test_S_352_4_pauses_between_calls_and_is_bounded_by_the_limit` | 2026-12-04 pass |
+| S-352.4.4 | edge | A rate limit on the 2nd call → stops (exit 1) after batch 1, prints `--after`; the rerun from there finishes and doesn't ask the not-found rows again | `test_S_352_4_resumes_after_a_stop_by_row_id` | 2026-12-04 pass |
+| S-352.4.5 | negative | No usable connection → nothing asked, exit 1 | `test_S_352_4_without_a_usable_connection_nothing_is_asked` | 2026-12-04 pass |
+
+### S-352.5 Fits the screen (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-352.5.1 | happy | Page, Campaign, Item, Promo, Ad set wrap within set widths; numbers and their format unchanged | `test_S_352_5_long_text_columns_wrap_within_a_set_width_and_numbers_keep_their_format` | 2026-12-04 pass |
+| S-352.5.2 | edge | No text under 12 px in the lists; each list keeps its own scroll box | `test_S_352_5_no_text_under_12_px_and_the_tables_still_scroll_inside_their_box_on_narrow_screens` | 2026-12-04 pass |
+| S-352.5.3 | happy | This page alone drops the layout's max-width | `test_S_352_5_this_page_alone_drops_the_layouts_max_width` | 2026-12-04 pass |
+| S-352.5.4 | happy | 1512×795 and 1366×768, sidebar open, long made-up names: no horizontal scrollbar on the page or any list | `tests/browser/ads-daily-output-fit-352.mjs` | 2026-12-04 **fail (stop point)**: page OK, lists 1,368–1,448 px wide in 1,168 / 1,022 px; everything fits from a 1,792 px window (base: lists 2,868 px, never fits up to 2,560) |
+
+### S-352.6 Nothing else changes (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-352.6.1 | happy | A created-only row (no first_started) → /ads_manager/campaigns/data (campaigns, ad sets, ads; also the /owner/private expand) and the /ads_manager/catalog viewer answer exactly as before | `test_S_352_6_a_created_only_row_changes_no_number_on_the_campaigns_data_or_the_catalog_viewer` | 2026-12-04 pass |
+| S-352.6.2 | happy | Once that ad has a report row → counted as any ad | `test_S_352_6_once_the_created_ad_has_a_report_row_the_pages_count_it_as_before` | 2026-12-04 pass |
+| S-352.6.3 | happy | AdGroups overview, groupForAd and groupsForAds of a grouped ad set and campaign → the same with a created-only row under them | `test_S_352_6_a_created_only_row_under_a_grouped_ad_set_and_campaign_changes_nothing` | 2026-12-04 pass |
+| S-352.6.4 | happy | Uploads, the sync numbers, /owner/private, AdGroups and the Botcake mapping → their test files pass unchanged | the related files (see the result) | 2026-12-04 pass |
