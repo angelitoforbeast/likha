@@ -64,9 +64,14 @@ call for the older ad), as against 2 + 1 before.
   set or campaign; `kindOf`). The last two would count the new rows, so they now leave out created-only rows. AdGroups'
   parent lookups (`knownParents`, `parentsMany`) are unchanged: a created-only row gives the same ad set and campaign that the
   Meta lookup would, so the Botcake ad mapping answers the same, just without that lookup.
-- **A row created by AdGroups** (ids only, no first_started) that later gets a creation day becomes "created-only" until its
-  first report row, so it drops out of those two counts meanwhile. It is listed under New on its creation day, with the
-  ad set id as its name if the list didn't name it.
+- **Created-only = inserted by the created-ads list** (review fix-up 4): `first_started IS NULL AND account_id IS NOT NULL`.
+  Only that list writes `account_id` on a row without first_started; an AdGroups ids-only row that gets its creation day
+  (from the list or the backfill) keeps no account, so the catalog viewer, `kindOf` and `levels()` keep counting it as
+  before (tests `…an_ids_only_row_that_gets_its_creation_day…` in `AdGroupsCreatedOnlyRowTest` and
+  `AdCatalogCreatedOnlyRowTest`). Such a row is listed under New on its creation day, with the ad set id as its name.
+- **351 orders and created-only ads (accepted):** a created-only ad joins its ad set's ads (`ad_catalog` by `ad_set_id`),
+  so the Araw/Lifetime Orders of that ad set row can now include orders carrying its ad id from before its first report
+  row. That is accepted: they are real orders of the ad set's ads.
 
 ## S-352.5 after amendment 352-1 (settled)
 
@@ -229,8 +234,11 @@ are slower than the 351 numbers (176 ms) on the same server: this PC was busier 
 
 ## Release notes
 
-- **Migration** (both sites, before or with the code): `php artisan migrate` adds `ad_catalog.ad_created_day DATE NULL` and
-  its index. On MySQL 8 the column is an instant add and the index an online build; ad_catalog is small (~10k rows when the
+- **Migration** (both sites, before or with the code): `php artisan migrate` adds `ad_catalog.ad_created_day DATE NULL` (last
+  column, no `AFTER`) and its index in **one** `ALTER TABLE … ADD COLUMN …, ADD INDEX …, ALGORITHM=INPLACE, LOCK=NONE`
+  (Laravel's schema builder would send two ALTERs, so MySQL gets a raw statement; checked on the scratch MySQL 8.0.42 on
+  a copy of the table). `LOCK=NONE` keeps writes going; MySQL would refuse rather than block. **Run it outside the sync's
+  :48 minute** (the sync's catalog upsert holds ad_catalog locks while it runs). On MySQL 8 the build is online; ad_catalog is small (~10k rows when the
   catalog was made in May). **Back:** `php artisan migrate:rollback --path=database/migrations/2026_12_04_352000_add_ad_created_day_to_ad_catalog.php`
   (drops the index and the column). The code checks the column (`CreatedDay::enabled()`): without it the page, the sync and
   the readers behave as before 352.
@@ -252,6 +260,23 @@ are slower than the 351 numbers (176 ms) on the same server: this PC was busier 
 - `pint --test`: the new files pass. The edited files (`Insights`, `Sync`, the upload job, `AdGroups`, the catalog
   controller) already fail it at base (their one-line `if` style); I kept their style. The new tests keep the story ids in
   their names (`test_S_352_…`), which pint's method casing rule flags, as for the 351 tests.
+
+## Review fix-ups (after `b6b78787`)
+
+1. Migration: one ALTER on MySQL, no `AFTER` (above).
+2. `Insights::createdAds` reports when it stops at the 20-page cap; the sync logs a warning with the account, the pages
+   read and the ads kept (ids and counts only). Test `test_S_352_2_the_created_list_stops_at_the_page_cap_with_a_warning`.
+3. The backfill skips an account that answers a permanent error (e.g. 200, 10 no permission) for the rest of the run,
+   with a warning, and goes on; only a rate limit or an expired token (190) stops it with the `--after` to resume. Tests
+   `…a_permanent_error_on_one_account_skips_it…`, `…an_expired_token_stops_the_run`. (190 is Graph's token code, so it
+   stops the run, as the review's "only a rate limit or an expired token stops" says.)
+4. Created-only rows are the list's own inserts (above).
+
+Affected files, one at a time, Likha and Incepxion alike: `BackfillAdCreatedDayTest` 7 / 67, `MetaAdsCreatedDayTest`
+11 / 67, `AdGroupsCreatedOnlyRowTest` 2 / 4, `AdCatalogCreatedOnlyRowTest` 3 / 37, `AdsDailyOutputNewByCreatedDayTest`
+7 / 47, `AdsDailyOutputResultsTest` 12 / 185, `AdsDailyOutputPageTest` 6 / 66, `AdsDailyOutputPerformanceTest` 2 / 477,
+`MetaAdsSyncTest` 20 / 96, `MetaAdsSyncPerDayTest` 13 / 93, `AdGroupsTest` 11 / 66: 94 tests, 1,205 assertions, all OK.
+The four new tests failed first (`89b53c30`).
 
 ## Not verified
 
