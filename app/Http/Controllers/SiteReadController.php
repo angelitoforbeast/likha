@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Middleware\SiteReadGuard;
+use App\Services\SiteRead\NavRead;
+use App\Services\SiteRead\ReplyCursor;
+use App\Services\SiteRead\ReplyRows;
+use App\Services\SiteRead\ReplyRowsTooSlow;
+use App\Services\SiteRead\ResultsRead;
+use App\Services\SiteRead\ResultsUnavailable;
+use App\Services\SiteRead\SiteReadResponse;
+use App\Services\SiteRead\SiteReadSigning;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
+
+/**
+ * Spec 354: the three signed reads (GET /api/gateway/site/reads/{replies,results,nav}). SiteReadGuard has already
+ * checked the method, limits, on switch, body, headers, signature, nonce and actor. Here: the parameters (only from the
+ * canonical query, never Laravel's parsed one), then the read. Invalid input answers 422 before anything is read.
+ */
+class SiteReadController extends Controller
+{
+    public function replies(Request $request, ReplyRows $rows): Response
+    {
+        $ctx = $request->attributes->get('site_read');
+        $p = $ctx['params'];
+        if (array_diff(array_keys($p), ['date', 'status', 'cursor']) !== [] || !self::pastDate($p['date'] ?? null)) return SiteReadResponse::error('filters');
+        $status = $p['status'] ?? null;
+        if ($status !== null && !in_array($status, ['sent', 'failed', 'skipped'], true)) return SiteReadResponse::error('filters');
+        $scope = ['site' => $ctx['site'], 'gateway' => $ctx['gateway'], 'actor' => $ctx['actor'], 'date' => $p['date'], 'status' => $status ?? ''];
+        $cursorKey = SiteReadSigning::cursorKey($ctx['key']);
+        $window = null;
+        if (array_key_exists('cursor', $p)) {
+            $window = ReplyCursor::open($cursorKey, $p['cursor'], $scope);
+            if ($window === null) return SiteReadResponse::error('filters');
+        }
+
+        try {
+            $found = $rows->fetch($p['date'], $status, $window[0] ?? null, $window[1] ?? null);
+            $page = array_slice($found, 0, ReplyRows::PER_PAGE);
+            $names = $page ? ReplyRows::pageNames() : [];
+            $out = array_map(fn ($r) => ReplyRows::row($r, $names), $page);
+        } catch (ReplyRowsTooSlow) {
+            return SiteReadResponse::error('too_slow');
+        } catch (Throwable $e) {
+            SiteReadGuard::logException('site read failed', $e, 'replies');
+
+            return SiteReadResponse::error('unavailable');
+        }
+        $next = null;
+        if (count($found) > ReplyRows::PER_PAGE) {
+            // The first page's top id bounds every later page, so rows added while paging never appear.
+            $next = ReplyCursor::make($cursorKey, $scope, $window[0] ?? (int) $page[0]->id, (int) $page[ReplyRows::PER_PAGE - 1]->id);
+        }
+
+        return SiteReadResponse::ok($ctx['site'], ['rows' => $out, 'next' => $next]);
+    }
+
+    public function results(Request $request, ResultsRead $results): Response
+    {
+        $ctx = $request->attributes->get('site_read');
+        $p = $ctx['params'];
+        if (array_diff(array_keys($p), ['from', 'to']) !== [] || isset($p['from']) !== isset($p['to'])) return SiteReadResponse::error('filters');
+        $in = [];
+        if (isset($p['from'])) {
+            // ChatbotResults::filters() clamps and swaps dates, so every refusal is decided here, before it is called.
+            if (!self::pastDate($p['from']) || !self::pastDate($p['to']) || $p['from'] > $p['to']) return SiteReadResponse::error('filters');
+            $days = (int) round(Carbon::parse($p['from'])->diffInDays(Carbon::parse($p['to']))) + 1;
+            if ($days < 1 || $days > 92) return SiteReadResponse::error('filters');
+            $in = ['from' => $p['from'], 'to' => $p['to']];
+        }
+
+        try {
+            [$status, $data] = $results->read($in);
+        } catch (ResultsUnavailable) {
+            return SiteReadResponse::error('unavailable');
+        } catch (Throwable $e) {
+            SiteReadGuard::logException('site read failed', $e, 'results');
+
+            return SiteReadResponse::error('unavailable');
+        }
+
+        return SiteReadResponse::ok($ctx['site'], $data, $status);
+    }
+
+    public function nav(Request $request, NavRead $nav): Response
+    {
+        $ctx = $request->attributes->get('site_read');
+        if ($ctx['params'] !== []) return SiteReadResponse::error('filters');
+        try {
+            $links = $nav->links();
+        } catch (Throwable $e) {
+            SiteReadGuard::logException('site read failed', $e, 'nav');
+
+            return SiteReadResponse::error('unavailable');
+        }
+        if ($links === null) return SiteReadResponse::error('unavailable');
+
+        return SiteReadResponse::ok($ctx['site'], ['links' => $links]);
+    }
+
+    /** A real Y-m-d date, not after today in Manila. */
+    private static function pastDate(mixed $d): bool
+    {
+        if (!is_string($d) || !preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $d, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) return false;
+
+        return $d <= now('Asia/Manila')->toDateString();
+    }
+}

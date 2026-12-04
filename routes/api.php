@@ -33,6 +33,15 @@ Route::prefix('/gateway/site/pages/{metaPageId}')->controller(\App\Http\Controll
     Route::post('/activate', 'activate');
 });
 
+// Spec 354: Forbeast's signed, view-only reads of Replies, Results and the nav (their own signing, SiteReadGuard; off
+// until the app_settings row site_read.actors lists an account). Every method reaches the guard, so all but GET get the
+// API's own 405 answer.
+Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGuard::class)->controller(\App\Http\Controllers\SiteReadController::class)->group(function () {
+    Route::any('/replies', 'replies')->name('site-read.replies');
+    Route::any('/results', 'results')->name('site-read.results');
+    Route::any('/nav', 'nav')->name('site-read.nav');
+});
+
 // Read-only feed ng kusang lipat ng provider ng chatbot, para sa assistant ng owner (header X-CHATBOT-EVENTS-KEY, sariling key).
 Route::get('/chatbot/provider-events', [\App\Http\Controllers\ChatbotProviderEventsController::class, 'index'])->middleware('throttle:30,1,chatbot-provider-events');
 Route::get('/chatbot/health', [\App\Http\Controllers\ChatbotHealthController::class, 'json'])->middleware('throttle:30,1,chatbot-health');

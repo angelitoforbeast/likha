@@ -133,7 +133,11 @@ class ChatbotResults
         return array_filter(self::filters($in), fn ($v) => $v !== null) + ($c ? ['compare' => $c[0], 'a' => (string) $c[1], 'b' => (string) $c[2]] : []);
     }
 
-    private static function requestId(array $in): string
+    /**
+     * The key of a request's copy and of its wanted entry. Public so the site read API (spec 354) can tell whether a set
+     * is already on the wanted list, and keep its own per-set limit under the same key the staff screen uses.
+     */
+    public static function requestId(array $in): string
     {
         return md5(json_encode([self::filters($in), self::compareFrom($in)]));
     }
@@ -165,6 +169,38 @@ class ChatbotResults
 
             return $list;
         });
+    }
+
+    /**
+     * Spec 354: like want(), for a caller that must not push work onto a full list. Under the same lock as want() and
+     * warm(), the set is added only when it is new, the list has room, and $claimNew() (the caller's own limit) agrees.
+     * Unlike want(), it never writes without the lock: when the lock isn't free within $waitSeconds it changes nothing,
+     * so a staff entry can't be lost to an unlocked write from here. Nothing is ever removed. The wait uses the real
+     * clock, because Lock::block() measures with now() and a frozen test clock would make it wait forever.
+     * @return string listed | added | full | capped | busy
+     */
+    public function wantIfRoom(array $in, callable $claimNew, float $waitSeconds): string
+    {
+        $lock = Cache::lock(self::WANTED_LOCK, 10);
+        $until = microtime(true) + max(0.0, $waitSeconds);
+        while (!$lock->get()) {
+            $left = $until - microtime(true);
+            if ($left <= 0) return 'busy';
+            usleep((int) (min(0.05, $left) * 1000000));
+        }
+        try {
+            $id = self::requestId($in);
+            $list = $this->wanted();
+            if (isset($list[$id])) return 'listed';
+            if (count($list) >= self::WANTED_MAX) return 'full';
+            if (!$claimNew()) return 'capped';
+            $list[$id] = ['in' => self::request($in), 'at' => now()->getTimestamp()];
+            Cache::put(self::WANTED, $list, self::COPY_KEEP_SECONDS);
+
+            return 'added';
+        } finally {
+            $lock->release();
+        }
     }
 
     /** @return array<string, array{in: array, at: int}> */
