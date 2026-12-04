@@ -727,4 +727,216 @@ class GatewayFailoverTest extends ChatblastTestCase
         $this->assertSame($failed, ChatbotReply::where('via', 'botcake')->where('status', 'sent')->where('client_ref', 'like', 'likha-fb-%')->count());
         $this->assertCount(1, $this->alerts('burst'));
     }
+
+    // ---- Spec 353: the gateway's "held: page_restricted" is decided by Botcake ----
+
+    private const HELD = 'held: page_restricted';
+
+    /** A reply accepted, then the gateway's send_status "held: page_restricted" (no Meta code: its own 60-minute page hold). @return string client_ref */
+    private function held(int $pageId = 1001): string
+    {
+        $ref = $this->accepted($pageId);
+        $this->sendStatus($ref, 'failed', null, null, $pageId, self::HELD);
+
+        return $ref;
+    }
+
+    /** The restricted_until / restricted_by rows ever written (active or not). */
+    private function restrictionRows(): int
+    {
+        return PageSetting::where('provider', 'chatbot')->whereIn('key', [PageRestriction::UNTIL_KEY, PageRestriction::BY_KEY])->count();
+    }
+
+    /** Runs the queued SendOnBotcake jobs not run yet, in order, as the chatbot worker does. */
+    private function runBotcakeJobs(int &$ran): void
+    {
+        $jobs = Queue::pushed(SendOnBotcake::class)->values();
+        for (; $ran < $jobs->count(); $ran++) $jobs[$ran]->handle();
+    }
+
+    public function test_S_353_1_1_a_held_reply_is_sent_once_on_botcake_and_no_known_block_is_written(): void
+    {
+        $ref = $this->held();
+
+        $id = (int) ChatbotReply::where('client_ref', $ref)->value('id');
+        $this->assertSame([['forbeast', 'failed', 'gateway'], ['botcake', 'sent', 'likha-fb-' . $id . '-1']], $this->attempts($ref));
+        $sends = $this->botcakeSends('1001');
+        $this->assertCount(1, $sends);
+        $this->assertSame('Your order is ready', $sends[0]['data']['content']['messages'][0]['text']);
+        $this->assertNull(app(PageRestriction::class)->until('1001'));
+        $this->assertSame(0, $this->restrictionRows(), 'no restricted_until for the held answer');
+        $this->assertSame([], $this->alerts('page_block'));
+        // Counted (Botcake sent: the hold was the gateway's only).
+        $this->assertSame(['key' => 'held-page_restricted', 'count' => 1], array_intersect_key(app(GatewayFailover::class)->run('Page Uno', 'forbeast'), ['key' => 1, 'count' => 1]));
+
+        // Botcake failing for another reason does not make it a block either.
+        $this->botcake = [['success' => false, 'message' => 'Customer not found in Botcake'], 400];
+        $this->held();
+        $this->assertSame(0, $this->restrictionRows());
+    }
+
+    public function test_S_353_1_2_botcake_refusing_a_held_reply_with_a_block_sets_the_known_block_as_today(): void
+    {
+        $cases = [
+            ['Page Uno', 1001, "(#2022) You're temporarily restricted from messaging users until December 11 at 3:10 AM.", '2026-12-11 03:10'],
+            ['Page Dos', 1002, '(#10) You are temporarily blocked from sending messages', '2026-11-28 21:53'],
+            ['Page Tres', 1003, '(#2022) Permission Error', '2026-11-28 21:53'],
+        ];
+        foreach ($cases as [$page, $id, $text, $until]) {
+            if ($id !== 1001) $this->onGateway($page, (string) $id);
+            $this->botcake = [['success' => false, 'message' => $text], 200];
+
+            $this->held($id);
+
+            $this->assertCount(1, $this->botcakeSends((string) $id), $page . ': tried once on Botcake');
+            $this->assertSame($until, app(PageRestriction::class)->until((string) $id)?->format('Y-m-d H:i'), $page);
+        }
+        $this->assertSame(['Page Uno', 'Page Dos', 'Page Tres'], array_column($this->alerts('page_block'), 'page'));
+    }
+
+    public function test_S_353_1_3_replay_super_saver_depot_dec_4_one_10_1893063_then_held_answers_all_go_to_botcake_with_no_known_block_and_the_page_switches(): void
+    {
+        Queue::fake([SendOnBotcake::class]);
+        $ran = 0;
+        $this->travelTo(Carbon::parse('2026-12-04 16:45:30'));
+        $this->onGateway('Super Saver Depot', '7001');
+
+        // 16:45:30 Meta refuses one reply; 16:45:32 the gateway answers "held" to the next ones (its 60-minute page hold).
+        $first = $this->metaFail(10, 1893063, 7001);
+        $this->travel(2)->seconds();
+        $held = [$this->held(7001), $this->held(7001)];
+        $this->assertNull(app(PageRestriction::class)->until('7001'), 'the held answers set no known block');
+        $this->assertSame(0, $this->restrictionRows());
+
+        // 16:45:35 the chatbot worker sends them on Botcake: all sent.
+        $this->travel(3)->seconds();
+        $this->runBotcakeJobs($ran);
+        $this->assertCount(3, $this->botcakeSends('7001'));
+        foreach ([$first, ...$held] as $ref) {
+            $id = (int) ChatbotReply::where('client_ref', $ref)->value('id');
+            $this->assertSame(['botcake', 'sent', 'likha-fb-' . $id . '-1'], $this->attempts($ref)[1]);
+        }
+
+        // The flow replies after it keep failing "held" for the gateway's hour: each goes to Botcake, and the page moves.
+        $moved = null;
+        for ($t = 30; $t <= 300 && $moved === null; $t += 30) {
+            $this->travelTo(Carbon::parse('2026-12-04 16:45:35')->addSeconds($t));
+            $held[] = $this->held(7001);
+            $this->runBotcakeJobs($ran);
+            if ($this->provider('Super Saver Depot') === 'botcake') $moved = $t;
+        }
+
+        $this->assertCount(count($held) + 1, $this->botcakeSends('7001'), 'every failed reply sent on Botcake');
+        $this->assertSame(0, $this->restrictionRows(), 'no known block before or after Botcake\'s success');
+        $this->assertSame([], $this->alerts('page_block'));
+        $this->assertNotNull($moved, 'the page switched by itself');
+        $e = $this->events('Super Saver Depot')[0];
+        $this->assertSame(['switched', 'botcake', 'send_failures', 'held-page_restricted'], [$e['result'], $e['to'], $e['condition'], $e['failure_key']]);
+        $this->assertGreaterThanOrEqual(5, $e['failures']);
+        $this->assertTrue($moved >= 180 && $moved <= 210, 'moved ' . $moved . ' s after Botcake\'s first send (3 min of held failures)');
+    }
+
+    public function test_S_353_2_1_five_held_failures_in_a_row_over_3_minutes_switch_the_page_to_botcake(): void
+    {
+        for ($i = 0; $i < 4; $i++) {
+            $this->held();
+            $this->travel(45)->seconds();
+        }
+        $this->assertSame('gateway', $this->provider(), 'four failures are not enough');
+        $this->held();
+
+        $this->assertSame('botcake', $this->provider());
+        $e = $this->events()[0];
+        $this->assertSame(['switched', 'botcake', 'send_failures', 5], [$e['result'], $e['to'], $e['condition'], $e['failures']]);
+        $this->assertSame('held-page_restricted', $e['failure_key']);
+    }
+
+    public function test_S_353_2_2_a_page_switched_on_held_failures_comes_back_by_the_probes_and_a_held_probe_restarts_the_count(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            $this->held();
+            $this->travel(45)->seconds();
+        }
+        $this->assertSame('botcake', $this->provider());
+
+        $this->travel(31)->minutes();
+        $this->reply();
+        $this->sendStatus($this->lastProbe()->client_ref, 'sent');
+        $this->assertSame(1, app(GatewayFailover::class)->probes('Page Uno')['ok']);
+        $this->travel(31)->minutes();
+        $this->reply();
+        $probe = $this->lastProbe();
+        $this->sendStatus($probe->client_ref, 'failed', null, null, 1001, self::HELD);
+
+        $this->assertSame(0, app(GatewayFailover::class)->probes('Page Uno')['ok'], 'the held probe restarts the count');
+        $this->assertSame([['forbeast', 'failed', 'gateway'], ['botcake', 'sent', 'likha-fb-' . $probe->id . '-1']], $this->attempts($probe->client_ref));
+        $this->assertNull(app(PageRestriction::class)->until('1001'), 'no known block, so the probes go on');
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->travel(31)->minutes();
+            $this->reply();
+            $this->sendStatus($this->lastProbe()->client_ref, 'sent');
+        }
+        $this->assertSame('gateway', $this->provider());
+        $this->assertSame('probe', collect($this->events())->firstWhere('result', 'switched_back')['condition']);
+    }
+
+    public function test_S_353_2_3_a_gateway_success_between_held_failures_resets_the_run(): void
+    {
+        for ($i = 0; $i < 4; $i++) {
+            $this->held();
+            $this->travel(30)->seconds();
+        }
+        $this->sendStatus($this->accepted(), 'sent');
+        for ($i = 0; $i < 4; $i++) {
+            $this->travel(60)->seconds();
+            $this->held();
+        }
+
+        $this->assertSame('gateway', $this->provider());
+        $this->assertSame([], $this->events());
+        $run = app(GatewayFailover::class)->run('Page Uno', 'forbeast');
+        $this->assertSame(['held-page_restricted', 4], [$run['key'] ?? null, $run['count'] ?? null], 'the run started over after the success');
+    }
+
+    public function test_S_353_4_the_rules_screen_shows_held_page_restricted_as_botcake_decides_and_a_saved_row_still_overrides_the_seed(): void
+    {
+        $this->actingAs($this->user('CEO'));
+        $html = $this->get(route('chatbot.failover'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/<tr data-class="held\.page_restricted">(.*?)<\/tr>/s', $html, $m));
+        $selected = fn (string $name) => preg_match('/name="rules\[held\.page_restricted\]\[' . $name . '\]".*?<option value="([^"]*)" selected/s', $m[1], $s) ? $s[1] : null;
+        $this->assertSame(['page_block_check', '1', '1'], [$selected('class'), $selected('botcake'), $selected('counts')]);
+        $this->assertStringContainsString('<option value="page_block_check" selected>Botcake decides (#2022)</option>', $m[1]);
+
+        // A saved row wins over the seed: here no try and no count. The held answer still writes no known block.
+        $this->post(route('chatbot.failover.save'), ['numbers' => ['switch_after' => 5, 'switch_minutes' => 3, 'probe_minutes' => 30, 'return_after' => 3],
+            'rules' => ['held.page_restricted' => ['meaning' => 'Held by the gateway', 'class' => 'page_block', 'botcake' => '0', 'counts' => '0']]])->assertRedirect();
+        $this->held();
+
+        $this->assertSame([], $this->botcakeSends());
+        $this->assertSame([], app(GatewayFailover::class)->run('Page Uno', 'forbeast'));
+        $this->assertSame(0, $this->restrictionRows());
+    }
+
+    public function test_S_353_5_inbox_sends_and_test_runs_are_still_not_resent_on_botcake(): void
+    {
+        // An Inbox (manual) send that fails at Meta or is held: a person sees the error.
+        $manual = function (): string {
+            $ref = $this->accepted();
+            DB::table('chatbot_replies')->where('client_ref', $ref)->update(['kind' => 'manual']);
+
+            return $ref;
+        };
+        $this->sendStatus($manual(), 'failed', 2022, 1404132);
+        $this->sendStatus($manual(), 'failed', null, null, 1001, self::HELD);
+        $this->assertSame(2, ChatbotReply::where('kind', 'manual')->where('status', 'failed')->count());
+        // A flow test run that the gateway refuses.
+        $this->gateway = [['error' => 'internal'], 500];
+        $chat = $this->chat();
+        $run = new FlowRun(1, [], 'Page Uno', '1001', [], new CustomerFields(1001, (int) self::PSID), $chat->id, 'hm', 'Ana Cruz', now('Asia/Manila')->format('Y-m-d H:i'), true);
+        $o = app(BotcakeOutbox::class)->send($run, 'n2', [['type' => 'text', 'text' => 'Test']]);
+
+        $this->assertSame('failed', $o['status']);
+        $this->assertSame([], $this->botcakeSends());
+    }
 }

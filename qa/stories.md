@@ -6449,3 +6449,42 @@ width check `tests/browser/ads-daily-output-fit-352.mjs` (on the page the fit te
 | S-352.6.2 | happy | Once that ad has a report row → counted as any ad | `test_S_352_6_once_the_created_ad_has_a_report_row_the_pages_count_it_as_before` | 2026-12-04 pass |
 | S-352.6.3 | happy | AdGroups overview, groupForAd and groupsForAds of a grouped ad set and campaign → the same with a created-only row under them | `test_S_352_6_a_created_only_row_under_a_grouped_ad_set_and_campaign_changes_nothing` | 2026-12-04 pass |
 | S-352.6.4 | happy | Uploads, the sync numbers, /owner/private, AdGroups and the Botcake mapping → their test files pass unchanged | the related files (see the result) | 2026-12-04 pass |
+
+## Slice 353 – Botcake failover also covers "held: page_restricted" and sequence steps
+
+Spec: `docs/specs/353-failover-held-and-sequences.md`. Result: `docs/specs/353-failover-held-and-sequences.result.md`. Tests:
+`Chatblast\GatewayFailoverTest` (`test_S_353_*`) and `Chatblast\GatewayFailoverSequenceTest` (the real sequence pool with answered promises).
+
+### S-353.1 A held reply goes to Botcake (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-353.1.1 | happy | A gateway reply fails "held: page_restricted" → sent once on Botcake (`likha-fb-<id>-1`, same text), no restricted_until/restricted_by row, counted in the run | `test_S_353_1_1_a_held_reply_is_sent_once_on_botcake_and_no_known_block_is_written` | 2026-12-04 pass |
+| S-353.1.2 | negative | Botcake answers #2022 "until Dec 11", "temporarily blocked" or "#2022 Permission Error" → the known block (the date, or 30 min), one alert per page | `test_S_353_1_2_botcake_refusing_a_held_reply_with_a_block_sets_the_known_block_as_today` | 2026-12-04 pass |
+| S-353.1.3 | edge | Super Saver Depot replay: one 10/1893063, then held answers in the same seconds → all sent on Botcake, no known block before or after, the page switches by itself after 3 min of held failures | `test_S_353_1_3_replay_super_saver_depot_dec_4_…` | 2026-12-04 pass |
+
+### S-353.2 The page switches on held failures (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-353.2.1 | happy | 5 held failures 45 s apart → moved to Botcake (send_failures, key held-page_restricted) | `test_S_353_2_1_five_held_failures_in_a_row_over_3_minutes_switch_the_page_to_botcake` | 2026-12-04 pass |
+| S-353.2.2 | happy | Switched on held: a held probe restarts the count and is sent on Botcake, no block; 3 probes sent → back on the gateway | `test_S_353_2_2_a_page_switched_on_held_failures_comes_back_by_the_probes_and_a_held_probe_restarts_the_count` | 2026-12-04 pass |
+| S-353.2.3 | negative | 4 held, a final sent, 4 held → no switch, run = 4 | `test_S_353_2_3_a_gateway_success_between_held_failures_resets_the_run` | 2026-12-04 pass |
+
+### S-353.3 A failed sequence step goes to Botcake (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-353.3.1 | happy | A step accepted (202) then failed at Meta (#2022/1404132, held, unknown code) → sent once on Botcake with the step's text; the subscription is untouched; step 2 goes once, step 1 never again | `test_S_353_3_1_a_sequence_step_failing_at_meta_after_the_202_…` | 2026-12-04 pass |
+| S-353.3.2 | happy | The gateway refuses the step in the sequence pool (HTTP 500) → sent on Botcake (queued), step 2 as usual (added: sync failures never came back as a send_status) | `test_S_353_3_2_a_sequence_step_the_gateway_refused_is_sent_on_botcake_from_the_pool` | 2026-12-04 pass |
+| S-353.3.3 | negative | Botcake fails twice → "failed on both", the step stays failed and moves on as today | `test_S_353_3_3_a_botcake_failure_leaves_the_step_failed_as_today` | 2026-12-04 pass |
+| S-353.3.4 | negative | 551, 100/2018047 (image alert still raised) and a last message 23 h 59 min 30 s old → not tried; a #2022 control is | `test_S_353_3_4_customer_and_content_classes_and_a_last_message_older_than_24_hours_are_not_tried` | 2026-12-04 pass |
+| S-353.3.5 | edge | A read timeout on a step → no gateway retry, one Botcake send (a double is possible if the gateway did send it), a later send_status sends nothing more | `test_S_353_3_5_a_read_timeout_on_a_sequence_step_is_sent_on_botcake_even_if_it_doubles` | 2026-12-04 pass |
+| S-353.3.6 | edge | No sequence pool (the step's own run sends) → the reply path: Botcake sends in the run, the step runs once | `test_S_353_3_6_without_the_sequence_pool_a_step_the_gateway_refused_is_sent_on_botcake_in_the_run` | 2026-12-04 pass |
+
+### S-353.4 The rules screen (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-353.4.1 | happy | /chatbot/failover shows held.page_restricted as "Botcake decides (#2022)", try yes, counts yes; a saved rule (page_block, no, no) wins for try and count, and still writes no known block | `test_S_353_4_the_rules_screen_shows_held_page_restricted_as_botcake_decides_and_a_saved_row_still_overrides_the_seed` | 2026-12-04 pass |
+
+### S-353.5 Nothing else changes (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-353.5.1 | negative | Inbox (manual) sends failing #2022 or held, and a flow test run the gateway refuses → not sent on Botcake | `test_S_353_5_inbox_sends_and_test_runs_are_still_not_resent_on_botcake` | 2026-12-04 pass |
