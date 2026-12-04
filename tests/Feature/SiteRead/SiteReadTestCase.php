@@ -46,6 +46,7 @@ abstract class SiteReadTestCase extends TestCase
             'database/migrations/2026_10_17_100000_create_page_settings_table.php',
             'database/migrations/2026_10_20_100000_create_botcake_chats_table.php',
             'database/migrations/2026_10_23_100000_create_chatbot_tables.php',
+            'database/migrations/2026_10_24_100100_create_chatbot_events_and_reply_user.php',
             'database/migrations/2026_10_30_098000_add_raw_to_chatbot_replies.php',
             'database/migrations/2026_10_30_100000_add_results_to_chatbot_replies.php',
             'database/migrations/2026_11_09_100000_add_via_to_chatbot_replies.php',
