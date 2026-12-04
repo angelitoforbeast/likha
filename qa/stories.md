@@ -6622,3 +6622,39 @@ Spec: `docs/specs/355-flow-table-steps.md`. Result: `docs/specs/355-flow-table-s
 | S-355.11.4 | happy | Editor buttons, form, columns call; the CEO link and screen | `test_S_355_11_4_the_editor_and_the_settings_screen_carry_the_steps` | 2026-12-05 pass |
 | S-355.11.5 | happy | History lines | `test_S_355_11_5_the_history_lines` | 2026-12-05 pass |
 | S-355.11.6 | edge | Phone width (390 px): screen and form fit | `tests/perf/browser355.mjs` | 2026-12-05 pass |
+
+## Slice 354 – Signed read API for Replies, Results and nav (off until the owner turns it on)
+
+Spec: `docs/specs/354-site-read-api.md`. Plan (the wire details shared with the Forbeast client): `docs/plans/354-site-read-api.md`.
+Result: `docs/specs/354-site-read-api.result.md`. Tests: `tests/Feature/SiteRead/*` and `tests/Unit/SiteRead/ReplyTextTest`; every feature
+test runs once for the likha site and once for incepxion.
+
+### S-354.1 Every signed read is checked (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-354.1.1 | happy | Signed, listed account → 200 naming this site; missing, blank or malformed row and an unknown host → nothing | `SiteReadAccessTest` | 2026-12-05 pass |
+| S-354.1.2 | negative | Any signed part changed, wrong or other-gateway secret, bad headers or query, a body → 401 / 413; filter order alone doesn't matter; the shared test vectors match | `SiteReadSigningTest` | 2026-12-05 pass |
+| S-354.1.3 | negative | ±60 s pass, ±61 s fail; the same request twice (also from two processes at once) → one success; cache failure reads nothing | `SiteReadReplayTest` | 2026-12-05 pass |
+| S-354.1.4 | negative | Wrong gateway, unlisted or removed account → 403, no data query, no queue entry | `SiteReadActorTest` | 2026-12-05 pass |
+| S-354.1.5 | edge | 61st request from one IP, 31st from one account (also from four processes at once) → 429; the log holds no secret, signature, nonce, cursor, query or text | `SiteReadLimitsTest` | 2026-12-05 pass |
+
+### S-354.2 Message text and why a reply failed, nothing else (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-354.2.1 | happy | A day in pages of 100 (0, 100, 101, 250 rows), Manila midnight, statuses, cursors | `SiteReadRepliesTest` | 2026-12-05 pass |
+| S-354.2.2 | negative | Markers in every excluded field never reach the response; exactly 10 fields per row | `SiteReadFieldsTest` | 2026-12-05 pass |
+| S-354.2.3 | edge | Text from the content only; psid forms and links replaced; 20 items, 5,000 and 1,000 characters | `ReplyTextTest` | 2026-12-05 pass |
+| S-354.2.4 | edge | Every error writer → its fixed reason; numbers only within their limits | `ReplyErrorTest` | 2026-12-05 pass |
+| S-354.2.5 | edge | Over 3 s → 503 too_slow, nothing partial; over 1 MiB → 503 too_large | `SiteReadRepliesTimeTest` | 2026-12-05 pass |
+
+### S-354.3 Results never pile up work (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-354.3.1 | happy | Stored copy only, the staff screen's key for the default view, never a report built | `SiteReadResultsTest`, `SiteReadResultsRealCopyTest` | 2026-12-05 pass |
+| S-354.3.2 | negative | One want a minute per set, 5 new sets an hour, a full list never pushed (also with several processes), 3 s of lock waiting | `SiteReadResultsTest`, `ChatbotResultsWantIfRoomTest` | 2026-12-05 pass |
+
+### S-354.4 Existing APIs and screens unchanged (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-354.4.1 | negative | The existing signed APIs answer as in the sample recorded on 3b62b709; each side refuses the other's signature; other methods → 405 | `SiteReadIsolationTest`, `SiteReadLimitsTest::test_354_11_*` | 2026-12-05 pass |
+| S-354.4.2 | happy | Nav: this site's live active rows, 200 at most, unsafe paths left out | `SiteReadNavTest` | 2026-12-05 pass |
