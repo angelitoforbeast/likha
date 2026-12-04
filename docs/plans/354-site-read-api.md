@@ -151,7 +151,7 @@ Only `date` (required; `^\d{4}-\d{2}-\d{2}$`, `checkdate`, not after today in Ma
 
 ### 6.3 Query
 
-Query builder, read-only, explicit columns: `id, page_id, psid, chat_id, kind, status, via, route, content, error,
+Query builder, read-only, explicit columns: `id, page_id, psid, kind, status, via, route, content, error,
 sent_at` (`via` and `route` only when `ChatbotReply::hasVia()` / `hasRoute()`). `id` is kept for paging only and never
 returned. `WHERE sent_at >= ? AND sent_at < ? [AND status = ?] [AND id <= upper AND id < last] ORDER BY id DESC LIMIT
 101`. 101 read, 100 returned, `next` from the 100th row's id. `ChatbotTabsController` is not touched.
@@ -226,11 +226,11 @@ Encoding: `JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
 
 ### 6.7 Removing the row's own IDs
 
-- IDs: `psid` (bigint) and `chat_id`. **`chat_id` here is `botcake_chats.id`, an internal row number, not a Meta or
-  joined chat ID** (confirmed: `FlowRun::83`, `unsignedBigInteger`). So the "joined chat ID" rule has nothing to apply to
-  on these sites (Q2).
-- An ID that is null or empty is skipped. A non-empty ID shorter than 6 characters → the row's text is
-  `[Message not shown]` (this also covers small `chat_id` values on old rows).
+- ID: the row's `psid` only. **`chat_id` here is `botcake_chats.id`, an internal row number, not a customer
+  identifier** (confirmed: `FlowRun::83`, `unsignedBigInteger`), so it is not selected and not masked: masking short
+  numbers would damage prices and quantities in the text (ruling on Q2). The "joined chat ID" rule has nothing to apply to.
+- A psid that is null, empty or `0` is skipped. A non-empty psid shorter than 6 characters → the row's text is
+  `[Message not shown]`.
 - One pattern per ID, built from its characters: each character may appear as itself, `%HH`, or `%25HH` (hex either
   case); for an all-digit ID, any run of `[ \-._\n]` may sit between two digits. No word boundaries. Replacement
   `[hidden ID]`, on the joined text (step 5) so a split across items or across removed control characters is caught.
@@ -413,7 +413,11 @@ cherry-pick, run the touched tests. Before that, `git diff 3b62b709 7e5d0058 --`
 (`ChatbotResults`, `BotcakeOutbox`, `GatewayProvider`, `SendStatus`, `CustomerReach`, `ChatbotProvider`, `Gateways`,
 `ForbeastSite`, `BotcakeChat`, `NavLink`, `routes/api.php`, `bootstrap/app.php`); every difference listed. Not pushed.
 
-## 13. Rulings needed (also in the result's Open questions)
+## 13. Questions asked before the build (answered; the rulings are in the result)
+
+All nine were accepted as proposed, except Q2: `chat_id` is not masked (section 6.7). Q3: 1M rows in one day and 3M
+around it. Q5: at most 19 digits. The wire details in sections 6.5, 7.4, 8 and 10 are the shared contract.
+
 
 - **Q1 Site identity:** exact `APP_URL` host map (section 4) instead of a new env setting. OK?
 - **Q2 chat_id** is an internal row number (`botcake_chats.id`), not a Meta or joined chat ID. Matching it still blanks
