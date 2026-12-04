@@ -106,8 +106,25 @@
     }
   </style>
 
+  {{-- Spec 352: the lists fit the content area. This page alone drops the layout's max-w-7xl; long text wraps within a
+       set width, headers may take two lines, cells are tighter and the picture smaller. No column, number or format
+       changes; text stays at 12 px or more. Below 1024 px a table may still scroll inside its own box. --}}
+  <style data-352>
+    main > div:has([data-page-352]) { max-width: none; }
+    .do-table { font-size: 12px; line-height: 1.25; }
+    .do-table th, .do-table td { padding: 2px 4px; }
+    .do-table th { font-weight: 600; white-space: normal; }
+    .do-table .do-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .do-wrap { white-space: normal; overflow-wrap: anywhere; }
+    .do-table [data-col="page"] { width: 5.5rem; min-width: 4.5rem; }
+    .do-table [data-col="campaign"] { width: 9rem; min-width: 6rem; }
+    .do-table [data-col="item"] { width: 6.5rem; min-width: 5rem; }
+    .do-table [data-col="promo"] { width: 6.5rem; min-width: 5rem; }
+    .do-table [data-col="ad-set"] { width: 8rem; min-width: 6rem; }
+  </style>
+
   {{-- Isang listahan bawat uri: page → campaign → ad set --}}
-  <div class="px-4 pb-8 space-y-6" x-data="adsDailyOutputVideo()">
+  <div class="px-4 pb-8 space-y-6" x-data="adsDailyOutputVideo()" data-page-352>
     @foreach (Output::KINDS as $kind => $label)
       @php
         $isBudget = str_starts_with($kind, 'budget');
@@ -119,27 +136,27 @@
         @if (!$lists[$kind])
           <div class="text-sm text-gray-500 italic" data-test="empty">Walang galaw</div>
         @else
-          <div class="overflow-x-auto">
-            <table class="min-w-full text-sm border">
+          <div class="do-scroll overflow-x-auto">
+            <table class="do-table min-w-full border">
               <thead class="bg-gray-100">
                 <tr>
-                  <th rowspan="2" class="border px-2 py-1 text-left">Page</th>
-                  <th rowspan="2" class="border px-2 py-1 text-left">Picture</th>
-                  <th rowspan="2" class="border px-2 py-1 text-left">Campaign</th>
-                  <th rowspan="2" class="border px-2 py-1 text-left">Item</th>
-                  <th rowspan="2" class="border px-2 py-1 text-left">Promo</th>
-                  <th rowspan="2" class="border px-2 py-1 text-left">Ad set</th>
-                  <th rowspan="2" class="border px-2 py-1 text-right">Ads</th>
-                  @if ($isBudget)<th rowspan="2" class="border px-2 py-1 text-right">Budget</th>@endif
-                  <th rowspan="2" class="border px-2 py-1 text-right">Spend kahapon</th>
-                  <th rowspan="2" class="border px-2 py-1 text-right">Spend ngayon</th>
-                  <th colspan="7" class="border px-2 py-1 text-center bg-sky-100" data-group="day">Araw <span class="text-xs font-normal text-gray-600">({{ $listDay }})</span></th>
-                  <th colspan="7" class="border px-2 py-1 text-center bg-violet-100" data-group="life">Lifetime <span class="text-xs font-normal text-gray-600">(hanggang {{ \Carbon\Carbon::parse($day)->format('M j') }})</span></th>
+                  <th rowspan="2" class="border text-left" data-col="page">Page</th>
+                  <th rowspan="2" class="border text-left">Picture</th>
+                  <th rowspan="2" class="border text-left" data-col="campaign">Campaign</th>
+                  <th rowspan="2" class="border text-left" data-col="item">Item</th>
+                  <th rowspan="2" class="border text-left" data-col="promo">Promo</th>
+                  <th rowspan="2" class="border text-left" data-col="ad-set">Ad set</th>
+                  <th rowspan="2" class="border text-right">Ads</th>
+                  @if ($isBudget)<th rowspan="2" class="border text-right">Budget</th>@endif
+                  <th rowspan="2" class="border text-right">Spend kahapon</th>
+                  <th rowspan="2" class="border text-right">Spend ngayon</th>
+                  <th colspan="7" class="border text-center bg-sky-100" data-group="day">Araw <span class="text-xs font-normal text-gray-600">({{ $listDay }})</span></th>
+                  <th colspan="7" class="border text-center bg-violet-100" data-group="life">Lifetime <span class="text-xs font-normal text-gray-600">(hanggang {{ \Carbon\Carbon::parse($day)->format('M j') }})</span></th>
                 </tr>
                 <tr>
                   @foreach (['day' => 'bg-sky-50', 'life' => 'bg-violet-50'] as $group => $bg)
                     @foreach ($resultCols as $col => [$colLabel, $tip])
-                      <th class="border px-2 py-1 text-right whitespace-nowrap {{ $bg }}" data-sub="{{ $group }}"@if ($tip) title="{{ $tip }}"@endif>{{ $colLabel }}</th>
+                      <th class="border text-right {{ $bg }}" data-sub="{{ $group }}"@if ($tip) title="{{ $tip }}"@endif>{{ $colLabel }}</th>
                     @endforeach
                   @endforeach
                 </tr>
@@ -160,25 +177,25 @@
                     @endphp
                     @foreach ($c['rows'] as $i => $r)
                       <tr data-page="{{ $page }}" data-campaign="{{ $campaign }}" data-ad-set-row="{{ $r['ad_set_id'] }}" class="align-top">
-                        <td class="border px-2 py-1 whitespace-nowrap">{{ $page }}</td>
-                        <td class="border px-1 py-1" data-col="picture">
+                        <td class="border do-wrap" data-col="page">{{ $page }}</td>
+                        <td class="border" data-col="picture">
                           @if ($c['picture'] !== null)
                             <a href="{{ $c['picture'] }}" target="_blank" rel="noopener noreferrer" title="Buksan ang buong larawan">
-                              <img src="{{ $c['picture'] }}" alt="Main flow picture ng {{ $page }}" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" style="width:56px;height:56px;object-fit:cover;border-radius:6px" class="border" data-test="picture" />
+                              <img src="{{ $c['picture'] }}" alt="Main flow picture ng {{ $page }}" width="40" height="40" loading="lazy" referrerpolicy="no-referrer" style="width:40px;height:40px;object-fit:cover;border-radius:6px" class="border" data-test="picture" />
                             </a>
                           @else
-                            <div style="width:56px;height:56px;border-radius:6px" class="bg-gray-200" title="Walang main flow picture" data-test="no-picture"></div>
+                            <div style="width:40px;height:40px;border-radius:6px" class="bg-gray-200" title="Walang main flow picture" data-test="no-picture"></div>
                           @endif
                         </td>
-                        <td class="border px-2 py-1">{{ $campaign }}</td>
-                        <td class="border px-2 py-1" data-col="item">
+                        <td class="border do-wrap" data-col="campaign">{{ $campaign }}</td>
+                        <td class="border do-wrap" data-col="item">
                           @if ($c['item'] !== null)
                             {{ $c['item'] }}@if ($itemNote)<div class="text-xs text-gray-500" data-test="item-note">({{ $itemNote }})</div>@endif
                           @else
                             —
                           @endif
                         </td>
-                        <td class="border px-2 py-1 whitespace-nowrap" data-col="promo">
+                        <td class="border do-wrap" data-col="promo">
                           @if ($c['promo'] !== null)
                             {{ $c['promo'] }}
                           @elseif ($c['item'] !== null)
@@ -187,7 +204,7 @@
                             —
                           @endif
                         </td>
-                        <td class="border px-2 py-1" data-col="ad-set">
+                        <td class="border do-wrap" data-col="ad-set">
                           {{ $r['ad_set'] }}
                           @if ($r['ad_set_id'] !== '')
                             {{-- Spec 351: the ad set's creatives, as on /owner/private (level=adset). Values go through data-*, never into the script. --}}
@@ -197,21 +214,22 @@
                                     title="Buksan ang video at creative ng ad set">▶ Video</button>
                           @endif
                         </td>
-                        <td class="border px-2 py-1 text-right" data-col="ads">{{ $r['ads'] }}</td>
+                        <td class="border text-right do-num" data-col="ads">{{ $r['ads'] }}</td>
                         @if ($isBudget)
-                          <td class="border px-2 py-1 text-right whitespace-nowrap font-mono" data-col="budget">{{ $budget($r['prev_budget']) }} → {{ $budget($r['budget']) }}</td>
+                          {{-- Spec 352: may wrap at the spaces around the arrow only; an amount has no space, so it stays whole. --}}
+                          <td class="border text-right" style="font-variant-numeric:tabular-nums" data-col="budget">{{ $budget($r['prev_budget']) }} → {{ $budget($r['budget']) }}</td>
                         @endif
-                        <td class="border px-2 py-1 text-right font-mono" data-col="prev-spend">{{ $peso($r['prev_spend']) }}</td>
-                        <td class="border px-2 py-1 text-right font-mono" data-col="spend">{{ $peso($r['spend']) }}</td>
+                        <td class="border text-right do-num" data-col="prev-spend">{{ $peso($r['prev_spend']) }}</td>
+                        <td class="border text-right do-num" data-col="spend">{{ $peso($r['spend']) }}</td>
                         @foreach (['day' => $r['day'], 'life' => $r['life']] as $group => $v)
-                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-spend">{{ $peso($v['spend']) }}</td>
-                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-messages">{{ $count($v['messages']) }}</td>
-                          <td class="border px-2 py-1 text-right font-mono whitespace-nowrap" data-col="{{ $group }}-orders">{{ $count($v['orders']) }}@if ($group === 'life' && $v['since_mark'])
-                            <span class="ml-1 rounded bg-amber-100 px-1 text-[10px] font-sans text-amber-800" data-test="since-oct17" title="Ang ad id sa order ay naitatala mula 2026-10-17 lang: kulang ang orders bago noon">since Oct 17</span>@endif</td>
-                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-purchases">{{ $count($v['purchases']) }}</td>
-                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-cpp-orders">{{ $ratio($v['cpp_orders']) }}</td>
-                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-cpp-meta">{{ $ratio($v['cpp_meta']) }}</td>
-                          <td class="border px-2 py-1 text-right font-mono" data-col="{{ $group }}-cpm">{{ $ratio($v['cpm']) }}</td>
+                          <td class="border text-right do-num" data-col="{{ $group }}-spend">{{ $peso($v['spend']) }}</td>
+                          <td class="border text-right do-num" data-col="{{ $group }}-messages">{{ $count($v['messages']) }}</td>
+                          <td class="border text-right do-num" data-col="{{ $group }}-orders">{{ $count($v['orders']) }}@if ($group === 'life' && $v['since_mark'])
+                            <span class="mt-0.5 block whitespace-normal rounded bg-amber-100 px-1 text-xs font-sans text-amber-800" data-test="since-oct17" title="Ang ad id sa order ay naitatala mula 2026-10-17 lang: kulang ang orders bago noon">since Oct 17</span>@endif</td>
+                          <td class="border text-right do-num" data-col="{{ $group }}-purchases">{{ $count($v['purchases']) }}</td>
+                          <td class="border text-right do-num" data-col="{{ $group }}-cpp-orders">{{ $ratio($v['cpp_orders']) }}</td>
+                          <td class="border text-right do-num" data-col="{{ $group }}-cpp-meta">{{ $ratio($v['cpp_meta']) }}</td>
+                          <td class="border text-right do-num" data-col="{{ $group }}-cpm">{{ $ratio($v['cpm']) }}</td>
                         @endforeach
                       </tr>
                     @endforeach
