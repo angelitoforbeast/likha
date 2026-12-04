@@ -30,7 +30,27 @@ To be filled after the build.
 
 ## Rulings
 
-Choices made in the plan (the reviewer can overturn any):
+Answers to the plan's questions, given before the build:
+1. Site identity is the exact `APP_URL` host map (`likhaaitech.com`, `incepxion.pro`, with or without `www.`); any other
+   host gives 503. Before launch, each site's live `APP_URL` host is confirmed (name only).
+2. `chat_id` is an internal row number (`botcake_chats.id`), not a customer identifier, so it is not masked in the text:
+   masking short numbers would damage prices and quantities. The row's psid forms are masked as the spec says.
+3. The local query check uses 1,000,000 rows in one day and 3,000,000 around it, on a throwaway local MySQL 8.0,
+   removed after.
+4. Wire details shared with the client: row `status` may also be `partial`; `kind` is `send`, `manual`, `sheet` or
+   `other`; Replies `data` is `rows` and `next`; Results `data` is the 8 keys, or `status` on 202; Nav `data` is `links`
+   with `label`, `path`, `section`, `order`. The plan file is the wire source of truth.
+5. Actor: positive, no leading zero, at most 19 digits, in the header and in the row.
+6. A CORS preflight `OPTIONS` answered 204 by the framework (no data) and a plain `OPTIONS` answered 405 is acceptable;
+   405s aren't logged.
+7. Error mapping as proposed: `Botcake did not answer (HTTP 0)` → `unknown`; the gateway's `"unreachable: …"` answers
+   and `Forbeast sent n of m…` → `gateway_refused`.
+8. Results keep `median_reply_seconds`, `changed_on` and `versions[].id`, and drop `active` and every other id.
+9. `Cache-Control: no-store, private` is acceptable.
+10. Option (a) (`wantIfRoom()` under the same lock, `requestId()` public) and the scoped `bootstrap/app.php` change are
+    accepted, each with its own tests.
+
+Choices made in the plan:
 - Results queueing: option (a), `ChatbotResults::wantIfRoom()` under the same lock, never pushing out an entry and
   never writing without the lock; `requestId()` made public.
 - One middleware runs checks 1 to 9 in the spec's order; the actors row is read on every request, with no cache, so
