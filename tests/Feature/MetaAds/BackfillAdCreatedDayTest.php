@@ -153,7 +153,8 @@ class BackfillAdCreatedDayTest extends MetaAdsTestCase
     {
         $this->ready(['111']);
         $this->rows(150);
-        for ($i = 1; $i <= 150; $i++) {
+        // Ads 1-10 are not at Meta (deleted): they stay without a day, so only --after keeps them from being asked again.
+        for ($i = 11; $i <= 150; $i++) {
             $this->meta['111'][(string) (9000000 + $i)] = '2026-10-10T12:00:00+0800';
         }
         // The second call is refused (rate limit, after the Graph client's own tries): the run stops there.
@@ -162,7 +163,7 @@ class BackfillAdCreatedDayTest extends MetaAdsTestCase
         [$code, $out] = $this->run352(['--write' => true, '--pause' => 0]);
 
         $this->assertSame(1, $code);
-        $this->assertCount(50, $this->filled(), 'the first batch is written');
+        $this->assertCount(40, $this->filled(), 'the first batch is written');
         $lastId = DB::table('ad_catalog')->where('ad_id', '9000050')->value('id');
         $this->assertStringContainsString('--after='.$lastId, $out);
 
@@ -171,8 +172,9 @@ class BackfillAdCreatedDayTest extends MetaAdsTestCase
         [$code2] = $this->run352(['--write' => true, '--pause' => 0, '--after' => $lastId]);
 
         $this->assertSame(0, $code2);
-        $this->assertCount(150, $this->filled());
+        $this->assertCount(140, $this->filled());
         $this->assertNotContains('9000001', array_merge(...array_column($this->asked, 'ids')), 'resumed after the last done row');
+        $this->assertCount(2, $this->asked, 'rows 51-150: two calls');
     }
 
     public function test_S_352_4_without_a_usable_connection_nothing_is_asked(): void

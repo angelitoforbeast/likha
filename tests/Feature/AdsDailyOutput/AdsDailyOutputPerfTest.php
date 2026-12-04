@@ -33,6 +33,8 @@ class AdsDailyOutputPerfTest extends TestCase
 
     private const MACRO_ROWS = 200000;
 
+    private const CREATED_MIGRATION = 'database/migrations/2026_12_04_352000_add_ad_created_day_to_ad_catalog.php';
+
     private function usePerfDatabase(): void
     {
         if (getenv('PERF_351') !== '1') {
@@ -110,6 +112,13 @@ class AdsDailyOutputPerfTest extends TestCase
             'database/migrations/2026_05_18_140000_create_nav_links_and_visibility_tables.php',
             'database/migrations/2026_11_25_100000_add_ads_daily_output_nav_link.php',
         ], '--force' => true]);
+        // Spec 352 (when its migration is there): the ads' creation days. Seed with the head; the base reads the same
+        // rows (PERF_351_KEEP=1) and ignores the column.
+        $made = self::CREATED_MIGRATION;
+        if (file_exists(base_path($made))) {
+            Artisan::call('migrate', ['--path' => [$made], '--force' => true]);
+        }
+        $created = Schema::hasColumn('ad_catalog', 'ad_created_day');
 
         $insert = function (string $table, array &$rows, bool $force = false) {
             if ($rows && ($force || count($rows) >= 1000)) {
@@ -129,7 +138,9 @@ class AdsDailyOutputPerfTest extends TestCase
                 $len = 10 + ($a * 13) % 40;
                 $catalog[] = ['ad_id' => $prefix.'ad'.$a, 'first_started' => Carbon::parse($start)->addDays($first)->toDateString(), 'page_name' => $p['page'],
                     'campaign_id' => $p['campaign_id'], 'campaign_name' => $p['campaign_name'], 'ad_set_id' => $p['ad_set_id'], 'ad_set_name' => $p['ad_set_name'],
-                    'ad_name' => 'Ad '.$a, 'created_at' => '2026-10-01 00:00:00', 'updated_at' => '2026-10-01 00:00:00'];
+                    'ad_name' => 'Ad '.$a, 'created_at' => '2026-10-01 00:00:00', 'updated_at' => '2026-10-01 00:00:00']
+                    // Spec 352: created 0-3 days before the first report day; 1 in 10 not backfilled (null).
+                    + ($created ? ['ad_created_day' => $a % 10 === 0 ? null : Carbon::parse($start)->addDays($first - $a % 4)->toDateString()] : []);
                 for ($k = $first; $k < min(60, $first + $len + 2); $k++) {
                     $day = Carbon::parse($start)->addDays($k)->toDateString();
                     $running = $k < $first + $len && (($a * 31 + $k * 17) % 20) !== 0;
@@ -146,6 +157,17 @@ class AdsDailyOutputPerfTest extends TestCase
         }
         $insert('ads_manager_reports', $rows, true);
         $insert('ad_catalog', $catalog, true);
+        // Spec 352: 5 ads a day created but never reported (the sync's created-ads rows), in the same ad sets.
+        if ($created) {
+            for ($i = 0; $i < 300; $i++) {
+                $p = self::parents('', $i * 11);
+                $catalog[] = ['ad_id' => 'made'.$i, 'first_started' => null, 'ad_created_day' => Carbon::parse('2026-10-03')->addDays(intdiv($i, 5))->toDateString(),
+                    'page_name' => $p['page'], 'campaign_id' => $p['campaign_id'], 'campaign_name' => $p['campaign_name'], 'ad_set_id' => $p['ad_set_id'],
+                    'ad_set_name' => $p['ad_set_name'], 'ad_name' => 'Made '.$i, 'account_id' => '111', 'created_at' => '2026-10-01 00:00:00', 'updated_at' => '2026-10-01 00:00:00'];
+                $insert('ad_catalog', $catalog);
+            }
+            $insert('ad_catalog', $catalog, true);
+        }
 
         // macro_output: 200k orders over 120 days (08-04..12-01); from 10-17, 70% carry the ad id of an ad of the period.
         $orders = [];
