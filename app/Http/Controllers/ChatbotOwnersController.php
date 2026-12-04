@@ -148,7 +148,9 @@ class ChatbotOwnersController extends Controller
 
         $transfer = $busy['transfer'] ?? null;
         $h = $transfer !== null ? $this->site->history($page['id']) : ['ok' => false];
-        $t = $h['ok'] ? collect(self::list($h['body']['transfers'] ?? $h['body']))->first(fn ($t) => (string) ($t['id'] ?? '') === $transfer) : null;
+        // Ang record ng bagong token (amendment 354-1) ay hindi ang take na ito, kahit pareho ang id.
+        $t = $h['ok'] ? collect(self::list($h['body']['transfers'] ?? $h['body']))
+            ->first(fn ($t) => (string) ($t['id'] ?? '') === $transfer && ($t['direction'] ?? null) !== ForbeastSite::TOKEN_DIRECTION) : null;
         if ($t === null || !in_array($t['status'] ?? null, ['failed', 'stuck'], true)) return ['claiming' => ['transfer' => $transfer]] + $page;
 
         Cache::forget(self::BUSY . $page['id']);

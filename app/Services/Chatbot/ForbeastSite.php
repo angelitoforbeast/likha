@@ -33,6 +33,25 @@ class ForbeastSite
         'too_many_requests' => 'Too many requests to Forbeast. Wait a minute and try again.',
     ];
 
+    /**
+     * Spec 354: ang mga pagtanggi sa bagong token (POST /v1/site/pages/{id}/token), sa simpleng salita. Ang 404 at 429 ay
+     * ayon sa HTTP status kahit iba ang "error"; ang iba: gaya ng REFUSALS.
+     */
+    private const TOKEN_REFUSALS = [
+        'unknown_page' => 'Forbeast does not have this page for this site, so no token was sent.',
+        'not_owner' => 'This site is not the owner of this page in Forbeast, so no token was sent. Take or move the page to this site first (Owners).',
+        'moving' => 'This page is being moved, or is already getting a new token, right now, so no new token was asked for. Try again in a minute.',
+        'not_connected' => 'This page is not connected to Meta in Forbeast, so no token was sent. Reconnect the page in Forbeast first, then try again.',
+        'too_many_requests' => 'Too many new token requests for this page: Forbeast allows 3 an hour. Wait, then try again.',
+    ];
+    private const TOKEN_BY_STATUS = [404 => 'unknown_page', 429 => 'too_many_requests'];
+    /**
+     * Amendment 354-1: ang GET /v1/site/transfers ay may mga record din ng bagong token (direction "token", from null, to =
+     * ang site na ito). Hindi ito paglipat: "New token from incepxionbot" ang tawag sa screen.
+     */
+    public const TOKEN_DIRECTION = 'token';
+    public const TOKEN_RECORD = 'New token from incepxionbot';
+
     /** May naka-link na gateway ($gateway: ang gateway na iyon lang): may site key, site secret at URL. */
     public static function linked(?string $gateway = null): bool
     {
@@ -113,6 +132,20 @@ class ForbeastSite
     public function request(string $metaPageId, string $actor, string $phrase): array
     {
         return $this->call('POST', '/v1/site/pages/' . rawurlencode($metaPageId) . '/transfers', ['actor' => $actor, 'phrase' => $phrase]);
+    }
+
+    /**
+     * Spec 354: humingi ng bagong token ng page (202 {ok:true}); ang token mismo ay darating sa adopt na mode token, hindi
+     * dito. Ang pagtanggi ay nasa TOKEN_REFUSALS.
+     * @return array{ok: bool, status: int, body: array, error: ?string}
+     */
+    public function newToken(string $metaPageId, string $actor): array
+    {
+        $res = $this->call('POST', '/v1/site/pages/' . rawurlencode($metaPageId) . '/token', ['actor' => $actor]);
+        if ($res['ok'] || $res['status'] === 0) return $res;
+        $code = is_string($res['body']['error'] ?? null) && isset(self::TOKEN_REFUSALS[$res['body']['error']]) ? $res['body']['error'] : (self::TOKEN_BY_STATUS[$res['status']] ?? null);
+
+        return $code === null ? $res : ['error' => self::TOKEN_REFUSALS[$code] . ' (HTTP ' . $res['status'] . ')'] + $res;
     }
 
     /**

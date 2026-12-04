@@ -13,6 +13,7 @@ use App\Services\Chatbot\ChatbotProvider;
 use App\Services\Chatbot\ChatbotVars;
 use App\Services\Chatbot\FacebookName;
 use App\Services\Chatbot\ForbeastPageSetup;
+use App\Services\Chatbot\ForbeastSite;
 use App\Services\Chatbot\ForbeastWatch;
 use App\Services\Chatbot\GatewayFailover;
 use App\Services\Chatbot\Gateways;
@@ -90,7 +91,7 @@ class ChatbotController extends Controller
         $others = PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->where('page_name', '!=', \App\Services\ChatblastSetupCheck::ALL_PAGE)->distinct()->orderBy('page_name')->pluck('page_name')
             ->unique(fn ($p) => $this->settings->pageKey($p))->reject(fn ($p) => in_array($this->settings->pageKey($p), $listed, true))->values();
 
-        return view('chatbot.index', ['canSetUp' => $this->canSetUp(), 'otherPages' => $others, 'repliesOn' => \App\Services\Chatbot\BotcakeOutbox::enabled(),
+        return view('chatbot.index', ['canSetUp' => $this->canSetUp(), 'newTokenGateway' => $this->newTokenGateway(), 'otherPages' => $others, 'repliesOn' => \App\Services\Chatbot\BotcakeOutbox::enabled(),
             'sendLagAlarm' => app(\App\Services\Chatbot\ForbeastSendHealth::class)->activeAlarm()]);
     }
 
@@ -516,7 +517,7 @@ class ChatbotController extends Controller
         }
         // Gateway: ang bawat page ay may gumaganang token sa aktibong gateway nito (forbeast, o incepxionbot).
         $missing = $provider === ChatbotProvider::GATEWAY ? array_filter($pages, fn ($p) => !app(ForbeastPageSetup::class)->on(Gateways::active($p))->ready($p)) : [];
-        if ($missing) return response()->json(['error' => ForbeastPageSetup::NEEDS_TOKEN . ': ' . implode(', ', array_slice(array_values($missing), 0, 10))], 422);
+        if ($missing) return response()->json(['error' => ForbeastPageSetup::NEEDS_TOKEN . ': ' . implode(', ', array_slice(array_values($missing), 0, 10)) . '. ' . ForbeastPageSetup::NEW_TOKEN_HINT], 422);
         // Ang iisang "Replies via" (Bot N): kasama ang address ng gateway (chatbot.gateway_app) sa parehong save. Ang
         // Botcake ay hindi gumagalaw sa address.
         $route = $provider === ChatbotProvider::GATEWAY && $request->filled('gateway_app') ? strtolower($this->str($request, 'gateway_app', 30)) : null;
@@ -650,6 +651,38 @@ class ChatbotController extends Controller
         $res = $setup->connect($page, Auth::id());
 
         return response()->json(['status' => $res['status'], 'forbeast' => ['status' => $res['status'], 'name' => $res['name'], 'error' => $res['error']] + $setup->info($page)]);
+    }
+
+    /**
+     * Spec 354: ang gateway na may "Get a new token from incepxionbot" sa Connections, o null. CEO lang, at kapag naka-link
+     * ang site: ang gateway na tinatawag ng site (ForbeastSite::gateway(), forbeast muna), dahil ang adopt ng bagong
+     * token ay pinipirmahan nito at sa token nito isinusulat.
+     */
+    private function newTokenGateway(): ?string
+    {
+        return $this->role() === 'CEO' ? ForbeastSite::gateway() : null;
+    }
+
+    /**
+     * Spec 354: "Get a new token from incepxionbot" (CEO lang). Hinihingi sa Forbeast, sa parehong client at auth ng take at
+     * transfer (POST /v1/site/pages/{id}/token, actor = pangalan ng user). 202 = hiningi; ang token ay darating sa adopt na
+     * mode token, saka ang Test nito. Walang isinusulat dito, at hindi nalilipat ang page.
+     */
+    public function newToken(Request $request)
+    {
+        if ($this->role() !== 'CEO') abort(403);
+        if (!ForbeastSite::linked()) return response()->json(['error' => 'This site is not linked to Forbeast.'], 422);
+        $page = $this->listedPage($this->str($request, 'page_name'));
+        if ($page === null) return response()->json(['error' => 'This page is not on the chatbot list.'], 422);
+        $metaPageId = trim((string) $this->settings->get($page, 'botcake', 'page_id'));
+        if (!preg_match('/^\d{1,20}$/', $metaPageId)) return response()->json(['error' => 'This page has no Page ID, so no token can be asked for.'], 422);
+        $user = Auth::user();
+        $actor = mb_substr(ForbeastSite::squash((string) $user->name) ?: (string) $user->email, 0, 150);
+
+        $res = app(ForbeastSite::class)->newToken($metaPageId, $actor);
+        if (!$res['ok']) return response()->json(['error' => $res['error']], $res['status'] === 0 ? 502 : 422);
+
+        return response()->json(['status' => 'requested', 'message' => 'Requested. Waiting for the new token from incepxionbot…'], 202);
     }
 
     /**

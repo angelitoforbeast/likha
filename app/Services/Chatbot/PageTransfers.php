@@ -42,6 +42,10 @@ class PageTransfers
     public const HOLD_KEY = 'hold';
     /** Ang paglipat na huling na-adopt dito: transfer.adopted = <id> (ang created_at ang oras ng switch). */
     public const ADOPTED_KEY = 'adopted';
+    /** Ang mga mode ng adopt: take, transfer, at token (spec 354: bagong token lang ng page na nandito na). */
+    public const ADOPT_MODES = ['take', 'transfer', 'token'];
+    /** Ang source ng token na isinulat ng adopt na mode token. */
+    public const NEW_TOKEN_SOURCE = 'new token from incepxionbot';
     /** Ang item ng sequences: tumatakbo pa (active, pati held) o tapos na sa source mula sa hold (ended, may exit_reason). */
     private const STATUSES = ['active', 'ended'];
     /** Ang pagtatapos ng release o ng nabigong paglipat dito: hindi exit ng customer, kaya hindi kailanman ended. */
@@ -76,6 +80,7 @@ class PageTransfers
     {
         // Ang token ay sa gateway na nagpadala nito (ang site secret nito ang tumugma); ang page ay sasagot doon.
         $gateway = Gateways::valid($gateway) ? $gateway : Gateways::FORBEAST;
+        if ($mode === 'token') return $this->newToken($metaPageId, $token, $gateway);
         $page = $this->page($metaPageId);
         if ($page === null) {
             if ($this->clash($name, $metaPageId)) return self::error(409, 'name_taken', 'Another page here already uses this name.');
@@ -98,6 +103,29 @@ class PageTransfers
         if ($res['status'] !== 'ok') return self::error(502, 'connect_failed', 'The page was saved but not connected: ' . ($res['error'] ?? $res['status']));
 
         return ['http' => 200, 'body' => ['ok' => true, 'page' => $page, 'bot' => $this->settings->get($page, ChatbotFields::PROVIDER, 'active') === '0' ? 'off' : 'on']];
+    }
+
+    /**
+     * Spec 354, ang mode "token": ang bagong token lang ng gateway na pumirma (secret), saka connect. Ang provider, active,
+     * page_id, chatbot.gateway at ang transfer rows ay hindi ginagalaw, kaya ang page na nasa Botcake ay nananatili roon
+     * (ang paglipat ay pinipili pa rin ng tao). Ang page ay dapat nandito na: kung wala, 404 at walang nagagawang page.
+     * @return array{http: int, body: array}
+     */
+    private function newToken(string $metaPageId, string $token, string $gateway): array
+    {
+        $page = $this->page($metaPageId);
+        if ($page === null) return self::error(404, 'unknown_page', 'This page is not on this site.');
+        $setup = $this->forbeast->on($gateway);
+        $ok = ['http' => 200, 'body' => ['ok' => true, 'page' => $page, 'bot' => $this->settings->get($page, ChatbotFields::PROVIDER, 'active') === '0' ? 'off' : 'on']];
+        // Idempotent (amendment 354-1: ang Forbeast ay maaaring ulitin ang adopt hanggang 3 beses, parehong token): ang
+        // parehong token ay walang bagong row (PageSettings::set "unchanged"), at kapag gumagana na, walang connect ulit
+        // (ang connect ay bagong webhook secret).
+        $set = $this->settings->set($page, $gateway, 'token', $token, true, null, true, self::NEW_TOKEN_SOURCE);
+        if (($set['status'] ?? null) === 'unchanged' && $setup->ready($page)) return $ok;
+        $res = $setup->connect($page);
+        if ($res['status'] !== 'ok') return self::error(502, 'connect_failed', 'The token was saved but the page is not connected: ' . ($res['error'] ?? $res['status']));
+
+        return $ok;
     }
 
     /** Ang source ng sulat ng paglipat: "transfer <id> from <site>". */

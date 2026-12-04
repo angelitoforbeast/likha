@@ -15,7 +15,8 @@ use Illuminate\Http\Request;
  * hanggang 300 s ang layo. Walang key o secret = 503 not_linked; anumang mali sa pirma = 401 bad_signature. Ang
  * X-Gateway-Transfer ay ang id ng paglipat (nasa history ng page). Lahat ng galing sa request ay untrusted: text lang.
  * Dalawang gateway: sinusuri ng site secret ng bawat naka-link na gateway (FORBEAST_SITE_SECRET, INCEPXIONBOT_SITE_SECRET),
- * at ang adopt ay isinusulat ang token sa gateway na tumawag.
+ * at ang adopt ay isinusulat ang token sa gateway na tumawag. Spec 354: ang adopt na mode "token" ay bagong token lang ng
+ * page na nandito na (ang hiningi ng CEO sa "Get a new token from incepxionbot"); ang page na wala dito ay 404.
  */
 class GatewaySiteController extends Controller
 {
@@ -41,7 +42,7 @@ class GatewaySiteController extends Controller
         $errors = array_filter([
             'name' => $name === '' || mb_strlen($name) > 255 || mb_strtolower($name) === \App\Services\ChatblastSetupCheck::ALL_PAGE ? 'The page name is required (at most 255 characters, not "' . \App\Services\ChatblastSetupCheck::ALL_PAGE . '").' : null,
             'token' => $token === '' || strlen($token) > 500 ? 'The page token is required.' : null,
-            'mode' => !in_array($mode, ['take', 'transfer'], true) ? 'The mode is take or transfer.' : null,
+            'mode' => !in_array($mode, PageTransfers::ADOPT_MODES, true) ? 'The mode is take, transfer or token.' : null,
         ]);
         if ($errors) return self::json(PageTransfers::invalid($errors));
 

@@ -97,7 +97,8 @@
      data-ag-history-url="{{ route('chatbot.ad-groups.history') }}" data-ag-restore-url="{{ route('chatbot.ad-groups.restore') }}"
      data-ag-mode-url="{{ route('chatbot.ad-groups.mode') }}" data-ag-value-url="{{ route('chatbot.ad-groups.value') }}" data-ag-remove-ad-url="{{ route('chatbot.ad-groups.remove-ad') }}" data-ag-ad-url="{{ route('chatbot.ad-groups.ad') }}"
      data-ai-url="{{ route('chatbot.ai') }}" data-ai-site-url="{{ route('chatbot.ai.site') }}" data-ai-compare-url="{{ route('chatbot.ai.compare') }}"
-     data-needs-token="{{ \App\Services\Chatbot\ForbeastPageSetup::NEEDS_TOKEN }}"
+     data-needs-token="{{ \App\Services\Chatbot\ForbeastPageSetup::NEEDS_TOKEN }}" data-new-token-hint="{{ \App\Services\Chatbot\ForbeastPageSetup::NEW_TOKEN_HINT }}"
+     @if($newTokenGateway) data-new-token-url="{{ route('chatbot.new-token') }}" @endif
      @if($canSetUp) data-active-url="{{ route('chatbot.active') }}" data-pages-url="{{ route('chatbot.pages') }}"
      data-connections-url="{{ route('chatbot.connections') }}" data-connections-save-url="{{ url('/chatbot/connections') }}" @endif>
 
@@ -345,6 +346,8 @@
                         <button type="button" class="conn-test cb-btn cb-btn-sm">Test</button>
                         @if($p === 'botcake')<button type="button" class="conn-fix cb-btn cb-btn-sm">Fix chat block</button>@endif
                         <button type="button" class="conn-clear cb-btn cb-btn-sm">Clear</button>
+                        {{-- Spec 354: CEO lang, sa card ng gateway na tinatawag ng site; makikita kapag walang token o pumalya ang huling test. --}}
+                        @if($newTokenGateway === $p)<button type="button" class="conn-new-token cb-btn cb-btn-sm" hidden>{{ \App\Services\Chatbot\ForbeastPageSetup::NEW_TOKEN_BUTTON }}</button>@endif
                     </div>
                 </form>
                 @endforeach
@@ -2011,6 +2014,9 @@
                 + (p === 'botcake' && c.chat_block_status ? ' · chat block: ' + c.chat_block_status : '');
             // Ang Clear ng Botcake: kapag may naka-save na Botcake page ID lang (ang ID na iyon ang nasa tanong).
             if (p === 'botcake') { card.dataset.pageId = c.page_id || ''; card.dataset.gateways = JSON.stringify(c.gateways || []); card.querySelector('.conn-clear').hidden = !botcakeClearShown(c); }
+            // Spec 354: ang "Get a new token" (CEO): kapag walang token o pumalya ang huling test.
+            const nt = card.querySelector('.conn-new-token');
+            if (nt) { nt.hidden = !newTokenShown(c); card.dataset.snap = newTokenSnap(c); }
             const bad = c.status && !String(c.status).startsWith('ok');
             state.textContent = c.connected ? 'Connected' : (p === 'botcake' && c.token && !c.chat_block ? 'No chat block' : (bad ? c.status : (c.token ? 'Not connected' : 'Not set up')));
             state.className = 'conn-state break-words text-xs ' + (c.connected ? 'text-green-700' : (bad ? 'text-red-600' : 'text-slate-500'));
@@ -2097,6 +2103,44 @@
         if (confirm('Remove the ' + l + ' token of ' + connPage + ' and disconnect the page from ' + l + '?')) connSave(card, card.dataset.provider + '-clear', {});
     }));
 
+    // new-token:start
+    // Spec 354: ang "Get a new token from incepxionbot". Makikita kapag walang token o pumalya ang huling test; ang bagong
+    // token ay dumating kapag nagbago ang token (huling 4), ang status o ang oras ng test ng card.
+    const newTokenShown = c => !c.token || (!!c.status && !String(c.status).startsWith('ok'));
+    const newTokenSnap = c => JSON.stringify([c.token || '', c.status || '', c.tested_at || '']);
+    const newTokenArrived = (before, after) => newTokenSnap(before) !== newTokenSnap(after);
+    const newTokenResult = c => ['New token arrived. Test: ' + (c.status || 'not tested'), String(c.status || '').startsWith('ok')];
+    const NEW_TOKEN_LATE = 'Requested, but no new token yet after a minute. Open Connections again later to see it.';
+    // new-token:end
+    const NEW_TOKEN_TRIES = 20, NEW_TOKEN_EVERY_MS = 3000;
+    document.querySelectorAll('#conn .conn-new-token').forEach(b => b.addEventListener('click', async () => {
+        const card = b.closest('.conn-card'), p = card.dataset.provider, page = connPage, btns = card.querySelectorAll('button');
+        const before = JSON.parse(card.dataset.snap || '["","",""]');
+        btns.forEach(x => { x.disabled = true; });
+        connMsg(card, 'Asking incepxionbot for a new token…', true);
+        try {
+            const res = await post(url.newTokenUrl, {page_name: page});
+            if (connPage !== page) return;
+            if (!res.ok) { connMsg(card, res.data.error || res.data.message || 'Not requested (' + res.status + ').', false); return; }
+            connMsg(card, res.data.message || 'Requested.', true);
+            // Ang token ay darating sa adopt (ilang segundo): binabasa ulit ang Connections hanggang magbago ang card.
+            for (let i = 0; i < NEW_TOKEN_TRIES; i++) {
+                await new Promise(r => setTimeout(r, NEW_TOKEN_EVERY_MS));
+                if (connPage !== page) return;
+                const {ok, data} = await getJson(url.connectionsUrl + '?page_name=' + encodeURIComponent(page));
+                if (connPage !== page) return;
+                if (!ok || !data[p] || !newTokenArrived({token: before[0], status: before[1], tested_at: before[2]}, data[p])) continue;
+                paintConnections(data);
+                const [text, good] = newTokenResult(data[p]);
+                connMsg(card, text, good);
+                load(); // ang Connected, Bot at Check ng row mula sa server
+                return;
+            }
+            connMsg(card, NEW_TOKEN_LATE, false);
+        } catch (e) { connMsg(card, 'No connection: nothing was requested.', false); }
+        finally { btns.forEach(x => { x.disabled = false; }); }
+    }));
+
     function pickBox(r) {
         const c = el('input', {type: 'checkbox', class: 'cb-pick mr-1 align-middle', 'aria-label': 'Select ' + r.page});
         c.checked = picked.has(r.page);
@@ -2124,7 +2168,7 @@
         if (!names.length) return;
         // Gateway: ang bawat page ay may gumaganang token sa sarili nitong gateway (Forbeast o Incepxionbot).
         const notReady = want === 'gateway' ? names.filter(p => { const r = rows.find(x => x.page === p); return !(r?.gateways || []).includes(r?.gateway); }) : [];
-        if (notReady.length) { notice(NEEDS_TOKEN + ': ' + notReady.join(', '), 'text-red-600'); return; }
+        if (notReady.length) { notice(NEEDS_TOKEN + ': ' + notReady.join(', ') + '. ' + url.newTokenHint, 'text-red-600'); return; }
         const label = wantApp ? $('bulk-provider').selectedOptions[0].textContent
             : want === 'gateway' ? [...new Set(names.map(p => provLabel(rows.find(x => x.page === p) || {}, 'gateway')))].join(' / ') : 'Botcake';
         if (!confirm('Send and receive the chats of these ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ' through ' + label + '?\n\n' + names.join('\n'))) return;
