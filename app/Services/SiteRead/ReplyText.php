@@ -72,7 +72,8 @@ final class ReplyText
         if ($id !== '' && mb_strlen($id, 'UTF-8') < self::MIN_ID_CHARS) return [self::NOT_SHOWN, false];
         $text = self::hideId($text, $id);
         if ($text === null) return [self::NOT_SHOWN, false];
-        $text = preg_replace('/(?:https?:\/\/|www\.|m\.me\/)\S*/iu', self::LINK, $text);
+        // A link runs to the next space; a hidden-ID label inside it (the label has a space) goes with it.
+        $text = preg_replace('/(?:https?:\/\/|www\.|m\.me\/)(?:\[hidden ID\]|\S)*/iu', self::LINK, $text);
         if ($text === null) return [self::NOT_SHOWN, false];
         $text = self::hideId($text, $id);
         if ($text === null) return [self::NOT_SHOWN, false];

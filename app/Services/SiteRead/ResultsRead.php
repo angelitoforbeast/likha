@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Cache;
  * The answer is rebuilt from a written list of allowed fields, nested ones included. Staff free text (by_message
  * value, version notes), staff names (by), ids (ad_id and every other id), compare and the filters echo never leave.
  */
-final class ResultsRead
+class ResultsRead
 {
     public const WANT_SECONDS = 60;
     public const NEW_SETS_PER_HOUR = 5;
