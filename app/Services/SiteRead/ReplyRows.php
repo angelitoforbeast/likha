@@ -16,8 +16,12 @@ use Illuminate\Support\Facades\DB;
  * (config app.timezone), so the window is sent_at >= day 00:00 and < next day 00:00, with no UTC conversion.
  *
  * Columns are named one by one, so a new column can never leak. psid is read only to remove it from the row's own text.
- * The statement alone is limited to 3 s on MySQL or MariaDB; no session setting changes, so the next query keeps its
- * usual limit.
+ *
+ * Two statements, because "newest id first" alone lets MySQL walk the primary key down from the newest row of the whole
+ * table to reach an older day (measured: about 1 s per million newer rows). First the day's lowest and highest id from a
+ * covering index on sent_at (exact: every row of the day lies between them), then the page inside that id range, which
+ * the primary key reads directly. Both share one 3 s limit, set on each statement alone (no session setting changes,
+ * so the next query keeps its usual limit).
  */
 final class ReplyRows
 {
@@ -34,32 +38,48 @@ final class ReplyRows
     public function fetch(string $date, ?string $status, ?int $upper, ?int $last): array
     {
         $day = Carbon::parse($date, 'Asia/Manila')->startOfDay()->timezone(config('app.timezone'));
+        $next = $day->copy()->addDay();
+        $started = hrtime(true);
+        $left = fn (): int => self::LIMIT_MS - (int) ((hrtime(true) - $started) / 1e6);
+
+        $range = DB::table('chatbot_replies')->selectRaw('MIN(id) AS lo, MAX(id) AS hi')->where('sent_at', '>=', $day)->where('sent_at', '<', $next);
+        $bounds = self::run($range, $left())[0] ?? null;
+        if ($bounds === null || $bounds->lo === null) return [];
+
         $columns = ['id', 'page_id', 'psid', 'kind', 'status', 'content', 'error', 'sent_at'];
         if (ChatbotReply::hasVia()) $columns[] = 'via';
         if (ChatbotReply::hasRoute()) $columns[] = 'route';
         $q = DB::table('chatbot_replies')->select($columns)
-            ->where('sent_at', '>=', $day)->where('sent_at', '<', $day->copy()->addDay())
+            ->whereBetween('id', [(int) $bounds->lo, (int) $bounds->hi])
+            ->where('sent_at', '>=', $day)->where('sent_at', '<', $next)
             ->when($status !== null, fn ($w) => $w->where('status', $status))
             ->when($upper !== null, fn ($w) => $w->where('id', '<=', $upper))
             ->when($last !== null, fn ($w) => $w->where('id', '<', $last))
             ->orderByDesc('id')->limit(self::PER_PAGE + 1);
 
+        return self::run($q, $left());
+    }
+
+    /** @throws ReplyRowsTooSlow */
+    private static function run(\Illuminate\Database\Query\Builder $q, int $ms): array
+    {
+        if ($ms < 1) throw new ReplyRowsTooSlow();
         try {
-            return DB::select(self::limited($q->toSql()), $q->getBindings());
+            return DB::select(self::limited($q->toSql(), $ms), $q->getBindings());
         } catch (QueryException $e) {
             if (in_array((int) ($e->errorInfo[1] ?? 0), self::TIMEOUT_CODES, true)) throw new ReplyRowsTooSlow();
             throw $e;
         }
     }
 
-    /** The 3 s limit on this one statement. */
-    public static function limited(string $sql): string
+    /** The limit on this one statement ($ms: what is left of the 3 s). */
+    public static function limited(string $sql, int $ms = self::LIMIT_MS): string
     {
         $driver = DB::connection()->getDriverName();
         if ($driver === 'mariadb' || ($driver === 'mysql' && self::isMaria())) {
-            return 'SET STATEMENT max_statement_time=' . (self::LIMIT_MS / 1000) . ' FOR ' . $sql;
+            return 'SET STATEMENT max_statement_time=' . number_format($ms / 1000, 3, '.', '') . ' FOR ' . $sql;
         }
-        if ($driver === 'mysql') return preg_replace('/^select /i', 'select /*+ MAX_EXECUTION_TIME(' . self::LIMIT_MS . ') */ ', $sql, 1);
+        if ($driver === 'mysql') return preg_replace('/^select /i', 'select /*+ MAX_EXECUTION_TIME(' . $ms . ') */ ', $sql, 1);
 
         return $sql;
     }
