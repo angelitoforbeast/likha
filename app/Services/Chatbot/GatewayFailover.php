@@ -17,16 +17,17 @@ use Throwable;
 /**
  * Spec 324: what happens when a gateway send finally fails (Meta's final result after the 202, or the gateway's own answer).
  *
- * - Per message: the reply is sent once on Botcake at once (afterFailure), unless its error class says no (customer side,
- *   content, a known page block), the page has an active known block, the row is a sequence step or an Inbox send, the
- *   customer's last message is older than 24 h, or the page has no Botcake token ("cannot fall back" alert). Each Botcake
- *   attempt is its own reply row (client_ref likha-fb-<gateway reply id>-<attempt>), never two for one attempt.
+ * - Per message: the reply or sequence step (spec 353) is sent once on Botcake at once (afterFailure), unless its error
+ *   class says no (customer side, content), the page has an active known block, the row is an Inbox send, the customer's
+ *   last message is older than 24 h, or the page has no Botcake token ("cannot fall back" alert). Each Botcake attempt is
+ *   its own reply row (client_ref likha-fb-<gateway reply id>-<attempt>), never two for one attempt.
  * - Per page: counted failures form a run of one error (code + subcode). Another error restarts it, only a final "sent"
  *   resets it (not the 202). switch_after failures spanning switch_minutes move the page to Botcake (condition
  *   send_failures). No-answer errors take part in the run but switch only through the watcher's no-answer rules, which keep
  *   their burst hold for outages of the gateway itself.
- * - #2022 (and 10/1893063): Botcake decides. Botcake sends = a gateway-only block, counted like the rest; Botcake refuses
- *   with #2022 / "restricted" / "temporarily blocked" = a known page block (PageRestriction: until the date, or 30 min).
+ * - #2022, 10/1893063 and the gateway's "held: page_restricted" (spec 353): Botcake decides. Botcake sends = a gateway-only
+ *   block, counted like the rest; Botcake refuses with #2022 / "restricted" / "temporarily blocked" = a known page block
+ *   (PageRestriction: until the date, or 30 min). The gateway's held answer alone never sets a known block.
  * - Back: one RESPONSE every probe_minutes goes through the gateway (probeGateway); return_after probes sent in a row bring
  *   the page back. The health check alone never does (it cannot see #2022).
  * - Botcake failing too: one retry after botcake_retry_seconds, then "failed on both". On a switched page, switch_after
@@ -69,7 +70,7 @@ class GatewayFailover
         '2022.1349261' => ['Gateway app blocked (worked on Botcake every time)', 'page_block_check', true, true],
         '2022.1404078' => ['Sometimes the page (Botcake: restricted until a date), sometimes only the gateway', 'page_block_check', true, true],
         '10.1893063' => ['Temporarily blocked from sending: behaves like #2022', 'page_block_check', true, true],
-        'held.page_restricted' => ['Gateway held it: the page is restricted (a known page block)', 'page_block', false, false],
+        'held.page_restricted' => ['Gateway held it (its page hold after one Meta refusal): Botcake decides', 'page_block_check', true, true],
         '551.any' => ["This person isn't available right now (subcodes 1545041, 1893047)", 'customer', false, false],
         '10.any' => ["#10: outside the window, or this person isn't available", 'customer', false, false],
         '10.2018278' => ['#10: outside the 24-hour window', 'customer', false, false],
@@ -291,7 +292,8 @@ class GatewayFailover
             return null;
         }
         if ($c['class'] === 'page_block') {
-            $this->knownBlock($page, (string) $reply->page_id, $c['label'], (string) $reply->error);
+            // Spec 353: the gateway's held answer is never a known block by itself, even under a saved page_block rule.
+            if (($f['token'][0] ?? null) !== 'held') $this->knownBlock($page, (string) $reply->page_id, $c['label'], (string) $reply->error);
             return null;
         }
         if (!$c['botcake'] || $this->blocked((string) $reply->page_id)) return null;
@@ -313,9 +315,8 @@ class GatewayFailover
     /** Why the reply cannot be sent on Botcake, or null. */
     private function noFallback(ChatbotReply $reply, string $page): ?string
     {
+        // An Inbox send (manual) is a person's, who sees the error. Spec 353: a sequence step is a bot send, like a reply.
         if ($reply->kind !== 'send') return 'not a bot send';
-        // Spec 324: the UPDATE sequences stay as today (the sequence pool keeps its own rules).
-        if ($reply->sequence_id !== null) return 'sequence step';
         if (!ctype_digit((string) $reply->psid)) return 'no customer';
         if (trim((string) $this->settings->get($page, 'botcake', 'token')) === '') return BotcakeOutbox::NO_TOKEN;
         // Never a send outside the 24 h window: the customer's last message, a minute inside it.
@@ -400,7 +401,7 @@ class GatewayFailover
         return app(PageRestriction::class)->until($pageId) !== null;
     }
 
-    /** Botcake (or the gateway's held: page_restricted) said the page is blocked: the block, and one alert per block. */
+    /** Botcake (or a saved page_block rule of a Meta code) said the page is blocked: the block, and one alert per block. */
     private function knownBlock(string $page, string $pageId, string $label, string $error): void
     {
         app(PageRestriction::class)->block($pageId, $error);

@@ -583,13 +583,32 @@ class BotcakeSendQueue
         if ($ok !== 1) return false;
         if (!isset($o['check'])) {
             $payload = (array) json_decode((string) $row->payload, true);
-            BotcakeOutbox::record((int) $row->page_id, (int) $row->psid, null, $row->flow_id === null ? null : (int) $row->flow_id, (string) $row->node_id, 'send',
+            $reply = BotcakeOutbox::recordRow((int) $row->page_id, (int) $row->psid, null, $row->flow_id === null ? null : (int) $row->flow_id, (string) $row->node_id, 'send',
                 $sent ?? (array) ($payload['messages'] ?? []), $o['status'], $o['error'], $o['http'], $o['raw'] ?? null, is_array($payload['tags'] ?? null) ? $payload['tags'] : null,
                 $o['via'], $o['ref'], $o['route'] ?? null);
+            if ($o['status'] === 'failed' && Gateways::valid($o['via'])) self::failover($reply, $o);
         }
         ResumeChatbotSequenceSend::dispatch(self::sequenceTicket($row));
 
         return true;
+    }
+
+    /**
+     * Spec 353: a step that the gateway refused or did not answer goes once to Botcake, like a reply (GatewayFailover; queued,
+     * so the pool never waits on Botcake). A failure after the 202 comes by its send_status (SendStatus). The step itself goes
+     * on as after any send, so the sequence never sends it again.
+     */
+    private static function failover(\App\Models\ChatbotReply $reply, array $o): void
+    {
+        if (!GatewayFailover::on()) return;
+        try {
+            $http = (int) ($o['http'] ?? 0);
+            $body = is_string($o['raw'] ?? null) ? json_decode($o['raw'], true) : null;
+            [$code, $sub] = ForbeastWatch::metaCode($body);
+            app(GatewayFailover::class)->afterFailure($reply, GatewayFailover::failureOf($code, $sub, (string) $o['error'], $http, $body, null, $http !== 0));
+        } catch (\Throwable $e) {
+            report($e); // the fallback never stops the step
+        }
     }
 
     /** Ang error ng tawag na walang sagot, ayon sa daan. */

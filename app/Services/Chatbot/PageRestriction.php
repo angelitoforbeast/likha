@@ -90,8 +90,9 @@ class PageRestriction
     }
 
     /**
-     * Spec 324: Botcake (or the gateway's held: page_restricted) said Meta blocks the page, with or without "#2022" in the
-     * text ("temporarily blocked"): the same record as a #2022, with the date when the text has one. Never stops a send.
+     * Spec 324: Botcake said Meta blocks the page, with or without "#2022" in the text ("temporarily blocked"): the same
+     * record as a #2022, with the date when the text has one. Never stops a send. Spec 353: the gateway's held answer
+     * (held: page_restricted) alone never comes here.
      */
     public function block(int|string $pageId, ?string $error): void
     {
