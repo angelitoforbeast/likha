@@ -238,7 +238,7 @@ class Insights
      * same fields as the detail call, from Meta's `act_<account>/ads` with a created-time filter, paged. Every answer is
      * checked: an ad outside the bounds means Meta did not apply the filter, so it is left out and no further page is
      * read (never a broad list). An ad without a valid id or time is left out.
-     * @return array{ads: array<string, array>, honoured: bool, calls: int}
+     * @return array{ads: array<string, array>, honoured: bool, calls: int, capped: bool}
      * @throws GraphException
      */
     public function createdAds(string $accountId, string $from, string $to, string $token): array
@@ -257,6 +257,7 @@ class Insights
         $honoured = true;
         $calls = 1;
         $seen = [];
+        $capped = false;
         while (true) {
             foreach ($page['data'] ?? [] as $ad) {
                 if (!is_array($ad)) continue;
@@ -267,13 +268,14 @@ class Insights
                 if (preg_match('/^[0-9A-Za-z_-]{1,64}$/D', $id) === 1) $out[$id] = $ad;
             }
             $next = $page['paging']['next'] ?? null;
-            if (!$honoured || !is_string($next) || $next === '' || isset($seen[$next]) || empty($page['data']) || $calls >= self::CREATED_PAGES) break;
+            if (!$honoured || !is_string($next) || $next === '' || isset($seen[$next]) || empty($page['data'])) break;
+            if ($calls >= self::CREATED_PAGES) { $capped = true; break; } // more pages left: not read (logged by Sync)
             $seen[$next] = true;
             $page = $this->graph->get($next, [], $token, true, 1); // a link to another host is refused by Graph
             $calls++;
         }
 
-        return ['ads' => $out, 'honoured' => $honoured, 'calls' => $calls];
+        return ['ads' => $out, 'honoured' => $honoured, 'calls' => $calls, 'capped' => $capped];
     }
 
     /**

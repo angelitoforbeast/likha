@@ -12,9 +12,11 @@ use Throwable;
  * /ads_manager/daily-output lists an ad under "New" on that day. Meta's created_time carries its own offset
  * ("2026-11-09T09:30:00-0800"); it is converted to Manila, never read as the ad account's day.
  *
- * A "created-only" row is one the sync wrote for an ad that was created but has no report row yet (first_started null
- * and a creation day). The other readers of ad_catalog (the catalog viewer, AdGroups' ad set and campaign lists) leave
- * those rows out, so their numbers stay as they were until the ad's first report row.
+ * A "created-only" row is one the created-ads list inserted for an ad that has no report row yet: first_started null and
+ * an account_id (only that list writes account_id on a row without first_started; AdGroups' ids-only rows have none, and
+ * filling their creation day doesn't make them created-only). The other readers of ad_catalog (the catalog viewer,
+ * AdGroups' ad set and campaign lists) leave those rows out, so their numbers stay as they were until the ad's first
+ * report row.
  */
 class CreatedDay
 {
@@ -56,7 +58,7 @@ class CreatedDay
         return $t === null ? null : Carbon::createFromTimestamp($t, self::TZ)->format('Y-m-d');
     }
 
-    /** Leaves out the created-only rows (first_started null with a creation day) of an ad_catalog query. */
+    /** Leaves out the created-only rows (first_started null, inserted with an account by the created-ads list). */
     public static function withoutCreatedOnly($query, ?bool $enabled = null, string $table = '')
     {
         if (! ($enabled ?? self::enabled())) {
@@ -64,7 +66,7 @@ class CreatedDay
         }
         $p = $table === '' ? '' : $table.'.';
 
-        return $query->where(fn ($w) => $w->whereNotNull($p.'first_started')->orWhereNull($p.self::COLUMN));
+        return $query->where(fn ($w) => $w->whereNotNull($p.'first_started')->orWhereNull($p.'account_id'));
     }
 
     /**

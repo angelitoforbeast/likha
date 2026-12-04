@@ -376,6 +376,10 @@ class Sync
             if (!$list['honoured']) {
                 Log::warning('MetaAds sync: Meta answered ads created outside the asked days; the list was not paged further', ['account' => $accId]);
             }
+            if (!empty($list['capped'])) {
+                Log::warning('MetaAds sync: the created ads list stopped at its page cap; later pages were not read',
+                    ['account' => $accId, 'pages' => $list['calls'], 'ads' => count($list['ads'])]);
+            }
 
             return $list['ads'];
         } catch (Throwable $e) {

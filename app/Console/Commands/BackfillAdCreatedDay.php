@@ -76,11 +76,23 @@ class BackfillAdCreatedDay extends Command
                     if ($calls++ > 0 && $pause > 0) {
                         Sleep::for($pause)->milliseconds();
                     }
-                    $answer = $graph->all('act_'.$acc.'/ads', [
-                        'fields' => 'id,created_time',
-                        'filtering' => json_encode([['field' => 'ad.id', 'operator' => 'IN', 'value' => array_map('strval', array_keys($want))]]),
-                        'limit' => 100,
-                    ], $tokens[$acc]);
+                    try {
+                        $answer = $graph->all('act_'.$acc.'/ads', [
+                            'fields' => 'id,created_time',
+                            'filtering' => json_encode([['field' => 'ad.id', 'operator' => 'IN', 'value' => array_map('strval', array_keys($want))]]),
+                            'limit' => 100,
+                        ], $tokens[$acc]);
+                    } catch (GraphException $e) {
+                        // Only a rate limit or an expired token stops the run; any other error (no permission on that
+                        // account, …) leaves that account out for the rest of the run.
+                        if ($e->rateLimited() || $e->tokenExpired()) {
+                            throw $e;
+                        }
+                        $this->warn('Skipped act_'.$acc.' for the rest of this run: '.Graph::clean($e->getMessage()));
+                        unset($tokens[$acc]);
+
+                        continue;
+                    }
                     foreach ($answer as $ad) {
                         $id = is_array($ad) && is_scalar($ad['id'] ?? null) ? trim((string) $ad['id']) : '';
                         $day = CreatedDay::day($ad['created_time'] ?? null);
