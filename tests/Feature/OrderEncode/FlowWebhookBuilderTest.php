@@ -132,6 +132,6 @@ class FlowWebhookBuilderTest extends UploadEncodeTestCase
         $this->assertSame(['astra' => true], FlowGraph::cleanConfig('encode_macro', []));
         $this->assertSame(['action' => 'subscribe', 'sequence_id' => 3], FlowGraph::cleanConfig('sequence', ['sequence_id' => 3]));
         $this->assertSame(['start', 'condition', 'send', 'set', 'ai', 'clear_ai', 'sheet', 'encode_order', 'upload_macro', 'encode_macro', 'sequence', 'end'],
-            array_values(array_diff(FlowGraph::TYPES, ['webhook', 'condition_set'])));
+            array_values(array_diff(FlowGraph::TYPES, ['webhook', 'condition_set', 'get_row', 'insert_row', 'update_row', 'upsert_row'])));
     }
 }

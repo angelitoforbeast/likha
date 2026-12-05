@@ -194,6 +194,8 @@ class ChatbotFlowController extends Controller
                 ? \App\Models\ChatbotSequence::orderBy('name')->limit(500)->get(['id', 'name'])->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->all() : [],
             // Para sa step na Webhook (spec 321): ang pangalan at format lang, hindi ang URL o ang key.
             'webhooks' => app(\App\Services\Chatbot\WebhookDestinations::class)->forEditor(),
+            // Para sa mga table step (spec 355): ang id, pangalan, uri at mga pangalan ng column lang (walang link, key o sheet).
+            'table_sources' => app(\App\Services\Chatbot\TableSources::class)->forEditor(),
         ]);
     }
 
@@ -214,7 +216,10 @@ class ChatbotFlowController extends Controller
             return $this->conflict();
         }
 
-        return response()->json($this->state($flow->fresh()) + ['saved_at' => now('Asia/Manila')->format('H:i'), 'graph' => $graph]);
+        // Spec 355: what the table steps still lack is named after the save (Publish refuses it); the draft is saved anyway.
+        $missing = FlowGraph::tableProblems($graph);
+
+        return response()->json($this->state($flow->fresh()) + ['saved_at' => now('Asia/Manila')->format('H:i'), 'graph' => $graph] + ($missing ? ['missing' => $missing] : []));
     }
 
     /** Ang draft ay nagiging live (graph), kasama ang snapshot, sa iisang transaction. */

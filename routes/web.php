@@ -420,6 +420,15 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatbot')->name('chatb
     Route::post('/webhooks', [\App\Http\Controllers\ChatbotWebhookController::class, 'store'])->middleware('throttle:20,1,chatbot-webhooks-save')->name('webhooks.store');
     Route::post('/webhooks/{id}', [\App\Http\Controllers\ChatbotWebhookController::class, 'update'])->middleware('throttle:30,1,chatbot-webhooks-save')->name('webhooks.update');
     Route::delete('/webhooks/{id}', [\App\Http\Controllers\ChatbotWebhookController::class, 'destroy'])->middleware('throttle:30,1,chatbot-webhooks-save')->name('webhooks.destroy');
+    // Spec 355: the table steps' settings (our tables and columns, the sources, the trusted API hosts): CEO only, like Webhooks.
+    Route::get('/table-steps', [\App\Http\Controllers\ChatbotTableStepsController::class, 'index'])->name('table-steps');
+    Route::post('/table-steps/tables', [\App\Http\Controllers\ChatbotTableStepsController::class, 'saveTable'])->middleware('throttle:30,1,chatbot-table-steps-save')->name('table-steps.tables');
+    Route::post('/table-steps/hosts', [\App\Http\Controllers\ChatbotTableStepsController::class, 'saveHosts'])->middleware('throttle:30,1,chatbot-table-steps-save')->name('table-steps.hosts');
+    Route::post('/table-steps/sources', [\App\Http\Controllers\ChatbotTableStepsController::class, 'store'])->middleware('throttle:20,1,chatbot-table-steps-save')->name('table-steps.store');
+    Route::post('/table-steps/sources/{id}', [\App\Http\Controllers\ChatbotTableStepsController::class, 'update'])->middleware('throttle:30,1,chatbot-table-steps-save')->name('table-steps.update');
+    Route::delete('/table-steps/sources/{id}', [\App\Http\Controllers\ChatbotTableStepsController::class, 'destroy'])->middleware('throttle:30,1,chatbot-table-steps-save')->name('table-steps.destroy');
+    // The step form's column list of a source (editor access): names only.
+    Route::get('/table-sources/{id}/columns', [\App\Http\Controllers\ChatbotTableStepsController::class, 'columns'])->middleware('throttle:60,1,chatbot-table-sources')->name('table-sources.columns');
     // Botcake Accounts (spec 272): access by the page's own nav link (NavAccess, checked in the controller). Every action
     // that calls Botcake is limited to 10 a minute per user; Remove to 30.
     Route::get('/botcake-accounts', [\App\Http\Controllers\BotcakeAccountController::class, 'index'])->name('botcake-accounts.index');

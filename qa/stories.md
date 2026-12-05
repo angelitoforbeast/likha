@@ -6527,3 +6527,98 @@ Spec: `docs/specs/354-get-new-gateway-token.md`. Result: `docs/specs/354-get-new
 | A-354.1.1 | edge | Forbeast retries the token adopt with the same token (up to 3 times) → no new row, a working page is not connected again; a page whose last test failed is connected again, still one token row | `test_A_354_1_a_retried_token_adopt_with_the_same_token_changes_nothing_more` | 2026-12-05 pass |
 | A-354.1.2 | edge | Forbeast's transfer history has a `direction: token` record → /chatbot/owners shows "#61 · New token from incepxionbot → Likha · done"; a token in the pending list is no request to answer; a failed token record with a running take's id is not that take's failure | `test_A_354_1_a_token_record_in_the_forbeast_history_is_shown_as_a_new_token_and_never_as_a_move` | 2026-12-05 pass |
 | A-354.1.3 | negative | 409 moving for a token request on its way, and 422 invalid_request → plain words | `test_S_354_2_each_forbeast_refusal_is_shown_in_plain_words` (7 sets) | 2026-12-05 pass |
+
+## Slice 355 – Table steps in the flow builder (Get row, Insert row, Update row, Upsert)
+
+Spec: `docs/specs/355-flow-table-steps.md`. Result: `docs/specs/355-flow-table-steps.result.md`. Tests: `Chatblast\TableSteps*Test`
+(`test_S_355_*`, on `TableStepsTestCase`: a fake Google, fixed DNS, `Http::fake`). Chrome: `tests/perf/browser355.mjs`.
+
+### S-355.1 Sources set up once (P1; 1.5 P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.1.1 | happy | The CEO adds a sheet, a table and an API source → rows on "_all"; the editor lists them by name and kind only; a step saves the source id | `test_S_355_1_1_the_ceo_saves_a_source_of_each_kind_and_a_step_picks_it_by_name` | 2026-12-05 pass |
+| S-355.1.2 | negative | Marketing, Marketing - OIC, Data Encoder - OIC → 403 on every settings route, nothing saved | `test_S_355_1_2_everyone_but_the_ceo_gets_403` | 2026-12-05 pass |
+| S-355.1.3 | negative | http, localhost, 127.0.0.1, ::1, private, metadata, mixed, user:pass, unresolvable links refused; internal needs a trusted host; a host re-pointed inside fails at the call, nothing sent | `test_S_355_1_3_a_bad_local_private_or_metadata_link_is_refused` | 2026-12-05 pass |
+| S-355.1.4 | edge | Renamed source still works (id); deleted → failed "Source missing", named after save, Publish refused | `test_S_355_1_4_a_missing_source_fails_the_step_and_the_editor_names_it_and_a_renamed_one_still_works` | 2026-12-05 pass |
+| S-355.1.5 | edge | 80-character non-ASCII name saved and shown; 81 or two lines refused | `test_S_355_1_5_long_and_non_ascii_names_work` | 2026-12-05 pass |
+
+### S-355.2 Secrets never shown (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.2.1 | negative | Key encrypted, "•••• 9876" on the screen, not in the editor, run notes, events, history or logs (even a transport error holding it) | `test_S_355_2_1_the_key_is_masked_on_the_screen_in_the_editor_in_errors_logs_and_history` | 2026-12-05 pass |
+| S-355.2.2 | happy | Blank key keeps it; a new one replaces it (history); Remove wipes the value | `test_S_355_2_2_a_blank_key_keeps_the_old_one_a_new_one_replaces_it_and_remove_clears_it` | 2026-12-05 pass |
+| S-355.2.3 | edge | Duplicate flow → the copy has the source id only (no link, key, mapping) | `test_S_355_2_3_copying_a_flow_carries_the_source_id_only` | 2026-12-05 pass |
+
+### S-355.3 Get row (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.3.1 | happy | Sheet, table and API each → found, chosen columns in the customer's fields | `test_S_355_3_1_each_kind_of_source_takes_found_and_fills_the_chosen_fields` | 2026-12-05 pass |
+| S-355.3.2 | negative | No match → not_found, fields unchanged; empty value → not_found, no read at all | `test_S_355_3_2_no_match_takes_not_found_and_leaves_the_fields_and_an_empty_value_reads_nothing` | 2026-12-05 pass |
+| S-355.3.3 | edge | Many matches: newest (default), oldest, error → failed; "N matches" | `test_S_355_3_3_many_matches_take_the_newest_by_default_the_oldest_or_fail_and_the_note_counts_them` | 2026-12-05 pass |
+| S-355.3.4 | edge | Exact vs ignore case and extra spaces; `_` is not a wildcard | `test_S_355_3_4_exact_matching_or_ignoring_case_and_extra_spaces` | 2026-12-05 pass |
+| S-355.3.5 | edge | Leading zero, dates and 1,200.50 kept as text | `test_S_355_3_5_values_are_compared_and_kept_as_text` | 2026-12-05 pass |
+| S-355.3.6 | negative | Renamed column or tab → failed | `test_S_355_3_6_a_renamed_column_or_tab_takes_failed` | 2026-12-05 pass |
+
+### S-355.4 Insert row (P1; 4.5 P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.4.1 | happy | Sheet, table (write on) and API insert | `test_S_355_4_1_insert_works_on_a_sheet_our_table_when_write_is_allowed_and_an_api` | 2026-12-05 pass |
+| S-355.4.2 | negative | Unshared sheet → failed with the share email | `test_S_355_4_2_an_unshared_sheet_fails_with_the_share_email` | 2026-12-05 pass |
+| S-355.4.3 | negative | Customer formula text stored with the apostrophe | `test_S_355_4_3_formula_like_text_is_stored_as_text` | 2026-12-05 pass |
+| S-355.4.4 | edge | Same run and node twice → one row ("Already written in this run") | `test_S_355_4_4_a_retry_of_the_same_run_step_does_not_insert_twice` | 2026-12-05 pass |
+| S-355.4.5 | edge | Quotes, newlines, emoji, 2,500 characters (cut); two inserts → two rows | `test_S_355_4_5_quotes_newlines_emoji_and_long_text_and_two_inserts_at_once_give_two_rows` | 2026-12-05 pass |
+
+### S-355.5 Update row (P1; 5.3, 5.4 P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.5.1 | happy | Only the chosen cells of the one winning row change (sheet, table, API) | `test_S_355_5_1_update_changes_only_the_chosen_cells_of_the_one_winning_row` | 2026-12-05 pass |
+| S-355.5.2 | negative | No match → failed "No row found"; empty lookup → failed, nothing written | `test_S_355_5_2_no_match_fails_and_an_empty_lookup_value_writes_nothing` | 2026-12-05 pass |
+| S-355.5.3 | edge | Empty set value: skip (default) or clear | `test_S_355_5_3_an_empty_set_value_is_skipped_by_default_or_clears_the_cell` | 2026-12-05 pass |
+| S-355.5.4 | edge | Two updates of different columns keep both | `test_S_355_5_4_updates_of_different_columns_keep_their_own_columns` | 2026-12-05 pass |
+
+### S-355.6 Upsert (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.6.1 | happy | New key twice → inserted, then updated, one row; the run says which | `test_S_355_6_1_upsert_twice_with_a_new_key_inserts_then_updates_one_row` | 2026-12-05 pass |
+| S-355.6.2 | negative | A failed write leaves no half row | `test_S_355_6_2_a_failed_write_leaves_no_half_row` | 2026-12-05 pass |
+| S-355.6.3 | edge | Empty key → failed; many matches → one updated, none inserted | `test_S_355_6_3_an_empty_key_fails_and_many_matches_update_one_row_and_insert_none` | 2026-12-05 pass |
+
+### S-355.7 Source down (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.7.1 | negative | 500, refused, timeout, 429, over 1 MB, cut at 1 MB, HTML, not UTF-8, redirect → failed with a short reason, flow goes on | `test_S_355_7_1_an_api_that_is_down_takes_failed_with_a_short_reason_and_the_flow_goes_on` | 2026-12-05 pass |
+| S-355.7.2 | edge | Google 429 retried once; twice → failed; timeout → failed; over 5,000 rows → failed | `test_S_355_7_2_google_quota_is_tried_once_more_and_a_google_outage_takes_failed` | 2026-12-05 pass |
+| S-355.7.3 | edge | failed with no wire ends the run cleanly | `test_S_355_7_3_a_failed_port_with_no_wire_ends_the_run_cleanly` | 2026-12-05 pass |
+| S-355.7.4 | edge | 100 customers, source down → 5 calls, then paused 60 s; all failed | `test_S_355_7_4_a_burst_of_100_customers_on_a_down_source_does_not_hold_the_queue` | 2026-12-05 pass |
+
+### S-355.8 Allowlist on the server (P1; 8.5 select list P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.8.1 | happy | Seed: named columns, no phone/address, no write; the editor offers only these | `test_S_355_8_1_the_seed_and_the_editor_offer_only_allowed_tables_and_columns` | 2026-12-05 pass |
+| S-355.8.2 | negative | Hand-crafted save of a non-allowed, unindexed, wrong-case, SQL-like or unmapped column → 422 | `test_S_355_8_2_a_hand_crafted_save_for_anything_else_is_refused` | 2026-12-05 pass |
+| S-355.8.3 | edge | Column or table taken off later → failed at run; read-only refuses writes | `test_S_355_8_3_a_column_taken_off_later_fails_on_run_and_read_only_columns_refuse_writes` | 2026-12-05 pass |
+| S-355.8.4 | negative | No row, broken, empty, wrong shape, key columns, never-tables → nothing allowed | `test_S_355_8_4_default_deny` | 2026-12-05 pass |
+| S-355.8.5 | negative | Values bound, `%`/`_` escaped, only needed columns selected | `test_S_355_8_5_names_are_never_sql_text_and_lookup_values_are_bound` | 2026-12-05 pass |
+
+### S-355.9 Untrusted input (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.9.1 | negative | Customer `{{x}}` stays literal; API "ignore instructions", HTML, `{{psid}}` saved and shown as text | `test_S_355_9_1_customer_text_and_api_replies_stay_plain_text` | 2026-12-05 pass |
+| S-355.9.2 | negative | JSON and URL injection escaped; no placeholder in the host | `test_S_355_9_2_json_and_url_injection_is_escaped` | 2026-12-05 pass |
+| S-355.9.3 | edge | Lists/objects → blank (or never match); values cut at 2,000 | `test_S_355_9_3_lists_or_objects_where_text_is_expected_are_blank_and_long_values_are_cut` | 2026-12-05 pass |
+
+### S-355.10 Test tab (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.10.1 | happy | Test writes nothing ("would insert/update…"); Get row reads into the test customer; a real run writes | `test_S_355_10_1_the_test_tab_writes_nothing_and_get_row_reads_into_the_test_customer` | 2026-12-05 pass |
+| S-355.10.2 | edge | An API is called in Test only when "lookup only" | `test_S_355_10_2_an_api_runs_in_test_only_when_it_is_lookup_only` | 2026-12-05 pass |
+
+### S-355.11 Editor (P1; phone width P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-355.11.1 | happy | Ports and options survive save and reload; a wrong port is refused | `test_S_355_11_1_the_ports_appear_and_survive_save_and_reload` | 2026-12-05 pass |
+| S-355.11.2 | negative | Missing parts named after save; Publish refused | `test_S_355_11_2_missing_parts_are_named_on_save_and_block_publish` | 2026-12-05 pass |
+| S-355.11.3 | edge | Sheet and Webhook steps and saved flows unchanged | `test_S_355_11_3_the_sheet_and_webhook_steps_are_unchanged_and_saved_flows_need_no_migration` | 2026-12-05 pass |
+| S-355.11.4 | happy | Editor buttons, form, columns call; the CEO link and screen | `test_S_355_11_4_the_editor_and_the_settings_screen_carry_the_steps` | 2026-12-05 pass |
+| S-355.11.5 | happy | History lines | `test_S_355_11_5_the_history_lines` | 2026-12-05 pass |
+| S-355.11.6 | edge | Phone width (390 px): screen and form fit | `tests/perf/browser355.mjs` | 2026-12-05 pass |
