@@ -33,10 +33,10 @@ use Illuminate\Support\Facades\Schema;
  *
  * Spec 351: bawat row ng ad set ay may "Video" (ang creative preview ng /owner/private, level=adset) at ang resulta ng
  * ad set: spend, messages, orders, purchases, CPP (Orders), CPP (Meta) at CPM, sa araw ng listahan (D, o D-1 sa Turned
- * off) at sa buong buhay nito hanggang D. Ang mga ad ng ad set ay LAHAT ng ad nito (ad_catalog ayon sa ad_set_id, at
- * ang mga row ng D-1..D), hindi lang ang nagbago; ang row na walang ad_set_id ay ang sarili nitong mga ad lang. Ang
- * orders ay ang macro_output ayon sa botcake_ad_id at ts_date (lahat ng status). Tatlong grouped query para sa lahat ng
- * row: ad_catalog sa ad_set_id IN, ads_manager_reports sa ad_id IN, macro_output sa botcake_ad_id IN.
+ * off) at sa buong buhay nito (spec 356: hanggang sa pinakahuling araw na may data, hindi D). Ang mga ad ng ad set
+ * ay LAHAT ng ad nito (ad_catalog ayon sa ad_set_id, at ang mga row ng D-1..D), hindi lang ang nagbago; ang row na
+ * walang ad_set_id ay ang sarili nitong mga ad lang. Ang orders ay ang macro_output ayon sa botcake_ad_id at ts_date
+ * (lahat ng status). Tatlong grouped query para sa lahat ng row: ad_catalog sa ad_set_id IN, ads_manager_reports sa ad_id IN, macro_output sa botcake_ad_id IN.
  */
 class AdsDailyOutputController extends Controller
 {
@@ -169,14 +169,17 @@ class AdsDailyOutputController extends Controller
                 : $this->group($items[$kind], $ctx, false, $on, $at);
         }
 
-        // Spec 351: ang resulta ng bawat ad set row (araw ng listahan at lifetime hanggang D), isang beses para sa lahat.
-        $lists = $this->withResults($lists, $ads, $catalog, $d, $prev);
+        // Spec 351: ang resulta ng bawat ad set row (araw ng listahan at lifetime), isang beses para sa lahat. Spec 356:
+        // ang lifetime ay hanggang sa pinakahuling araw na may data (hindi lalampas sa ngayon), anuman ang D.
+        $until = max($today->toDateString(), $d);
+        [$lists, $lifeEnd] = $this->withResults($lists, $ads, $catalog, $d, $prev, $until);
 
         $offCampaigns = count(array_unique(array_map(fn ($a) => $a['page'].'|'.$a['campaign_id'].'|'.$a['campaign'], $items['off'])));
 
         return view('ads_manager.daily_output', [
             'day' => $d,
             'prevDay' => $prev,
+            'lifeEnd' => $lifeEnd,
             'nextDay' => $day->lt($today) ? $day->copy()->addDay()->toDateString() : null,
             'isToday' => $d === $today->toDateString(),
             'syncedAt' => $syncedAt,
@@ -590,12 +593,15 @@ class AdsDailyOutputController extends Controller
 
     /**
      * Spec 351: idinadagdag sa bawat row ang set_ads (ang mga ad ng ad set), day (sa araw ng listahan: D, o D-1 sa
-     * Turned off) at life (lahat ng araw <= D). Tatlong query para sa lahat ng row, wala kung walang row.
+     * Turned off) at life. Tatlong query para sa lahat ng row, wala kung walang row.
+     * Spec 356: life = lahat ng araw <= $until (ngayon, o D kung lampas sa ngayon), hindi na <= D. Ibinabalik din ang
+     * pinakahuling araw na may data (report o order) ng mga nabasang ad, hindi bababa sa D: ang "hanggang" ng header.
      *
      * @param  array<string, array>  $ads  ang mga ad na may row sa D-1..D (adsOfDay)
      * @param  array<string, array>  $catalog  ang ad_catalog na nabasa na (catalog)
+     * @return array{0: array, 1: string} [lists, ang huling araw ng lifetime]
      */
-    private function withResults(array $lists, array $ads, array $catalog, string $d, string $prev): array
+    private function withResults(array $lists, array $ads, array $catalog, string $d, string $prev, string $until): array
     {
         // Ang mga ad set ng lahat ng row, at ang mga ad ng row na walang ad_set_id.
         $setIds = [];
@@ -615,7 +621,7 @@ class AdsDailyOutputController extends Controller
             }
         }
         if (! $adIds) {
-            return $lists;
+            return [$lists, $d];
         }
 
         // Ang mga ad ng bawat ad set: ang nasa ad_catalog (lahat ng araw) at ang may row sa D-1..D.
@@ -646,8 +652,16 @@ class AdsDailyOutputController extends Controller
         }
         $adIds = array_map('strval', array_keys($adIds));
 
-        $reports = $this->adReports($adIds, $d, $prev);
-        $orders = $this->adOrders($adIds, $d, $prev);
+        $reports = $this->adReports($adIds, $d, $prev, $until);
+        $orders = $this->adOrders($adIds, $d, $prev, $until);
+        $end = $d;
+        foreach ([$reports, $orders ?? []] as $read) {
+            foreach ($read as $a) {
+                if ($a['last_day'] !== null && $a['last_day'] > $end) {
+                    $end = $a['last_day'];
+                }
+            }
+        }
 
         foreach ($lists as $kind => &$pages) {
             $pre = $kind === 'off' ? 'p_' : 'd_';
@@ -678,7 +692,7 @@ class AdsDailyOutputController extends Controller
                                 $life['orders'] += $sum($orders, 'l_orders', $ad);
                             }
                             foreach ([$reports[$ad]['first_day'] ?? null, $firstStarted[$ad] ?? null] as $f) {
-                                if ($f !== null && $f <= $d && ($first === null || $f < $first)) {
+                                if ($f !== null && $f <= $until && ($first === null || $f < $first)) {
                                     $first = $f;
                                 }
                             }
@@ -697,40 +711,45 @@ class AdsDailyOutputController extends Controller
         }
         unset($pages);
 
-        return $lists;
+        return [$lists, $end];
     }
 
     /**
      * ads_manager_reports ng mga ad, isang grouped query sa ad_id IN (ads_report_adid_idx): spend, messages at
-     * purchases ng D (d_), ng D-1 (p_) at ng lahat ng araw <= D (l_), at ang unang araw nito <= D.
+     * purchases ng D (d_), ng D-1 (p_) at ng lahat ng araw <= $until (l_, spec 356), at ang una at huling araw nito
+     * <= $until.
      *
      * @param  string[]  $adIds
      * @return array<string, array<string, mixed>>
      */
-    private function adReports(array $adIds, string $d, string $prev): array
+    private function adReports(array $adIds, string $d, string $prev, string $until): array
     {
         $sums = [];
         $bindings = [];
-        foreach (['d_' => ['=', $d], 'p_' => ['=', $prev], 'l_' => ['<=', $d]] as $pre => [$op, $day]) {
+        foreach (['d_' => ['=', $d], 'p_' => ['=', $prev], 'l_' => ['<=', $until]] as $pre => [$op, $day]) {
             foreach (['spend' => 'amount_spent_php', 'messages' => 'messaging_conversations_started', 'purchases' => 'purchases'] as $key => $col) {
                 $sums[] = "SUM(CASE WHEN day {$op} ? THEN COALESCE({$col}, 0) ELSE 0 END) AS {$pre}{$key}";
                 $bindings[] = $day;
             }
         }
-        $bindings[] = $d;
+        $bindings[] = $until;
+        $bindings[] = $until;
 
         // FORCE INDEX: with more than 200 ids MySQL estimates from the index statistics and may scan instead; the ad id
         // index is always the right bound here (only the ads of the listed ad sets).
         $rows = DB::table('ads_manager_reports')
             ->when(Schema::hasIndex('ads_manager_reports', self::REPORTS_AD_INDEX), fn ($q) => $q->forceIndex(self::REPORTS_AD_INDEX))
-            ->selectRaw('ad_id, '.implode(', ', $sums).', MIN(CASE WHEN day <= ? THEN day END) AS first_day', $bindings)
+            ->selectRaw('ad_id, '.implode(', ', $sums).', MIN(CASE WHEN day <= ? THEN day END) AS first_day, MAX(CASE WHEN day <= ? THEN day END) AS last_day', $bindings)
             ->whereIn('ad_id', $adIds)
             ->groupBy('ad_id')
             ->get();
 
         $out = [];
         foreach ($rows as $r) {
-            $a = ['first_day' => $r->first_day === null ? null : substr((string) $r->first_day, 0, 10)];
+            $a = [
+                'first_day' => $r->first_day === null ? null : substr((string) $r->first_day, 0, 10),
+                'last_day' => $r->last_day === null ? null : substr((string) $r->last_day, 0, 10),
+            ];
             foreach (['d_', 'p_', 'l_'] as $pre) {
                 $a[$pre.'spend'] = (float) $r->{$pre.'spend'};
                 $a[$pre.'messages'] = (int) $r->{$pre.'messages'};
@@ -744,13 +763,13 @@ class AdsDailyOutputController extends Controller
 
     /**
      * Bilang ng orders ng mga ad (macro_output, lahat ng status), isang grouped query sa botcake_ad_id IN
-     * (macro_output_botcake_ad_id_idx): ng D (d_), ng D-1 (p_) at ng lahat ng ts_date <= D (l_). Ang order na walang ad
-     * id o walang ts_date ay hindi kasama. Null kapag walang macro_output.botcake_ad_id (walang mabilang).
+     * (macro_output_botcake_ad_id_idx): ng D (d_), ng D-1 (p_) at ng lahat ng ts_date <= $until (l_, spec 356), at ang
+     * huling ts_date nito <= $until. Ang order na walang ad id o walang ts_date ay hindi kasama. Null kapag walang macro_output.botcake_ad_id (walang mabilang).
      *
      * @param  string[]  $adIds
-     * @return array<string, array<string, int>>|null
+     * @return array<string, array<string, mixed>>|null
      */
-    private function adOrders(array $adIds, string $d, string $prev): ?array
+    private function adOrders(array $adIds, string $d, string $prev, string $until): ?array
     {
         if (! Schema::hasTable('macro_output') || ! Schema::hasColumn('macro_output', 'botcake_ad_id') || ! Schema::hasColumn('macro_output', 'ts_date')) {
             return null;
@@ -763,14 +782,18 @@ class AdsDailyOutputController extends Controller
             ->selectRaw('botcake_ad_id AS ad_id,
                 SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS d_orders,
                 SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS p_orders,
-                SUM(CASE WHEN ts_date <= ? THEN 1 ELSE 0 END) AS l_orders', [$d, $prev, $d])
+                SUM(CASE WHEN ts_date <= ? THEN 1 ELSE 0 END) AS l_orders,
+                MAX(CASE WHEN ts_date <= ? THEN ts_date END) AS last_day', [$d, $prev, $until, $until])
             ->whereIn('botcake_ad_id', $adIds)
             ->groupBy('botcake_ad_id')
             ->get();
 
         $out = [];
         foreach ($rows as $r) {
-            $out[(string) $r->ad_id] = ['d_orders' => (int) $r->d_orders, 'p_orders' => (int) $r->p_orders, 'l_orders' => (int) $r->l_orders];
+            $out[(string) $r->ad_id] = [
+                'd_orders' => (int) $r->d_orders, 'p_orders' => (int) $r->p_orders, 'l_orders' => (int) $r->l_orders,
+                'last_day' => $r->last_day === null ? null : substr((string) $r->last_day, 0, 10),
+            ];
         }
 
         return $out;
