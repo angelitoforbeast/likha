@@ -132,7 +132,8 @@
     @foreach (Output::KINDS as $kind => $label)
       @php
         $isBudget = str_starts_with($kind, 'budget');
-        // Spec 351: the list's own day (Turned off = D-1, the ads' last spending day); lifetime always ends at D.
+        // Spec 351: the list's own day (Turned off = D-1, the ads' last spending day). Spec 356: lifetime ends at the
+        // latest day with data ($lifeEnd), whatever D is.
         $listDay = \Carbon\Carbon::parse($kind === 'off' ? $prevDay : $day)->format('M j');
       @endphp
       <section data-list="{{ $kind }}">
@@ -155,7 +156,7 @@
                   <th rowspan="2" class="border text-right">Spend kahapon</th>
                   <th rowspan="2" class="border text-right">Spend ngayon</th>
                   {{-- Amendment 352-1: one group; each cell has the Araw value, and the Lifetime value under it (gray). --}}
-                  <th colspan="7" class="border text-center bg-sky-100" data-group="day-life">Araw <span class="text-xs font-normal text-gray-600">({{ $listDay }})</span> / <span class="do-life-label">Lifetime <span class="text-xs font-normal">(hanggang {{ \Carbon\Carbon::parse($day)->format('M j') }})</span></span></th>
+                  <th colspan="7" class="border text-center bg-sky-100" data-group="day-life">Araw <span class="text-xs font-normal text-gray-600">({{ $listDay }})</span> / <span class="do-life-label">Lifetime <span class="text-xs font-normal">(hanggang {{ \Carbon\Carbon::parse($lifeEnd)->format('M j') }})</span></span></th>
                 </tr>
                 <tr>
                   @foreach ($resultCols as $col => [$colLabel, $tip])
@@ -244,7 +245,7 @@
     @endforeach
 
     {{-- Spec 351 S-351.5 --}}
-    <p class="text-xs text-gray-600" data-test="orders-note"><b>Orders</b>: Orders are counted by the ad id on the order, which has been recorded since 2026-10-17. For ads that ran before that, lifetime orders are low and lifetime CPP (Orders) is high. Orders without an ad id are not in any row. <b>CPP (Orders)</b> = spend ÷ orders (all statuses); <b>CPP (Meta)</b> = spend ÷ purchases (Meta); <b>CPM</b> = spend ÷ messages. <b>Araw</b> = the list's own day (Turned off: the day before); <b>Lifetime</b> = every day of the ad set up to {{ \Carbon\Carbon::parse($day)->format('M j') }}, for all its ads.</p>
+    <p class="text-xs text-gray-600" data-test="orders-note"><b>Orders</b>: Orders are counted by the ad id on the order, which has been recorded since 2026-10-17. For ads that ran before that, lifetime orders are low and lifetime CPP (Orders) is high. Orders without an ad id are not in any row. <b>CPP (Orders)</b> = spend ÷ orders (all statuses); <b>CPP (Meta)</b> = spend ÷ purchases (Meta); <b>CPM</b> = spend ÷ messages. <b>Araw</b> = the list's own day (Turned off: the day before); <b>Lifetime</b> = every day of the ad set up to {{ \Carbon\Carbon::parse($lifeEnd)->format('M j') }} (the latest day with data), for all its ads.</p>
 
     @include('ads_manager._creative_preview_modal')
   </div>

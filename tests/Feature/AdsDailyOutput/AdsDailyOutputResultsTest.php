@@ -39,7 +39,7 @@ class AdsDailyOutputResultsTest extends AdsDailyOutputTestCase
         $this->report('2026-11-01', 'Page Kettle', self::KETTLE, self::KSET, 'k1', 100, null, null, 10, 1);
         $this->report($p, 'Page Kettle', self::KETTLE, self::KSET, 'k1', 0, null, null, 0, 0);
         $this->report($d, 'Page Kettle', self::KETTLE, self::KSET, 'k1', 200, null, null, 20, 2);
-        $this->report('2026-11-13', 'Page Kettle', self::KETTLE, self::KSET, 'k1', 999, null, null, 99, 9); // after D
+        $this->report('2026-11-13', 'Page Kettle', self::KETTLE, self::KSET, 'k1', 999, null, null, 99, 9); // after D and today (spec 356: never counted)
         $this->report($p, 'Page Kettle', self::KETTLE, self::KSET, 'k2', 50, null, null, 5, 0);
         $this->report($d, 'Page Kettle', self::KETTLE, self::KSET, 'k2', 60, null, null, 6, 2);
         $this->report('2026-11-04', 'Page Kettle', self::KETTLE, self::KSET, 'k3', 0, null, null, 0, 0);
@@ -69,7 +69,7 @@ class AdsDailyOutputResultsTest extends AdsDailyOutputTestCase
         $this->orders($d, 'k1', 2);
         $this->orders($d, 'k2', 1, 'RETURNED');
         $this->orders('2026-11-05', 'k3', 1, 'CANCELLED');
-        $this->orders('2026-11-13', 'k1', 5);      // after D: never counted
+        $this->orders('2026-11-13', 'k1', 5);      // after D and today: never counted
         $this->orders($d, null, 3);                 // no ad id: in no row
         $this->orders($d, '', 2);                   // empty ad id: in no row
         $this->orders($d, 'z9', 4);                 // another ad set
@@ -173,7 +173,7 @@ class AdsDailyOutputResultsTest extends AdsDailyOutputTestCase
 
         $response = $this->open();
         $kettle = $this->row($response, 'on', 'Page Kettle', self::KETTLE[1]);
-        $this->assertSame(3, $kettle['day']['orders']);   // 2 (k1) + 1 (k2), not the 3 + 2 without an ad id, 4 of z9, 5 after D
+        $this->assertSame(3, $kettle['day']['orders']);   // 2 (k1) + 1 (k2), not the 3 + 2 without an ad id, 4 of z9, 5 after today
         $this->assertSame(4, $kettle['life']['orders']);  // + k3's on 11-05, not the undated one
 
         // The other ad set has its own orders (it isn't listed today, so open the day it is new).
@@ -289,7 +289,8 @@ class AdsDailyOutputResultsTest extends AdsDailyOutputTestCase
         $this->assertStringNotContainsString('Incepxion', strip_tags($section));
     }
 
-    public function test_S3_the_same_page_for_a_day_in_the_past_ends_the_lifetime_at_that_day(): void
+    /** Spec 356 changed this case: the lifetime of a past day's page runs to the latest day with data, not to that day. */
+    public function test_S3_the_same_page_for_a_day_in_the_past_counts_the_lifetime_to_the_latest_day(): void
     {
         $this->seedSets();
 
@@ -301,9 +302,10 @@ class AdsDailyOutputResultsTest extends AdsDailyOutputTestCase
         $this->assertSame(['k1', 'k2', 'k3'], $r['set_ads']);
         $this->assertSame('2026-11-05', $r['day']['on']);
         $this->assertSame([40.0, 4, 1, 1], [$r['day']['spend'], $r['day']['messages'], $r['day']['orders'], $r['day']['purchases']]);
-        // Lifetime to 11-05 only: k1's 11-01 row and k3; nothing of 11-11, 11-12 or 11-13.
-        $this->assertSame([140.0, 14, 1, 2], [$r['life']['spend'], $r['life']['messages'], $r['life']['orders'], $r['life']['purchases']]);
-        $this->assertSame('(hanggang Nov 5)', preg_match('#\(hanggang Nov 5\)#', $response->getContent(), $m) ? $m[0] : null);
+        // Lifetime to the latest day with data (today, 11-12): the same as on today's page; nothing of 11-13 (after today).
+        $this->assertSame([450.0, 45, 4, 6], [$r['life']['spend'], $r['life']['messages'], $r['life']['orders'], $r['life']['purchases']]);
+        $this->assertSame('(hanggang Nov 12)', preg_match('#\(hanggang Nov 12\)#', $response->getContent(), $m) ? $m[0] : null);
+        $this->assertDoesNotMatchRegularExpression('#\(hanggang Nov 5\)#', $response->getContent());
     }
 
     public function test_S7_the_existing_lists_and_tiles_are_the_same_with_the_new_columns(): void
