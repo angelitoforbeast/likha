@@ -10,7 +10,7 @@ use InvalidArgumentException;
  */
 class FlowGraph
 {
-    public const TYPES = ['start', 'condition', 'condition_set', 'send', 'set', 'ai', 'clear_ai', 'sheet', 'encode_order', 'upload_macro', 'encode_macro', 'sequence', 'webhook', 'end'];
+    public const TYPES = ['start', 'condition', 'condition_set', 'send', 'set', 'ai', 'clear_ai', 'sheet', 'encode_order', 'upload_macro', 'encode_macro', 'sequence', 'webhook', 'get_row', 'insert_row', 'update_row', 'upsert_row', 'end'];
 
     /** Ang mga cell A..H ng Encode order (ang I ay status, laging blangko): ang pangalan sa config. */
     public const ENCODE_FIELDS = ['date', 'page', 'name', 'phone', 'input', 'shop', 'extracted', 'price'];
@@ -62,6 +62,9 @@ class FlowGraph
             'ai' => ['success', 'failed'],
             'sheet', 'encode_order', 'upload_macro', 'webhook' => ['next', 'failed'],
             'encode_macro' => !empty($config['wait_result']) ? ['next', 'timeout', 'failed'] : ['next', 'failed'],
+            // Spec 355: Get row tells found, not found and a failed source apart (an outage is never "no such row").
+            'get_row' => ['found', 'not_found', 'failed'],
+            'insert_row', 'update_row', 'upsert_row' => ['next', 'failed'],
             default => [],
         };
     }
@@ -140,6 +143,8 @@ class FlowGraph
             ];
         }
         if ($starts !== 1) throw new InvalidArgumentException('A flow has exactly one Start.');
+        // Spec 355: a table step's columns against the CEO's allowlist (our tables) or the API's mapping, on every save.
+        foreach ($nodes as $n) if (isset(TableStep::TYPES[$n['type']])) app(TableStep::class)->saveProblem($n);
 
         $edges = [];
         $seen = [];
@@ -232,6 +237,10 @@ class FlowGraph
             ] + (!empty($c['wait_result']) ? ['wait_result' => true, 'max_wait' => \App\Services\OrderEncode\EncodeWait::seconds($c)] : []),
             // Spec 321: ang destination lang (telesms o d<8 hex>); ang URL at ang key ay nasa destination, hindi sa graph.
             'webhook' => ['destination' => WebhookDestinations::cleanId($c['destination'] ?? '')],
+            // Spec 355: the source by id only (its link, key and sheet are in the source, not in the graph), the columns by name.
+            'get_row' => self::tableFind($c) + ['save' => self::tableRows($c['save'] ?? [], 'field')],
+            'insert_row' => ['source' => TableSources::cleanId($c['source'] ?? ''), 'values' => self::tableRows($c['values'] ?? [], 'value')],
+            'update_row', 'upsert_row' => self::tableFind($c) + ['values' => self::tableRows($c['values'] ?? [], 'value'), 'empty' => ($c['empty'] ?? '') === 'clear' ? 'clear' : 'skip'],
             // sequence_id 0 = lahat (unsubscribe lang)
             'sequence' => [
                 'action' => ($c['action'] ?? '') === 'unsubscribe' ? 'unsubscribe' : 'subscribe',
@@ -338,6 +347,7 @@ class FlowGraph
                 if ($dest === '') return 'Webhook step ' . $n['id'] . ' needs a destination.';
                 if (app(WebhookDestinations::class)->find($dest) === null) return 'Webhook step ' . $n['id'] . ' posts to a destination that no longer exists: pick another one.';
             }
+            if (isset(TableStep::TYPES[$n['type'] ?? '']) && ($p = self::tableProblems(['nodes' => [$n]]))) return $p[0];
             if (($n['type'] ?? '') !== 'encode_order') continue;
             $c = (array) ($n['config'] ?? []);
             if ((($c['on_failure'] ?? 'sheet') === 'sheet' || !empty($c['also_sheet'])) && self::spreadsheetId((string) ($c['sheet'] ?? '')) === null) {
@@ -443,6 +453,58 @@ class FlowGraph
         }
 
         return null;
+    }
+
+    /** Spec 355: the source, the column and value to find the row by, and the many-matches and match options. */
+    private static function tableFind(array $c): array
+    {
+        $text = fn ($v, int $max = self::MAX_TEXT) => mb_substr(is_scalar($v) ? (string) $v : '', 0, $max);
+
+        return ['source' => TableSources::cleanId($c['source'] ?? ''), 'column' => $text($c['column'] ?? '', 100), 'value' => $text($c['value'] ?? ''),
+            'pick' => array_key_exists($c['pick'] ?? '', TableStep::PICKS) ? $c['pick'] : 'newest', 'match' => ($c['match'] ?? '') === 'loose' ? 'loose' : 'exact'];
+    }
+
+    /**
+     * Spec 355: the rows of a table step, {column, value} (Insert, Update, Upsert) or {column, field} (Get row's saves): text
+     * only, at most MAX_COLUMNS. A field is a customer field name (ChatbotVars::norm).
+     */
+    private static function tableRows(mixed $rows, string $second): array
+    {
+        $out = [];
+        foreach (array_slice(array_values(array_filter(is_array($rows) ? $rows : [], 'is_array')), 0, self::MAX_COLUMNS) as $r) {
+            $column = mb_substr(is_scalar($r['column'] ?? null) ? (string) $r['column'] : '', 0, 100);
+            $v = is_scalar($r[$second] ?? null) ? (string) $r[$second] : '';
+            $out[] = ['column' => $column, $second => $second === 'field' ? ChatbotVars::norm($v) : mb_substr($v, 0, self::MAX_TEXT)];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Spec 355: what a table step still lacks (for Publish, and named after a draft save): a source, a column, a value, a
+     * row's column or field. @return array<int, string>
+     */
+    public static function tableProblems(array $graph): array
+    {
+        $out = [];
+        foreach ($graph['nodes'] ?? [] as $n) {
+            if (!isset(TableStep::TYPES[$n['type'] ?? ''])) continue;
+            $c = (array) ($n['config'] ?? []);
+            $step = TableStep::TYPES[$n['type']] . ' step ' . $n['id'];
+            if (($c['source'] ?? '') === '') { $out[] = $step . ' needs a source.'; continue; }
+            if (app(TableSources::class)->find((string) $c['source']) === null) { $out[] = $step . ' uses a source that no longer exists: pick another one.'; continue; }
+            if ($n['type'] !== 'insert_row' && trim((string) ($c['column'] ?? '')) === '') $out[] = $step . ' needs a column to find the row by.';
+            if ($n['type'] !== 'insert_row' && trim((string) ($c['value'] ?? '')) === '') $out[] = $step . ' needs a value to look for.';
+            $second = $n['type'] === 'get_row' ? 'field' : 'value';
+            $rows = (array) ($c[$n['type'] === 'get_row' ? 'save' : 'values'] ?? []);
+            foreach (array_values($rows) as $i => $r) {
+                if (($r['column'] ?? '') === '') $out[] = $step . ', row ' . ($i + 1) . ': pick a column.';
+                elseif ($second === 'field' && ($r['field'] ?? '') === '') $out[] = $step . ', row ' . ($i + 1) . ': name the customer field to save into.';
+            }
+            if ($n['type'] !== 'get_row' && !$rows) $out[] = $step . ' needs at least one column to write.';
+        }
+
+        return $out;
     }
 
     /** Isang https:// na link na buo (walang variable): ang link ng button. */

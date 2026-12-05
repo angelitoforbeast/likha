@@ -20,7 +20,12 @@ class ChatbotSheet
     public const MAX_HEADERS = 100;
     public const MAX_TABS = 200;
 
+    /** Spec 355: the table steps' calls (rows(), setCells(), appendRow()) wait at most this long; the older calls are unchanged. */
+    public const CALL_TIMEOUT = 8;
+    public const CONNECT_TIMEOUT = 5;
+
     private ?Sheets $service = null;
+    private ?Sheets $limited = null;
 
     protected function service(): Sheets
     {
@@ -33,6 +38,79 @@ class ChatbotSheet
         $client->setAccessType('offline');
 
         return $this->service = new Sheets($client);
+    }
+
+    /** The same client with the table steps' limits (8 s a call, 5 s to connect, no redirect). */
+    protected function limitedService(): Sheets
+    {
+        if ($this->limited) return $this->limited;
+
+        $client = new GoogleClient();
+        $client->setApplicationName('Likha Chatbot');
+        $client->setScopes([Sheets::SPREADSHEETS]);
+        $client->setAuthConfig(storage_path('app/credentials.json'));
+        $client->setAccessType('offline');
+        $client->setHttpClient(new \GuzzleHttp\Client(['base_uri' => $client->getConfig('base_path'), 'timeout' => self::CALL_TIMEOUT, 'connect_timeout' => self::CONNECT_TIMEOUT, 'allow_redirects' => false, 'http_errors' => false]));
+
+        return $this->limited = new Sheets($client);
+    }
+
+    /**
+     * Spec 355: the first $max rows of the tab as shown in the sheet (FORMATTED_VALUE: a 0917 stays 0917, a date and
+     * 1,200.50 stay as written), row 1 first. Throws when Google refuses or does not answer.
+     * @return array<int, array<int, string>>
+     */
+    public function rows(string $spreadsheetId, string $tab, int $max): array
+    {
+        return array_map(fn ($r) => array_map(fn ($v) => is_scalar($v) ? (string) $v : '', is_array($r) ? array_values($r) : []),
+            array_slice(array_values($this->fetchRows($spreadsheetId, $tab, $max)), 0, $max));
+    }
+
+    /**
+     * Spec 355: write these cells of one row (['C12' => 'text', ...]) in one call. USER_ENTERED, so a cell must already have
+     * its apostrophe (ChatbotVars::sheetCell). Throws when Google refuses or does not answer.
+     * @param array<string, string> $cells
+     */
+    public function setCells(string $spreadsheetId, string $tab, array $cells): void
+    {
+        $this->pushCells($spreadsheetId, $tab, $cells);
+    }
+
+    /** Spec 355: one row at the end of the tab, with the table steps' limits. @return ?string the updatedRange */
+    public function appendRow(string $spreadsheetId, string $tab, array $row)
+    {
+        return $this->pushAppend($spreadsheetId, $tab, $row);
+    }
+
+    /** @return array<int, mixed> */
+    protected function fetchRows(string $spreadsheetId, string $tab, int $max): array
+    {
+        return (array) $this->limitedService()->spreadsheets_values->get($spreadsheetId, self::quote($tab) . '!1:' . max(1, $max),
+            ['valueRenderOption' => 'FORMATTED_VALUE', 'majorDimension' => 'ROWS'])->getValues();
+    }
+
+    protected function pushCells(string $spreadsheetId, string $tab, array $cells): void
+    {
+        $data = [];
+        foreach ($cells as $cell => $value) $data[] = new ValueRange(['range' => self::quote($tab) . '!' . $cell, 'values' => [[$value]]]);
+        $this->limitedService()->spreadsheets_values->batchUpdate($spreadsheetId, new \Google\Service\Sheets\BatchUpdateValuesRequest(['valueInputOption' => 'USER_ENTERED', 'data' => $data]));
+    }
+
+    protected function pushAppend(string $spreadsheetId, string $tab, array $row)
+    {
+        $res = $this->limitedService()->spreadsheets_values->append($spreadsheetId, self::quote($tab) . '!A1',
+            new ValueRange(['values' => [array_values($row)]]),
+            ['valueInputOption' => 'USER_ENTERED', 'insertDataOption' => 'INSERT_ROWS']);
+
+        return $res->getUpdates()?->getUpdatedRange();
+    }
+
+    /** Spec 355: row 1 of the tab, always read now (the editor's list uses headers(), cached 5 minutes). @return array<int, string> */
+    public function freshHeaders(string $spreadsheetId, string $tab): array
+    {
+        $rows = $this->rows($spreadsheetId, $tab, 1);
+
+        return array_slice($rows[0] ?? [], 0, self::MAX_HEADERS);
     }
 
     /**

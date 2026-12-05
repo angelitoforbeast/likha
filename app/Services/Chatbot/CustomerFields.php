@@ -96,7 +96,8 @@ class CustomerFields
     {
         foreach (array_keys($this->values) as $key) {
             // Ang ad group ng bawat sequence (AdGroups::SEQ_PIN) ay naiiwan din: hindi lumilipat ang sequence sa gitna.
-            if (!in_array($key, [self::LAST_CHAT, self::LAST_MESSAGE_AT, self::BOT_PAUSED, self::TEST_HISTORY, self::AI_SINCE, CustomerReach::KEY], true)
+            // Ang mga naisulat ng table steps (TableStep::WRITES, spec 355) ay naiiwan: hindi na nauulit ang sulat ng takbo.
+            if (!in_array($key, [self::LAST_CHAT, self::LAST_MESSAGE_AT, self::BOT_PAUSED, self::TEST_HISTORY, self::AI_SINCE, CustomerReach::KEY, TableStep::WRITES], true)
                 && !str_starts_with((string) $key, AdGroups::SEQ_PIN)) $this->clear((string) $key);
         }
     }

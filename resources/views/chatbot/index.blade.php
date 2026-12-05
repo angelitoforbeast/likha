@@ -120,6 +120,8 @@
         @if(\App\Http\Controllers\ChatbotAiKeyController::allowed())<a href="{{ route('chatbot.ai-keys') }}" class="cb-btn">AI keys</a>@endif
         {{-- Ang mga destination ng Webhook step (spec 321): CEO lang din. --}}
         @if(\App\Http\Controllers\ChatbotWebhookController::allowed())<a href="{{ route('chatbot.webhooks') }}" class="cb-btn">Webhooks</a>@endif
+        {{-- Ang mga setting ng table steps (spec 355): CEO lang din. --}}
+        @if(\App\Http\Controllers\ChatbotTableStepsController::allowed())<a href="{{ route('chatbot.table-steps') }}" class="cb-btn">Table steps</a>@endif
         @if($canSetUp)<button id="add-page" type="button" class="cb-btn cb-btn-primary">+ Page</button>@endif
         {{-- Paste: ang Edit ng bawat page (may paste box), o Ctrl/Cmd+V sa napiling cell ng grid. --}}
         <label class="flex items-center gap-1 text-xs"><input id="f-blanks" type="checkbox"> Paste blanks as empty</label>

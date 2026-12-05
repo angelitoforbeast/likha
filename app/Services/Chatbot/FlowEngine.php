@@ -192,6 +192,8 @@ class FlowEngine
             'sequence' => $this->sequence($node, $c, $run),
             // Spec 321: ipinapadala ang order row ng takbo sa isang webhook (TeleSMS o naka-save na destination).
             'webhook' => app(FlowWebhook::class)->run($run, $node['id'], $c),
+            // Spec 355: Get row, Insert row, Update row and Upsert on a saved source (sheet, our table or API).
+            'get_row', 'insert_row', 'update_row', 'upsert_row' => app(TableStep::class)->run($run, $node['id'], $node['type'], $c),
             default => ['port' => null],
         };
     }

@@ -199,7 +199,7 @@ class ConditionSetGraphTest extends ChatblastTestCase
     {
         $f = json_decode(file_get_contents(__DIR__ . '/fixtures/328/existing-boxes.json'), true, 512, JSON_THROW_ON_ERROR);
         $types = array_column($f['input']['nodes'], 'type');
-        $this->assertSame([], array_values(array_diff(FlowGraph::TYPES, $types, ['condition_set'])), 'every existing type is in the fixture');
+        $this->assertSame([], array_values(array_diff(FlowGraph::TYPES, $types, ['condition_set', 'get_row', 'insert_row', 'update_row', 'upsert_row'])), 'every existing type is in the fixture');
 
         $clean = FlowGraph::clean($f['input']);
         $this->assertSame($f['clean'], json_encode($clean));

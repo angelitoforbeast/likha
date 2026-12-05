@@ -53,7 +53,7 @@
     #minimap { position: absolute; right: 8px; bottom: 8px; width: 180px; height: 120px; background: rgb(255 255 255 / .92); border: 1px solid #cbd5e1; border-radius: 8px; cursor: pointer; touch-action: none; }
     @media (max-width: 640px) { #minimap { width: 120px; height: 80px; } }
     .t-start .nd-h { background: #ecfdf5; } .t-condition .nd-h { background: #fef3c7; } .t-condition_set .nd-h { background: #fef3c7; } .t-send .nd-h { background: #eff6ff; }
-    .t-set .nd-h { background: #f5f3ff; } .t-ai .nd-h { background: #fdf2f8; } .t-clear_ai .nd-h { background: #fff1f2; } .t-sheet .nd-h { background: #f0fdf4; } .t-encode_order .nd-h { background: #ecfeff; } .t-upload_macro .nd-h { background: #ecfeff; } .t-encode_macro .nd-h { background: #cffafe; } .t-webhook .nd-h { background: #fef9c3; } .t-end .nd-h { background: #f1f5f9; }
+    .t-set .nd-h { background: #f5f3ff; } .t-ai .nd-h { background: #fdf2f8; } .t-clear_ai .nd-h { background: #fff1f2; } .t-sheet .nd-h { background: #f0fdf4; } .t-encode_order .nd-h { background: #ecfeff; } .t-upload_macro .nd-h { background: #ecfeff; } .t-encode_macro .nd-h { background: #cffafe; } .t-webhook .nd-h { background: #fef9c3; } .t-get_row .nd-h, .t-insert_row .nd-h, .t-update_row .nd-h, .t-upsert_row .nd-h { background: #e0f2fe; } .t-end .nd-h { background: #f1f5f9; }
 </style>
 @endpush
 
@@ -67,7 +67,8 @@
      data-sheet-url="{{ route('chatbot.sheet.info') }}" data-sheet-customers-url="{{ route('chatbot.flows.sheet-customers', $flow->id) }}"
      data-sheet-preview-url="{{ route('chatbot.flows.sheet-preview', $flow->id) }}" data-max-columns="{{ \App\Services\Chatbot\FlowGraph::MAX_COLUMNS }}"
      data-encode-models="{{ json_encode($encodeModels) }}" data-encode-url="{{ \Illuminate\Support\Facades\Route::has('order-encode.index') ? route('order-encode.index') : '' }}"
-     data-text-only-pages="{{ json_encode($textOnlyPages) }}">
+     data-text-only-pages="{{ json_encode($textOnlyPages) }}" data-table-columns-url="{{ route('chatbot.table-sources.columns', 'SOURCE') }}"
+     data-table-steps-url="{{ \App\Http\Controllers\ChatbotTableStepsController::allowed() ? route('chatbot.table-steps') : '' }}">
     <div id="old-script" class="mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert"></div>
     {{-- Ang draft: ang mga pagbabago ay hindi live hanggang Publish. --}}
     <div class="mb-2 flex flex-wrap items-center gap-2 text-sm">
@@ -114,6 +115,11 @@
         <button type="button" class="cb-btn cb-btn-sm" data-add="upload_macro" title="Saves the order to the orders (macro output) first: a new row (Insert) or the open row of the customer (Update).">Upload to macro</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="encode_macro" title="Encodes the order row in the background (the row Upload to macro saved, or the customer's open row) and goes on at once. Read the result later with the order_* variables.">Encode order</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="webhook" title="Posts the order row of this run to a webhook: TeleSMS, or a destination saved on Webhooks.">Webhook</button>
+        {{-- Spec 355: ang mga table step, sa isang source na inayos ng CEO sa Table steps. --}}
+        <button type="button" class="cb-btn cb-btn-sm" data-add="get_row" title="Finds one row (a sheet, our table or an API) and saves its columns into the customer's fields: found, not found or failed.">Get row</button>
+        <button type="button" class="cb-btn cb-btn-sm" data-add="insert_row" title="Adds one row to a source.">Insert row</button>
+        <button type="button" class="cb-btn cb-btn-sm" data-add="update_row" title="Changes the chosen cells of one row found by a column.">Update row</button>
+        <button type="button" class="cb-btn cb-btn-sm" data-add="upsert_row" title="Updates the row found by a key column, or adds it when there is none.">Upsert</button>
         {{-- Walang button para sa lumang Encode order (encode_order): tumatakbo at nae-edit pa sa mga naka-save na flow, pero hindi na idinadagdag. --}}
         <button type="button" class="cb-btn cb-btn-sm" data-add="sequence">Sequence</button>
         <button type="button" class="cb-btn cb-btn-sm" data-add="end">End</button>
@@ -203,9 +209,9 @@
     const cv = $('cv'), world = $('world'), svg = $('wires');
     const W = 220, NS = 'http://www.w3.org/2000/svg';
     const OPEN = String.fromCharCode(123, 123), CLOSE = String.fromCharCode(125, 125); // hindi isinusulat nang buo: may sariling echo ang Blade
-    const LABEL = {start: 'Start', condition: 'Condition', condition_set: 'Condition + Set field', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', webhook: 'Webhook', sequence: 'Sequence', end: 'End'};
-    const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', set: 'field set', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)'};
-    let graph = {nodes: [], edges: []}, variables = [], variableGroups = [], rules = {}, sequences = [], webhooks = [];
+    const LABEL = {start: 'Start', condition: 'Condition', condition_set: 'Condition + Set field', send: 'Send message', set: 'Set field', ai: 'AI', clear_ai: 'Clear AI memory', sheet: 'Google Sheet', encode_order: 'Encode order (legacy)', upload_macro: 'Upload to macro', encode_macro: 'Encode order', webhook: 'Webhook', get_row: 'Get row', insert_row: 'Insert row', update_row: 'Update row', upsert_row: 'Upsert', sequence: 'Sequence', end: 'End'};
+    const PORT_LABEL = {next: 'next', continue: 'continue', reply: 'reply', skipped: 'skipped (no reply in time)', set: 'field set', no: 'no match', success: 'success', failed: 'failed', timeout: 'timeout (no result in time)', found: 'found', not_found: 'not found'};
+    let graph = {nodes: [], edges: []}, variables = [], variableGroups = [], rules = {}, sequences = [], webhooks = [], tableSources = [];
     let view = {x: 40, y: 40, z: 1}, selWire = null, saveTimer = null, lastField = null;
     // Ang draft: version (para sa check ng dalawang nag-e-edit), kalagayan, at kung may lokal na pagbabagong hindi pa naise-save.
     let version = 0, state = 'published', pages = [], dirty = false, conflict = false, leaving = false, pending = Promise.resolve();
@@ -235,6 +241,8 @@
             case 'ai': return ['success', 'failed'];
             case 'sheet': case 'encode_order': case 'upload_macro': case 'webhook': return ['next', 'failed'];
             case 'encode_macro': return ['next', ...(c.wait_result ? ['timeout'] : []), 'failed'];
+            case 'get_row': return ['found', 'not_found', 'failed'];
+            case 'insert_row': case 'update_row': case 'upsert_row': return ['next', 'failed'];
             default: return [];
         }
     }
@@ -269,6 +277,7 @@
                 const d = webhooks.find(x => x.id === c.destination);
                 return c.destination ? (d ? 'Posts the order to ' + d.name + ' (' + d.format + ')' : 'Posts to a deleted destination') : 'Pick a destination';
             }
+            case 'get_row': case 'insert_row': case 'update_row': case 'upsert_row': return tableSummary(n.type, c);
             case 'condition': return (c.rows || []).length ? '' : 'Add rows to check';
             case 'condition_set': return ChatbotButtons.rowSummary(c.rows);
             default: return '';
@@ -586,7 +595,10 @@
         clear_ai: {fields: []}, sheet: {sheet: '', tab: '', columns: []},
         encode_order: {date: '', page: '', name: '', phone: '', input: '', shop: '', extracted: '', price: '', also_sheet: false, sheet: '', tab: '', on_failure: 'sheet'},
         upload_macro: {date: '', page: '', name: '', phone: '', input: '', shop: '', extracted: '', price: '', ad_id: OPEN + 'ad_id' + CLOSE, mode: 'insert', if_not_found: 'insert', counts_order: true},
-        encode_macro: {astra: true}, webhook: {destination: ''}, sequence: {action: 'subscribe', sequence_id: 0}, end: {},
+        encode_macro: {astra: true}, webhook: {destination: ''},
+        get_row: {source: '', column: '', value: '', pick: 'newest', match: 'exact', save: [{column: '', field: ''}]}, insert_row: {source: '', values: [{column: '', value: ''}]},
+        update_row: {source: '', column: '', value: '', pick: 'newest', match: 'exact', values: [{column: '', value: ''}], empty: 'skip'},
+        upsert_row: {source: '', column: '', value: '', pick: 'newest', match: 'exact', values: [{column: '', value: ''}], empty: 'skip'}, sequence: {action: 'subscribe', sequence_id: 0}, end: {},
     };
     document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
         const next = 1 + Math.max(0, ...graph.nodes.map(n => parseInt(n.id.slice(1), 10) || 0));
@@ -842,6 +854,7 @@
         if (n.type === 'upload_macro') uploadForm(c, body);
         if (n.type === 'encode_macro') encodeMacroForm(c, body);
         if (n.type === 'webhook') webhookForm(c, body);
+        if (['get_row', 'insert_row', 'update_row', 'upsert_row'].includes(n.type)) tableForm(n, c, body);
         if (n.type === 'sequence') {
             const pick = el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'});
             const fill = () => {
@@ -1086,6 +1099,90 @@
         body.append(el('p', {class: 'text-xs text-slate-500', text: 'next: posted, or nothing to post (no order row, or posted before). failed: the post failed or was refused, or the destination was deleted. TeleSMS posts through the same send as the automatic TeleSMS calls, so an order is called once whichever comes first; on a page whose telesms.order_calls is off only this step posts it. Place it after Encode order with "Wait for the result" to post the encoded address. The Test tab never posts: it shows the order and the fields it would send.'}));
         body.append(el('p', {class: 'text-xs text-slate-500', text: 'Destinations (link, key, format) are added on Chatbot → Page settings → Webhooks, by the CEO.'}));
     }
+    // ---- Table steps (spec 355): ang source lang ang pinipili (ang link, key at sheet ay nasa Table steps, CEO); ang mga column ay ang pinapayagan lang ----
+    const TABLE_HELP = {
+        get_row: 'found: a row matched; its chosen columns are saved into the customer\'s fields. not_found: no row matched, or the value is empty (nothing is read, the fields stay as they are). failed: the source did not answer or refused (an outage is never "no such row"). In Test it really reads, into the test customer\'s fields.',
+        insert_row: 'next: the row was added. failed: the source refused or did not answer. A retry of the same run adds nothing twice. In Test nothing is written: it says what it would insert.',
+        update_row: 'next: the chosen cells of one row changed (the others stay). failed: no row found, more rows than the step allows, or the source failed. An empty value to look for writes nothing. On an API source, the API chooses the row. In Test nothing is written.',
+        upsert_row: 'next: the row found by the key was updated, or a new row with the key was added (the run says which). failed: the key is empty or the source failed. On our tables the key matches exactly. On an API source, the API chooses the row. In Test nothing is written.',
+    };
+    function tableSummary(type, c) {
+        const s = tableSources.find(x => x.id === c.source);
+        if (!c.source) return 'Pick a source';
+        if (!s) return '⚠ Source missing: pick another one';
+        const find = c.column ? c.column + ' = ' + (c.value || '?') : 'pick a column';
+        const cols = (type === 'get_row' ? c.save || [] : c.values || []).map(r => r.column).filter(Boolean);
+        if (type === 'get_row') return 'Find in ' + s.name + ': ' + find + (cols.length ? '\nsaves ' + cols.join(', ') : '');
+        if (type === 'insert_row') return 'Insert into ' + s.name + (cols.length ? ': ' + cols.join(', ') : '');
+        return (type === 'upsert_row' ? 'Upsert in ' : 'Update in ') + s.name + ': ' + find + (cols.length ? '\nsets ' + cols.join(', ') : '');
+    }
+    function tableForm(n, c, body) {
+        const select = (opts, value, set, aria) => {
+            const known = opts.some(([v]) => v === (value || ''));
+            const all = known || !value ? opts : opts.concat([[value, value + ' (not allowed or not found)']]);
+            return bind(el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm', 'aria-label': aria}, all.map(([v, t]) => el('option', {value: v, text: t, selected: v === (value || '')}))), set);
+        };
+        const opts = list => [['', '— Pick a column —']].concat((list || []).map(x => [x, x]));
+        let cols = null, colsNote = el('p', {class: 'text-xs text-slate-500'});
+        const box = el('div', {class: 'space-y-3'});
+        const draw = () => {
+            const s = tableSources.find(x => x.id === c.source);
+            const parts = [];
+            if (c.source && !s) parts.push(el('p', {class: 'rounded-md bg-red-50 px-2 py-1 text-xs text-red-800', role: 'alert', text: 'This source was deleted: the step goes to failed with "Source missing". Pick another one.'}));
+            if (!s) { box.replaceChildren(...parts); return; }
+            const read = cols ? cols.read : [], write = cols ? cols.write : [], lookup = cols ? cols.lookup : [];
+            if (n.type !== 'insert_row') {
+                parts.push(el('div', {class: 'grid gap-2 sm:grid-cols-3'}, [
+                    label(n.type === 'upsert_row' ? 'Key column' : 'Find the row where', select(opts(n.type === 'upsert_row' ? lookup.filter(x => write.includes(x)) : lookup), c.column, v => c.column = v, 'Column to find the row by')),
+                    label('equals (variables allowed)', bind(input({list: listId, maxlength: 2000, placeholder: 'e.g. ' + OPEN + 'waybill' + CLOSE}, c.value), v => c.value = v)),
+                    label('Match', select(Object.entries(n.type === 'upsert_row' && s.kind === 'table' ? {exact: 'Exact'} : {exact: 'Exact', loose: 'Ignore case and extra spaces'}), c.match || 'exact', v => c.match = v, 'Match')),
+                ]));
+                if (s.kind !== 'api' || n.type === 'get_row') parts.push(label('When more than one row matches, use', select(Object.entries({newest: 'The newest (last) row', oldest: 'The oldest (first) row', error: 'None: go to failed'}), c.pick || 'newest', v => c.pick = v, 'Many matches')));
+            }
+            if (n.type === 'get_row') {
+                const make = (r, i) => el('div', {class: 'grid gap-2 sm:grid-cols-2'}, [
+                    label('Column', select(opts(read), r.column, v => r.column = v, 'Column to save')),
+                    label('Save into customer field', bind(input({list: listId, maxlength: 100, placeholder: 'e.g. order status'}, r.field), v => r.field = v)),
+                ]);
+                make.blank = () => ({column: '', field: ''});
+                parts.push(el('p', {class: 'text-xs text-slate-500', text: 'Save these columns of the row (optional; with none, the step only tells found from not found):'}), rowsEditor(c.save = c.save || [], make, 50, '+ Column'));
+            } else {
+                const make = (r, i) => el('div', {class: 'grid gap-2 sm:grid-cols-2'}, [
+                    label('Column', select(opts(write), r.column, v => r.column = v, 'Column to write')),
+                    label('Value (variables allowed)', bind(input({list: listId, maxlength: 2000}, r.value), v => r.value = v)),
+                ]);
+                make.blank = () => ({column: '', value: ''});
+                parts.push(el('p', {class: 'text-xs text-slate-500', text: n.type === 'insert_row' ? 'The new row:' : 'Set these columns:'}), rowsEditor(c.values = c.values || [], make, 50, '+ Column'));
+                if (n.type !== 'insert_row') parts.push(label('An empty value', select(Object.entries({skip: 'Leave the cell as it is', clear: 'Clear the cell'}), c.empty || 'skip', v => c.empty = v, 'Empty value')));
+            }
+            if (s.kind === 'api' && n.type !== 'get_row' && n.type !== 'insert_row') parts.push(el('p', {class: 'text-xs text-slate-500', text: 'For an API, the API chooses the row, not this step: one call is sent (action ' + (n.type === 'upsert_row' ? 'upsert' : 'update') + ') with the column and value, and the API decides which row it changes (or adds). The "more than one row" option does not apply. An answer of 404 means no row found.'}));
+            if (s.kind === 'api' && n.type === 'get_row' && !s.lookup_only) parts.push(el('p', {class: 'text-xs text-amber-700', text: 'In Test this API is not called (it is not marked "lookup only"): the step goes to failed there.'}));
+            parts.push(colsNote);
+            box.replaceChildren(...parts);
+        };
+        const load = async () => {
+            const s = tableSources.find(x => x.id === c.source);
+            cols = s && s.columns ? s.columns : null;
+            colsNote.textContent = s && !cols ? 'Loading the columns…' : '';
+            draw();
+            if (!s || cols) return;
+            try {
+                const r = await fetch(ed.dataset.tableColumnsUrl.replace('SOURCE', encodeURIComponent(s.id)), {headers: {'Accept': 'application/json'}});
+                const data = await r.json().catch(() => ({}));
+                if (editing?.c !== c) return; // ibang form na
+                if (!r.ok) { colsNote.className = 'text-xs text-red-700'; colsNote.textContent = data.error || 'Could not read the columns.'; cols = {read: [], write: [], lookup: []}; draw(); return; }
+                cols = data.columns; s.columns = cols; colsNote.textContent = ''; draw();
+            } catch (e) { colsNote.className = 'text-xs text-red-700'; colsNote.textContent = 'No connection: the columns could not be read.'; }
+        };
+        const known = tableSources.some(s => s.id === c.source);
+        const sourceOpts = [['', '— Pick a source —']].concat(tableSources.map(s => [s.id, s.name + ' (' + s.kind_label + ')'])).concat(c.source && !known ? [[c.source, '⚠ A deleted source']] : []);
+        body.append(el('p', {class: 'rounded-md bg-sky-50 px-2 py-1 text-xs text-sky-900', text: TABLE_HELP[n.type]}));
+        body.append(label('Source', bind(el('select', {class: 'w-full rounded-md border border-slate-300 px-2 py-1 text-sm'},
+            sourceOpts.map(([id, t]) => el('option', {value: id, text: t, selected: id === (c.source || '')}))), v => { c.source = v; load(); })));
+        body.append(box);
+        body.append(el('p', {class: 'text-xs text-slate-500', text: 'Sources, the tables and columns a step may use, and API keys are set on Chatbot → Page settings → Table steps, by the CEO. Only the columns allowed there are offered here.'}));
+        load();
+    }
     function bind(control, set, checkbox = false) {
         const fire = () => set(checkbox ? control.checked : control.value);
         control.addEventListener(checkbox ? 'change' : 'input', fire);
@@ -1181,7 +1278,7 @@
                 showConflict(false);
                 dirty = snapshot() !== body;
                 setState(data);
-                status(dirty ? 'Unsaved…' : 'Draft saved ' + data.saved_at, dirty ? 'text-slate-500' : 'text-green-700');
+                status(dirty ? 'Unsaved…' : 'Draft saved ' + data.saved_at + (data.missing ? '. Still missing: ' + data.missing.join(' ') : ''), dirty ? 'text-slate-500' : (data.missing ? 'text-amber-700' : 'text-green-700'));
             } else if (code === 409) { showConflict(true); status('Not saved', 'text-red-600'); }
             else status('Not saved: ' + (data.error || data.message || code), 'text-red-600');
         } catch (e) { status('Not saved: no connection', 'text-red-600'); }
@@ -1266,7 +1363,7 @@
     });
 
     fetch(ed.dataset.graphUrl, {headers: {'Accept': 'application/json'}}).then(r => r.json()).then(data => {
-        graph = data.graph; variables = data.variables || []; variableGroups = data.variable_groups || []; rules = data.rules || {}; sequences = data.sequences || []; webhooks = data.webhooks || [];
+        graph = data.graph; variables = data.variables || []; variableGroups = data.variable_groups || []; rules = data.rules || {}; sequences = data.sequences || []; webhooks = data.webhooks || []; tableSources = data.table_sources || [];
         graph.nodes.forEach(n => n.config = n.config && !Array.isArray(n.config) ? n.config : {});
         // Ang button na walang id (naka-save bago ang mga exit ng tap) ay binibigyan dito; naiimbak sa susunod na save.
         ChatbotButtons.withIds(graph);

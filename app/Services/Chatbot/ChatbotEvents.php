@@ -113,6 +113,10 @@ class ChatbotEvents
             'upload_macro' => 'Upload to macro step ' . $node . ' → ' . ($d['result'] ?? '') . (($d['row'] ?? '') !== '' ? ' (row ' . $d['row'] . ')' : '') . (($d['error'] ?? '') !== '' ? ': ' . $d['error'] : '') . (($d['ad_note'] ?? '') !== '' ? '. ' . $d['ad_note'] : ''),
             'encode_wait' => 'Encode order step ' . $node . ' → ' . (($d['result'] ?? '') === 'waiting' ? 'waiting for the result (up to ' . ($d['wait'] ?? '?') . ' s)' : 'not waiting: ' . ($d['reason'] ?? '')),
             'webhook' => 'Webhook step ' . $node . ' → ' . ($d['result'] ?? '') . (($d['destination'] ?? '') !== '' ? ' (' . $d['destination'] . ')' : '') . (($d['row'] ?? '') !== '' ? ', row ' . $d['row'] : '') . (($d['error'] ?? '') !== '' ? ': ' . $d['error'] : ''),
+            // Spec 355: a table step's result, the source's name (never its link or key), the row and the number of matches.
+            'table' => (TableStep::TYPES[$d['step'] ?? ''] ?? 'Table') . ' step ' . $node . ' → ' . str_replace('_', ' ', (string) ($d['result'] ?? ''))
+                . (($d['row'] ?? '') !== '' ? ' row ' . $d['row'] : '') . (($d['matches'] ?? '') !== '' ? ' (' . $d['matches'] . ' match' . ($d['matches'] === '1' ? '' : 'es') . ')' : '')
+                . (($d['source'] ?? '') !== '' ? ' in ' . $d['source'] : '') . (($d['error'] ?? '') !== '' ? ': ' . $d['error'] : ''),
             'upload_skipped' =>'Upload to macro step ' . $node . ' → skipped: no open row of the customer',
             // Spec 325: ang tanda ng Missed replies (/chatbot/speed/missed) bago ang takbo ng customer.
             MissedReplies::EVENT => 'Missed replies: the Main Flow ran again for this customer' . (($d['by'] ?? '') !== '' ? ' (started by ' . $d['by'] . ')' : ''),
