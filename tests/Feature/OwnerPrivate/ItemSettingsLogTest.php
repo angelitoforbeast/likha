@@ -210,7 +210,7 @@ class ItemSettingsLogTest extends OwnerPrivateTestCase
 
         $this->postJson('/owner/private/item-setting', [
             'page_name' => 'Page One', 'item_name' => 'Item A', 'effective_date' => '2026-10-05',
-            'mode_cod_int' => 499, 'scope' => 'rts', 'rts_pct' => 30, 'comment' => 'bagong RTS',
+            'mode_cod_int' => 499, 'scope' => 'rts', 'rts_pct' => 30, 'comment' => 'bagong RTS', 'rts_basis' => 'updated',
         ])->assertOk();
 
         $this->assertSame('NONE', DB::table('page_item_settings')->value('promo'));

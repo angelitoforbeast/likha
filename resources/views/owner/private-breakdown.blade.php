@@ -9,6 +9,12 @@
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
   <style>
     [x-cloak]{display:none!important}
+    /* RTS basis (spec 358): Updated = from data; Placeholder = a stand-in, so it looks unfinished on purpose. */
+    /* The Set RTS% column is a fixed share of a fixed-layout table, so in a narrow cell the word
+       shortens with an ellipsis instead of spilling into the next column; the title has the full text. */
+    .rts-basis{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:top;font-size:9.5px;font-weight:700;padding:0 5px;border-radius:3px;line-height:15px;white-space:nowrap;font-family:system-ui,-apple-system,sans-serif;}
+    .rts-basis-updated{background:#dcfce7;color:#166534;border:1px solid #86efac;}
+    .rts-basis-placeholder{background:#fffbeb;color:#92400e;border:1px dashed #f59e0b;font-style:italic;}
     body{background:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}
     .spin{display:inline-block;width:14px;height:14px;border:2px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:middle;}
     @keyframes sp{to{transform:rotate(360deg)}}
@@ -159,6 +165,8 @@
                   <span @click="startEdit('rts', r)" :class="canEdit ? 'cursor-pointer rounded px-1 hover:bg-indigo-50' : ''"
                         x-text="(r.rts_pct !== null && r.rts_pct !== undefined) ? (Number(r.rts_pct).toFixed(1) + '%') : '—'"></span>
                 </span>
+                <template x-if="r.rts_pct !== null && r.rts_basis === 'updated'"><span class="rts-basis rts-basis-updated" title="Updated: based on data">Updated</span></template>
+                <template x-if="r.rts_pct !== null && r.rts_basis === 'placeholder'"><span class="rts-basis rts-basis-placeholder" title="Placeholder: no data yet, not real data">Placeholder</span></template>
                 <template x-if="r.rts_backfilled"><span class="block text-[10px] text-red-600 font-normal">⚠ back-filled</span></template>
                 <template x-if="!r.rts_backfilled && r.rts_eff_date && r.date === r.rts_eff_date"><span class="block text-[10px] text-blue-600 font-normal">↑ effective</span></template>
                 <template x-if="!r.rts_backfilled && r.rts_eff_date && r.rts_eff_date < startDate && r.date === startDate"><span class="block text-[10px] text-slate-400 font-normal" x-text="'since ' + r.rts_eff_date"></span></template>
@@ -409,6 +417,18 @@
             <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">%</span>
           </div>
         </template>
+        <template x-if="editField==='rts'">
+          <div class="mt-3">
+            <label class="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Basis <span class="text-red-600">*</span></label>
+            <select x-model="rts_basis" @change="editErr=''"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 focus:outline-none">
+              <option value="">— pumili —</option>
+              <option value="updated">Updated (based on data)</option>
+              <option value="placeholder">Placeholder (no data yet)</option>
+            </select>
+            <template x-if="editErr"><p class="mt-1 text-xs text-red-600" x-text="editErr"></p></template>
+          </div>
+        </template>
         <template x-if="editField==='cogs'">
           <div class="relative">
             <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">&#8369;</span>
@@ -460,6 +480,9 @@
       editField: null,   // 'rts' | 'promo' | 'cogs'  (null = modal sarado)
       editRow:   null,   // ang row na ine-edit
       editVal:   '',
+      // Spec 358: basis of an RTS save, picked by the person each time (starts empty).
+      rts_basis: '',
+      editErr:   '',
       saving:    false,
       notice:    '',     // toast pagkatapos ng delete
       noticeErr: false,
@@ -502,11 +525,13 @@
         if (!this.canEdit) return;
         this.editField = field;
         this.editRow   = r;
+        this.rts_basis = '';
+        this.editErr   = '';
         this.editVal   = (field==='rts')   ? (r.rts_pct ?? '')
                        : (field==='promo') ? (r.promo ?? '')
                        :                     (r.item_value ?? '');
       },
-      cancelEdit(){ this.editField=null; this.editRow=null; this.editVal=''; },
+      cancelEdit(){ this.editField=null; this.editRow=null; this.editVal=''; this.rts_basis=''; this.editErr=''; },
       // True kapag ang row ay mismong effective anchor para sa field (pwede burahin).
       canDeleteAnchor(){
         const r = this.editRow, f = this.editField;
@@ -520,6 +545,10 @@
         if (this.saving || !this.editField) return;
         const f = this.editField, r = this.editRow;
         if (f!=='cogs' && (r.mode_cod==null || r.mode_cod==='')){ alert('Walang presyo (mode_cod) ang row na ito — di pwedeng mag-set ng RTS/Promo.'); return; }
+        // A typed RTS above 0 needs a basis; 0 clears the setting and blank keeps the carried basis.
+        if (f==='rts' && String(this.editVal ?? '').trim() !== '' && Number(this.editVal) > 0 && !this.rts_basis){
+          this.editErr = 'Pick a basis: Updated or Placeholder.'; return;
+        }
         this.saving = true;
         try {
           const fd = new FormData();
@@ -529,7 +558,10 @@
           fd.append('effective_date', r.date);
           fd.append('scope', f);
           if (r.mode_cod != null) fd.append('mode_cod_int', Math.round(Number(r.mode_cod)));
-          if (f==='rts'){ fd.append('rts_pct', this.editVal); fd.append('comment','edited from breakdown'); }
+          if (f==='rts'){
+            fd.append('rts_pct', this.editVal); fd.append('comment','edited from breakdown');
+            if (this.rts_basis) fd.append('rts_basis', this.rts_basis);
+          }
           else if (f==='promo'){ fd.append('promo', this.editVal); }
           else { fd.append('item_value', this.editVal); }
           const res = await fetch('{{ route('owner.private.item-setting.save') }}', {

@@ -2145,6 +2145,9 @@ class OwnerPrivateController extends Controller
         if (Schema::hasTable('page_item_settings')) {
             $cols = ['page_name', 'item_name', 'rts_pct', 'effective_date', 'comment', 'item_value_comment', 'promo'];
             if ($hasModeCodIntCol) $cols[] = 'mode_cod_int';
+            // Spec 358 basis tag: display only, carried next to the RTS it belongs to.
+            $hasBasisCol = Schema::hasColumn('page_item_settings', 'rts_basis');
+            if ($hasBasisCol) $cols[] = 'rts_basis';
 
             // Order GLOBALLY by effective_date DESC (then id DESC) — HINDI naka-group
             // per item_name. Kritikal ito sa alias-merged canonical buckets: ang
@@ -2169,6 +2172,7 @@ class OwnerPrivateController extends Controller
                        .'||'.$aliases->canonicalKey((string)$s->item_name);
                 $settingsByPair[$pairK][] = [
                     'rts_pct'            => $s->rts_pct !== null ? (float)$s->rts_pct : null,
+                    'rts_basis'          => $s->rts_basis ?? null,
                     'effective_date'     => (string)$s->effective_date,
                     'comment'            => (string)($s->comment ?? ''),
                     'item_value_comment' => (string)($s->item_value_comment ?? ''),
@@ -2222,6 +2226,7 @@ class OwnerPrivateController extends Controller
             if ($rtsRow === null && $promoRow === null) return null;
             return [
                 'rts_pct'            => $rtsRow['rts_pct'] ?? null,
+                'rts_basis'          => $rtsRow['rts_basis'] ?? null,   // same row as the RTS shown
                 'effective_date'     => $rtsRow['effective_date'] ?? ($promoRow['effective_date'] ?? null),
                 'comment'            => $rtsRow['comment'] ?? '',
                 'item_value_comment' => $rtsRow['item_value_comment'] ?? ($promoRow['item_value_comment'] ?? ''),
@@ -2860,6 +2865,9 @@ class OwnerPrivateController extends Controller
                 'settings_date'         => $settings ? $settings['effective_date'] : null,
                 'has_settings'          => $settings !== null,
                 'rts_comment'           => $rtsComment,
+                // Spec 358: 'updated' | 'placeholder' as picked when the RTS was saved; null for a value
+                // saved before the tag existed and for no setting (default RTS). Read by no formula.
+                'rts_basis'             => $rtsPct !== null ? ($settings['rts_basis'] ?? null) : null,
                 // Projected RTS% (order ng huling 21 araw, kasama ang nasa biyahe pa) katabi ng Set RTS%; display lang.
                 'projected_rts_pct'         => $proj['projected_rts'] ?? null,
                 'projected_rts_orders'      => $proj['matched'] ?? null,
@@ -2972,6 +2980,18 @@ class OwnerPrivateController extends Controller
             $rules['comment'] = 'required|string|min:1|max:500';
             // 'mira_rts' = galing sa Use Mira RTS button; nakatala sa log.
             $rules['source']  = 'nullable|in:mira_rts';
+            // Spec 358: the person setting an RTS% says whether it comes from data ('updated') or
+            // only stands in until there is data ('placeholder'). Needed whenever a value is typed;
+            // 0 deletes the setting (nothing left to tag) and a blank RTS% keeps the carried basis.
+            // A Mira RTS value is computed from returns, so it counts as 'updated' when none is sent.
+            $rules['rts_basis'] = [
+                \Illuminate\Validation\Rule::requiredIf(function () use ($request) {
+                    $rts = $request->input('rts_pct');
+                    return $request->input('source') !== 'mira_rts' && is_numeric($rts) && (float) $rts > 0;
+                }),
+                'nullable',
+                'in:updated,placeholder',
+            ];
         }
         if (in_array($scope, ['all', 'cogs'], true)) {
             $rules['item_value']         = 'required|numeric|min:0';
@@ -2983,7 +3003,10 @@ class OwnerPrivateController extends Controller
             // For scope=rts, server preserves existing promo (no client input needed).
             $rules['promo'] = 'required|string|min:1|max:255';
         }
-        $validated = $request->validate($rules);
+        $validated = $request->validate($rules, [
+            'rts_basis.required' => 'Pick a basis: Updated or Placeholder.',
+            'rts_basis.in'       => 'The basis must be Updated or Placeholder.',
+        ]);
         // Resolve price tag — for RTS+Promo writes, this is required (otherwise
         // the row becomes orphaned). Cogs-only saves don't need it (item-global).
         $modeCodInt = isset($validated['mode_cod_int']) ? (int) $validated['mode_cod_int'] : null;
@@ -3015,7 +3038,12 @@ class OwnerPrivateController extends Controller
         if ($needsPriceTag) {
             $oldRtsQuery->where('mode_cod_int', $modeCodInt);
         }
-        $oldRtsRow = $oldRtsQuery->first(['rts_pct', 'promo', 'comment', 'item_value_comment']);
+        // rts_basis (spec 358) is read only where the column exists, so a database that has not
+        // run its migration yet keeps saving as before.
+        $hasBasisCol = Schema::hasColumn('page_item_settings', 'rts_basis');
+        $oldCols = ['rts_pct', 'promo', 'comment', 'item_value_comment'];
+        if ($hasBasisCol) $oldCols[] = 'rts_basis';
+        $oldRtsRow = $oldRtsQuery->first($oldCols);
         $oldCogsRow = DB::table('cogs')
             ->where('item_name', $itemName)
             ->where('date', $effDate)
@@ -3030,6 +3058,8 @@ class OwnerPrivateController extends Controller
         $oldPromo   = $oldRtsRow     ? (string)($oldRtsRow->promo ?? 'NONE') : null;
         $oldCogs    = $oldCogsRow    ? (float) $oldCogsRow->unit_cost   : null;
         $oldCogsCeo = $oldCogsCeoRow ? (float) $oldCogsCeoRow->unit_cost : null;
+        // The basis belongs to the RTS value: a row without an RTS has nothing to tag.
+        $oldBasis   = ($oldRtsRow && $oldRtsRow->rts_pct !== null) ? ($oldRtsRow->rts_basis ?? null) : null;
 
         // ── Carry-forward last-effective RTS + Promo (alias-aware) ───────────
         // When a save touches only ONE field (scope=rts → promo preserved, or
@@ -3040,15 +3070,19 @@ class OwnerPrivateController extends Controller
         // Ngayon: hanapin ang HULING effective value (≤ $effDate) sa buong item
         // family (alias-aware), faithfully carried (kasama ang dating 'NONE').
         $carryRts   = $oldRts;
+        // The carried RTS keeps its own basis: taken from the same row the RTS comes from.
+        $carryBasis = $oldBasis;
         $carryPromo = ($oldPromo !== null && $oldPromo !== '') ? $oldPromo : null;
         if ($needsPriceTag) {
             $canonTarget = $aliasesSave->canonicalKey($itemName);
+            $histCols = ['item_name', 'rts_pct', 'promo'];
+            if ($hasBasisCol) $histCols[] = 'rts_basis';
             $histRows = DB::table('page_item_settings')
                 ->where('page_name', $pageName)
                 ->where('effective_date', '<=', $effDate)
                 ->where('mode_cod_int', $modeCodInt)
                 ->orderByDesc('effective_date')->orderByDesc('id')
-                ->get(['item_name', 'rts_pct', 'promo']);
+                ->get($histCols);
             $foundRts = $oldRts !== null;
             $foundPromo = $carryPromo !== null;
             foreach ($histRows as $h) {
@@ -3056,6 +3090,7 @@ class OwnerPrivateController extends Controller
                 if ($aliasesSave->canonicalKey((string)$h->item_name) !== $canonTarget) continue;
                 if (!$foundRts && $h->rts_pct !== null) {
                     $carryRts = (float) $h->rts_pct; $foundRts = true;
+                    $carryBasis = $h->rts_basis ?? null;
                 }
                 if (!$foundPromo && ($h->promo ?? 'NONE') !== '') {
                     $carryPromo = (string) ($h->promo ?? 'NONE'); $foundPromo = true;
@@ -3069,6 +3104,7 @@ class OwnerPrivateController extends Controller
 
         // Track new values for audit log — set only when scope writes them.
         $rtsPctNew       = null;
+        $rtsBasisNew     = null;
         $promoNew        = null;
         $itemValueNew    = null;
         $itemValueCeoNew = null;
@@ -3121,6 +3157,14 @@ class OwnerPrivateController extends Controller
                     ? ($rtsBlank ? $carryRts : (float) $validated['rts_pct'])
                     : $carryRts;   // carry-forward last-effective RTS (was: exact-date only)
 
+                // Basis (spec 358): the picked one; else, for a Mira RTS value, 'updated'; else, when
+                // the RTS itself is carried (blank RTS%, or a promo-only save), the carried row's basis.
+                $basisPicked = in_array($scope, ['all', 'rts'], true)
+                    ? ($validated['rts_basis'] ?? (($validated['source'] ?? null) === 'mira_rts' ? 'updated' : null))
+                    : null;
+                $basisToSave = $rtsToSave === null ? null
+                    : ($basisPicked ?? ((!in_array($scope, ['all', 'rts'], true) || $rtsBlank) ? $carryBasis : null));
+
                 $promoToSave = in_array($scope, ['all', 'promo'], true)
                     ? trim((string) ($validated['promo'] ?? ''))
                     : ($carryPromo ?? 'NONE'); // carry-forward last-effective promo; 'NONE' kapag wala (iisang ibig sabihin ng "walang promo")
@@ -3164,6 +3208,15 @@ class OwnerPrivateController extends Controller
                     // Upsert keyed by (page, item, price, date) — different price
                     // creates a separate row, no cross-price overwrite.
                     // rts_pct may be null (promo-only save sa brand-new scope).
+                    $values = [
+                        'rts_pct'            => $rtsToSave,  // nullable
+                        'promo'              => $promoToSave,
+                        'comment'            => $commentToSave,
+                        'item_value_comment' => $ivCommentToSave,
+                        'updated_at'         => now(),
+                        'created_at'         => now(),
+                    ];
+                    if ($hasBasisCol) $values['rts_basis'] = $basisToSave;
                     DB::table('page_item_settings')->updateOrInsert(
                         [
                             'page_name'      => $pageName,
@@ -3171,20 +3224,15 @@ class OwnerPrivateController extends Controller
                             'effective_date' => $effDate,
                             'mode_cod_int'   => $modeCodInt,
                         ],
-                        [
-                            'rts_pct'            => $rtsToSave,  // nullable
-                            'promo'              => $promoToSave,
-                            'comment'            => $commentToSave,
-                            'item_value_comment' => $ivCommentToSave,
-                            'updated_at'         => now(),
-                            'created_at'         => now(),
-                        ]
+                        $values
                     );
                     // Cascade — only same-price rows ang ina-update. Different
                     // price periods sa target range stay untouched (own scope).
                     if ($applyThrough) {
                         $cascade = ['updated_at' => now()];
                         if (in_array($scope, ['all', 'rts'], true))      $cascade['rts_pct'] = $rtsToSave;
+                        // The copied RTS keeps the basis it was saved with.
+                        if (in_array($scope, ['all', 'rts'], true) && $hasBasisCol) $cascade['rts_basis'] = $basisToSave;
                         if (in_array($scope, ['all', 'promo'], true))    $cascade['promo']   = $promoToSave;
                         DB::table('page_item_settings')
                             ->where('page_name', $pageName)
@@ -3194,8 +3242,9 @@ class OwnerPrivateController extends Controller
                             ->where('effective_date', '<=', $applyThrough)
                             ->update($cascade);
                     }
-                    $rtsPctNew = $rtsToSave;
-                    $promoNew  = $promoToSave;
+                    $rtsPctNew   = $rtsToSave;
+                    $rtsBasisNew = $basisToSave;
+                    $promoNew    = $promoToSave;
                 }
             }
 
@@ -3272,6 +3321,10 @@ class OwnerPrivateController extends Controller
             }
             if (Schema::hasColumn('page_item_settings_log', 'scope')) {
                 $logRow['scope'] = $scope;
+            }
+            if (Schema::hasColumn('page_item_settings_log', 'new_rts_basis')) {
+                $logRow['old_rts_basis'] = $oldBasis;
+                $logRow['new_rts_basis'] = $rtsBasisNew;
             }
             if (($validated['source'] ?? null) === 'mira_rts' && Schema::hasColumn('page_item_settings_log', 'source')) {
                 $logRow['source'] = 'mira_rts';
@@ -3370,8 +3423,13 @@ class OwnerPrivateController extends Controller
             // "Walang promo" = 'NONE' (NOT NULL ang column); NULL / '' ng lumang row ay pareho.
             $noPromo = fn ($v) => $v === null || trim((string) $v) === '' || strtoupper(trim((string) $v)) === 'NONE';
 
+            // A removed RTS takes its basis (spec 358) with it, where that column exists.
+            $clearRts = Schema::hasColumn('page_item_settings', 'rts_basis')
+                ? ['rts_pct' => null, 'rts_basis' => null]
+                : ['rts_pct' => null];
+
             try {
-                DB::transaction(function () use ($q, $field, $hasPromoCol, $log, $noPromo) {
+                DB::transaction(function () use ($q, $field, $hasPromoCol, $log, $noPromo, $clearRts) {
                     foreach ($q->get() as $r) {
                         $newRts   = $field === 'rts'   ? null : ($r->rts_pct ?? null);
                         $newPromo = $field === 'promo' ? 'NONE' : ($hasPromoCol ? ($r->promo ?? null) : null);
@@ -3380,12 +3438,12 @@ class OwnerPrivateController extends Controller
                             DB::table('page_item_settings')->where('id', $r->id)->delete();
                         } else {
                             DB::table('page_item_settings')->where('id', $r->id)->update(
-                                $field === 'rts' ? ['rts_pct' => null] : ['promo' => 'NONE']
+                                $field === 'rts' ? $clearRts : ['promo' => 'NONE']
                             );
                         }
 
                         if ($field === 'rts' && $r->rts_pct !== null) {
-                            \App\Services\ItemSettingsLog::write($log + ['old_rts_pct' => $r->rts_pct]);
+                            \App\Services\ItemSettingsLog::write($log + ['old_rts_pct' => $r->rts_pct, 'old_rts_basis' => $r->rts_basis ?? null]);
                         } elseif ($field === 'promo' && !$noPromo($r->promo ?? null)) {
                             \App\Services\ItemSettingsLog::write($log + ['old_promo' => $r->promo, 'new_promo' => 'NONE']);
                         }
@@ -3463,6 +3521,12 @@ class OwnerPrivateController extends Controller
                 }
                 if (Schema::hasColumn('page_item_settings_log', 'old_item_value_ceo')) {
                     $q->orWhereRaw('(old_item_value_ceo IS NULL) <> (new_item_value_ceo IS NULL) OR old_item_value_ceo <> new_item_value_ceo');
+                }
+                // Re-tagging an RTS (same number, other basis) is a change too. A basis that appears
+                // only because the row is new is already caught by the RTS check above.
+                if (Schema::hasColumn('page_item_settings_log', 'new_rts_basis')) {
+                    $q->orWhereRaw('old_rts_basis IS NOT NULL AND new_rts_basis IS NOT NULL AND old_rts_basis <> new_rts_basis')
+                      ->orWhereRaw('old_rts_basis IS NULL AND new_rts_basis IS NOT NULL AND old_rts_pct IS NOT NULL');
                 }
             });
         }
@@ -3652,6 +3716,7 @@ class OwnerPrivateController extends Controller
             $cols = ['page_name', 'item_name', 'effective_date', 'rts_pct'];
             if ($hasPromoCol)      $cols[] = 'promo';
             if ($hasModeCodIntCol) $cols[] = 'mode_cod_int';
+            if (Schema::hasColumn('page_item_settings', 'rts_basis')) $cols[] = 'rts_basis';   // spec 358 tag, display only
             $rtsRowsAll = DB::table('page_item_settings')
                 ->where('effective_date', '<=', $endDate)
                 ->orderBy('effective_date')
@@ -3676,6 +3741,7 @@ class OwnerPrivateController extends Controller
             $rtsIdx[$pk][$ik][] = [
                 'date'    => (string)$r->effective_date,
                 'rts_pct' => $r->rts_pct !== null ? (float)$r->rts_pct : null,
+                'basis'   => $r->rts_basis ?? null,
                 'promo'   => $hasPromoCol ? (string)($r->promo ?? 'NONE') : '',
                 'cod'     => $codInt,
             ];
@@ -3716,6 +3782,7 @@ class OwnerPrivateController extends Controller
             $promoRow = $pick($cands, fn ($e) => $e['promo'] !== '');
             return [
                 'rts_pct'    => $rtsRow['rts_pct'] ?? null,
+                'rts_basis'  => $rtsRow['basis']   ?? null,
                 'rts_date'   => $rtsRow['date']    ?? null,
                 'promo'      => $promoRow['promo'] ?? '',
                 'promo_date' => $promoRow['date']  ?? null,
@@ -3955,6 +4022,7 @@ class OwnerPrivateController extends Controller
                 'mode_cod'        => $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : null,
                 // Editable RTS state
                 'rts_pct'         => $rtsHit['rts_pct'] ?? null,
+                'rts_basis'       => $rtsHit['rts_basis'] ?? null,   // spec 358 tag of that RTS
                 'rts_eff_date'    => $rtsHit['rts_date'] ?? null,
                 // Resolved from effective_date ≤ cell_date. True if the override was set
                 // on a different (earlier) date — so user knows they'd be overriding here.
@@ -4216,6 +4284,7 @@ class OwnerPrivateController extends Controller
             $rcols = ['item_name', 'rts_pct', 'effective_date'];
             if ($hasCodInt)   $rcols[] = 'mode_cod_int';
             if ($hasPromoCol) $rcols[] = 'promo';
+            if (Schema::hasColumn('page_item_settings', 'rts_basis')) $rcols[] = 'rts_basis';   // spec 358 tag, display only
             $srows = DB::table('page_item_settings')
                 ->whereRaw('LOWER(TRIM(page_name)) = ?', [$pageNameNorm])
                 ->where('effective_date', '<=', $endDate)
@@ -4228,6 +4297,7 @@ class OwnerPrivateController extends Controller
                     // for the frontend's effective-date-row highlighting.
                     'eff'   => substr((string)$s->effective_date, 0, 10),
                     'rts'   => $s->rts_pct !== null ? (float)$s->rts_pct : null,
+                    'basis' => $s->rts_basis ?? null,
                     'promo' => $hasPromoCol ? (($s->promo ?? 'NONE') !== '' ? (string)($s->promo ?? 'NONE') : null) : null,
                     'cod'   => ($hasCodInt && $s->mode_cod_int !== null) ? (int)$s->mode_cod_int : null,
                 ];
@@ -4254,18 +4324,18 @@ class OwnerPrivateController extends Controller
                 if ($codInt !== null) {
                     foreach ($cands as $e) {
                         if ($e['cod'] !== null && abs($e['cod'] - $codInt) <= 1) {
-                            return ['val' => $e[$field], 'eff' => $e['eff'], 'backfilled' => false];
+                            return ['val' => $e[$field], 'eff' => $e['eff'], 'backfilled' => false, 'basis' => $e['basis']];
                         }
                     }
                 }
-                return ['val' => $cands[0][$field], 'eff' => $cands[0]['eff'], 'backfilled' => false];
+                return ['val' => $cands[0][$field], 'eff' => $cands[0]['eff'], 'backfilled' => false, 'basis' => $cands[0]['basis']];
             }
             // before earliest → back-fill earliest (last in DESC list)
             $earliest = $all[count($all) - 1];
-            return ['val' => $earliest[$field], 'eff' => $earliest['eff'], 'backfilled' => true];
+            return ['val' => $earliest[$field], 'eff' => $earliest['eff'], 'backfilled' => true, 'basis' => $earliest['basis']];
         };
         $resolveRts   = fn (string $itemName, ?int $codInt, string $asOf) => (function ($r) {
-            return ['rts' => $r['val'], 'eff' => $r['eff'], 'backfilled' => $r['backfilled']];
+            return ['rts' => $r['val'], 'eff' => $r['eff'], 'backfilled' => $r['backfilled'], 'basis' => $r['basis'] ?? null];
         })($resolveSetting('rts', $itemName, $codInt, $asOf));
         $resolvePromo = fn (string $itemName, ?int $codInt, string $asOf) => (function ($r) {
             return ['promo' => $r['val'], 'eff' => $r['eff'], 'backfilled' => $r['backfilled']];
@@ -4541,6 +4611,7 @@ class OwnerPrivateController extends Controller
                     'second_item'      => $r->second_item ? (string)$r->second_item : null,
                     'second_orders'    => $r->second_orders !== null ? (int)$r->second_orders : null,
                     'rts_pct'          => $rtsRes['rts'],
+                    'rts_basis'        => $rtsRes['basis'],   // spec 358 tag of the RTS shown (back-filled: its source row's)
                     'rts_eff_date'     => $rtsRes['eff'],
                     'rts_backfilled'   => !empty($rtsRes['backfilled']),
                     'promo'            => $promoRes['promo'],
@@ -4594,6 +4665,7 @@ class OwnerPrivateController extends Controller
                     'second_item'      => null,
                     'second_orders'    => null,
                     'rts_pct'          => null,
+                    'rts_basis'        => null,
                     'rts_eff_date'     => null,
                     'rts_backfilled'   => false,
                     'promo'            => null,
