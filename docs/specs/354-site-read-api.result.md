@@ -1,9 +1,10 @@
 # Result: spec 354 Signed read API for Replies, Results and nav
 
 **Status:** done. Nothing was pushed, merged, deployed or turned on. The API is **off** on both lines.
-**Date:** 2026-12-05
-**Branch / PR:** Likha: `feat/354-site-read-api`, base `3b62b709`. Incepxion check: `test/incx-354` (scratch worktree
-`C:\mira\mira\projects\likha-incx-wt354`), base `7e5d0058`, the same commits cherry-picked. No PR.
+**Date:** 2026-12-05, rebased 2026-12-06
+**Branch / PR:** Likha: `feat/354-site-read-api`, base `be241b74` (live with specs 355 and 356; built on `3b62b709`,
+then rebased). Incepxion check: `test/incx-354` in a scratch worktree, rebuilt on `d77090d9` with the same commits
+cherry-picked. No PR.
 **Preview or run link:** n/a (an API; no screen)
 
 ## Summary
@@ -37,7 +38,8 @@
 
 Every case has tests that run once for the likha site and once for incepxion (data provider), on both lines. The
 command for each line: `php -d memory_limit=-1 vendor/bin/phpunit --colors=never --filter "test_354_<n>_"
-tests/Feature/SiteRead tests/Unit/SiteRead` (Herd PHP 8.4.16).
+tests/Feature/SiteRead tests/Unit/SiteRead` (PHP 8.4.16). The columns are the build heads; after the rebase every
+filter was run again on the new heads (section "Rebase onto 355 and 356").
 
 | Case | Tests | Likha (`2daad025`) | Incepxion (`da350a1d`) |
 |---|---|---|---|
@@ -136,7 +138,9 @@ The 15 filters cover all 131 tests (10+16+7+2+12+9+5+8+15+10+5+9+13+5+5). Highli
 
 ## Story changes
 
-Slice 354 added to `qa/stories.md`: S-354.1 to S-354.4 (the spec's four P1 stories). No existing story changed.
+Slice 354 added to `qa/stories.md`: S-354.1 to S-354.4 (the spec's four P1 stories). No existing story changed. After
+the rebase it follows the live slices 354 (new token) and 355; the story ids overlap with the other spec 354 (see
+"Rebase onto 355 and 356").
 
 ## Done-when checklist
 
@@ -176,8 +180,10 @@ Slice 354 added to `qa/stories.md`: S-354.1 to S-354.4 (the spec's four P1 stori
 ## How to run
 
 **Tests:**
-`php -d memory_limit=-1 vendor/bin/phpunit tests/Feature/SiteRead tests/Unit/SiteRead` (131 tests; about 1 minute, of
-which about 15 s is the multi-process race tests).
+`php -d memory_limit=-1 vendor/bin/phpunit tests/Feature/SiteRead tests/Unit/SiteRead` (132 tests with the samples
+test; about 1 minute, of which about 15 s is the multi-process race tests).
+
+**Sample answers for the partner's response checker:** `tests/Fixtures/site-reads/likha-samples/` (see its README).
 
 **State:** off on both lines. No row, migration, seeder or code default turns it on.
 
@@ -194,14 +200,21 @@ VALUES ('site_read.actors', '<gateway>:<forbeast user id>', NOW(), NOW());
 **To turn it off:** `DELETE FROM app_settings WHERE `key` = 'site_read.actors';` or set the value to `''`. Every read then
 gets 404 at once, because the row is read on every request with no cache.
 
-**The way back** for each line: turn it off (above), then redeploy the line's previous commit (Likha `3b62b709`,
-Incepxion `7e5d0058`). There is no migration and no data to undo. Leftover cache keys (`site-read:*`) expire within an
-hour.
+**The way back** for each line: turn it off (above), then redeploy the line's previous commit (Likha `be241b74`,
+Incepxion `d77090d9`, the live commits this branch is based on). There is no migration and no data to undo. Leftover
+cache keys (`site-read:*`) expire within an hour.
 
 **Before launch** (the reviewer's checks; the worker didn't go to production):
-- Each site's live `APP_URL` host is in the identity list (`likhaaitech.com` or `incepxion.pro`, with or without
-  `www.`), name only. Any other host answers 503.
-- Each site's live cache store is shared by its web servers and has an atomic `add` (the repo default is `database`).
+- [x] **Each site's live `APP_URL` host is in the identity list. Checked** from the live values passed on by the
+  reviewer (2026-12-06; the worker read no server): Likha `APP_URL=https://likhaaitech.com` → host `likhaaitech.com` →
+  site `likha`; Incepxion `APP_URL=https://incepxion.pro` → host `incepxion.pro` → site `incepxion`. Both are exact
+  keys of `SiteIdentity::HOSTS`, and the tests run with exactly these two URLs (`SiteReadTestCase::HOSTS`).
+- [x] **Each site's live cache store has an atomic `add`. Checked:** both sites have `CACHE_STORE=redis` (same source).
+  The API uses only `Cache::add` (nonce, want-per-minute, new-set slots), the rate limiter (`add` + `increment`) and
+  `Cache::lock` (through `ChatbotResults`); Laravel's Redis store does each atomically (`SET NX` with expiry, `INCRBY`,
+  lock by `SET NX`). Not run against Redis here: the race tests used the database store on one sqlite file. Still to
+  confirm only if it applies: every web server of a site uses the same Redis, and if the two sites ever share one Redis,
+  their cache prefixes differ.
 - The two sites don't share a gateway root secret: the signed text doesn't name the site, so a shared secret would let a
   request signed for one site be replayed on the other within 60 s.
 - Live MySQL is 5.7.8+ or MariaDB 10.1.1+ for the per-statement limit.
@@ -272,7 +285,9 @@ Choices and changes made during the build (all recorded in the plan):
 
 ## Merge danger
 
-Low. New files, plus small additions to `routes/api.php`, `bootstrap/app.php` and `ChatbotResults.php`. Two behaviours
+Low. New files, plus small additions to `routes/api.php`, `bootstrap/app.php` and `ChatbotResults.php`; rebased onto
+`be241b74` with only the `qa/stories.md` append to resolve. The spec number 354 is also used by the live new-token spec
+(see "Rebase onto 355 and 356"). Two behaviours
 of the shared `ChatbotResults` are worth knowing about when merging:
 - `requestId()` is now public, with the same value as before; a test pins the formula.
 - `wantIfRoom()` takes the same lock as `want()` and `warm()`; it holds it only for a read and a write.
@@ -281,10 +296,55 @@ of the shared `ChatbotResults` are worth knowing about when merging:
 
 None found.
 
+## Rebase onto 355 and 356 (2026-12-06)
+
+Live moved to Likha `be241b74` and Incepxion `d77090d9` (each: the new-token spec 354, spec 355 table steps, spec 356
+daily output). Both commits were already in the local repo; nothing was fetched from a server.
+- Likha: `git rebase be241b74`. One conflict, in `qa/stories.md` (both sides added a slice at the end); both slices kept.
+- Incepxion: `test/incx-354` reset to `d77090d9`, then `git cherry-pick be241b74..feat/354-site-read-api` (16 commits,
+  no conflict).
+- `git diff <base> <branch> -- app routes bootstrap tests | git patch-id --stable` gives
+  `ae262c84503ea86c3ec060bd8ad0dd107e4f0c7f` on both lines (new value: the samples test is included).
+- Every file this code reads is identical at `be241b74` and `d77090d9` (`git diff --stat` over the list in the
+  done-when item, plus `database/migrations`, prints nothing).
+
+**Overlap with 355 and 356**, file by file (`git diff 3b62b709 be241b74`):
+
+| What this branch changes or reads | Changed by 355/356? |
+|---|---|
+| `routes/api.php`, `bootstrap/app.php` | No. 355 adds web routes only (`routes/web.php`, `/chatbot/table-steps…`, `/chatbot/new-token`). |
+| `ChatbotResults.php` and the staff Results tests | No. |
+| `chatbot_replies` writers (`BotcakeOutbox`, `GatewayProvider`, `SendStatus`, `BotcakeSendQueue`, `CustomerReach`, the Inbox) | Not changed. Indirect: 355's table steps can insert and update rows of "our own tables" that the CEO allows; `chatbot_replies` and `nav_links` aren't on its never-list (`TableSettings::NEVER_TABLES`), so a CEO could allow a flow to write them. The API already treats every stored value as untrusted (text scrubbed, errors mapped to fixed reasons, routes and paths checked), so nothing changes here. |
+| Nav tables (`nav_links`, `nav_link_role_visibility`), migrations, seeders | No migration, seeder or nav row in 355/356. |
+| `app_settings` (the on switch `site_read.actors`) | No write. 355 puts `app_settings` on its never-list, so a table step can't turn the API on. |
+| `ForbeastSite.php` (`secret()` gives the root secret) | Yes, additions only: `newToken()` and the token refusal texts. `secret()` and `linked()` are unchanged. `GatewaySiteController::adopt` accepts a new mode `token`; the existing-APIs sample (case 354.11, recorded on `3b62b709`) still matches. |
+| `ChatbotProvider`, `Gateways`, `BotcakeChat`, `ChatbotReply`, `NavLink`, config | No. |
+| `qa/stories.md` | Yes: the append conflict above. |
+
+**Spec number:** live already has a different spec 354 (`docs/specs/354-get-new-gateway-token.md`, the new-token
+button) with its own "Slice 354" and story ids `S-354.1.1`… in `qa/stories.md`. This spec's file names, routes and
+tests don't collide (`354-site-read-api.*`, `test_354_<case>_…`), but the two story slices use the same `S-354.n.m`
+ids. Renumbering is a decision for the reviewer; nothing was renamed.
+
+**Tests after the rebase:**
+- Every case filter on both new heads (Likha `60ec7def`, Incepxion `c04d34f2`): the same counts as the case table, all
+  OK, plus `SiteReadSamplesTest`: OK (1 test, 106 assertions) on both.
+- SiteRead plus the three staff Results test files: OK (168 tests, 6135 assertions) on both lines.
+- Full Likha suite at `60ec7def`, two processes as below: Chatblast 3,034 tests, 0 failures, 2 skipped; everything
+  else 5,574 tests, 3 failures (the three known ones below), 19 skipped. The one more skip than before is a 356 test
+  that needs `RENDER_356_DIR`. No `BigBroadcastTest` or `AstraAddressRulesTest` failure this time.
+
+**Sample answers** (asked for the partner's response checker): `tests/Fixtures/site-reads/likha-samples/`, 20 files
+plus `index.json` and a README. Each is the exact body the running code answered in `SiteReadSamplesTest`: Replies with
+every kind, status (`partial` included) and `error_reason`, a cut text, a page with `next`, its last page and an empty
+day; Results 200, 202 `building` and 202 `try_later`; Nav with and without sections; each of the 10 error codes. The
+test fails if the code's answer and a committed file differ (checked by changing one count in `results-200.json`:
+the test failed and named the file).
+
 ## Tests
 
 Full suite in two processes (`tests/Feature/Chatblast`, then everything else through a copy of `phpunit.xml` that
-excludes Chatblast), `-d memory_limit=-1`, Herd PHP 8.4.16. Other test runs were on the machine at the same time.
+excludes Chatblast), `-d memory_limit=-1`, PHP 8.4.16. Other test runs were on the machine at the same time.
 
 | Run | Chatblast | Everything else |
 |---|---|---|
