@@ -419,10 +419,16 @@ feature test, and `SiteReadFieldsTest` compares exact key sets.
 
 ## 12. Incepxion line
 
-After Likha passes: scratch worktree `C:\mira\mira\projects\likha-incx-wt354`, branch `test/incx-354` from `7e5d0058`,
+After Likha passes: a scratch worktree, branch `test/incx-354` from `7e5d0058`,
 cherry-pick, run the touched tests. Before that, `git diff 3b62b709 7e5d0058 --` every file this spec reads or changes
 (`ChatbotResults`, `BotcakeOutbox`, `GatewayProvider`, `SendStatus`, `CustomerReach`, `ChatbotProvider`, `Gateways`,
 `ForbeastSite`, `BotcakeChat`, `NavLink`, `routes/api.php`, `bootstrap/app.php`); every difference listed. Not pushed.
+
+After live moved (specs 355 and 356): the branch is rebased onto Likha `be241b74`, and the Incepxion check branch is
+rebuilt on `d77090d9` by cherry-pick. The same files are compared again; the result lists each overlap.
+
+Sample answers produced by the running code are in `tests/Fixtures/site-reads/likha-samples/` (exact bodies, with an
+`index.json` of requests and statuses); `SiteReadSamplesTest` fails if the code's answer differs from them.
 
 ## 13. Questions asked before the build (answered; the rulings are in the result)
 
