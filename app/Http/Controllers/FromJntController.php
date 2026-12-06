@@ -1277,21 +1277,47 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
 
     // --- RTS views ---
 
+    /**
+     * The longest range /jnt_rts reads at once, in days with both ends counted. A whole year on the second site is
+     * millions of rows, and one request must never hold a PHP worker for minutes (spec 357).
+     */
+    public const RTS_MAX_DAYS = 93;
+
     public function rtsView(Request $request)
     {
-        // Default: 1st of last month → today
-        $defaultFrom = Carbon::now('Asia/Manila')->subMonthNoOverflow()->startOfMonth()->toDateString();
+        // Default: 1st of this month → today. Even a single month of last year's default was enough rows to time out.
+        $defaultFrom = Carbon::now('Asia/Manila')->startOfMonth()->toDateString();
         $defaultTo   = Carbon::now('Asia/Manila')->toDateString();
 
-        $from = $request->input('from') ?: $defaultFrom;
-        $to   = $request->input('to')   ?: $defaultTo;
+        $from = self::rtsDateInput($request->input('from'));
+        $to   = self::rtsDateInput($request->input('to'));
+
+        // A date the page can't read would make Carbon (here and in the view) throw a 500, so the page shows this month.
+        $notice = null;
+        if ($from === false || $to === false) {
+            $from = $to = null;
+            $notice = "Couldn't read that date, so this shows this month.";
+        }
+
+        $from = $from ?: $defaultFrom;
+        $to   = $to   ?: $defaultTo;
 
         return $this->rtsFiltered(
-            $request->merge(['from' => $from, 'to' => $to])
+            $request->merge(['from' => $from, 'to' => $to]),
+            $notice
         );
     }
 
-    public function rtsFiltered(Request $request)
+    /** null when not given (the default applies), false when it isn't a real date, else the value as given. */
+    private static function rtsDateInput(mixed $value): string|false|null
+    {
+        if ($value === null || $value === '' || $value === '0') return null;
+        if (!is_string($value)) return false;
+
+        return validator(['d' => $value], ['d' => 'date'])->passes() ? $value : false;
+    }
+
+    public function rtsFiltered(Request $request, ?string $notice = null)
 {
     $from = $request->input('from');
     $to   = $request->input('to');
@@ -1301,12 +1327,25 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
             'results' => [],
             'from'    => $from,
             'to'      => $to,
+            'rangeNotice' => $notice,
         ]);
     }
 
     // Include whole days
     $fromDt = Carbon::parse($from, 'Asia/Manila')->startOfDay();
     $toDt   = Carbon::parse($to,   'Asia/Manila')->endOfDay();
+
+    $days = (int) $fromDt->copy()->startOfDay()->diff($toDt->copy()->startOfDay())->format('%r%a') + 1;
+    if ($days > self::RTS_MAX_DAYS) {
+        return view('jnt_rts', [
+            'results' => [],
+            'from'    => $from,
+            'to'      => $to,
+            'rangeNotice' => "That range is $days days. Pick at most " . self::RTS_MAX_DAYS . ' days (about 3 months).',
+        ]);
+    }
+
+    $buckets = $this->rtsBucketSums();
 
     // helper for date range display
     $fmtDate = function ($v) {
@@ -1332,28 +1371,13 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
             MIN(submission_time)     as min_sub,
             MAX(submission_time)     as max_sub,
 
-            SUM(CASE
-                WHEN LOWER(status) LIKE '%return%' OR LOWER(status) LIKE '%rts%' THEN 1
-                WHEN TRIM(COALESCE(rts_reason,'')) <> ''
-                     AND LOWER(status) NOT LIKE '%delivered%'
-                     AND LOWER(status) NOT LIKE '%returned%' THEN 1
-                ELSE 0 END
-            ) as rts_count,
+            {$buckets['rts']} as rts_count,
 
-            SUM(CASE
-                WHEN LOWER(status) LIKE '%delivered%'
-                THEN 1 ELSE 0 END
-            ) as delivered_count,
+            {$buckets['delivered']} as delivered_count,
 
-            SUM(CASE
-                WHEN LOWER(status) LIKE '%problem%'
-                THEN 1 ELSE 0 END
-            ) as problematic_count,
+            {$buckets['problematic']} as problematic_count,
 
-            SUM(CASE
-                WHEN LOWER(status) LIKE '%detain%'
-                THEN 1 ELSE 0 END
-            ) as detained_count
+            {$buckets['detained']} as detained_count
         ")
         ->groupBy('sender', 'item_name', 'cod')
         ->get();
@@ -1399,7 +1423,7 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
     });
 
     // ── RTS donut charts: full range + projection (earliest >= 300 shipments cohort) ──
-    $full       = $this->rtsBreakdown($fromDt, $toDt);
+    $full       = $this->rtsBreakdown($fromDt, $toDt, $buckets);
     $projection = $this->cohortProjection($results);
 
     // Distinct items para sa searchable dropdown (datalist)
@@ -1415,7 +1439,50 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
         'full'        => $full,
         'projection'  => $projection,
         'itemOptions' => $itemOptions,
+        'rangeNotice' => $notice,
     ]);
+}
+
+/**
+ * The SUM per status bucket of /jnt_rts. With from_jnts.rts_flags (spec 357's migration) each bucket is one bit of
+ * that column, which holds these same CASEs: it sits in idx_from_jnts_rts_cover with the date, sender, item and COD,
+ * so the range is read from the index alone instead of looking up status and rts_reason in every row. Without the
+ * column (a deploy before the migration has run) the CASEs are computed here, as before.
+ *
+ * @return array{rts: string, delivered: string, problematic: string, detained: string}
+ */
+private function rtsBucketSums(): array
+{
+    if (Schema::hasColumn('from_jnts', 'rts_flags')) {
+        return [
+            'rts'         => 'SUM(rts_flags & 1)',
+            'delivered'   => 'SUM((rts_flags >> 1) & 1)',
+            'problematic' => 'SUM((rts_flags >> 2) & 1)',
+            'detained'    => 'SUM((rts_flags >> 3) & 1)',
+        ];
+    }
+
+    return [
+        'rts' => "SUM(CASE
+                WHEN LOWER(status) LIKE '%return%' OR LOWER(status) LIKE '%rts%' THEN 1
+                WHEN TRIM(COALESCE(rts_reason,'')) <> ''
+                     AND LOWER(status) NOT LIKE '%delivered%'
+                     AND LOWER(status) NOT LIKE '%returned%' THEN 1
+                ELSE 0 END
+            )",
+        'delivered' => "SUM(CASE
+                WHEN LOWER(status) LIKE '%delivered%'
+                THEN 1 ELSE 0 END
+            )",
+        'problematic' => "SUM(CASE
+                WHEN LOWER(status) LIKE '%problem%'
+                THEN 1 ELSE 0 END
+            )",
+        'detained' => "SUM(CASE
+                WHEN LOWER(status) LIKE '%detain%'
+                THEN 1 ELSE 0 END
+            )",
+    ];
 }
 
 /**
@@ -1453,20 +1520,14 @@ private function cohortProjection($results): array
  * Ginagamit ng dalawang donut (full range + projection).
  * SAME classification sa rtsFiltered table (consistent ang %).
  */
-private function rtsBreakdown(Carbon $fromDt, Carbon $toDt): array
+private function rtsBreakdown(Carbon $fromDt, Carbon $toDt, array $buckets): array
 {
     $row = DB::table('from_jnts')
         ->whereBetween('submission_time', [$fromDt, $toDt])
         ->selectRaw("
             COUNT(*) as quantity,
-            SUM(CASE
-                WHEN LOWER(status) LIKE '%return%' OR LOWER(status) LIKE '%rts%' THEN 1
-                WHEN TRIM(COALESCE(rts_reason,'')) <> ''
-                     AND LOWER(status) NOT LIKE '%delivered%'
-                     AND LOWER(status) NOT LIKE '%returned%' THEN 1
-                ELSE 0 END
-            ) as rts,
-            SUM(CASE WHEN LOWER(status) LIKE '%delivered%' THEN 1 ELSE 0 END) as delivered
+            {$buckets['rts']} as rts,
+            {$buckets['delivered']} as delivered
         ")->first();
 
     $qty     = (int) ($row->quantity ?? 0);
