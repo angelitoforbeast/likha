@@ -208,6 +208,32 @@ class SiteReadResultsTest extends SiteReadTestCase
         $this->assertError($this->read('results', 'from=2026-11-03&to=2026-11-04'), 503, 'unavailable');
     }
 
+    #[DataProvider('sites')]
+    public function test_357_9_a_failed_attempt_gives_back_its_minute_so_the_next_request_tries_again(string $site): void
+    {
+        $this->onSite($site);
+        $in = ['from' => '2026-11-01', 'to' => '2026-11-02'];
+        $q = 'from=2026-11-01&to=2026-11-02';
+        $slot = 'site-read:results:want:' . ChatbotResults::requestId($in);
+        $results = Mockery::mock(ChatbotResults::class)->makePartial();
+        $results->shouldReceive('wantIfRoom')->times(3)->andReturnUsing(
+            fn () => 'busy',
+            fn () => throw new \RuntimeException('cache down'),
+            fn () => 'added',
+        );
+        $this->app->instance(ChatbotResults::class, $results);
+        // Busy, then an exception: 503 each time, and the minute's slot is free again right after.
+        $this->assertError($this->read('results', $q), 503, 'unavailable');
+        $this->assertFalse(Cache::has($slot));
+        $this->assertError($this->read('results', $q), 503, 'unavailable');
+        $this->assertFalse(Cache::has($slot));
+        // Within the same minute the next request really tries again (not "try_later" from a slot nobody used).
+        $this->assertSame(['status' => 'building'], $this->okData($this->read('results', $q), 202));
+        $this->assertTrue(Cache::has($slot));
+        // A real attempt keeps its slot: the next one inside the minute is not tried (wantIfRoom has no 4th call).
+        $this->assertSame(['status' => 'try_later'], $this->okData($this->read('results', $q), 202));
+    }
+
     public function test_357_9_many_processes_at_once_never_queue_more_than_the_limits(): void
     {
         $this->raceSetup('forbeast:42');

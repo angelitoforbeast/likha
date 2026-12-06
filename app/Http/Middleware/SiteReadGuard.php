@@ -45,8 +45,10 @@ class SiteReadGuard
 
         $ipHits = 0;
         try {
-            // 2. Per IP. hit-then-compare: the increment is atomic, so two requests at once can't both pass at the limit.
-            $ipHits = RateLimiter::increment('site-read:ip:' . sha1((string) $request->ip()), 60);
+            // 2. Per connection address. hit-then-compare: the increment is atomic, so two requests at once can't both pass at
+            // the limit. REMOTE_ADDR, not $request->ip(): the app trusts every proxy, so X-Forwarded-For is chosen by the caller.
+            // Behind a proxy on the same path every caller shares the proxy's address, which only makes the limit stricter.
+            $ipHits = RateLimiter::increment('site-read:ip:' . sha1((string) $request->server('REMOTE_ADDR')), 60);
             if ($ipHits > self::IP_PER_MINUTE) return $this->refuse('slow_down', $route, $ipHits === self::IP_PER_MINUTE + 1);
 
             // 3. Feature on, and this site known.
@@ -137,8 +139,8 @@ class SiteReadGuard
 
     private function refuse(string $code, string $route, bool $log): Response
     {
-        // Also at most LOG_REFUSALS_SITE lines a minute for the whole site: the IP behind the proxies can be chosen by the
-        // caller (every proxy is trusted), so the per-IP cap alone can't keep a flood out of the log. A rate-limit
+        // Also at most LOG_REFUSALS_SITE lines a minute for the whole site: callers on many addresses could otherwise fill
+        // the log, since the per-address cap counts each address apart. A rate-limit
         // counter, the only kind of write allowed before the signature passes.
         try {
             if ($log && RateLimiter::increment('site-read:refusal-log', 60) <= self::LOG_REFUSALS_SITE) {

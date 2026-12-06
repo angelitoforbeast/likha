@@ -5,6 +5,7 @@ namespace App\Services\SiteRead;
 use App\Services\Chatbot\ChatbotResults;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Spec 357 section 5: Results for the read API come only from the stored copy the warm run builds. A request never
@@ -55,7 +56,13 @@ class ResultsRead
     {
         $copy = $this->results->stored($in);
         if ($copy !== null) {
-            $data = self::allowed($copy);
+            try {
+                $data = self::allowed($copy);
+            } catch (ResultsUnavailable $e) {
+                // One line per rejected copy: the reason and the field path or cap from this code, never a stored value.
+                Log::warning('site read results copy rejected', ['reason' => $e->reason, 'field' => $e->field]);
+                throw $e;
+            }
             // An old copy is still shown (200); asking for a newer one must not hide it, even if the queue is busy.
             if (ChatbotResults::isStale($copy)) {
                 try {
@@ -77,15 +84,27 @@ class ResultsRead
     private function queue(array $in): string
     {
         try {
-            $id = ChatbotResults::requestId($in);
-            if (!Cache::add('site-read:results:want:' . $id, 1, self::WANT_SECONDS)) {
-                return isset($this->results->wanted()[$id]) ? 'listed' : 'limited';
+            $slot = 'site-read:results:want:' . ChatbotResults::requestId($in);
+            if (!Cache::add($slot, 1, self::WANT_SECONDS)) {
+                return isset($this->results->wanted()[ChatbotResults::requestId($in)]) ? 'listed' : 'limited';
             }
-            $result = $this->results->wantIfRoom($in, fn () => self::claimNewSet(), self::WAIT_SECONDS);
         } catch (\Throwable) {
             throw new ResultsUnavailable();
         }
-        if ($result === 'busy') throw new ResultsUnavailable();
+        try {
+            $result = $this->results->wantIfRoom($in, fn () => self::claimNewSet(), self::WAIT_SECONDS);
+        } catch (\Throwable) {
+            $result = 'busy';
+        }
+        if ($result === 'busy') {
+            // Nothing was queued, so the minute's slot is given back: the next request for this set tries again instead
+            // of being told "try later" by an attempt that never happened.
+            try {
+                Cache::forget($slot);
+            } catch (\Throwable) {
+            }
+            throw new ResultsUnavailable();
+        }
 
         return $result;
     }
@@ -103,39 +122,41 @@ class ResultsRead
         return false;
     }
 
-    /** @throws ResultsUnavailable when a field has the wrong type (never a partial copy) */
+    /** @throws ResultsUnavailable when a field has the wrong type or a list is over its cap (never a partial copy) */
     public static function allowed(array $copy): array
     {
         $out = $copy['out'] ?? null;
-        if (!is_array($out)) throw new ResultsUnavailable();
+        if (!is_array($out)) throw new ResultsUnavailable('not_an_object', 'out');
         $byVia = [];
         foreach ((array) ($out['by_via'] ?? []) as $via => $counts) {
-            if (in_array($via, self::VIAS, true)) $byVia[$via] = self::pick($counts, self::FUNNEL);
+            if (in_array($via, self::VIAS, true)) $byVia[$via] = self::pick($counts, self::FUNNEL, 'by_via.' . $via);
         }
         $byPage = $out['by_page'] ?? null;
 
         return [
-            'funnel' => self::pick($out['funnel'] ?? null, self::FUNNEL),
+            'funnel' => self::pick($out['funnel'] ?? null, self::FUNNEL, 'funnel'),
             'by_via' => (object) $byVia,
-            'by_page' => ['rows' => self::list($byPage['rows'] ?? null, self::PAGE_ROW, self::MAX_ROWS), 'total' => self::pick($byPage['total'] ?? null, self::PAGE_TOTAL)],
-            'by_message' => self::list($out['by_message'] ?? null, self::MESSAGE, self::MAX_ROWS),
-            'by_step' => self::list($out['by_step'] ?? null, self::STEP, self::MAX_ROWS),
-            'by_ad' => self::list($out['by_ad'] ?? null, self::AD, self::MAX_ROWS),
-            'versions' => self::list($out['versions'] ?? [], self::VERSION, self::MAX_VERSIONS),
+            'by_page' => ['rows' => self::list($byPage['rows'] ?? null, self::PAGE_ROW, self::MAX_ROWS, 'by_page.rows'),
+                'total' => self::pick($byPage['total'] ?? null, self::PAGE_TOTAL, 'by_page.total')],
+            'by_message' => self::list($out['by_message'] ?? null, self::MESSAGE, self::MAX_ROWS, 'by_message'),
+            'by_step' => self::list($out['by_step'] ?? null, self::STEP, self::MAX_ROWS, 'by_step'),
+            'by_ad' => self::list($out['by_ad'] ?? null, self::AD, self::MAX_ROWS, 'by_ad'),
+            'versions' => self::list($out['versions'] ?? [], self::VERSION, self::MAX_VERSIONS, 'versions'),
             'built_at' => self::time($copy['built_at'] ?? null),
         ];
     }
 
-    private static function list(mixed $rows, array $fields, int $max): array
+    private static function list(mixed $rows, array $fields, int $max, string $path): array
     {
-        if (!is_array($rows) || !array_is_list($rows) || count($rows) > $max) throw new ResultsUnavailable();
+        if (!is_array($rows) || !array_is_list($rows)) throw new ResultsUnavailable('not_a_list', $path);
+        if (count($rows) > $max) throw new ResultsUnavailable('over_cap', $path . ($max === self::MAX_VERSIONS ? ' (MAX_VERSIONS ' : ' (MAX_ROWS ') . $max . ')');
 
-        return array_map(fn ($r) => self::pick($r, $fields), $rows);
+        return array_map(fn ($r) => self::pick($r, $fields, $path . '[]'), $rows);
     }
 
-    private static function pick(mixed $row, array $fields): array
+    private static function pick(mixed $row, array $fields, string $path): array
     {
-        if (!is_array($row)) throw new ResultsUnavailable();
+        if (!is_array($row)) throw new ResultsUnavailable('not_an_object', $path);
         $out = [];
         foreach ($fields as $name => $type) {
             $v = $row[$name] ?? null;
@@ -145,7 +166,7 @@ class ResultsRead
                 'num' => is_int($v) || is_float($v) && is_finite($v),
                 'str' => is_string($v) && mb_check_encoding($v, 'UTF-8'),
             };
-            if (!$ok && !($nullable && $v === null)) throw new ResultsUnavailable();
+            if (!$ok && !($nullable && $v === null)) throw new ResultsUnavailable('wrong_type', $path . '.' . $name);
             $out[$name] = $v;
         }
 
@@ -154,11 +175,11 @@ class ResultsRead
 
     private static function time(mixed $v): string
     {
-        if (!is_string($v) || $v === '') throw new ResultsUnavailable();
+        if (!is_string($v) || $v === '') throw new ResultsUnavailable('wrong_type', 'built_at');
         try {
             return Carbon::parse($v)->timezone('Asia/Manila')->format('Y-m-d\TH:i:sP');
         } catch (\Throwable) {
-            throw new ResultsUnavailable();
+            throw new ResultsUnavailable('wrong_type', 'built_at');
         }
     }
 }
