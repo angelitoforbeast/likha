@@ -40,10 +40,24 @@ class SiteReadLimitsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
+    public function test_357_12_x_forwarded_for_does_not_give_a_new_ip_count(string $site): void
+    {
+        $this->onSite($site);
+        // Every proxy is trusted app-wide, so X-Forwarded-For would change $request->ip(); the limit uses the connection.
+        for ($i = 1; $i <= 60; $i++) {
+            $r = $this->send('GET', '/api/gateway/site/reads/nav', ['X-Forwarded-For' => '198.51.100.' . $i], '', ['REMOTE_ADDR' => '10.7.7.7']);
+            $this->assertError($r, 401, 'refused');
+        }
+        $this->assertError($this->read('nav', '', ['headers' => ['X-Forwarded-For' => '203.0.113.9'], 'server' => ['REMOTE_ADDR' => '10.7.7.7']]), 429, 'slow_down');
+        // The same forwarded address from another connection has its own count.
+        $this->read('nav', '', ['headers' => ['X-Forwarded-For' => '198.51.100.1'], 'server' => ['REMOTE_ADDR' => '10.7.7.8']])->assertOk();
+    }
+
+    #[DataProvider('sites')]
     public function test_357_12_refusals_from_many_ips_log_at_most_sixty_lines_a_minute(string $site): void
     {
         $this->onSite($site);
-        // A caller who picks a new IP for every request (the IP comes from proxy headers) still can't fill the log.
+        // A caller with a new address for every request still can't fill the log.
         for ($i = 1; $i <= 100; $i++) {
             $this->assertError($this->send('GET', '/api/gateway/site/reads/nav', [], '', ['REMOTE_ADDR' => '10.5.' . intdiv($i, 250) . '.' . ($i % 250)]), 401, 'refused');
         }

@@ -182,7 +182,7 @@ longer overlap with the other spec 354's.
 ## How to run
 
 **Tests:**
-`php -d memory_limit=-1 vendor/bin/phpunit tests/Feature/SiteRead tests/Unit/SiteRead` (132 tests with the samples
+`php -d memory_limit=-1 vendor/bin/phpunit tests/Feature/SiteRead tests/Unit/SiteRead` (138 tests with the samples
 test; about 1 minute, of which about 15 s is the multi-process race tests).
 
 **Sample answers for the partner's response checker:** `tests/Fixtures/site-reads/likha-samples/` (see its README).
@@ -222,6 +222,11 @@ cache keys (`site-read:*`) expire within an hour.
 - Live MySQL is 5.7.8+ or MariaDB 10.1.1+ for the per-statement limit.
 - The busiest day's row count of `chatbot_replies` (the timings below assume 1M a day).
 
+**Before turn-on:**
+- One live stored Results copy is checked read-only by the reviewer: its row count per list (`by_page.rows`,
+  `by_message`, `by_step`, `by_ad` at most 300; `versions` at most 50) and its field types against the allowed list
+  (plan section 7.4), so a real copy isn't refused as 503.
+
 ## Rulings
 
 Answers to the plan's questions, given before the build:
@@ -243,6 +248,12 @@ Answers to the plan's questions, given before the build:
 9. `Cache-Control: no-store, private` is acceptable.
 10. Option (a) (`wantIfRoom()` under the same lock, `requestId()` public) and the scoped `bootstrap/app.php` change are
     accepted, each with its own tests.
+11. Results list caps: `MAX_ROWS = 300` for each of `by_page.rows`, `by_message`, `by_step` and `by_ad`, and
+    `MAX_VERSIONS = 50` for `versions`. Why: together with the 1 MiB answer limit they bound the work and size of one
+    answer, and a copy far larger than the staff screen ever shows points at a broken or unexpected copy rather than real
+    data. When hit: the whole answer is 503 `unavailable` (never a cut or partial list), and one warning names the list
+    and the cap (second review fix 3). The live row count is checked before turn-on (below).
+12. `chat_id` in the text: see ruling 2 (not masked).
 
 Choices and changes made during the build (all recorded in the plan):
 - **Results queueing:** option (a), `ChatbotResults::wantIfRoom()` under the same lock, never pushing out an entry and
@@ -257,8 +268,8 @@ Choices and changes made during the build (all recorded in the plan):
   measured 2.2 s for a day two days back (below).
 - **An old Results copy still gets 200** when queueing it is busy or the cache fails: the copy is there, and nothing is
   claimed as queued.
-- **Refusals are logged** while the IP's count for the minute is at most 10, and at most 60 a minute for the whole site.
-  The second cap was added after the review: every proxy is trusted, so a caller can choose its IP.
+- **Refusals are logged** while the address's count for the minute is at most 10, and at most 60 a minute for the whole
+  site. The second cap was added after the first review, so callers on many addresses can't fill the log.
 - **Review fixes:**
   - A link split across two items is replaced whole. A line break is crossed when the next word looks like more of an
     address.
@@ -266,6 +277,25 @@ Choices and changes made during the build (all recorded in the plan):
   - A stored `route` that isn't a config key is never shown.
   - A stored value that isn't valid UTF-8 (e.g. a page name) gets 503 instead of a framework 500.
   - The race harness writes child errors to a file, so a failing child can't block the test.
+- **Second review fixes** (no blocker or major; four minors, one commit on each line):
+  1. The per-IP limit (check 2) keys on the connection address, `REMOTE_ADDR`, not `$request->ip()`: the app trusts every
+     proxy (`trustProxies(at: '*')`, unchanged), so `X-Forwarded-For` was the caller's choice. If a proxy sits in front
+     on the same path, every caller shares its address, which only makes this limit stricter.
+     Test: `test_357_12_x_forwarded_for_does_not_give_a_new_ip_count` (60 requests with 60 different `X-Forwarded-For`
+     values and one `REMOTE_ADDR`, then a 61st → 429; another `REMOTE_ADDR` → 200). With `$request->ip()` put back,
+     it fails on both sites ("Failed asserting that 200 is identical to 429").
+  2. A failed Results attempt (`wantIfRoom()` busy or throwing) gives back its 60 s per-set slot with
+     `Cache::forget('site-read:results:want:<id>')`, as the spec says ("Never count a failed attempt as queued").
+     Test: `test_357_9_a_failed_attempt_gives_back_its_minute_so_the_next_request_tries_again` (busy → 503, throw → 503,
+     each with the slot free, then `building` within the same minute, then `try_later`). With the `forget` removed it
+     fails ("Failed asserting that true is false").
+  3. A stored Results copy rejected as 503 logs one warning, `site read results copy rejected`, with `reason`
+     (`wrong_type`, `not_an_object`, `not_a_list`, `over_cap`) and `field` (a path from this code, e.g.
+     `by_page.rows[].page`, or the cap hit, e.g. `by_message (MAX_ROWS 300)`, `versions (MAX_VERSIONS 50)`). No stored
+     value is logged. Test: `test_357_6_a_rejected_results_copy_logs_the_reason_and_field_never_a_value` (7 kinds, and
+     exactly 300 rows and 50 versions pass with no warning).
+  4. A psid of `0` is no longer treated as empty: like any ID shorter than 6 characters, the row's text is
+     `[Message not shown]` (spec section 4). `test_357_13_empty_zero_and_short_psids` updated (`'0'` and `' 0 '`).
 
 ## Deferred minors
 
@@ -513,8 +543,8 @@ None open. The nine questions asked before the build are answered under "Rulings
 
 - **Make staff `want()` stop writing without the lock** after its timeout (skip, as `wantIfRoom()` does). Small; closes
   the remaining way to lose a wanted entry.
-- **Use `REMOTE_ADDR` behind the known proxy for the IP limit** (a trusted-proxy list instead of `*`). Touches every
-  route's client IP; needs the live proxy layout first.
+- **A trusted-proxy list instead of `*` for the whole app.** This API's own limit now uses `REMOTE_ADDR` (second review
+  fix 1); the app-wide setting touches every route's client IP and needs the live proxy layout first.
 
 ## Suggested next steps
 

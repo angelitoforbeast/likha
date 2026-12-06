@@ -239,8 +239,8 @@ Encoding: `JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
 - ID: the row's `psid` only. **`chat_id` here is `botcake_chats.id`, an internal row number, not a customer
   identifier** (confirmed: `FlowRun::83`, `unsignedBigInteger`), so it is not selected and not masked: masking short
   numbers would damage prices and quantities in the text (ruling on Q2). The "joined chat ID" rule has nothing to apply to.
-- A psid that is null, empty or `0` is skipped. A non-empty psid shorter than 6 characters → the row's text is
-  `[Message not shown]`.
+- A psid that is null or empty is skipped. A psid shorter than 6 characters, `0` included, → the row's text is
+  `[Message not shown]` (the spec's rule; an earlier draft skipped `0`).
 - One pattern per ID, built from its characters: each character may appear as itself, `%HH`, or `%25HH` (hex either
   case); for an all-digit ID, any run of `[ \-._\n]` may sit between two digits. No word boundaries. Replacement
   `[hidden ID]`, on the joined text (step 5) so a split across items or across removed control characters is caught.

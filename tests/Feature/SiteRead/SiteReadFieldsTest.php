@@ -5,6 +5,8 @@ namespace Tests\Feature\SiteRead;
 use App\Services\Chatbot\ChatbotResults;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Log\Events\MessageLogged;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -157,5 +159,41 @@ class SiteReadFieldsTest extends SiteReadTestCase
             Cache::put($key, $change(self::markedCopy()), 3600);
             $this->assertError($this->read('results'), 503, 'unavailable');
         }
+    }
+
+    #[DataProvider('sites')]
+    public function test_357_6_a_rejected_results_copy_logs_the_reason_and_field_never_a_value(string $site): void
+    {
+        $this->onSite($site);
+        $logs = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $m) use (&$logs) {
+            if ($m->message === 'site read results copy rejected') $logs[] = [$m->level, $m->context];
+        });
+        $key = 'chatbot-results:copy:v3:' . ChatbotResults::requestId([]);
+        $cases = [
+            [fn (array $c) => array_replace_recursive($c, ['out' => ['funnel' => ['sent' => 'VALUE-MARK-9']]]), 'wrong_type', 'funnel.sent'],
+            [fn (array $c) => array_replace_recursive($c, ['out' => ['by_page' => ['rows' => [['page' => 1001]]]]]), 'wrong_type', 'by_page.rows[].page'],
+            [fn (array $c) => array_replace_recursive($c, ['out' => ['by_via' => ['forbeast' => 'VALUE-MARK']]]), 'not_an_object', 'by_via.forbeast'],
+            [fn (array $c) => array_replace($c, ['built_at' => 'VALUE-MARK time']), 'wrong_type', 'built_at'],
+            [function (array $c) { $c['out']['by_message'] = ['a' => $c['out']['by_message'][0]]; return $c; }, 'not_a_list', 'by_message'],
+            [function (array $c) { $c['out']['by_message'] = array_fill(0, 301, $c['out']['by_message'][0]); return $c; }, 'over_cap', 'by_message (MAX_ROWS 300)'],
+            [function (array $c) { $c['out']['versions'] = array_fill(0, 51, $c['out']['versions'][0]); return $c; }, 'over_cap', 'versions (MAX_VERSIONS 50)'],
+        ];
+        foreach ($cases as [$change, $reason, $field]) {
+            $logs = [];
+            Cache::put($key, $change(self::markedCopy()), 3600);
+            $this->assertError($this->read('results'), 503, 'unavailable');
+            $this->assertSame([['warning', ['reason' => $reason, 'field' => $field]]], $logs, $field);
+            $this->assertStringNotContainsString('MARK', json_encode($logs));
+            $this->assertStringNotContainsString('1001', json_encode($logs));
+        }
+        // Exactly at the caps passes, with no warning.
+        $logs = [];
+        $c = self::markedCopy();
+        $c['out']['by_message'] = array_fill(0, 300, $c['out']['by_message'][0]);
+        $c['out']['versions'] = array_fill(0, 50, $c['out']['versions'][0]);
+        Cache::put($key, $c, 3600);
+        $this->okData($this->read('results'));
+        $this->assertSame([], $logs);
     }
 }

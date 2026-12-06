@@ -136,7 +136,9 @@ class ReplyTextTest extends TestCase
     {
         $this->assertSame('call 12345', $this->text([['type' => 'text', 'text' => 'call 12345']], 'send', null)[0]);
         $this->assertSame('call 12345', $this->text([['type' => 'text', 'text' => 'call 12345']], 'send', '')[0]);
-        $this->assertSame('call 0', $this->text([['type' => 'text', 'text' => 'call 0']], 'send', '0')[0]);
+        // A psid of "0" is shorter than 6 characters like any other, so the whole text is withheld.
+        $this->assertSame(['[Message not shown]', false], $this->text([['type' => 'text', 'text' => 'call 0']], 'send', '0'));
+        $this->assertSame(['[Message not shown]', false], $this->text([['type' => 'text', 'text' => 'call 0']], 'send', ' 0 '));
         $this->assertSame(['[Message not shown]', false], $this->text([['type' => 'text', 'text' => 'x']], 'send', '12345'));
         $this->assertSame('[hidden ID]', $this->text([['type' => 'text', 'text' => '123456']], 'send', '123456')[0]);
     }

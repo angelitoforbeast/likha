@@ -68,7 +68,6 @@ final class ReplyText
         if ($text === null) return [self::NOT_SHOWN, false];
 
         $id = $psid !== null ? trim($psid) : '';
-        if ($id === '0') $id = '';
         if ($id !== '' && mb_strlen($id, 'UTF-8') < self::MIN_ID_CHARS) return [self::NOT_SHOWN, false];
         $text = self::hideId($text, $id);
         if ($text === null) return [self::NOT_SHOWN, false];
