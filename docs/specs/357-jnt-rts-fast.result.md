@@ -2,7 +2,7 @@
 
 ## Plan
 
-**Status: the plan as written before "go". The rulings are under Rulings; where the build differs from this plan, the section "Stopped for the reviewer" says so.**
+**Status: the plan as written before "go". The rulings are under Rulings; where the build differs from this plan, "Rulings" says so (forced index, R2).**
 
 ### What the page runs today (base be241b74)
 
@@ -92,68 +92,175 @@ Same shape as spec 326's migration, which is already live on both sites:
 - **Q5 (row order):** query 1 has no `ORDER BY`, so its row order is whatever MySQL's plan gives. The projection donut (server and the page's JS) sorts by start date with a stable sort, so among groups whose first shipment is on the same **second** the order can differ with the new index, and so can the projection if the 300 cut-off falls exactly there. Counts, groups and the table are unaffected. Keep the SQL as is (my recommendation: no behaviour change, edge only), or add `ORDER BY MIN(submission_time), sender, item_name, cod` to make it fixed from now on?
 - **Q6 (commands):** the allowed list doesn't name these, which the timing needs: `docker run`/`docker rm` for the throwaway MySQL 8.4 container (local image, 127.0.0.1 only), and `vendor/bin/phpunit` with `PERF_357=1`/`PERF_DB_*` env pointing at it. OK?
 
-## Stopped for the reviewer: the base code is far under 60 s warm here
 
-**Status (2026-12-06): built, SQLite tests green, MySQL same-output green, timed. Paused before the full suite and the push, as asked: on a warm pool the base code answers in 2–5 s locally, not 60 s.** Commits so far: `5151f51c` (spec), `ecd266b3` (plan), `63a5f177` (code and tests), `fbfe4d89` (forced index, MySQL test), `ff8766ce` (harness fixes, `docs/specs/357-timing.json`, this file). Nothing pushed. The throwaway container `likha357-mysql` is still up for any follow-up measurements and will be removed at the end.
+## What shipped
 
-**Setup:** MySQL 8.4.11 (local `mysql:8.4` image, 127.0.0.1:3357, no binlog), 24 cores, NVMe. from_jnts with the live columns and indexes, **2,560,000 rows, 2.36 GB data + 0.83 GB indexes** (live: ~2.48 M, 2.7 GB data). The density follows the spec's EXPLAIN: Nov 1 – Dec 6 has 612,113 rows (live EXPLAIN: ~621,000); a quiet month ~124 k. 2,400 groups per range. The whole page controller (the three queries plus the PHP), without rendering the view. Warm = 6 GB pool (everything fits, like live's 24 GB); "small pool" = 1.5 GB (the smallest this server accepted), first run after shrinking.
+Branch `fix/357-jnt-rts-fast`, from `be241b74`. No live server, live data or deploy was touched.
+
+- **Migration `2026_12_06_357000_add_rts_cover_index_to_from_jnts.php`:**
+  - **`from_jnts.rts_flags`:** a `TINYINT UNSIGNED … VIRTUAL` column. It holds the page's four bucket `CASE`s, copied character for character, as bits: 1 = RTS, 2 = delivered, 4 = problematic, 8 = detained. Nothing is stored in the rows and nothing is backfilled. It's added with `ALGORITHM=INSTANT`, falling back to `INPLACE, LOCK=NONE`.
+  - **`idx_from_jnts_rts_cover (submission_time, sender, item_name, cod, rts_flags)`:** `ALTER TABLE … ADD INDEX …, ALGORITHM=INPLACE, LOCK=NONE` through `DB::statement`. Key: 3066 of 3072 bytes.
+  - **Checks before each step:** both steps first look up the name in information_schema (COLUMNS and STATISTICS), so a run on a table that already has them does nothing. Before building the index, it reads the live types of submission_time, sender, item_name and cod. A non-VARCHAR/CHAR column, or a key over 3072 bytes, stops it with the reason.
+  - **Lock wait:** `lock_wait_timeout` is 10 s around both steps, then restored.
+  - **SQLite** gets the same column and index; other drivers get nothing.
+  - **`down()`** drops the index, then the column (online), each only if it's there.
+  - **`idx_from_jnts_submission_time` is not touched.**
+- **`FromJntController` (`/jnt_rts`):**
+  - **Default range:** 1st of **this** month to today (Asia/Manila). One date given keeps the default for the other, as before.
+  - **`from`/`to` validation** with Laravel's `date` rule. A value it can't read (text, `2026-02-30`, an array, words like "next monday") shows this month with the note "Couldn't read that date, so this shows this month." It used to be a 500 (Carbon threw in the controller or the view).
+  - **Range cap (JR3):** a range over **93 days** (both ends counted) runs no query. It shows "That range is N days. Pick at most 93 days (about 3 months)." with the picked dates in the inputs, status 200. A reversed range is unchanged: an empty table.
+  - **The three range queries** (grouped table, full-range donut, item list) go through `rtsRange()`. It adds `forceIndex('idx_from_jnts_rts_cover')` only when that index exists (one `Schema::hasIndex` per request).
+  - **Bucket sums:** they come from `rts_flags` bits when the column exists, else from the old `CASE`s, verbatim (`rtsBucketSums()`).
+  - **Unchanged:** the `WHERE`, `GROUP BY`, `COALESCE`s, MIN/MAX, PHP mapping, percentages, projection and item list.
+- **`jnt_rts.blade.php`:** one notice line under the filter bar, shown only when there's a notice.
+- **Tests (`tests/Feature/Jnt`):**
+  - `RtsTestCase` and `RtsFixture`: 3,370 rows covering every bucket and odd value, each row in its own second.
+  - `Legacy/RtsBefore357`: the base code, copied verbatim.
+  - `RtsSameOutputTest` (6), `RtsRangeTest` (14), `RtsCoverIndexMigrationTest` (4).
+  - `RtsPerfTest` (MySQL only, skipped unless `PERF_357=1` and every `PERF_DB_*`, behind the guard `ReturnedQueryPerfTest::perfTarget`).
+  - `docs/specs/357-timing.json`: the raw timings and EXPLAINs.
+
+## Evidence per done-when item
+
+### 1. Feature tests pass; the full suite adds no new failures
+
+| Test | Result |
+|---|---|
+| `RtsSameOutputTest` (SQLite) | 6 tests, 120 assertions, OK. Every view variable (`results` with every field in order, `full`, `projection`, `itemOptions`, `from`, `to`) and the whole HTML (CSRF token masked) are identical to the base copy. Six ranges (two months, one month, a day, an empty day, the edges, reversed), each in three states: with the column and index, without the column, and with the column but no index. Plus checks that the fixture reaches every bucket and odd value, that the three queries read `rts_flags` through `indexed by idx_from_jnts_rts_cover`, and that without the column they use the old CASEs and no hint |
+| `RtsRangeTest` (SQLite) | 14 tests, 73 assertions, OK. JR1 mid-month (Dec 17 → Dec 1..Dec 17, inputs show it). JR1 on the 1st (17:30 UTC Nov 30 = Dec 1 in Manila → Dec 1..Dec 1). One date given. JR3: 94 days runs no from_jnts query and shows the message; a whole year (365 days) likewise; exactly 93 days runs. Reversed range unchanged. Six bad inputs → 200, this month, note shown, nothing echoed raw. A guest is redirected |
+| `RtsCoverIndexMigrationTest` (SQLite) | 4 tests, 16 assertions, OK. up adds both and keeps the rows and the old index; the flags are right and follow a status change. Three runs of up leave one index. down, down again, up. Through `artisan migrate` and `migrate:rollback` |
+| `RtsPerfTest::test_same_output_and_migration_on_mysql` (MySQL 8.4.11) | OK, 211 assertions. The fixture plus 60,000 older rows (so base reads the range through `idx_from_jnts_submission_time`, as on live). Base and this code give identical view data in every range: without the column, with it, after down and after up again. `rts_flags` equals the four CASEs on all 63,370 rows. The index columns are in order. EXPLAIN shows all three queries on `idx_from_jnts_rts_cover`, "Using index". up again does nothing. down removes both and keeps `idx_from_jnts_submission_time`; down again is fine. With `cod` widened to VARCHAR(300), up stops with "…over InnoDB's 3072-byte key limit" after adding the column, and a later up finishes the index |
+| Existing `/jnt_rts` tests (`tests/Feature/Rts`) | 17 tests OK. Their from_jnts has no `rts_flags`, so they run the fallback path |
+
+**Full suite**, two processes each (`tests/Feature/Chatblast`, then `tests/Unit` and every other `tests/Feature` entry through an uncommitted copy of `phpunit.xml` with an `<exclude>`), `-d memory_limit=-1`, no coverage. Base in a detached checkout of be241b74 with its own `vendor`, run at the same time as head:
+
+| | Chatblast | The rest |
+|---|---|---|
+| **base be241b74** | 3,034 tests, 156,635 assertions, OK, 2 skipped (18:25) | 5,442 tests, 118,718 assertions, **3 failures**, 19 skipped (14:23) |
+| **head** | 3,034 tests, 156,635 assertions, OK, 2 skipped (18:18) | 5,468 tests, 118,927 assertions, **3 failures**, 21 skipped (14:29) |
+
+The 3 failures are the same on both: the known `ExampleTest`, `ItemTableFitScriptTest` and `SharedPagesBasePinTest` for `/owner/private`. Head has 26 more tests: the 24 new SQLite tests (with the bad-date data sets) and the 2 MySQL-only tests of `RtsPerfTest`, which skip without `PERF_357` (hence 21 skipped against 19). **No new failures.**
+
+### 2. The migration is online, idempotent by name, and has a working down()
+
+- Online: `ALTER TABLE from_jnts ADD INDEX idx_from_jnts_rts_cover (…), ALGORITHM=INPLACE, LOCK=NONE` via `DB::statement`. The column uses `ALGORITHM=INSTANT` (or `INPLACE, LOCK=NONE`). Neither copies or locks the table: MySQL fails the statement if it can't do it that way.
+- Idempotent by name: information_schema COLUMNS (`rts_flags`) and STATISTICS (`idx_from_jnts_rts_cover`), tested on MySQL and SQLite (up three times, and up after a half-done run).
+- `down()`: tested on MySQL and SQLite, including down twice and up again.
+- Writes during the build (2.56 M rows, a probe doing 10 single-row updates and 10 inserts a second):
+
+  | | During the build | Outside it |
+  |---|---|---|
+  | Updates | 76, avg 2.3 ms, max 7.3 ms | avg 2.5 ms, max 7.9 ms |
+  | Inserts | avg 0.6 ms | avg 0.7 ms |
+
+### 3. Local timing on a seeded from_jnts, EXPLAIN before and after
+
+**Setup:**
+- **Database:** MySQL 8.4.11 from the local `mysql:8.4` image, 127.0.0.1 only, no binlog, removed afterwards. 24 cores, NVMe.
+- **Data:** from_jnts with every live column and the live index list, **2,560,000 rows**, 2.36 GB data + 0.83 GB indexes (live: ~2.48 M rows, 2.7 GB data). Density follows the spec's EXPLAIN: Nov 1 – Dec 6 has 612,113 rows (live EXPLAIN ~621,000), a quiet month ~124 k. 2,400 groups per range.
+- **What is timed:** the whole page controller (three queries plus the PHP), without rendering the view.
+- **Pools:** "warm" = 6 GB buffer pool (everything fits, like live's 24 GB), average of 3 runs after one uncounted run, max within 3%. "Small pool" = 1.5 GB (the smallest this server accepted at 6 instances), one run.
 
 | Range (rows) | Base, warm | **After, warm** | Base, 1.5 GB pool | **After, 1.5 GB pool** |
 |---|---|---|---|---|
 | Dec 1–6, new default (102 k) | 0.56 s | **0.20 s** | 0.54 s | **0.27 s** |
 | Mar, a quiet month (124 k) | 0.67 s | **0.23 s** | 0.92 s | **0.32 s** |
 | Nov, a busy month (510 k) | 2.82 s | **0.86 s** | 5.94 s | **0.83 s** |
-| Nov 1 – Dec 6, old default (612 k) | 3.23 s | **1.00 s** | 6.22 s | **1.03 s** |
+| Nov 1 – Dec 6, the old default (612 k) | 3.23 s | **1.00 s** | 6.22 s | **1.03 s** |
 | Sep–Nov, 3 busy months (1.12 M) | 4.76 s | **1.83 s** | 8.25 s | **2.29 s** |
 | Sep 5 – Dec 6, the 93-day cap (1.19 M) | 4.87 s | **1.93 s** | 7.66 s | **1.93 s** |
 
-(Warm: average of 3 after one uncounted run, max within 3%. Per-query split in `357-timing.json`.)
+The base code with the new index present (no hint, so MySQL picks): November 2.35 s warm.
 
-**Plans.** After: all three queries are `range` on `idx_from_jnts_rts_cover`, "Using index" (EXPLAIN ANALYZE: "Covering index range scan … rows=510110", 88 ms for the scan, 620 ms with the grouping). Before, locally, MySQL chose a **full table scan** for the grouped and item queries (its estimate was 1.02 M rows of 2.41 M), not the live plan. **Forced onto the live plan** (range on `idx_from_jnts_submission_time` with 612,113 row lookups, "Using index condition; Using temporary"), the base grouped query for Nov 1 – Dec 6 took **2.05 s** warm (EXPLAIN ANALYZE). On live the same plan timed out at 60 s.
+**EXPLAIN, November** (full output in `357-timing.json`):
 
-**So the local copy is ~30× faster than live on the same plan, and I can't reproduce the 60 s.** The change is still 3× faster warm and 3.5–7× faster in the small pool, and every range up to the cap stays under 2.3 s here. But if live is slow for a reason this doesn't model, the index may help less than hoped. What could make live 30× slower, none checked (no server access):
-1. **Requests piling up.** A request nginx gives up on at 60 s keeps running in PHP and MySQL. Staff retrying (5 × 504 that day) start more copies of the same 600 k-row read, each slower than the last. Spec 350 saw this on `/jnt/status-summary`: with mysqld held to 2 cores, 6 requests at once took 17.6–19.5 s each.
-2. **A smaller, slower server.** Fewer and slower vCPUs, or burstable CPU credits used up. The 2 s above is on 24 fast cores.
-3. **Storage**, if the pool doesn't actually hold from_jnts (other big tables compete): 620 k random 16 KB page reads on EBS at a few thousand IOPS is minutes. My "small pool" run is on NVMe, so it doesn't show this.
-4. **Far more groups than 2,400**, making the PHP and the Blade table heavier. The view render isn't in these timings.
+| Query | Before | After |
+|---|---|---|
+| grouped table | `ALL`, 2.41 M rows, "Using where; Using temporary" | `range` on `idx_from_jnts_rts_cover`, "Using where; **Using index**; Using temporary" |
+| donut | `range` on `idx_from_jnts_submission_time`, "Using index condition" | `range` on `idx_from_jnts_rts_cover`, "Using where; **Using index**" |
+| item list | `ALL`, "Using where; Using temporary; Using filesort" | `range` on `idx_from_jnts_rts_cover`, "Using where; **Using index**; Using temporary; Using filesort" |
 
-Read-only checks on live that would settle it (for whoever has access): `EXPLAIN ANALYZE` of the grouped query for 2026-11-01..2026-11-30, run alone at a quiet hour (the actual time is the answer); `SHOW FULL PROCESSLIST` / `performance_schema.events_statements_history_long` around a 504 to see whether several copies were running; the number of groups for a month (`SELECT COUNT(*) FROM (SELECT 1 FROM from_jnts WHERE submission_time BETWEEN … GROUP BY sender, item_name, cod) x`); `Innodb_buffer_pool_reads` vs `read_requests`, and the instance class and CPU credit balance.
+- **EXPLAIN ANALYZE of the grouped query:** before, "Table scan on from_jnts … rows=2.56e+6", 1.54 s. After, "Covering index range scan on from_jnts using idx_from_jnts_rts_cover … rows=510110", 88 ms for the scan, 620 ms with the grouping.
+- **The live plan, forced locally:** base grouped query for Nov 1 – Dec 6 with `FORCE INDEX (idx_from_jnts_submission_time)`, i.e. range plus 612,113 row lookups, "Using index condition; Using temporary". It took **2.05 s** warm.
 
-**Decision needed (R1):** go on as built (full suite, push), or first check live with the above? My recommendation: go on. The change is safe, is the same output, and cuts the read 3–7×. It also helps cause 1, because each copy finishes sooner. If the live `EXPLAIN ANALYZE` shows the read is a few seconds, the 504s are mostly cause 1 or 4, and that would be a follow-up spec (for example, not starting a second copy of the same range while one is running).
+**What this does and doesn't show:**
+- **The 60 s isn't reproduced here.** The same plan took 2 s locally against 60 s+ on live, so this copy is ~30× faster than live on the same plan.
+- **Live checks are the reviewer's** (ruling R1). Possible causes, none checked:
+  - requests piling up after each 504 (nginx gives up, PHP and MySQL go on);
+  - a smaller or CPU-credit-limited server;
+  - from_jnts not actually in the pool (EBS reads);
+  - far more groups than 2,400.
+- **The change is still a clear gain:** 3× faster warm, 3.5–7× in the small pool, and every range up to the cap is under 2.3 s here.
 
-### Two things found that change the plan
+**The cap stays at 93 days (ruling Q3):** the 93 busiest days take 1.9 s after the change, well under 60 s.
 
-- **FORCE INDEX was needed (R2).** With the index in place and no hint, MySQL did not use it as intended. Its range estimates are far off (990 k estimated for a month of 510 k). For November it scanned the **whole** covering index (`type: index`, 2.34 M rows); for Dec 1–6 it took `idx_from_jnts_submission_time` with row lookups, i.e. the old slow path. On a small table it also took the narrow index. So `rtsRange()` adds `->forceIndex('idx_from_jnts_rts_cover')` when that index exists (`Schema::hasIndex`, one information_schema read per request). That compiles to `FORCE INDEX` on MySQL and `INDEXED BY` on SQLite. It's safe because the index starts with submission_time: a forced range on it can't be worse than any other plan for these three queries. Without the index (deploy before the migration, or a migration stopped half-way), there's no hint, and that case is tested. **Please confirm the hint is acceptable.**
-- **The lock-wait guard works, and it's the main deploy risk.** On my first full run, my write probe was faulty: a `WHERE id = 1 + FLOOR(RAND() * N)`, where RAND() runs per row, so each "single-row" update scanned the whole table for minutes. The migration added the column, waited 10 s for the table, failed with "1205 Lock wait timeout exceeded", and left no index. The next run finished it. That's the intended behaviour. **On live, a long query on from_jnts while the migration runs (for example a stuck `/jnt_rts` or status-summary request) makes it fail the same way; run `php artisan migrate` again later.** While it waits (up to 10 s), new writes to from_jnts queue behind it.
+### 4. Merge danger names the build time, write impact and rollback
 
-### Migration numbers (2.56 M rows, warm)
+Yes, below.
 
-- Column (INSTANT) + index (INPLACE, LOCK=NONE): **7.5 s**, with a probe doing 10 single-row updates and 10 inserts a second beside it: 76 updates averaging 2.3 ms (max 7.3 ms) during the build, against 2.5 ms (max 7.9 ms) outside it; inserts 0.6 ms during vs 0.7 ms outside. The index alone: **7.1 s**.
-- **Index size: 180 MB** (`idx_from_jnts_rts_cover`), next to `idx_from_jnts_submission_time` at 109 MB. All indexes: 829 → 1,016 MB.
+### 5. Branch pushed
 
-### What is not done yet
-
-- The full suite (base and head). A single-process run of the base suite ran out of PHP's 1 GB memory in a zipstream test. I'll use the two-process, `memory_limit=-1` method of specs 355/356, with base in a detached checkout of be241b74.
-- Push of the branch; removing the container.
-- The rest of this result (What shipped, Evidence per item, Story changes, Merge danger) in final form. The numbers above are their content.
-
-## What shipped
-
-## Evidence per done-when item
+`git push -u origin fix/357-jnt-rts-fast`; the commit with this result is the branch tip. No PR.
 
 ## Story changes
 
+- **JR1:** as written.
+- **JR2:** as written. Two notes:
+  - "Identical" is proven for every view variable and the HTML on SQLite, and for the view data on MySQL.
+  - **Row order** (Q5) is the one thing tied to the plan, because the grouped query has no `ORDER BY`. On MySQL, base and this code list groups in the same order when base reads the range through `idx_from_jnts_submission_time` (the live plan, tested). Two cases can differ:
+    - **(a) Groups first met in the same second.** The new index orders by sender, item and COD within a second, the old one by id.
+    - **(b) Ranges where base would have scanned the whole table.** Locally that happened for wide ranges, where it lists groups in id order.
+
+    Only the order of the table rows and, through its stable sort by start date, the **projection donut** can change, and only when its 300-shipment cut-off falls among groups that start on the same day. Counts, percentages and date ranges per group never change.
+- **JR3:** a cap, 93 days, both ends counted. No query time limit (Q4).
+- **Bad input** (threat model): a bad date gives this month with a note, not a 500. Relative words like "next monday" used to be accepted through Carbon. Now they are treated as bad input, because the page only ever sends `Y-m-d`.
+
 ## Rulings
 
-Given by the reviewer on the plan (2026-12-06):
+Given by the reviewer on 2026-12-06:
 
-| Q | Ruling | Done |
+| # | Ruling | Done |
 |---|---|---|
 | Q1 | VIRTUAL `rts_flags` plus `idx_from_jnts_rts_cover`, as planned | yes |
 | Q2 | keep `idx_from_jnts_submission_time` | kept; the migration never touches it (tested on SQLite and MySQL) |
-| Q3 | cap at 93 days, lower it if 3 busy months aren't well under 60 s; state the final number | see Evidence 3 |
+| Q3 | cap at 93 days, lower it if 3 busy months aren't well under 60 s; state the final number | **93 days** (3 busy months: 1.8 s warm, 2.3 s with the 1.5 GB pool) |
 | Q4 | cap only, no `MAX_EXECUTION_TIME` | no time limit added |
-| Q5 | keep the SQL as is (no `ORDER BY`); note the same-second edge | see "Row order" below |
-| Q6 | throwaway `mysql:8.4` container from the local image, 127.0.0.1 only, removed at the end; phpunit with `PERF_357`/`PERF_DB_*` pointing only at it | done that way |
+| Q5 | keep the SQL as is (no `ORDER BY`); note the same-second edge | kept; noted under Story changes, with the wider case found on MySQL |
+| Q6 | throwaway `mysql:8.4` container from the local image, 127.0.0.1 only, removed at the end; phpunit with `PERF_357`/`PERF_DB_*` pointing only at it | done that way; container removed after the timing |
+| R1 | base is ~3 s warm here, not 60 s: go on as built (full suite, push); live checks are the reviewer's | done |
+| R2 | `forceIndex('idx_from_jnts_rts_cover')` only when the index exists; keep the no-index path tested | done; both no-index paths are tested (no column; column but no index) |
+
+**Not in the plan, said here:**
+- **FORCE INDEX (R2):** without the hint, MySQL's estimates for submission_time ranges are about double the real counts. With them it scanned the whole new index for a month, or took the old index with row lookups for a few days.
+- **The timing harness took five runs, each failing for a different reason:**
+  - a typo in the seed SQL;
+  - the buffer-pool size rounding;
+  - 768 MB refused at 6 instances;
+  - my resize check reading the in-progress codes 5–6 as failure;
+  - a faulty write probe. Its `RAND()` in the `WHERE` made every "single-row" update a full scan.
+
+  None of these touched the code under test. The last one became the lock-wait evidence below.
+- **The base suite** ran in a detached checkout of be241b74 at `C:\mira\mira\projects\likha-wt357-base`, with its own copy of `vendor` (a linked `vendor` loaded head's `app/`, so I replaced it). It was removed afterwards.
 
 ## Merge danger
+
+- **The migration runs on the live 2.5 M-row from_jnts during deploy:**
+  - **Steps:** a VIRTUAL column (INSTANT: metadata only), then an index built `INPLACE, LOCK=NONE`.
+  - **Build time:** locally, 2.56 M rows warm, **7.5 s for both steps (7.1 s for the index alone)**. On a smaller server with the table in the pool, expect tens of seconds, up to a few minutes if it has to read from disk.
+  - **Writes during the build** go on: single-row updates and inserts measured the same during and outside the build. They're logged and applied at the end. If they pass `innodb_online_alter_log_max_size` (default 128 MB), the ALTER fails and nothing changes.
+  - **Exclusive lock:** taken twice, briefly, at the start and end of the build. If something holds the table, new queries on from_jnts wait behind the migration for **up to 10 s** (`lock_wait_timeout`), then the migration gives up.
+  - **Index size:** **~180 MB** locally (`idx_from_jnts_rts_cover`; `idx_from_jnts_submission_time` is 109 MB). Check free storage on RDS first.
+  - **After the build:** each insert, and each change to status, rts_reason, sender, item_name, cod or submission_time, also updates this index. Status updates from the J&T sync are the common case: one more index entry per change.
+- **Deploy step, if the migration fails with 1205 "Lock wait timeout exceeded":**
+  - **Why it happens:** a long query held from_jnts, for example a stuck `/jnt_rts` or `/jnt/status-summary` request. I saw this locally.
+  - **What to do:** run `php artisan migrate` again at a quieter moment. Nothing to roll back: the column may already be there, and the next run only adds what's missing.
+  - **Meanwhile:** the page works without the index. It reads `rts_flags`, unhinted, so it's as slow as before but correct.
+- **Rollback:**
+  - **Normal:** `php artisan migrate:rollback --step=1` (drops the index online, then the column).
+  - **By hand:** `ALTER TABLE from_jnts DROP INDEX idx_from_jnts_rts_cover, ALGORITHM=INPLACE, LOCK=NONE;` then `ALTER TABLE from_jnts DROP COLUMN rts_flags, ALGORITHM=INPLACE, LOCK=NONE;`.
+  - **Code safety:** the page checks for both every request, so it keeps working at every step of a rollback. It falls back to the old CASEs with no hint.
+- **Order of code and migration:** either order is safe.
+  - New code without the migration: old SQL, slow.
+  - Old code with the migration: the base query can use the new index, 2.35 s warm locally against 2.82 s.
+- **Both sites get the same migration.** Its checks read each site's real column types first.
+- **Default range:** staff opening `/jnt_rts` now see this month, not since the 1st of last month. Older ranges are still a pick away, up to 93 days at a time.
