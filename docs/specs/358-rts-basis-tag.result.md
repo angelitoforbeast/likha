@@ -125,7 +125,17 @@
 
 Full suite, run per test folder (one run of the whole suite dies on memory in zipstream on this machine), JUnit parsed:
 
-SUITE_COMPARE_PLACEHOLDER
+| Run | Tests | Failed |
+|---|---|---|
+| be241b74 (base) | 8476 | 3 |
+| this branch | 8508 (+32, the new tests) | 3 |
+
+The failure lists are identical (`diff` is empty), and they are the three known failures:
+- `ExampleTest::test_the_application_returns_a_successful_response`
+- `Item\ItemTableFitScriptTest::test_every_catalog_column_id_has_a_minimum_width_and_a_place_in_the_drop_order`
+- `OwnerPrivate\SharedPagesBasePinTest::test_S_42_4_… with data set "/owner/private"`
+
+No new failures.
 
 **2. Migration.** `test_S_358_0_the_migration_adds_three_nullable_columns_and_down_removes_them` runs `up()`, checks the three columns exist and accept NULL, runs `down()`, and checks they are gone.
 
@@ -165,5 +175,5 @@ Given with the go:
 - **Run the migration before or with the code.** The code checks `Schema::hasColumn` before it reads or writes the new columns, so it also runs without them; it just saves no basis.
 - **New required field.** Any client that posts RTS% above 0 without `rts_basis` now gets 422. That includes scripts and old open tabs; a hard refresh fixes a tab. `source=mira_rts` is exempt.
 - **Cache payload gains `rts_basis`.** Payloads cached before the deploy have no tag until the cache version bumps; any save bumps it.
-- **`SharedPagesBasePinTest`** pins `/owner/private` byte for byte and already fails on be241b74. The view changes here change those bytes again; see the suite comparison above.
+- **`SharedPagesBasePinTest`** pins `/owner/private` byte for byte and already fails on be241b74. The view changes here change those bytes further; it still fails the same way, and the failure is not new. Whoever re-pins it next takes the 358 markup with it.
 - **Narrow per-page breakdown column.** With every column shown, the tag is clipped with an ellipsis; the full word is on hover.
