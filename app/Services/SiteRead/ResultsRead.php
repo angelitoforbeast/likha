@@ -7,7 +7,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Spec 354 section 5: Results for the read API come only from the stored copy the warm run builds. A request never
+ * Spec 357 section 5: Results for the read API come only from the stored copy the warm run builds. A request never
  * builds a report (no report(), output(), buildCopy(), warm() or compare()), so reads can't pile up work.
  *
  * Queueing a missing or old copy goes through ChatbotResults::wantIfRoom() (option a), plus two limits of this API kept

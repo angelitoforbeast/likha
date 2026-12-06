@@ -7,13 +7,13 @@ use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 354, case 354.4: a valid signature for an account that isn't listed with that gateway reads nothing: no data
+ * Spec 357, case 357.4: a valid signature for an account that isn't listed with that gateway reads nothing: no data
  * query, no want() and no queue entry.
  */
 class SiteReadActorTest extends SiteReadTestCase
 {
     #[DataProvider('sites')]
-    public function test_354_4_wrong_gateway_unlisted_and_removed_actors_are_refused_before_any_read(string $site): void
+    public function test_357_4_wrong_gateway_unlisted_and_removed_actors_are_refused_before_any_read(string $site): void
     {
         $this->onSite($site);
         $this->reply();

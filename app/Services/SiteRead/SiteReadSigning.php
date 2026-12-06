@@ -3,7 +3,7 @@
 namespace App\Services\SiteRead;
 
 /**
- * Spec 354 section 2: the read signature shared with the Forbeast client (spec 075). Version 1 only.
+ * Spec 357 section 2: the read signature shared with the Forbeast client (spec 075). Version 1 only.
  *
  * K is derived from the gateway's site-wide root secret, so reads are signed with a key that no other API accepts,
  * and the root secret itself never verifies a read. The canonical query makes the signature independent of the order

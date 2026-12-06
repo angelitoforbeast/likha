@@ -6,7 +6,7 @@ use App\Services\SiteRead\ReplyText;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Spec 354, cases 354.13 and 354.14: the text of a Replies row, from the stored content only, with the row's psid forms
+ * Spec 357, cases 357.13 and 357.14: the text of a Replies row, from the stored content only, with the row's psid forms
  * and links replaced, cut to 1,000 characters without splitting a character or a label.
  */
 class ReplyTextTest extends TestCase
@@ -18,7 +18,7 @@ class ReplyTextTest extends TestCase
         return ReplyText::build($kind, is_array($content) ? json_encode($content) : $content, $psid);
     }
 
-    public function test_354_13_every_kind_and_item_type(): void
+    public function test_357_13_every_kind_and_item_type(): void
     {
         $this->assertSame(['Hello po', false], $this->text([['type' => 'text', 'text' => 'Hello po']]));
         $this->assertSame(['Hi', false], $this->text([['text' => 'Hi']]), 'type missing = text');
@@ -32,7 +32,7 @@ class ReplyTextTest extends TestCase
         ]), 'several items in order');
     }
 
-    public function test_354_13_only_the_text_key_is_read(): void
+    public function test_357_13_only_the_text_key_is_read(): void
     {
         [$t] = $this->text([['type' => 'text', 'text' => 'Shown', 'ai_text' => 'AI-MARKER', 'buttons' => [['title' => 'BUTTON-MARKER', 'payload' => 'P']],
             'quick_replies' => [['title' => 'QR-MARKER']], 'sender' => 'SENDER-MARKER', 'summary' => 'SUMMARY-MARKER', 'left_out' => true, 'text_cut' => true]]);
@@ -41,7 +41,7 @@ class ReplyTextTest extends TestCase
         $this->assertSame('[Message not shown]', $this->text([['type' => 'buttons', 'text' => 'BTN-TEXT', 'buttons' => []]])[0]);
     }
 
-    public function test_354_13_twenty_items_are_used_and_the_twenty_first_is_cut(): void
+    public function test_357_13_twenty_items_are_used_and_the_twenty_first_is_cut(): void
     {
         $items = array_map(fn ($i) => ['type' => 'text', 'text' => 'i' . $i], range(1, 21));
         [$t20, $c20] = $this->text(array_slice($items, 0, 20));
@@ -52,7 +52,7 @@ class ReplyTextTest extends TestCase
         $this->assertTrue($c21);
     }
 
-    public function test_354_13_missing_empty_nested_non_list_and_wrong_type_content(): void
+    public function test_357_13_missing_empty_nested_non_list_and_wrong_type_content(): void
     {
         foreach ([null, '', '[]', '{}', 'null', '"text"', '5', 'not json', '{"type":"text","text":"x"}', '{"0":{"type":"text","text":"x"}}'] as $raw) {
             $this->assertSame(['[Message not shown]', false], ReplyText::build('send', $raw, self::PSID), (string) $raw);
@@ -66,7 +66,7 @@ class ReplyTextTest extends TestCase
         $this->assertSame(['[Message not shown]', false], ReplyText::build('send', '[{"type":"text","text":"\ud800"}]', self::PSID));
     }
 
-    public function test_354_13_text_of_5000_characters_is_used_and_5001_shows_the_label(): void
+    public function test_357_13_text_of_5000_characters_is_used_and_5001_shows_the_label(): void
     {
         [$t, $cut] = $this->text([['type' => 'text', 'text' => str_repeat('ñ', 5000)]]);
         $this->assertSame(str_repeat('ñ', 1000), $t);
@@ -76,7 +76,7 @@ class ReplyTextTest extends TestCase
         $this->assertTrue($cut);
     }
 
-    public function test_354_13_every_psid_form_is_hidden_at_the_start_middle_and_end(): void
+    public function test_357_13_every_psid_form_is_hidden_at_the_start_middle_and_end(): void
     {
         $p = self::PSID;
         $once = implode('', array_map(fn ($c) => '%' . bin2hex($c), str_split($p)));
@@ -111,7 +111,7 @@ class ReplyTextTest extends TestCase
         }
     }
 
-    public function test_354_13_a_psid_split_across_items_or_control_characters_is_still_hidden(): void
+    public function test_357_13_a_psid_split_across_items_or_control_characters_is_still_hidden(): void
     {
         $p = self::PSID;
         [$t] = $this->text([['type' => 'text', 'text' => 'id ' . substr($p, 0, 7)], ['type' => 'text', 'text' => substr($p, 7) . ' end']]);
@@ -121,7 +121,7 @@ class ReplyTextTest extends TestCase
         $this->assertSame('[hidden ID]', $t);
     }
 
-    public function test_354_13_a_psid_at_the_cut_is_hidden_before_the_text_is_cut(): void
+    public function test_357_13_a_psid_at_the_cut_is_hidden_before_the_text_is_cut(): void
     {
         $p = self::PSID;
         [$t, $cut] = $this->text([['type' => 'text', 'text' => str_repeat('a', 995) . $p . 'tail']]);
@@ -132,7 +132,7 @@ class ReplyTextTest extends TestCase
         $this->assertSame(str_repeat('a', 989) . '[hidden ID]', $t, 'exactly 1,000 with the label');
     }
 
-    public function test_354_13_empty_zero_and_short_psids(): void
+    public function test_357_13_empty_zero_and_short_psids(): void
     {
         $this->assertSame('call 12345', $this->text([['type' => 'text', 'text' => 'call 12345']], 'send', null)[0]);
         $this->assertSame('call 12345', $this->text([['type' => 'text', 'text' => 'call 12345']], 'send', '')[0]);
@@ -141,13 +141,13 @@ class ReplyTextTest extends TestCase
         $this->assertSame('[hidden ID]', $this->text([['type' => 'text', 'text' => '123456']], 'send', '123456')[0]);
     }
 
-    public function test_354_13_chat_ids_prices_and_quantities_are_not_touched(): void
+    public function test_357_13_chat_ids_prices_and_quantities_are_not_touched(): void
     {
         // chat_id is an internal row number, not masked: prices and quantities stay.
         $this->assertSame('Total 1,299 pesos for 2 pcs, order 7', $this->text([['type' => 'text', 'text' => 'Total 1,299 pesos for 2 pcs, order 7']])[0]);
     }
 
-    public function test_354_13_a_failed_replacement_shows_the_whole_row_as_not_shown(): void
+    public function test_357_13_a_failed_replacement_shows_the_whole_row_as_not_shown(): void
     {
         // Invalid UTF-8 can't come out of json_decode, so the pattern is made to fail directly.
         $this->assertNull(@ReplyText::hideId("bad \xff text", self::PSID));
@@ -164,7 +164,7 @@ class ReplyTextTest extends TestCase
         }
     }
 
-    public function test_354_13_every_link_form_is_replaced(): void
+    public function test_357_13_every_link_form_is_replaced(): void
     {
         foreach (['http://a.test/x', 'https://b.test/y?z=1', 'HTTPS://C.TEST', 'www.d.test/page', 'WWW.E.TEST', 'm.me/somepage', 'M.ME/Other'] as $link) {
             [$t] = $this->text([['type' => 'text', 'text' => 'see ' . $link . ' now']]);
@@ -186,7 +186,7 @@ class ReplyTextTest extends TestCase
         $this->assertSame('[link] Bye', $t);
     }
 
-    public function test_354_13_names_phones_and_addresses_stay_and_known_limits_are_recorded(): void
+    public function test_357_13_names_phones_and_addresses_stay_and_known_limits_are_recorded(): void
     {
         $text = 'Juan Dela Cruz, 0917 555 0123, 12 Mabini St, Brgy. San Roque, Pasig';
         $this->assertSame($text, $this->text([['type' => 'text', 'text' => $text]])[0]);
@@ -195,7 +195,7 @@ class ReplyTextTest extends TestCase
         foreach ($limits as $l) $this->assertSame($l, $this->text([['type' => 'text', 'text' => $l]])[0]);
     }
 
-    public function test_354_14_one_thousand_and_one_thousand_and_one_characters(): void
+    public function test_357_14_one_thousand_and_one_thousand_and_one_characters(): void
     {
         foreach (['a', 'ñ', '😀', 'é', "\u{2028}", "\u{2029}", '"', '/', '\\'] as $ch) {
             [$t, $cut] = $this->text([['type' => 'text', 'text' => str_repeat($ch, 1000)]]);
@@ -210,7 +210,7 @@ class ReplyTextTest extends TestCase
         $this->assertSame("a\tb\nc", $t);
     }
 
-    public function test_354_14_never_cut_inside_a_combining_sequence_an_emoji_or_a_label(): void
+    public function test_357_14_never_cut_inside_a_combining_sequence_an_emoji_or_a_label(): void
     {
         // "e" + combining acute = 2 code points, one character on screen.
         [$t, $cut] = $this->text([['type' => 'text', 'text' => str_repeat('a', 999) . "e\u{0301}"]]);
@@ -225,7 +225,7 @@ class ReplyTextTest extends TestCase
         $this->assertTrue(mb_check_encoding($t, 'UTF-8'));
     }
 
-    public function test_354_14_control_characters_go_and_line_breaks_stay(): void
+    public function test_357_14_control_characters_go_and_line_breaks_stay(): void
     {
         [$t] = $this->text([['type' => 'text', 'text' => "a\r\nb\x00c\x1Fd\x7Fe\u{0080}f\u{009F}g\u{200B}h"]]);
         $this->assertSame("a\nbcdefg\u{200B}h", $t);

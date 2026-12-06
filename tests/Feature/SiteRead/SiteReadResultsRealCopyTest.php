@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\Feature\Chatblast\ChatblastTestCase;
 
 /**
- * Spec 354, cases 354.6 and 354.8: a copy built by the real warm-run code (ChatbotResults::buildCopy) passes the read
+ * Spec 357, cases 357.6 and 357.8: a copy built by the real warm-run code (ChatbotResults::buildCopy) passes the read
  * API's allowed-field list with every type as declared, and none of its free text (template values, version notes,
  * staff names) or ids survive.
  */
@@ -33,7 +33,7 @@ class SiteReadResultsRealCopyTest extends ChatblastTestCase
         Cache::flush();
     }
 
-    public function test_354_6_a_real_built_copy_fits_the_allowed_fields(): void
+    public function test_357_6_a_real_built_copy_fits_the_allowed_fields(): void
     {
         DB::table('page_settings')->insert(['page_name' => 'Page Uno', 'provider' => 'botcake', 'key' => 'page_id', 'value' => '1001', 'is_secret' => false, 'active' => true,
             'created_at' => now(), 'updated_at' => now()]);

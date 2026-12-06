@@ -13,7 +13,7 @@ use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
- * Base of the spec 354 read API tests (sqlite in memory, no network). Both gateways are linked with test-only root
+ * Base of the spec 357 read API tests (sqlite in memory, no network). Both gateways are linked with test-only root
  * secrets; the API is on for forbeast:42 unless a test changes the row. Requests are signed by this class's own
  * signer, written apart from App\Services\SiteRead\SiteReadSigning so a bug there can't hide in both. The clock is
  * 2026-12-05 10:00 Manila. Every test runs once per site line (likha, incepxion) through the data provider.

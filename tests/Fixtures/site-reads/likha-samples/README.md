@@ -1,4 +1,4 @@
-# Likha site read API samples (spec 354)
+# Likha site read API samples (spec 357)
 
 These files are answers of the running code, not hand-written examples. `tests/Feature/SiteRead/SiteReadSamplesTest.php`
 sends signed requests through the real routes, guard and reads, using made-up rows in a test database (clock fixed at

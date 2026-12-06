@@ -1,7 +1,7 @@
 <?php
 
 /*
- * Spec 354 race tests: one child process of the app, sharing a sqlite file as its database and its "database" cache
+ * Spec 357 race tests: one child process of the app, sharing a sqlite file as its database and its "database" cache
  * store with the other children, so the nonce, the rate limits and the Results queue are tested across processes the
  * way two web servers share one database. Never touches a real database: the file is a temporary one the test made.
  *

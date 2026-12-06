@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Spec 354 section 6: the site's own active nav rows, read live (never a saved list), as label, relative path, section
+ * Spec 357 section 6: the site's own active nav rows, read live (never a saved list), as label, relative path, section
  * and order. No role checks, ids, keys, icons or patterns: a link doesn't give access, the site's login, roles and IP
  * allowlist still decide when it is opened. A path that could leave the site, or be read as something else once decoded,
  * is left out; only how many were left out is logged.

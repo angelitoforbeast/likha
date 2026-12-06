@@ -3,7 +3,7 @@
 namespace App\Services\SiteRead;
 
 /**
- * Spec 354 section 4: the opaque Replies cursor. Signed with a key derived from K and "cursor-v1", and bound to the
+ * Spec 357 section 4: the opaque Replies cursor. Signed with a key derived from K and "cursor-v1", and bound to the
  * site, gateway, actor, date and status of the request, so it can't be replayed for another day, filter, account or
  * site, or edited to move the window. It expires 15 minutes after it was given.
  */

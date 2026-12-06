@@ -3,7 +3,7 @@
 namespace App\Services\SiteRead;
 
 /**
- * Spec 354: which site this install is, for the read API's envelope and nonce keys. Taken only from the app's own
+ * Spec 357: which site this install is, for the read API's envelope and nonce keys. Taken only from the app's own
  * APP_URL, never from the request. An exact host list, because the older ForbeastSite::self() guess (any other host is
  * likha) would let a misconfigured install answer as the wrong site; an unknown host answers nothing (503).
  */

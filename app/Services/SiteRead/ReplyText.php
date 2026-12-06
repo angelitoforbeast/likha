@@ -5,7 +5,7 @@ namespace App\Services\SiteRead;
 use Throwable;
 
 /**
- * Spec 354 section 4: the one free-text field of a Replies row. Built only from the stored message content (never the
+ * Spec 357 section 4: the one free-text field of a Replies row. Built only from the stored message content (never the
  * summary, the provider's answer or any other key), so markers in buttons, quick replies, ai_text, image links, sheet
  * cells or sender names can't reach it.
  *

@@ -5,7 +5,7 @@ namespace Tests\Feature\SiteRead;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 354, case 354.11: the existing signed APIs answer exactly as in a sample recorded on the live commit before this
+ * Spec 357, case 357.11: the existing signed APIs answer exactly as in a sample recorded on the live commit before this
  * change (Fixtures/existing-apis-sample.json, recorded on 3b62b709 with SITE_READ_RECORD=1); they refuse a read
  * signature, and the read API refuses theirs.
  */
@@ -43,7 +43,7 @@ class SiteReadIsolationTest extends SiteReadTestCase
         ];
     }
 
-    private function run354(string $method, string $uri, array $headers, string $body): array
+    private function run357(string $method, string $uri, array $headers, string $body): array
     {
         $server = $body !== '' ? ['CONTENT_LENGTH' => (string) strlen($body), 'CONTENT_TYPE' => $headers['Content-Type'] ?? 'application/json'] : [];
         $r = $this->send($method, $uri, $headers, $body, $server);
@@ -51,10 +51,10 @@ class SiteReadIsolationTest extends SiteReadTestCase
         return ['status' => $r->getStatusCode(), 'body' => json_decode($r->getContent(), true) ?? $r->getContent()];
     }
 
-    public function test_354_11_the_existing_signed_apis_answer_as_before(): void
+    public function test_357_11_the_existing_signed_apis_answer_as_before(): void
     {
         $got = [];
-        foreach ($this->sample() as $name => [$method, $uri, $headers, $body]) $got[$name] = $this->run354($method, $uri, $headers, $body);
+        foreach ($this->sample() as $name => [$method, $uri, $headers, $body]) $got[$name] = $this->run357($method, $uri, $headers, $body);
         if (getenv('SITE_READ_RECORD')) {
             file_put_contents(self::FIXTURE, json_encode($got, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
             $this->markTestIncomplete('recorded');
@@ -66,7 +66,7 @@ class SiteReadIsolationTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_11_the_read_api_refuses_their_signature(string $site): void
+    public function test_357_11_the_read_api_refuses_their_signature(string $site): void
     {
         $this->onSite($site);
         // The real clock on both sides, so only the signature can fail.

@@ -6,7 +6,7 @@ use App\Services\Chatbot\Gateways;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Spec 354 section 3: the app_settings row site_read.actors, "gateway:user_id" pairs separated by commas. It is the
+ * Spec 357 section 3: the app_settings row site_read.actors, "gateway:user_id" pairs separated by commas. It is the
  * API's only on switch: no row or a blank row means off, and any malformed part refuses every read, so a typo can't
  * open the API to an account nobody meant. Read on every request (no cache), so nothing is written before the signature.
  */

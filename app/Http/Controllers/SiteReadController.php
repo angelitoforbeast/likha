@@ -17,7 +17,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 /**
- * Spec 354: the three signed reads (GET /api/gateway/site/reads/{replies,results,nav}). SiteReadGuard has already
+ * Spec 357: the three signed reads (GET /api/gateway/site/reads/{replies,results,nav}). SiteReadGuard has already
  * checked the method, limits, on switch, body, headers, signature, nonce and actor. Here: the parameters (only from the
  * canonical query, never Laravel's parsed one), then the read. Invalid input answers 422 before anything is read.
  */
