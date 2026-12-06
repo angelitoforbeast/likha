@@ -134,7 +134,7 @@ class ChatbotResults
     }
 
     /**
-     * The key of a request's copy and of its wanted entry. Public so the site read API (spec 354) can tell whether a set
+     * The key of a request's copy and of its wanted entry. Public so the site read API (spec 357) can tell whether a set
      * is already on the wanted list, and keep its own per-set limit under the same key the staff screen uses.
      */
     public static function requestId(array $in): string
@@ -172,7 +172,7 @@ class ChatbotResults
     }
 
     /**
-     * Spec 354: like want(), for a caller that must not push work onto a full list. Under the same lock as want() and
+     * Spec 357: like want(), for a caller that must not push work onto a full list. Under the same lock as want() and
      * warm(), the set is added only when it is new, the list has room, and $claimNew() (the caller's own limit) agrees.
      * Unlike want(), it never writes without the lock: when the lock isn't free within $waitSeconds it changes nothing,
      * so a staff entry can't be lost to an unlocked write from here. Nothing is ever removed. The wait uses the real

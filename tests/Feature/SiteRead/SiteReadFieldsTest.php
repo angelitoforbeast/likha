@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 354, case 354.6: markers in every excluded field (nested ones too) never reach the raw response of Replies or
+ * Spec 357, case 357.6: markers in every excluded field (nested ones too) never reach the raw response of Replies or
  * Results; every allowed field has its type and null tested, and the key sets are exact (so removing or widening an
  * allowed-field list fails here).
  */
@@ -17,11 +17,11 @@ class SiteReadFieldsTest extends SiteReadTestCase
     private const ROW_KEYS = ['time', 'page', 'kind', 'status', 'via_label', 'text', 'text_cut', 'error_reason', 'error_http', 'error_code'];
 
     #[DataProvider('sites')]
-    public function test_354_6_replies_rows_have_exactly_the_ten_fields_and_no_excluded_marker(string $site): void
+    public function test_357_6_replies_rows_have_exactly_the_ten_fields_and_no_excluded_marker(string $site): void
     {
         $this->onSite($site);
         $this->page('Page Uno', '1001');
-        $marker = fn (string $what) => 'MARK-' . strtoupper($what) . '-354';
+        $marker = fn (string $what) => 'MARK-' . strtoupper($what) . '-357';
         $content = [[
             'type' => 'text', 'text' => 'Visible text', 'ai_text' => $marker('ai'), 'buttons' => [['title' => $marker('button'), 'payload' => $marker('payload')]],
             'quick_replies' => [['title' => $marker('quick')]], 'sender' => $marker('sender'), 'summary' => $marker('summary'), 'nested' => ['deep' => $marker('nested')],
@@ -36,7 +36,7 @@ class SiteReadFieldsTest extends SiteReadTestCase
         $r = $this->read('replies', 'date=2026-12-05');
         $raw = $r->getContent();
         foreach (['AI', 'BUTTON', 'PAYLOAD', 'QUICK', 'SENDER', 'SUMMARY', 'NESTED', 'IMAGE', 'ERROR', 'RAW', 'AD', 'TAGS', 'REF', 'SHEET', 'TAB', 'CELL'] as $m) {
-            $this->assertStringNotContainsString('MARK-' . $m . '-354', $raw, $m);
+            $this->assertStringNotContainsString('MARK-' . $m . '-357', $raw, $m);
         }
         foreach (['55500011122233', '888777666', 'NODEMK', '"id"', 'psid', 'chat', 'flow', 'summary', 'raw', 'Manual by'] as $absent) {
             $this->assertStringNotContainsString($absent, $raw, $absent);
@@ -72,7 +72,7 @@ class SiteReadFieldsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_6_a_stored_route_that_isnt_a_config_key_is_never_shown_and_a_bad_page_name_fails_whole(string $site): void
+    public function test_357_6_a_stored_route_that_isnt_a_config_key_is_never_shown_and_a_bad_page_name_fails_whole(string $site): void
     {
         $this->onSite($site);
         $this->reply(['via' => 'forbeast', 'route' => 'MARK Route <b>']);
@@ -108,7 +108,7 @@ class SiteReadFieldsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_6_results_return_only_the_allowed_fields(string $site): void
+    public function test_357_6_results_return_only_the_allowed_fields(string $site): void
     {
         $this->onSite($site);
         Cache::put('chatbot-results:copy:v3:' . ChatbotResults::requestId([]), self::markedCopy(), 3600);
@@ -138,7 +138,7 @@ class SiteReadFieldsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_6_a_results_field_of_the_wrong_type_answers_503_never_a_partial_copy(string $site): void
+    public function test_357_6_a_results_field_of_the_wrong_type_answers_503_never_a_partial_copy(string $site): void
     {
         $this->onSite($site);
         $key = 'chatbot-results:copy:v3:' . ChatbotResults::requestId([]);

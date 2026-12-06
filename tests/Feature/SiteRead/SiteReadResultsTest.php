@@ -9,7 +9,7 @@ use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 354, cases 354.8 and 354.9: Results come only from the stored copy, with the staff screen's key for the default
+ * Spec 357, cases 357.8 and 357.9: Results come only from the stored copy, with the staff screen's key for the default
  * view; the dates are checked before ChatbotResults clamps them; a request never builds a report; and queueing a
  * missing or old copy stays within one want per set per minute, 5 new sets per hour, a list that is never pushed, and
  * 3 seconds of lock waiting.
@@ -37,7 +37,7 @@ class SiteReadResultsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_8_the_default_view_uses_the_staff_screen_key(string $site): void
+    public function test_357_8_the_default_view_uses_the_staff_screen_key(string $site): void
     {
         $this->onSite($site);
         // The staff screen calls stored($request->query()) with an empty query, and warm() builds request([]).
@@ -50,7 +50,7 @@ class SiteReadResultsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_8_one_seven_and_ninety_two_days_pass_and_bad_ranges_are_refused_first(string $site): void
+    public function test_357_8_one_seven_and_ninety_two_days_pass_and_bad_ranges_are_refused_first(string $site): void
     {
         $this->onSite($site);
         $this->forbidBuilding();
@@ -72,7 +72,7 @@ class SiteReadResultsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_9_an_old_copy_is_queued_at_most_once_a_minute(string $site): void
+    public function test_357_9_an_old_copy_is_queued_at_most_once_a_minute(string $site): void
     {
         $this->onSite($site);
         $id = ChatbotResults::requestId([]);
@@ -96,7 +96,7 @@ class SiteReadResultsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_8_recent_old_and_missing_copies(string $site): void
+    public function test_357_8_recent_old_and_missing_copies(string $site): void
     {
         $this->onSite($site);
         // Recent: 200, nothing queued.
@@ -116,7 +116,7 @@ class SiteReadResultsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_8_a_request_never_builds_a_report(string $site): void
+    public function test_357_8_a_request_never_builds_a_report(string $site): void
     {
         $this->onSite($site);
         $this->forbidBuilding();
@@ -133,7 +133,7 @@ class SiteReadResultsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_9_one_want_per_set_per_minute_and_five_new_sets_an_hour(string $site): void
+    public function test_357_9_one_want_per_set_per_minute_and_five_new_sets_an_hour(string $site): void
     {
         $this->onSite($site);
         $this->actors('forbeast:42,forbeast:43');
@@ -161,7 +161,7 @@ class SiteReadResultsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_9_a_full_list_is_never_pushed(string $site): void
+    public function test_357_9_a_full_list_is_never_pushed(string $site): void
     {
         $this->onSite($site);
         $staff = [];
@@ -174,7 +174,7 @@ class SiteReadResultsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_9_a_busy_lock_or_a_failing_cache_answers_503_within_three_seconds(string $site): void
+    public function test_357_9_a_busy_lock_or_a_failing_cache_answers_503_within_three_seconds(string $site): void
     {
         $this->onSite($site);
         $lock = Cache::lock('chatbot-results:wanted-lock', 30);
@@ -208,7 +208,7 @@ class SiteReadResultsTest extends SiteReadTestCase
         $this->assertError($this->read('results', 'from=2026-11-03&to=2026-11-04'), 503, 'unavailable');
     }
 
-    public function test_354_9_many_processes_at_once_never_queue_more_than_the_limits(): void
+    public function test_357_9_many_processes_at_once_never_queue_more_than_the_limits(): void
     {
         $this->raceSetup('forbeast:42');
         // 8 processes take hour slots at once: exactly 5 succeed.

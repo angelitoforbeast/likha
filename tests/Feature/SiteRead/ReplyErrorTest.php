@@ -11,7 +11,7 @@ use App\Services\SiteRead\ReplyError;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 354, case 354.15: every code path that writes chatbot_replies.error gives the right reason, built here with the
+ * Spec 357, case 357.15: every code path that writes chatbot_replies.error gives the right reason, built here with the
  * writers' own constants and functions so a change of wording breaks this test; near-matches, the numbers' limits, and
  * no error text, ID, token, link, SQL or JSON in the response or the log.
  */
@@ -24,7 +24,7 @@ class ReplyErrorTest extends SiteReadTestCase
         return $m->invoke(null, $s + ['sent_count' => 0, 'message_count' => 1, 'error' => null, 'error_code' => null, 'error_subcode' => null]);
     }
 
-    public function test_354_15_every_writer_template_maps_to_its_reason(): void
+    public function test_357_15_every_writer_template_maps_to_its_reason(): void
     {
         $cases = [
             [BotcakeOutbox::SWITCHED_OFF, ['replies_off', null, null]],
@@ -62,7 +62,7 @@ class ReplyErrorTest extends SiteReadTestCase
         $this->assertSame([null, null, null], ReplyError::of(''));
     }
 
-    public function test_354_15_near_matches_and_text_around_fixed_sentences_are_unknown(): void
+    public function test_357_15_near_matches_and_text_around_fixed_sentences_are_unknown(): void
     {
         foreach (['Replies are switched off.', ' Replies are switched off', 'Replies are switched off!', 'replies are switched off',
             'The page has no Botcake token', 'The page has no Botcake token. Really', 'Forbeast is not set up', 'Forbeast is not set up (anything).',
@@ -74,7 +74,7 @@ class ReplyErrorTest extends SiteReadTestCase
         }
     }
 
-    public function test_354_15_http_values_and_codes_have_their_limits(): void
+    public function test_357_15_http_values_and_codes_have_their_limits(): void
     {
         foreach ([0 => 0, 99 => null, 100 => 100, 599 => 599, 600 => null, 1000 => null] as $http => $want) {
             $this->assertSame($want, ReplyError::of('Botcake refused it (HTTP ' . $http . ')')[1], (string) $http);
@@ -93,7 +93,7 @@ class ReplyErrorTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_15_no_error_text_reaches_the_response_or_the_log(string $site): void
+    public function test_357_15_no_error_text_reaches_the_response_or_the_log(string $site): void
     {
         $this->onSite($site);
         $logs = [];

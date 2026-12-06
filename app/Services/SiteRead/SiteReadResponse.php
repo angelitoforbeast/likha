@@ -5,7 +5,7 @@ namespace App\Services\SiteRead;
 use Illuminate\Http\Response;
 
 /**
- * Spec 354 section 2: the two envelopes. Every answer, errors included, is JSON that no cache may keep, and the size
+ * Spec 357 section 2: the two envelopes. Every answer, errors included, is JSON that no cache may keep, and the size
  * limit is checked on the final bytes so nothing partial is ever sent.
  */
 final class SiteReadResponse

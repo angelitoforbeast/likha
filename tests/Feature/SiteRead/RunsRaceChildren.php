@@ -12,7 +12,7 @@ trait RunsRaceChildren
 
     protected function raceSetup(string $actors): void
     {
-        $this->raceDb = tempnam(sys_get_temp_dir(), 'site354') . '.sqlite';
+        $this->raceDb = tempnam(sys_get_temp_dir(), 'site357') . '.sqlite';
         touch($this->raceDb);
         $this->runChild('setup', ['actors' => $actors]);
     }
@@ -47,7 +47,7 @@ trait RunsRaceChildren
                 'SystemRoot' => getenv('SystemRoot') ?: 'C:\\Windows', 'TEMP' => sys_get_temp_dir(), 'TMP' => sys_get_temp_dir(), 'PATH' => getenv('PATH'), 'RACE_LOG' => 'stderr'];
             // stderr goes to a file: a child writing a long error to a full stderr pipe would wait forever while this
             // process waits for its stdout.
-            $errFile = tempnam(sys_get_temp_dir(), 'site354err');
+            $errFile = tempnam(sys_get_temp_dir(), 'site357err');
             $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']], $pipes, base_path(), $env);
             $this->assertIsResource($p);
             $procs[$i] = [$p, $pipes, $errFile];

@@ -5,11 +5,11 @@ namespace Tests\Feature\SiteRead;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-/** Spec 354, case 354.1: a signed, allowed request reads this site; the off switch and an unknown site return nothing. */
+/** Spec 357, case 357.1: a signed, allowed request reads this site; the off switch and an unknown site return nothing. */
 class SiteReadAccessTest extends SiteReadTestCase
 {
     #[DataProvider('sites')]
-    public function test_354_1_a_signed_allowed_request_gets_200_naming_this_site(string $site): void
+    public function test_357_1_a_signed_allowed_request_gets_200_naming_this_site(string $site): void
     {
         $this->onSite($site);
         $this->page('Page Uno', '1001');
@@ -22,7 +22,7 @@ class SiteReadAccessTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_1_a_missing_or_blank_row_turns_the_api_off(string $site): void
+    public function test_357_1_a_missing_or_blank_row_turns_the_api_off(string $site): void
     {
         $this->onSite($site);
         $this->reply();
@@ -37,7 +37,7 @@ class SiteReadAccessTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_1_a_malformed_row_refuses_every_read(string $site): void
+    public function test_357_1_a_malformed_row_refuses_every_read(string $site): void
     {
         $this->onSite($site);
         $this->reply();
@@ -54,7 +54,7 @@ class SiteReadAccessTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_1_an_unknown_site_returns_nothing(string $site): void
+    public function test_357_1_an_unknown_site_returns_nothing(string $site): void
     {
         $this->onSite($site);
         $this->reply();
@@ -66,7 +66,7 @@ class SiteReadAccessTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_1_no_code_default_migration_or_seeder_turns_it_on(string $site): void
+    public function test_357_1_no_code_default_migration_or_seeder_turns_it_on(string $site): void
     {
         $this->onSite($site);
         // A fresh app_settings table (its own migration) has no row: the API is off. No migration, seeder or config

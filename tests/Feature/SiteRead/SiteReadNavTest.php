@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 354, case 354.10: the nav comes from this site's rows at the time of the request (made-up rows here), only active
+ * Spec 357, case 357.10: the nav comes from this site's rows at the time of the request (made-up rows here), only active
  * ones, 200 at most (201 → 503), without unsafe paths in any encoding, and without role checks, ids, keys, icons or
  * patterns. Nothing is written to the nav tables.
  */
@@ -30,7 +30,7 @@ class SiteReadNavTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_10_the_live_active_rows_in_order_with_four_fields(string $site): void
+    public function test_357_10_the_live_active_rows_in_order_with_four_fields(string $site): void
     {
         $this->onSite($site);
         $this->link('KEY-MARK-1', 'Replies', '/chatbot/replies', 2);
@@ -48,7 +48,7 @@ class SiteReadNavTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_10_two_hundred_links_pass_and_two_hundred_and_one_answer_503(string $site): void
+    public function test_357_10_two_hundred_links_pass_and_two_hundred_and_one_answer_503(string $site): void
     {
         $this->onSite($site);
         for ($i = 1; $i <= 200; $i++) $this->link('k' . $i, 'L' . $i, '/p' . $i, $i);
@@ -59,7 +59,7 @@ class SiteReadNavTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_10_unsafe_paths_are_left_out_and_only_counted_in_the_log(string $site): void
+    public function test_357_10_unsafe_paths_are_left_out_and_only_counted_in_the_log(string $site): void
     {
         $this->onSite($site);
         $logs = [];
@@ -80,7 +80,7 @@ class SiteReadNavTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_10_a_site_without_the_section_column_answers_null(string $site): void
+    public function test_357_10_a_site_without_the_section_column_answers_null(string $site): void
     {
         $this->onSite($site);
         $this->link('a', 'A', '/a', 1);
@@ -89,7 +89,7 @@ class SiteReadNavTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_10_nothing_is_written_to_the_nav_tables_and_parameters_are_refused(string $site): void
+    public function test_357_10_nothing_is_written_to_the_nav_tables_and_parameters_are_refused(string $site): void
     {
         $this->onSite($site);
         $this->link('a', 'A', '/a', 1);

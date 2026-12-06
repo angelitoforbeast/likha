@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 354, case 354.2 and section 8: every signed part, the headers, the query rules and the body; and the test vectors
+ * Spec 357, case 357.2 and section 8: every signed part, the headers, the query rules and the body; and the test vectors
  * shared with Forbeast spec 075 (computed before the build with PHP and Node, separately).
  */
 class SiteReadSigningTest extends SiteReadTestCase
@@ -30,7 +30,7 @@ class SiteReadSigningTest extends SiteReadTestCase
         ],
     ];
 
-    public function test_354_2_vector_the_signer_gives_the_agreed_values(): void
+    public function test_357_2_vector_the_signer_gives_the_agreed_values(): void
     {
         $k = SiteReadSigning::key('test-root-secret');
         $this->assertSame(self::VECTOR['k'], bin2hex($k));
@@ -48,7 +48,7 @@ class SiteReadSigningTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_2_vector_the_request_passes_the_signature_and_stops_at_its_future_date(string $site): void
+    public function test_357_2_vector_the_request_passes_the_signature_and_stops_at_its_future_date(string $site): void
     {
         $this->onSite($site);
         $this->travelTo(\Carbon\Carbon::createFromTimestamp(1764547200));
@@ -68,7 +68,7 @@ class SiteReadSigningTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_2_changing_any_signed_part_is_refused(string $site): void
+    public function test_357_2_changing_any_signed_part_is_refused(string $site): void
     {
         $this->onSite($site);
         $this->reply();
@@ -103,7 +103,7 @@ class SiteReadSigningTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_2_secrets_from_another_site_or_an_unlinked_gateway_are_refused(string $site): void
+    public function test_357_2_secrets_from_another_site_or_an_unlinked_gateway_are_refused(string $site): void
     {
         $this->onSite($site);
         // An unlinked gateway (no URL) has no secret: its signature is never tried.
@@ -126,7 +126,7 @@ class SiteReadSigningTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_2_missing_repeated_or_malformed_headers_are_refused(string $site): void
+    public function test_357_2_missing_repeated_or_malformed_headers_are_refused(string $site): void
     {
         $this->onSite($site);
         $good = $this->signedHeaders('nav');
@@ -158,7 +158,7 @@ class SiteReadSigningTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_2_queries_that_break_the_rules_are_refused(string $site): void
+    public function test_357_2_queries_that_break_the_rules_are_refused(string $site): void
     {
         $this->onSite($site);
         $this->reply();
@@ -173,11 +173,11 @@ class SiteReadSigningTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_2_a_request_with_a_body_gets_413_and_the_body_is_not_used(string $site): void
+    public function test_357_2_a_request_with_a_body_gets_413_and_the_body_is_not_used(string $site): void
     {
         $this->onSite($site);
         $this->reply();
-        $json = '{"date":"2026-12-05","marker":"BODY-MARKER-354"}';
+        $json = '{"date":"2026-12-05","marker":"BODY-MARKER-357"}';
         foreach ([['CONTENT_LENGTH' => (string) strlen($json), 'CONTENT_TYPE' => 'application/json'], ['CONTENT_LENGTH' => '1'], ['HTTP_TRANSFER_ENCODING' => 'chunked'],
             ['CONTENT_LENGTH' => 'abc']] as $server) {
             $r = $this->read('replies', 'date=2026-12-05', ['content' => $json, 'server' => $server, 'body' => $json]);
@@ -189,7 +189,7 @@ class SiteReadSigningTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_2_the_raw_path_must_be_exactly_the_route(string $site): void
+    public function test_357_2_the_raw_path_must_be_exactly_the_route(string $site): void
     {
         $this->onSite($site);
         foreach (['/api/gateway/site/reads/%6Eav', '/api/gateway/site/reads/nav/', '/api//gateway/site/reads/nav'] as $path) {
@@ -199,7 +199,7 @@ class SiteReadSigningTest extends SiteReadTestCase
         }
     }
 
-    public function test_354_2_the_signer_canonical_query_matches_the_test_signer(): void
+    public function test_357_2_the_signer_canonical_query_matches_the_test_signer(): void
     {
         foreach (['', 'b=2&a=1', 'a=%7e&b=~', 'a=x%20y&b=x+y', 'z=%E2%82%AC&y=%f0%9f%98%80', 'a=', 'a==b', 'A=1&a=2', 'b=1&a.b=2&a-b=3&a_b=4'] as $q) {
             $this->assertSame(self::canonical($q), SiteReadSigning::canonical($q)[0], $q);

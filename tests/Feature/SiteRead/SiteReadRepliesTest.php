@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 354, case 354.5: paging a day of Replies (0, 100, 101, 250 rows), the Manila day edges as the column stores
+ * Spec 357, case 357.5: paging a day of Replies (0, 100, 101, 250 rows), the Manila day edges as the column stores
  * them, rows added while paging, statuses, dates, unknown parameters and every kind of bad cursor.
  */
 class SiteReadRepliesTest extends SiteReadTestCase
@@ -41,7 +41,7 @@ class SiteReadRepliesTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_5_days_of_0_100_101_and_250_rows_page_without_repeats_or_gaps(string $site): void
+    public function test_357_5_days_of_0_100_101_and_250_rows_page_without_repeats_or_gaps(string $site): void
     {
         $this->onSite($site);
         $this->page('Page Uno', '1001');
@@ -58,7 +58,7 @@ class SiteReadRepliesTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_5_rows_at_manila_midnight_belong_to_their_own_day(string $site): void
+    public function test_357_5_rows_at_manila_midnight_belong_to_their_own_day(string $site): void
     {
         $this->onSite($site);
         // sent_at is stored in Manila wall time (config app.timezone = Asia/Manila), as BotcakeOutbox writes now().
@@ -74,7 +74,7 @@ class SiteReadRepliesTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_5_rows_added_while_paging_never_appear(string $site): void
+    public function test_357_5_rows_added_while_paging_never_appear(string $site): void
     {
         $this->onSite($site);
         $this->seedDay(150);
@@ -88,7 +88,7 @@ class SiteReadRepliesTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_5_each_status_filters_and_partial_rows_are_listed_without_a_filter(string $site): void
+    public function test_357_5_each_status_filters_and_partial_rows_are_listed_without_a_filter(string $site): void
     {
         $this->onSite($site);
         foreach (['sent', 'failed', 'skipped', 'partial'] as $status) $this->reply(['status' => $status, 'content' => json_encode([['type' => 'text', 'text' => $status]])]);
@@ -101,7 +101,7 @@ class SiteReadRepliesTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_5_invalid_input_gets_422_with_no_read(string $site): void
+    public function test_357_5_invalid_input_gets_422_with_no_read(string $site): void
     {
         $this->onSite($site);
         $this->reply();
@@ -120,7 +120,7 @@ class SiteReadRepliesTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_5_changed_expired_and_mismatched_cursors_get_422(string $site): void
+    public function test_357_5_changed_expired_and_mismatched_cursors_get_422(string $site): void
     {
         $this->onSite($site);
         $this->actors('forbeast:42,forbeast:43,incepxionbot:42');

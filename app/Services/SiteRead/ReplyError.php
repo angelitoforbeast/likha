@@ -3,7 +3,7 @@
 namespace App\Services\SiteRead;
 
 /**
- * Spec 354 section 4: a stored chatbot_replies.error becomes one fixed reason and at most two numbers. The stored text
+ * Spec 357 section 4: a stored chatbot_replies.error becomes one fixed reason and at most two numbers. The stored text
  * itself never leaves the site: it can quote a provider, an exception or a customer's ID.
  *
  * Each pattern matches the start of a template this app writes (or the whole sentence where the app always writes the

@@ -33,7 +33,7 @@ Route::prefix('/gateway/site/pages/{metaPageId}')->controller(\App\Http\Controll
     Route::post('/activate', 'activate');
 });
 
-// Spec 354: Forbeast's signed, view-only reads of Replies, Results and the nav (their own signing, SiteReadGuard; off
+// Spec 357: Forbeast's signed, view-only reads of Replies, Results and the nav (their own signing, SiteReadGuard; off
 // until the app_settings row site_read.actors lists an account). Every method reaches the guard, so all but GET get the
 // API's own 405 answer.
 Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGuard::class)->controller(\App\Http\Controllers\SiteReadController::class)->group(function () {

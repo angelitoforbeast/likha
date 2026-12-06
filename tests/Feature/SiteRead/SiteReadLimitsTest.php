@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 354, case 354.12 and section 7: both rate limits (also with several processes at once), the order of checks
+ * Spec 357, case 357.12 and section 7: both rate limits (also with several processes at once), the order of checks
  * around them, and what the log may and may not hold.
  */
 class SiteReadLimitsTest extends SiteReadTestCase
@@ -24,7 +24,7 @@ class SiteReadLimitsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_12_sixty_one_requests_from_one_ip_in_a_minute_get_429(string $site): void
+    public function test_357_12_sixty_one_requests_from_one_ip_in_a_minute_get_429(string $site): void
     {
         $this->onSite($site);
         // Unsigned requests count too: the IP limit is the second check, before the on switch and the signature.
@@ -40,7 +40,7 @@ class SiteReadLimitsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_12_refusals_from_many_ips_log_at_most_sixty_lines_a_minute(string $site): void
+    public function test_357_12_refusals_from_many_ips_log_at_most_sixty_lines_a_minute(string $site): void
     {
         $this->onSite($site);
         // A caller who picks a new IP for every request (the IP comes from proxy headers) still can't fill the log.
@@ -51,7 +51,7 @@ class SiteReadLimitsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_12_thirty_one_reads_by_one_actor_in_a_minute_get_429(string $site): void
+    public function test_357_12_thirty_one_reads_by_one_actor_in_a_minute_get_429(string $site): void
     {
         $this->onSite($site);
         $this->actors('forbeast:42,forbeast:43');
@@ -64,7 +64,7 @@ class SiteReadLimitsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_11_other_methods_get_405_before_anything(string $site): void
+    public function test_357_11_other_methods_get_405_before_anything(string $site): void
     {
         $this->onSite($site);
         DB::enableQueryLog();
@@ -82,7 +82,7 @@ class SiteReadLimitsTest extends SiteReadTestCase
         }
     }
 
-    public function test_354_12_the_limits_hold_when_requests_arrive_together(): void
+    public function test_357_12_the_limits_hold_when_requests_arrive_together(): void
     {
         $this->raceSetup('forbeast:42,forbeast:43');
         // IP: 4 processes × 20 unsigned requests from one IP at once → exactly 60 pass the IP check (401), 20 get 429.
@@ -103,7 +103,7 @@ class SiteReadLimitsTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_12_logs_hold_no_secret_key_signature_nonce_cursor_query_or_text(string $site): void
+    public function test_357_12_logs_hold_no_secret_key_signature_nonce_cursor_query_or_text(string $site): void
     {
         $this->onSite($site);
         $this->page('Page Uno', '1001');

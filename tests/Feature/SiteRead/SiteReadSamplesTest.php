@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 
 /**
- * Spec 354: the sample answers in tests/Fixtures/site-reads/likha-samples, which the partner side runs its response
+ * Spec 357: the sample answers in tests/Fixtures/site-reads/likha-samples, which the partner side runs its response
  * checker against. Each one is produced here by the real routes, guard and reads from made-up rows, and this test fails
  * when the code's answer and the committed file differ, so the samples can't drift from the code. To write them again
  * after a deliberate change: SITE_READ_WRITE_SAMPLES=1 vendor/bin/phpunit --filter SiteReadSamplesTest.
@@ -75,7 +75,7 @@ class SiteReadSamplesTest extends SiteReadTestCase
         }
     }
 
-    public function test_354_samples_from_the_running_code_match_the_committed_files(): void
+    public function test_357_samples_from_the_running_code_match_the_committed_files(): void
     {
         $this->onSite('likha');
 

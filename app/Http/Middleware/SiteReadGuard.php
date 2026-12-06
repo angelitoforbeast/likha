@@ -17,7 +17,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 /**
- * Spec 354 sections 1 to 3: every check of a signed read, in the spec's order, before the controller runs. Its own
+ * Spec 357 sections 1 to 3: every check of a signed read, in the spec's order, before the controller runs. Its own
  * middleware on the three read routes only, so the page-transfer signing (GatewaySiteController) is never touched and
  * never accepts a read signature, and this never accepts theirs.
  *

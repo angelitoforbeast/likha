@@ -11,7 +11,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Spec 354 section 4: one day of Replies for the read API, read-only and separate from the staff screen
+ * Spec 357 section 4: one day of Replies for the read API, read-only and separate from the staff screen
  * (ChatbotTabsController stays as it is). The day is the staff screen's day: sent_at is stored in Manila wall time
  * (config app.timezone), so the window is sent_at >= day 00:00 and < next day 00:00, with no UTC conversion.
  *

@@ -1,4 +1,6 @@
-# Result: spec 354 Signed read API for Replies, Results and nav
+# Result: spec 357 Signed read API for Replies, Results and nav
+
+Numbered 354 while drafted; renamed to 357 because 354 was already taken on main.
 
 **Status:** done. Nothing was pushed, merged, deployed or turned on. The API is **off** on both lines.
 **Date:** 2026-12-05, rebased 2026-12-06
@@ -37,33 +39,33 @@ cherry-picked. No PR.
 ## Case table
 
 Every case has tests that run once for the likha site and once for incepxion (data provider), on both lines. The
-command for each line: `php -d memory_limit=-1 vendor/bin/phpunit --colors=never --filter "test_354_<n>_"
+command for each line: `php -d memory_limit=-1 vendor/bin/phpunit --colors=never --filter "test_357_<n>_"
 tests/Feature/SiteRead tests/Unit/SiteRead` (PHP 8.4.16). The columns are the build heads; after the rebase every
 filter was run again on the new heads (section "Rebase onto 355 and 356").
 
 | Case | Tests | Likha (`2daad025`) | Incepxion (`da350a1d`) |
 |---|---|---|---|
-| 354.1 | `SiteReadAccessTest` | OK (10 tests, 406 assertions) | OK (10 tests, 406 assertions) |
-| 354.2 | `SiteReadSigningTest` (vectors included) | OK (16 tests, 715 assertions) | OK (16 tests, 715 assertions) |
-| 354.3 | `SiteReadReplayTest` (4 processes at once) | OK (7 tests, 64 assertions) | OK (7 tests, 64 assertions) |
-| 354.4 | `SiteReadActorTest` | OK (2 tests, 172 assertions) | OK (2 tests, 172 assertions) |
-| 354.5 | `SiteReadRepliesTest` | OK (12 tests, 590 assertions) | OK (12 tests, 590 assertions) |
-| 354.6 | `SiteReadFieldsTest`, `SiteReadResultsRealCopyTest` | OK (9 tests, 371 assertions) | OK (9 tests, 371 assertions) |
-| 354.7 | `SiteReadRepliesTimeTest` (+ local MySQL below) | OK (5 tests, 93 assertions) | OK (5 tests, 93 assertions) |
-| 354.8 | `SiteReadResultsTest` | OK (8 tests, 292 assertions) | OK (8 tests, 292 assertions) |
-| 354.9 | `SiteReadResultsTest`, `ChatbotResultsWantIfRoomTest` (processes at once) | OK (15 tests, 392 assertions) | OK (15 tests, 392 assertions) |
-| 354.10 | `SiteReadNavTest` | OK (10 tests, 178 assertions) | OK (10 tests, 178 assertions) |
-| 354.11 | `SiteReadIsolationTest`, `SiteReadLimitsTest::test_354_11_*` | OK (5 tests, 195 assertions) | OK (5 tests, 195 assertions) |
-| 354.12 | `SiteReadLimitsTest` (4 processes at once) | OK (9 tests, 1429 assertions) | OK (9 tests, 1429 assertions) |
-| 354.13 | `ReplyTextTest` | OK (13 tests, 185 assertions) | OK (13 tests, 185 assertions) |
-| 354.14 | `ReplyTextTest`, `SiteReadRepliesTimeTest` | OK (5 tests, 63 assertions) | OK (5 tests, 63 assertions) |
-| 354.15 | `ReplyErrorTest` | OK (5 tests, 138 assertions) | OK (5 tests, 138 assertions) |
+| 357.1 | `SiteReadAccessTest` | OK (10 tests, 406 assertions) | OK (10 tests, 406 assertions) |
+| 357.2 | `SiteReadSigningTest` (vectors included) | OK (16 tests, 715 assertions) | OK (16 tests, 715 assertions) |
+| 357.3 | `SiteReadReplayTest` (4 processes at once) | OK (7 tests, 64 assertions) | OK (7 tests, 64 assertions) |
+| 357.4 | `SiteReadActorTest` | OK (2 tests, 172 assertions) | OK (2 tests, 172 assertions) |
+| 357.5 | `SiteReadRepliesTest` | OK (12 tests, 590 assertions) | OK (12 tests, 590 assertions) |
+| 357.6 | `SiteReadFieldsTest`, `SiteReadResultsRealCopyTest` | OK (9 tests, 371 assertions) | OK (9 tests, 371 assertions) |
+| 357.7 | `SiteReadRepliesTimeTest` (+ local MySQL below) | OK (5 tests, 93 assertions) | OK (5 tests, 93 assertions) |
+| 357.8 | `SiteReadResultsTest` | OK (8 tests, 292 assertions) | OK (8 tests, 292 assertions) |
+| 357.9 | `SiteReadResultsTest`, `ChatbotResultsWantIfRoomTest` (processes at once) | OK (15 tests, 392 assertions) | OK (15 tests, 392 assertions) |
+| 357.10 | `SiteReadNavTest` | OK (10 tests, 178 assertions) | OK (10 tests, 178 assertions) |
+| 357.11 | `SiteReadIsolationTest`, `SiteReadLimitsTest::test_357_11_*` | OK (5 tests, 195 assertions) | OK (5 tests, 195 assertions) |
+| 357.12 | `SiteReadLimitsTest` (4 processes at once) | OK (9 tests, 1429 assertions) | OK (9 tests, 1429 assertions) |
+| 357.13 | `ReplyTextTest` | OK (13 tests, 185 assertions) | OK (13 tests, 185 assertions) |
+| 357.14 | `ReplyTextTest`, `SiteReadRepliesTimeTest` | OK (5 tests, 63 assertions) | OK (5 tests, 63 assertions) |
+| 357.15 | `ReplyErrorTest` | OK (5 tests, 138 assertions) | OK (5 tests, 138 assertions) |
 
 The 15 filters cover all 131 tests (10+16+7+2+12+9+5+8+15+10+5+9+13+5+5). Highlights per case:
 
-- **354.1:** a missing, blank or malformed row (10 malformed forms) and 6 unknown hosts each return nothing. A fresh
+- **357.1:** a missing, blank or malformed row (10 malformed forms) and 6 unknown hosts each return nothing. A fresh
   `app_settings` table leaves the API off, and only `SiteReadActors.php` names the row.
-- **354.2:**
+- **357.2:**
   - Each signed part changed on its own is refused: method, path, each value and name, an added or removed filter,
     time, nonce, actor, body hash, version.
   - Wrong, empty and other-gateway secrets are refused, and so are two gateways with the same secret and the root
@@ -71,28 +73,28 @@ The 15 filters cover all 131 tests (10+16+7+2+12+9+5+8+15+10+5+9+13+5+5). Highli
   - Missing, repeated and malformed headers are refused, as are bad queries (14 forms) and a non-exact raw path. A body
     gets 413.
   - Changing only the order of the filters still passes.
-- **354.3:** ±60 s pass and ±61 s fail. The same request twice gets one success. Two rounds of 4 processes sending the
+- **357.3:** ±60 s pass and ±61 s fail. The same request twice gets one success. Two rounds of 4 processes sending the
   same request at the same moment each gave `[200, 401, 401, 401]`. A failing cache gets 503 with no `chatbot_replies`
   query.
-- **354.4:** a listed account on the wrong gateway, an unlisted account and a removed account are each refused, on every
+- **357.4:** a listed account on the wrong gateway, an unlisted account and a removed account are each refused, on every
   route. There is no data query, `wanted()` stays empty, and the only key written is the nonce.
-- **354.5:** days of 0, 100, 101 and 250 rows page with no repeat or gap. Rows at 23:59:59 and 00:00:00 land on their
+- **357.5:** days of 0, 100, 101 and 250 rows page with no repeat or gap. Rows at 23:59:59 and 00:00:00 land on their
   own Manila day. Rows added while paging don't appear. Invalid input (20 forms) gets 422 with no read. Changed,
   expired and mismatched cursors (date, status, actor, gateway, site) get 422.
-- **354.6:** markers in every excluded column and nested key never appear, for Replies and Results. The key sets are
+- **357.6:** markers in every excluded column and nested key never appear, for Replies and Results. The key sets are
   exact. A copy built by the real `buildCopy()` passes the allowed list. A stored field of the wrong type gets 503, never
   a partial copy.
-- **354.7:** MySQL codes 3024, 1317 and MariaDB 1969 give 503 `too_slow` and the next query works. Other database
+- **357.7:** MySQL codes 3024, 1317 and MariaDB 1969 give 503 `too_slow` and the next query works. Other database
   errors give 503 `unavailable` with no exception text. Over 1 MiB gets 503 `too_large`: exactly at the limit passes,
   one byte over fails.
-- **354.8:**
+- **357.8:**
   - The default view uses the staff key.
   - 1, 7 and 92 days pass. 93 days, a single date, reversed dates, a future end, invalid dates and other filters are
     refused before `ChatbotResults` is touched (a mock that fails if it is called).
   - Recent, old and missing copies each give the right answer.
   - A spy fails the test if `report`, `output`, `buildCopy`, `warm`, `compare` or `want` is called, and the query log
     shows no report table read.
-- **354.9:**
+- **357.9:**
   - 5 new sets an hour; the 6th and 7th answer `try_later`. A set already listed answers `building`. Slots are free
     again after an hour.
   - An old copy is queued at most once a minute.
@@ -100,18 +102,18 @@ The 15 filters cover all 131 tests (10+16+7+2+12+9+5+8+15+10+5+9+13+5+5). Highli
   - A held lock gets 503 within 2.9 to 3.6 s, and a failing cache gets 503.
   - With processes at once: 8 tried a slot, exactly 5 got one. 4 processes added a set to a list of 49: one `added`,
     three `full`, all 49 staff entries kept.
-- **354.10:** active rows in order, read live. Inactive rows are left out. 200 links pass and 201 get 503. 32 unsafe
+- **357.10:** active rows in order, read live. Inactive rows are left out. 200 links pass and 201 get 503. 32 unsafe
   forms (scheme, `//host`, user info, backslash, controls, `?`, `#`, dot segments, plain and percent-encoded up to four times) are
   left out with a count-only log. Without a `section` column, `section` is null. Only `select` statements run.
-- **354.11:** the existing APIs answer exactly as the sample recorded on `3b62b709`. Each side refuses the other's
+- **357.11:** the existing APIs answer exactly as the sample recorded on `3b62b709`. Each side refuses the other's
   signature. POST, PUT, PATCH, DELETE, HEAD and plain OPTIONS get 405 with no cache write and no query.
-- **354.12:**
+- **357.12:**
   - The 61st request from one IP and the 31st from one account get 429.
   - 4 processes × 20 requests from one IP gave exactly 60 × 401 and 20 × 429. 4 × 10 signed reads gave exactly
     30 × 200 and 10 × 429.
   - Refusals are logged at most 10 per IP and 60 per minute for the site.
   - Captured logs hold no secret, K, signature, nonce, cursor, query string, text, error text, psid or page name.
-- **354.13:**
+- **357.13:**
   - Every kind and item type, items in order, and 20 and 21 items.
   - Missing, empty, nested, non-list and wrong-type content, and a lone surrogate.
   - Text of 5,000 and 5,001 characters.
@@ -119,9 +121,9 @@ The 15 filters cover all 131 tests (10+16+7+2+12+9+5+8+15+10+5+9+13+5+5). Highli
     characters.
   - Empty, zero and short psids, a failed replacement, and 7 link forms plus split links.
   - A made-up name, phone and address stay. The known limits are recorded.
-- **354.14:** 1,000 and 1,001 characters with `ñ`, emoji, combining marks, U+2028/U+2029, quotes, slashes and line
+- **357.14:** 1,000 and 1,001 characters with `ñ`, emoji, combining marks, U+2028/U+2029, quotes, slashes and line
   breaks. Nothing is cut mid-character or mid-label. A worst-case 100-row page is 775,297 bytes, under 1 MiB.
-- **354.15:** each writer template is built with the writers' own constants and functions (`BotcakeOutbox::outcome`,
+- **357.15:** each writer template is built with the writers' own constants and functions (`BotcakeOutbox::outcome`,
   `GatewayProvider::outcome` / `notSetUp`, `SendStatus::error`, `BotcakeSendQueue::noAnswer`, `CustomerReach::REASON`),
   29 cases in all. Near-matches, HTTP 0/99/100/599/600/1000, `(#12345)`, `(#123456)`, several codes and `(HTTP n)`
   inside quotes are tested. ID, token, link, email, phone, SQL, JSON and provider markers are absent from the body and
@@ -138,9 +140,9 @@ The 15 filters cover all 131 tests (10+16+7+2+12+9+5+8+15+10+5+9+13+5+5). Highli
 
 ## Story changes
 
-Slice 354 added to `qa/stories.md`: S-354.1 to S-354.4 (the spec's four P1 stories). No existing story changed. After
-the rebase it follows the live slices 354 (new token) and 355; the story ids overlap with the other spec 354 (see
-"Rebase onto 355 and 356").
+Slice 357 added to `qa/stories.md`: S-357.1 to S-357.4 (the spec's four P1 stories). No existing story changed. After
+the rebase it follows the live slices 354 (new token) and 355. Renumbered from 354 (amendment 354-1), so its ids no
+longer overlap with the other spec 354's.
 
 ## Done-when checklist
 
@@ -148,8 +150,8 @@ the rebase it follows the live slices 354 (new token) and 355; the story ids ove
   route, the middleware or an allowed-field list fails tests (table above).
 - [x] **The vectors give the same values here and in Forbeast 075.** The values below were computed before the build
   in PHP and Node separately, with `openssl` agreeing on K. They are asserted by
-  `test_354_2_vector_the_signer_gives_the_agreed_values` and by the full request
-  `test_354_2_vector_the_request_passes_the_signature_and_stops_at_its_future_date`. Comparing them with 075's test is
+  `test_357_2_vector_the_signer_gives_the_agreed_values` and by the full request
+  `test_357_2_vector_the_request_passes_the_signature_and_stops_at_its_future_date`. Comparing them with 075's test is
   the reviewer's step.
 - [x] **Full suite before and after on each line, no new failure.** See "Tests".
 - [x] **`git diff` from the base shows no change to existing API controllers, signing, staff controllers, migrations,
@@ -286,8 +288,8 @@ Choices and changes made during the build (all recorded in the plan):
 ## Merge danger
 
 Low. New files, plus small additions to `routes/api.php`, `bootstrap/app.php` and `ChatbotResults.php`; rebased onto
-`be241b74` with only the `qa/stories.md` append to resolve. The spec number 354 is also used by the live new-token spec
-(see "Rebase onto 355 and 356"). Two behaviours
+`be241b74` with only the `qa/stories.md` append to resolve. This spec was renumbered from 354 to 357 because live
+already had a spec 354 (the new-token button). Two behaviours
 of the shared `ChatbotResults` are worth knowing about when merging:
 - `requestId()` is now public, with the same value as before; a test pins the formula.
 - `wantIfRoom()` takes the same lock as `want()` and `warm()`; it holds it only for a read and a write.
@@ -317,14 +319,14 @@ daily output). Both commits were already in the local repo; nothing was fetched 
 | `chatbot_replies` writers (`BotcakeOutbox`, `GatewayProvider`, `SendStatus`, `BotcakeSendQueue`, `CustomerReach`, the Inbox) | Not changed. Indirect: 355's table steps can insert and update rows of "our own tables" that the CEO allows; `chatbot_replies` and `nav_links` aren't on its never-list (`TableSettings::NEVER_TABLES`), so a CEO could allow a flow to write them. The API already treats every stored value as untrusted (text scrubbed, errors mapped to fixed reasons, routes and paths checked), so nothing changes here. |
 | Nav tables (`nav_links`, `nav_link_role_visibility`), migrations, seeders | No migration, seeder or nav row in 355/356. |
 | `app_settings` (the on switch `site_read.actors`) | No write. 355 puts `app_settings` on its never-list, so a table step can't turn the API on. |
-| `ForbeastSite.php` (`secret()` gives the root secret) | Yes, additions only: `newToken()` and the token refusal texts. `secret()` and `linked()` are unchanged. `GatewaySiteController::adopt` accepts a new mode `token`; the existing-APIs sample (case 354.11, recorded on `3b62b709`) still matches. |
+| `ForbeastSite.php` (`secret()` gives the root secret) | Yes, additions only: `newToken()` and the token refusal texts. `secret()` and `linked()` are unchanged. `GatewaySiteController::adopt` accepts a new mode `token`; the existing-APIs sample (case 357.11, recorded on `3b62b709`) still matches. |
 | `ChatbotProvider`, `Gateways`, `BotcakeChat`, `ChatbotReply`, `NavLink`, config | No. |
 | `qa/stories.md` | Yes: the append conflict above. |
 
 **Spec number:** live already has a different spec 354 (`docs/specs/354-get-new-gateway-token.md`, the new-token
-button) with its own "Slice 354" and story ids `S-354.1.1`… in `qa/stories.md`. This spec's file names, routes and
-tests don't collide (`354-site-read-api.*`, `test_354_<case>_…`), but the two story slices use the same `S-354.n.m`
-ids. Renumbering is a decision for the reviewer; nothing was renamed.
+button) with its own "Slice 354" and story ids `S-354.1.1`… in `qa/stories.md`. Amendment 354-1 renumbered this spec
+to 357: its files, case ids, test names, comments and story ids now use 357 (history and the local branch names
+unchanged).
 
 **Tests after the rebase:**
 - Every case filter on both new heads (Likha `60ec7def`, Incepxion `c04d34f2`): the same counts as the case table, all

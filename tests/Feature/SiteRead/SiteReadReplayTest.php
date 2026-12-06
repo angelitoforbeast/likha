@@ -6,13 +6,13 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-/** Spec 354, case 354.3: the 60 s clock window, one-time nonces (also two at the same moment), and a failing cache. */
+/** Spec 357, case 357.3: the 60 s clock window, one-time nonces (also two at the same moment), and a failing cache. */
 class SiteReadReplayTest extends SiteReadTestCase
 {
     use RunsRaceChildren;
 
     #[DataProvider('sites')]
-    public function test_354_3_sixty_seconds_off_passes_and_sixty_one_fails_both_ways(string $site): void
+    public function test_357_3_sixty_seconds_off_passes_and_sixty_one_fails_both_ways(string $site): void
     {
         $this->onSite($site);
         $now = now()->getTimestamp();
@@ -23,7 +23,7 @@ class SiteReadReplayTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_3_the_same_request_twice_gets_one_success_and_one_refusal(string $site): void
+    public function test_357_3_the_same_request_twice_gets_one_success_and_one_refusal(string $site): void
     {
         $this->onSite($site);
         $h = $this->signedHeaders('nav');
@@ -36,7 +36,7 @@ class SiteReadReplayTest extends SiteReadTestCase
         $this->assertContains('site-read:nonce:v1:' . $site . ':forbeast:' . $h['X-Site-Read-Nonce'], RecordingStore::$written);
     }
 
-    public function test_354_3_the_same_request_sent_at_the_same_moment_by_two_processes_succeeds_once(): void
+    public function test_357_3_the_same_request_sent_at_the_same_moment_by_two_processes_succeeds_once(): void
     {
         $this->raceSetup('forbeast:42');
         foreach ([1, 2] as $round) {
@@ -49,7 +49,7 @@ class SiteReadReplayTest extends SiteReadTestCase
     }
 
     #[DataProvider('sites')]
-    public function test_354_3_a_failing_cache_reads_nothing(string $site): void
+    public function test_357_3_a_failing_cache_reads_nothing(string $site): void
     {
         $this->onSite($site);
         $this->reply();
