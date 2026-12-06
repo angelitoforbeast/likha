@@ -128,6 +128,12 @@
     }
     .cell-edit-icon:hover { opacity:1; color:#2563eb; background:#eff6ff; border-color:#bfdbfe; }
     tr:hover .cell-edit-icon { opacity:1; }
+    /* RTS basis (spec 358): Updated = from data; Placeholder = a stand-in, so it looks unfinished on purpose. */
+    .rts-basis { display:inline-block; font-size:9.5px; font-weight:700; padding:0 5px; border-radius:3px; line-height:15px; margin-left:4px; vertical-align:1px; white-space:nowrap; font-style:normal; }
+    .rts-basis-updated { background:#dcfce7; color:#166534; border:1px solid #86efac; }
+    .rts-basis-placeholder { background:#fffbeb; color:#92400e; border:1px dashed #f59e0b; font-style:italic; }
+    .rts-basis-pick { display:flex; gap:14px; flex-wrap:wrap; margin-top:2px; }
+    .rts-basis-pick > div { display:flex; align-items:center; gap:5px; font-size:12px; color:#334155; cursor:pointer; }
 
     /* ── Inline campaigns expand: simple chevron toggle ───────────────── */
     /* The Page cell uses a fixed-width "gutter" so the chevron sits at the
@@ -1057,6 +1063,12 @@
                           <div :title="!owCompact ? owTip('rts_set', row) : null">
                             <span style="font-weight:700;color:#000;"
                                   x-text="row.rts_pct.toFixed(1)+'%'"></span>
+                            <template x-if="row.rts_basis === 'updated'">
+                              <span class="rts-basis rts-basis-updated" title="Updated: based on data">Updated</span>
+                            </template>
+                            <template x-if="row.rts_basis === 'placeholder'">
+                              <span class="rts-basis rts-basis-placeholder" title="Placeholder: no data yet, not real data">Placeholder</span>
+                            </template>
                             <template x-if="row.settings_date">
                               <div style="font-size:9px;color:#94a3b8;margin-top:2px;"
                                    x-text="'from ' + row.settings_date"></div>
@@ -1703,6 +1715,16 @@
             </div>
           </template>
 
+          <label style="margin-top:10px;">Basis <span style="color:#dc2626;">*</span> <span style="color:#94a3b8;font-weight:500;text-transform:none;letter-spacing:0;">(saan galing ang RTS% na ito?)</span></label>
+          <div class="rts-basis-pick">
+            <div @click="edit.rts_basis = 'updated'"><input type="radio" name="rts_basis_main" value="updated" x-model="edit.rts_basis"><span class="rts-basis rts-basis-updated" style="margin-left:0;">Updated</span> based on data</div>
+            <div @click="edit.rts_basis = 'placeholder'"><input type="radio" name="rts_basis_main" value="placeholder" x-model="edit.rts_basis"><span class="rts-basis rts-basis-placeholder" style="margin-left:0;">Placeholder</span> no data yet</div>
+          </div>
+          <template x-if="String(edit.rts_pct ?? '').trim() === '' && !edit.rts_basis">
+            <div style="font-size:11px;color:#64748b;margin-top:3px;"
+                 x-text="'Blanko ang RTS% → ipagpapatuloy din ang basis' + (edit.rts_basis_current ? ' (ngayon: ' + (edit.rts_basis_current === 'updated' ? 'Updated' : 'Placeholder') + ')' : ' (wala pa)') + '.'"></div>
+          </template>
+
           <label style="margin-top:10px;">RTS Comment <span style="color:#dc2626;">*</span></label>
           <input type="text" x-model="edit.comment" maxlength="500" placeholder="why is this value different?">
 
@@ -1924,7 +1946,7 @@
       edit: {
         open:false, saving:false, error:null,
         page_name:'', item_name:'', date:'', orders:0, price:null,
-        rts_pct:'', rts_eff_date:null, rts_inherited:false,
+        rts_pct:'', rts_eff_date:null, rts_inherited:false, rts_basis:'', rts_basis_current:null,
         unit_cost:'', unit_cost_ceo:'', comment:'',
         apply_from:null,
         isCeoView:false,
@@ -2378,6 +2400,8 @@
         const L = [];
         if (colId === 'rts_set') {
           if (row.rts_pct === null || row.rts_pct === undefined) return null;
+          if (row.rts_basis === 'updated')     L.push('Updated: based on data');
+          if (row.rts_basis === 'placeholder') L.push('Placeholder: no data yet, not real data');
           if (row.settings_date) L.push('from ' + row.settings_date);
           if (row.rts_comment)   L.push('💬 ' + row.rts_comment);
           if (row.rts_set_by)    L.push('Set by ' + row.rts_set_by + (row.rts_set_at ? ' · ' + row.rts_set_at : ''));
@@ -2620,6 +2644,9 @@
           // Default = current settings date kung may existing row, else cell date.
           // User can change via picker / ↶ anchor / ↶ this date buttons.
           rts_effective_date:  settingsDate || this.endDate,
+          // Spec 358: a person picks the basis on every save, so the picker starts empty.
+          rts_basis: '',
+          rts_basis_current:   row.rts_basis || null,
           comment:             '',
 
           // Promo section
@@ -2664,11 +2691,14 @@
             rts = parseFloat(rtsRaw);
             if (isNaN(rts) || rts < 0 || rts > 100) { e.rtsError = 'RTS% must be 0–100 (o iwang blanko para ipagpatuloy ang dating RTS).'; return; }
           }
+          // A typed RTS above 0 needs a basis; 0 clears the setting and blank keeps the carried basis.
+          if (!rtsBlank && rts > 0 && !e.rts_basis) { e.rtsError = 'Pick a basis: Updated or Placeholder.'; return; }
           const cmt = (e.comment || '').trim();
           if (!cmt) { e.rtsError = 'RTS Comment is required.'; return; }
           if (cellPriceInt === null) { e.rtsError = 'No price detected for this cell. Cannot save.'; return; }
           // Promo NOT sent for scope=rts — server preserves existing promo.
           if (!rtsBlank) fd.append('rts_pct', rts);
+          if (e.rts_basis) fd.append('rts_basis', e.rts_basis);
           fd.append('comment',        cmt);
           fd.append('mode_cod_int',   cellPriceInt);
           fd.append('effective_date', e.rts_effective_date || e.date);

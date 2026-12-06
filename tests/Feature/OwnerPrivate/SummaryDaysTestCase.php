@@ -272,7 +272,7 @@ abstract class SummaryDaysTestCase extends MacroOutputTestCase
         $this->actingAs($this->user('CEO', 'ceo-save2@example.test'));
         $this->postJson('/owner/private/item-setting', [
             'scope' => 'rts', 'page_name' => 'Pahina Alpha', 'item_name' => '1 x Zorblat Lamp', 'rts_pct' => 31,
-            'comment' => 'new rts', 'mode_cod_int' => 599, 'effective_date' => '2026-11-05',
+            'comment' => 'new rts', 'rts_basis' => 'updated', 'mode_cod_int' => 599, 'effective_date' => '2026-11-05',
         ])->assertOk();
     }
 
@@ -305,6 +305,9 @@ abstract class SummaryDaysTestCase extends MacroOutputTestCase
             if (is_float($v)) return round($v, 6);
             if (!is_array($v)) return $v;
             $out = array_map($walk, $v);
+            // rts_basis (spec 358) is a display tag that did not exist when the fixtures were written;
+            // it changes no number, so the old payloads are compared without it.
+            if (!array_is_list($out)) unset($out['rts_basis']);
             if (!array_is_list($out)) ksort($out);
 
             return $out;

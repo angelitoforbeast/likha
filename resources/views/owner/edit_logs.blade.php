@@ -45,6 +45,11 @@
     .delta-new { color:#0f172a; font-weight:600; }
     .delta-eq { color:#cbd5e1; font-size:11px; }
     .delta-text { font-family:system-ui,-apple-system,sans-serif; max-width:180px; white-space:normal; word-break:break-word; }
+    /* RTS basis (spec 358): Updated = from data; Placeholder = a stand-in, so it looks unfinished on purpose. */
+    .rts-basis { display:inline-block; font-size:9.5px; font-weight:700; padding:0 5px; border-radius:3px; line-height:15px; font-family:system-ui,-apple-system,sans-serif; }
+    .rts-basis-updated { background:#dcfce7; color:#166534; border:1px solid #86efac; }
+    .rts-basis-placeholder { background:#fffbeb; color:#92400e; border:1px dashed #f59e0b; font-style:italic; }
+    .basis-line { display:flex; align-items:center; gap:4px; margin-top:3px; }
   </style>
 
   <div class="w-full flex flex-col gap-4 p-2">
@@ -214,6 +219,21 @@
                     <span class="delta"><span class="delta-old">{{ number_format($oldR, 1) }}%</span><span class="delta-arrow">→</span><span class="delta-new">{{ number_format($newR, 1) }}%</span></span>
                   @else
                     <span class="delta-eq">{{ number_format($newR, 1) }}% (no change)</span>
+                  @endif
+                  @php
+                    // Basis of the RTS (spec 358); rows logged before it have none and show nothing.
+                    $basisPill = function ($b) {
+                        $label = ['updated' => 'Updated', 'placeholder' => 'Placeholder'][$b] ?? null;
+                        $title = ['updated' => 'Updated: based on data', 'placeholder' => 'Placeholder: no data yet, not real data'][$b] ?? '';
+                        return $label === null ? '' : '<span title="' . e($title) . '" class="rts-basis rts-basis-' . $b . '">' . $label . '</span>';
+                    };
+                    $oldB = $basisPill($r->old_rts_basis ?? null);
+                    $newB = $basisPill($r->new_rts_basis ?? null);
+                  @endphp
+                  @if ($oldB !== '' && $newB !== '' && $oldB !== $newB)
+                    <div class="basis-line">{!! $oldB !!}<span class="delta-arrow">→</span>{!! $newB !!}</div>
+                  @elseif ($newB !== '' || $oldB !== '')
+                    <div class="basis-line">{!! $newB !== '' ? $newB : $oldB !!}</div>
                   @endif
                 </td>
                 {{-- ── Promo delta ──────────────────────────────────────────── --}}

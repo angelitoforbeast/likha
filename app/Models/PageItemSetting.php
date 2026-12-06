@@ -12,6 +12,7 @@ class PageItemSetting extends Model
         'page_name',
         'item_name',
         'rts_pct',
+        'rts_basis',
         'effective_date',
         'comment',
         'item_value_comment',
