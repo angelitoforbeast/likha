@@ -1,0 +1,417 @@
+{
+    "seed_s": 69,
+    "rows": 2560000,
+    "range_rows": {
+        "default (Dec 1-6, ~104 k rows)": 102003,
+        "one quiet month (Mar, ~124 k rows)": 124003,
+        "one busy month (Nov, ~510 k rows)": 510110,
+        "old default (Nov 1 - Dec 6, ~612 k rows)": 612113,
+        "three busy months (Sep-Nov, ~1.12 M rows)": 1121948,
+        "the cap, 93 busiest days (Sep 5 - Dec 6, ~1.2 M rows)": 1192035
+    },
+    "sizes_before": {
+        "indexes_mb": {
+            "PRIMARY": 2357,
+            "from_jnts_waybill_number_index": 75.7,
+            "idx_from_jnts_sender_item": 199,
+            "idx_from_jnts_sender_norm_submission": 117.8,
+            "idx_from_jnts_signing_status": 113.8,
+            "idx_from_jnts_signingtime": 71.6,
+            "idx_from_jnts_status": 66.7,
+            "idx_from_jnts_submission_time": 108.7,
+            "idx_from_jnts_waybill": 75.7
+        },
+        "data_mb": 2357,
+        "all_indexes_mb": 829,
+        "rows_estimate": 2409552
+    },
+    "explain_before": {
+        "table": [
+            {
+                "id": 1,
+                "select_type": "SIMPLE",
+                "table": "from_jnts",
+                "partitions": null,
+                "type": "ALL",
+                "possible_keys": "idx_from_jnts_submission_time",
+                "key": null,
+                "key_len": null,
+                "ref": null,
+                "rows": 2409552,
+                "filtered": 42.49221420288086,
+                "Extra": "Using where; Using temporary"
+            }
+        ],
+        "table (analyze)": "-> Table scan on <temporary>  (actual time=1542..1542 rows=2400 loops=1)\n    -> Aggregate using temporary table  (actual time=1542..1542 rows=2400 loops=1)\n        -> Filter: (from_jnts.submission_time between '2026-11-01 00:00:00' and '2026-11-30 23:59:59')  (cost=278674 rows=1.02e+6) (actual time=585..819 rows=510110 loops=1)\n            -> Table scan on from_jnts  (cost=278674 rows=2.41e+6) (actual time=0.0172..690 rows=2.56e+6 loops=1)\n",
+        "donut": [
+            {
+                "id": 1,
+                "select_type": "SIMPLE",
+                "table": "from_jnts",
+                "partitions": null,
+                "type": "range",
+                "possible_keys": "idx_from_jnts_submission_time",
+                "key": "idx_from_jnts_submission_time",
+                "key_len": "6",
+                "ref": null,
+                "rows": 1023872,
+                "filtered": 100,
+                "Extra": "Using index condition"
+            }
+        ],
+        "donut (analyze)": "-> Limit: 1 row(s)  (cost=563176 rows=1) (actual time=709..709 rows=1 loops=1)\n    -> Aggregate: count(0), sum((case when ((lower(from_jnts.`status`) like '%return%') or (lower(from_jnts.`status`) like '%rts%')) then 1 when ((trim(coalesce(from_jnts.rts_reason,'')) <> '') and (not((lower(from_jnts.`status`) like '%delivered%'))) and (not((lower(from_jnts.`status`) like '%returned%')))) then 1 else 0 end)), sum((case when (lower(from_jnts.`status`) like '%delivered%') then 1 else 0 end))  (cost=563176 rows=1) (actual time=709..709 rows=1 loops=1)\n        -> Index range scan on from_jnts using idx_from_jnts_submission_time over ('2026-11-01 00:00:00' <= submission_time <= '2026-11-30 23:59:59'), with index condition: (from_jnts.submission_time between '2026-11-01 00:00:00' and '2026-11-30 23:59:59')  (cost=460789 rows=1.02e+6) (actual time=0.0404..551 rows=510110 loops=1)\n",
+        "items": [
+            {
+                "id": 1,
+                "select_type": "SIMPLE",
+                "table": "from_jnts",
+                "partitions": null,
+                "type": "ALL",
+                "possible_keys": "idx_from_jnts_submission_time,idx_from_jnts_sender_item",
+                "key": null,
+                "key_len": null,
+                "ref": null,
+                "rows": 2409552,
+                "filtered": 34.4186897277832,
+                "Extra": "Using where; Using temporary; Using filesort"
+            }
+        ],
+        "items (analyze)": "-> Sort: from_jnts.item_name  (actual time=721..721 rows=800 loops=1)\n    -> Table scan on <temporary>  (cost=352393..362762 rows=829336) (actual time=720..720 rows=800 loops=1)\n        -> Temporary table with deduplication  (cost=352393..352393 rows=829336) (actual time=720..720 rows=800 loops=1)\n            -> Filter: ((from_jnts.submission_time between '2026-11-01 00:00:00' and '2026-11-30 23:59:59') and (from_jnts.item_name is not null) and (from_jnts.item_name <> ''))  (cost=269459 rows=829336) (actual time=448..610 rows=510110 loops=1)\n                -> Table scan on from_jnts  (cost=269459 rows=2.41e+6) (actual time=0.0201..457 rows=2.56e+6 loops=1)\n"
+    },
+    "cold_before": {
+        "default (Dec 1-6, ~104 k rows)": {
+            "ms": 540,
+            "parts_ms": {
+                "table": 254,
+                "donut": 141,
+                "items": 120
+            }
+        },
+        "one quiet month (Mar, ~124 k rows)": {
+            "ms": 918,
+            "parts_ms": {
+                "table": 575,
+                "donut": 168,
+                "items": 148
+            }
+        },
+        "one busy month (Nov, ~510 k rows)": {
+            "ms": 5938,
+            "parts_ms": {
+                "table": 3019,
+                "donut": 686,
+                "items": 2211
+            }
+        },
+        "old default (Nov 1 - Dec 6, ~612 k rows)": {
+            "ms": 6219,
+            "parts_ms": {
+                "table": 3055,
+                "donut": 800,
+                "items": 2336
+            }
+        },
+        "three busy months (Sep-Nov, ~1.12 M rows)": {
+            "ms": 8251,
+            "parts_ms": {
+                "table": 4504,
+                "donut": 1654,
+                "items": 2064
+            }
+        },
+        "the cap, 93 busiest days (Sep 5 - Dec 6, ~1.2 M rows)": {
+            "ms": 7657,
+            "parts_ms": {
+                "table": 3671,
+                "donut": 1773,
+                "items": 2176
+            }
+        }
+    },
+    "warm_before": {
+        "default (Dec 1-6, ~104 k rows)": {
+            "avg_ms": 564,
+            "max_ms": 582,
+            "parts_avg_ms": {
+                "table": 267,
+                "donut": 144,
+                "items": 127
+            },
+            "groups": 2400
+        },
+        "one quiet month (Mar, ~124 k rows)": {
+            "avg_ms": 666,
+            "max_ms": 677,
+            "parts_avg_ms": {
+                "table": 327,
+                "donut": 171,
+                "items": 147
+            },
+            "groups": 2400
+        },
+        "one busy month (Nov, ~510 k rows)": {
+            "avg_ms": 2819,
+            "max_ms": 2882,
+            "parts_avg_ms": {
+                "table": 1454,
+                "donut": 696,
+                "items": 644
+            },
+            "groups": 2400
+        },
+        "old default (Nov 1 - Dec 6, ~612 k rows)": {
+            "avg_ms": 3228,
+            "max_ms": 3266,
+            "parts_avg_ms": {
+                "table": 1655,
+                "donut": 882,
+                "items": 667
+            },
+            "groups": 2400
+        },
+        "three busy months (Sep-Nov, ~1.12 M rows)": {
+            "avg_ms": 4760,
+            "max_ms": 4840,
+            "parts_avg_ms": {
+                "table": 2436,
+                "donut": 1540,
+                "items": 758
+            },
+            "groups": 2400
+        },
+        "the cap, 93 busiest days (Sep 5 - Dec 6, ~1.2 M rows)": {
+            "avg_ms": 4869,
+            "max_ms": 4903,
+            "parts_avg_ms": {
+                "table": 2447,
+                "donut": 1618,
+                "items": 784
+            },
+            "groups": 2400
+        }
+    },
+    "migration_s": 7.5,
+    "writes_during_migration": [
+        {
+            "what": "update",
+            "n": 76,
+            "avg_ms": "2.3",
+            "max_ms": "7.282"
+        },
+        {
+            "what": "insert",
+            "n": 75,
+            "avg_ms": "0.6",
+            "max_ms": "3.282"
+        }
+    ],
+    "writes_outside_migration": [
+        {
+            "what": "update",
+            "n": 64,
+            "avg_ms": "2.5",
+            "max_ms": "7.925"
+        },
+        {
+            "what": "insert",
+            "n": 65,
+            "avg_ms": "0.7",
+            "max_ms": "3.489"
+        }
+    ],
+    "sizes_after": {
+        "indexes_mb": {
+            "PRIMARY": 2357,
+            "from_jnts_waybill_number_index": 75.7,
+            "idx_from_jnts_rts_cover": 179.9,
+            "idx_from_jnts_sender_item": 199,
+            "idx_from_jnts_sender_norm_submission": 117.8,
+            "idx_from_jnts_signing_status": 114.8,
+            "idx_from_jnts_signingtime": 71.6,
+            "idx_from_jnts_status": 72.8,
+            "idx_from_jnts_submission_time": 108.7,
+            "idx_from_jnts_waybill": 75.7
+        },
+        "data_mb": 2357,
+        "all_indexes_mb": 1016,
+        "rows_estimate": 2409552
+    },
+    "explain_after": {
+        "table": [
+            {
+                "id": 1,
+                "select_type": "SIMPLE",
+                "table": "from_jnts",
+                "partitions": null,
+                "type": "range",
+                "possible_keys": "idx_from_jnts_rts_cover",
+                "key": "idx_from_jnts_rts_cover",
+                "key_len": "6",
+                "ref": null,
+                "rows": 891856,
+                "filtered": 100,
+                "Extra": "Using where; Using index; Using temporary"
+            }
+        ],
+        "table (analyze)": "-> Table scan on <temporary>  (actual time=620..620 rows=2400 loops=1)\n    -> Aggregate using temporary table  (actual time=620..620 rows=2400 loops=1)\n        -> Filter: (from_jnts.submission_time between '2026-11-01 00:00:00' and '2026-11-30 23:59:59')  (cost=475657 rows=891856) (actual time=0.013..122 rows=510110 loops=1)\n            -> Covering index range scan on from_jnts using idx_from_jnts_rts_cover over ('2026-11-01 00:00:00' <= submission_time <= '2026-11-30 23:59:59')  (cost=475657 rows=891856) (actual time=0.0119..88.1 rows=510110 loops=1)\n",
+        "donut": [
+            {
+                "id": 1,
+                "select_type": "SIMPLE",
+                "table": "from_jnts",
+                "partitions": null,
+                "type": "range",
+                "possible_keys": "idx_from_jnts_rts_cover",
+                "key": "idx_from_jnts_rts_cover",
+                "key_len": "6",
+                "ref": null,
+                "rows": 891856,
+                "filtered": 100,
+                "Extra": "Using where; Using index"
+            }
+        ],
+        "donut (analyze)": "-> Limit: 1 row(s)  (cost=564843 rows=1) (actual time=109..109 rows=1 loops=1)\n    -> Aggregate: count(0), sum((from_jnts.rts_flags & 1)), sum(((from_jnts.rts_flags >> 1) & 1))  (cost=564843 rows=1) (actual time=109..109 rows=1 loops=1)\n        -> Filter: (from_jnts.submission_time between '2026-11-01 00:00:00' and '2026-11-30 23:59:59')  (cost=475657 rows=891856) (actual time=0.0188..80.7 rows=510110 loops=1)\n            -> Covering index range scan on from_jnts using idx_from_jnts_rts_cover over ('2026-11-01 00:00:00' <= submission_time <= '2026-11-30 23:59:59')  (cost=475657 rows=891856) (actual time=0.0175..48.9 rows=510110 loops=1)\n",
+        "items": [
+            {
+                "id": 1,
+                "select_type": "SIMPLE",
+                "table": "from_jnts",
+                "partitions": null,
+                "type": "range",
+                "possible_keys": "idx_from_jnts_rts_cover",
+                "key": "idx_from_jnts_rts_cover",
+                "key_len": "6",
+                "ref": null,
+                "rows": 891856,
+                "filtered": 80.99999237060547,
+                "Extra": "Using where; Using index; Using temporary; Using filesort"
+            }
+        ],
+        "items (analyze)": "-> Sort: from_jnts.item_name  (actual time=215..215 rows=800 loops=1)\n    -> Table scan on <temporary>  (cost=539871..548903 rows=722403) (actual time=214..214 rows=800 loops=1)\n        -> Temporary table with deduplication  (cost=539871..539871 rows=722403) (actual time=214..214 rows=800 loops=1)\n            -> Filter: ((from_jnts.submission_time between '2026-11-01 00:00:00' and '2026-11-30 23:59:59') and (from_jnts.item_name is not null) and (from_jnts.item_name <> ''))  (cost=467630 rows=722403) (actual time=0.014..103 rows=510110 loops=1)\n                -> Covering index range scan on from_jnts using idx_from_jnts_rts_cover over ('2026-11-01 00:00:00' <= submission_time <= '2026-11-30 23:59:59')  (cost=467630 rows=891856) (actual time=0.0122..54 rows=510110 loops=1)\n"
+    },
+    "cold_after": {
+        "default (Dec 1-6, ~104 k rows)": {
+            "ms": 269,
+            "parts_ms": {
+                "table": 173,
+                "donut": 18,
+                "items": 38
+            }
+        },
+        "one quiet month (Mar, ~124 k rows)": {
+            "ms": 323,
+            "parts_ms": {
+                "table": 214,
+                "donut": 25,
+                "items": 46
+            }
+        },
+        "one busy month (Nov, ~510 k rows)": {
+            "ms": 834,
+            "parts_ms": {
+                "table": 566,
+                "donut": 70,
+                "items": 172
+            }
+        },
+        "old default (Nov 1 - Dec 6, ~612 k rows)": {
+            "ms": 1027,
+            "parts_ms": {
+                "table": 701,
+                "donut": 95,
+                "items": 197
+            }
+        },
+        "three busy months (Sep-Nov, ~1.12 M rows)": {
+            "ms": 2287,
+            "parts_ms": {
+                "table": 1715,
+                "donut": 165,
+                "items": 383
+            }
+        },
+        "the cap, 93 busiest days (Sep 5 - Dec 6, ~1.2 M rows)": {
+            "ms": 1928,
+            "parts_ms": {
+                "table": 1335,
+                "donut": 169,
+                "items": 401
+            }
+        }
+    },
+    "warm_after": {
+        "default (Dec 1-6, ~104 k rows)": {
+            "avg_ms": 196,
+            "max_ms": 206,
+            "parts_avg_ms": {
+                "table": 110,
+                "donut": 17,
+                "items": 36
+            },
+            "groups": 2400
+        },
+        "one quiet month (Mar, ~124 k rows)": {
+            "avg_ms": 233,
+            "max_ms": 238,
+            "parts_avg_ms": {
+                "table": 141,
+                "donut": 19,
+                "items": 44
+            },
+            "groups": 2400
+        },
+        "one busy month (Nov, ~510 k rows)": {
+            "avg_ms": 864,
+            "max_ms": 888,
+            "parts_avg_ms": {
+                "table": 584,
+                "donut": 74,
+                "items": 172
+            },
+            "groups": 2400
+        },
+        "old default (Nov 1 - Dec 6, ~612 k rows)": {
+            "avg_ms": 1000,
+            "max_ms": 1012,
+            "parts_avg_ms": {
+                "table": 687,
+                "donut": 87,
+                "items": 199
+            },
+            "groups": 2400
+        },
+        "three busy months (Sep-Nov, ~1.12 M rows)": {
+            "avg_ms": 1829,
+            "max_ms": 1850,
+            "parts_avg_ms": {
+                "table": 1266,
+                "donut": 158,
+                "items": 368
+            },
+            "groups": 2400
+        },
+        "the cap, 93 busiest days (Sep 5 - Dec 6, ~1.2 M rows)": {
+            "avg_ms": 1928,
+            "max_ms": 1951,
+            "parts_avg_ms": {
+                "table": 1342,
+                "donut": 166,
+                "items": 389
+            },
+            "groups": 2400
+        }
+    },
+    "warm_base_with_index": {
+        "one busy month (Nov, ~510 k rows)": {
+            "avg_ms": 2350,
+            "max_ms": 2425,
+            "parts_avg_ms": {
+                "table": 1375,
+                "donut": 593,
+                "items": 352
+            },
+            "groups": 2400
+        }
+    },
+    "index_build_alone_s": 7.1
+}

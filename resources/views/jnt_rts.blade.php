@@ -106,6 +106,9 @@
         <a href="{{ url('/jnt_rts') }}"
            style="padding:6px 14px;border-radius:6px;border:1px solid #d1d5db;color:#374151;font-size:13px;text-decoration:none;background:white;display:inline-flex;align-items:center;">Reset</a>
       </form>
+      @if(!empty($rangeNotice))
+        <p role="status" style="margin:8px 0 0; padding:8px 12px; border-radius:6px; border:1px solid #fcd34d; background:#fffbeb; color:#92400e; font-size:13px;">{{ $rangeNotice }}</p>
+      @endif
     </div>
 
     {{-- ── RTS donut charts (Full Range + Projection) — above the table ── --}}
