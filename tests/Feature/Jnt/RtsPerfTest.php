@@ -22,7 +22,7 @@ use Tests\TestCase;
  *   with and without rts_flags, every RtsFixture range; rts_flags against the CASEs row by row; the migration's up,
  *   second up, down, down again and up. Refuses a from_jnts of more than 100,000 rows, so it never empties the big table.
  * - test_timing: 2,560,000 made-up rows shaped like the second site (PERF_357_KEEP=1 reuses them), the page's queries
- *   before and after the migration, warm (pool bigger than the table) and cold-ish (1 GB pool), EXPLAIN and EXPLAIN
+ *   before and after the migration, warm (pool bigger than the table) and cold-ish (1.5 GB pool), EXPLAIN and EXPLAIN
  *   ANALYZE, the migration's build time with writes running beside it, and the index sizes. PERF_357_OUT: JSON file.
  */
 class RtsPerfTest extends TestCase
@@ -273,10 +273,10 @@ class RtsPerfTest extends TestCase
                 'parts_avg_ms' => $parts, 'groups' => $runs[0]['groups']];
     }
 
-    /** One run with a 1 GB buffer pool, which the 2.7 GB table doesn't fit in (pages of earlier runs may still be cached). */
+    /** One run with a 1.5 GB buffer pool (the smallest this server accepts at 6 instances), which the 2.4 GB table doesn't fit in (pages of earlier runs may still be cached). */
     private function measureCold(object $controller, string $from, string $to): array
     {
-        $this->setPool(1 << 30);
+        $this->setPool(1536 << 20);
         $r = $this->runOnce($controller, $from, $to);
 
         return ['ms' => round($r['total']), 'parts_ms' => array_map('round', $r['parts'])];
@@ -284,10 +284,16 @@ class RtsPerfTest extends TestCase
 
     private function setPool(int $bytes): void
     {
+        // MySQL rounds the size up to a multiple of chunk size × instances (here 128 MB × 6).
+        $unit = (int) DB::selectOne('SELECT @@innodb_buffer_pool_chunk_size * @@innodb_buffer_pool_instances AS u')->u;
+        $bytes = (int) (ceil($bytes / $unit) * $unit);
         DB::statement("SET GLOBAL innodb_buffer_pool_size = $bytes");
         for ($i = 0; $i < 600; $i++) {
             $code = DB::selectOne("SHOW STATUS LIKE 'Innodb_buffer_pool_resize_status_code'");
             if ((int) DB::selectOne('SELECT @@GLOBAL.innodb_buffer_pool_size AS v')->v === $bytes && (int) ($code->Value ?? 0) === 0) return;
+            if ((int) ($code->Value ?? 0) === 7) {   // 7 = failed; 1-6 are the steps of a resize in progress
+                $this->fail('buffer pool resize to ' . ($bytes >> 20) . ' MB failed: ' . DB::selectOne("SHOW STATUS LIKE 'Innodb_buffer_pool_resize_status'")->Value);
+            }
             usleep(200_000);
         }
         $this->fail('buffer pool resize did not finish');
@@ -364,10 +370,11 @@ class RtsPerfTest extends TestCase
         DB::statement('CREATE TABLE write_probe (id INT AUTO_INCREMENT PRIMARY KEY, at DATETIME(6), ms DECIMAL(10,3), what VARCHAR(10))');
         DB::unprepared('DROP EVENT IF EXISTS probe357');
         DB::unprepared("CREATE EVENT probe357 ON SCHEDULE EVERY 1 SECOND DO BEGIN
-              DECLARE k INT DEFAULT 0; DECLARE t0 DATETIME(6);
+              DECLARE k INT DEFAULT 0; DECLARE t0 DATETIME(6); DECLARE rid BIGINT;
               WHILE k < 10 DO
-                SET t0 = SYSDATE(6);
-                UPDATE from_jnts SET status = IF(status = 'In Transit', 'Delivered', 'In Transit') WHERE id = 1 + FLOOR(RAND() * 2560000);
+                -- The id is worked out first: RAND() in the WHERE would be evaluated per row and scan the table.
+                SET rid = 1 + FLOOR(RAND() * 2560000); SET t0 = SYSDATE(6);
+                UPDATE from_jnts SET status = IF(status = 'In Transit', 'Delivered', 'In Transit') WHERE id = rid;
                 INSERT INTO write_probe (at, ms, what) VALUES (t0, TIMESTAMPDIFF(MICROSECOND, t0, SYSDATE(6)) / 1000, 'update');
                 SET t0 = SYSDATE(6);
                 INSERT INTO from_jnts (submission_time, sender, item_name, cod, status) VALUES (NOW(), 'Probe Shop', '1 x Probe', '499', 'In Transit');

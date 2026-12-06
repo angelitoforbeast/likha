@@ -1285,7 +1285,7 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
 
     public function rtsView(Request $request)
     {
-        // Default: 1st of this month → today. Even a single month of last year's default was enough rows to time out.
+        // Default: 1st of this month → today. The old default (1st of last month) read up to two months of rows.
         $defaultFrom = Carbon::now('Asia/Manila')->startOfMonth()->toDateString();
         $defaultTo   = Carbon::now('Asia/Manila')->toDateString();
 
