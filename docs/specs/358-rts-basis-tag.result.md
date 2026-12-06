@@ -1,6 +1,6 @@
 # Result: spec 358, RTS% gets a basis tag
 
-**Status: planning. No code yet.**
+**Status: built, tested, pushed. Waiting for review.**
 **Branch:** `feat/358-rts-basis-tag`, from `be241b74`.
 
 ## Plan
@@ -74,10 +74,96 @@
 
 ## What shipped
 
+- **Migration** `database/migrations/2026_12_06_358000_add_rts_basis_to_page_item_settings.php`: `page_item_settings.rts_basis`, `page_item_settings_log.old_rts_basis`, `new_rts_basis`, all `varchar(16) NULL`, each add guarded by `hasColumn`; `down()` drops the three.
+- **Save** (`OwnerPrivateController::saveItemSetting`, scopes `all` and `rts`): `rts_basis` is `in:updated,placeholder`, required when RTS% above 0 is typed (422 `errors.rts_basis` = "Pick a basis: Updated or Placeholder."), except for `source=mira_rts`, which saves `updated` unless a basis is sent. RTS% 0 needs none. A remark-only save takes a sent basis, or carries the basis from the row the RTS is carried from. Promo-only saves carry it the same way, and `apply_through` copies it with `rts_pct`. The comment rule, `checkWriteAccess()` and `bumpCacheVersion()` are unchanged.
+- **Delete RTS** (`deleteItemSetting`): clears `rts_basis` with `rts_pct` and logs `old_rts_basis`.
+- **Log**: `old_rts_basis` / `new_rts_basis` on every RTS write (`ItemSettingsLog::OPTIONAL`); the edit log's "changed only" filter also counts a change of basis with the same number.
+- **Read side**: `itemSummary`, `renderBreakdownMatrix` and `pageRangeBreakdown` return `rts_basis` from the same row the RTS value comes from, so a back-filled day shows its source row's tag. No formula reads it.
+- **UI**:
+  - Main table Set RTS% cell: an "Updated" or "Placeholder" pill after the number, and a line in the tooltip.
+  - Breakdown matrix: "Upd" / "Plc" pills with the full word on hover.
+  - Per-page breakdown day rows: the full word, clipped with an ellipsis when the column is narrow; the full word shows on hover.
+  - Edit log: old → new pills when the basis changed, one pill when it stayed.
+  - The Placeholder pill is amber, dashed and italic, with the hover text "Placeholder: no data yet, not real data".
+  - Pickers: the RTS modal and the matrix modal have two radio buttons; the per-page edit box has a `<select>`. Nothing is pre-picked. Typing RTS% above 0 with no basis shows the red message and sends nothing. With RTS% blank, the picker shows the current basis.
+  - The dead inline edit is untouched.
+- **Tests**:
+  - New: `tests/Feature/OwnerPrivate/RtsBasisSaveTest.php` (24 tests) and `RtsBasisDisplayTest.php` (8 tests).
+  - Changed: `ItemSettingsLogTest` and `SummaryDaysTestCase::saveRts()` now send `rts_basis`; `SummaryDaysTestCase::normal()` drops `rts_basis` (see Rulings, Q5).
+
 ## Evidence per done-when item
+
+**1. Tests.** `RtsBasisSaveTest`: OK (24 tests, 111 assertions). `RtsBasisDisplayTest`: OK (8 tests, 62 assertions). Cases:
+- RB1 happy:
+  - Updated and Placeholder are saved and logged through `scope=rts` and `scope=all`.
+  - A basis change is logged old → new.
+- RB1 negative:
+  - No basis returns 422 on `rts` and on `all`, with no row and no log written.
+  - `foo` returns 422.
+  - No comment returns 422 as before.
+  - Marketing gets 404 (as today for every write), with nothing written.
+  - Marketing - OIC is allowed.
+- RB1 edge:
+  - `mira_rts` defaults to `updated`, and an explicit basis wins.
+  - A remark-only save carries the basis of the same-date row, or of the earlier row the RTS comes from.
+  - A remark-only save uses a basis when one is sent.
+  - A remark-only save over an untagged value stays untagged.
+  - RTS 0 clears without a basis.
+  - A promo-only save carries the basis.
+  - `apply_through` copies the basis.
+  - Delete clears the basis and logs the old one.
+  - The cache version still bumps.
+- RB1, every save path in the view source: the picker exists in S1, S2 and S3, nothing is pre-picked, the client check and message are there, and `fd.append('rts_basis', …)` is sent.
+- RB2:
+  - The `itemSummary` payload for Updated, Placeholder, a pre-358 row (null) and a default-30 row (null), for CEO and Marketing - OIC.
+  - Every number is identical with the basis stripped.
+  - Matrix pills: one Upd and one Plc.
+  - The per-page breakdown includes a back-filled day.
+- RB3:
+  - The edit-log HTML shows Placeholder → Updated.
+  - The changed-only filter catches a basis-only change.
+
+Full suite, run per test folder (one run of the whole suite dies on memory in zipstream on this machine), JUnit parsed:
+
+SUITE_COMPARE_PLACEHOLDER
+
+**2. Migration.** `test_S_358_0_the_migration_adds_three_nullable_columns_and_down_removes_them` runs `up()`, checks the three columns exist and accept NULL, runs `down()`, and checks they are gone.
+
+**3. Screenshots.** They were taken from `php artisan serve` on 127.0.0.1 with a throwaway sqlite DB seeded with fake pages. The server was stopped and the DB deleted afterwards.
+- [358-rts-modal-basis-field.jpg](358-rts-modal-basis-field.jpg): the RTS modal with the Basis field, nothing picked.
+- [358-rts-modal-no-basis-refused.jpg](358-rts-modal-no-basis-refused.jpg): RTS typed with no basis is refused on the client.
+- [358-rts-modal-saved-updated.jpg](358-rts-modal-saved-updated.jpg): saved as Updated.
+- [358-main-table-tags.jpg](358-main-table-tags.jpg): the main table, with Updated 32%, Placeholder 30%, the old row's 25% with no tag, and the default page.
+- [358-matrix-pills.png](358-matrix-pills.png): matrix Upd / Plc pills, and the old row with no pill.
+- [358-matrix-modal-saved-placeholder.jpg](358-matrix-modal-saved-placeholder.jpg): matrix modal saved as Placeholder.
+- [358-page-breakdown-no-basis-refused.png](358-page-breakdown-no-basis-refused.png): the per-page breakdown edit box refuses a missing basis.
+- [358-page-breakdown-narrow-tag.png](358-page-breakdown-narrow-tag.png): the per-page breakdown tag in its narrow column.
+- [358-edit-log-basis.jpg](358-edit-log-basis.jpg): the edit log, showing Placeholder → Updated, a new Placeholder, and an old entry with no tag.
+
+**4. Pushed.** Branch `feat/358-rts-basis-tag` pushed to origin. No PR.
 
 ## Story changes
 
+- The matrix modal saves with `scope=rts`, not `all` as the spec says. Both scopes are covered.
+- The per-page breakdown edit box (S3) is a live save path the spec does not name. It got the picker and the same rule.
+- Marketing is refused with 404 (the existing `checkWriteAccess` answer), not 403.
+- These existing tests now send `rts_basis => 'updated'`, because their RTS saves would otherwise be refused: `ItemSettingsLogTest` (one save) and `SummaryDaysTestCase::saveRts()`.
+
 ## Rulings
 
+Given with the go:
+- Q1: server-only. `source=mira_rts` without a basis saves `updated`; an explicit basis wins. No button brought back.
+- Q2: remark-only: basis optional; carried from the same row as the RTS when absent, used when sent.
+- Q3: matrix cells use short "Upd"/"Plc" pills with the full word on hover; full words elsewhere.
+- Q4: the dead inline edit stays untouched.
+- Q5: drop `rts_basis` in `SummaryDaysTestCase::normal()` with the reason; no golden rewrite.
+- Q6: `php artisan serve` (127.0.0.1) and `php artisan migrate` only against a throwaway local sqlite DB seeded by a test-style seeder; no `.env` read, nothing live. Stop the server and delete the DB afterwards.
+- Also: RTS% 0 (clear) needs no basis; the picker starts with nothing selected.
+
 ## Merge danger
+
+- **Run the migration before or with the code.** The code checks `Schema::hasColumn` before it reads or writes the new columns, so it also runs without them; it just saves no basis.
+- **New required field.** Any client that posts RTS% above 0 without `rts_basis` now gets 422. That includes scripts and old open tabs; a hard refresh fixes a tab. `source=mira_rts` is exempt.
+- **Cache payload gains `rts_basis`.** Payloads cached before the deploy have no tag until the cache version bumps; any save bumps it.
+- **`SharedPagesBasePinTest`** pins `/owner/private` byte for byte and already fails on be241b74. The view changes here change those bytes again; see the suite comparison above.
+- **Narrow per-page breakdown column.** With every column shown, the tag is clipped with an ellipsis; the full word is on hover.
