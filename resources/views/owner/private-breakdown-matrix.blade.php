@@ -37,6 +37,12 @@
                background:#e0e7ff;color:#3730a3;margin-top:1px;}
     .badge-rts.inherited{background:#f1f5f9;color:#64748b;font-weight:500;}
     .badge-rts.missing{background:#fee2e2;color:#991b1b;}
+    /* RTS basis (spec 358): short pills in the narrow cells, the full word on hover. Placeholder looks unfinished on purpose. */
+    .rts-basis{display:inline-block;font-size:9px;font-weight:700;padding:0 3px;border-radius:3px;line-height:13px;margin-left:2px;white-space:nowrap;}
+    .rts-basis-updated{background:#dcfce7;color:#166534;border:1px solid #86efac;}
+    .rts-basis-placeholder{background:#fffbeb;color:#92400e;border:1px dashed #f59e0b;font-style:italic;}
+    .rts-basis-pick{display:flex;gap:14px;flex-wrap:wrap;margin-top:2px;}
+    .rts-basis-pick > div{display:flex;align-items:center;gap:5px;font-size:12px;color:#334155;cursor:pointer;}
     .badge-cogs{display:inline-block;font-size:9px;font-weight:600;padding:0 3px;border-radius:3px;
                 background:#f0fdf4;color:#166534;margin-top:1px;margin-left:2px;}
     .badge-cogs.missing{background:#fef2f2;color:#991b1b;}
@@ -350,6 +356,7 @@
                         'orders'      => $cell['orders'],
                         'mode_cod'    => $cell['mode_cod'],
                         'rts_pct'     => $cell['rts_pct'],
+                        'rts_basis'   => $cell['rts_basis'] ?? null,
                         'rts_eff_date'=> $cell['rts_eff_date'],
                         'rts_inherited' => !empty($cell['rts_inherited']),
                         'unit_cost'   => $cell['unit_cost'],
@@ -398,6 +405,11 @@
                         @if($cell['rts_pct'] !== null)
                           <span x-show="vis.rts" class="badge-rts {{ $cell['rts_inherited'] ? 'inherited' : '' }}"
                                 title="{{ $cell['rts_inherited'] ? 'inherited from '.$cell['rts_eff_date'] : 'set on this date' }}">{{ rtrim(rtrim(number_format($cell['rts_pct'],2), '0'),'.') }}%</span>
+                          @if(($cell['rts_basis'] ?? null) === 'updated')
+                            <span x-show="vis.rts" class="rts-basis rts-basis-updated" title="Updated: based on data">Upd</span>
+                          @elseif(($cell['rts_basis'] ?? null) === 'placeholder')
+                            <span x-show="vis.rts" class="rts-basis rts-basis-placeholder" title="Placeholder: no data yet, not real data">Plc</span>
+                          @endif
                         @endif
                         @if($cell['unit_cost'] !== null)
                           <span x-show="vis.cogs" class="badge-cogs" title="unit cost (cogs)">₱{{ rtrim(rtrim(number_format($cell['unit_cost'],2), '0'),'.') }}</span>
@@ -496,6 +508,15 @@
           </div>
           <template x-if="edit.rts_inherited && edit.rts_eff_date">
             <div class="text-[11px] text-amber-600 mt-1">⚠ Current value inherited from <span class="font-mono" x-text="edit.rts_eff_date"></span>.</div>
+          </template>
+
+          <label class="block text-xs font-bold text-slate-700 uppercase mb-1 mt-3">Basis <span class="text-red-600">*</span> <span class="text-slate-400 font-normal normal-case">(saan galing ang RTS% na ito?)</span></label>
+          <div class="rts-basis-pick">
+            <div @click="edit.rts_basis = 'updated'"><input type="radio" name="rts_basis_matrix" value="updated" x-model="edit.rts_basis"><span class="rts-basis rts-basis-updated" style="margin-left:0;">Updated</span> based on data</div>
+            <div @click="edit.rts_basis = 'placeholder'"><input type="radio" name="rts_basis_matrix" value="placeholder" x-model="edit.rts_basis"><span class="rts-basis rts-basis-placeholder" style="margin-left:0;">Placeholder</span> no data yet</div>
+          </div>
+          <template x-if="edit.rts_basis_current && !edit.rts_basis">
+            <div class="text-[11px] text-slate-500 mt-1" x-text="'Ngayon: ' + (edit.rts_basis_current === 'updated' ? 'Updated' : 'Placeholder') + '. Pumili ulit sa bawat save.'"></div>
           </template>
 
           <label class="block text-xs font-bold text-slate-700 uppercase mb-1 mt-3">RTS Comment <span class="text-red-600">*</span></label>
@@ -650,7 +671,7 @@
         page_key:'', page_label:'', page_name:'', date:'', item_name:'',
         orders:0, mode_cod:null,
         anchor_first_date:null, cogs_last_date:null,
-        rts_pct:'', rts_eff_date:null, rts_inherited:false, rts_effective_date:'', comment:'',
+        rts_pct:'', rts_eff_date:null, rts_inherited:false, rts_effective_date:'', rts_basis:'', rts_basis_current:null, comment:'',
         promo:'', promo_inherited:false, promo_effective_date:'',
         unit_cost:'', unit_cost_ceo:'', cogs_effective_date:'',
       },
@@ -772,6 +793,9 @@
           rts_inherited:       !!cell.rts_inherited,
           // Default = current settings row's date kung may existing, else cell date.
           rts_effective_date:  cell.rts_eff_date || cell.date,
+          // Spec 358: a person picks the basis on every save, so the picker starts empty.
+          rts_basis: '',
+          rts_basis_current:   cell.rts_basis || null,
           comment:             '',
 
           // Promo section
@@ -804,10 +828,13 @@
         if (scope === 'rts') {
           const rts = parseFloat(e.rts_pct);
           if (isNaN(rts) || rts < 0 || rts > 100) { e.rtsError = 'RTS% must be 0–100.'; return; }
+          // A typed RTS above 0 needs a basis; 0 clears the setting.
+          if (rts > 0 && !e.rts_basis) { e.rtsError = 'Pick a basis: Updated or Placeholder.'; return; }
           const cmt = (e.comment || '').trim();
           if (!cmt) { e.rtsError = 'RTS Comment is required.'; return; }
           if (cellPriceInt === null) { e.rtsError = 'No price detected for this cell. Cannot save.'; return; }
           fd.append('rts_pct',        rts);
+          if (e.rts_basis) fd.append('rts_basis', e.rts_basis);
           fd.append('comment',        cmt);
           fd.append('mode_cod_int',   cellPriceInt);
           fd.append('effective_date', e.rts_effective_date || e.date);

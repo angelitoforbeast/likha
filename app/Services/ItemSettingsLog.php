@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Schema;
 class ItemSettingsLog
 {
     /** Mga column na idinagdag ng mga sumunod na migration — isinusulat lang kapag nandiyan na. */
-    private const OPTIONAL = ['old_promo', 'new_promo', 'old_item_value_ceo', 'new_item_value_ceo', 'scope', 'source'];
+    private const OPTIONAL = ['old_promo', 'new_promo', 'old_item_value_ceo', 'new_item_value_ceo', 'scope', 'source', 'old_rts_basis', 'new_rts_basis'];
 
     public static function write(array $row): void
     {
