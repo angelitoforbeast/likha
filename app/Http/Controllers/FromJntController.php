@@ -1346,6 +1346,8 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
     }
 
     $buckets = $this->rtsBucketSums();
+    $cover   = Schema::hasIndex('from_jnts', 'idx_from_jnts_rts_cover');
+    $range   = fn () => $this->rtsRange($fromDt, $toDt, $cover);
 
     // helper for date range display
     $fmtDate = function ($v) {
@@ -1361,8 +1363,7 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
      *
      * NOTE: This assumes submission_time is DATETIME now (after migration).
      */
-    $rows = DB::table('from_jnts')
-        ->whereBetween('submission_time', [$fromDt, $toDt])
+    $rows = $range()
         ->selectRaw("
             COALESCE(sender,'')      as sender,
             COALESCE(item_name,'')   as item_name,
@@ -1423,12 +1424,11 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
     });
 
     // ── RTS donut charts: full range + projection (earliest >= 300 shipments cohort) ──
-    $full       = $this->rtsBreakdown($fromDt, $toDt, $buckets);
+    $full       = $this->rtsBreakdown($range(), $buckets);
     $projection = $this->cohortProjection($results);
 
     // Distinct items para sa searchable dropdown (datalist)
-    $itemOptions = DB::table('from_jnts')
-        ->whereBetween('submission_time', [$fromDt, $toDt])
+    $itemOptions = $range()
         ->whereNotNull('item_name')->where('item_name', '<>', '')
         ->distinct()->orderBy('item_name')->pluck('item_name')->all();
 
@@ -1486,6 +1486,19 @@ private function rtsBucketSums(): array
 }
 
 /**
+ * The rows of from_jnts in a /jnt_rts range. With idx_from_jnts_rts_cover the read is forced through it: MySQL's
+ * row estimates for submission_time ranges are far off (about 990,000 for a month of 510,000 on a seeded copy), and
+ * with them it either scans the whole index or takes idx_from_jnts_submission_time and looks up every row, the
+ * slowness this index is there to remove. Its first column is submission_time, so the range is still a range scan.
+ */
+private function rtsRange(Carbon $fromDt, Carbon $toDt, bool $cover): \Illuminate\Database\Query\Builder
+{
+    return DB::table('from_jnts')
+        ->when($cover, fn ($q) => $q->forceIndex('idx_from_jnts_rts_cover'))
+        ->whereBetween('submission_time', [$fromDt, $toDt]);
+}
+
+/**
  * RTS Projection = breakdown ng PINAKALUMANG >= 300 shipments (partial cohort).
  * Settled na ang mga ito, kaya ang RTS% nila = proyeksiyon kung saan patungo.
  * Kung < 300 ang kabuuan → gamitin lahat (fallback). Base sa GROUPED rows (results).
@@ -1520,10 +1533,9 @@ private function cohortProjection($results): array
  * Ginagamit ng dalawang donut (full range + projection).
  * SAME classification sa rtsFiltered table (consistent ang %).
  */
-private function rtsBreakdown(Carbon $fromDt, Carbon $toDt, array $buckets): array
+private function rtsBreakdown(\Illuminate\Database\Query\Builder $rows, array $buckets): array
 {
-    $row = DB::table('from_jnts')
-        ->whereBetween('submission_time', [$fromDt, $toDt])
+    $row = $rows
         ->selectRaw("
             COUNT(*) as quantity,
             {$buckets['rts']} as rts,

@@ -120,6 +120,17 @@ class RtsSameOutputTest extends RtsTestCase
         $this->assertSameAsBefore();
     }
 
+    public function test_with_the_column_but_not_yet_the_index_it_is_the_same_and_unforced(): void
+    {
+        DB::statement('DROP INDEX idx_from_jnts_rts_cover');
+        $this->seedFixture();
+        $this->assertSameAsBefore();
+
+        $sql = implode("\n", $this->queriesOf(fn () => $this->get('/jnt_rts?from=2026-11-01&to=2026-11-30')->assertOk()));
+        $this->assertStringContainsString('rts_flags', $sql);
+        $this->assertStringNotContainsString('indexed by', $sql);
+    }
+
     public function test_the_page_reads_the_buckets_from_rts_flags_when_it_is_there(): void
     {
         $this->seedFixture();
@@ -135,6 +146,7 @@ class RtsSameOutputTest extends RtsTestCase
         }
         $this->assertStringContainsString('rts_flags', $sql[0]);
         $this->assertStringContainsString('rts_flags', $sql[1]);
+        foreach ($sql as $q) $this->assertStringContainsString('indexed by idx_from_jnts_rts_cover', $q, 'each read goes through the covering index');
     }
 
     public function test_without_the_column_the_page_uses_its_own_cases(): void
@@ -144,6 +156,7 @@ class RtsSameOutputTest extends RtsTestCase
         $sql = implode("\n", $this->queriesOf(fn () => $this->get('/jnt_rts?from=2026-11-01&to=2026-11-30')->assertOk()));
 
         $this->assertStringNotContainsString('rts_flags', $sql);
+        $this->assertStringNotContainsString('indexed by', $sql);
         $this->assertStringContainsString("LOWER(status) LIKE '%detain%'", $sql);
     }
 }
