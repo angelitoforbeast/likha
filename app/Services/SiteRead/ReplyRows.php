@@ -33,16 +33,25 @@ final class ReplyRows
 
     /**
      * Up to 101 rows, newest id first, of the day and status, within the cursor's window when given.
+     *
+     * Spec 360: $pages limits both statements to the listed Pages (page_id is the Facebook Page id, as in pageMap()).
+     * The ids are bound as ints (PageList::ints). The first statement then reads only the listed Pages' entries of the
+     * (page_id, sent_at) index, and its range can only be the same as or narrower than the whole day's, so a scoped read
+     * never scans more than an unscoped one. A list with no storable id reads nothing.
+     * @param array<int, string>|null $pages
      * @throws ReplyRowsTooSlow
      */
-    public function fetch(string $date, ?string $status, ?int $upper, ?int $last): array
+    public function fetch(string $date, ?string $status, ?int $upper, ?int $last, ?array $pages = null): array
     {
+        $ids = $pages === null ? null : PageList::ints($pages);
+        if ($ids === []) return [];
         $day = Carbon::parse($date, 'Asia/Manila')->startOfDay()->timezone(config('app.timezone'));
         $next = $day->copy()->addDay();
         $started = hrtime(true);
         $left = fn (): int => self::LIMIT_MS - (int) ((hrtime(true) - $started) / 1e6);
 
-        $range = DB::table('chatbot_replies')->selectRaw('MIN(id) AS lo, MAX(id) AS hi')->where('sent_at', '>=', $day)->where('sent_at', '<', $next);
+        $range = DB::table('chatbot_replies')->selectRaw('MIN(id) AS lo, MAX(id) AS hi')->where('sent_at', '>=', $day)->where('sent_at', '<', $next)
+            ->when($ids !== null, fn ($w) => $w->whereIn('page_id', $ids));
         $bounds = self::run($range, $left())[0] ?? null;
         if ($bounds === null || $bounds->lo === null) return [];
 
@@ -52,6 +61,7 @@ final class ReplyRows
         $q = DB::table('chatbot_replies')->select($columns)
             ->whereBetween('id', [(int) $bounds->lo, (int) $bounds->hi])
             ->where('sent_at', '>=', $day)->where('sent_at', '<', $next)
+            ->when($ids !== null, fn ($w) => $w->whereIn('page_id', $ids))
             ->when($status !== null, fn ($w) => $w->where('status', $status))
             ->when($upper !== null, fn ($w) => $w->where('id', '<=', $upper))
             ->when($last !== null, fn ($w) => $w->where('id', '<', $last))
