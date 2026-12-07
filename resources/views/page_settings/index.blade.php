@@ -62,6 +62,18 @@
             <button type="button" id="setup-check-all" class="cb-btn">Check all</button>
             <span id="setup-status" class="min-w-0 text-xs text-gray-600" aria-live="polite"></span>
         </form>
+        {{-- Spec 359: how many send_flow calls one run makes when Botcake refuses with pages_utility_messaging (CEO saves). --}}
+        <form id="utility-tries-form" class="mt-3 flex flex-wrap items-end gap-3 border-t pt-3" data-url="{{ route('page-settings.utility-tries') }}">
+            <label class="flex w-full flex-col gap-0.5 text-xs text-gray-600 sm:w-40">Tries of send_flow
+                <input id="utility-tries" name="tries" type="number" min="1" max="5" step="1" required value="{{ $utilityTries }}"
+                       @unless ($isCeo ?? false) disabled @endunless class="w-full rounded border px-2 py-1 text-sm text-gray-900 disabled:bg-gray-100">
+            </label>
+            @if ($isCeo ?? false)
+                <button id="utility-tries-save" class="cb-btn">Save</button>
+            @endif
+            <span class="min-w-0 flex-1 text-xs text-gray-500">When Botcake answers "Requires pages_utility_messaging permission", the flow is sent again at once, up to this many calls in all (1 = no automatic retry, at most 5). A refused call sends nothing.@unless ($isCeo ?? false) Only the CEO can change it.@endunless</span>
+            <span id="utility-tries-status" class="min-w-0 text-xs text-gray-600" aria-live="polite"></span>
+        </form>
     </section>
 
     <div class="cb-filters flex flex-wrap items-end gap-4 mb-3 text-sm">
@@ -1583,6 +1595,18 @@
         setupPost(setupBox.dataset.url, {flow: f.get('flow'), field: f.get('field'), template: f.get('template')});
     });
     document.getElementById('setup-check-all').addEventListener('click', () => setupPost(setupBox.dataset.checkUrl, {}));
+    // Spec 359: the send_flow tries (CEO only; the field is disabled for everyone else).
+    const triesForm = document.getElementById('utility-tries-form'), triesStatus = document.getElementById('utility-tries-status');
+    triesForm.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const input = document.getElementById('utility-tries');
+        const res = await fetch(triesForm.dataset.url, {method: 'POST', headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf}, body: JSON.stringify({tries: input.value})});
+        const data = await res.json().catch(() => ({}));
+        triesStatus.className = 'min-w-0 text-xs ' + (res.ok ? 'text-gray-600' : 'text-red-600');
+        if (!res.ok) { triesStatus.textContent = data.error || data.message || ('HTTP ' + res.status); return; }
+        input.value = data.tries;
+        triesStatus.textContent = 'Saved: ' + data.tries + (data.tries === 1 ? ' call (no automatic retry).' : ' calls at most.');
+    });
     showSetup(initial.setup.progress);
     render();
     needCounts();
