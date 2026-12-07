@@ -464,10 +464,11 @@ class PageSettingsLineBreaksTest extends PageSettingsValuesCase
     {
         $this->linya();
         $html = $this->get(self::PAGE)->assertOk()->getContent();
-        // The server's HTML: the Setup names, the search, + Page and + Column. None of them holds a cell value.
+        // The server's HTML: the Setup names, the send_flow tries (spec 359, a number), the search, + Page and + Column.
+        // None of them holds a cell value.
         preg_match_all('/<input\b[^>]*>/', $html, $m);
         $names = array_map(fn ($tag) => preg_match('/\b(?:name|id)="([^"]+)"/', $tag, $n) ? $n[1] : $tag, $m[0]);
-        $this->assertSame(['flow', 'field', 'template', 'filter', 'page_name', 'provider', 'key', 'is_secret'], $names);
+        $this->assertSame(['flow', 'field', 'template', 'utility-tries', 'filter', 'page_name', 'provider', 'key', 'is_secret'], $names);
         $this->assertStringNotContainsString('<textarea', $html);
         // The script makes one input, the secret editor, and one textarea, the cell editor.
         $from = strpos($html, 'const POLL_MS');
