@@ -51,7 +51,10 @@ class BroadcastTest extends ChatblastTestCase
             return Http::response(['success' => true, 'data' => ['flows' => $this->flows[$pageId] ?? [], 'folders' => []]]);
         }
         $step = str_ends_with($rest, '/flows/send_flow') ? 'flow' : ($req->method() === 'POST' ? 'write' : 'read');
-        if (isset($this->answers[$pageId][$step])) return Http::response(...$this->answers[$pageId][$step]);
+        if (isset($this->answers[$pageId][$step])) {
+            $a = $this->answers[$pageId][$step];
+            return $a instanceof \Closure ? $a($req) : Http::response(...$a);
+        }
         preg_match('#/customer/([^/]+)/#', $rest, $c);
         $who = $pageId . '|' . ($c[1] ?? '');
         if ($step === 'write') $this->written[$who] = $req->data()['data'][0]['value'];
@@ -472,6 +475,27 @@ class BroadcastTest extends ChatblastTestCase
 
         app(Broadcast::class)->feed();
         $this->assertSame(5, (clone $a)->where('status', Broadcast::WAITING)->count(), 'a paused page is not fed');
+    }
+
+    /** Spec 359: the fail streak counts a row's final result only, not each pages_utility_messaging refusal. */
+    public function test_S_359_the_fail_streak_counts_the_rows_final_result_not_each_refused_try(): void
+    {
+        for ($i = 1; $i <= Broadcast::FAIL_STREAK + 1; $i++) $this->psid('Page A', '1001', 'a' . str_pad((string) $i, 2, '0', STR_PAD_LEFT));
+        $refused = ['message' => 'Requires pages_utility_messaging permission to manage the object', 'success' => false];
+        $tries = []; // two refusals per customer, then sent
+        $this->answers['1001']['flow'] = function (Request $req) use (&$tries, $refused) {
+            $who = (string) ($req->data()['psid'] ?? '');
+            $tries[$who] = ($tries[$who] ?? 0) + 1;
+            return $tries[$who] <= 2 ? Http::response($refused, 200) : Http::response(['success' => true], 200);
+        };
+
+        $id = $this->startNew(['pages' => ['Page A']]);
+
+        $this->assertSame(Broadcast::FAIL_STREAK + 1, $this->rows($id)->where('status', 'sent')->count(), 'every row sent on its third try');
+        $this->assertSame(3 * (Broadcast::FAIL_STREAK + 1), count(array_filter($this->sends(), fn ($s) => $s[1] === 'flow')));
+        $paused = collect($this->getJson('/chatblast/broadcast/' . $id . '/progress')->json('progress'))->pluck('paused', 'page');
+        $this->assertNull($paused['Page A'], 'no pause: the refused tries are not failures');
+        $this->assertNull(\Illuminate\Support\Facades\Cache::get(Broadcast::streakKey($id, 'Page A')));
     }
 
     public function test_s4_the_feed_command_feeds_several_times_in_one_run(): void
