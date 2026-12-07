@@ -75,6 +75,9 @@ string binding could return another Page's rows. A test asserts the binding type
 
 ### 3.2 MAX = 300, and its basis
 
+**Superseded by amendment 360-1: MAX = 200.** The table below is the planning basis for 300; the result file has the
+200 and its basis.
+
 The list rides in the request line. The largest request is a Replies page with every parameter at its longest:
 
 | Part | Bytes |

@@ -3,8 +3,10 @@
 namespace Tests\Feature\SiteRead;
 
 use App\Services\SiteRead\ReplyCursor;
+use App\Services\SiteRead\ReplyRows;
 use App\Services\SiteRead\SiteReadSigning;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -116,6 +118,37 @@ class SiteReadRepliesScopedTest extends SiteReadTestCase
             $this->assertContains((int) $a, $q->bindings, 'the page id is bound as an int');
             $this->assertNotContains($a, $q->bindings, 'never as a string');
         }
+        // MySQL estimates 200 or more IN ranges from index statistics (eq_range_index_dive_limit) and then picked an
+        // index that read every day of the listed Pages; the day's bounds name the (page_id, sent_at) index instead.
+        $this->assertStringContainsString('indexed by ' . ReplyRows::PAGE_INDEX, strtolower($reads[0]->sql));
+        $this->assertStringNotContainsString('indexed by', strtolower($reads[1]->sql), 'the page statement is left to the planner');
+        $this->queries = [];
+        $this->okData($this->read('replies', 'date=2026-12-05'));
+        foreach ($this->queries as $q) $this->assertStringNotContainsString('indexed by', strtolower($q->sql), 'a read without a list is as in 357');
+    }
+
+    public function test_360_the_named_index_is_the_page_and_day_index_of_the_migrations(): void
+    {
+        $this->assertSame('chatbot_replies_page_id_sent_at_index', ReplyRows::PAGE_INDEX);
+        $found = array_values(array_filter(Schema::getIndexes('chatbot_replies'), fn ($i) => $i['name'] === ReplyRows::PAGE_INDEX));
+        $this->assertCount(1, $found);
+        $this->assertSame(['page_id', 'sent_at'], $found[0]['columns']);
+    }
+
+    #[DataProvider('sites')]
+    public function test_360_without_the_named_index_the_read_still_answers_the_same_rows(string $site): void
+    {
+        $this->onSite($site);
+        $this->seedPages(40);
+        $before = $this->walk('date=2026-12-05&status=failed&pages=1001%2C1003');
+        Schema::table('chatbot_replies', fn ($t) => $t->dropIndex(ReplyRows::PAGE_INDEX));
+        $this->queries = [];
+        $after = $this->walk('date=2026-12-05&status=failed&pages=1001%2C1003');
+        $this->assertSame($before, $after);
+        $this->assertCount(26, $after);
+        $pages = array_values(array_unique(array_column($after, 'page')));
+        sort($pages);
+        $this->assertSame(['Page A', 'Page C'], $pages);
     }
 
     #[DataProvider('sites')]
