@@ -18,6 +18,11 @@ use Throwable;
  * hanggang 10 s sa chatblast), mga 270 s sa pinakamasama. Isang subok lang:
  * ang hindi natapos ay failed (bago ang send_flow) o unknown (pagkatawag nito), at ang pagpapadala ulit ay pinipindot ng
  * tao (hindi awtomatiko, dahil palabas ito); ang unknown ay hindi na ipinapadala ulit.
+ * One exception (spec 359): when send_flow answers success:false with pages_utility_messaging, the same run calls
+ * send_flow again at once, up to ChatblastSender::utilityTries() calls (default 3). It is safe because success:false is a
+ * certain "not sent", so no message can be doubled; the refusal comes and goes per call. A refused call answers quickly;
+ * only a call slowed by 429s takes its full time, so the extra calls rarely add to the 270 s above. A run that is still
+ * killed after send_flow was called ends as unknown, as before. Every other failure is still sent again by a person.
  */
 class SendChatblastMessage implements ShouldQueue
 {

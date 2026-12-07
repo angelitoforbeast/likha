@@ -34,6 +34,16 @@ class ChatblastSender
     private const PAUSED = 'chatblast.paused';
     private const BODY_MAX = 1500;
 
+    /**
+     * send_flow calls in one run when Botcake refuses with pages_utility_messaging (spec 359): a row of the reserved page
+     * "_all", provider botcake. The refusal comes and goes per call, and success:false means nothing was sent.
+     */
+    public const UTILITY_TRIES_KEY = 'chatblast.utility_tries';
+    public const UTILITY_TRIES_DEFAULT = 3;
+    public const UTILITY_TRIES_MIN = 1;
+    public const UTILITY_TRIES_MAX = 5;
+    public const UTILITY_REFUSAL = 'pages_utility_messaging';
+
     public function __construct(private PageSettings $settings, private BotcakeCustomerSync $sync, private Chatblast $chatblast)
     {
     }
@@ -92,6 +102,24 @@ class ChatblastSender
         SendChatblastMessage::dispatch($test->id);
 
         return $test->fresh();
+    }
+
+    /** The send_flow calls per run on the pages_utility_messaging refusal: the _all row, or 3 when it is missing or not 1 to 5. */
+    public function utilityTries(): int
+    {
+        $v = trim((string) $this->settings->get(ChatblastSetupCheck::ALL_PAGE, 'botcake', self::UTILITY_TRIES_KEY));
+
+        return self::validTries($v) ?? self::UTILITY_TRIES_DEFAULT;
+    }
+
+    /** A whole number from 1 to 5 (digits only), or null. */
+    public static function validTries(mixed $value): ?int
+    {
+        if (!is_string($value) && !is_int($value)) return null;
+        $v = trim((string) $value);
+        if (!preg_match('/^\d{1,2}$/', $v)) return null;
+
+        return (int) $v >= self::UTILITY_TRIES_MIN && (int) $v <= self::UTILITY_TRIES_MAX ? (int) $v : null;
     }
 
     public function paused(): bool
@@ -518,16 +546,25 @@ class ChatblastSender
 
         // 3. I-send ang flow. Hindi ligtas ulitin: ang 429 lang ang inuulit; ang 5xx o walang sagot ay "unknown".
         // A broadcast row sends the flow picked for its page (its vars), never the page's flow.shipping in its place.
+        // Spec 359: success:false with pages_utility_messaging is a certain "not sent" that comes and goes per call, so
+        // send_flow is called again at once, up to utilityTries() calls in all. The field still holds the checked text and
+        // the run keeps its customer lock: no new write or read-back. Every other answer ends the run as before.
         $flowId = $m->kind === Broadcast::KIND ? Broadcast::flowId($m) : (int) $cfg['flow.shipping'];
-        $f = yield from $step('flow', 'POST', $base . '/flows/send_flow', ['psid' => (string) $m->psid, 'flow_id' => $flowId], true);
-        if ($authFail($f)) { $this->tokenInvalid($m, $f['http'], $steps); return; }
-        // Hindi tiyak: walang sagot, 408, 5xx, o 2xx na walang malinaw na success. Ang success:false lang ang tiyak na "hindi".
-        $refused = is_array($f['body']) && array_key_exists('success', $f['body']) && $f['body']['success'] === false;
-        if ($f['http'] === 0 || $f['http'] === 408 || $f['http'] >= 500 || ($f['http'] >= 200 && $f['http'] < 300 && !$ok($f) && !$refused)) {
-            $this->finish($m, 'unknown', self::UNSURE . ' (HTTP ' . $f['http'] . '); check Botcake before sending again', $f['http'], $steps);
+        $tries = $this->utilityTries();
+        for ($try = 1; ; $try++) {
+            $f = yield from $step('flow', 'POST', $base . '/flows/send_flow', ['psid' => (string) $m->psid, 'flow_id' => $flowId], true);
+            if ($authFail($f)) { $this->tokenInvalid($m, $f['http'], $steps); return; }
+            // Hindi tiyak: walang sagot, 408, 5xx, o 2xx na walang malinaw na success. Ang success:false lang ang tiyak na "hindi".
+            $refused = is_array($f['body']) && array_key_exists('success', $f['body']) && $f['body']['success'] === false;
+            if ($f['http'] === 0 || $f['http'] === 408 || $f['http'] >= 500 || ($f['http'] >= 200 && $f['http'] < 300 && !$ok($f) && !$refused)) {
+                $this->finish($m, 'unknown', self::UNSURE . ' (HTTP ' . $f['http'] . '); check Botcake before sending again', $f['http'], $steps);
+                return;
+            }
+            if ($ok($f)) break;
+            if ($refused && $try < $tries && self::utilityRefused($f['body'])) continue;
+            $this->finish($m, 'failed', 'The flow was not sent (HTTP ' . $f['http'] . ')', $f['http'], $steps);
             return;
         }
-        if (!$ok($f)) { $this->finish($m, 'failed', 'The flow was not sent (HTTP ' . $f['http'] . ')', $f['http'], $steps); return; }
 
         $this->finish($m, 'sent', null, $f['http'], $steps);
         // Matagumpay na test (sulat, basa at flow: lahat 2xx): ang page ay Ready na (ChatblastReady). Kapag nagbago ang setup
@@ -538,6 +575,15 @@ class ChatblastSender
             foreach (Chatblast::REQUIRED as $key) $current[$key] = trim((string) $this->settings->get($m->page_name, 'botcake', $key));
             if ($current === $cfg) $this->settings->set($m->page_name, 'botcake', 'test_ok', now('Asia/Manila')->format('Y-m-d H:i:s'), false, null, true);
         }
+    }
+
+    /**
+     * The refused answer (success:false, checked by the caller) names pages_utility_messaging. Botcake's and Meta's text is
+     * data: only this fixed substring is looked for, anywhere in the answer.
+     */
+    private static function utilityRefused(array $body): bool
+    {
+        return str_contains((string) json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), self::UTILITY_REFUSAL);
     }
 
     /** Ang laman ng field sa sagot ng GET customer_fields (listahan sa data, o listahan mismo), o null kapag wala. */

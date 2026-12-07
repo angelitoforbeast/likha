@@ -55,7 +55,7 @@ class PageSettingController extends Controller
         $problems = app(\App\Services\ChatblastNeedsSetup::class)->screen();
 
         return view('page_settings.index', ['grid' => $grid->build(), 'isCeo' => $this->getNormalizedRole() === 'CEO',
-            'needsSetup' => $problems['box'], 'unreachable' => $problems['unreachable']]);
+            'needsSetup' => $problems['box'], 'unreachable' => $problems['unreachable'], 'utilityTries' => app(ChatblastSender::class)->utilityTries()]);
     }
 
     /**
@@ -74,6 +74,23 @@ class PageSettingController extends Controller
         foreach ($names as $key => $v) $this->settings->set(ChatblastSetupCheck::ALL_PAGE, 'botcake', $key, $v, false, Auth::id(), true);
 
         return response()->json(['names' => app(ChatblastSetupCheck::class)->names()] + $this->queueCheckAll(true));
+    }
+
+    /**
+     * Spec 359: the send_flow calls per run when Botcake refuses with pages_utility_messaging, a row of "_all" (with history,
+     * like the Setup names). Shown in the Setup box to everyone with page settings access; only the CEO saves it.
+     */
+    public function saveUtilityTries(Request $request)
+    {
+        $this->checkAccess();
+        if ($this->getNormalizedRole() !== 'CEO') abort(403);
+        $tries = ChatblastSender::validTries($request->input('tries'));
+        if ($tries === null) {
+            return response()->json(['error' => 'Tries of send_flow: a whole number from ' . ChatblastSender::UTILITY_TRIES_MIN . ' to ' . ChatblastSender::UTILITY_TRIES_MAX . '.'], 422);
+        }
+        $this->settings->set(ChatblastSetupCheck::ALL_PAGE, 'botcake', ChatblastSender::UTILITY_TRIES_KEY, (string) $tries, false, Auth::id(), true);
+
+        return response()->json(['tries' => app(ChatblastSender::class)->utilityTries()]);
     }
 
     /** Check all: isang job sa queue "default" (hindi sabay ang dalawa). */

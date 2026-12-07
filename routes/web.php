@@ -483,6 +483,8 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatblast/page-setting
     Route::post('/setup', [PageSettingController::class, 'saveSetup'])->middleware('throttle:10,1,page-settings-setup')->name('setup');
     Route::post('/setup/check-all', [PageSettingController::class, 'checkAll'])->middleware('throttle:10,1,page-settings-setup')->name('setup.check-all');
     Route::get('/setup/progress', [PageSettingController::class, 'setupProgress'])->name('setup.progress');
+    // Spec 359: the send_flow tries on the pages_utility_messaging refusal (CEO saves).
+    Route::post('/utility-tries', [PageSettingController::class, 'saveUtilityTries'])->middleware('throttle:10,1,page-settings-utility-tries')->name('utility-tries');
     Route::get('/history', [PageSettingController::class, 'history'])->name('history');
     Route::get('/page-check', [PageSettingController::class, 'pageCheck'])->middleware('throttle:30,1')->name('page-check');
     // Spec 274: the SEND IMAGE setup check of one page (Check again).
