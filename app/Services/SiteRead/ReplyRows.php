@@ -29,21 +29,44 @@ final class ReplyRows
     public const LIMIT_MS = 3000;
     /** MySQL 3024 (max_execution_time), 1317 (interrupted), MariaDB 1969 (max_statement_time). */
     public const TIMEOUT_CODES = [3024, 1317, 1969];
+    /** Spec 360: the (page_id, sent_at) index of migration 2026_10_23_100000, named for the day's bounds of a Page list. */
+    public const PAGE_INDEX = 'chatbot_replies_page_id_sent_at_index';
+    /** MySQL 1176 (key doesn't exist), MariaDB the same. */
+    private const NO_INDEX_CODE = 1176;
     private const VIA_LABELS = [ChatbotProvider::BOTCAKE => 'Botcake', Gateways::FORBEAST => 'Forbeast', Gateways::INCEPXIONBOT => 'Incepxionbot'];
 
     /**
      * Up to 101 rows, newest id first, of the day and status, within the cursor's window when given.
+     *
+     * Spec 360: $pages limits both statements to the listed Pages (page_id is the Facebook Page id, as in pageMap()).
+     * The ids are bound as ints (PageList::ints). The first statement names the (page_id, sent_at) index, so it reads
+     * only the listed Pages' entries of that day: with 200 or more IN values MySQL estimates the ranges from index
+     * statistics (eq_range_index_dive_limit, default 200) and, measured on 4M rows, then chose the (page_id, psid,
+     * sent_at) index and read every day of the listed Pages (1.2 s, growing with the table). Its id range can only be the
+     * same as or narrower than the whole day's, so the second statement never scans more than an unscoped one. If the
+     * index is missing, the bounds are read again without the name (same rows, the planner's choice of index). A list
+     * with no storable id reads nothing.
+     * @param array<int, string>|null $pages
      * @throws ReplyRowsTooSlow
      */
-    public function fetch(string $date, ?string $status, ?int $upper, ?int $last): array
+    public function fetch(string $date, ?string $status, ?int $upper, ?int $last, ?array $pages = null): array
     {
+        $ids = $pages === null ? null : PageList::ints($pages);
+        if ($ids === []) return [];
         $day = Carbon::parse($date, 'Asia/Manila')->startOfDay()->timezone(config('app.timezone'));
         $next = $day->copy()->addDay();
         $started = hrtime(true);
         $left = fn (): int => self::LIMIT_MS - (int) ((hrtime(true) - $started) / 1e6);
 
-        $range = DB::table('chatbot_replies')->selectRaw('MIN(id) AS lo, MAX(id) AS hi')->where('sent_at', '>=', $day)->where('sent_at', '<', $next);
-        $bounds = self::run($range, $left())[0] ?? null;
+        $range = fn (bool $named) => DB::table('chatbot_replies')->when($named, fn ($w) => $w->forceIndex(self::PAGE_INDEX))
+            ->selectRaw('MIN(id) AS lo, MAX(id) AS hi')->where('sent_at', '>=', $day)->where('sent_at', '<', $next)
+            ->when($ids !== null, fn ($w) => $w->whereIn('page_id', $ids));
+        try {
+            $bounds = self::run($range($ids !== null), $left())[0] ?? null;
+        } catch (QueryException $e) {
+            if ($ids === null || !self::noIndex($e)) throw $e;
+            $bounds = self::run($range(false), $left())[0] ?? null;
+        }
         if ($bounds === null || $bounds->lo === null) return [];
 
         $columns = ['id', 'page_id', 'psid', 'kind', 'status', 'content', 'error', 'sent_at'];
@@ -52,6 +75,7 @@ final class ReplyRows
         $q = DB::table('chatbot_replies')->select($columns)
             ->whereBetween('id', [(int) $bounds->lo, (int) $bounds->hi])
             ->where('sent_at', '>=', $day)->where('sent_at', '<', $next)
+            ->when($ids !== null, fn ($w) => $w->whereIn('page_id', $ids))
             ->when($status !== null, fn ($w) => $w->where('status', $status))
             ->when($upper !== null, fn ($w) => $w->where('id', '<=', $upper))
             ->when($last !== null, fn ($w) => $w->where('id', '<', $last))
@@ -70,6 +94,12 @@ final class ReplyRows
             if (in_array((int) ($e->errorInfo[1] ?? 0), self::TIMEOUT_CODES, true)) throw new ReplyRowsTooSlow();
             throw $e;
         }
+    }
+
+    /** The named index doesn't exist (MySQL/MariaDB 1176; SQLite says "no such index"). */
+    private static function noIndex(QueryException $e): bool
+    {
+        return (int) ($e->errorInfo[1] ?? 0) === self::NO_INDEX_CODE || str_contains($e->getMessage(), 'no such index');
     }
 
     /** The limit on this one statement ($ms: what is left of the 3 s). */

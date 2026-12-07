@@ -28,6 +28,11 @@ use Illuminate\Support\Facades\Schema;
  * Spec 278-2: ang padala at chat (funnel, By bot, By page, By message, By sequence step, By ad, Compare) ay mula sa mga
  * bahagi ng araw (ResultsPieces: isang basa kada araw, puro column, walang JSON), pinagsasama rito; ang order, delivered,
  * unsubscribe at mga pangalan ay kinukuwenta pa rin sa build (mabilis ang mga ito).
+ *
+ * Spec 360: a filter set may also carry `page_ids`, a list of Pages (PageList's canonical form), for the site read API.
+ * Every read that the one-Page filter (page_id) limits is limited by the list instead: the day pieces, the orders and
+ * the unsubscribes. The key is added only when a list is present, so every existing key (staff, whole-site) is the same
+ * as before. A set with a list never builds pieces without it.
  */
 class ChatbotResults
 {
@@ -89,9 +94,15 @@ class ChatbotResults
         if (Carbon::parse($from)->diffInDays(Carbon::parse($to)) >= self::MAX_DAYS) $from = Carbon::parse($to)->subDays(self::MAX_DAYS - 1)->toDateString();
 
         $via = $str('via', 20);
-
-        return ['page_id' => $id('page_id'), 'from' => $from, 'to' => $to, 'flow_id' => $id('flow_id'), 'version_id' => $id('version_id'),
+        $f = ['page_id' => $id('page_id'), 'from' => $from, 'to' => $to, 'flow_id' => $id('flow_id'), 'version_id' => $id('version_id'),
             'via' => in_array($via, self::vias(), true) ? $via : null];
+        // Spec 360: a Page list, only when well formed (like the rest, a bad value is dropped here; the API refuses it
+        // before calling, and checks that the list survived). Added only when present, so existing keys don't change;
+        // with a list, the one-Page filter is off (the list decides).
+        $pages = \App\Services\SiteRead\PageList::parse($in['page_ids'] ?? null);
+        if ($pages !== null) $f = ['page_id' => null] + $f + ['page_ids' => implode(',', $pages)];
+
+        return $f;
     }
 
     /** Ang VIA at ang pangalawang gateway kapag naka-set up (incepxionbot). @return array<int, string> */
@@ -177,10 +188,13 @@ class ChatbotResults
      * Unlike want(), it never writes without the lock: when the lock isn't free within $waitSeconds it changes nothing,
      * so a staff entry can't be lost to an unlocked write from here. Nothing is ever removed. The wait uses the real
      * clock, because Lock::block() measures with now() and a frozen test clock would make it wait forever.
+     * Spec 360: $room is how full the list may be before this adds nothing (scoped sets stop at 40 of the 50, so staff
+     * always keep room); the default is the whole list, as before.
      * @return string listed | added | full | capped | busy
      */
-    public function wantIfRoom(array $in, callable $claimNew, float $waitSeconds): string
+    public function wantIfRoom(array $in, callable $claimNew, float $waitSeconds, int $room = self::WANTED_MAX): string
     {
+        $room = min($room, self::WANTED_MAX);
         $lock = Cache::lock(self::WANTED_LOCK, 10);
         $until = microtime(true) + max(0.0, $waitSeconds);
         while (!$lock->get()) {
@@ -192,7 +206,7 @@ class ChatbotResults
             $id = self::requestId($in);
             $list = $this->wanted();
             if (isset($list[$id])) return 'listed';
-            if (count($list) >= self::WANTED_MAX) return 'full';
+            if (count($list) >= $room) return 'full';
             if (!$claimNew()) return 'capped';
             $list[$id] = ['in' => self::request($in), 'at' => now()->getTimestamp()];
             Cache::put(self::WANTED, $list, self::COPY_KEEP_SECONDS);
@@ -242,6 +256,8 @@ class ChatbotResults
             if (isset($r[$k])) $parts[] = $name . ' ' . $r[$k];
         }
         if (isset($r['compare'])) $parts[] = 'compare ' . $r['compare'] . ' ' . $r['a'] . '/' . $r['b'];
+        // Spec 360: how many Pages, never which.
+        if (isset($r['page_ids'])) $parts[] = 'pages ' . (substr_count($r['page_ids'], ',') + 1);
 
         return implode(' ', $parts);
     }
@@ -300,7 +316,9 @@ class ChatbotResults
                     $r['dropped']++;
                 }
             }
-            uasort($list, fn ($a, $b) => (int) $a['at'] <=> (int) $b['at']);
+            // Spec 360: sets without a Page list (staff, whole-site) first, then the site read API's scoped sets; oldest
+            // first within each.
+            uasort($list, fn ($a, $b) => [isset($a['in']['page_ids']), (int) $a['at']] <=> [isset($b['in']['page_ids']), (int) $b['at']]);
             $due = array_slice($list, 0, self::WANTED_PER_RUN, true);
 
             return $list;
@@ -377,8 +395,22 @@ class ChatbotResults
         return array_map(fn ($day) => $this->pieces->ensure($day, $scope), ResultsPieces::days($f['from'], $f['to']));
     }
 
+    /** Spec 360: the one-Page filter, or the Page list (ints, the integer page_id columns). */
+    private static function byPages($q, array $f, string $column = 'page_id')
+    {
+        if (isset($f['page_ids'])) return $q->whereIn($column, \App\Services\SiteRead\PageList::ints(explode(',', $f['page_ids'])));
+
+        return $q->when($f['page_id'], fn ($q, $v) => $q->where($column, (int) $v));
+    }
+
     private function build(array $f): array
     {
+        // Spec 360: a set that carries a Page list builds from that list only. A list that isn't one, or pieces that would
+        // be read without it, stop the build: the set must never get whole-site numbers under its key.
+        if (array_key_exists('page_ids', $f) && \App\Services\SiteRead\PageList::parse($f['page_ids']) === null) throw new \LogicException('page_ids is not a Page list');
+        foreach ([ResultsPieces::main($f), ResultsPieces::base($f)] as $scope) {
+            if (($scope['page_ids'] ?? null) !== ($f['page_ids'] ?? null)) throw new \LogicException('a piece scope lost the Page list');
+        }
         [$start, $end] = $this->bounds($f);
         $names = BotcakeChat::pageMap();
         $allOrders = $this->orders($f, $start, $end);
@@ -474,7 +506,7 @@ class ChatbotResults
     private function chats(array $f, Carbon $start, Carbon $end): int
     {
         $n = 0;
-        foreach ($this->pieces->chatSets($f['page_id'] ?? null, $start, $end) as $byBot) {
+        foreach ($this->pieces->chatSets($f['page_id'] ?? null, $start, $end, isset($f['page_ids']) ? explode(',', $f['page_ids']) : null) as $byBot) {
             $set = [];
             foreach ($byBot as $bucket => $psids) if (($f['via'] ?? null) === null || $bucket === $f['via']) $set += $psids;
             $n += count($set);
@@ -543,7 +575,7 @@ class ChatbotResults
     private function orders(array $f, Carbon $start, Carbon $end): Collection
     {
         return DB::table('chatbot_events')->where('type', 'order')->where('created_at', '>=', $start)->where('created_at', '<', $end)
-            ->when($f['page_id'], fn ($q, $v) => $q->where('page_id', (int) $v))
+            ->tap(fn ($q) => self::byPages($q, $f))
             ->orderBy('id')->get(['id', 'page_id', 'psid', 'flow_id', 'created_at', 'detail'])
             ->map(function ($o) {
                 $o->detail = (array) json_decode((string) $o->detail, true);
@@ -729,7 +761,7 @@ class ChatbotResults
         $unsub = [];
         if (Schema::hasTable('chatbot_sequence_subscriptions')) {
             $subs = DB::table('chatbot_sequence_subscriptions')->where('status', 'unsubscribed')->where('updated_at', '>=', $start)->where('updated_at', '<', $end)
-                ->when($f['page_id'], fn ($q, $v) => $q->where('page_id', (int) $v))->limit(50000)->get(['sequence_id', 'page_id', 'psid', 'updated_at']);
+                ->tap(fn ($q) => self::byPages($q, $f))->limit(50000)->get(['sequence_id', 'page_id', 'psid', 'updated_at']);
             foreach ($subs->chunk(1000) as $chunk) {
                 $sent = DB::table('chatbot_replies')->whereIn('psid', $chunk->pluck('psid')->unique()->values()->all())->whereNotNull('sequence_id')
                     ->where('sent_at', '>=', $start->copy()->subDays(self::MAX_DAYS))->where('sent_at', '<', $end)

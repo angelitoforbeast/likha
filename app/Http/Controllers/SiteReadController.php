@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Middleware\SiteReadGuard;
 use App\Services\SiteRead\NavRead;
+use App\Services\SiteRead\PageList;
 use App\Services\SiteRead\ReplyCursor;
 use App\Services\SiteRead\ReplyRows;
 use App\Services\SiteRead\ReplyRowsTooSlow;
@@ -27,10 +28,14 @@ class SiteReadController extends Controller
     {
         $ctx = $request->attributes->get('site_read');
         $p = $ctx['params'];
-        if (array_diff(array_keys($p), ['date', 'status', 'cursor']) !== [] || !self::pastDate($p['date'] ?? null)) return SiteReadResponse::error('filters');
+        if (array_diff(array_keys($p), ['date', 'status', 'cursor', 'pages']) !== [] || !self::pastDate($p['date'] ?? null)) return SiteReadResponse::error('filters');
         $status = $p['status'] ?? null;
         if ($status !== null && !in_array($status, ['sent', 'failed', 'skipped'], true)) return SiteReadResponse::error('filters');
-        $scope = ['site' => $ctx['site'], 'gateway' => $ctx['gateway'], 'actor' => $ctx['actor'], 'date' => $p['date'], 'status' => $status ?? ''];
+        [$ok, $pages] = self::pages($ctx, $p);
+        if (!$ok) return SiteReadResponse::error('filters');
+        // The cursor is bound to the list too (spec 360): one from another list, or from none, is refused.
+        $scope = ['site' => $ctx['site'], 'gateway' => $ctx['gateway'], 'actor' => $ctx['actor'], 'date' => $p['date'], 'status' => $status ?? '',
+            'pages' => $pages === null ? '' : PageList::hash($pages)];
         $cursorKey = SiteReadSigning::cursorKey($ctx['key']);
         $window = null;
         if (array_key_exists('cursor', $p)) {
@@ -39,7 +44,7 @@ class SiteReadController extends Controller
         }
 
         try {
-            $found = $rows->fetch($p['date'], $status, $window[0] ?? null, $window[1] ?? null);
+            $found = $rows->fetch($p['date'], $status, $window[0] ?? null, $window[1] ?? null, $pages);
             $page = array_slice($found, 0, ReplyRows::PER_PAGE);
             $names = $page ? ReplyRows::pageNames() : [];
             $out = array_map(fn ($r) => ReplyRows::row($r, $names), $page);
@@ -63,7 +68,7 @@ class SiteReadController extends Controller
     {
         $ctx = $request->attributes->get('site_read');
         $p = $ctx['params'];
-        if (array_diff(array_keys($p), ['from', 'to']) !== [] || isset($p['from']) !== isset($p['to'])) return SiteReadResponse::error('filters');
+        if (array_diff(array_keys($p), ['from', 'to', 'pages']) !== [] || isset($p['from']) !== isset($p['to'])) return SiteReadResponse::error('filters');
         $in = [];
         if (isset($p['from'])) {
             // ChatbotResults::filters() clamps and swaps dates, so every refusal is decided here, before it is called.
@@ -72,9 +77,13 @@ class SiteReadController extends Controller
             if ($days < 1 || $days > 92) return SiteReadResponse::error('filters');
             $in = ['from' => $p['from'], 'to' => $p['to']];
         }
+        [$ok, $pages] = self::pages($ctx, $p);
+        if (!$ok) return SiteReadResponse::error('filters');
+        // Spec 360: the list is part of the filter set, so a scoped read has its own key and never sees the whole-site copy.
+        if ($pages !== null) $in['page_ids'] = implode(',', $pages);
 
         try {
-            [$status, $data] = $results->read($in);
+            [$status, $data] = $pages !== null ? $results->readScoped($in, $ctx['gateway'] . ':' . $ctx['actor']) : $results->read($in);
         } catch (ResultsUnavailable) {
             return SiteReadResponse::error('unavailable');
         } catch (Throwable $e) {
@@ -100,6 +109,19 @@ class SiteReadController extends Controller
         if ($links === null) return SiteReadResponse::error('unavailable');
 
         return SiteReadResponse::ok($ctx['site'], ['links' => $links]);
+    }
+
+    /**
+     * Spec 360: the `pages` parameter. [true, null] without it (allowed only for an exact pair), [true, ids] for a
+     * well-formed list, [false, null] for a malformed list or a "*" actor without one (both 422, before any read).
+     * @return array{0: bool, 1: array<int, string>|null}
+     */
+    private static function pages(array $ctx, array $p): array
+    {
+        if (!array_key_exists('pages', $p)) return [$ctx['scope'] !== SiteReadGuard::SCOPE_PAGES, null];
+        $ids = PageList::parse($p['pages']);
+
+        return [$ids !== null, $ids];
     }
 
     /** A real Y-m-d date, not after today in Manila. */
