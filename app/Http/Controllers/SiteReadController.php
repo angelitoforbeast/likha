@@ -83,7 +83,7 @@ class SiteReadController extends Controller
         if ($pages !== null) $in['page_ids'] = implode(',', $pages);
 
         try {
-            [$status, $data] = $results->read($in, $pages !== null ? $ctx['gateway'] . ':' . $ctx['actor'] : null);
+            [$status, $data] = $pages !== null ? $results->readScoped($in, $ctx['gateway'] . ':' . $ctx['actor']) : $results->read($in);
         } catch (ResultsUnavailable) {
             return SiteReadResponse::error('unavailable');
         } catch (Throwable $e) {
