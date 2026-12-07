@@ -19,6 +19,9 @@ use Illuminate\Support\Facades\DB;
  * Kailan binubuo ulit: ang ngayon kapag lampas 15 minuto; kahapon at noong isang araw kapag lampas 60 minuto (ang
  * replied_at ay napupunan hanggang 24 oras at may backfill kada oras); ang mas luma ay minsan lang (kapag nabuo na
  * pagkatapos maging luma ang araw). Itinatago nang 9 araw kapag nasa default na 7 araw, 1 araw kung hindi.
+ *
+ * Spec 360: a scope may carry a Page list (`page_ids`, from the site read API). Its reads then use the list wherever the
+ * one Page would be used, through the same indexes, so a list's day piece reads only the listed Pages' rows.
  */
 class ResultsPieces
 {
@@ -39,25 +42,49 @@ class ResultsPieces
     /** Ang saklaw ng funnel, By bot, By page at By message: page, flow at version (walang via: ang hati ay kada bot). */
     public static function main(array $f): array
     {
-        return ['kind' => 'main', 'page_id' => $f['page_id'] ?? null, 'flow_id' => $f['flow_id'] ?? null, 'version_id' => $f['version_id'] ?? null];
+        return ['kind' => 'main', 'page_id' => $f['page_id'] ?? null, 'flow_id' => $f['flow_id'] ?? null, 'version_id' => $f['version_id'] ?? null] + self::listOf($f);
+    }
+
+    /**
+     * Spec 360: the Page list of the filter set, added to a scope only when present, so every existing scope (and so
+     * every existing piece key) is the same as before, and a list's pieces never share a key with another set's.
+     */
+    private static function listOf(array $f): array
+    {
+        return isset($f['page_ids']) ? ['page_ids' => (string) $f['page_ids']] : [];
+    }
+
+    /** Spec 360: the scope's Page list as ids, or null without one. @return array<int, string>|null */
+    private static function pagesOf(array $scope): ?array
+    {
+        return isset($scope['page_ids']) ? explode(',', $scope['page_ids']) : null;
+    }
+
+    /** Spec 360: the scope's one Page or its Page list, on an integer page_id column (ints, see PageList::ints). */
+    private static function byPages($q, array $scope, string $column = 'page_id')
+    {
+        $list = self::pagesOf($scope);
+        if ($list !== null) return $q->whereIn($column, \App\Services\SiteRead\PageList::ints($list));
+
+        return $q->when($scope['page_id'], fn ($q, $v) => $q->where($column, (int) $v));
     }
 
     /** Ang saklaw ng By sequence step, By ad at chats: page lang (dati: walang filter ng flow). */
     public static function base(array $f): array
     {
-        return ['kind' => 'main', 'page_id' => $f['page_id'] ?? null, 'flow_id' => null, 'version_id' => null];
+        return ['kind' => 'main', 'page_id' => $f['page_id'] ?? null, 'flow_id' => null, 'version_id' => null] + self::listOf($f);
     }
 
     /** Compare ng flow version: ang padala ng version na iyon (page lang ang ibang filter). */
     public static function flowVersion(array $f, int $version): array
     {
-        return ['kind' => 'vflow', 'page_id' => $f['page_id'] ?? null, 'id' => $version];
+        return ['kind' => 'vflow', 'page_id' => $f['page_id'] ?? null, 'id' => $version] + self::listOf($f);
     }
 
     /** Compare ng botfield version: ang mga padalang may tag ng page_settings row na iyon. */
     public static function botfield(array $f, int $setting): array
     {
-        return ['kind' => 'field', 'page_id' => $f['page_id'] ?? null, 'id' => $setting];
+        return ['kind' => 'field', 'page_id' => $f['page_id'] ?? null, 'id' => $setting] + self::listOf($f);
     }
 
     private static function isBase(array $scope): bool
@@ -266,10 +293,11 @@ class ResultsPieces
         $out = $this->readSends($scope, $start, $end, $base, false);
         // Amendment 278-4: ang tags ay binabasa ayon sa page (index na page_id, sent_at): ang page ng filter, o ang mga page
         // na may padala sa araw na ito at ang mga page sa page settings.
-        $pages = $scope['page_id'] !== null ? [(int) $scope['page_id']]
-            : array_values(array_unique(array_map('intval', array_merge(array_keys($out['sends']), array_keys(\App\Models\BotcakeChat::pageMap())))));
+        $list = self::pagesOf($scope);
+        $pages = $list !== null ? \App\Services\SiteRead\PageList::ints($list) : ($scope['page_id'] !== null ? [(int) $scope['page_id']]
+            : array_values(array_unique(array_map('intval', array_merge(array_keys($out['sends']), array_keys(\App\Models\BotcakeChat::pageMap()))))));
         $out['messages'] = $this->readMessages($scope, $start, $end, $pages);
-        if ($base) $out['chats'] = array_map(fn ($b) => array_map([self::class, 'pack'], $b), $this->chatSets($scope['page_id'], $start, $end));
+        if ($base) $out['chats'] = array_map(fn ($b) => array_map([self::class, 'pack'], $b), $this->chatSets($scope['page_id'], $start, $end, $list));
 
         return $out;
     }
@@ -282,7 +310,7 @@ class ResultsPieces
     {
         $cols = array_merge(['page_id', 'psid', 'replied_at', self::viaColumn()], $steps ? ['sequence_id', 'sequence_step', 'ad_id'] : [], $median ? ['id', 'reply_seconds'] : []);
         $q = fn (Carbon $a, Carbon $b) => DB::table('chatbot_replies')->where('sent_at', '>=', $a)->where('sent_at', '<', $b)->where('kind', 'send')->where('status', 'sent')
-            ->when($scope['page_id'], fn ($q, $v) => $q->where('page_id', (int) $v))
+            ->tap(fn ($q) => self::byPages($q, $scope))
             ->when($scope['kind'] === 'main' && $scope['flow_id'], fn ($q) => $q->where('flow_id', (int) $scope['flow_id']))
             ->when($scope['kind'] === 'main' && $scope['version_id'], fn ($q) => $q->where('flow_version_id', (int) $scope['version_id']))
             ->when($scope['kind'] === 'vflow', fn ($q) => $q->where('flow_version_id', (int) $scope['id']))
@@ -387,10 +415,12 @@ class ResultsPieces
      * basa, ang payload ay binabasa sa PHP (ang standby ay wala sa bilang, gaya ng whereNull payload->_standby).
      * @return array<string, array<string, array<int|string, true>>>
      */
-    public function chatSets(?string $pageId, Carbon $start, Carbon $end): array
+    public function chatSets(?string $pageId, Carbon $start, Carbon $end, ?array $pageIds = null): array
     {
+        // Spec 360: $pageIds, a Page list, instead of the one Page. botcake_chats.page_id is text, so strings here.
         $q = fn (Carbon $a, Carbon $b) => DB::table('botcake_chats')->where('received_at', '>=', $a)->where('received_at', '<', $b)
-            ->when($pageId, fn ($q, $v) => $q->where('page_id', (string) $v))->select(['page_id', 'psid', 'payload']);
+            ->when($pageIds !== null, fn ($q) => $q->whereIn('page_id', array_map('strval', $pageIds)))
+            ->when($pageIds === null && $pageId, fn ($q) => $q->where('page_id', (string) $pageId))->select(['page_id', 'psid', 'payload']);
         $out = [];
         self::stream($q, $start, $end, function ($r) use (&$out) {
             $p = is_string($r->payload) ? json_decode($r->payload, true) : (array) $r->payload;
@@ -410,7 +440,7 @@ class ResultsPieces
     {
         $ids = [];
         self::stream(fn (Carbon $a, Carbon $b) => DB::table('chatbot_reply_tags')->where('setting_id', $scope['id'])->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
-            ->when($scope['page_id'], fn ($q, $v) => $q->where('page_id', (int) $v))->select('reply_id'), $start, $end, function ($t) use (&$ids) { $ids[(int) $t->reply_id] = true; });
+            ->tap(fn ($q) => self::byPages($q, $scope))->select('reply_id'), $start, $end, function ($t) use (&$ids) { $ids[(int) $t->reply_id] = true; });
 
         $pages = [];
         $med = [[], [], []];

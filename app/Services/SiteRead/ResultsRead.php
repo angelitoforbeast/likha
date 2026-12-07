@@ -6,6 +6,7 @@ use App\Services\Chatbot\ChatbotResults;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Spec 357 section 5: Results for the read API come only from the stored copy the warm run builds. A request never
@@ -17,6 +18,13 @@ use Illuminate\Support\Facades\Log;
  *
  * The answer is rebuilt from a written list of allowed fields, nested ones included. Staff free text (by_message
  * value, version notes), staff names (by), ids (ad_id and every other id), compare and the filters echo never leave.
+ *
+ * Spec 360: a read with a Page list is its own filter set (`page_ids` is part of the key), so it never gets the
+ * whole-site copy; if the list didn't survive ChatbotResults::filters(), the read is refused instead. Scoped sets have
+ * their own queue limits, apart from the 5 whole-site sets an hour: SCOPED_NEW_PER_ACTOR new sets per actor per rolling
+ * hour, SCOPED_DAYS_PER_HOUR days of data per hour for the site (a new set costs its number of days), and only while
+ * the wanted list has fewer than SCOPED_ROOM entries, so staff keep room. A scoped set with an old copy is re-queued
+ * without a slot: its rebuild only redoes the stale recent days of the listed Pages.
  */
 class ResultsRead
 {
@@ -24,6 +32,10 @@ class ResultsRead
     public const NEW_SETS_PER_HOUR = 5;
     /** Every lock wait of one request together. */
     public const WAIT_SECONDS = 3.0;
+    /** Spec 360, approved caps for sets with a Page list. */
+    public const SCOPED_NEW_PER_ACTOR = 2;
+    public const SCOPED_DAYS_PER_HOUR = 200;
+    public const SCOPED_ROOM = 40;
 
     private const VIAS = ['botcake', 'forbeast', 'incepxionbot'];
 
@@ -48,11 +60,36 @@ class ResultsRead
     }
 
     /**
-     * $in: [] for the default view (the staff screen's own key), or ['from' => …, 'to' => …].
+     * $in: [] for the default view (the staff screen's own key), or ['from' => …, 'to' => …]. Whole-site reads only;
+     * a set with a Page list goes through readScoped() (here it is refused).
      * @return array{0: int, 1: array} HTTP status and data
      * @throws ResultsUnavailable
      */
     public function read(array $in): array
+    {
+        if (array_key_exists('page_ids', $in)) throw new ResultsUnavailable('list_lost', 'page_ids');
+
+        return $this->answer($in, null);
+    }
+
+    /**
+     * Spec 360: $in as read() plus 'page_ids' (PageList's canonical form); $actor is "gateway:actor", for the per-actor
+     * limit. Fail closed: a list that filters() would drop gives the whole-site key, so it is refused, never read.
+     * @return array{0: int, 1: array} HTTP status and data
+     * @throws ResultsUnavailable
+     */
+    public function readScoped(array $in, string $actor): array
+    {
+        if (!is_string($in['page_ids'] ?? null) || (ChatbotResults::filters($in)['page_ids'] ?? null) !== $in['page_ids'] || $actor === '') {
+            Log::warning('site read results list refused', ['reason' => 'list_lost']);
+            throw new ResultsUnavailable('list_lost', 'page_ids');
+        }
+
+        return $this->answer($in, $actor);
+    }
+
+    /** @return array{0: int, 1: array} */
+    private function answer(array $in, ?string $actor): array
     {
         $copy = $this->results->stored($in);
         if ($copy !== null) {
@@ -66,7 +103,7 @@ class ResultsRead
             // An old copy is still shown (200); asking for a newer one must not hide it, even if the queue is busy.
             if (ChatbotResults::isStale($copy)) {
                 try {
-                    $this->queue($in);
+                    $this->queue($in, true, $actor);
                 } catch (ResultsUnavailable) {
                 }
             }
@@ -74,14 +111,14 @@ class ResultsRead
             return [200, $data];
         }
 
-        return [202, ['status' => in_array($this->queue($in), ['added', 'listed'], true) ? 'building' : 'try_later']];
+        return [202, ['status' => in_array($this->queue($in, false, $actor), ['added', 'listed'], true) ? 'building' : 'try_later']];
     }
 
     /**
      * @return string added | listed | limited | full | capped
      * @throws ResultsUnavailable on a busy lock or a cache failure (never reported as queued)
      */
-    private function queue(array $in): string
+    private function queue(array $in, bool $hasCopy, ?string $actor): string
     {
         try {
             $slot = 'site-read:results:want:' . ChatbotResults::requestId($in);
@@ -92,7 +129,15 @@ class ResultsRead
             throw new ResultsUnavailable();
         }
         try {
-            $result = $this->results->wantIfRoom($in, fn () => self::claimNewSet(), self::WAIT_SECONDS);
+            if (isset($in['page_ids'])) {
+                // Spec 360: a refresh of an existing copy takes no slot; a new set takes the viewer's slot and its days.
+                $f = ChatbotResults::filters($in);
+                $days = count(\App\Services\Chatbot\ResultsPieces::days($f['from'], $f['to']));
+                $claim = $hasCopy ? fn () => true : fn () => self::claimScoped((string) $actor, $days);
+                $result = $this->results->wantIfRoom($in, $claim, self::WAIT_SECONDS, self::SCOPED_ROOM);
+            } else {
+                $result = $this->results->wantIfRoom($in, fn () => self::claimNewSet(), self::WAIT_SECONDS);
+            }
         } catch (\Throwable) {
             $result = 'busy';
         }
@@ -104,6 +149,14 @@ class ResultsRead
             } catch (\Throwable) {
             }
             throw new ResultsUnavailable();
+        }
+        if ($result === 'capped' && isset($in['page_ids'])) {
+            // Spec 360: a scoped set refused by one viewer's own limit was not queued, so its minute is given back too:
+            // another viewer of the same Pages, or a refresh of its copy, isn't blocked by that viewer's limit.
+            try {
+                Cache::forget($slot);
+            } catch (\Throwable) {
+            }
         }
 
         return $result;
@@ -120,6 +173,32 @@ class ResultsRead
         }
 
         return false;
+    }
+
+    /**
+     * Spec 360: a new scoped set takes one of the viewer's SCOPED_NEW_PER_ACTOR hour-long slots (atomic add, as
+     * claimNewSet), then its $days from the site's SCOPED_DAYS_PER_HOUR (one atomic counter for a fixed hour). When the
+     * days don't fit, both are given back, so a refused set costs nothing.
+     */
+    public static function claimScoped(string $actor, int $days): bool
+    {
+        $slot = null;
+        for ($i = 0; $i < self::SCOPED_NEW_PER_ACTOR; $i++) {
+            $key = 'site-read:results:scoped-actor:' . $actor . ':' . $i;
+            if (Cache::add($key, 1, 3600)) {
+                $slot = $key;
+                break;
+            }
+        }
+        if ($slot === null) return false;
+        if (RateLimiter::increment('site-read:results:scoped-days', 3600, $days) > self::SCOPED_DAYS_PER_HOUR) {
+            RateLimiter::decrement('site-read:results:scoped-days', 3600, $days);
+            Cache::forget($slot);
+
+            return false;
+        }
+
+        return true;
     }
 
     /** @throws ResultsUnavailable when a field has the wrong type or a list is over its cap (never a partial copy) */

@@ -34,6 +34,7 @@ class ChatbotResultsController extends Controller
     public function index(Request $request)
     {
         $this->checkAccess();
+        $request->query->remove('page_ids'); // spec 360: the Page list is the site read API's only; staff see what they saw before
         $copy = $this->results->stored($request->query());
         $pages = array_flip(BotcakeChat::pageMap());
         ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
@@ -57,6 +58,7 @@ class ChatbotResultsController extends Controller
     public function json(Request $request)
     {
         $this->checkAccess();
+        $request->query->remove('page_ids'); // spec 360: the Page list is the site read API's only; staff see what they saw before
         $copy = $this->results->stored($request->query());
         if (!$copy) {
             $this->results->want($request->query());
