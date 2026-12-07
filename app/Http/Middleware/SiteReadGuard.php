@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Services\Chatbot\ForbeastSite;
 use App\Services\Chatbot\Gateways;
+use App\Services\SiteRead\PageList;
 use App\Services\SiteRead\SiteIdentity;
 use App\Services\SiteRead\SiteReadActors;
 use App\Services\SiteRead\SiteReadResponse;
@@ -34,6 +35,9 @@ class SiteReadGuard
     /** Refusals are logged only while the caller's IP count for the minute is at most this, so a flood can't fill the log. */
     public const LOG_REFUSALS_PER_IP = 10;
     public const LOG_REFUSALS_SITE = 60;
+    /** Spec 360: an exact pair reads the whole site (a Page list is optional); a "*" actor reads only with a Page list. */
+    public const SCOPE_SITE = 'site';
+    public const SCOPE_PAGES = 'pages';
     public const HEADERS = ['x-site-read-version', 'x-site-read-timestamp', 'x-site-read-nonce', 'x-site-read-actor', 'x-site-read-signature'];
 
     public function handle(Request $request, Closure $next): Response
@@ -74,22 +78,32 @@ class SiteReadGuard
                 return $this->refuse('refused', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
             }
 
-            // 8. The account Forbeast reports must be listed for the gateway that signed.
-            if (!isset($pairs[$gateway . ':' . $actor])) return $this->refuse('actor', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
+            // Spec 360: from here the parameters are signed, so the logs may say how many Pages were asked (never which).
+            $pageCount = PageList::count($params['pages'] ?? null);
+
+            // 8. The account Forbeast reports must be listed for the gateway that signed: as an exact pair (whole-site
+            // reads, as in 357), or through that gateway's "*" (spec 360: any actor, but only with a Page list).
+            if (isset($pairs[$gateway . ':' . $actor])) {
+                $scope = self::SCOPE_SITE;
+            } elseif (isset($pairs[$gateway . ':*'])) {
+                $scope = self::SCOPE_PAGES;
+            } else {
+                return $this->refuse('actor', $route, $ipHits <= self::LOG_REFUSALS_PER_IP, $pageCount);
+            }
 
             // 9. Per gateway and actor.
             $actorHits = RateLimiter::increment('site-read:actor:' . $gateway . ':' . $actor, 60);
-            if ($actorHits > self::ACTOR_PER_MINUTE) return $this->refuse('slow_down', $route, $actorHits === self::ACTOR_PER_MINUTE + 1 || $ipHits <= self::LOG_REFUSALS_PER_IP);
+            if ($actorHits > self::ACTOR_PER_MINUTE) return $this->refuse('slow_down', $route, $actorHits === self::ACTOR_PER_MINUTE + 1 || $ipHits <= self::LOG_REFUSALS_PER_IP, $pageCount);
         } catch (Throwable $e) {
             self::logException('site read guard failed', $e, $route);
 
             return SiteReadResponse::error('unavailable');
         }
 
-        $request->attributes->add(['site_read' => ['site' => $site, 'gateway' => $gateway, 'actor' => $actor, 'key' => $k, 'params' => $params]]);
+        $request->attributes->add(['site_read' => ['site' => $site, 'gateway' => $gateway, 'actor' => $actor, 'key' => $k, 'params' => $params, 'scope' => $scope]]);
         $response = $next($request);
         Log::info('site read', ['site' => $site, 'gateway' => $gateway, 'actor' => $actor, 'route' => $route, 'status' => $response->getStatusCode(),
-            'ms' => (int) round((hrtime(true) - $started) / 1e6)]);
+            'ms' => (int) round((hrtime(true) - $started) / 1e6), 'pages' => $pageCount]);
 
         return $response;
     }
@@ -137,14 +151,15 @@ class SiteReadGuard
         return [$matches[0][0], $matches[0][1], $actor, $nonce, $canonical[1]];
     }
 
-    private function refuse(string $code, string $route, bool $log): Response
+    /** $pages: how many Pages the request asked for (spec 360), given only once its parameters are signed. */
+    private function refuse(string $code, string $route, bool $log, ?int $pages = null): Response
     {
         // Also at most LOG_REFUSALS_SITE lines a minute for the whole site: callers on many addresses could otherwise fill
         // the log, since the per-address cap counts each address apart. A rate-limit
         // counter, the only kind of write allowed before the signature passes.
         try {
             if ($log && RateLimiter::increment('site-read:refusal-log', 60) <= self::LOG_REFUSALS_SITE) {
-                Log::warning('site read refused', ['route' => $route, 'reason' => $code]);
+                Log::warning('site read refused', ['route' => $route, 'reason' => $code] + ($pages !== null ? ['pages' => $pages] : []));
             }
         } catch (Throwable) {
         }

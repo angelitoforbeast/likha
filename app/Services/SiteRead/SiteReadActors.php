@@ -9,6 +9,9 @@ use Illuminate\Support\Facades\DB;
  * Spec 357 section 3: the app_settings row site_read.actors, "gateway:user_id" pairs separated by commas. It is the
  * API's only on switch: no row or a blank row means off, and any malformed part refuses every read, so a typo can't
  * open the API to an account nobody meant. Read on every request (no cache), so nothing is written before the signature.
+ *
+ * Spec 360: a part may also be "<gateway>:*", which lets any actor of that gateway read, but only with a Page list
+ * (the guard marks such a read scope "pages"). A row of exact pairs only behaves exactly as before.
  */
 final class SiteReadActors
 {
@@ -31,7 +34,8 @@ final class SiteReadActors
         $pairs = [];
         foreach (explode(',', $value) as $part) {
             $part = trim($part, " \t");
-            if (!preg_match('/^(' . $gateways . '):([1-9][0-9]{0,18})$/D', $part)) return [self::MALFORMED, []];
+            // Spec 360: "<gateway>:*" = any actor of that gateway, page-scoped (kept as the pair "<gateway>:*").
+            if (!preg_match('/^(' . $gateways . '):([1-9][0-9]{0,18}|\*)$/D', $part)) return [self::MALFORMED, []];
             $pairs[$part] = true;
         }
 
