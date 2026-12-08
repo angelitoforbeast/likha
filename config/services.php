@@ -296,6 +296,10 @@ return [
         'buttons' => (string) env('GATEWAY_BUTTONS', ''),
         // IPv4 lang sa mga tawag sa gateway (CURLOPT_IPRESOLVE), para masubok kung IPv6 lang ang nawawalang sagot.
         'force_ipv4' => (bool) env('GATEWAY_FORCE_IPV4', false),
+        // Spec 361: bot replies of gateway pages in botcake:send-pool have their own places, apart from the Botcake replies'
+        // send_concurrency: at most pool_in_flight at once, pool_per_page per page. Calls that hang never take Botcake's places.
+        'pool_in_flight' => (int) env('GATEWAY_POOL_IN_FLIGHT', 100),
+        'pool_per_page' => (int) env('GATEWAY_POOL_PER_PAGE', 20),
         'key' => env('GATEWAY_KEY'),
         'webhook_secret' => env('GATEWAY_WEBHOOK_SECRET'),
         'timeout' => (int) env('GATEWAY_TIMEOUT', 10),
