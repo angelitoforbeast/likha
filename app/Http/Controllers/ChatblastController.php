@@ -9,6 +9,7 @@ use App\Models\ChatblastCampaign;
 use App\Models\User;
 use App\Services\BotcakeCustomerMatcher;
 use App\Services\Chatblast;
+use App\Services\ChatblastHistory;
 use App\Services\ChatblastSender;
 use App\Services\PageSettings;
 use App\Support\ChatblastReason;
@@ -123,8 +124,9 @@ class ChatblastController extends Controller
         $light  = $this->str($request, 'light', 1) === '1';
         $status = $this->str($request, 'status');
         $send   = $this->str($request, 'view', 10) !== 'history';
-        $grouped = $light ? null : $this->filtered($request, false)
-            ->selectRaw('status, kind, page_name, COUNT(*) AS n')->groupBy('status', 'kind', 'page_name')->get();
+        // History: one grouped query per date column (spec 362), added together; the light poll runs none.
+        $grouped = $light ? null : (!$send ? $this->historyOf($request)->grouped(self::HISTORY) : $this->filtered($request, false)
+            ->selectRaw('status, kind, page_name, COUNT(*) AS n')->groupBy('status', 'kind', 'page_name')->get());
         $sum = fn ($rows, string $key) => $rows->groupBy($key)->map(fn ($g) => (int) $g->sum('n'))->sortKeys()->all();
         $counts = $grouped === null ? null : $sum($grouped, 'status');
         $total  = $counts === null ? null : (!$send ? array_sum(array_intersect_key($counts, array_flip($this->historyChip($request))))
@@ -132,8 +134,13 @@ class ChatblastController extends Controller
         $readyRows = $grouped?->where('status', 'ready');
         $page   = max(1, (int) $this->str($request, 'p', 6));
 
-        $rows = $this->ordered($this->filtered($request, true), $send ? null : $this->historyChip($request))->offset(($page - 1) * self::PER_PAGE)->limit(self::PER_PAGE)
-            ->get(['id', 'created_at', 'page_name', 'kind', 'day', 'version', 'fb_name', 'waybill', 'jnt_status', 'psid', 'text', 'status', 'reason', 'attempts', 'last_http', 'sent_at', 'is_test']);
+        $columns = ['id', 'created_at', 'page_name', 'kind', 'day', 'version', 'fb_name', 'waybill', 'jnt_status', 'psid', 'text', 'status', 'reason', 'attempts', 'last_http', 'sent_at', 'is_test'];
+        $chip = $send ? null : $this->historyChip($request);
+        $rows = $send
+            ? $this->filtered($request, true)->orderByDesc('id')->offset(($page - 1) * self::PER_PAGE)->limit(self::PER_PAGE)->get($columns)
+            // History: sa Sent, sent_at pababa (ang walang sent_at, hal. ilang unconfirmed, sa huli); sa ibang chip,
+            // updated_at pababa; id ang tie-breaker.
+            : $this->historyOf($request)->rows($chip, $chip === self::HISTORY_CHIPS['sent'] ? 'sent_at' : 'updated_at', ($page - 1) * self::PER_PAGE, self::PER_PAGE, $columns);
         $jnt = $rows->isEmpty() ? collect() : DB::table('from_jnts')->whereIn('waybill_number', $rows->pluck('waybill')->unique()->values())
             ->selectRaw('waybill_number, MAX(status) AS status')->groupBy('waybill_number')->pluck('status', 'waybill_number');
 
@@ -258,7 +265,9 @@ class ChatblastController extends Controller
     public function retryFailed(Request $request)
     {
         $this->checkAccess();
-        return response()->json(['queued' => $this->queueAll($this->filtered($request, false, 'history')->whereIn('status', ['failed', 'field_mismatch'])->where('kind', '<>', \App\Services\Broadcast::KIND)), 'state' => $this->state()]);
+        // Walang sent dito: iisang query, sa updated_at lang (spec 362).
+        $failed = $this->historyOf($request)->queries(['failed', 'field_mismatch'])['updated_at'];
+        return response()->json(['queued' => $this->queueAll($failed->where('kind', '<>', \App\Services\Broadcast::KIND)), 'state' => $this->state()]);
     }
 
     public function pause()
@@ -360,45 +369,29 @@ class ChatblastController extends Controller
     }
 
     /**
-     * Ang ayos ng listahan. To send: ang pinakabagong nabuo muna (id). History: ang pinakabagong naproseso muna: sa Sent,
-     * sent_at pababa (ang walang sent_at, hal. ilang unconfirmed, sa huli); sa ibang chip, updated_at pababa. Ang id ang
-     * tie-breaker. Sa MySQL at SQLite, NULL ang pinakamaliit kaya nasa huli na sa DESC; sa pgsql, kailangan ang NULLS LAST.
+     * Ang History ng request (spec 362): ang naproseso na ayon sa From/To (naipadala: sent_at; ang iba: ang huling
+     * pagbabago, updated_at), hindi ang pagbuo: ang lumang ready na ipinadala o pumalya ngayon ay nasa History ngayong
+     * araw. Kasama ang page, sequence at hanap (simula ng pangalan, o eksaktong waybill). Iisang query kada petsa (tingnan
+     * ang ChatblastHistory), para may index ang bawat isa kahit Page = All.
      */
-    private function ordered($q, ?array $chip)
+    private function historyOf(Request $request): ChatblastHistory
     {
-        if ($chip === null) return $q->orderByDesc('id');
-        if ($chip === self::HISTORY_CHIPS['sent']) {
-            DB::getDriverName() === 'pgsql' ? $q->orderByRaw('sent_at DESC NULLS LAST') : $q->orderByDesc('sent_at');
-        } else {
-            $q->orderByDesc('updated_at');
-        }
+        [$from, $to] = $this->range($request);
 
-        return $q->orderByDesc('id');
+        return new ChatblastHistory($from, $to, $this->str($request, 'page'), $this->str($request, 'kind', 30), $this->str($request, 'q', 100));
     }
 
     /**
-     * Ang query ng listahan, para sa pagtingin: sa To send (default), ang ready, queued at sending na hindi test, anuman
-     * ang petsa; sa History (view=history), ang naproseso na ayon sa petsa ng pagbuo (From/To). Pareho: page, sequence,
-     * status (kapag $withStatus, sa loob ng view) at hanap (simula ng pangalan, o eksaktong waybill).
+     * Ang query ng "To send": ang ready, queued at sending na hindi test, anuman ang petsa, pinakikitid ng page, sequence,
+     * status (kapag $withStatus) at hanap (simula ng pangalan, o eksaktong waybill). Ang History ay nasa historyOf().
      */
-    private function filtered(Request $request, bool $withStatus, ?string $view = null)
+    private function filtered(Request $request, bool $withStatus)
     {
-        $view ??= $this->str($request, 'view', 10) === 'history' ? 'history' : 'send';
-        if ($view === 'send') {
-            $q = BotcakeMessage::whereIn('status', self::TO_SEND)->where('is_test', false);
-        } else {
-            // Ang petsa ay kung kailan naproseso (naipadala: sent_at; ang iba: ang huling pagbabago), hindi ang pagbuo:
-            // ang lumang ready na ipinadala o pumalya ngayon ay nasa History ngayong araw.
-            [$from, $to] = $this->range($request);
-            $q = BotcakeMessage::whereIn('status', self::HISTORY)->where(fn ($w) => $w
-                ->where(fn ($s) => $s->where('status', 'sent')->whereBetween('sent_at', [$from, $to]))
-                ->orWhere(fn ($o) => $o->where('status', '<>', 'sent')->whereBetween('updated_at', [$from, $to])));
-        }
+        $q = BotcakeMessage::whereIn('status', self::TO_SEND)->where('is_test', false);
 
         if (($page = $this->str($request, 'page')) !== '') $q->where('page_name', $page);
         if (($kind = $this->str($request, 'kind', 30)) !== '') $q->where('kind', $kind);
-        if ($withStatus && $view === 'history') $q->whereIn('status', $this->historyChip($request));
-        elseif ($withStatus && in_array($status = $this->str($request, 'status'), self::STATUSES, true)) $q->where('status', $status);
+        if ($withStatus && in_array($status = $this->str($request, 'status'), self::STATUSES, true)) $q->where('status', $status);
         if (($s = $this->str($request, 'q', 100)) !== '') {
             $q->where(fn ($w) => $w->where('waybill', $s)->orWhere('fb_name', 'like', addcslashes($s, '%_\\') . '%'));
         }
