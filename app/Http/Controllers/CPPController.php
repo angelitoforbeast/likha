@@ -24,6 +24,9 @@ class CPPController extends Controller
     public const TOTALS_MAX_DAYS = 31;
     public const TOTALS_STALE_HOURS = 2;
 
+    /** Spec 363: how far back "Days running" reads daily_page_primary_item, in days before End. */
+    public const DAYS_RUNNING_WINDOW = 120;
+
     /**
      * Allow CEO, Marketing - OIC, and Marketing only. Other roles → 404.
      * Used by snapshot + timeline endpoints (sensitive financial data).
@@ -95,7 +98,77 @@ class CPPController extends Controller
             'selectedPages'  => $selectedPages, // pre-fill multi-select checkboxes
             'adGroupRows'    => $adGroupRows,   // Ad-based na page: ang mga row kada ad group sa ilalim ng row nito
             'freshness'      => $freshness,     // page => date => {ads, order}: when the spend and the orders were last updated
+            'daysRunning'    => $this->daysRunning(array_map('strval', array_keys($matrix)), $end), // spec 363: page => its main item's streak
         ]);
+    }
+
+    /**
+     * Spec 363: for each page of the CPP table, how many consecutive days, ending at the anchor day, the page's main item
+     * (daily_page_primary_item, filled by DailyPrimaryItemService on every order import) has been its main item. The
+     * anchor is End when the page has a row that day, else its latest row on or before End. A day without a row ends the
+     * streak; a tie day (is_tie) counts like any other. One query reads the window End − 120 days to End for all pages.
+     * A streak that reaches the window's first day may go on before it: plus = true and the text is "120+" (or, from an
+     * earlier anchor, the days counted, with "+").
+     * page_key is LOWER(TRIM(page_label)); the CPP rows are keyed with all whitespace removed, so a page name is matched to
+     * its exact page_key first, then to the page_key that is the same without whitespace.
+     * @param list<string> $pageNames the matrix's page names
+     * @return array<string, array{days: int, plus: bool, text: string, item: string, key: string, since: string, anchor: string}>
+     *         only the pages with a row in the window
+     */
+    private function daysRunning(array $pageNames, string $end): array
+    {
+        if (!$pageNames || preg_match('/^\d{4}-\d{2}-\d{2}$/D', $end) !== 1) return [];
+        try {
+            $endDay = Carbon::createFromFormat('!Y-m-d', $end);
+        } catch (\Throwable $e) {
+            return [];
+        }
+        if (!$endDay || $endDay->format('Y-m-d') !== $end || !Schema::hasTable('daily_page_primary_item')) return [];
+
+        // The window's days, End first: $days[0] = End ... $days[120] = End − 120.
+        $days = [];
+        for ($i = 0, $d = $endDay->copy(); $i <= self::DAYS_RUNNING_WINDOW; $i++, $d->subDay()) $days[] = $d->format('Y-m-d');
+        $at = array_flip($days);
+
+        // page_key => date => [primary_item, primary_item_key]
+        $byPage = [];
+        $rows = DB::table('daily_page_primary_item')
+            ->whereBetween('ts_date', [end($days), $end])
+            ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key'])
+            ->get();
+        foreach ($rows as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = [(string) $r->primary_item, (string) $r->primary_item_key];
+        if (!$byPage) return [];
+
+        $bare = fn ($s) => mb_strtolower(preg_replace('/\s+/u', '', (string) $s));
+        $loose = []; // page_key without whitespace => [page_key, ...]
+        foreach (array_keys($byPage) as $key) $loose[$bare($key)][] = (string) $key;
+
+        $out = [];
+        foreach ($pageNames as $name) {
+            $exact = mb_strtolower(trim((string) $name));
+            $key = isset($byPage[$exact]) ? $exact : null;
+            if ($key === null) {
+                // The same name but for its spaces; of two such page_keys, the one with the latest day.
+                foreach ($loose[$bare($name)] ?? [] as $k) if ($key === null || max(array_keys($byPage[$k])) > max(array_keys($byPage[$key]))) $key = $k;
+            }
+            if ($key === null) continue;
+
+            $mine = $byPage[$key];
+            $i = $at[max(array_keys($mine))] ?? null;
+            if ($i === null) continue;
+            [$item, $itemKey] = $mine[$days[$i]];
+            $anchor = $days[$i];
+            $n = 0;
+            for ($j = $i; $j <= self::DAYS_RUNNING_WINDOW && isset($mine[$days[$j]]) && $mine[$days[$j]][1] === $itemKey; $j++) $n++;
+            $since = $days[$i + $n - 1];
+            $plus = $i + $n - 1 === self::DAYS_RUNNING_WINDOW;
+            $out[(string) $name] = [
+                'days' => $n, 'plus' => $plus, 'text' => $plus ? min($n, self::DAYS_RUNNING_WINDOW) . '+' : (string) $n,
+                'item' => $item, 'key' => $itemKey, 'since' => $since, 'anchor' => $anchor,
+            ];
+        }
+
+        return $out;
     }
 
     /**

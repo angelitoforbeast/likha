@@ -248,6 +248,9 @@
     // Page => date => {ads, order[, sync, failed]}: last write of the spend rows (or the last sync that read them, spec
     // 323) and the newest order, Manila time 'Y-m-d H:i'.
     const freshness = @json($freshness ?? []);
+    // Spec 363: page => {days, plus, text, item, key, since, anchor}: how many consecutive days, up to the End date, the
+    // page's main item (daily_page_primary_item) has been its main item. A page without a row in the window isn't in it.
+    const daysRunning = @json((object) ($daysRunning ?? []));
     // Ang sort ng bawat table (page, date, single) sa pagbisitang ito; inilalapat ulit sa bawat re-render, hindi sine-save.
     const cppSorts = {};
     // Text from data (names, CODs, the address) is never HTML: esc() it in every HTML string, as text or inside "…".
@@ -329,6 +332,28 @@
       return `Ads spend updated ${ads ? cppFreshStamp(ads) + cppFreshSyncNote(latest) : 'none'} · Last order ${order ? cppFreshStamp(order) : 'none'}`;
     }
     // cpp-freshness:end
+
+    // cpp-days-running:begin
+    // Spec 363: the "Days running" cell of a page row. The number is the table's; the title names the item and says
+    // when it isn't among the row's Item Names lines (those are per item + COD and counted differently).
+    const CPP_DR_WINDOW = @json(\App\Http\Controllers\CPPController::DAYS_RUNNING_WINDOW);
+    const cppDrKey = s => String(s ?? '').trim().toLowerCase().replace(/[ _-]/g, '');
+    function daysRunningCell(page, lines) {
+      const r = daysRunning[page];
+      if (!r) return {text: '—', sort: null, title: `No main item in the ${CPP_DR_WINDOW} days up to ${fmtShort(srvEnd)}`};
+      const inLines = lines.some(l => l.items.some(i => { const k = cppDrKey(i); return k === r.key || k === cppDrKey(r.item); }));
+      const since = r.plus ? `${fmtShort(r.since)} or earlier` : fmtShort(r.since);
+      const span = `${r.text} day${r.days === 1 && !r.plus ? '' : 's'}${r.anchor !== srvEnd ? `, up to ${fmtShort(r.anchor)}` : ''}`;
+      const title = inLines ? `${r.item} · main item since ${since} (${span})` : `main item by orders: ${r.item} (not in Item Names) · since ${since} (${span})`;
+      return {text: r.text, sort: String(r.days), title};
+    }
+    // The cell as HTML; without a page (ad group and TOTAL rows) it is blank.
+    function daysRunningTd(page, lines) {
+      if (page === null) return '<td class="border px-2 py-1" data-days-running></td>';
+      const c = daysRunningCell(page, lines);
+      return `<td class="border px-2 py-1 text-right whitespace-nowrap" data-days-running${c.sort !== null ? ` data-sort="${esc(c.sort)}"` : ''} title="${esc(c.title)}">${esc(c.text)}</td>`;
+    }
+    // cpp-days-running:end
 
     // Fills the line for the pages and dates in view (textContent only).
     function renderFreshness(pages, dates) {
@@ -712,6 +737,7 @@
                 <th class="border px-2 py-1">TCPR</th>
                 <th class="border px-2 py-1 text-left">Item Names</th>
                 <th class="border px-2 py-1 text-right">Item Price</th>
+                <th class="border px-2 py-1 text-right whitespace-nowrap" data-days-running title="Consecutive days, up to the End date, that the page's main item has been its main item">Days running</th>
               </tr>
             </thead>
             <tbody>
@@ -762,6 +788,7 @@
                 <td class="border px-2 py-1">${tcpr != null ? tcprBadge(tcpr * 100) : '—'}</td>
                 <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowItems.length - 1}">${esc(pageItemContent)}</td>
                 <td class="border px-2 py-1 whitespace-pre align-top text-right">${pagePriceContent}</td>
+                ${daysRunningTd(page, pageModeLines)}
               </tr>
             `;
 
@@ -789,6 +816,7 @@
                   <td class="border px-2 py-1">${gTcpr != null ? tcprBadge(gTcpr * 100) : '—'}</td>
                   <td class="border px-2 py-1 whitespace-pre align-top" data-other-items="${rowItems.length - 1}">${esc(modeItemsText(gLines))}</td>
                   <td class="border px-2 py-1 whitespace-pre align-top text-right">${modePriceText(gLines)}</td>
+                  ${daysRunningTd(null)}
                 </tr>
               `;
             });
@@ -826,6 +854,7 @@
               <td class="border px-2 py-1">${tTcpr != null ? tcprBadge(tTcpr * 100) : '—'}</td>
               <td class="border px-2 py-1 whitespace-pre align-top">${esc(totalItems)}</td>
               <td class="border px-2 py-1 whitespace-pre align-top text-right">${totalPrices}</td>
+              ${daysRunningTd(null)}
             </tr>
           `;
         }
