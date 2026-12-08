@@ -109,10 +109,11 @@
           <tbody class="divide-y divide-slate-100">
             @forelse ($deliveries as $o)
               @php
-                $orderedUnits = (int) $o->items->sum('ordered_qty');
                 $counted = $o->items->whereNotNull('received_qty');
                 $receivedUnits = (int) $counted->sum('received_qty');
-                $variance = $receivedUnits - (int) $counted->sum('ordered_qty');
+                // Counted lines only: a line left blank in the count (e.g. a discount line) is not compared.
+                $orderedUnits = (int) $counted->sum('ordered_qty');
+                $variance = $receivedUnits - $orderedUnits;
               @endphp
               <tr class="hover:bg-slate-50">
                 <td class="px-3 py-2 whitespace-nowrap text-slate-700">{{ \Illuminate\Support\Carbon::parse($o->order_date)->format('M j, Y') }}

@@ -214,8 +214,8 @@
                 $deleted = $o->deleted_at !== null;
                 $countedItems = $o->items->whereNotNull('received_qty');
                 $rcvUnits = (int) $countedItems->sum('received_qty');
-                $ordUnits = (int) $o->items->sum('ordered_qty');
-                $var = $countedItems->isEmpty() ? '' : $variance($rcvUnits, (int) $countedItems->sum('ordered_qty'));
+                $ordUnits = (int) $countedItems->sum('ordered_qty');   // counted lines only
+                $var = $countedItems->isEmpty() ? '' : $variance($rcvUnits, $ordUnits);
                 $eSeed = $o->items->map(fn ($it) => [
                   'id'          => $it->id,
                   'item_name'   => $it->item_name,

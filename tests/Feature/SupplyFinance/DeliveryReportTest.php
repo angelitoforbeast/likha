@@ -98,6 +98,16 @@ class DeliveryReportTest extends SupplyFinanceTestCase
         $index->assertSee('−3');
     }
 
+    public function test_received_vs_ordered_compares_counted_lines_only(): void
+    {
+        $sid = $this->supplier();
+        // A discount line is left blank in the count; it is not "missing" stock.
+        $this->order($sid, 'counted', [['Test Item One', 40, 80, 40], ['Discount', 1, -200, null]]);
+
+        $this->actingAs($this->ceo())->get('/finance/supply')->assertOk()->assertSee('40 / 40')->assertDontSee('40 / 41');
+        $this->actingAs($this->ceo())->get("/finance/supply/$sid")->assertOk()->assertSee('40 / 40')->assertDontSee('40 / 41');
+    }
+
     public function test_view_level_sees_no_upload_or_unlink_controls(): void
     {
         $sid = $this->supplier();
