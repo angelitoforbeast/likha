@@ -1499,6 +1499,10 @@ Route::post('/jnt/status/export-to-gsheet', [JntStatusController::class, 'export
     //    lifecycle ordered→delivered→counted(=stock-in), partial payments + resibo.
     Route::get   ('/finance/supply',                       [\App\Http\Controllers\SupplyFinanceController::class, 'index'])        ->name('finance.supply.index');
     Route::get   ('/finance/supply/{supplier}',            [\App\Http\Controllers\SupplyFinanceController::class, 'show'])         ->whereNumber('supplier')->name('finance.supply.show');
+    // Spec 365: the other top tabs (Transactions is the index). Who may open each: SupplyAccess in the controller.
+    Route::get   ('/finance/supply/suppliers',             [\App\Http\Controllers\SupplyFinanceController::class, 'suppliers'])    ->name('finance.supply.suppliers');
+    Route::get   ('/finance/supply/stock-in',              [\App\Http\Controllers\SupplyFinanceController::class, 'stockIn'])      ->name('finance.supply.stock-in');
+    Route::get   ('/finance/supply/settings',              [\App\Http\Controllers\SupplyFinanceController::class, 'settings'])     ->name('finance.supply.settings');
     // suppliers
     Route::post  ('/finance/supply/suppliers',             [\App\Http\Controllers\SupplyFinanceController::class, 'storeSupplier'])->name('finance.supply.suppliers.store');
     Route::put   ('/finance/supply/suppliers/{supplier}',  [\App\Http\Controllers\SupplyFinanceController::class, 'updateSupplier'])->whereNumber('supplier')->name('finance.supply.suppliers.update');

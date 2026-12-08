@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Carbon;
@@ -19,21 +20,20 @@ use App\Support\SupplyAccess;
 use App\Support\SupplyFinanceLog as Log;
 
 /**
- * SupplyFinanceController — finance tracking para sa SUPPLY (mula sa supplier)
- * at PAYMENT (utang/bayad). Iisang flow:
+ * SupplyFinanceController — tracks SUPPLY (from suppliers) and what is owed and paid for it. One flow:
  *
- *   ORDER → DELIVERED → COUNT (= stock-in + checking, may delivery report) → PAYMENT (partial, may resibo)
+ *   ORDER → DELIVERED → COUNT (= stock-in + checking, with a delivery report) → PAYMENT (partial, with receipts)
  *
- * Supplier balance (utang) = opening_balance + Σ(delivered/counted order totals) − Σ(payments).
- * opening_balance = existing utang bago pa ang system (na-input pagka-create).
+ * Supplier balance (payable) = opening_balance + Σ(delivered/counted order totals) − Σ(payments).
+ * opening_balance = what was already owed before the system (entered when the supplier is added).
  *
- * Access (spec 364): SupplyAccess — CEO = Full + Access panel; iba = per-user grant (view / encode / full).
- * Bawat write: SupplyFinanceLog sa parehong transaction. Delete = tago (deleted_at), may Restore; walang file na
- * binubura sa storage.
+ * Access (spec 364): SupplyAccess — CEO = Full + Access panel; anyone else needs a per-user grant (view / encode / full).
+ * Every write: SupplyFinanceLog in the same transaction. Delete = hide (deleted_at), with Restore; no file is
+ * removed from storage. Pages (spec 365): Transactions, Suppliers, Stock-in, Settings under one tab bar.
  */
 class SupplyFinanceController extends Controller
 {
-    /** Ang mga action sa log (para sa filter ng /finance/supply/log). */
+    /** The log actions (for the filter of the Activity log). */
     public const LOG_ACTIONS = [
         'supplier_created', 'supplier_updated',
         'order_created', 'order_updated', 'order_delivered', 'order_counted', 'order_deleted', 'order_restored',
@@ -46,7 +46,7 @@ class SupplyFinanceController extends Controller
 
     // ───────────────────────── helpers ─────────────────────────
 
-    /** Normalize item label → key (links stock-in sa cogs/hold). */
+    /** Normalize item label → key (links stock-in to cogs/hold). */
     private function itemKey(string $name): string
     {
         $s = mb_strtolower(trim($name));
@@ -54,8 +54,8 @@ class SupplyFinanceController extends Controller
     }
 
     /**
-     * Distinct BASE item names mula sa macro_output (stripped ng "N x" prefix) —
-     * para mag-suggest ang order item input, tugma sa /jnt/hold?group=item.
+     * Distinct BASE item names from macro_output (without the "N x" prefix) —
+     * suggestions for the order item input, matching /jnt/hold?group=item.
      */
     private function macroItemNames(): array
     {
@@ -69,8 +69,8 @@ class SupplyFinanceController extends Controller
         foreach ($raw as $name) {
             $name = trim((string) $name);
             if ($name === '') continue;
-            // Linisin ang invalid UTF-8 — ang macro_output ay pwedeng may malformed
-            // bytes na sumisira sa json_encode (= blangkong autocomplete) at sa /u regex.
+            // Clean invalid UTF-8 — macro_output may hold malformed
+            // bytes that break json_encode (= empty autocomplete) and the /u regex.
             if (!mb_check_encoding($name, 'UTF-8')) {
                 $name = mb_convert_encoding($name, 'UTF-8', 'UTF-8');
             }
@@ -90,14 +90,14 @@ class SupplyFinanceController extends Controller
     /** Per-supplier rollup: [supplier_id => ['ordered','delivered','paid','balance']]. Deleted rows are left out. */
     private function balanceMap(): array
     {
-        // ALL orders (informational — kasama pa ang "ordered" na di pa dumating).
+        // ALL orders (informational — includes "ordered" ones that have not arrived).
         $ordered = SupplyOrder::query()
             ->groupBy('supplier_id')
             ->selectRaw('supplier_id, COALESCE(SUM(total_cost),0) as t')
             ->pluck('t', 'supplier_id');
 
-        // DELIVERED + COUNTED lang ang bumibilang sa UTANG (payable). Ang "ordered"
-        // na status = di pa dumating, kaya HINDI pa utang.
+        // Only DELIVERED + COUNTED count toward the payable balance. An "ordered"
+        // order has not arrived yet, so it is not owed yet.
         $delivered = SupplyOrder::query()
             ->whereIn('status', ['delivered', 'counted'])
             ->groupBy('supplier_id')
@@ -117,10 +117,10 @@ class SupplyFinanceController extends Controller
             $pay  = (float) ($paid[$s->id] ?? 0);
             $map[$s->id] = [
                 'opening'   => $open,
-                'ordered'   => $ord,   // lahat ng order (pipeline)
-                'delivered' => $del,   // counts to utang
+                'ordered'   => $ord,   // every order (pipeline)
+                'delivered' => $del,   // counts toward the balance
                 'paid'      => $pay,
-                'balance'   => $open + $del - $pay,   // utang = opening + delivered − paid
+                'balance'   => $open + $del - $pay,   // balance = opening + delivered − paid
             ];
         }
         return $map;
@@ -208,17 +208,27 @@ class SupplyFinanceController extends Controller
 
     // ───────────────────────── pages ─────────────────────────
 
-    /** GET /finance/supply — totals, all deliveries, suppliers, and (CEO) the Access panel. */
-    public function index(Request $request)
+    /** What every Supply Finance page shows around its tab: the active tab, the user's abilities, the New forms' data. */
+    private function shell(string $tab): array
     {
-        SupplyAccess::authorize('view', true);
         $can = SupplyAccess::abilities(Auth::user());
 
-        $bal       = $this->balanceMap();
-        $suppliers = Supplier::query()->orderBy('name')->get();
+        return [
+            'tab'             => $tab,
+            'can'             => $can,
+            'canWrite'        => $can['encode'],
+            'supplierOptions' => Supplier::query()->orderBy('name')->get(['id', 'name']),
+            // Item suggestions for the order forms; read from macro_output at most every 5 minutes.
+            'itemNames'       => $can['encode'] ? Cache::remember('supply.finance.item-names', 300, fn () => $this->macroItemNames()) : [],
+        ];
+    }
 
-        $rows = $suppliers->map(function ($s) use ($bal) {
+    /** One row per supplier with its numbers (balanceMap), in name order. */
+    private function supplierRows(array $bal)
+    {
+        return Supplier::query()->orderBy('name')->get()->map(function ($s) use ($bal) {
             $b = $bal[$s->id] ?? ['opening' => 0, 'ordered' => 0, 'delivered' => 0, 'paid' => 0, 'balance' => 0];
+
             return [
                 'id'        => $s->id,
                 'name'      => $s->name,
@@ -231,111 +241,196 @@ class SupplyFinanceController extends Controller
                 'balance'   => $b['balance'],
             ];
         });
+    }
 
-        $totalPayable   = array_sum(array_column($bal, 'balance'));
-        $totalOrdered   = array_sum(array_column($bal, 'ordered'));
-        $totalDelivered = array_sum(array_column($bal, 'delivered'));
-        $totalOpening   = array_sum(array_column($bal, 'opening'));
+    /**
+     * The Transactions list: orders and payments in one list, newest first, 50 a page.
+     *
+     * The two tables are merged in SQL (UNION ALL over one column set, each side filtered first) and paginated there;
+     * only the page's ids are then loaded with what the rows show, so a page costs the same few queries at any size.
+     * Filters (all from the query string, junk ignored): type all|orders|payments|uncounted, supplier, from, to
+     * (order date / paid date), deleted (Full and CEO only).
+     */
+    private function transactions(Request $request, array $can, ?int $supplierId = null): array
+    {
+        $type = in_array($request->query('type'), ['orders', 'payments', 'uncounted'], true) ? $request->query('type') : 'all';
+        $filters = [
+            'type'     => $type,
+            'supplier' => $supplierId ?? $this->intParam($request, 'supplier'),
+            'from'     => $this->dateParam($request, 'from'),
+            'to'       => $this->dateParam($request, 'to'),
+            'deleted'  => $can['full'] && $request->boolean('deleted'),
+        ];
+        // "to" is a whole day: compare with the next day, so a date stored with a time still falls inside.
+        $before = $filters['to'] ? Carbon::parse($filters['to'])->addDay()->toDateString() : null;
 
-        // Paid this month (PH).
+        $orders = DB::table('supply_orders')
+            ->selectRaw("'order' as kind, id, supplier_id, order_date as tx_date, created_at")
+            ->when(!$filters['deleted'], fn ($q) => $q->whereNull('deleted_at'))
+            ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
+            ->when($filters['from'], fn ($q, $v) => $q->where('order_date', '>=', $v))
+            ->when($before, fn ($q, $v) => $q->where('order_date', '<', $v))
+            ->when($type === 'uncounted', fn ($q) => $q->where('status', 'delivered'));
+        $payments = DB::table('supply_payments')
+            ->selectRaw("'payment' as kind, id, supplier_id, paid_date as tx_date, created_at")
+            ->when(!$filters['deleted'], fn ($q) => $q->whereNull('deleted_at'))
+            ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
+            ->when($filters['from'], fn ($q, $v) => $q->where('paid_date', '>=', $v))
+            ->when($before, fn ($q, $v) => $q->where('paid_date', '<', $v));
+
+        $source = match ($type) {
+            'orders', 'uncounted' => $orders,
+            'payments'            => $payments,
+            default               => $orders->unionAll($payments),
+        };
+        $page = DB::query()->fromSub($source, 'tx')
+            ->orderByDesc('tx_date')->orderByDesc('created_at')->orderByDesc('kind')->orderByDesc('id')
+            ->paginate(50)->withQueryString();
+
+        $keys = collect($page->items());
+        $orderIds = $keys->where('kind', 'order')->pluck('id')->map(fn ($v) => (int) $v)->values();
+        $paymentIds = $keys->where('kind', 'payment')->pluck('id')->map(fn ($v) => (int) $v)->values();
+
+        $orderModels = $orderIds->isEmpty() ? collect() : SupplyOrder::withTrashed()
+            ->with(['supplier:id,name', 'items', 'reports'])->whereIn('id', $orderIds)->get()->keyBy('id');
+        $paymentModels = $paymentIds->isEmpty() ? collect() : SupplyPayment::withTrashed()
+            ->with(['supplier:id,name', 'receipts'])->whereIn('id', $paymentIds)->get()->keyBy('id');
+
+        $page->setCollection($keys->map(function ($k) use ($orderModels, $paymentModels) {
+            $model = $k->kind === 'order' ? $orderModels->get((int) $k->id) : $paymentModels->get((int) $k->id);
+
+            return $model ? (object) ['kind' => $k->kind, 'model' => $model] : null;
+        })->filter()->values());
+
+        // Each record's history (Full, CEO), and the names files were added under (untrusted text, shown escaped).
+        $history = collect();
+        if ($can['full'] && ($orderIds->isNotEmpty() || $paymentIds->isNotEmpty())) {
+            $history = DB::table('supply_finance_logs')
+                ->where(function ($q) use ($orderIds, $paymentIds) {
+                    $q->where(fn ($w) => $w->where('entity', 'order')->whereIn('entity_id', $orderIds->all() ?: [0]))
+                      ->orWhere(fn ($w) => $w->where('entity', 'payment')->whereIn('entity_id', $paymentIds->all() ?: [0]));
+                })
+                ->orderByDesc('created_at')->orderByDesc('id')->limit(2000)->get()
+                ->groupBy(fn ($r) => $r->entity . ':' . $r->entity_id);
+        }
+        $fileIds = $orderModels->flatMap->reports->pluck('id')->merge($paymentModels->flatMap->receipts->pluck('id'));
+        $fileNames = $fileIds->isEmpty() ? [] : DB::table('supply_finance_logs')
+            ->where('action', 'file_added')->whereIn('field', $fileIds->map(fn ($id) => 'file:' . $id)->all())
+            ->orderBy('id')->pluck('new_value', 'field')->all();
+
+        $names = $this->userNames(
+            $orderModels->pluck('created_by')
+                ->merge($orderModels->pluck('deleted_by'))
+                ->merge($paymentModels->pluck('paid_by'))
+                ->merge($paymentModels->pluck('deleted_by'))
+                ->merge($history->flatten(1)->pluck('user_id'))
+        );
+
+        return [
+            'tx'        => $page,
+            'txFilters' => $filters,
+            'txHistory' => $history,
+            'fileNames' => $fileNames,
+            'names'     => $names,
+        ];
+    }
+
+    /** GET /finance/supply — Transactions: the summary strip and every order and payment in one list. */
+    public function index(Request $request)
+    {
+        SupplyAccess::authorize('view', true);
+        $shell = $this->shell('transactions');
+
+        $bal = $this->balanceMap();
+        $totalPayable = array_sum(array_column($bal, 'balance'));
+
+        // "Payable now" names the supplier when a single one holds the whole balance.
+        $holders = array_keys(array_filter($bal, fn ($b) => round($b['balance'], 2) != 0.0));
+        $payableHolder = count($holders) === 1 && round($totalPayable, 2) > 0
+            ? Supplier::query()->whereKey($holders[0])->value('name') : null;
+
+        // Delivered orders that nobody counted yet.
+        $notCounted = SupplyOrder::query()->where('status', 'delivered')
+            ->selectRaw('COUNT(*) as n, COALESCE(SUM(total_cost),0) as t')->first();
+
+        // Paid this month (Manila).
         $monthStart = Carbon::now('Asia/Manila')->startOfMonth()->toDateString();
         $monthEnd   = Carbon::now('Asia/Manila')->endOfMonth()->toDateString();
         $paidThisMonth = (float) SupplyPayment::query()
             ->whereBetween('paid_date', [$monthStart, $monthEnd])
             ->sum('amount');
 
-        // ── Deliveries: every order across suppliers, filtered ──
-        $filters = [
-            'supplier' => $this->intParam($request, 'supplier'),
-            'status'   => in_array($request->query('status'), ['ordered', 'delivered', 'counted'], true) ? $request->query('status') : null,
-            'from'     => $this->dateParam($request, 'from'),
-            'to'       => $this->dateParam($request, 'to'),
-        ];
-        $deliveries = SupplyOrder::query()
-            ->with(['supplier:id,name', 'items:id,supply_order_id,ordered_qty,received_qty'])
-            ->withCount('reports')
-            ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
-            ->when($filters['status'], fn ($q, $v) => $q->where('status', $v))
-            ->when($filters['from'], fn ($q, $v) => $q->where('order_date', '>=', $v))
-            ->when($filters['to'], fn ($q, $v) => $q->where('order_date', '<=', $v))
-            ->orderByDesc('order_date')->orderByDesc('id')
-            ->paginate(50, ['*'], 'dpage')->withQueryString();
-
-        $access = null;
-        if ($can['manage']) {
-            $grants = SupplyAccess::grants();
-            $profiles = DB::table('employee_profiles as e')->join('users as u', 'u.id', '=', 'e.user_id')
-                ->orderBy('u.name')->get(['u.id', 'u.name', 'e.role']);
-            $ceos = $profiles->filter(fn ($p) => preg_match('/^ceo$/iu', preg_replace('/\s+/u', ' ', trim((string) $p->role))));
-            $ceoIds = $ceos->pluck('id')->map(fn ($v) => (int) $v)->all();
-            $byId = $profiles->keyBy('id');
-            $access = [
-                'ceos'       => $ceos->values(),
-                'grants'     => $grants->reject(fn ($l, $id) => in_array($id, $ceoIds, true))
-                    ->map(fn ($level, $id) => ['id' => $id, 'name' => $byId[$id]->name ?? ('User #' . $id), 'role' => $byId[$id]->role ?? null, 'level' => $level])
-                    ->values(),
-                'candidates' => $profiles->reject(fn ($p) => in_array((int) $p->id, $ceoIds, true) || $grants->has((int) $p->id))->values(),
-            ];
-        }
-
-        return view('finance.supply.index', [
-            'rows'            => $rows,
-            'suppliers'       => $suppliers,
-            'totalPayable'    => $totalPayable,
-            'totalOrdered'    => $totalOrdered,
-            'totalDelivered'  => $totalDelivered,
-            'totalOpening'    => $totalOpening,
-            'paidThisMonth'   => $paidThisMonth,
-            'deliveries'      => $deliveries,
-            'filters'         => $filters,
-            'encoders'        => $this->userNames($deliveries->pluck('created_by')),
-            'access'          => $access,
-            'can'             => $can,
-            'canWrite'        => $can['encode'],
+        return view('finance.supply.index', $shell + $this->transactions($request, $shell['can']) + [
+            'rows'             => $this->supplierRows($bal),
+            'totalPayable'     => $totalPayable,
+            'payableHolder'    => $payableHolder,
+            'notCountedCount'  => (int) ($notCounted->n ?? 0),
+            'notCountedAmount' => (float) ($notCounted->t ?? 0),
+            'totalOrdered'     => array_sum(array_column($bal, 'ordered')),
+            'totalDelivered'   => array_sum(array_column($bal, 'delivered')),
+            'totalOpening'     => array_sum(array_column($bal, 'opening')),
+            'paidThisMonth'    => $paidThisMonth,
         ]);
     }
 
-    /** GET /finance/supply/{supplier} — orders, payments, stock-in, and (Full) the supplier's history. */
+    /** GET /finance/supply/suppliers — one row per supplier, highest balance first; suppliers with no activity last. */
+    public function suppliers(Request $request)
+    {
+        SupplyAccess::authorize('view', true);
+        $shell = $this->shell('suppliers');
+        $bal = $this->balanceMap();
+
+        $orderStats = SupplyOrder::query()->groupBy('supplier_id')
+            ->selectRaw("supplier_id, COUNT(*) as n,
+                MAX(CASE WHEN status IN ('delivered','counted') THEN delivered_at END) as last_delivered_at,
+                MAX(CASE WHEN status IN ('delivered','counted') THEN order_date END) as last_delivered_order")
+            ->get()->keyBy('supplier_id');
+        $paymentCounts = SupplyPayment::query()->groupBy('supplier_id')
+            ->selectRaw('supplier_id, COUNT(*) as n')->pluck('n', 'supplier_id');
+
+        $rows = $this->supplierRows($bal)->map(function ($r) use ($orderStats, $paymentCounts) {
+            $o = $orderStats->get($r['id']);
+            $last = null;
+            if ($o?->last_delivered_at) {
+                $last = Carbon::parse($o->last_delivered_at, config('app.timezone'))->timezone('Asia/Manila');
+            } elseif ($o?->last_delivered_order) {
+                $last = Carbon::parse($o->last_delivered_order);
+            }
+            $base = $r['delivered'] + $r['opening'];
+
+            return $r + [
+                'orders'        => (int) ($o->n ?? 0),
+                'payments'      => (int) ($paymentCounts[$r['id']] ?? 0),
+                'last_delivery' => $last,
+                'paid_share'    => $base > 0 ? $r['paid'] / $base : null,
+            ];
+        });
+        $active = fn ($r) => $r['orders'] > 0 || $r['payments'] > 0;
+        $rows = $rows->filter($active)->sortBy([['balance', 'desc'], ['name', 'asc']])
+            ->concat($rows->reject($active)->sortBy('name'))
+            ->values();
+
+        return view('finance.supply.suppliers', $shell + [
+            'rows'         => $rows,
+            'totalPayable' => array_sum(array_column($bal, 'balance')),
+        ]);
+    }
+
+    /** GET /finance/supply/{supplier} — the supplier's numbers, its transactions, stock-in, and (Full) its history. */
     public function show(Request $request, int $supplier)
     {
         SupplyAccess::authorize('view', true);
-        $can = SupplyAccess::abilities(Auth::user());
+        $shell = $this->shell('suppliers');
+        $can = $shell['can'];
 
         $s = Supplier::query()->findOrFail($supplier);
-        $showDeleted = $can['full'] && $request->boolean('deleted');
-
-        $orders = SupplyOrder::query()
-            ->with(['items', 'reports'])
-            ->when($showDeleted, fn ($q) => $q->withTrashed())
-            ->where('supplier_id', $s->id)
-            ->orderByDesc('order_date')->orderByDesc('id')
-            ->get();
-
-        $payments = SupplyPayment::query()
-            ->when($showDeleted, fn ($q) => $q->withTrashed())
-            ->where('supplier_id', $s->id)
-            ->with('receipts')
-            ->orderByDesc('paid_date')->orderByDesc('id')
-            ->get()
-            ->map(function ($p) {
-                // Multiple receipts → [{id, url}]. Fallback sa legacy receipt_path.
-                $list = $p->receipts->map(fn ($r) => [
-                    'id'  => $r->id,
-                    'url' => $this->fileUrl($r),
-                    'pdf' => $this->isPdf($r->path),
-                ])->values();
-                if ($list->isEmpty() && $p->receipt_path) {
-                    $list = collect([['id' => 0, 'url' => $this->fileUrl($p->receipt_path), 'pdf' => $this->isPdf($p->receipt_path)]]);
-                }
-                $p->receipt_list = $list->all();
-                return $p;
-            });
+        $tx = $this->transactions($request, $can, $s->id);
 
         $bal = $this->balanceMap()[$s->id] ?? ['opening' => 0, 'ordered' => 0, 'delivered' => 0, 'paid' => 0, 'balance' => 0];
 
         // Stock-in per item (counted received_qty) for this supplier — live orders only.
         $stockIn = SupplyOrderItem::query()
-            ->whereIn('supply_order_id', $orders->whereNull('deleted_at')->pluck('id'))
+            ->whereIn('supply_order_id', SupplyOrder::query()->where('supplier_id', $s->id)->select('id'))
             ->whereNotNull('received_qty')
             ->groupBy('item_key', 'item_name')
             ->selectRaw('item_key, MAX(item_name) as item_name, SUM(received_qty) as units, SUM(line_total) as cost')
@@ -347,26 +442,93 @@ class SupplyFinanceController extends Controller
             $history = DB::table('supply_finance_logs')->where('supplier_id', $s->id)
                 ->orderByDesc('created_at')->orderByDesc('id')->limit(200)->get();
         }
+        $tx['names'] += $this->userNames($history->pluck('user_id'));
 
-        return view('finance.supply.show', [
+        return view('finance.supply.show', $shell + $tx + [
             'supplier'    => $s,
-            'orders'      => $orders,
-            'payments'    => $payments,
+            'orders'      => $tx['tx']->getCollection()->where('kind', 'order')->pluck('model')->values(),
             'bal'         => $bal,
             'stockIn'     => $stockIn,
             'history'     => $history,
-            'names'       => $this->userNames($orders->pluck('created_by')->merge($history->pluck('user_id'))->merge($orders->flatMap->reports->pluck('uploaded_by'))),
-            'showDeleted' => $showDeleted,
-            'can'         => $can,
-            'canWrite'    => $can['encode'],
-            'itemNames'   => $can['encode'] ? $this->macroItemNames() : [],
+            'showDeleted' => $tx['txFilters']['deleted'],
         ]);
     }
 
-    /** GET /finance/supply/log — every change, newest first; filters user, supplier, action, date range. */
+    /** GET /finance/supply/stock-in — every counted line across suppliers, with totals. */
+    public function stockIn(Request $request)
+    {
+        SupplyAccess::authorize('view', true);
+        $shell = $this->shell('stock-in');
+
+        $filters = [
+            'supplier' => $this->intParam($request, 'supplier'),
+            'from'     => $this->dateParam($request, 'from'),
+            'to'       => $this->dateParam($request, 'to'),
+        ];
+        // counted_at is stored in the app timezone; the date filter is a Manila day.
+        $tz = config('app.timezone');
+        $q = DB::table('supply_order_items as i')
+            ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+            ->join('suppliers as s', 's.id', '=', 'o.supplier_id')
+            ->whereNull('o.deleted_at')
+            ->whereNotNull('i.received_qty')
+            ->when($filters['supplier'], fn ($q, $v) => $q->where('o.supplier_id', $v))
+            ->when($filters['from'], fn ($q, $v) => $q->where('o.counted_at', '>=', Carbon::parse($v, 'Asia/Manila')->startOfDay()->setTimezone($tz)))
+            ->when($filters['to'], fn ($q, $v) => $q->where('o.counted_at', '<=', Carbon::parse($v, 'Asia/Manila')->endOfDay()->setTimezone($tz)));
+
+        $totals = (clone $q)->selectRaw('COUNT(*) as lines, COALESCE(SUM(i.ordered_qty),0) as ordered, COALESCE(SUM(i.received_qty),0) as received, COALESCE(SUM(i.line_total),0) as total')->first();
+        $lines = $q->select([
+                'o.id as order_id', 'o.order_no', 'o.order_date', 'o.counted_at', 's.id as supplier_id', 's.name as supplier_name',
+                'i.id', 'i.item_name', 'i.ordered_qty', 'i.received_qty', 'i.unit_cost', 'i.line_total',
+            ])
+            ->orderByDesc('o.counted_at')->orderByDesc('o.id')->orderBy('i.id')
+            ->paginate(100)->withQueryString();
+
+        return view('finance.supply.stock-in', $shell + [
+            'lines'   => $lines,
+            'totals'  => $totals,
+            'filters' => $filters,
+        ]);
+    }
+
+    /** GET /finance/supply/settings — Access (CEO); a Full user lands on the Activity log. */
+    public function settings(Request $request)
+    {
+        SupplyAccess::authorize('full', true);
+
+        return $this->settingsView($request, SupplyAccess::allows(Auth::user(), 'ceo') ? 'access' : 'log');
+    }
+
+    /** GET /finance/supply/log — Settings, Activity log: every change, newest first; filters user, supplier, action, dates. */
     public function log(Request $request)
     {
         SupplyAccess::authorize('full', true);
+
+        return $this->settingsView($request, 'log');
+    }
+
+    private function settingsView(Request $request, string $section)
+    {
+        $shell = $this->shell('settings');
+        $data = ['section' => $section, 'access' => null];
+
+        if ($section === 'access') {
+            $grants = SupplyAccess::grants();
+            $profiles = DB::table('employee_profiles as e')->join('users as u', 'u.id', '=', 'e.user_id')
+                ->orderBy('u.name')->get(['u.id', 'u.name', 'e.role']);
+            $ceos = $profiles->filter(fn ($p) => preg_match('/^ceo$/iu', preg_replace('/\s+/u', ' ', trim((string) $p->role))));
+            $ceoIds = $ceos->pluck('id')->map(fn ($v) => (int) $v)->all();
+            $byId = $profiles->keyBy('id');
+            $data['access'] = [
+                'ceos'       => $ceos->values(),
+                'grants'     => $grants->reject(fn ($l, $id) => in_array($id, $ceoIds, true))
+                    ->map(fn ($level, $id) => ['id' => $id, 'name' => $byId[$id]->name ?? ('User #' . $id), 'role' => $byId[$id]->role ?? null, 'level' => $level])
+                    ->values(),
+                'candidates' => $profiles->reject(fn ($p) => in_array((int) $p->id, $ceoIds, true) || $grants->has((int) $p->id))->values(),
+            ];
+
+            return view('finance.supply.settings', $shell + $data);
+        }
 
         $filters = [
             'user'     => $this->intParam($request, 'user'),
@@ -392,7 +554,7 @@ class SupplyFinanceController extends Controller
         $pageIds = collect($rows->items())->pluck('user_id')
             ->merge(collect($rows->items())->where('entity', 'access')->pluck('entity_id'));
 
-        return view('finance.supply.log', [
+        return view('finance.supply.settings', $shell + $data + [
             'rows'      => $rows,
             'filters'   => $filters,
             'actions'   => self::LOG_ACTIONS,
@@ -443,7 +605,7 @@ class SupplyFinanceController extends Controller
         });
 
         return redirect()->route('finance.supply.show', $s->id)
-            ->with('success', "Supplier \"{$s->name}\" naidagdag.");
+            ->with('success', "Supplier \"{$s->name}\" added.");
     }
 
     public function updateSupplier(Request $request, int $supplier)
@@ -479,7 +641,7 @@ class SupplyFinanceController extends Controller
             Log::write('supplier_updated', 'supplier', $s->id, $s->id, $this->pairs($before, $after));
         });
 
-        return back()->with('success', 'Supplier na-update.');
+        return back()->with('success', 'Supplier updated.');
     }
 
     /** [field => [before, after]] of two arrays with the same keys. */
@@ -506,7 +668,7 @@ class SupplyFinanceController extends Controller
             'items'              => ['required', 'array', 'min:1'],
             'items.*.item_name'  => ['required', 'string', 'max:191'],
             'items.*.ordered_qty' => ['required', 'integer', 'min:0'],
-            // unit_cost pwedeng NEGATIVE — para sa discount line (hal. -500).
+            // unit_cost may be NEGATIVE — for a discount line (e.g. -500).
             'items.*.unit_cost'  => ['required', 'numeric'],
         ]);
 
@@ -555,7 +717,7 @@ class SupplyFinanceController extends Controller
         });
 
         return redirect()->route('finance.supply.show', $order->supplier_id)
-            ->with('success', "Order naidagdag (₱" . number_format($order->total_cost, 2) . ").");
+            ->with('success', "Order added (₱" . number_format($order->total_cost, 2) . ").");
     }
 
     /** The log field of an item line: "item:<name>", or "item:<name> #<id>" when that name is already used. */
@@ -567,9 +729,9 @@ class SupplyFinanceController extends Controller
     }
 
     /**
-     * Edit an existing order (header + line items). Existing items na-update
-     * IN PLACE (preserve received_qty); bagong rows ginagawa; tinanggal na rows
-     * (remove_ids) dinedelete. Recompute ang total_cost.
+     * Edit an existing order (header + line items). Existing items are updated
+     * IN PLACE (received_qty kept); new rows are created; removed rows
+     * (remove_ids) are deleted. total_cost is recomputed.
      */
     public function updateOrder(Request $request, int $order)
     {
@@ -585,7 +747,7 @@ class SupplyFinanceController extends Controller
             'items.*.id'         => ['nullable'],
             'items.*.item_name'  => ['required', 'string', 'max:191'],
             'items.*.ordered_qty' => ['required', 'integer', 'min:0'],
-            // unit_cost pwedeng NEGATIVE — para sa discount line (hal. -500).
+            // unit_cost may be NEGATIVE — for a discount line (e.g. -500).
             'items.*.unit_cost'  => ['required', 'numeric'],
             'remove_ids'         => ['nullable', 'array'],
             'remove_ids.*'       => ['integer'],
@@ -620,7 +782,7 @@ class SupplyFinanceController extends Controller
                 $id = (isset($it['id']) && $it['id'] !== null && $it['id'] !== '') ? (int) $it['id'] : null;
 
                 if ($id !== null && $existing->has($id) && !in_array($id, $removeIds, true)) {
-                    // Update in place — HUWAG galawin ang received_qty.
+                    // Update in place — never touch received_qty.
                     $row = $existing->get($id);
                     $label = $this->itemLabel($lines, $row->item_name, $id, ':ordered_qty');
                     $lines[$label . ':item_name']   = [$row->item_name, trim($it['item_name'])];
@@ -658,10 +820,10 @@ class SupplyFinanceController extends Controller
             Log::write('order_updated', 'order', $o->id, (int) $o->supplier_id, $this->pairs($before, $header()) + $lines);
         });
 
-        return back()->with('success', 'Order na-update.');
+        return back()->with('success', 'Order updated.');
     }
 
-    /** Mark an order delivered (di pa na-count). */
+    /** Mark an order delivered (not counted yet). */
     public function markDelivered(Request $request, int $order)
     {
         SupplyAccess::authorize('encode');
@@ -674,7 +836,7 @@ class SupplyFinanceController extends Controller
             });
         }
 
-        return back()->with('success', 'Na-mark na delivered.');
+        return back()->with('success', 'Marked as delivered.');
     }
 
     /** Save received counts (= STOCK-IN + checking). The order must end up with at least one delivery report file. */
@@ -692,7 +854,7 @@ class SupplyFinanceController extends Controller
         $files = $this->uploads($request, 'reports');
         if ((int) $o->reports_count === 0 && count($files) === 0) {
             throw ValidationException::withMessages([
-                'reports' => 'Mag-attach ng kahit isang delivery report (screenshot o PDF) bago i-save ang bilang.',
+                'reports' => 'Attach at least one delivery report file before counting.',
             ]);
         }
 
@@ -719,7 +881,7 @@ class SupplyFinanceController extends Controller
             $this->storeFiles($files, 'supply_reports', null, $o->id, (int) $o->supplier_id);
         });
 
-        return back()->with('success', 'Na-save ang bilang (stock-in). Checked vs ordered.');
+        return back()->with('success', 'Count saved (stock-in), checked against the order.');
     }
 
     /** POST /finance/supply/orders/{order}/files — add delivery report files to an order. */
@@ -735,7 +897,7 @@ class SupplyFinanceController extends Controller
 
         DB::transaction(fn () => $this->storeFiles($this->uploads($request, 'reports'), 'supply_reports', null, $o->id, (int) $o->supplier_id));
 
-        return back()->with('success', 'Naidagdag ang delivery report.');
+        return back()->with('success', 'Delivery report added.');
     }
 
     /** Delete = hide (deleted_at, deleted_by). Items and files stay. */
@@ -751,7 +913,7 @@ class SupplyFinanceController extends Controller
             Log::write('order_deleted', 'order', $o->id, (int) $o->supplier_id, ['deleted_at' => [null, $at->toDateTimeString()]]);
         });
 
-        return redirect()->route('finance.supply.show', $sid)->with('success', 'Order tinanggal (puwedeng i-restore).');
+        return redirect()->route('finance.supply.show', $sid)->with('success', 'Order deleted. You can restore it with Show deleted.');
     }
 
     public function restoreOrder(Request $request, int $order)
@@ -765,7 +927,7 @@ class SupplyFinanceController extends Controller
             Log::write('order_restored', 'order', $o->id, (int) $o->supplier_id, ['deleted_at' => [$was, null]]);
         });
 
-        return back()->with('success', 'Order naibalik.');
+        return back()->with('success', 'Order restored.');
     }
 
     // ───────────────────────── payments ─────────────────────────
@@ -809,7 +971,7 @@ class SupplyFinanceController extends Controller
         });
 
         return redirect()->route('finance.supply.show', $data['supplier_id'])
-            ->with('success', "Payment ₱" . number_format((float) $data['amount'], 2) . " naitala.");
+            ->with('success', "Payment of ₱" . number_format((float) $data['amount'], 2) . " recorded.");
     }
 
     /** Edit an existing payment (fields + add/unlink receipts). Unlinked files stay on disk. */
@@ -856,7 +1018,7 @@ class SupplyFinanceController extends Controller
         });
 
         return redirect()->route('finance.supply.show', $p->supplier_id)
-            ->with('success', 'Payment na-update.');
+            ->with('success', 'Payment updated.');
     }
 
     /** Delete = hide (deleted_at, deleted_by). Receipts and their files stay. */
@@ -872,7 +1034,7 @@ class SupplyFinanceController extends Controller
             Log::write('payment_deleted', 'payment', $p->id, (int) $p->supplier_id, ['deleted_at' => [null, $at->toDateTimeString()]]);
         });
 
-        return redirect()->route('finance.supply.show', $sid)->with('success', 'Payment tinanggal (puwedeng i-restore).');
+        return redirect()->route('finance.supply.show', $sid)->with('success', 'Payment deleted. You can restore it with Show deleted.');
     }
 
     public function restorePayment(Request $request, int $payment)
@@ -886,7 +1048,7 @@ class SupplyFinanceController extends Controller
             Log::write('payment_restored', 'payment', $p->id, (int) $p->supplier_id, ['deleted_at' => [$was, null]]);
         });
 
-        return back()->with('success', 'Payment naibalik.');
+        return back()->with('success', 'Payment restored.');
     }
 
     // ───────────────────────── files ─────────────────────────
@@ -901,7 +1063,7 @@ class SupplyFinanceController extends Controller
 
         DB::transaction(fn () => $this->unlinkFileRow($r, (int) $parent->supplier_id));
 
-        return back()->with('success', 'Tinanggal ang file sa record (naka-save pa rin ang file).');
+        return back()->with('success', 'File removed from the record (the file itself is kept).');
     }
 
     // ───────────────────────── access (CEO) ─────────────────────────
@@ -917,10 +1079,10 @@ class SupplyFinanceController extends Controller
         ]);
         $user = User::query()->with('employeeProfile')->findOrFail((int) $data['user_id']);
         if (!$user->employeeProfile) {
-            throw ValidationException::withMessages(['user_id' => 'Walang employee profile ang user na ito.']);
+            throw ValidationException::withMessages(['user_id' => 'This user has no employee profile.']);
         }
         if (SupplyAccess::isCeo($user)) {
-            throw ValidationException::withMessages(['user_id' => 'Ang CEO ay laging Full.']);
+            throw ValidationException::withMessages(['user_id' => 'The CEO always has Full access.']);
         }
 
         $old = SupplyAccess::grantOf($user->id);
@@ -931,7 +1093,7 @@ class SupplyFinanceController extends Controller
             });
         }
 
-        return back()->with('success', 'Access ni ' . $user->name . ': ' . ucfirst($data['level']) . '.');
+        return back()->with('success', 'Access for ' . $user->name . ': ' . ucfirst($data['level']) . '.');
     }
 
     /** DELETE /finance/supply/access/{user} — take the grant away. */
@@ -946,6 +1108,6 @@ class SupplyFinanceController extends Controller
             if ($old !== null) Log::write('access_removed', 'access', $user, null, ['level' => [$old, null]]);
         });
 
-        return back()->with('success', 'Tinanggal ang access.');
+        return back()->with('success', 'Access removed.');
     }
 }
