@@ -43,6 +43,7 @@ class GatewayRepliesPoolTest extends ChatblastTestCase
     /** @var array<int, array{req: RequestInterface, p: Promise}> */
     private array $calls = [];
     private BotcakeSendPool $pool;
+    private ChatbotFlow $flow;
 
     protected function setUp(): void
     {
@@ -81,7 +82,8 @@ class GatewayRepliesPoolTest extends ChatblastTestCase
             ['id' => 'n3', 'type' => 'set', 'config' => ['ops' => [['op' => 'set', 'field' => 'done', 'value' => 'yes']]]],
         ], 'edges' => [['from' => 'n1', 'port' => 'next', 'to' => 'n2'], ['from' => 'n2', 'port' => 'continue', 'to' => 'n3']]])]);
         DB::table('chatbot_flows')->where('id', $flow->id)->update(['published_at' => now()]);
-        app(ChatbotPage::class)->link('Page Uno', $flow->fresh());
+        $this->flow = $flow->fresh();
+        app(ChatbotPage::class)->link('Page Uno', $this->flow);
         $this->pool = $this->newPool();
         $this->assertTrue($this->pool->start());
     }
@@ -96,10 +98,10 @@ class GatewayRepliesPoolTest extends ChatblastTestCase
         }, $this->clock);
     }
 
-    private function says(string $message, bool $run = true, bool $beat = true): BotcakeChat
+    private function says(string $message, bool $run = true, bool $beat = true, string $psid = self::PSID, string $pageId = '1001', string $page = 'Page Uno'): BotcakeChat
     {
         if ($beat) $this->pool->beat(); // the live pool beats all the time; the test's clock jumps
-        $chat = BotcakeChat::create(['page_id' => '1001', 'page_name' => 'Page Uno', 'psid' => self::PSID, 'name' => 'Ana Cruz', 'message' => $message,
+        $chat = BotcakeChat::create(['page_id' => $pageId, 'page_name' => $page, 'psid' => $psid, 'name' => 'Ana Cruz', 'message' => $message,
             'payload' => ['source' => 'gateway'], 'received_at' => now()]);
         if ($run) app(ChatbotRunner::class)->handle($chat->id);
 
@@ -344,5 +346,56 @@ class GatewayRepliesPoolTest extends ChatblastTestCase
         $this->answer($this->calls()[1], 202, ['status' => 'queued']);
         $this->assertSame(['sent', 'sent'], ChatbotReply::orderBy('id')->pluck('status')->all());
         $this->assertSame(0, $this->directSends());
+    }
+    // ---- Review hardening (spec 361) ----
+
+    public function test_S_361_1_6_an_error_after_a_not_set_up_gateway_fails_the_ticket_not_the_pool(): void
+    {
+        config(['services.gateway.url' => '']); // not set up: no call, the failure as today
+        $this->says('hi');
+        \Illuminate\Support\Facades\Schema::drop('chatbot_replies'); // the record fails (a database error in the pool)
+
+        $this->round(); // the pool goes on
+
+        $this->assertSame([], $this->calls);
+        $this->assertSame('failed', DB::table(BotcakeSendQueue::TABLE)->value('status'), 'the ticket failed, nothing left sending');
+        $this->pool->tick();
+    }
+
+    public function test_S_361_1_7_hanging_gateway_calls_never_take_the_places_of_a_botcake_page_reply(): void
+    {
+        config(['services.botcake.send_concurrency' => 2, 'services.gateway.pool_in_flight' => 3]);
+        $this->page('Page Dos', '1002');
+        app(ChatbotPage::class)->link('Page Dos', $this->flow);
+        $this->assertSame('botcake', ChatbotProvider::name('Page Dos'));
+        foreach (['7001', '7002', '7003'] as $psid) $this->says('hi ' . $psid, psid: $psid);
+        $this->says('hello', psid: '7101', pageId: '1002', page: 'Page Dos');
+
+        $this->round(); // the gateway calls never answer
+
+        $this->assertCount(3, $this->calls(), 'every gateway reply went out (its own places)');
+        $bc = $this->calls(false);
+        $this->assertCount(1, $bc, 'and the Botcake page reply still went out');
+        $this->assertStringContainsString('/pages/1002/flows/send_content', (string) $bc[0]['req']->getUri());
+
+        $this->says('hi again', psid: '7004');
+        $this->round();
+        $this->assertCount(3, $this->calls(), 'the 4th gateway reply waits for a gateway place (pool_in_flight 3)');
+    }
+
+    public function test_S_361_1_8_the_failover_reads_the_botcake_token_fresh_not_the_pools_10_s_copy(): void
+    {
+        $this->says('hi');
+        $this->round();
+        // The pool's 10 s copy of the page's Botcake token says none (read before the owner set it).
+        (fn () => $this->tokens['Page Uno'] = ['', $this->clock->now()])->call($this->pool);
+        $this->answer($this->calls()[0], 400, ['error' => ['code' => 190, 'message' => '(#190) Error validating access token']]);
+
+        $this->round();
+        $this->assertCount(1, $bc = $this->calls(false), 'the claimed attempt goes out on Botcake');
+        $this->answer($bc[0], 200, ['success' => true]);
+        $id = ChatbotReply::where('via', 'forbeast')->value('id');
+        $this->assertSame([['forbeast', 'failed'], ['botcake', 'sent']], ChatbotReply::orderBy('id')->get()->map(fn ($r) => [$r->via, $r->status])->all());
+        $this->assertSame(1, ChatbotReply::where('client_ref', 'likha-fb-' . $id . '-1')->count());
     }
 }

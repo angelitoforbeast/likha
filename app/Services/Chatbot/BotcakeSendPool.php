@@ -91,7 +91,8 @@ class BotcakeSendPool extends TicketPool
         $t0 = microtime(true);
         if ($claim && $this->onlyReplies()) {
             // botcake:reply-pool: the bot's replies only, in a loop that chatblast never weighs down.
-            $n = max(0, $this->max() - count($this->jobs));
+            $gw = $this->gatewayJobs();
+            $n = max(0, $this->max() - (count($this->jobs) - $gw)) + max(0, self::gatewayMax() - $gw);
             $started = count(BotcakeSendQueue::claim($this->owner, $n, fn (object $c) => $this->room($c), fn (object $row) => $this->take($row), [], $this->fullPages(true), true));
         } elseif ($claim) {
             // Ang sagot ng bot at ang chatblast ay may kanya-kanyang max() na puwesto: ang chatblast na puno ang pool ay hindi
@@ -100,7 +101,8 @@ class BotcakeSendPool extends TicketPool
             $replyPool = $this->replyPoolAlive();
             $bots = count(array_filter($this->jobs, fn (array $job) => self::bot($job['row'])));
             $blasts = max(0, $this->blastMax() - (count($this->jobs) - $bots));
-            $n = ($replyPool ? 0 : max(0, $this->max() - $bots)) + $blasts;
+            $gw = $this->gatewayJobs(); // spec 361: their own places (gatewayMax), never the Botcake replies'
+            $n = ($replyPool ? 0 : max(0, $this->max() - ($bots - $gw)) + max(0, self::gatewayMax() - $gw)) + $blasts;
             $started = count(BotcakeSendQueue::claim($this->owner, $n, fn (object $c) => $this->room($c), fn (object $row) => $this->take($row), $this->fullPages(false), $this->fullPages(true), !$replyPool && $blasts === 0, false, $replyPool));
         }
         $t1 = microtime(true);
@@ -167,15 +169,16 @@ class BotcakeSendPool extends TicketPool
             $token = $this->token((string) $c->page_name);
             $lane = $token === '' ? '' : sha1($token);
         }
+        $gwLane = self::isGatewayLane($lane);
         $held = 0;
         $all = 0;
         foreach ($this->jobs as $job) {
-            if (self::bot($job['row']) !== $bot) continue;
+            if (self::bot($job['row']) !== $bot || self::isGatewayLane($job['lane']) !== $gwLane) continue;
             $all++;
             if ($job['lane'] === $lane) $held++;
         }
 
-        return $all < ($bot ? $this->max() : $this->blastMax()) && $held < $this->perPage();
+        return $all < ($gwLane ? self::gatewayMax() : ($bot ? $this->max() : $this->blastMax())) && $held < $this->laneCap($lane);
     }
 
     /** @return array<int, string> ang mga page na puno na ang lane para sa sagot ng bot ($bots) o sa chatblast */
@@ -189,7 +192,7 @@ class BotcakeSendPool extends TicketPool
             $pages[$job['lane']][(string) $job['row']->page_name] = true;
         }
         $full = [];
-        foreach ($held as $lane => $n) if ($n >= $this->perPage()) $full = array_merge($full, array_keys($pages[$lane]));
+        foreach ($held as $lane => $n) if ($n >= $this->laneCap((string) $lane)) $full = array_merge($full, array_keys($pages[$lane]));
 
         return $full;
     }
@@ -649,6 +652,29 @@ class BotcakeSendPool extends TicketPool
         return 'gw:' . sha1($page);
     }
 
+    private static function isGatewayLane(string $lane): bool
+    {
+        return str_starts_with($lane, 'gw:');
+    }
+
+    /** Gateway replies at once (services.gateway.pool_in_flight), apart from max(): a hanging gateway never takes Botcake's places. */
+    public static function gatewayMax(): int
+    {
+        return max(1, (int) config('services.gateway.pool_in_flight', 100));
+    }
+
+    /** Tickets a lane holds: a gateway page services.gateway.pool_per_page, a Botcake lane perPage(). */
+    private function laneCap(string $lane): int
+    {
+        return self::isGatewayLane($lane) ? max(1, (int) config('services.gateway.pool_per_page', 20)) : $this->perPage();
+    }
+
+    /** The gateway jobs held now (gateway lanes; a failover on Botcake is in a Botcake lane). */
+    private function gatewayJobs(): int
+    {
+        return count(array_filter($this->jobs, fn (array $job) => self::isGatewayLane($job['lane'])));
+    }
+
     /** The via, client_ref and route of a gateway job, for its record ([] = a Botcake job). */
     private static function via(array $job): array
     {
@@ -674,15 +700,27 @@ class BotcakeSendPool extends TicketPool
     }
 
     /** The gateway's HTTP call, answered in respond(). @return float the time it went out */
-    private function callGateway(string $id): float
+    private function callGateway(string $id): ?float
     {
         $job = $this->jobs[$id];
         $at = $this->clock->now();
-        if (!$job['gw']['ready']) {
-            $this->gatewayDone($id, ['status' => 'failed', 'error' => GatewayProvider::notSetUp($job['gw']['gateway']), 'http' => null], null);
-            return $at;
+        try {
+            if (!$job['gw']['ready']) {
+                $this->gatewayDone($id, ['status' => 'failed', 'error' => GatewayProvider::notSetUp($job['gw']['gateway']), 'http' => null], null);
+                return $at;
+            }
+            $this->requestGateway($id, $job['req']);
+        } catch (Throwable $e) {
+            // Called from issue() in lanes(): an error here (e.g. the database) fails the ticket, never the pool.
+            $this->failed($job['row'], $e);
+            return null;
         }
-        $q = $job['req'];
+
+        return $at;
+    }
+
+    private function requestGateway(string $id, array $q): void
+    {
         $this->http->requestAsync('POST', $q['url'], ['headers' => ['Authorization' => 'Bearer ' . $q['key'], 'Accept' => 'application/json'],
             'json' => $q['body'], 'timeout' => $q['timeout'], 'connect_timeout' => min(5, $q['timeout'])] + Gateways::httpOptions())->then(
             function (ResponseInterface $res) use ($id) {
@@ -691,8 +729,6 @@ class BotcakeSendPool extends TicketPool
             },
             fn ($e) => $this->respond($id, 0, null, null, $e instanceof Throwable ? $e : null),
         );
-
-        return $at;
     }
 
     /** The gateway's answer, as GatewayProvider::send reads it: one more try when nothing left (spec 273), same client_ref. */
@@ -757,6 +793,8 @@ class BotcakeSendPool extends TicketPool
         $reply = BotcakeOutbox::recordRow((int) $row->page_id, (int) $row->psid, $row->chat_id === null ? null : (int) $row->chat_id, $row->flow_id === null ? null : (int) $row->flow_id,
             (string) $row->node_id, 'send', (array) ($payload['messages'] ?? []), 'failed', $o['error'], $o['http'], $o['raw'] ?? null,
             is_array($payload['tags'] ?? null) ? $payload['tags'] : null, $gw['gateway'], $gw['ref'], $gw['route']);
+        // Read fresh (not the pool's 10 s copy): a claimed attempt is never left unsent for a token that was just set.
+        $token = trim((string) app(PageSettings::class)->get($page, 'botcake', 'token'));
         try {
             $http = (int) ($o['http'] ?? 0);
             $b = is_string($o['raw'] ?? null) ? json_decode($o['raw'], true) : null;
@@ -767,8 +805,7 @@ class BotcakeSendPool extends TicketPool
             $a = null;
         }
         $watch();
-        $token = $a === null ? '' : $this->token($page);
-        if ($token === '') {
+        if ($a === null || $token === '') {
             $this->forget($id);
             BotcakeSendQueue::finishChatbot($row, $this->owner, $o + self::via($job) + ['recorded' => true]);
             return;
