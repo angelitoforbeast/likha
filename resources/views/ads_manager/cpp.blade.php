@@ -737,7 +737,7 @@
                 <th class="border px-2 py-1">TCPR</th>
                 <th class="border px-2 py-1 text-left">Item Names</th>
                 <th class="border px-2 py-1 text-right">Item Price</th>
-                <th class="border px-2 py-1 text-right whitespace-nowrap" data-days-running title="Consecutive days, up to the End date, that the page's main item has been its main item">Days running</th>
+                <th class="border px-2 py-1 text-right" data-days-running title="Consecutive days, up to the End date, that the page's main item has been its main item">Days running</th>
               </tr>
             </thead>
             <tbody>
