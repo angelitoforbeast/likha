@@ -277,9 +277,29 @@ class GatewayFailover
      */
     public function afterFailure(ChatbotReply $reply, array $f, bool $sync = false): ?array
     {
-        if (!self::on()) return null;
+        if (!$this->wants($reply, $f)) return null;
+        if ($sync) return $this->attempt($reply, 1, $f);
+        SendOnBotcake::dispatch((int) $reply->id, 1, $f);
+
+        return null;
+    }
+
+    /**
+     * Spec 361: afterFailure for the botcake:send-pool, which never waits on Botcake: the same notes, alerts and checks,
+     * then Botcake attempt 1 claimed (begin) for the pool to send in the page's Botcake lane. The pool hands Botcake's
+     * answer to finish(). @return ?array the attempt (begin), or null when nothing goes on Botcake
+     */
+    public function fallback(ChatbotReply $reply, array $f): ?array
+    {
+        return $this->wants($reply, $f) ? $this->begin($reply, 1, $f) : null;
+    }
+
+    /** afterFailure up to the Botcake try: true = the reply goes on Botcake. */
+    private function wants(ChatbotReply $reply, array &$f): bool
+    {
+        if (!self::on()) return false;
         $page = BotcakeChat::pageMap()[(string) $reply->page_id] ?? null;
-        if ($page === null) return null;
+        if ($page === null) return false;
         $f += ['code' => null, 'sub' => null, 'token' => null, 'http' => 0, 'kind' => 'meta', 'message' => null];
         // A probe that failed: the probes in a row start over (the reply itself still goes on Botcake below).
         if (str_starts_with((string) $reply->client_ref, self::PROBE_REF) && Gateways::valid($reply->via)) $this->probed($page, (string) $reply->via, (int) $reply->id, false);
@@ -289,14 +309,14 @@ class GatewayFailover
             $where = $reply->flow_id !== null ? 'flow #' . $reply->flow_id . ' step ' . $reply->node_id : 'step ' . $reply->node_id;
             $this->alert($page, 'upload_failure', $c['label'] . ': Meta could not send the attachment of ' . $where . '. Fix the image in the flow.',
                 ['flow_id' => $reply->flow_id, 'node_id' => $reply->node_id], (string) $reply->flow_id . ':' . $reply->node_id);
-            return null;
+            return false;
         }
         if ($c['class'] === 'page_block') {
             // Spec 353: the gateway's held answer is never a known block by itself, even under a saved page_block rule.
             if (($f['token'][0] ?? null) !== 'held') $this->knownBlock($page, (string) $reply->page_id, $c['label'], (string) $reply->error);
-            return null;
+            return false;
         }
-        if (!$c['botcake'] || $this->blocked((string) $reply->page_id)) return null;
+        if (!$c['botcake'] || $this->blocked((string) $reply->page_id)) return false;
         if (($why = $this->noFallback($reply, $page)) !== null) {
             if ($why === BotcakeOutbox::NO_TOKEN) {
                 $this->alert($page, 'cannot_fall_back', 'Cannot fall back to Botcake: the page has no Botcake token (' . $c['label'] . ')');
@@ -304,12 +324,9 @@ class GatewayFailover
                 if ($c['class'] === 'page_block_check') app(PageRestriction::class)->note((int) $reply->page_id, 'failed', (string) $reply->error);
             }
             Log::info('gateway failover: no Botcake try', ['page' => $page, 'reply_id' => $reply->id, 'reason' => $why, 'error' => $c['key']]);
-            return null;
+            return false;
         }
-        if ($sync) return $this->attempt($reply, 1, $f);
-        SendOnBotcake::dispatch((int) $reply->id, 1, $f);
-
-        return null;
+        return true;
     }
 
     /** Why the reply cannot be sent on Botcake, or null. */
@@ -335,6 +352,19 @@ class GatewayFailover
      */
     public function attempt(ChatbotReply $reply, int $n, ?array $f = null): ?array
     {
+        $a = $this->begin($reply, $n, $f);
+        if ($a === null) return null;
+        $o = (new BotcakeProvider($this->settings))->send($a['page'], (string) $reply->page_id, (string) $reply->psid, $a['content'], $a['ref'], ForbeastWatch::replyType($reply));
+
+        return $this->finish($reply, $a, $o);
+    }
+
+    /**
+     * Attempt $n before its Botcake send (spec 361 split, for the pool): the checks and the claim. null = nothing to send.
+     * @return ?array{page: string, ref: string, n: int, f: array, c: array, content: array}
+     */
+    public function begin(ChatbotReply $reply, int $n, ?array $f = null): ?array
+    {
         if (!self::on()) return null;
         $page = BotcakeChat::pageMap()[(string) $reply->page_id] ?? null;
         if ($page === null) return null;
@@ -344,8 +374,13 @@ class GatewayFailover
         $f ??= self::failureOfRow($reply);
         $c = $this->classify($f + ['code' => null, 'sub' => null, 'token' => null, 'http' => 0, 'kind' => 'meta']);
 
-        $content = (array) $reply->content;
-        $o = (new BotcakeProvider($this->settings))->send($page, (string) $reply->page_id, (string) $reply->psid, $content, $ref, ForbeastWatch::replyType($reply));
+        return ['page' => $page, 'ref' => $ref, 'n' => $n, 'f' => $f, 'c' => $c, 'content' => (array) $reply->content];
+    }
+
+    /** Attempt $a (begin) after Botcake's answer $o: its row and Botcake's verdict, as attempt() describes. @return array the outcome */
+    public function finish(ChatbotReply $reply, array $a, array $o): array
+    {
+        ['page' => $page, 'ref' => $ref, 'n' => $n, 'f' => $f, 'c' => $c, 'content' => $content] = $a;
         BotcakeOutbox::record((int) $reply->page_id, (int) $reply->psid, $reply->chat_id, $reply->flow_id, (string) $reply->node_id, 'send', $content,
             $o['status'], $o['error'], $o['http'] ?? null, $o['raw'] ?? null, null, ChatbotProvider::BOTCAKE, $ref);
         Log::info('gateway failover: sent on Botcake', ['page' => $page, 'reply_id' => $reply->id, 'attempt' => $n, 'status' => $o['status'], 'error' => $c['key']]);
