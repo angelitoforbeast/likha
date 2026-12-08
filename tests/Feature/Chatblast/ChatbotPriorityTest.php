@@ -83,7 +83,9 @@ class ChatbotPriorityTest extends ChatblastTestCase
     public function test_S_108_2_horizon_works_chatbot_high_first_with_its_own_workers_inside_the_same_cap(): void
     {
         $chatbot = config('horizon.defaults.chatbot');
-        $this->assertSame(['chatbot-high', 'chatbot'], $chatbot['queue']);
+        // Spec 361: chatbot-high is its own supervisor now (ReplyWorkersTest); the chatbot supervisor keeps the rest.
+        $this->assertSame(['chatbot'], $chatbot['queue']);
+        $this->assertSame(['chatbot-high'], config('horizon.defaults.chatbot-high.queue'));
         // balance auto: isang pool kada queue, kaya ang chatbot-high ay laging may sariling worker (minProcesses kada queue)
         // at hindi naghihintay sa likod ng chatbot; ang maxProcesses ay para sa buong supervisor, gaya ng dati.
         $this->assertSame('auto', $chatbot['balance']);

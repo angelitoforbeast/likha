@@ -200,9 +200,28 @@ return [
     // Ang timeout at tries ay gaya ng dating Supervisor command. Ang chatblast: sariling pool ng workers ang chatblast-high
     // (Delivering), hindi kailanman bababa sa 2 (minProcesses ay kada queue sa balance auto), kaya hindi ito naghihintay sa In transit.
     'defaults' => [
+        // Spec 361: the customers' replies (chatbot-high) have their own supervisor, so a long sequence queue (chatbot) can never
+        // take their workers through the auto balancer. The other settings are the chatbot supervisor's.
+        'chatbot-high' => [
+            'connection' => 'redis',
+            'queue' => ['chatbot-high'],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'minProcesses' => (int) env('HORIZON_CHATBOT_HIGH_MIN', 8),
+            'maxProcesses' => (int) env('HORIZON_CHATBOT_HIGH_MAX', 16),
+            'balanceMaxShift' => 5,
+            'balanceCooldown' => 1,
+            'maxTime' => 3600,
+            'maxJobs' => 0,
+            'memory' => 256,
+            'tries' => 1,
+            'timeout' => 300,
+            'nice' => 0,
+            'sleep' => (int) env('REDIS_QUEUE_BLOCK_FOR', 5) > 0 ? 0 : 3,
+        ],
         'chatbot' => [
             'connection' => 'redis',
-            'queue' => ['chatbot-high', 'chatbot'], // balance auto: isang pool kada queue, kaya ang unang sagot ay may sariling workers
+            'queue' => ['chatbot'], // sequences and the rest; the replies are the chatbot-high supervisor's (spec 361)
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',
             // Para sa 50–100 chat/s: 4 kada queue palagi; kapag dagsa, +5 kada pool bawat 1–2 s, kaya mula 8 hanggang 40 sa ~7–14 s.
@@ -240,6 +259,7 @@ return [
 
     'environments' => [
         '*' => [
+            'chatbot-high' => [],
             'chatbot' => [],
             'chatblast' => [],
         ],
