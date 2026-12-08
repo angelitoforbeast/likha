@@ -155,7 +155,8 @@ class CppOtherPricesTest extends ChatblastTestCase
         $this->assertSame($out['main'][0], $out['main'][1]);
         $this->assertSame(["Tripod · Nov 28\nBelt · Nov 27", "₱499\n₱299"], $out['main'][1][0]);
         $this->assertSame(['Aircon Cover, Bag ⚖️ tie · Nov 28', '₱599, ₱450'], $out['main'][1][1]);
-        $this->assertSame([0, 'text > cpp-other-items', 'text > cpp-other-prices', 'text'], $out['shape']);
+        // Since spec 363 the last cell is Days running: text in a page row, blank ('') in an ad group row.
+        $this->assertSame([0, 'text > cpp-other-items', 'text > cpp-other-prices', 'text', ''], $out['shape']);
         $this->assertSame('₱299<div class="cpp-other-prices"><div><span>₱1,499.5,</span> <span>₱249,</span> <span>₱1,000</span></div><div><span>₱75</span></div></div>', $out['html']);
         $this->assertTrue($out['css']);
     }
@@ -385,7 +386,7 @@ class CppOtherPricesTest extends ChatblastTestCase
             const p = visit(); p.tick(); out.own = own(p);
             JS);
 
-        $this->assertSame(['Page Name', 'Amount Spent', 'Orders', 'CPP', 'CPI', 'CPM', 'TCPR', 'Item Names', 'Item Price'], $out['heads']);
+        $this->assertSame(['Page Name', 'Amount Spent', 'Orders', 'CPP', 'CPI', 'CPM', 'TCPR', 'Item Names', 'Item Price', 'Days running'], $out['heads'], 'Days running since spec 363');
         foreach ($out['seen'] as $i => [$never, $first, $each, $ownFirst, $ownEach]) {
             $this->assertSame($never, $first, "{$out['heads'][$i]}, ticked before the sort");
             $this->assertSame($never, $each, "{$out['heads'][$i]}, ticked or unticked after each sort");
@@ -470,7 +471,7 @@ class CppOtherPricesTest extends ChatblastTestCase
         $this->assertSame([true, true], $out['names'], 'the exact names, in the page row and in the ad group row');
         $this->assertSame(array_fill(0, 2, ['—', '—', '—', '—', '—', '—', '₱250, —']), $out['prices']);
         $this->assertSame([true], $out['raw']);
-        $this->assertSame([[9, 9], [9, 9]], $out['cells']);
+        $this->assertSame([[10, 10], [10, 10]], $out['cells'], 'nine cells, and Days running since spec 363');
         $this->assertSame([3], $out['kinds'], 'only text in each price');
         $this->assertSame(['DIV', 'SPAN'], $out['tags'], 'no other elements, and no attributes');
     }
