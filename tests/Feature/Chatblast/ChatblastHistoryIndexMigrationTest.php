@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class ChatblastHistoryIndexMigrationTest extends ChatblastTestCase
 {
-    public const MIGRATION = 'database/migrations/2026_12_08_362000_add_status_date_indexes_to_botcake_messages.php';
+    public const MIGRATION = 'database/migrations/2026_12_08_362000_add_history_indexes_to_botcake_messages.php';
 
     private const NAMES = ['botcake_messages_history_sent_index', 'botcake_messages_history_updated_index'];
 
