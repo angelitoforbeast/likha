@@ -78,13 +78,14 @@ class AccessPanelTest extends SupplyFinanceTestCase
         $staff = $this->granted('full');
         $this->person('CEO', 'Test Second Owner');
 
-        $this->actingAs($ceo)->get('/finance/supply')->assertOk()
+        // Spec 365 moved the panel from the index to Settings.
+        $this->actingAs($ceo)->get('/finance/supply/settings')->assertOk()
             ->assertSee('data-section="access"', false)
             ->assertSee('Test Second Owner')
             ->assertSee($staff->name)
             ->assertSee('Add user');
 
-        $this->actingAs($staff)->get('/finance/supply')->assertOk()
+        $this->actingAs($staff)->get('/finance/supply/settings')->assertOk()
             ->assertDontSee('data-section="access"', false);
     }
 
