@@ -49,13 +49,14 @@ class BotcakeSendQueue
     }
 
     /**
-     * Ipapasa ba ang padala ng takbong ito: live (hindi Test o sequence), sa Botcake, at naka-on ang mga sagot. Ang page na
-     * nasa Forbeast Gateway ay diretso (ang gateway ang may pila at rate kada page).
+     * Ipapasa ba ang padala ng takbong ito: live (hindi Test o sequence), at naka-on ang mga sagot. Spec 361: the page on a
+     * gateway too: its HTTP call waited inside the chatbot-high worker (10–41 s on a send with no answer). The pool sends
+     * each ticket by the page's provider when it takes it (Botcake, or the page's gateway, with the gateway failover to
+     * Botcake in the page's Botcake lane), and the run goes on with the result, as for Botcake.
      */
     public static function async(FlowRun $run, Outbox $outbox): bool
     {
-        return !$run->test && $run->startedBy === null && $outbox instanceof BotcakeOutbox && BotcakeOutbox::enabled() && self::enabled()
-            && ChatbotProvider::name($run->pageName) === ChatbotProvider::BOTCAKE;
+        return !$run->test && $run->startedBy === null && $outbox instanceof BotcakeOutbox && BotcakeOutbox::enabled() && self::enabled();
     }
 
     public static function chatbotCustomer(int|string $pageId, int|string $psid): string
@@ -69,7 +70,8 @@ class BotcakeSendQueue
      */
     public static function submitChatbot(FlowRun $run, string $nodeId, array $messages): ?string
     {
-        if (trim((string) app(PageSettings::class)->get($run->pageName, 'botcake', 'token')) === '') return null;
+        if (ChatbotProvider::name($run->pageName) !== ChatbotProvider::GATEWAY
+            && trim((string) app(PageSettings::class)->get($run->pageName, 'botcake', 'token')) === '') return null;
         $id = (string) Str::uuid();
         $run->runId ??= bin2hex(random_bytes(4));
         DB::table(self::TABLE)->insert([
@@ -225,10 +227,11 @@ class BotcakeSendQueue
      * Itatala bago tumawag sa Botcake (ang send_content ng chatbot, o ang send_flow ng chatblast): pagkatapos nito, hindi na
      * inuulit kahit mag-crash. false = hindi na hawak ng $owner (hal. kinuha ng bagong pool, o natawag na): walang tawag.
      */
-    public static function called(object $row, string $owner): bool
+    public static function called(object $row, string $owner, ?array $call = null): bool
     {
+        // Spec 361: a gateway call keeps its via, client_ref and route (as calledSequence), so a crash after it is recorded on that gateway.
         return DB::table(self::TABLE)->where('id', $row->id)->where('status', 'sending')->where('claimed_by', $owner)->whereNull('called_at')
-            ->update(['called_at' => now(), 'updated_at' => now()]) === 1;
+            ->update(['called_at' => now(), 'updated_at' => now()] + ($call !== null ? ['result' => json_encode($call)] : [])) === 1;
     }
 
     /**
@@ -247,15 +250,25 @@ class BotcakeSendQueue
         // A send through the SEND IMAGE flow returns its messages with markers (ImageFlow::VIA): those are recorded.
         $sent = isset($o['messages']) ? (array) $o['messages'] : null;
         unset($o['messages']);
+        // Spec 361: via, ref and route of a gateway ticket; recorded = the pool wrote the rows itself (the gateway's and the
+        // failover's Botcake attempt), so the ticket carries the result the run goes on with.
+        $via = (string) ($o['via'] ?? ChatbotProvider::BOTCAKE);
+        $recorded = !empty($o['recorded']);
+        $gateway = Gateways::valid($via);
+        // A gateway ticket is never sent again by the flow (FlowEngine::retrySend reads "retry" as already retried): the
+        // gateway send has its own connect retry with the same client_ref, and the failover its own Botcake retry.
+        $context = $gateway ? ['context' => json_encode(['retry' => 1] + (array) json_decode((string) ($row->context ?? ''), true), JSON_UNESCAPED_UNICODE)] : [];
         $ok = $q->update(['status' => $o['status'] === 'failed' ? 'failed' : 'done', 'result' => json_encode($o, JSON_UNESCAPED_UNICODE),
-            'error' => $o['error'] === null ? null : mb_substr($o['error'], 0, 255), 'http' => $o['http'], 'done_at' => now(), 'updated_at' => now()]);
+            'error' => $o['error'] === null ? null : mb_substr($o['error'], 0, 255), 'http' => $o['http'], 'done_at' => now(), 'updated_at' => now()] + $context);
         if ($ok !== 1) return false;
         $payload = (array) json_decode((string) $row->payload, true);
-        BotcakeOutbox::record((int) $row->page_id, (int) $row->psid, $row->chat_id === null ? null : (int) $row->chat_id, $row->flow_id === null ? null : (int) $row->flow_id,
-            (string) $row->node_id, 'send', $sent ?? (array) ($payload['messages'] ?? []), $o['status'], $o['error'], $o['http'], $o['raw'] ?? null,
-            is_array($payload['tags'] ?? null) ? $payload['tags'] : null, ChatbotProvider::BOTCAKE); // ang pool ay laging Botcake (send_content)
+        if (!$recorded) {
+            BotcakeOutbox::record((int) $row->page_id, (int) $row->psid, $row->chat_id === null ? null : (int) $row->chat_id, $row->flow_id === null ? null : (int) $row->flow_id,
+                (string) $row->node_id, 'send', $sent ?? (array) ($payload['messages'] ?? []), $o['status'], $o['error'], $o['http'], $o['raw'] ?? null,
+                is_array($payload['tags'] ?? null) ? $payload['tags'] : null, $via, $o['ref'] ?? null, $o['route'] ?? null);
+        }
         // Spec 324: Botcake failing on a page that the watcher moved there for send failures (GatewayFailover::botcakeResult).
-        if (GatewayFailover::on() && ($page = BotcakeChat::pageMap()[(string) $row->page_id] ?? null) !== null) {
+        if (!$gateway && GatewayFailover::on() && ($page = BotcakeChat::pageMap()[(string) $row->page_id] ?? null) !== null) {
             try {
                 app(GatewayFailover::class)->botcakeResult($page, $o);
             } catch (\Throwable $e) {
@@ -333,7 +346,10 @@ class BotcakeSendQueue
             } elseif ($row->called_at === null) {
                 $back();
             } else {
-                self::finishChatbot($row, $row->claimed_by, ['status' => 'failed', 'error' => 'Botcake did not answer (HTTP 0)', 'http' => null]);
+                // Spec 361: a gateway call (its via, client_ref and route from called()) is recorded on that gateway.
+                $call = (array) json_decode((string) $row->result, true);
+                $gw = Gateways::valid($call['via'] ?? null) ? ['via' => (string) $call['via'], 'ref' => $call['client_ref'] ?? null, 'route' => $call['route'] ?? null] : [];
+                self::finishChatbot($row, $row->claimed_by, ['status' => 'failed', 'error' => self::noAnswer($gw['via'] ?? null), 'http' => null] + $gw);
             }
             $n++;
         }

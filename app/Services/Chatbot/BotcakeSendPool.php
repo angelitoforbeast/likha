@@ -2,6 +2,8 @@
 
 namespace App\Services\Chatbot;
 
+use App\Jobs\GatewayAfterSend;
+use App\Jobs\RunChatbotFlow;
 use App\Models\BotcakeChat;
 use App\Models\BotcakeMessage;
 use App\Services\BotcakeClient;
@@ -158,9 +160,13 @@ class BotcakeSendPool extends TicketPool
     private function room(object $c): bool
     {
         if (isset($this->jobs[(string) $c->request_id])) return false;
-        $token = $this->token((string) $c->page_name);
-        $lane = $token === '' ? '' : sha1($token);
         $bot = self::bot($c);
+        if ($bot && self::onGateway((string) $c->page_name)) {
+            $lane = self::gatewayLane((string) $c->page_name);
+        } else {
+            $token = $this->token((string) $c->page_name);
+            $lane = $token === '' ? '' : sha1($token);
+        }
         $held = 0;
         $all = 0;
         foreach ($this->jobs as $job) {
@@ -241,6 +247,10 @@ class BotcakeSendPool extends TicketPool
             if ($row->kind === 'chatbot') {
                 if (($why = $this->mismatch($row)) !== null) {
                     $this->refuse($row, $why);
+                    return;
+                }
+                if (self::onGateway((string) $row->page_name)) {
+                    $this->takeGateway($id, $row);
                     return;
                 }
                 $token = $this->token((string) $row->page_name);
@@ -345,6 +355,14 @@ class BotcakeSendPool extends TicketPool
             // Ang oras ay binabasa sa bawat lane: ang naunang padala sa loop na ito ay may mga query (owns, called), kaya ang
             // lumang "ngayon" ay magpapalapit sa dalawang padala ng iisang page nang mas maikli sa interval.
             $now = $this->clock->now();
+            if (str_starts_with($key, 'gw:')) {
+                foreach ($lane['queue'] as $id) {
+                    if (($this->jobs[$id]['notBefore'] ?? 0.0) > $now) continue;
+                    $this->lanes[$key]['queue'] = array_values(array_diff($this->lanes[$key]['queue'], [$id]));
+                    $this->issue($id);
+                }
+                continue;
+            }
             if (!$lane['queue'] || $now < $lane['paused'] || $now < $lane['next'] - 0.000001) continue;
             // Ang handa na may pinakamataas na priority (chatbot, saka Delivering, saka ang ibang chatblast), ang pinakauna sa
             // mga kapareho; sa chatblast, ang naghintay nang lampas 10 s sa lane ay nauuna (hawak nito ang lock ng customer).
@@ -410,7 +428,7 @@ class BotcakeSendPool extends TicketPool
         // Ang ulit (429) ng padalang walang chat: ang ibang padala sa customer ay maaaring sinagot ng #551 habang naghihintay ito.
         if ($row->kind === 'chatbot' && $job['attempt'] > 0 && ($why = $this->unreachable($row)) !== null) {
             $this->forget($id);
-            BotcakeSendQueue::finishChatbot($row, $this->owner, ['status' => 'skipped', 'error' => $why, 'http' => null]);
+            BotcakeSendQueue::finishChatbot($row, $this->owner, ['status' => 'skipped', 'error' => $why, 'http' => null] + self::via($job));
             return null;
         }
         // A field write of ImageFlow takes the page+PSID lock first (held until its send_flow answered), so no other send
@@ -428,15 +446,18 @@ class BotcakeSendPool extends TicketPool
             // Naghintay sa lane: ang pause ng tao at ang emergency stop ay sinusuri ngayon, bago lumabas ang padala.
             if (($skip = $this->skipNow($row)) !== null) {
                 $this->forget($id);
-                BotcakeSendQueue::finishChatbot($row, $this->owner, ['status' => 'skipped', 'error' => $skip, 'http' => null]);
+                BotcakeSendQueue::finishChatbot($row, $this->owner, ['status' => 'skipped', 'error' => $skip, 'http' => null] + self::via($job));
                 return null;
             }
-            // Itinatala bago tumawag: hindi na inuulit pagkatapos ng crash.
-            if (!BotcakeSendQueue::called($row, $this->owner)) {
+            // Itinatala bago tumawag: hindi na inuulit pagkatapos ng crash (the gateway's call with its via, client_ref and route).
+            $gw = $job['gw'] ?? null;
+            if (!BotcakeSendQueue::called($row, $this->owner, $gw !== null ? ['via' => $gw['gateway'], 'client_ref' => $gw['ref']] + ($gw['route'] !== null ? ['route' => $gw['route']] : []) : null)) {
                 $this->forget($id);
                 return null;
             }
         }
+        // Spec 361: the gateway's call, not waited on (the answer comes in respond()).
+        if (isset($job['gw']) && !isset($job['fb'])) return $this->callGateway($id);
         // Ang send_flow ng chatblast: ang "natawag na" ay ngayon, kapag talagang lumabas (hindi kapag naitala ang hakbang).
         if ($row->kind === 'chatblast' && ($q['step'] ?? '') === 'flow' && $job['attempt'] === 0) BotcakeSendQueue::called($row, $this->owner);
         $at = $this->clock->now();
@@ -462,12 +483,16 @@ class BotcakeSendPool extends TicketPool
     }
 
     /** Ang sagot ng isang request: ulit (ayon sa BotcakeClient::retryWait), ang susunod na hakbang, o tapos na. */
-    private function respond(string $id, int $status, mixed $body, ?string $retryAfter): void
+    private function respond(string $id, int $status, mixed $body, ?string $retryAfter, ?Throwable $error = null): void
     {
         $job = $this->jobs[$id] ?? null;
         if ($job === null) return;
         $row = $job['row'];
         try {
+            if (isset($job['gw']) && !isset($job['fb'])) {
+                $this->gatewayAnswer($id, $status, $body, $error);
+                return;
+            }
             // Ang sulat o basa ng chatblast na pumalya (5xx, walang sagot) bago ang send_flow: wala pang naipadala, kaya inuulit
             // nang may mahabang pagitan (para makabawi ang Botcake). Ang send_flow at ang send_content ng chatbot ay gaya ng dati.
             $blast = $row->kind === 'chatblast' && in_array($job['req']['step'] ?? '', ['write', 'read'], true) && ($status === 0 || $status >= 500);
@@ -486,8 +511,7 @@ class BotcakeSendPool extends TicketPool
             }
             $r = ['http' => $status, 'body' => $body, 'attempts' => $job['attempt'] + 1];
             if ($row->kind === 'chatbot' && $job['gen'] === null) {
-                $this->forget($id);
-                BotcakeSendQueue::finishChatbot($row, $this->owner, BotcakeOutbox::outcome($r, $job['token']));
+                $this->finishBot($id, BotcakeOutbox::outcome($r, $job['token']));
                 return;
             }
             if ($row->kind === 'chatbot') {
@@ -503,8 +527,7 @@ class BotcakeSendPool extends TicketPool
                     array_unshift($this->lanes[$job['lane']]['queue'], $id); // a reply's next step before anything else of the lane
                     return;
                 }
-                $this->forget($id);
-                BotcakeSendQueue::finishChatbot($row, $this->owner, ImageFlow::after((string) $row->page_name, $job['gen']->getReturn()));
+                $this->finishBot($id, ImageFlow::after((string) $row->page_name, $job['gen']->getReturn()));
                 return;
             }
             $job['gen']->send($r);
@@ -599,10 +622,11 @@ class BotcakeSendPool extends TicketPool
     private function failed(object $row, Throwable $e): void
     {
         report($e);
+        $via = self::via($this->jobs[(string) $row->request_id] ?? []);
         $this->forget((string) $row->request_id);
         try {
             if ($row->kind === 'chatbot') {
-                BotcakeSendQueue::finishChatbot($row, $this->owner, ['status' => 'failed', 'error' => 'Error: ' . mb_substr($e->getMessage(), 0, 150), 'http' => null]);
+                BotcakeSendQueue::finishChatbot($row, $this->owner, ['status' => 'failed', 'error' => 'Error: ' . mb_substr($e->getMessage(), 0, 150), 'http' => null] + $via);
             } else {
                 $flowSent = DB::table(BotcakeSendQueue::TABLE)->where('id', $row->id)->whereNotNull('called_at')->exists();
                 app(ChatblastSender::class)->poolError((int) $row->message_id, $e, $flowSent);
@@ -611,6 +635,176 @@ class BotcakeSendPool extends TicketPool
         } catch (Throwable $again) {
             report($again); // ang row ay sending pa: ang pagsisimula ng susunod na pool ang magtatapos
         }
+    }
+
+    // ---- Spec 361: a bot reply on a gateway page ----
+
+    private static function onGateway(string $page): bool
+    {
+        return ChatbotProvider::name($page) === ChatbotProvider::GATEWAY;
+    }
+
+    private static function gatewayLane(string $page): string
+    {
+        return 'gw:' . sha1($page);
+    }
+
+    /** The via, client_ref and route of a gateway job, for its record ([] = a Botcake job). */
+    private static function via(array $job): array
+    {
+        $gw = $job['gw'] ?? null;
+
+        return $gw === null ? [] : ['via' => $gw['gateway'], 'ref' => $gw['ref'], 'route' => $gw['route']];
+    }
+
+    /**
+     * The ticket of a gateway page, as GatewayProvider::send builds it: the page's gateway, one client_ref for every try,
+     * RESPONSE for a reply to a chat (UPDATE without one, as BotcakeOutbox). Not set up: no call, the failure as today.
+     */
+    private function takeGateway(string $id, object $row): void
+    {
+        $messages = (array) (json_decode((string) $row->payload, true)['messages'] ?? []);
+        $gp = new GatewayProvider();
+        $ref = ChatbotProvider::ref();
+        $type = $row->chat_id !== null ? MessagingProvider::RESPONSE : MessagingProvider::UPDATE;
+        $q = $gp->request((string) $row->page_name, (string) $row->page_id, (string) $row->psid, $messages, $ref, $type);
+        $this->queue($id, ['row' => $row, 'gen' => null, 'req' => $q ?? [], 'attempt' => 0, 'blastTry' => 0, 'lane' => self::gatewayLane((string) $row->page_name),
+            'token' => (string) ($q['key'] ?? ''), 'notBefore' => 0.0,
+            'gw' => ['gateway' => (string) $gp->gateway(), 'ref' => $ref, 'route' => $q === null ? null : ($q['route'] ?? null), 'type' => $type, 'ready' => $q !== null]]);
+    }
+
+    /** The gateway's HTTP call, answered in respond(). @return float the time it went out */
+    private function callGateway(string $id): float
+    {
+        $job = $this->jobs[$id];
+        $at = $this->clock->now();
+        if (!$job['gw']['ready']) {
+            $this->gatewayDone($id, ['status' => 'failed', 'error' => GatewayProvider::notSetUp($job['gw']['gateway']), 'http' => null], null);
+            return $at;
+        }
+        $q = $job['req'];
+        $this->http->requestAsync('POST', $q['url'], ['headers' => ['Authorization' => 'Bearer ' . $q['key'], 'Accept' => 'application/json'],
+            'json' => $q['body'], 'timeout' => $q['timeout'], 'connect_timeout' => min(5, $q['timeout'])] + Gateways::httpOptions())->then(
+            function (ResponseInterface $res) use ($id) {
+                $text = (string) $res->getBody();
+                $this->respond($id, $res->getStatusCode(), json_decode($text, true) ?? $text, null);
+            },
+            fn ($e) => $this->respond($id, 0, null, null, $e instanceof Throwable ? $e : null),
+        );
+
+        return $at;
+    }
+
+    /** The gateway's answer, as GatewayProvider::send reads it: one more try when nothing left (spec 273), same client_ref. */
+    private function gatewayAnswer(string $id, int $status, mixed $body, ?Throwable $error): void
+    {
+        $job = $this->jobs[$id];
+        $page = (string) $job['row']->page_name;
+        if ($status === 0 && $job['attempt'] === 0 && $error !== null && GatewayProvider::connectPhase($d = GatewayProvider::noAnswer($error))) {
+            GatewayProvider::logNoAnswer($page, $job['req'], $d + ['retry' => true]);
+            $this->jobs[$id]['attempt']++;
+            $this->jobs[$id]['notBefore'] = $this->clock->now() + max(0, (int) config('services.gateway.auto_switch.connect_retry_ms')) / 1000;
+            array_unshift($this->lanes[$job['lane']]['queue'], $id);
+            return;
+        }
+        $r = ['http' => $status, 'body' => $body];
+        if ($status === 0 && $error !== null) {
+            $r['no_answer'] = GatewayProvider::noAnswer($error);
+            GatewayProvider::logNoAnswer($page, $job['req'], $r['no_answer']);
+        }
+        $this->gatewayDone($id, GatewayProvider::outcome($r, $job['token'], $job['gw']['route']), $body);
+    }
+
+    /**
+     * After the gateway's answer, as BotcakeOutbox::send after GatewayProvider::send: the watcher (GatewayAfterSend, on
+     * chatbot-high, never in this loop), the standby copy of the chat, the record, and on a failure the spec 324 failover:
+     * the gateway's row, then the same reply on Botcake in this page's Botcake lane (never waited on), and the run goes on
+     * with Botcake's result. No Botcake try: the run goes on with the gateway's failure.
+     */
+    private function gatewayDone(string $id, array $o, mixed $body): void
+    {
+        $job = $this->jobs[$id];
+        $row = $job['row'];
+        $gw = $job['gw'];
+        $page = (string) $row->page_name;
+        $watch = function () use ($page, $o, $body, $gw) {
+            try {
+                $w = new GatewayAfterSend($page, $o, $body, $gw['gateway']);
+                $w->type = $gw['type'];
+                dispatch($w->onQueue(RunChatbotFlow::HIGH_QUEUE));
+            } catch (Throwable $e) {
+                report($e);
+            }
+        };
+        if ($o['status'] === 'sent' && $row->chat_id !== null) {
+            try {
+                app(ForbeastWatch::class)->answered((int) $row->chat_id);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+        if ($o['status'] !== 'failed' || !GatewayFailover::on()) {
+            $this->forget($id);
+            BotcakeSendQueue::finishChatbot($row, $this->owner, $o + self::via($job));
+            $watch();
+            return;
+        }
+        if (!BotcakeSendQueue::owns($row, $this->owner)) {
+            $this->forget($id);
+            return;
+        }
+        $payload = (array) json_decode((string) $row->payload, true);
+        $reply = BotcakeOutbox::recordRow((int) $row->page_id, (int) $row->psid, $row->chat_id === null ? null : (int) $row->chat_id, $row->flow_id === null ? null : (int) $row->flow_id,
+            (string) $row->node_id, 'send', (array) ($payload['messages'] ?? []), 'failed', $o['error'], $o['http'], $o['raw'] ?? null,
+            is_array($payload['tags'] ?? null) ? $payload['tags'] : null, $gw['gateway'], $gw['ref'], $gw['route']);
+        try {
+            $http = (int) ($o['http'] ?? 0);
+            $b = is_string($o['raw'] ?? null) ? json_decode($o['raw'], true) : null;
+            [$code, $sub] = ForbeastWatch::metaCode($b);
+            $a = app(GatewayFailover::class)->fallback($reply, GatewayFailover::failureOf($code, $sub, (string) $o['error'], $http, $b, null, $http !== 0));
+        } catch (Throwable $e) {
+            report($e);
+            $a = null;
+        }
+        $watch();
+        $token = $a === null ? '' : $this->token($page);
+        if ($token === '') {
+            $this->forget($id);
+            BotcakeSendQueue::finishChatbot($row, $this->owner, $o + self::via($job) + ['recorded' => true]);
+            return;
+        }
+        // The same reply on Botcake: a chatbot job of the page's Botcake lane, first in it (already called: no skip check, no mark).
+        $messages = $a['content'];
+        $gen = ($cfg = ImageFlow::forSend($page, $messages)) !== null ? ImageFlow::steps((string) $row->page_id, (string) $row->psid, $messages, $cfg, $token) : null;
+        $req = $gen?->current() ?? ['step' => 'send', 'method' => 'POST', 'path' => '/pages/' . rawurlencode((string) $row->page_id) . '/flows/send_content',
+            'data' => ['psid' => (string) $row->psid, 'data' => ['version' => 'v2', 'content' => ['messages' => BotcakeOutbox::wire($messages)]]], 'onlyRateLimit' => true];
+        $lane = sha1($token);
+        $this->jobs[$id] = ['row' => $row, 'gen' => $gen, 'req' => $req, 'attempt' => 0, 'blastTry' => 0, 'lane' => $lane, 'token' => $token, 'notBefore' => 0.0,
+            'since' => $this->clock->now(), 'steps' => 1, 'gw' => $gw, 'fb' => ['reply' => $reply, 'a' => $a]];
+        $this->lanes[$lane] ??= ['next' => 0.0, 'last' => 0.0, 'paused' => 0.0, 'queue' => []];
+        array_unshift($this->lanes[$lane]['queue'], $id);
+    }
+
+    /**
+     * A bot reply's Botcake send is done: the ticket's result and the resume. The failover's Botcake attempt finishes the
+     * attempt first (its row and Botcake's verdict, GatewayFailover::finish), and the run goes on with it, as in BotcakeOutbox::send.
+     */
+    private function finishBot(string $id, array $o): void
+    {
+        $job = $this->jobs[$id];
+        $this->forget($id);
+        if (!isset($job['fb'])) {
+            BotcakeSendQueue::finishChatbot($job['row'], $this->owner, $o);
+            return;
+        }
+        try {
+            $fb = app(GatewayFailover::class)->finish($job['fb']['reply'], $job['fb']['a'], $o);
+        } catch (Throwable $e) {
+            report($e);
+            $fb = $o;
+        }
+        BotcakeSendQueue::finishChatbot($job['row'], $this->owner, ['status' => $fb['status'], 'error' => $fb['error'], 'http' => $fb['http'] ?? null,
+            'fallback' => $job['fb']['a']['ref']] + (!empty($fb['retried']) ? ['retried' => true] : []) + self::via($job) + ['recorded' => true]);
     }
 
     private function forget(string $id): void

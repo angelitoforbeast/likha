@@ -144,8 +144,9 @@ class ChatbotProviderTest extends ChatblastTestCase
         $this->assertStringContainsString('not set up', $last->error);
     }
 
-    public function test_S_111_3_a_gateway_page_skips_the_botcake_send_pool(): void
+    public function test_S_111_3_a_gateway_page_hands_its_reply_to_the_send_pool_since_spec_361(): void
     {
+        // Spec 361 reverses S-111.3: the job no longer waits on the gateway; the pool sends it (GatewayRepliesPoolTest).
         config(['services.botcake.async_sends' => true]);
         Cache::put(BotcakeSendPool::BEAT, ['owner' => 'pool-test', 'at' => now()->getTimestamp()], 60);
         Http::fake([self::GW_SEND => Http::response(['id' => '01k84x', 'status' => 'queued'], 202)]);
@@ -154,9 +155,9 @@ class ChatbotProviderTest extends ChatblastTestCase
 
         app(ChatbotRunner::class)->handle($this->chat('Hello')->id);
 
-        $this->assertSame(0, DB::table('botcake_send_requests')->count());
-        Http::assertSentCount(1);
-        $this->assertSame('sent', ChatbotReply::sole()->status);
+        $this->assertSame(1, DB::table('botcake_send_requests')->where('status', 'pending')->count());
+        Http::assertNothingSent();
+        $this->assertSame(0, ChatbotReply::count());
     }
 
     public function test_S_111_4_a_gateway_message_on_a_gateway_page_stores_the_chat_and_runs_the_flow_once(): void
