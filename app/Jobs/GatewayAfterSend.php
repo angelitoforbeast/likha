@@ -23,6 +23,9 @@ class GatewayAfterSend implements ShouldQueue
     public int $tries = 1;
     public int $timeout = 100;
 
+    /** Spec 361: RESPONSE for a reply sent by botcake:send-pool. A declared default, so a job queued before it is still UPDATE. */
+    public string $type = MessagingProvider::UPDATE;
+
     public function __construct(public string $page, public array $outcome, public mixed $body, public string $gateway)
     {
         $this->onConnection(config('queue.chatbot_connection'))->onQueue(RunChatbotFlow::QUEUE);
@@ -31,8 +34,8 @@ class GatewayAfterSend implements ShouldQueue
     public function handle(ForbeastWatch $watch): void
     {
         try {
-            // Ang pool ay laging UPDATE (sequence): walang bagong property, kaya tumatakbo pa rin ang lumang job sa queue.
-            $watch->afterSend($this->page, $this->outcome, $this->body, $this->gateway, MessagingProvider::UPDATE);
+            // The sequence pool is UPDATE; a reply from botcake:send-pool sets RESPONSE (spec 361).
+            $watch->afterSend($this->page, $this->outcome, $this->body, $this->gateway, $this->type);
         } catch (Throwable $e) {
             report($e); // hindi kailanman humaharang sa padala, gaya ng GatewayProvider
         }
