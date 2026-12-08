@@ -207,4 +207,16 @@ function open(source, sortFile, opts = {}) {
   return page;
 }
 
-module.exports = {open, html};
+// Spec 363 added a last column, "Days running" (cells with data-days-running), to the by-page table. The base pins of
+// specs 342 to 346 were taken before it: noDaysRunning() takes the column out of the drawn HTML (each such cell and the
+// line break before it) or of a copied text (the last field of every line, when the header has it), so the rest can
+// still be compared byte for byte. daysRunningCells() counts the cells taken out.
+const DAYS_RUNNING_CELL = /\n[ \t]*<t([hd])(?: [\w-]+="[^"]*")* data-days-running="[^"]*"(?: [\w-]+="[^"]*")*>[^<]*<\/t\1>/g;
+function noDaysRunning(x) {
+  if (typeof x !== 'string') return x;
+  if (/^Page Name\t.*\tDays running$/m.test(x.split('\n')[0])) return x.split('\n').map(line => line.replace(/\t[^\t]*$/, '')).join('\n');
+  return x.replace(DAYS_RUNNING_CELL, '');
+}
+const daysRunningCells = html => (html.match(DAYS_RUNNING_CELL) || []).length;
+
+module.exports = {open, html, noDaysRunning, daysRunningCells};

@@ -55,8 +55,14 @@ class CppOtherItemsTest extends ChatblastTestCase
         };
         JS;
 
-    /** Every view of the page: the HTML of the tables, both copied texts, and the sort by Item Names and by CPP. */
+    /**
+     * Every view of the page: the HTML of the tables, both copied texts, and the sort by Item Names and by CPP. Spec 363
+     * added the "Days running" column after this base was taken: it is taken out of the HTML and of the copies
+     * (CPP.noDaysRunning), and DR keeps, per view, [cells taken out, rows of the table + its header], to check that
+     * exactly that column was taken out.
+     */
     private const VIEWS = <<<'JS'
+        const DR = {};
         const days = list => ({data: {...DATA, allDates: list}});
         const VIEWS = {
           all: {}, oneDay: days(['2026-11-28']), noSpendDay: days(['2026-11-29']), onePage: {pages: ['Days']},
@@ -66,11 +72,12 @@ class CppOtherItemsTest extends ChatblastTestCase
           const p = visit(VIEWS[name]), all = {};
           if (VIEWS[name].item) { p.document.getElementById('itemHidden').value = VIEWS[name].item; p.run('refreshAll()'); }
           if (after) after(p);
-          all.html = p.right().innerHTML;
+          DR[name] = [CPP.daysRunningCells(p.right().innerHTML), p.table() ? p.rows().length + 1 : 0];
+          all.html = CPP.noDaysRunning(p.right().innerHTML);
           all.choices = p.document.getElementById('itemDdList').innerHTML;
           all.charts = p.calls.charts;
           if (p.table()) {
-            all.copy = [await p.copy(false), await p.copy(true)];
+            all.copy = [await p.copy(false), await p.copy(true)].map(CPP.noDaysRunning);
             all.sorted = ['Item Names', 'Item Names', 'Item Names', 'CPP'].map(h => { p.sort(h); return p.rows().map(tr => tr.children[0].textContent); });
           }
           all.asked = [p.calls.fetch, p.calls.went, p.calls.errors];
@@ -148,8 +155,12 @@ class CppOtherItemsTest extends ChatblastTestCase
 
     public function test_S_342_1_2_off_is_the_same_as_the_base(): void
     {
-        $out = $this->js(self::VIEWS . "\nfor (const name of Object.keys(VIEWS)) out[name] = await look(name);");
+        $out = $this->js(self::VIEWS . "\nfor (const name of Object.keys(VIEWS)) out[name] = await look(name);\nout.dr = DR;");
 
+        // Spec 363: exactly one "Days running" cell per row and one in the header was taken out, nothing else.
+        foreach ($out['dr'] as $view => [$cells, $rows]) $this->assertSame($rows, $cells, "$view: Days running cells");
+        $this->assertSame(9, $out['dr']['all'][0]);
+        unset($out['dr']);
         $base = json_decode(file_get_contents(__DIR__ . '/fixtures/342-base.json'), true, 512, JSON_THROW_ON_ERROR);
         $this->assertSame(array_keys($base), array_keys($out));
         foreach ($base as $view => $was) $this->assertSame($was, $out[$view], $view);
@@ -423,7 +434,7 @@ class CppOtherItemsTest extends ChatblastTestCase
             JS);
 
         $this->assertSame([true, true], $out['same'], 'the exact names, in the page row and in the ad group row');
-        $this->assertSame([[9, 9], [9, 9]], $out['cells']);
+        $this->assertSame([[10, 10], [10, 10]], $out['cells'], 'nine cells, and Days running since spec 363');
         $this->assertSame([3], $out['kinds'], 'only text, no elements');
         $this->assertStringContainsString('<div>&lt;img src=x onerror="alert(1)"&gt;</div>', $out['html']);
     }
