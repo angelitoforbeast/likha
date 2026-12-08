@@ -32,7 +32,7 @@ class RecordPageAccess
         $page = $this->pageRequest($request);
 
         if ($page !== null && $this->safely(fn () => $this->rule->mode() === AccessRule::ENFORCE)) {
-            $decision = $this->safely(fn () => $this->rule->decide($this->role(), $request->path()));
+            $decision = $this->safely(fn () => $this->rule->decideFor($this->role(), $request->path(), $page['user']));
             if ($decision === AccessRule::WOULD_BLOCK) {
                 $this->safely(fn () => $this->rule->record($page['user'], $this->role(), $page['pattern'], $decision));
 
@@ -50,7 +50,7 @@ class RecordPageAccess
 
         if ($page !== null && $this->rendersPage($response)) {
             $this->safely(function () use ($request, $page) {
-                $decision = $this->rule->decide($this->role(), $request->path());
+                $decision = $this->rule->decideFor($this->role(), $request->path(), $page['user']);
                 if ($decision !== AccessRule::ALLOW) {
                     $this->rule->record($page['user'], $this->role(), $page['pattern'], $decision);
                 }

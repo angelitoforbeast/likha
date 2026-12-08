@@ -215,6 +215,7 @@ class ItemController extends Controller
             if (Schema::hasTable('supply_order_items') && Schema::hasTable('supply_orders') && Schema::hasTable('suppliers')) {
                 $rows = DB::table('supply_order_items as i')
                     ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+                    ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
                     ->join('suppliers as s', 's.id', '=', 'o.supplier_id')
                     ->where('i.unit_cost', '>', 0)
                     ->orderByDesc('o.order_date')->orderByDesc('i.id')
@@ -287,6 +288,7 @@ class ItemController extends Controller
             if (Schema::hasTable('supply_order_items') && Schema::hasTable('supply_orders') && Schema::hasTable('suppliers')) {
                 $lines = DB::table('supply_order_items as i')
                     ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+                    ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
                     ->join('suppliers as s', 's.id', '=', 'o.supplier_id')
                     ->where('i.ordered_qty', '>', 0)
                     ->where('i.unit_cost', '>=', 0)

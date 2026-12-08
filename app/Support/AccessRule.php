@@ -85,6 +85,22 @@ class AccessRule
         return $best;
     }
 
+    /**
+     * decide() for one user: a user with a Supply Finance grant (SupplyAccess, spec 364) is also allowed on
+     * /finance/supply and its pages. The granted users are read with the mode and the nav map (cached 60 seconds;
+     * a grant change calls forget()).
+     */
+    public function decideFor(?string $role, string $path, ?int $userId): string
+    {
+        $decision = $this->decide($role, $path);
+        if ($decision !== self::ALLOW && $userId !== null && SupplyAccess::covers($this->normalizePath($path))
+            && in_array($userId, $this->state()['supply_users'] ?? [], true)) {
+            return self::ALLOW;
+        }
+
+        return $decision;
+    }
+
     /** One of ALLOW, WOULD_BLOCK, UNMAPPED. */
     public function decide(?string $role, string $path): string
     {
@@ -141,7 +157,9 @@ class AccessRule
     private function load(): array
     {
         $mode = self::RECORD;
+        $supplyUsers = [];
         if (Schema::hasTable('app_settings')) {
+            $supplyUsers = SupplyAccess::grants()->keys()->map(fn ($id) => (int) $id)->values()->all();
             // pluck, not value(): without "limit 1" this read never shares its SQL text with the other app_settings
             // reads (some tests tell a page's own queries apart by their SQL text).
             $value = DB::table('app_settings')->where('key', 'access.mode')->pluck('value')->first();
@@ -172,7 +190,8 @@ class AccessRule
             }
         }
 
-        return ['mode' => $mode, 'links' => array_values($links), 'records' => Schema::hasTable('access_records')];
+        return ['mode' => $mode, 'links' => array_values($links), 'records' => Schema::hasTable('access_records'),
+            'supply_users' => $supplyUsers];
     }
 
     /** How specific the link's match is (longer wins), or null when it does not cover the path. */
