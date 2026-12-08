@@ -944,6 +944,7 @@ class ItemStockService
         if (!Schema::hasTable('supply_order_items') || !Schema::hasTable('supply_orders')) return [];
         $rows = DB::table('supply_order_items as i')
             ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+            ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
             ->where('o.counted_at', '>=', $stockStart . ' 00:00:00')
             ->whereNotNull('i.received_qty')
             ->where('i.unit_cost', '>=', 0)
@@ -966,6 +967,7 @@ class ItemStockService
         $marks = implode(',', array_fill(0, count(self::OPEN_PO_STATUSES), '?'));
         $rows = DB::table('supply_order_items as i')
             ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+            ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
             ->whereIn('o.status', self::OPEN_PO_STATUSES)
             ->where('i.ordered_qty', '>', 0)
             ->where('i.unit_cost', '>=', 0)

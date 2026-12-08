@@ -108,6 +108,9 @@ abstract class ItemTestCase extends TestCase
             'database/migrations/2026_10_16_300000_create_item_edit_logs_table.php',
             'database/migrations/2026_11_16_100000_create_nexus_stock_ins_table.php',
             'database/migrations/2026_11_16_100100_seed_stock_returned_source_setting.php',
+            // Spec 364: Supply Finance writes log every change and hide deleted orders.
+            'database/migrations/2026_12_08_364000_create_supply_finance_logs_table.php',
+            'database/migrations/2026_12_08_364100_add_soft_delete_to_supply_orders_and_payments.php',
         ];
     }
 

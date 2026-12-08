@@ -14,12 +14,23 @@ class NavMenu
 {
     public const MAX_PINS = 6;
 
-    /** Links shown to a role, in nav order. Empty for no role, and when the nav tables cannot be read. */
-    public static function links(?string $role): Collection
+    /**
+     * Links shown to a role, in nav order. Empty for no role, and when the nav tables cannot be read. With $userId,
+     * a user with a Supply Finance grant (SupplyAccess) also gets that link (spec 364).
+     */
+    public static function links(?string $role, ?int $userId = null): Collection
     {
         if (!$role) return collect();
         try {
-            return ChatblastNav::mainLinks(NavLink::visibleFor($role));
+            $links = NavLink::visibleFor($role);
+            if ($userId !== null && !$links->contains('key', 'supply_finance') && SupplyAccess::grantOf($userId) !== null) {
+                $supply = NavLink::query()->where('key', 'supply_finance')->where('is_active', true)->first();
+                if ($supply) {
+                    $links = $links->push($supply)->sortBy([['sort_order', 'asc'], ['id', 'asc']])->values();
+                }
+            }
+
+            return ChatblastNav::mainLinks($links);
         } catch (\Throwable $e) {
             return collect();
         }
