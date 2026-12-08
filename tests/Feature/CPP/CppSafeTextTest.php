@@ -58,7 +58,8 @@ class CppSafeTextTest extends ChatblastTestCase
         // Everything that isn't from the page's own HTML. The script draws only these tags and attributes, so any other
         // one came out of a name. It also looks for a name's code anywhere on the page, for the parts from the server.
         const TAGS = 'DIV H2 BUTTON TABLE THEAD TBODY TR TH TD SPAN'.split(' ');
-        const ATTRS = 'class id title onclick colspan style tabindex aria-sort data-sort data-sort-fixed data-other-items data-ag-kind data-value'.split(' ');
+        // data-days-running (spec 363) marks the Days running cells; it never has a value.
+        const ATTRS = 'class id title onclick colspan style tabindex aria-sort data-sort data-sort-fixed data-other-items data-ag-kind data-value data-days-running'.split(' ');
         const CLICKS = ['copySummaryOfAds()', 'copySummaryOfAds(true)', 'copySinglePageTable()'];
         const odd = p => [
           ...p.drawn().filter(e => !TAGS.includes(e.tagName)).map(e => 'tag ' + e.tagName),
@@ -291,7 +292,7 @@ class CppSafeTextTest extends ChatblastTestCase
 
         $this->assertSame(array_keys($kinds), array_keys($out));
         foreach ($kinds as $name => $kind) {
-            $this->assertSame([['class' => 'cpp-ag-row text-xs', 'data-ag-kind' => $kind], array_fill(0, 9, 'TD'), ['A', 'Group'], []], $out[$name], $name);
+            $this->assertSame([['class' => 'cpp-ag-row text-xs', 'data-ag-kind' => $kind], array_fill(0, 10, 'TD'), ['A', 'Group'], []], $out[$name], $name);
         }
     }
 
@@ -427,22 +428,31 @@ class CppSafeTextTest extends ChatblastTestCase
               adGroupRows: {'Tools & More': [{label: 'Ad group: Mugs & Pans', kind: 'group', cells: {[LAST]: cell(700, ['Salt & Pepper', '1,499', 5], ['Café Mug', '99', 1])}}]},
             };
             const VIEWS = {all: {}, onePage: {pages: ['Café Niño']}, picked: {pages: ['Tools & More', 'Café Niño']}, item: {item: 'Salt & Pepper'}, quotes: {item: '12" Pan 🍳'}};
+            // Spec 363 added the "Days running" column after this base was taken: it is taken out of the HTML and of
+            // the copies (CPP.noDaysRunning) and its header isn't clicked; dr counts the cells taken out per view.
+            out.dr = {};
             for (const [name, view] of Object.entries(VIEWS)) {
               const p = visit({data: DATA, pages: view.pages}), seen = out[name] = {};
               if (view.item) p.choose(view.item);
-              const look = () => [p.right().innerHTML, p.document.getElementById('itemDdList').innerHTML, p.document.getElementById('cppFreshness').textContent, ...chosen(p)];
+              out.dr[name] = [CPP.daysRunningCells(p.right().innerHTML), p.table() ? p.rows().length + 1 : 0];
+              const look = () => [CPP.noDaysRunning(p.right().innerHTML), p.document.getElementById('itemDdList').innerHTML, p.document.getElementById('cppFreshness').textContent, ...chosen(p)];
               seen.look = look();
               // Since spec 346, the last cell of a row can also end with a list of prices, and only prices.
-              p.tick(); seen.others = p.right().innerHTML.replace(/<div class="cpp-other-prices">(?:<div>(?: ?<span>[₱\d,.—]+<\/span>)+<\/div>)+<\/div>(?=<\/td>\s*<\/tr>)/g, ''); p.tick();
+              p.tick(); seen.others = CPP.noDaysRunning(p.right().innerHTML).replace(/<div class="cpp-other-prices">(?:<div>(?: ?<span>[₱\d,.—]+<\/span>)+<\/div>)+<\/div>(?=<\/td>\s*<\/tr>)/g, ''); p.tick();
               seen.same = JSON.stringify(look()) === JSON.stringify(seen.look);
-              seen.copied = p.table() ? [await p.copy(false), await p.copy(true)] : [p.copyOnePage()];
+              seen.copied = (p.table() ? [await p.copy(false), await p.copy(true)] : [p.copyOnePage()]).map(CPP.noDaysRunning);
               seen.sorted = (p.table() ? ['summaryOfAdsTable', 'cppDateTable'] : ['singlePageTable']).map(id =>
-                p.document.getElementById(id).querySelectorAll('th').map(th => { th.click(); const order = firsts(p, id); th.click(); return [th.textContent, order, firsts(p, id)]; }));
+                p.document.getElementById(id).querySelectorAll('th').filter(th => !th.hasAttribute('data-days-running'))
+                  .map(th => { th.click(); const order = firsts(p, id); th.click(); return [th.textContent, order, firsts(p, id)]; }));
               seen.charts = p.calls.charts;
               seen.asked = [p.calls.fetch, p.calls.went, p.calls.errors];
             }
             JS);
 
+        // Spec 363: exactly one "Days running" cell per row and one in the header was taken out, nothing else.
+        foreach ($out['dr'] as $view => [$cells, $rows]) $this->assertSame($rows, $cells, "$view: Days running cells");
+        $this->assertSame([4, 0], [$out['dr']['all'][0], $out['dr']['onePage'][0]], 'the header and three rows; none on one page');
+        unset($out['dr']);
         $base = json_decode(file_get_contents(__DIR__ . '/fixtures/345-base.json'), true, 512, JSON_THROW_ON_ERROR);
         $this->assertSame(array_keys($base), array_keys($out));
         foreach ($base as $view => $was) $this->assertSame($was, $out[$view], $view);
