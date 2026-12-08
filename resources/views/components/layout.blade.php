@@ -227,7 +227,8 @@
 
   // DB-driven nav — manage at /owner/nav-settings (CEO only). Grouped in sections in the sidebar (spec 295);
   // Iisang Chatblast link para sa Chatblast at Page Settings (ChatblastNav::mainLinks, inside NavMenu::links).
-  $navLinks = \App\Support\NavMenu::links($effectiveRole);
+  // A Supply Finance grant (spec 364) adds that link for the signed-in user, not under "view as".
+  $navLinks = \App\Support\NavMenu::links($effectiveRole, $viewAsRole ? null : Auth::id());
   $navSections = \App\Support\NavSections::group($navLinks);
   // Palette entries in sidebar order, section by section; pins only among the links shown.
   $navEntries = \App\Support\NavMenu::entries(collect($navSections)->flatMap(fn ($s) => $s['links']));

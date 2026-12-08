@@ -1508,6 +1508,14 @@ Route::post('/jnt/status/export-to-gsheet', [JntStatusController::class, 'export
     Route::post  ('/finance/supply/orders/{order}/deliver',[\App\Http\Controllers\SupplyFinanceController::class, 'markDelivered'])->whereNumber('order')->name('finance.supply.orders.deliver');
     Route::post  ('/finance/supply/orders/{order}/count',  [\App\Http\Controllers\SupplyFinanceController::class, 'saveCount'])     ->whereNumber('order')->name('finance.supply.orders.count');
     Route::delete('/finance/supply/orders/{order}',        [\App\Http\Controllers\SupplyFinanceController::class, 'deleteOrder'])   ->whereNumber('order')->name('finance.supply.orders.delete');
+    // Spec 364: per-user access, change log, delivery report files, restore. Who may call each: SupplyAccess in the controller.
+    Route::get   ('/finance/supply/log',                    [\App\Http\Controllers\SupplyFinanceController::class, 'log'])            ->name('finance.supply.log');
+    Route::post  ('/finance/supply/orders/{order}/files',   [\App\Http\Controllers\SupplyFinanceController::class, 'storeOrderFiles'])->whereNumber('order')->name('finance.supply.orders.files.store');
+    Route::post  ('/finance/supply/orders/{order}/restore', [\App\Http\Controllers\SupplyFinanceController::class, 'restoreOrder'])   ->whereNumber('order')->name('finance.supply.orders.restore');
+    Route::post  ('/finance/supply/payments/{payment}/restore', [\App\Http\Controllers\SupplyFinanceController::class, 'restorePayment'])->whereNumber('payment')->name('finance.supply.payments.restore');
+    Route::delete('/finance/supply/files/{file}',           [\App\Http\Controllers\SupplyFinanceController::class, 'unlinkFile'])     ->whereNumber('file')->name('finance.supply.files.unlink');
+    Route::post  ('/finance/supply/access',                 [\App\Http\Controllers\SupplyFinanceController::class, 'storeAccess'])    ->name('finance.supply.access.store');
+    Route::delete('/finance/supply/access/{user}',          [\App\Http\Controllers\SupplyFinanceController::class, 'destroyAccess'])  ->whereNumber('user')->name('finance.supply.access.destroy');
     // ── Playbook (Problem & Solution) — CEO + Marketing-OIC + Marketing ──
     Route::get   ('/playbook',                   [\App\Http\Controllers\PlaybookController::class, 'index'])  ->name('playbook.index');
     Route::get   ('/playbook/create',            [\App\Http\Controllers\PlaybookController::class, 'create']) ->name('playbook.create');
