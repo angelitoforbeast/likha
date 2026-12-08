@@ -63,7 +63,9 @@ class QueueRedisHorizonTest extends ChatblastTestCase
         // Horizon's chatblast supervisor works both queues, and every timeout stays under the Redis retry_after (no job runs twice).
         $this->assertSame(['chatblast-high', 'chatblast'], config('horizon.defaults.chatblast.queue'), 'a pool per queue: Delivering has its own workers');
         $this->assertGreaterThanOrEqual(2, config('horizon.defaults.chatblast.minProcesses'), 'per queue in balance auto');
-        $this->assertSame(['chatbot-high', 'chatbot'], config('horizon.defaults.chatbot.queue'));
+        // Spec 361: the replies have their own supervisor.
+        $this->assertSame(['chatbot'], config('horizon.defaults.chatbot.queue'));
+        $this->assertSame(['chatbot-high'], config('horizon.defaults.chatbot-high.queue'));
         $retry = config('queue.connections.redis.retry_after');
         foreach ([config('horizon.defaults.chatbot.timeout'), config('horizon.defaults.chatblast.timeout'), (new SendChatblastMessage($transit->id))->timeout, (new RunChatbotFlow(1))->timeout] as $timeout) {
             $this->assertLessThan($retry, $timeout);
