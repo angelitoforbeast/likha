@@ -139,13 +139,13 @@ class HandleGatewayEvent implements ShouldQueue
 
     private static function echoTry(array $e): int
     {
-        return self::tries($e, 'echo');
+        return self::tryNumber($e, 'echo');
     }
 
     /** A delivery whose mids match no row yet: the same waits as send_status, but on the chatbot queue. */
     private static function laterOnChatbot(array $e, string $what, array $ladder): bool
     {
-        $try = self::tries($e, $what);
+        $try = self::tryNumber($e, $what);
         if (!isset($ladder[$try])) return false;
         unset($e['queued_at']);
         self::dispatch([$what . '_try' => $try + 1] + $e)->onQueue(RunChatbotFlow::QUEUE)->delay($ladder[$try]);
@@ -154,7 +154,7 @@ class HandleGatewayEvent implements ShouldQueue
         return true;
     }
 
-    private static function tries(array $e, string $what): int
+    private static function tryNumber(array $e, string $what): int
     {
         return is_int($e[$what . '_try'] ?? null) ? $e[$what . '_try'] : 0;
     }
@@ -189,7 +189,7 @@ class HandleGatewayEvent implements ShouldQueue
                 self::count('unknown_page');
                 return;
             }
-            $final = !isset(self::SEND_STATUS_RETRIES[self::tries($e, 'delivery')]);
+            $final = !isset(self::SEND_STATUS_RETRIES[self::tryNumber($e, 'delivery')]);
             $result = $e['type'] === 'read' ? ReplyLife::read($e) : ReplyLife::delivery($e, $final);
             if ($result === ReplyLife::NOT_YET) $result = self::laterOnChatbot($e, 'delivery', self::SEND_STATUS_RETRIES) ? null : 'delivery_unknown';
             if ($result !== null) self::count($result);
