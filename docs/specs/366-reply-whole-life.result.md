@@ -14,6 +14,7 @@ Branch `feat/366-reply-whole-life` from `cfe1b2d6` (live). All six stages are bu
 | 6 display | `342a0b07` | done |
 | fix: delivery/read counted as before on an unmigrated table | `d54e05cd` | done |
 | code review fixes 1-9 | `0c1c6151`, `e638b4d9`, `eee452c2`, `9dbf8826`, `e772bcd7` | done |
+| answers() speed (strtotime, loops, one multisort) | `17e975dc` | done |
 
 `4702e3d6` fixes a stage 4 slip. The new retry-count helper on the job was named `tries()`, which Laravel's queue calls on every job to get its max tries. Every dispatched gateway event then failed with "Call to private method …::tries()". The ReplyLife tests missed it because they call `handle()` directly; the existing `ChatEchoTest` / `SendStatusBatchTest`, which dispatch through HTTP, caught it before the commit of stage 5. The helper is now `tryNumber()`.
 
@@ -339,6 +340,26 @@ G4 and G9 were green from the start. They prove behaviour that stage 3 had alrea
   - Two cheap changes can ship with it: `strtotime` in place of `Carbon::parse` in `answer()` and the old half, and one numeric sort key (`at * 1e7 + id`).
   - Risk: a reply whose `echoed_at` / `confirmed_at` is set after its row was read would keep its first time. The fix would also re-read rows updated in the last few minutes (the `(page_id, sent_at)` range of the last 10 minutes) to cover that.
   - Waiting for a go.
+
+**Decision:** the watermark is not built now; it will be decided after release with production numbers. Only the small changes are built, in `17e975dc`:
+- `ReplyLife::answer()` and the old half of `answers()` use `strtotime` (app timezone, the same value as `Carbon::parse`).
+- `answers()` is plain loops over the rows: no `map` / `filter` / `reject` closures per row, no Collection per group in the switch-day dedupe, and no `array_diff_key` per row.
+- The sender and label of an old echo are looked up once per distinct (app_id, sender), not once per row.
+- The order is one `array_multisort` on three number columns: time, then id (old rows are 0), then the order read. This is the same order as the old two-key `sortBy`.
+- Guard test first: `ReplyLifeReadersTest::test_S_366_G4b…` (order, old rows first within a second, exact unix times, the keys). It was green before the change and is green after.
+
+**Re-timed on the same seed**, procedure as above: a fresh datadir, reseeded in 36.1 s with the same rows, then stopped and the datadir deleted.
+
+| | Before | After |
+|---|---|---|
+| `answers()`, 200 pages × 60 min, first call | 4,801 ms | **640 ms** |
+| `answers()`, warm | 4,018 ms | **675 ms** |
+| `answers()` alone, split run | 3,832 ms | **553 ms** |
+| of which the fetch of 84,971 rows | 266 ms | 289 ms |
+| `answer()` over those rows | 1,098 ms | 185 ms |
+| answers returned | 80,420 | 80,420 |
+
+`answers()` is now under 1 s on this seed, well below the 2 s line. The SQL plans did not change.
 
 ## Suite
 
