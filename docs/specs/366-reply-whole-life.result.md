@@ -1,6 +1,6 @@
-# 366 result: one row per outgoing message (in progress)
+# 366 result: one row per outgoing message
 
-Branch `feat/366-reply-whole-life` from `cfe1b2d6` (live). This file grows per stage; the final version is filled at the end.
+Branch `feat/366-reply-whole-life` from `cfe1b2d6` (live). All six stages are built.
 
 ## Status
 
@@ -8,10 +8,13 @@ Branch `feat/366-reply-whole-life` from `cfe1b2d6` (live). This file grows per s
 |---|---|---|
 | 1 columns + send_status + Botcake error code | `91e7947b` | done |
 | 2 own-bot echo (retries on `chatbot`, 10-minute ladder) | `1b4aff16` | done |
-| 3 other echoes + readers | | next |
-| 4 delivered + seen | | |
-| 5 click | | |
-| 6 display | | |
+| 3 other echoes + readers; mid lookup newest first (review fix) | `b44a5b24` | done |
+| 4 delivered + seen | `bba21938`, fix `4702e3d6` | done |
+| 5 click | `ba636490` | done |
+| 6 display | `342a0b07` | done |
+| fix: delivery/read counted as before on an unmigrated table | `d54e05cd` | done |
+
+`4702e3d6` fixes a stage 4 slip. The new retry-count helper on the job was named `tries()`, which Laravel's queue calls on every job to get its max tries. Every dispatched gateway event then failed with "Call to private method …::tries()". The ReplyLife tests missed it because they call `handle()` directly; the existing `ChatEchoTest` / `SendStatusBatchTest`, which dispatch through HTTP, caught it before the commit of stage 5. The helper is now `tryNumber()`.
 
 ## Stage 1: columns, send_status, Botcake error code
 
@@ -100,6 +103,138 @@ These were green before any code, and they are guards:
 - `B11` (bad ids): the existing `echo_no_id` path already holds.
 - `B3_send_status_retries_stay_on_the_high_queue`: the existing behaviour that must not change.
 
+## Stage 3: other echoes and readers
+
+- **`ChatEchoes::store`:** with `hasLife()`, an echo of any other sender (person, chatbot_builder, other, or no app id) becomes one row through `ReplyLife::echoRow`. Nothing goes to `chatbot_events` any more.
+- **Review fix:** the mid lookup (and, in stage 4, the delivery-by-mids lookup) reads newest first. The new test `test_S_366_B10_the_mid_lookup_reads_the_newest_rows_first…` uses LOOKUP_ROWS + 5 older rows.
+- **`ReplyLife::answersQuery` / `answer`:** one answer per row.
+  - Our reply counts if it is sent or partial AND (echoed OR not via a gateway), at `echoed_at`, else `confirmed_at`, else `sent_at`.
+  - An echo row counts at its echo time; its `app` is the sender, or the stored `app_id` for "other".
+- **`ChatEchoes::answers`:** both places (old `chatbot_events` echoes + `chatbot_replies`), in two queries.
+
+**Red lines** (`ReplyLifeOtherEchoTest`, `ReplyLifeReadersTest` and the new B10 edge; 38 run, 12 failures, 4 errors):
+
+| Test | First failure line |
+|---|---|
+| `…C1…` | `Failed asserting that actual size 0 matches expected size 1.` |
+| `…C2…`, `…C3…`, `…C5…` | `Failed asserting that two arrays are identical.` |
+| `…C4…` | `ErrorException: Undefined array key 0` |
+| `test_S_183_3…` | `Failed asserting that 6 is identical to 4.` |
+| `test_S_183_4…`, `…G6…` | `ErrorException: Undefined array key "doubles"` |
+| `…G5…`, `…G1…`, `…G3_the_thread…`, `test_S_183_6…` | `Failed asserting that two arrays are identical.` / `…are equal.` |
+| `…G8…` | `the customer CBB answered three days ago is not new / Failed asserting that 2 is identical to 1.` |
+| `…G2…` | `Failed asserting that 2 is identical to 1.` (the person row was the AI marker) |
+| `…G10…` | `Error: Call to undefined method App\Services\Chatbot\ReplyLife::answersQuery()` |
+| `…B10_the_mid_lookup_reads_the_newest_rows_first…` | `Failed asserting that null is identical to '2026-12-09 20:00:02'.` |
+
+These were green before the code, and they are guards:
+- `…C6…`: the bot is not paused, as today.
+- `…G3_the_inbox_list_is_as_today…`: the list must not change.
+
+After the code, `G6` first compared a warm build with a cold one (15 vs 7 queries, because the first build reads the schema once). The test now warms up once, then compares 1 pair with 40.
+
+**Inbox list: as today.** The list (last out per customer, the statuses, the failed filter, InboxFilters) reads only `kind IN (send, manual)`, so echo rows never enter it. A customer whose last message is a person's reply still shows our last reply / their message and "waiting" exactly as before; the test compares the whole JSON with and without the person row. "Better" (a person's reply counting as the last message) was not built, because the spec asks only for "as today or better" and it would change `waiting`.
+
+## Stage 4: delivered and seen
+
+- **`HandleGatewayEvent::fields`:**
+  - `watermark`: an int, or a digit string of at most 13 digits, in ms;
+  - `mids`: at most 100 cleaned strings.
+- **Batch:** the allow-list accepts `delivery` and `read`.
+- **`handle()`:** a branch before the echo branch, on any route (S-111.5 rewritten). An unknown page gives `unknown_page`.
+- **`ReplyLife::read` / `delivery`:**
+  - A watermark runs one UPDATE (`watermarkQuery`): page + psid + `sent_at` in [W − 7 d, W] + column null + status sent/partial + kind send/manual/echo + (`confirmed_at` null or ≤ W).
+  - Mids: the rows holding them, newest first, `delivered_at` null only.
+  - Unmatched mids wait `SEND_STATUS_RETRIES` on the `chatbot` queue, then give `delivery_unknown`.
+- **Counts:** `read`, `read_repeat`, `read_unknown`, `read_bad`, and the same for `delivery`, plus `delivery_retry`.
+
+**Red lines** (`ReplyLifeDeliveryReadTest`, 12 run, 11 failures, 1 error):
+- `…E9…`: `Error: Call to undefined method App\Services\Chatbot\ReplyLife::watermarkQuery()`
+- `…E6_a_signed_batch…`: `Expected response status code [200] but received 422.`
+- E1, E3, E7: `Failed asserting that null is identical to '…'`
+- E2, E4, E5, E6, E8, E10, S-111.5: `Failed asserting that two arrays are identical.`
+
+## Stage 5: click
+
+- **Hook:** in `HandleGatewayEvent::handle()`, after the page lookup and before the Botcake-route / bot-off / duplicate returns, for a postback payload or a quick-reply payload. Errors are reported and never stop the chat.
+- **`ReplyLife::click`:**
+  - Rows: `sender = 'bot'`, kind send/manual, status sent/partial, `sent_at` in [tap − 7 d, tap], newest first, 50 rows.
+  - The first row whose content offered exactly the payload is the one; items with `left_out` offered nothing.
+  - It is updated only if `clicked_at` is null. An older row is never tried.
+
+**Red lines** (`ReplyLifeClickTest`, 7 run, 6 failures):
+- F1, F2: `Failed asserting that null is identical to '2026-12-09 19:59:00'.`
+- F3, F4, F5, F7: `Failed asserting that two arrays are identical.`
+- F6 (no offer, nothing set) was green before the code; it is a guard.
+
+## Stage 6: display
+
+- **`ReplyLife::status`:** one Inbox status per outgoing message: `Failed (#code)`, else `Seen`, `Delivered` or `Sent`, plus the click. `title` holds the times, shown on hover.
+- **`ReplyLife::detail`:** the Replies JSON gets `life`, which holds the sender, the error code and only the times the row has: Sent, Confirmed, Echoed, Delivered, Seen, Clicked, Replied (Manila).
+- **Views:**
+  - `inbox.blade.php`: a status line under each outgoing bubble, with the time in `title`. The failed line shows the code.
+  - `replies.blade.php`: "Sender", "Error code" and the times.
+- All text is English.
+
+**Red lines** (`ReplyLifeDisplayTest`, 3 run, 2 failures, 1 error):
+- I1: `Failed asserting that two arrays are identical.`
+- I2: `Failed asserting that null is identical to Array …`
+- I3: `ErrorException: Undefined array key "life"`
+
+The I tests read the thread and Replies JSON and check the view source for the bindings (`x.life.title`, `' · Clicked'`, `['Sender', `). They were not run in a browser.
+
+## Every reader of `chatbot_replies` and of echo rows
+
+### `chatbot_replies`
+
+| Reader | Counts | Change |
+|---|---|---|
+| `BotHealth` 283, 345, 581, 591, 647, 774, 802, 830, 856 | tiles, failed reasons, first replies | none: all filter `kind` (send / send+sheet) |
+| `ChatbotResults` 766 | sequence unsubscribes | none: `sequence_id` not null |
+| `ResultsPieces` 312, 392, 448 | Results, via buckets | none: `kind = send` / ids from it |
+| `ResponseSpeed` 785, 1020, 1407 | speed, sequences | none: `sequence_id` / `kind = send` |
+| `LiveFeed` 265, 338, 342, 411, 420, 719, 722 | Live feed | none: `kind = send` / ids from it |
+| `MissedReplies` 133, 495, 232 | "answered", the floor id | none: `kind = send`; max id is only a floor |
+| `ChatbotSequences` 683 | step sent | none: `kind = send` |
+| `ChatbotTags` 191, 196, 257, 292, 314, 316 | reply credit, `replied_at` | none: `kind IN` / by id / `sequence_id` |
+| `FlowEngine` 662 | previous sends | none: `kind = send` |
+| `FlowRun` 84 | AI marker (max reply id) | **`sender = 'bot'`** |
+| `ForbeastWatch` 1031, 1038, 1344 | failed / skip evidence | none: `kind = send` |
+| `SendStatus::match` | client_ref / near-time match | none: `kind IN (send, manual)` + `via IN` gateways (G2 test) |
+| `RealSendTime` 32, 43, 56, 87 | real send time | none: `via IN` gateways |
+| `GatewayFailover` 372 | claim by client_ref | none |
+| `ChatEchoes::newCustomers` 405 | main-flow double | none: `kind = send` |
+| `InboxFilters` 138 | last status | none: `kind = send` |
+| `Inbox` list 160, 186, 301, 303, 583 | list, last out, statuses, failed | none: `OUT_KINDS` / `kind = send` / failed only (test: as today) |
+| `Inbox::thread` 325 / `merge` | thread | **echo rows shown with their label**; echoed bot rows carry the sender label; `life` added |
+| `ChatbotTabsController::repliesData` 92 | Replies tab | **`sender = 'bot'`** |
+| `ChatbotTabsController::reply` 158 | detail | **`life` added** |
+| `SiteRead\ReplyRows` 61, 75 | signed read API | **`sender = 'bot'`** on both queries |
+| `BotcakeStressPage` 177 | test-page status counts | **`sender = 'bot'`** |
+| `ChatbotFailedReasons` 40 | failed reasons | none: echo rows are never failed |
+| `ChatbotHealSendConfirmations`, `ChatbotRepliesViaBackfill` | repairs | none: `kind IN (send, manual)` |
+| `SendOnBotcake` 32, `SendStatus` 66 | by id | none |
+| New: `ReplyLife` (echo, delivery, read, click), `ChatEchoes::answers` / `latest` / `newCustomers` | the life of a message | all bounded by page + psid (or pages) + a `sent_at` range |
+
+### Echo rows in `chatbot_events` (H4)
+
+During the 30-day overlap, each of these reads both places:
+- `ChatEchoes::answers`, which feeds `build` (Bot Health unanswered, who answered, doubles; ProblemsPanel and the BotHealth banner read its cache);
+- `ChatEchoes::latest`;
+- `ChatEchoes::newCustomers` (the CBB lookback);
+- `ForbeastWatch::echoes`;
+- `Inbox::thread` / `echoes()` (an old echo still labels our reply or shows once).
+
+**Follow-up after the overlap:** remove the `chatbot_events` echo reads in those five places and the `type <> 'echo'` filter in `Inbox::thread`. `ChatEchoes::store`'s old insert stays only as the path for an unmigrated table and can go with them. `BotcakeStressPage` 176 counts only non-echo types. `ChatbotEvents::prune` keeps pruning `chatbot_events` and never touches `chatbot_replies` (G8 test).
+
+## Merge danger
+
+- **Door:** two-way for the code, one-way for the columns. The migration only adds seven columns instantly; they can stay. Reverting the code alone is safe for the rows.
+- **Blast radius:** every chatbot page on both sites. Echoes, send_status, delivery/read and taps all go through the changed job.
+- **A revert after deploy:** the old code would see `kind = echo` rows in the readers that don't filter `kind`: the FlowRun AI marker (max id), the Replies tab list, the signed read API (`ReplyRows`) and the stress-page counts. Everything else filters `kind` and stays correct. The rows themselves stay correct, and echoes would go back to `chatbot_events`.
+- **Deploy order:** the code is safe before the migration (`hasLife()` false = old behaviour, A4). Running the migration switches the new behaviour on.
+- **Production pre-check:** as in stage 1, `TOTAL_ROW_VERSIONS` of `chatbot_replies` must be below 57 on both sites.
+
 ## Rulings
 
 - Ruling: an answered bot row is one with status sent/partial AND (echoed OR not on a gateway route), at echoed_at, else confirmed_at, else sent_at — the reviewer's answer to plan question 1 — cost if wrong: a gateway reply that never left counts as answered.
@@ -108,9 +243,34 @@ These were green before any code, and they are guards:
 - Ruling: `error_code` accepts 1 to 2147483647. A "known" Botcake code is any such number in the answer's `code` fields (`ForbeastWatch::metaCode`), else the first `(#N)` of the error; there is no list of allowed codes — cost if wrong: a rare non-Meta number in parentheses is stored as a code.
 - Ruling: a sent send_status never stores `error_code`, even when the gateway sends one — D3 says a sent status leaves it null — cost if wrong: none known.
 - Ruling: the Botcake echo window is ±120 s around `sent_at`, the same as `Inbox::ECHO_MATCH_SECONDS` — Botcake answers after Meta has sent, so the echo can be slightly before `sent_at` — cost if wrong: a Botcake send recorded more than 2 minutes after Meta sent it gets an extra `botcake` echo row.
+- Ruling: an echo with no app id becomes an `other` row (not the old place) — C2 "an unknown app" — cost if wrong: none; the old code also called it other.
+- Ruling: the Inbox list stays as today (echo rows never enter it) — the spec allows "as today or better", and "better" would change `waiting` — cost if wrong: a person's reply is not shown as the last message in the list (it is in the thread).
+- Ruling: a watermark reaches back 7 days and only rows sent or partial whose `confirmed_at` is null or ≤ W — the reviewer's answer 3 — cost if wrong: a read of a customer silent for over 7 days leaves older replies unseen.
+- Ruling: a delivery's own time is its watermark, else the time it is handled — Meta's delivery carries a watermark — cost if wrong: a mids-only delivery is stamped a few seconds late.
+- Ruling: a tap is matched on any route and before the duplicate check; a second copy keeps the first time (F5) — the page may move to Botcake after the button was sent — cost if wrong: none known.
+- Ruling: a tap compares the payload exactly (no trim or case folding) — F7 — cost if wrong: a designer's payload with leading spaces never matches (the gateway trims the event's).
+- Ruling: the rewritten old cases are new tests in the ReplyLife files. The old tests stay, because they prove the unmigrated path (A4). The cases whose readers never read echoes keep their existing tests — no reader change — cost if wrong: S-183.1b, S-202.1a/.2a/.3a, S-182.1, S-184.2, S-153 and S-155 have no separate new-place test.
 - Ruling: an echo row stores `raw = {"app_id": …}` and, for an unmatched gateway echo, `route` — so the double-reply count and the "Bot (Incepxion)" label work as before — cost if wrong: none to the data, `raw` is otherwise only for failed sends.
 
 ## Suite
+
+**Final: `d54e05cd`** (all six stages and both fixes). Nothing was edited while it ran. One phpunit process per test folder, 6 in parallel.
+- Result: 9,088 tests, 27 failures, 2 errors, 27 skipped.
+- Base `cfe1b2d6`: 9,013 tests, 3 failures, 27 skipped. The branch adds 75 tests (the ReplyLife files).
+
+| Failing in the parallel run | Verdict |
+|---|---|
+| `ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private` | the 3 known base failures |
+| `Chatblast\SpeedMemoryTest` (4), `SpeedPrewarmTest` (11), `SpeedPrecomputedTest` (1), `SpeedSequencesSameTest` (5) | load: the Chatblast folder runs beside five others. Each file passes alone (4/4, 20/20, 9/9, 5/5) |
+| `Chat\VoiceTest` (4) | shared storage disk between folders; passes alone (7/7) |
+| `NightRun\AstraReplayCommandTest::test_S_31_3…` | another process wrote files during its "no file changed" check; passes alone (19/19) |
+
+**What the suite found:**
+- The run before this one, on `342a0b07`, had one real failure from this branch: `ChatbotProviderTest::test_S_111_5…`.
+  - Cause: on a table without the new columns, a `read` with no watermark was counted `read_bad` instead of `read`.
+  - Fix (`d54e05cd`): the delivery/read branch runs only when `hasLife()` is true, so an unmigrated table counts as before (the A4 promise).
+  - It passes in this run.
+- That same run also failed `UnknownMetaCodeTest::test_S_235_2_5…`. It fails the same way on the base code (checked by running it with `app` and `resources` at `cfe1b2d6`), and it passes in this run after the date changed. So it depends on the time of day and is not from this branch.
 
 **After stage 2** (`1b4aff16`, which includes stage 1):
 - Run as one phpunit process per test folder, 6 in parallel.
