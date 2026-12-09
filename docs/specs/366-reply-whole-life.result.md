@@ -13,6 +13,7 @@ Branch `feat/366-reply-whole-life` from `cfe1b2d6` (live). All six stages are bu
 | 5 click | `ba636490` | done |
 | 6 display | `342a0b07` | done |
 | fix: delivery/read counted as before on an unmigrated table | `d54e05cd` | done |
+| code review fixes 1-9 | `0c1c6151`, `e638b4d9`, `eee452c2`, `9dbf8826`, `e772bcd7` | done |
 
 `4702e3d6` fixes a stage 4 slip. The new retry-count helper on the job was named `tries()`, which Laravel's queue calls on every job to get its max tries. Every dispatched gateway event then failed with "Call to private method …::tries()". The ReplyLife tests missed it because they call `handle()` directly; the existing `ChatEchoTest` / `SendStatusBatchTest`, which dispatch through HTTP, caught it before the commit of stage 5. The helper is now `tryNumber()`.
 
@@ -248,11 +249,105 @@ During the 30-day overlap, each of these reads both places:
 - Ruling: a watermark reaches back 7 days and only rows sent or partial whose `confirmed_at` is null or ≤ W — the reviewer's answer 3 — cost if wrong: a read of a customer silent for over 7 days leaves older replies unseen.
 - Ruling: a delivery's own time is its watermark, else the time it is handled — Meta's delivery carries a watermark — cost if wrong: a mids-only delivery is stamped a few seconds late.
 - Ruling: a tap is matched on any route and before the duplicate check; a second copy keeps the first time (F5) — the page may move to Botcake after the button was sent — cost if wrong: none known.
-- Ruling: a tap compares the payload exactly (no trim or case folding) — F7 — cost if wrong: a designer's payload with leading spaces never matches (the gateway trims the event's).
+- Ruling: a tap compares the payload exactly as sent, with no trim or case folding (review fix: the job keeps an untrimmed copy, `tap`, cut to 1000) — F7, F7b — cost if wrong: none known; a payload that differs only in case or spaces is a different button.
 - Ruling: the rewritten old cases are new tests in the ReplyLife files. The old tests stay, because they prove the unmigrated path (A4). The cases whose readers never read echoes keep their existing tests — no reader change — cost if wrong: S-183.1b, S-202.1a/.2a/.3a, S-182.1, S-184.2, S-153 and S-155 have no separate new-place test.
 - Ruling: an echo row stores `raw = {"app_id": …}` and, for an unmatched gateway echo, `route` — so the double-reply count and the "Bot (Incepxion)" label work as before — cost if wrong: none to the data, `raw` is otherwise only for failed sends.
 
+- Ruling: a watermark more than 5 minutes ahead of the server clock is refused, and counted `read_bad` / `delivery_bad` (review fix) — like `ChatEchoes::at`'s sanity bound — cost if wrong: a gateway whose clock runs over 5 minutes fast loses its delivery/read marks.
+- Ruling: a Botcake-route echo with no text matches by placeholder. An item that is a card, gallery or template matches `[Template]`; any other non-text item matches `[Type]` (`[Image]`, `[Video]`, `[File]`, `[Audio]`). A text with buttons that were not left out matches its text or `[Template]` (review fix) — `fields()` keeps the attachment type as sent, and `echoText` makes `[Ucfirst(type)]` — cost if wrong: an echo of a button template that carries other text still becomes a `botcake` echo row after the retries.
+- Ruling: on the switch day, an answer from the new place is dropped when an old `chatbot_events` echo has the same page, customer and app within 120 s (G7, review fix). The old row is kept — the same message seen twice — cost if wrong: two real replies of one app to one customer within 120 s, one stored before and one after the deploy, count once. This only matters for doubles, and only on that day.
+
+## Code review fixes
+
+| # | Fix | Commit | Test |
+|---|---|---|---|
+| 1 | `ReplyRows` bounds query: no `sender` filter (keeps the covering index); the page query keeps it | `0c1c6151` | `ReplyLifeReadersTest::…G1b…` |
+| 2 | CBB 7-day lookback on `chatbot_replies` names `chatbot_replies_page_id_psid_sent_at_index`, falling back without the name when it is missing (`ReplyRows::noIndex`) | `0c1c6151` | `…G8b…` |
+| 3 | FlowRun AI marker: `orderByDesc('id')->value('id')` with the sender filter | `0c1c6151` | `…G2b…` |
+| 4 | Watermark more than 5 minutes ahead: `<type>_bad` | `e638b4d9` | `ReplyLifeDeliveryReadTest::…E7b…` |
+| 5 | Watermark: select the ids through the (page_id, psid, sent_at) index, then `UPDATE … WHERE id IN (…) AND col IS NULL` (chunks of 500) | `e638b4d9` | `…E9b…` |
+| 6 | Tap payload matched untrimmed (1000 cap) | `e638b4d9` | `ReplyLifeClickTest::…F7b…` |
+| 7 | Botcake-route placeholders for templates and attachments | `eee452c2` | `ReplyLifeOwnEchoTest::…B9b…` (7 cases) |
+| 8 | The Failed status shows its time on hover | `9dbf8826` | `ReplyLifeDisplayTest::…I1…` |
+| 9 | Missing cases: G4, G7 (dedupe built, it was cheap: one in-memory pass), G9 | `e772bcd7` | see the case map |
+
+**Red lines of the fixes** (each written before its code):
+- G1b: `a non-indexed column in the bounds query costs one primary-key read per row of the day`
+- G8b: `Failed asserting that false is true.` (no named index)
+- G2b: `…'select max("id") as aggregate …' matches PCRE pattern …`
+- E7b: `Failed asserting that two arrays are identical.`
+- E9b: `no range in the UPDATE: no gap locks on the reply path`
+- F7b: `Failed asserting that two arrays are identical.`
+- B9b: 6 cases (`text with buttons`, `card`, `gallery`, `video`, `file`, `audio`) `Failed asserting that null is identical to '2026-12-09 20:00:02'.` The text-with-buttons-carrying-its-text case was green before the code.
+- I1: `Failed asserting that two arrays are identical.` (no time on Failed)
+- G7: `-7001 => 2, +7001 => 3`
+
+G4 and G9 were green from the start. They prove behaviour that stage 3 had already built.
+
+## Case map (cases with no test named after them)
+
+| Case | Proved by |
+|---|---|
+| C7 (other-sender rows never counted as bot replies) | `ReplyLifeReadersTest::…G1…`, `…G1b…` (Replies tab, read API), `…G2…` (AI marker, send_status match), `…G9…` (counts by kind) |
+| E11 (Botcake route: delivery and read applied) | `ReplyLifeDeliveryReadTest::test_S_111_5_on_a_botcake_page_a_message_only_counts_and_delivery_and_read_are_applied` |
+| G4 | `ReplyLifeReadersTest::test_S_366_G4…` plus `test_S_183_3…`, `test_S_183_4…`, `test_S_183_6…` |
+| G7 | `ReplyLifeReadersTest::test_S_366_G7…` |
+| G9 | `ReplyLifeReadersTest::test_S_366_G9…` (BotHealth daily counts grouped by kind) |
+| H1 (same columns and behaviour on both sites) | the same migration and code on `release/incx-366` and the same ReplyLife tests passing there (see "Incepxion port") |
+| H3 (English text) | `ReplyLifeDisplayTest::…I1…`, `…I2…`, `…I3…` assert the exact English labels; no Tagalog string was added to a view |
+| H4 (remaining `chatbot_events` echo readers) | this result, "Echo rows in `chatbot_events` (H4)" |
+
+## MySQL plans (G10 / E9), review item 10
+
+**Setup:**
+- A throwaway `mysqld` 8.0.42 from the local install, the same way as stage 1: `--no-defaults`, datadir in the session scratchpad, 127.0.0.1:3399, X protocol, shared memory and named pipe off, 1 GB buffer pool.
+- The schema comes from the app's own migrations (`migrateReplies()` + the 366 migration) on that connection, from a scratch PHPUnit file that is not committed. Every statement measured is the SQL the code itself builds, captured with `DB::listen` and re-run under `EXPLAIN ANALYZE` (updates under `EXPLAIN FORMAT=TREE`).
+- Seed: 1,000,000 `chatbot_replies` rows in 36.6 s.
+  - 90,001 in the last 70 minutes and 910,000 over the 29.5 days before, across 200 pages and 50,000 customers.
+  - 5 % are echo rows (person / chatbot_builder); half go via forbeast with mids and 90 % echoed, half via botcake; 1 in 17 failed.
+- Plus 300,000 `chatbot_events` rows: 20,000 in the last 70 minutes, 8/9 of them echoes.
+- `ANALYZE TABLE` before measuring. The server was stopped ("Shutdown complete") and the datadir deleted. MySQL80 was not touched.
+
+| Statement | Plan | Rows | SQL time |
+|---|---|---|---|
+| `answersQuery`, 200 pages, 60 min (Bot Health window) | index range scan on `chatbot_replies_page_id_sent_at_index`, 200 ranges | 84,971 | 126–134 ms in the plan, 256–334 ms with fetch |
+| old half of `answers()` (`chatbot_events`, type echo) | range scan on `chatbot_events_type_created_at_index` | about 15k | 34–60 ms |
+| CBB lookback, one page, 200 psids, 7 days (`chatbot_replies`, named index) | range scan on `chatbot_replies_page_id_psid_sent_at_index`, 200 ranges | 0 | 1.95 ms |
+| CBB lookback, old place (`chatbot_events`, named index) | range scan on `chatbot_events_page_id_psid_created_at_index` | 0 | 2.24 ms |
+| Watermark select (read) | range scan on `chatbot_replies_page_id_psid_sent_at_index` (page, psid, 7 days) | 7 | 0.37 ms |
+| Read end to end | the select above, then `UPDATE … WHERE id IN (7 ids) AND seen_at IS NULL` | 7 | 0.44 + 1.64 ms |
+| Delivery by mids | the same index, reverse (newest first), limit 200 | 3 | 0.44 ms |
+| Click lookup | the same index, reverse, limit 50; then `UPDATE … WHERE id = ? AND clicked_at IS NULL` | 7 | 0.41 + 0.75 ms |
+| ReplyRows bounds, 200 pages, one day | **covering** index range scan on `chatbot_replies_page_id_sent_at_index` (no PK lookups after fix 1) | 114,215 | 27.8 ms |
+| ReplyRows page, 200 pages | PRIMARY range (reverse), limit 101 | 107 | 1.88 ms |
+| ReplyRows bounds, all pages | covering index skip scan | 114,215 | 24.6 ms |
+| ReplyRows page, all pages | PRIMARY range (reverse), limit 101 | 107 | 0.88 ms |
+| FlowRun AI marker | `chatbot_replies_psid_index` lookup (reverse), limit 1 | 1 | 0.59 ms |
+
+**`answers()` is heavy: 3.8–4.8 s wall for 200 pages × 60 minutes. Proposal below, not built.**
+- The SQL is only about 0.3 s of that. The rest is PHP over about 100k rows.
+- Measured parts:
+  - the fetch: 266 ms;
+  - `ReplyLife::answer()` over 84,971 rows: 1,098 ms;
+  - the rest of `answers()` (the old half's `json_decode` + `Carbon::parse`, the switch-day dedupe and the two-key `sortBy` over 80k items): about 2.4 s;
+  - for scale, one `Carbon::parse` per row costs 1,610 ms per 85k rows, while `strtotime` costs 53 ms.
+- The base code had the same shape on the old place: one `chatbot_events` echo per sent message, each decoded and parsed. So this cost is not new in kind. But the new place feeds every bot reply of the hour into it.
+- **Proposed fix (per-minute id watermark), not built:**
+  - `build()` keeps, in the warm cache, the answers it already read together with the highest `chatbot_replies.id` and `chatbot_events.id` it saw.
+  - Each minute it reads only `id > last` (the primary key, a few hundred rows per minute) and drops entries older than the window.
+  - The per-minute PHP work then falls from about 100k rows to about 1.5k.
+  - Two cheap changes can ship with it: `strtotime` in place of `Carbon::parse` in `answer()` and the old half, and one numeric sort key (`at * 1e7 + id`).
+  - Risk: a reply whose `echoed_at` / `confirmed_at` is set after its row was read would keep its first time. The fix would also re-read rows updated in the last few minutes (the `(page_id, sent_at)` range of the last 10 minutes) to cover that.
+  - Waiting for a go.
+
 ## Suite
+
+**After the review fixes: `e772bcd7`.** Nothing was edited while it ran. One phpunit process per test folder, 6 in parallel.
+- Result: 9,104 tests, 24 failures, 2 errors, 27 skipped.
+- Base `cfe1b2d6`: 9,013 tests, 3 failures. The branch adds 91 tests.
+- 3 failures are the known base ones: ExampleTest, ItemTableFitScriptTest, SharedPagesBasePinTest `/owner/private`.
+- The other 23 are the parallel set seen before: SpeedMemoryTest, SpeedPrewarmTest, SpeedPrecomputedTest, SpeedSequencesSameTest, VoiceTest, AstraReplayCommandTest. Each file was run alone on this commit and passed: 4/4, 20/20, 9/9, 5/5, 7/7, 19/19.
+- No failure comes from this branch.
 
 **Final: `d54e05cd`** (all six stages and both fixes). Nothing was edited while it ran. One phpunit process per test folder, 6 in parallel.
 - Result: 9,088 tests, 27 failures, 2 errors, 27 skipped.
