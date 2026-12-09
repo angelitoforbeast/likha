@@ -287,4 +287,38 @@ class ReplyLifeOwnEchoTest extends ChatblastTestCase
         $this->assertSame('bot', $r->sender);
         $this->assertSame(1, $this->replies());
     }
+
+    public static function nonTextItems(): array
+    {
+        $buttons = [['title' => 'Oo', 'type' => 'postback', 'payload' => 'YES']];
+
+        return [
+            'text with buttons (button template)' => [['type' => 'text', 'text' => 'Pili po', 'buttons' => $buttons], 'template'],
+            'card' => [['type' => 'card', 'title' => 'Promo', 'buttons' => $buttons], 'template'],
+            'gallery' => [['type' => 'gallery', 'cards' => [['title' => 'A']]], 'template'],
+            'video' => [['type' => 'video', 'url' => 'https://x.test/a.mp4'], 'video'],
+            'file' => [['type' => 'file', 'url' => 'https://x.test/a.pdf'], 'file'],
+            'audio' => [['type' => 'audio', 'url' => 'https://x.test/a.mp3'], 'audio'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('nonTextItems')]
+    public function test_S_366_B9b_a_botcake_echo_of_a_template_or_attachment_matches_its_reply_by_the_placeholder(array $item, string $type): void
+    {
+        $id = $this->botcakeReply([$item]);
+
+        $this->handleEvent(self::echo('m_b9b_' . $type, self::BOTCAKE, '', '2026-12-09 20:00:02', attachments: [['type' => $type, 'url' => null]]));
+
+        $this->assertSame('2026-12-09 20:00:02', $this->row($id)->echoed_at);
+        $this->assertSame([1, []], [$this->replies(), $this->retries()]);
+    }
+
+    public function test_S_366_B9b_a_text_with_buttons_still_matches_when_the_echo_carries_its_text(): void
+    {
+        $id = $this->botcakeReply([['type' => 'text', 'text' => 'Pili po', 'buttons' => [['title' => 'Oo', 'type' => 'postback', 'payload' => 'YES']]]]);
+
+        $this->handleEvent(self::echo('m_b9b_text', self::BOTCAKE, 'Pili po', '2026-12-09 20:00:02'));
+
+        $this->assertSame('2026-12-09 20:00:02', $this->row($id)->echoed_at);
+    }
 }
