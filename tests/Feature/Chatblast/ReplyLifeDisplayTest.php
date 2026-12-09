@@ -41,11 +41,12 @@ class ReplyLifeDisplayTest extends ChatblastTestCase
 
         $this->assertSame(['Failed (#551)', 'Sent', 'Delivered', 'Seen'], $out->pluck('life.label')->all());
         $this->assertSame([false, false, false, true], $out->map(fn ($x) => $x['life']['clicked'] !== null)->all());
-        $this->assertSame(['Sent 2026-12-09 19:51:02', 'Delivered 2026-12-09 19:52:03', 'Seen 2026-12-09 19:54:00 · Clicked 2026-12-09 19:55:00'],
-            $out->slice(1)->pluck('life.title')->values()->all());
+        $this->assertSame(['Failed 2026-12-09 19:50:00', 'Sent 2026-12-09 19:51:02', 'Delivered 2026-12-09 19:52:03', 'Seen 2026-12-09 19:54:00 · Clicked 2026-12-09 19:55:00'],
+            $out->pluck('life.title')->all());
         $view = file_get_contents(resource_path('views/chatbot/inbox.blade.php'));
         $this->assertStringContainsString("x.life.title", $view);
         $this->assertStringContainsString("' · Clicked'", $view);
+        $this->assertStringContainsString("title: x.life ? x.life.title : ''", $view, 'the failed line shows its time on hover too');
     }
 
     public function test_S_366_I2_the_replies_detail_shows_the_sender_the_error_code_and_every_time(): void

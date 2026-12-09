@@ -89,7 +89,7 @@ class ReplyLife
         if ($r->status === 'failed') {
             $code = $r->error_code ?? null;
 
-            return ['label' => 'Failed' . ($code !== null ? ' (#' . (int) $code . ')' : ''), 'title' => 'Failed', 'clicked' => null];
+            return ['label' => 'Failed' . ($code !== null ? ' (#' . (int) $code . ')' : ''), 'title' => 'Failed ' . $t($r->confirmed_at ?? $r->sent_at), 'clicked' => null];
         }
         if (!in_array($r->status, SendStatus::DELIVERED, true)) return null;
         [$label, $at] = match (true) {
