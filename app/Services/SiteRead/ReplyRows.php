@@ -60,6 +60,8 @@ final class ReplyRows
 
         $range = fn (bool $named) => DB::table('chatbot_replies')->when($named, fn ($w) => $w->forceIndex(self::PAGE_INDEX))
             ->selectRaw('MIN(id) AS lo, MAX(id) AS hi')->where('sent_at', '>=', $day)->where('sent_at', '<', $next)
+            // Spec 366: our own sends only (the rows of other senders are not replies of the bot).
+            ->when(ChatbotReply::hasLife(), fn ($w) => $w->where('sender', 'bot'))
             ->when($ids !== null, fn ($w) => $w->whereIn('page_id', $ids));
         try {
             $bounds = self::run($range($ids !== null), $left())[0] ?? null;
@@ -75,6 +77,7 @@ final class ReplyRows
         $q = DB::table('chatbot_replies')->select($columns)
             ->whereBetween('id', [(int) $bounds->lo, (int) $bounds->hi])
             ->where('sent_at', '>=', $day)->where('sent_at', '<', $next)
+            ->when(ChatbotReply::hasLife(), fn ($w) => $w->where('sender', 'bot'))
             ->when($ids !== null, fn ($w) => $w->whereIn('page_id', $ids))
             ->when($status !== null, fn ($w) => $w->where('status', $status))
             ->when($upper !== null, fn ($w) => $w->where('id', '<=', $upper))

@@ -79,7 +79,8 @@ class FlowRun
             return;
         }
         $chat = $this->chatId ?? (int) BotcakeChat::active()->where('page_id', $this->pageId)->where('psid', (string) $this->fields->psid)->max('id');
-        $reply = (int) ChatbotReply::where('page_id', $this->fields->pageId)->where('psid', $this->fields->psid)->max('id');
+        // Spec 366: our own sends only; a person's or another app's row is not a send of this bot.
+        $reply = (int) ChatbotReply::where('page_id', $this->fields->pageId)->where('psid', $this->fields->psid)->when(ChatbotReply::hasLife(), fn ($w) => $w->where('sender', 'bot'))->max('id');
         $this->fields->set(CustomerFields::AI_SINCE, json_encode(['at' => now()->toIso8601String(), 'chat' => $chat, 'reply' => $reply]));
     }
 
