@@ -6659,3 +6659,41 @@ test runs once for the likha site and once for incepxion.
 |------|------|---------------------|------|----------|
 | S-357.4.1 | negative | The existing signed APIs answer as in the sample recorded on 3b62b709; each side refuses the other's signature; other methods → 405 | `SiteReadIsolationTest`, `SiteReadLimitsTest::test_357_11_*` | 2026-12-05 pass |
 | S-357.4.2 | happy | Nav: this site's live active rows, 200 at most, unsafe paths left out | `SiteReadNavTest` | 2026-12-05 pass |
+
+## Slice 366 – One row per outgoing message
+
+Spec `docs/specs/366-reply-whole-life.md`. Tests in `tests/Feature/Chatblast/ReplyLife*Test.php`. "Last run" is the developer run of 2026-12-09 on `d54e05cd`; the reviewer's run replaces it.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-366.A1 | happy | After the migration old rows read `sender = 'bot'`, the other six columns null, values and count unchanged | `ReplyLifeColumnsTest::test_S_366_A1…` | 2026-12-09 pass |
+| S-366.A2 | negative | Running again or after a half-applied run adds no duplicate column and does not fail | `…A2…` | 2026-12-09 pass |
+| S-366.A3 | edge | One `ALTER … ALGORITHM=INSTANT`, no index, no UPDATE; 1M rows on MySQL 8.0.42 in 0.111 s | `…A3…` + result | 2026-12-09 pass |
+| S-366.A4 | edge | Before the migration send_status, echoes and Botcake sends work as before and write no new column | `…A4…` | 2026-12-09 pass |
+| S-366.A5 | edge | Every send of the app stores `sender = 'bot'`; `message_ids` is a JSON list of strings | `…A5…` | 2026-12-09 pass |
+| S-366.B1–B11 | mixed | An echo of our own send sets `echoed_at` (gateway by mid, newest rows first; Botcake by text hash ±120 s), adds no row; waits on the `chatbot` queue (5, 15, 40, 60, 120, 180, 180 s), then becomes one echo row | `ReplyLifeOwnEchoTest` (21 tests) | 2026-12-09 pass |
+| S-366.C1–C6 | mixed | A person, Chatbot Builder, unknown-app or unmatched Botcake echo becomes one `kind = echo` row with its sender; once per mid; full text; the bot is not paused | `ReplyLifeOtherEchoTest` | 2026-12-09 pass |
+| S-366.D1–D7 | mixed | send_status keeps `message_ids` (≤ 20 strings ≤ 191) and `error_code` (failed/partial, 1–2147483647); a repeat changes neither; a Botcake failure keeps a known code | `ReplyLifeSendStatusTest`, `ReplyLifeOwnEchoTest::…D7…` | 2026-12-09 pass |
+| S-366.E1–E11 | mixed | delivery (mids, else watermark) and read set `delivered_at` / `seen_at` once on rows sent at or before W (confirmed at or before W), status sent/partial; batches accepted; unmatched mids retry on `chatbot` | `ReplyLifeDeliveryReadTest` | 2026-12-09 pass |
+| S-366.F1–F7 | mixed | A postback or quick-reply tap marks the newest bot reply sent before it that offered exactly that payload, once | `ReplyLifeClickTest` | 2026-12-09 pass |
+| S-366.G1–G10 | mixed | Health, double reply, latest, Forbeast evidence, CBB lookback, Replies tab, read API, AI marker, send_status match and the Inbox read both places with the same numbers; the Inbox list is as today | `ReplyLifeReadersTest` | 2026-12-09 pass |
+| S-366.H1–H4 | edge | Same code on both sites; incepxionbot echoes mark `echoed_at`; English text; remaining `chatbot_events` echo readers listed in the result | `ReplyLifeOwnEchoTest::…H2…`, result | 2026-12-09 pass |
+| S-366.I1–I3 | mixed | The Inbox shows one status per message (Failed with code, Sent, Delivered, Seen) and Clicked, time on hover; Replies detail shows sender, error code and every time; nothing guessed | `ReplyLifeDisplayTest` | 2026-12-09 pass |
+
+### Rewritten for the new place (numbers kept)
+
+The original rows above stay true on a table without the 366 columns (S-366.A4); these are the same cases once it is migrated.
+
+| Case | Given / When / Then (new place) | Test | Last run |
+|------|---------------------------------|------|----------|
+| S-183.1, .1c | A Botcake-app echo of our reply marks it; any other echo is one row with its sender ("other" for an unknown app), full text | `ReplyLifeOwnEchoTest::…B2…`, `ReplyLifeOtherEchoTest::…C2/C4…` | 2026-12-09 pass |
+| S-183.2 | A person echo is a "Person" row and the bot is not paused | `ReplyLifeOtherEchoTest::…C6…`, `ReplyLifeReadersTest::…G3…` | 2026-12-09 pass |
+| S-183.3 | Unanswered counts our echoed or non-gateway replies and echo rows (old echo rows too); an unechoed gateway reply is not an answer | `ReplyLifeReadersTest::test_S_183_3…` | 2026-12-09 pass |
+| S-183.4 | A double reply from two senders within 60 s counts from reply rows and echo rows | `ReplyLifeReadersTest::test_S_183_4…` | 2026-12-09 pass |
+| S-183.6 | Forbeast evidence leaves out customers answered in either place | `ReplyLifeReadersTest::test_S_183_6…` | 2026-12-09 pass |
+| S-202.5a | The health build's query count is the same for 1 and 40 pairs | `ReplyLifeReadersTest::…G6…` | 2026-12-09 pass |
+| S-156.1, S-163.1 | send_status confirms as before and also keeps the mids; a repeat changes nothing | `ReplyLifeSendStatusTest::…D1/D4…` | 2026-12-09 pass |
+| S-149.24 | Every reply row of the app also has `sender = 'bot'` | `ReplyLifeColumnsTest::…A5…` | 2026-12-09 pass |
+| S-074.x, S-149.25, S-117.14 | The thread shows other senders once with their label, our reply as "Bot · via …" with no duplicate; the list is as today | `ReplyLifeReadersTest::…G3…` (two tests) | 2026-12-09 pass |
+| S-111.5 | On a Botcake page a message only counts; delivery and read are applied | `ReplyLifeDeliveryReadTest::test_S_111_5…` | 2026-12-09 pass |
+| S-183.1b, S-202.1a/.2a/.3a, S-182.1, S-184.2, S-153, S-155 | Readers that never read echo rows, or read them only through the health cache rewritten above: their existing tests apply unchanged | existing tests (full suite) | 2026-12-09 pass |
