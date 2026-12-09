@@ -384,3 +384,31 @@ G4 and G9 were green from the start. They prove behaviour that stage 3 had alrea
 - Base `cfe1b2d6`, from the 365 result on the same tree: 9,013 tests, 3 failures (the three known ones above), 27 skipped.
 - The branch adds 35 tests and no new failure.
 - My own base run and the separate stage-1-only run were started in this worktree. They were stopped because the files changed under them while I worked on stage 2, which made them invalid. Only the stage-2 run counts.
+
+## Incepxion port
+
+**Branch:** `release/incx-366` in `C:\mira\mira\projects\likha-incx-366`, cut from `origin/release/incx-b31` (`3e4e1dc6`, Incepxion live). `vendor` is a real copy from this worktree.
+
+**Cherry-picks:** all 18 commits of `cfe1b2d6..435a169a` were applied in order. **There were no conflicts.**
+- After the picks, only two of the files this branch touches differ between the two branches, and only in lines the Incepxion line already had:
+  - `app/Services/Chatbot/FlowRun.php`: Incepxion has no `encodeWait` property; the 366 marker change applies the same way;
+  - `qa/stories.md`: Incepxion's own story rows; the slice 366 section is the same.
+- Every other 366 file is byte-identical on both branches.
+- The migration is the same file, so H1 holds: same columns, defaults and behaviour.
+- This "Incepxion port" section was then added on the Likha branch and picked onto the port as one more commit.
+
+**Tests on the port:**
+- ReplyLife: 91 tests, all pass.
+- Full suite, 6 folders in parallel, nothing edited during the runs:
+
+| Run | Tests | Failures | Errors | Skipped |
+|---|---|---|---|---|
+| base `3e4e1dc6` (run first in that worktree) | 8,946 | 4 | 69 | 27 |
+| port `release/incx-366` | 9,037 (+91) | 26 | 166 | 27 |
+
+**What the extra failures on the port are:**
+- `Chatblast\Speed*` (19), `Chat\VoiceTest` (2) and `Chat\MessagesTest` (1) are the known parallel set. Each passes alone on the port: 4/4, 20/20, 9/9, 5/5, 7/7, 12/12.
+- `CopyValuesScreenTest` (87), `PagesScreenTest`, `PagesScreenPartsTest` and `PagesScreenFixesTest` all error with `tempnam(): file created in the system's temporary directory`. This is not the code. PHP's temp folder (`C:/Users/Forbeast/.config/herd/tmp`) now holds 65,535 `scr*.tmp` files, and Windows `GetTempFileName` allows at most 65,535 names per prefix. The base run already hit it partway through; that is where its 69 errors are.
+  - `PagesScreenTest` now fails the same way in the Likha worktree too.
+  - The files are leftovers of `PagesScreenTestCase` runs (it appends an extension to the `tempnam` name and never deletes the original). Clearing them fixes the screen tests. I did not delete them: they are outside both worktrees.
+- No failure on the port comes from 366.
