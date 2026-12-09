@@ -40,6 +40,13 @@ class SendStatus
         $set = ['confirmed_status' => $status, 'confirmed_at' => ($status === 'failed' ? null : self::time($s['sent_at'])) ?? now()->format('Y-m-d H:i:s')];
         if ($status !== 'sent') $set += ['status' => $status, 'error' => mb_substr(self::error($s), 0, 255)];
         if ($reply->client_ref === null && $s['client_ref'] !== null && $s['client_ref'] !== '') $set['client_ref'] = $s['client_ref'];
+        // Spec 366: in the same once-only update, so a repeat changes neither.
+        if (ChatbotReply::hasLife()) {
+            $ids = ReplyLife::messageIds($s['message_ids'] ?? null);
+            if ($ids !== null) $set['message_ids'] = json_encode($ids, JSON_UNESCAPED_UNICODE);
+            $errorCode = $status !== 'sent' ? ReplyLife::errorCode($s['error_code'] ?? null) : null;
+            if ($errorCode !== null) $set['error_code'] = $errorCode;
+        }
 
         if (DB::table('chatbot_replies')->where('id', $reply->id)->whereNull('confirmed_status')->update($set) !== 1) return 'send_status_repeat';
         // Walang naihatid sa customer: kung ang padala ay ang tanong na hinihintay pa ang sagot, itatanong ulit.

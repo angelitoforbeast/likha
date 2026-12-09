@@ -12,9 +12,30 @@ class ChatbotReply extends Model
 
     protected $fillable = ['page_id', 'psid', 'chat_id', 'flow_id', 'node_id', 'user_id', 'kind', 'content', 'status', 'error', 'raw', 'http', 'sent_at',
         'flow_version_id', 'sequence_id', 'sequence_step', 'ad_id', 'tags', 'replied_at', 'reply_seconds', 'via',
-        'client_ref', 'confirmed_at', 'confirmed_status', 'route'];
+        'client_ref', 'confirmed_at', 'confirmed_status', 'route', 'sender', 'message_ids', 'echoed_at', 'delivered_at', 'seen_at', 'clicked_at', 'error_code'];
 
-    protected $casts = ['content' => 'array', 'sent_at' => 'datetime', 'tags' => 'array', 'replied_at' => 'datetime', 'confirmed_at' => 'datetime'];
+    protected $casts = ['content' => 'array', 'sent_at' => 'datetime', 'tags' => 'array', 'replied_at' => 'datetime', 'confirmed_at' => 'datetime',
+        'message_ids' => 'array', 'echoed_at' => 'datetime', 'delivered_at' => 'datetime', 'seen_at' => 'datetime', 'clicked_at' => 'datetime'];
+
+    /** The life columns (spec 366): who sent the message and what happened to it after the send. */
+    public const LIFE = ['sender', 'message_ids', 'echoed_at', 'delivered_at', 'seen_at', 'clicked_at', 'error_code'];
+
+    /** @var array{0: \WeakReference, 1: bool}|null */
+    private static ?array $hasLife = null;
+
+    /**
+     * Are the life columns there? Before the migration nothing is written to them and nothing reads them, so the new code
+     * behaves as the old one. One look per app.
+     */
+    public static function hasLife(): bool
+    {
+        if (self::$hasLife === null || self::$hasLife[0]->get() !== app()) {
+            $columns = Schema::hasTable('chatbot_replies') ? Schema::getColumnListing('chatbot_replies') : [];
+            self::$hasLife = [\WeakReference::create(app()), !array_diff(self::LIFE, $columns)];
+        }
+
+        return self::$hasLife[1];
+    }
 
     /** @var array{0: \WeakReference, 1: bool}|null [ang app na tumingin, may column] */
     private static ?array $hasRaw = null;

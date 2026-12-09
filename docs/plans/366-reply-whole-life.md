@@ -242,7 +242,17 @@ The query count is fixed: one query per source, regardless of pairs (G6). Bot He
 - The batch envelope accepts `delivery` and `read`, the same as send_status and echoes ("same envelope").
 - The Replies tab and the signed read API hide echo rows (G1: same numbers). The Inbox thread is where they are seen.
 
-## 9. Open questions for the reviewer
+## 9. Questions and the reviewer's answers
+
+**Answers (approved plan):**
+- **A1:** as recommended. A bot row counts as answered only when status is sent/partial AND (echoed OR not on a gateway route); time = echoed_at, else confirmed_at, else sent_at.
+- **A2:** no deletes. (a) Every retry of echo and delivery events goes to the `chatbot` queue (`RunChatbotFlow::QUEUE`), never `chatbot-high`, so waiting echoes never delay customer replies; send_status retries stay where they are. (b) Echoes get their own ladder of about 10 minutes (5, 15, 40, 60, 120, 180, 180 s); only after it does B4 make a row. A test checks that a retried echo job is on `chatbot`. Once the gateway sets `metadata = client_ref` (a later change), echoes match on arrival through the client_ref index and these retries become rare.
+- **A3:** as recommended. `COALESCE(confirmed_at, sent_at) <= W`, index range on `sent_at` [W − 7 d, W], status sent/partial only, kind send/manual/echo.
+- **A4:** a throwaway `mysqld` from the same install with `--initialize-insecure`, a scratch datadir, port 3399, bound to 127.0.0.1 only; the MySQL80 service is not touched; stopped and the datadir deleted afterwards.
+- **Inbox list:** the list (last out per customer, statuses, failed filter, InboxFilters) must behave as today or better, stated in the result, with a test where a person echo row is the customer's last message.
+- **Merge danger (PR body):** a code revert after deploy lets the old code see `kind = echo` rows in the readers without a kind filter (FlowRun max id, Replies tab, ReplyRows, stress page); the rows stay correct otherwise.
+
+**The questions as asked:**
 
 1. **Answered time of an unconfirmed gateway reply.**
    - The issue: G4 says "echoed_at, else confirmed_at, else sent_at". Today the echo-based checks (Bot Health unanswered and doubles, ForbeastWatch evidence) count only replies that Meta actually echoed.

@@ -13,6 +13,7 @@ use App\Services\Chatbot\CommentReplies;
 use App\Services\Chatbot\CustomerReach;
 use App\Services\Chatbot\ForbeastWatch;
 use App\Services\Chatbot\Gateways;
+use App\Services\Chatbot\ReplyLife;
 use App\Services\Chatbot\SendStatus;
 use App\Services\PageSettings;
 use Illuminate\Bus\Queueable;
@@ -87,7 +88,9 @@ class HandleGatewayEvent implements ShouldQueue
             'sent_at' => $s($d['sent_at'] ?? null, 40), 'message_count' => $int($d['message_count'] ?? null), 'sent_count' => $int($d['sent_count'] ?? null),
             'error_code' => $int($d['error_code'] ?? null), 'error_subcode' => $int($d['error_subcode'] ?? null), 'error' => $s($d['error'] ?? null, 500),
             // Spec 324: Meta's explanation when the gateway sends it (data; GatewayFailover keeps it cut and masked).
-            'message' => $s($d['message'] ?? null, 500)];
+            'message' => $s($d['message'] ?? null, 500),
+            // Spec 366: the Meta ids of the sent messages, for the echo, delivery and read of each one.
+            'message_ids' => ReplyLife::messageIds($d['message_ids'] ?? null)];
     }
 
     /**
