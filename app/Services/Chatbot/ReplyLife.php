@@ -22,7 +22,7 @@ class ReplyLife
      * ones, at most MAX_IDS. null = none.
      * @return list<string>|null
      */
-    public static function messageIds(mixed $ids): ?array
+    public static function messageIds(mixed $ids, int $max = self::MAX_IDS): ?array
     {
         if (!is_array($ids)) return null;
         $out = [];
@@ -31,10 +31,84 @@ class ReplyLife
             $id = trim(mb_scrub($id, 'UTF-8'));
             if ($id === '' || mb_strlen($id) > self::MAX_ID_LENGTH) continue;
             $out[] = $id;
-            if (count($out) === self::MAX_IDS) break;
+            if (count($out) === $max) break;
         }
 
         return $out ?: null;
+    }
+
+    /** The mids of a delivery event: the same cleaning, at most 100 (the caller cuts the list first). */
+    public static function mids(array $ids): ?array
+    {
+        return self::messageIds($ids, 100);
+    }
+
+    /** How far back a watermark reaches: a delivery or read is about the customer's recent messages. */
+    public const WATERMARK_DAYS = 7;
+
+    /** Meta's watermark (ms) as app time, cut to the second like sent_at. */
+    private static function watermark(int $ms): \Carbon\Carbon
+    {
+        return \Carbon\Carbon::createFromTimestampMs($ms)->setTimezone(config('app.timezone'))->startOfSecond();
+    }
+
+    /**
+     * The rows a watermark reaches: this customer on this page, sent in [W − WATERMARK_DAYS, W] (the (page_id, psid,
+     * sent_at) index), the column still null, messages that reached Meta (sent or partial; ours, or another sender's echo
+     * row) and, for a gateway reply, confirmed at or before W (accepted before W but sent after it is not delivered yet).
+     */
+    public static function watermarkQuery(int $pageId, int $psid, string $column, \Carbon\Carbon $w)
+    {
+        $at = $w->format('Y-m-d H:i:s');
+
+        return DB::table('chatbot_replies')->where('page_id', $pageId)->where('psid', $psid)
+            ->whereBetween('sent_at', [$w->copy()->subDays(self::WATERMARK_DAYS)->format('Y-m-d H:i:s'), $at])
+            ->whereNull($column)->whereIn('status', SendStatus::DELIVERED)->whereIn('kind', ['send', 'manual', 'echo'])
+            ->where(fn ($q) => $q->whereNull('confirmed_at')->orWhere('confirmed_at', '<=', $at));
+    }
+
+    /** @return string what to count: read, read_repeat, read_unknown or read_bad */
+    public static function read(array $e): string
+    {
+        return self::byWatermark($e, 'seen_at', 'read');
+    }
+
+    /**
+     * A delivery: with mids, the rows holding them (newest first, like the echo), else the watermark. Mids that match no
+     * row yet: NOT_YET (HandleGatewayEvent waits like send_status), on the last try delivery_unknown.
+     * @return string delivery, delivery_repeat, delivery_unknown, delivery_bad or NOT_YET
+     */
+    public static function delivery(array $e, bool $final): string
+    {
+        $mids = $e['mids'] ?? null;
+        if (!$mids) return self::byWatermark($e, 'delivered_at', 'delivery');
+        if (!self::ids($e)) return 'delivery_bad';
+        $ref = is_int($e['watermark'] ?? null) ? self::watermark($e['watermark']) : now()->startOfSecond();
+        $rows = DB::table('chatbot_replies')->where('page_id', (int) $e['page_id'])->where('psid', (int) $e['psid'])->whereNotNull('message_ids')
+            ->whereBetween('sent_at', [$ref->copy()->subHours(self::MID_HOURS)->format('Y-m-d H:i:s'), $ref->copy()->addSeconds(self::MATCH_SECONDS)->format('Y-m-d H:i:s')])
+            ->orderByDesc('sent_at')->orderByDesc('id')->limit(self::LOOKUP_ROWS)->get(['id', 'message_ids', 'delivered_at'])
+            ->filter(fn ($r) => array_intersect($mids, (array) json_decode((string) $r->message_ids, true)) !== []);
+        if ($rows->isEmpty()) return $final ? 'delivery_unknown' : self::NOT_YET;
+        $open = $rows->whereNull('delivered_at')->pluck('id')->all();
+        $n = $open ? DB::table('chatbot_replies')->whereIn('id', $open)->whereNull('delivered_at')->update(['delivered_at' => $ref->format('Y-m-d H:i:s')]) : 0;
+
+        return $n > 0 ? 'delivery' : 'delivery_repeat';
+    }
+
+    private static function ids(array $e): bool
+    {
+        return ChatbotReply::hasLife() && preg_match('/^\d{1,19}$/', (string) $e['page_id']) && preg_match('/^\d{1,19}$/', (string) $e['psid']) && $e['psid'] !== $e['page_id'];
+    }
+
+    /** Sets $column to the watermark on every reachable row (watermarkQuery); watermarks never wait. */
+    private static function byWatermark(array $e, string $column, string $what): string
+    {
+        if (!is_int($e['watermark'] ?? null) || !self::ids($e)) return $what . '_bad';
+        $w = self::watermark($e['watermark']);
+        $n = self::watermarkQuery((int) $e['page_id'], (int) $e['psid'], $column, $w)->update([$column => $w->format('Y-m-d H:i:s')]);
+        if ($n > 0) return $what;
+
+        return DB::table('chatbot_replies')->where('page_id', (int) $e['page_id'])->where('psid', (int) $e['psid'])->exists() ? $what . '_repeat' : $what . '_unknown';
     }
 
     /** An own echo with no reply row yet: HandleGatewayEvent tries it again later (ECHO_RETRIES). */

@@ -87,7 +87,8 @@ class GatewayEventController extends Controller
         if ($batch !== null) {
             $page = (string) $event['page_id'];
             foreach ($batch as $e) {
-                if ((($e['type'] ?? null) !== 'send_status' && ($e['is_echo'] ?? null) !== true) || !is_scalar($e['page_id'] ?? null) || (string) $e['page_id'] !== $page) {
+                // Spec 366: delivery and read come in the same batches as send_status and echoes.
+                if ((!in_array($e['type'] ?? null, ['send_status', ...HandleGatewayEvent::LIFE_EVENTS], true) && ($e['is_echo'] ?? null) !== true) ||!is_scalar($e['page_id'] ?? null) || (string) $e['page_id'] !== $page) {
                     return response()->json(['ok' => false], 422);
                 }
             }
