@@ -62,6 +62,8 @@ class ChatEchoes
     public const PSID_CHUNK = 200;
     /** Ang index ng customer sa chatbot_events (page_id, psid, created_at), ang pangalan ayon sa migration. */
     public const CUSTOMER_INDEX = 'chatbot_events_page_id_psid_created_at_index';
+    /** Spec 366: the (page_id, psid, sent_at) index of chatbot_replies (migration 2026_10_30_100000). */
+    public const REPLY_CUSTOMER_INDEX = 'chatbot_replies_page_id_psid_sent_at_index';
     private const EXAMPLES = 5;
     /**
      * Ang "CBB" ng dobleng sagot: ang Chatbot Builder lang, ang app na may sariling main flow, sequence at loop bukod sa Likha
@@ -443,9 +445,19 @@ class ChatEchoes
                     ->where('type', self::TYPE)->whereIn('detail->sender', self::CBB)->distinct()->pluck('psid');
                 foreach ($older as $psid) unset($new[$id][(string) $psid]);
                 // Spec 366: the CBB answers stored as chatbot_replies rows (page_id, psid, sent_at index).
+                // The index is named (as for chatbot_events above): with up to PSID_CHUNK psids the planner may estimate from
+                // statistics and pick the (page_id, sent_at) index, every reply of the page in 7 days. If the index is
+                // missing, the same query runs without the name (ReplyRows::noIndex).
                 if (ChatbotReply::hasLife()) {
-                    $rows = DB::table('chatbot_replies')->where('page_id', (int) $id)->whereIn('psid', $chunk)->where('sent_at', '>=', $from)->where('sent_at', '<', $to)
+                    $cbbRows = fn (bool $named) => DB::table('chatbot_replies')->when($named, fn ($q) => $q->forceIndex(self::REPLY_CUSTOMER_INDEX))
+                        ->where('page_id', (int) $id)->whereIn('psid', $chunk)->where('sent_at', '>=', $from)->where('sent_at', '<', $to)
                         ->where('kind', 'echo')->whereIn('sender', self::CBB)->distinct()->pluck('psid');
+                    try {
+                        $rows = $cbbRows(true);
+                    } catch (\Illuminate\Database\QueryException $e) {
+                        if (!\App\Services\SiteRead\ReplyRows::noIndex($e)) throw $e;
+                        $rows = $cbbRows(false);
+                    }
                     foreach ($rows as $psid) unset($new[$id][(string) $psid]);
                 }
             }

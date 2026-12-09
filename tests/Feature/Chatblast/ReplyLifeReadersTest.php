@@ -253,4 +253,59 @@ class ReplyLifeReadersTest extends ChatblastTestCase
 
         $this->assertStringContainsString('chatbot_replies_page_id_sent_at_index', $plan);
     }
+
+    /** Every SQL statement run by $fn. */
+    private function statements(callable $fn): array
+    {
+        $sql = [];
+        DB::listen(function ($q) use (&$sql) { $sql[] = $q->sql; });
+        $fn();
+
+        return $sql;
+    }
+
+    public function test_S_366_G1b_the_read_api_reads_the_day_bounds_from_the_covering_index_without_the_sender(): void
+    {
+        $this->bot('7001', 100, 'botcake', null, 100);
+        $this->other('7001', 90, 'person');
+
+        $rows = null;
+        $sql = $this->statements(function () use (&$rows) { $rows = app(ReplyRows::class)->fetch('2026-12-09', null, null, null, ['1001']); });
+
+        $bounds = collect($sql)->first(fn ($s) => str_contains($s, 'MIN(id)'));
+        $page = collect($sql)->first(fn ($s) => str_contains($s, 'order by "id" desc'));
+        $this->assertStringNotContainsString('sender', $bounds, 'a non-indexed column in the bounds query costs one primary-key read per row of the day');
+        $this->assertStringContainsString('"sender" = ?', $page);
+        $this->assertSame(['send'], array_column($rows, 'kind'));
+    }
+
+    public function test_S_366_G8b_the_cbb_lookback_names_the_customer_index_and_still_reads_without_it(): void
+    {
+        $this->said('7001', 600);
+        $this->said('7002', 600);
+        $this->other('7001', 3 * 86400, 'chatbot_builder');
+
+        $sql = $this->statements(fn () => $this->assertSame(1, $this->health()['new_customers']));
+        $this->assertTrue(collect($sql)->contains(fn ($s) => str_contains($s, 'indexed by chatbot_replies_page_id_psid_sent_at_index') && str_contains($s, '"kind" = ?')));
+
+        DB::statement('DROP INDEX chatbot_replies_page_id_psid_sent_at_index');
+        Cache::flush();
+        Cache::put('chat-echoes:page:1001', now()->getTimestamp(), 86400);
+        $this->assertSame(1, $this->health()['new_customers'], 'without the index the same customers are new');
+    }
+
+    public function test_S_366_G2b_the_ai_marker_reads_the_newest_bot_id_by_order_not_max(): void
+    {
+        $bot = $this->bot('7001', 100, 'forbeast');
+        $this->other('7001', 50, 'person');
+        $fields = new \App\Services\Chatbot\CustomerFields(1001, 7001);
+        $run = new \App\Services\Chatbot\FlowRun(1, [], 'Page Uno', '1001', [], $fields, 1, 'Hi', 'Ana', '2026-12-09 20:00');
+
+        $sql = $this->statements(fn () => $run->forgetAi());
+
+        $marker = collect($sql)->filter(fn ($s) => str_contains($s, 'from "chatbot_replies"'))->values();
+        $this->assertCount(1, $marker);
+        $this->assertMatchesRegularExpression('/"sender" = \?.*order by "id" desc limit 1/', $marker[0]);
+        $this->assertSame($bot, json_decode((string) $fields->get(\App\Services\Chatbot\CustomerFields::AI_SINCE), true)['reply']);
+    }
 }
