@@ -348,4 +348,20 @@ class ReplyLifeReadersTest extends ChatblastTestCase
 
         $this->assertSame([1, 0], [$days['2026-12-09']['sent'], $days['2026-12-09']['failed']]);
     }
+
+    public function test_S_366_G4b_answers_are_in_time_then_id_order_with_old_rows_first_in_a_second_and_exact_unix_times(): void
+    {
+        $late = $this->bot('7002', 100, 'botcake', null, 100);
+        $early = $this->bot('7001', 100, 'botcake', null, 100);
+        $this->oldEcho('7003', 100, 'person', '263902037430900');
+        $this->oldEcho('7004', 100, 'chatbot_builder', '1234');
+        $this->other('7005', 200, 'person');
+
+        $answers = ChatEchoes::answers(['1001'], now()->subHour());
+
+        $this->assertSame(['7005', '7003', '7004', '7002', '7001'], $answers->pluck('psid')->all(), 'time, then old rows (id 0) in their stored order, then reply id');
+        $this->assertSame([now()->subSeconds(200)->getTimestamp(), now()->subSeconds(100)->getTimestamp()], $answers->pluck('at')->unique()->values()->all());
+        $this->assertSame(['page', 'psid', 'at', 'app', 'sender', 'label'], array_keys($answers->first()));
+        $this->assertTrue($late < $early);
+    }
 }

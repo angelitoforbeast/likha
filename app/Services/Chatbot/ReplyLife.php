@@ -320,7 +320,8 @@ class ReplyLife
         }
         $route = $r->route ?? null;
 
-        return ['page' => (string) $r->page_id, 'psid' => (string) $r->psid, 'at' => \Carbon\Carbon::parse($at)->getTimestamp(), 'app' => $app,
+        // strtotime reads the stored time in the app timezone, as Carbon::parse does, without an object per row.
+        return ['page' => (string) $r->page_id, 'psid' => (string) $r->psid, 'at' => strtotime((string) $at), 'app' => $app,
             'sender' => $sender ?? 'bot', 'label' => $sender === null ? 'Bot' : ChatEchoes::label($sender, $route), 'id' => (int) $r->id];
     }
 
