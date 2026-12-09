@@ -203,4 +203,31 @@ class ReplyLifeDeliveryReadTest extends ChatblastTestCase
         $this->assertSame(0, DB::table('botcake_chats')->count());
         $this->assertSame(['2026-12-09 19:51:00', '2026-12-09 19:52:00'], [$this->col($id, 'delivered_at'), $this->col($id, 'seen_at')]);
     }
+
+    public function test_S_366_E7b_a_watermark_more_than_5_minutes_ahead_is_refused_and_one_within_is_applied(): void
+    {
+        $id = $this->reply('2026-12-09 19:50:00');
+
+        $this->handleEvent(self::event('read', '2026-12-09 20:05:01'));
+        $this->handleEvent(self::event('delivery', '2026-12-09 20:06:00', ['m_1']));
+        $this->assertSame([null, null], [$this->col($id, 'seen_at'), $this->col($id, 'delivered_at')]);
+        $this->assertSame([1, 1], [$this->counted('read_bad'), $this->counted('delivery_bad')]);
+
+        $this->handleEvent(self::event('read', '2026-12-09 20:04:59'));
+        $this->assertSame('2026-12-09 20:04:59', $this->col($id, 'seen_at'));
+    }
+
+    public function test_S_366_E9b_a_watermark_updates_by_id_after_reading_the_customer_index(): void
+    {
+        $a = $this->reply('2026-12-09 19:50:00');
+        $b = $this->reply('2026-12-09 19:51:00');
+        $sql = [];
+        DB::listen(function ($q) use (&$sql) { $sql[] = $q->sql; });
+
+        $this->handleEvent(self::event('read', '2026-12-09 19:55:00'));
+
+        $update = collect($sql)->first(fn ($s) => str_starts_with($s, 'update "chatbot_replies"'));
+        $this->assertMatchesRegularExpression('/where "id" in \(\?, \?\) and "seen_at" is null$/', $update, 'no range in the UPDATE: no gap locks on the reply path');
+        $this->assertSame(['2026-12-09 19:55:00', '2026-12-09 19:55:00'], [$this->col($a, 'seen_at'), $this->col($b, 'seen_at')]);
+    }
 }

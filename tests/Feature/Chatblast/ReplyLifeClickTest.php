@@ -130,4 +130,15 @@ class ReplyLifeClickTest extends ChatblastTestCase
 
         $this->assertSame(['2026-12-09 19:59:00', '2026-12-09 19:59:00', '2026-12-09 19:59:00'], [$this->clicked($a), $this->clicked($b), $this->clicked($c)]);
     }
+
+    public function test_S_366_F7b_a_payload_with_spaces_at_its_ends_matches_exactly_as_offered(): void
+    {
+        $spaced = $this->offered('2026-12-09 19:50:00', [' P1 ']);
+        $plain = $this->offered('2026-12-09 19:50:00', ['P1'], [], ['psid' => 7002]);
+
+        $this->tap(' P1 ');
+        $this->tap(' P1 ', psid: '7002', mid: 'm_plain');
+
+        $this->assertSame(['2026-12-09 19:59:00', null], [$this->clicked($spaced), $this->clicked($plain)]);
+    }
 }

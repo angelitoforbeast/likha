@@ -70,6 +70,8 @@ class HandleGatewayEvent implements ShouldQueue
             // Ang app ng nagpadala (echo) at ang oras ng Meta (ms), para sa ChatEchoes.
             'app_id' => is_scalar($e['app_id'] ?? null) && preg_match('/^\d{1,32}$/', (string) $e['app_id']) ? (string) $e['app_id'] : null,
             'timestamp' => is_int($e['timestamp'] ?? null) ? $e['timestamp'] : null,
+            // Spec 366: the tapped payload as sent (not trimmed, at most 1000 characters), matched exactly to the offer.
+            'tap' => self::tap($e, $postback),
             'quick_reply' => $s($e['quick_reply_payload'] ?? null, 1000),
             'postback' => ['title' => $s($postback['title'] ?? null, 1000), 'payload' => $s($postback['payload'] ?? null, 1000)],
             'ad_id' => $s($referral['ad_id'] ?? null, 64),
@@ -93,6 +95,14 @@ class HandleGatewayEvent implements ShouldQueue
         $mids = is_array($e['mids'] ?? null) ? ReplyLife::mids(array_slice($e['mids'], 0, self::MAX_MIDS)) : null;
 
         return ['watermark' => is_int($w) && $w > 0 ? $w : null, 'mids' => $mids];
+    }
+
+    /** The payload of a postback or quick-reply tap, untrimmed (cleaned of bad UTF-8, cut to 1000), else null. */
+    private static function tap(array $e, array $postback): ?string
+    {
+        $v = ($e['type'] ?? null) === 'postback' ? ($postback['payload'] ?? null) : (($e['type'] ?? null) === 'message' ? ($e['quick_reply_payload'] ?? null) : null);
+
+        return is_scalar($v) && (string) $v !== '' ? mb_substr(mb_scrub((string) $v, 'UTF-8'), 0, 1000) : null;
     }
 
     /** Ang send ng send_status (SendStatus): ang mga field na ginagamit lang. */
@@ -214,7 +224,7 @@ class HandleGatewayEvent implements ShouldQueue
         }
         // Spec 366: a button or quick-reply tap marks the reply that offered it, on any route and before the duplicate check
         // (a second copy keeps the first time). It never stops the chat from being handled.
-        $tapped = $e['type'] === 'postback' ? ($e['postback']['payload'] ?? null) : ($e['type'] === 'message' ? ($e['quick_reply'] ?? null) : null);
+        $tapped = $e['tap'] ?? ($e['type'] === 'postback' ? ($e['postback']['payload'] ?? null) : ($e['type'] === 'message' ? ($e['quick_reply'] ?? null) : null));
         if (is_string($tapped) && $tapped !== '') {
             try {
                 ReplyLife::click((int) $e['page_id'], (string) $e['psid'], $tapped, ChatEchoes::metaTime($e['timestamp'] ?? null));
