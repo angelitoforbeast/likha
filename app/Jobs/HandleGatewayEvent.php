@@ -43,6 +43,9 @@ class HandleGatewayEvent implements ShouldQueue
     public const SEND_STATUS_RETRIES = [5, 15, 40, 60];
     /** Spec 366: the wait before each new try of an own echo with no reply row yet (seconds, about ten minutes). */
     public const ECHO_RETRIES = [5, 15, 40, 60, 120, 180, 180];
+    /** Spec 366: the gateway's delivery and read events (one row per outgoing message gets delivered_at and seen_at). */
+    public const LIFE_EVENTS = ['delivery', 'read'];
+    private const MAX_MIDS = 100;
 
     public function __construct(public array $event)
     {
@@ -76,8 +79,20 @@ class HandleGatewayEvent implements ShouldQueue
             // Ang oras ng pagpasok sa queue: ang tagal bago ito naproseso ang lag ng Likha (ForbeastWatch::ingested).
             'queued_at' => now()->getTimestamp(),
         ] + (($e['type'] ?? null) === 'send_status' ? ['send' => self::send($e['send'] ?? null, $s)] : [])
+            // Spec 366: delivery and read (Meta's watermark in ms, and the delivered mids, at most 100).
+            + (in_array($e['type'] ?? null, self::LIFE_EVENTS, true) ? self::life($e) : [])
             // Ang gateway na naghatid (wala = forbeast, gaya ng dati).
             + ($gateway !== Gateways::FORBEAST && Gateways::valid($gateway) ? ['gateway' => $gateway] : []);
+    }
+
+    /** The watermark (an int, or a digit string of at most 13 digits, in ms) and the mids of a delivery or read; anything else is null. */
+    private static function life(array $e): array
+    {
+        $w = $e['watermark'] ?? null;
+        if (is_string($w) && ctype_digit($w) && strlen($w) <= 13) $w = (int) $w;
+        $mids = is_array($e['mids'] ?? null) ? ReplyLife::mids(array_slice($e['mids'], 0, self::MAX_MIDS)) : null;
+
+        return ['watermark' => is_int($w) && $w > 0 ? $w : null, 'mids' => $mids];
     }
 
     /** Ang send ng send_status (SendStatus): ang mga field na ginagamit lang. */
@@ -119,18 +134,29 @@ class HandleGatewayEvent implements ShouldQueue
      */
     private static function echoLater(array $e): bool
     {
-        $try = self::echoTry($e);
-        if (!isset(self::ECHO_RETRIES[$try])) return false;
-        unset($e['queued_at']);
-        self::dispatch(['echo_try' => $try + 1] + $e)->onQueue(RunChatbotFlow::QUEUE)->delay(self::ECHO_RETRIES[$try]);
-        self::count('echo_retry');
-
-        return true;
+        return self::laterOnChatbot($e, 'echo', self::ECHO_RETRIES);
     }
 
     private static function echoTry(array $e): int
     {
-        return is_int($e['echo_try'] ?? null) ? $e['echo_try'] : 0;
+        return self::tries($e, 'echo');
+    }
+
+    /** A delivery whose mids match no row yet: the same waits as send_status, but on the chatbot queue. */
+    private static function laterOnChatbot(array $e, string $what, array $ladder): bool
+    {
+        $try = self::tries($e, $what);
+        if (!isset($ladder[$try])) return false;
+        unset($e['queued_at']);
+        self::dispatch([$what . '_try' => $try + 1] + $e)->onQueue(RunChatbotFlow::QUEUE)->delay($ladder[$try]);
+        self::count($what . '_retry');
+
+        return true;
+    }
+
+    private static function tries(array $e, string $what): int
+    {
+        return is_int($e[$what . '_try'] ?? null) ? $e[$what . '_try'] : 0;
     }
 
     /** Bilang kada araw (Manila), 3 araw: ang type ng event, 'echo', 'botcake_page', 'duplicate', … */
@@ -155,6 +181,18 @@ class HandleGatewayEvent implements ShouldQueue
         if ($e['kind'] === 'event' && $e['type'] === 'comment' && array_key_exists('comment_id', $e)) {
             $pageName = BotcakeChat::pageMap()[(string) $e['page_id']] ?? null;
             self::count($pageName === null ? 'unknown_page' : app(CommentReplies::class)->receive($e, $pageName));
+            return;
+        }
+        // Spec 366: delivery and read set delivered_at / seen_at on any page (Botcake route too), no run of the bot.
+        if ($e['kind'] === 'event' && in_array($e['type'], self::LIFE_EVENTS, true) && !$e['is_echo']) {
+            if ((BotcakeChat::pageMap()[(string) $e['page_id']] ?? null) === null) {
+                self::count('unknown_page');
+                return;
+            }
+            $final = !isset(self::SEND_STATUS_RETRIES[self::tries($e, 'delivery')]);
+            $result = $e['type'] === 'read' ? ReplyLife::read($e) : ReplyLife::delivery($e, $final);
+            if ($result === ReplyLife::NOT_YET) $result = self::laterOnChatbot($e, 'delivery', self::SEND_STATUS_RETRIES) ? null : 'delivery_unknown';
+            if ($result !== null) self::count($result);
             return;
         }
         // Ang echo (padala ng page, alinmang app): iniimbak kahit nasa Botcake ang page o naka-Off ang bot, walang takbo.
