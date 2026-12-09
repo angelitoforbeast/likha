@@ -433,3 +433,8 @@ G4 and G9 were green from the start. They prove behaviour that stage 3 had alrea
   - `PagesScreenTest` now fails the same way in the Likha worktree too.
   - The files are leftovers of `PagesScreenTestCase` runs (it appends an extension to the `tempnam` name and never deletes the original). Clearing them fixes the screen tests. I did not delete them: they are outside both worktrees.
 - No failure on the port comes from 366.
+
+**After the `answers()` speed change** (`17e975dc` and its docs, picked onto the port with no conflicts), on both branches:
+- ReplyLife: 92 tests pass.
+- Bot Health / ChatEchoes / ProblemsPanel and related files: 183 tests in 20 files pass. These are every test file that names `BotHealth` or `ChatEchoes`, plus `ChatbotHealth*`, `ProblemsPanelTest`, `ChatEchoTest`, `CbbEchoTest`, `IncepxionEchoTest` and `DoubleReplyUrgentTest`.
+- The temp-folder screen tests are left to the coordinator (a separate temp folder), as decided.
