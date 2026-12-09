@@ -46,6 +46,15 @@ class ReplyLife
     /** How far back a watermark reaches: a delivery or read is about the customer's recent messages. */
     public const WATERMARK_DAYS = 7;
 
+    /** A watermark later than this many seconds from now is refused (a wrong clock would mark replies not sent yet). */
+    public const WATERMARK_AHEAD_SECONDS = 300;
+
+    /** A watermark in ms, not more than WATERMARK_AHEAD_SECONDS ahead of now (like ChatEchoes::at's bound). */
+    private static function sane(mixed $ms): bool
+    {
+        return is_int($ms) && intdiv($ms, 1000) <= now()->getTimestamp() + self::WATERMARK_AHEAD_SECONDS;
+    }
+
     /** Meta's watermark (ms) as app time, cut to the second like sent_at. */
     private static function watermark(int $ms): \Carbon\Carbon
     {
@@ -157,7 +166,7 @@ class ReplyLife
     {
         $mids = $e['mids'] ?? null;
         if (!$mids) return self::byWatermark($e, 'delivered_at', 'delivery');
-        if (!self::ids($e)) return 'delivery_bad';
+        if (!self::ids($e) || (isset($e['watermark']) && !self::sane($e['watermark']))) return 'delivery_bad';
         $ref = is_int($e['watermark'] ?? null) ? self::watermark($e['watermark']) : now()->startOfSecond();
         $rows = DB::table('chatbot_replies')->where('page_id', (int) $e['page_id'])->where('psid', (int) $e['psid'])->whereNotNull('message_ids')
             ->whereBetween('sent_at', [$ref->copy()->subHours(self::MID_HOURS)->format('Y-m-d H:i:s'), $ref->copy()->addSeconds(self::MATCH_SECONDS)->format('Y-m-d H:i:s')])
@@ -178,9 +187,15 @@ class ReplyLife
     /** Sets $column to the watermark on every reachable row (watermarkQuery); watermarks never wait. */
     private static function byWatermark(array $e, string $column, string $what): string
     {
-        if (!is_int($e['watermark'] ?? null) || !self::ids($e)) return $what . '_bad';
+        if (!self::sane($e['watermark'] ?? null) || !self::ids($e)) return $what . '_bad';
         $w = self::watermark($e['watermark']);
-        $n = self::watermarkQuery((int) $e['page_id'], (int) $e['psid'], $column, $w)->update([$column => $w->format('Y-m-d H:i:s')]);
+        // The ids first, through the (page_id, psid, sent_at) index (a plain read takes no lock), then an UPDATE by id
+        // only: a range in the UPDATE would lock the index gaps of this customer on the reply path.
+        $ids = self::watermarkQuery((int) $e['page_id'], (int) $e['psid'], $column, $w)->pluck('id')->all();
+        $n = 0;
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $n += DB::table('chatbot_replies')->whereIn('id', $chunk)->whereNull($column)->update([$column => $w->format('Y-m-d H:i:s')]);
+        }
         if ($n > 0) return $what;
 
         return DB::table('chatbot_replies')->where('page_id', (int) $e['page_id'])->where('psid', (int) $e['psid'])->exists() ? $what . '_repeat' : $what . '_unknown';
