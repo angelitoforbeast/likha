@@ -328,9 +328,28 @@ class ReplyLife
     public static function hashes(mixed $content): array
     {
         $list = is_string($content) ? json_decode($content, true) : $content;
+        $out = [];
+        foreach (is_array($list) ? array_filter($list, 'is_array') : [] as $m) {
+            foreach (self::echoTexts($m) as $text) $out[] = ChatEchoes::hash($text);
+        }
 
-        return array_values(array_map(fn ($m) => ChatEchoes::hash(is_array($m) && ($m['type'] ?? '') === 'image' ? '[Image]' : (string) (is_array($m) ? ($m['text'] ?? '') : '')),
-            is_array($list) ? array_filter($list, 'is_array') : []));
+        return array_values(array_unique($out));
+    }
+
+    /**
+     * The texts an echo of one sent item can carry (ChatEchoes::echoText): the text itself, or for an item with no text the
+     * attachment placeholder "[Type]". A text with buttons goes out as a button template, whose echo may carry only
+     * "[Template]"; a card or gallery is a template too.
+     * @return list<string>
+     */
+    private static function echoTexts(array $m): array
+    {
+        $type = (string) ($m['type'] ?? 'text');
+        if (in_array($type, ['card', 'cards', 'gallery', 'generic', 'template', 'button'], true)) return ['[Template]'];
+        if ($type !== 'text') return ['[' . ucfirst($type) . ']'];
+        $text = (string) ($m['text'] ?? '');
+
+        return !empty($m['buttons']) && empty($m['left_out']) ? [$text, '[Template]'] : [$text];
     }
 
     /** A Meta error code when it is a positive number that fits the column; anything else is null. */
