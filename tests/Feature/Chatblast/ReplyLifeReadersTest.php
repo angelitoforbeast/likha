@@ -308,4 +308,44 @@ class ReplyLifeReadersTest extends ChatblastTestCase
         $this->assertMatchesRegularExpression('/"sender" = \?.*order by "id" desc limit 1/', $marker[0]);
         $this->assertSame($bot, json_decode((string) $fields->get(\App\Services\Chatbot\CustomerFields::AI_SINCE), true)['reply']);
     }
+
+    public function test_S_366_G4_our_reply_answers_at_echoed_at_else_confirmed_at_else_sent_at(): void
+    {
+        $this->bot('7001', 300, 'forbeast', 290, 295);
+        $this->bot('7002', 300, 'botcake', null, 280);
+        $this->bot('7003', 300, 'botcake');
+        $this->bot('7004', 300, 'forbeast', null, 295);
+
+        $at = ChatEchoes::answers(['1001'], now()->subHour())->mapWithKeys(fn ($a) => [$a["psid"] => now()->getTimestamp() - $a["at"]])->sortKeys()->all();
+
+        $this->assertSame(['7001' => 290, '7002' => 280, '7003' => 300], $at, 'a gateway reply with no echo is not an answer');
+    }
+
+    public function test_S_366_G7_on_the_switch_day_old_and_new_answers_both_show_once(): void
+    {
+        // The same Botcake reply: an old echo row (stored before the switch) and its reply row, within 120 s.
+        $this->oldEcho('7001', 600, 'botcake', '1677640142485993');
+        $this->bot('7001', 650, 'botcake', null, 650);
+        // Different answers: an old echo for one customer, a new person row for another, and a later Botcake reply.
+        $this->oldEcho('7002', 500, 'person', '263902037430900');
+        $this->other('7003', 400, 'person');
+        $this->bot('7001', 100, 'botcake', null, 100);
+
+        $answers = ChatEchoes::answers(['1001'], now()->subHour());
+
+        $this->assertSame(['7001' => 2, '7002' => 1, '7003' => 1], $answers->countBy('psid')->sortKeys()->all());
+        $this->assertSame([600, 100], $answers->where('psid', '7001')->map(fn ($a) => now()->getTimestamp() - $a['at'])->values()->all(), 'the old row is kept');
+    }
+
+    public function test_S_366_G9_counts_grouped_by_kind_never_add_echo_rows_to_the_sends(): void
+    {
+        $this->bot('7001', 100, 'botcake', null, 100);
+        $this->other('7001', 90, 'person');
+        $this->other('7002', 80, 'chatbot_builder');
+
+        $m = new \ReflectionMethod(\App\Services\Chatbot\BotHealth::class, 'replies');
+        $days = $m->invoke(app(\App\Services\Chatbot\BotHealth::class), now()->startOfDay()->toDateTimeString(), now()->endOfDay()->toDateTimeString(), null);
+
+        $this->assertSame([1, 0], [$days['2026-12-09']['sent'], $days['2026-12-09']['failed']]);
+    }
 }

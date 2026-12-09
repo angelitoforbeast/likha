@@ -282,6 +282,13 @@ class ChatEchoes
         if (!ChatbotReply::hasLife()) return $old->values();
         $start = $from->getTimestamp();
         $new = ReplyLife::answersQuery($pages, $from, null, $psids)->get()->map(fn ($r) => ReplyLife::answer($r))->filter(fn ($a) => $a !== null && $a['at'] >= $start);
+        // The switch day: a reply sent before the deploy has its old echo row, and its reply row counts too. A new-place
+        // answer of the same page, customer and app within MATCH_SECONDS of an old one is that same message: kept once.
+        if ($old->isNotEmpty()) {
+            $seen = $old->groupBy(fn ($a) => $a['page'] . '|' . $a['psid'] . '|' . $a['app']);
+            $new = $new->reject(fn ($a) => ($seen[$a['page'] . '|' . $a['psid'] . '|' . $a['app']] ?? collect())
+                ->contains(fn ($o) => abs($o['at'] - $a['at']) <= ReplyLife::MATCH_SECONDS));
+        }
 
         return $old->concat($new)->sortBy([['at', 'asc'], ['id', 'asc']])->values()->map(fn ($a) => array_diff_key($a, ['id' => 1]));
     }
