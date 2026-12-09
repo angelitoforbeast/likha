@@ -458,13 +458,14 @@ class Inbox
             // Spec 366: a message of another sender (a person, another app) is its own row, shown once with its label.
             if ($r->kind === 'echo') {
                 $label = ChatEchoes::label((string) $r->sender, $r->route ?? null);
-                $items[] = $base + ['side' => 'out', 'messages' => $messages, 'manual' => false, 'by' => $label, 'via' => null, 'sender' => $label, 'echo' => true];
+                $items[] = $base + ['side' => 'out', 'messages' => $messages, 'manual' => false, 'by' => $label, 'via' => null, 'sender' => $label, 'echo' => true,
+                    'life' => ReplyLife::status($r)];
                 continue;
             }
             // Spec 366: our reply that Meta echoed carries who sent it, as the old echo label did.
             $echoed = ChatbotReply::hasLife() && $r->echoed_at !== null
                 ? ['sender' => ChatEchoes::label($r->via === ChatbotProvider::BOTCAKE ? 'botcake' : ($r->via === Gateways::INCEPXIONBOT ? Gateways::INCEPXIONBOT : Gateways::FORBEAST), $r->route)] : [];
-            $items[] = $echoed + $base + ['side' => 'out', 'messages' => $messages, 'manual' => $r->kind === 'manual',
+            $items[] = $echoed + $base + ['side' => 'out', 'messages' => $messages, 'manual' => $r->kind === 'manual', 'life' => ReplyLife::status($r),
                 'by' => $r->kind === 'manual' ? ($users[$r->user_id] ?? 'You') : 'Bot',
                 // Ang bot na nagdala (via); ang lumang row na wala nito: ang via ng Results (tags), kung mayroon.
                 'via' => $r->via ?? (is_array($r->tags) ? ($r->tags['via'] ?? null) : null)]

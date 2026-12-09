@@ -356,7 +356,9 @@
         return el('li', {class: 'ib-bubble ml-auto flex flex-col items-end', tabindex: '0'}, [
             el('div', {class: 'mb-0.5 text-[10px] text-slate-500', text: x.by + (viaText(x) ? ' · ' + viaText(x) : '') + (x.sender && x.sender !== x.by ? ' · ' + x.sender : '')}),
             el('div', {class: 'flex flex-col items-end gap-1'}, parts),
-            failed ? el('div', {class: 'mt-0.5 text-xs ' + (x.status === 'failed' ? 'text-red-700' : 'text-slate-500'), text: (x.status === 'failed' ? 'Failed' : 'Skipped') + (x.error ? ': ' + x.error : '')}) : null,
+            failed ? el('div', {class: 'mt-0.5 text-xs ' + (x.status === 'failed' ? 'text-red-700' : 'text-slate-500'), text: (x.status === 'failed' ? (x.life ? x.life.label : 'Failed') : 'Skipped') + (x.error ? ': ' + x.error : '')}) : null,
+            // Spec 366: one status per message (Sent, Delivered or Seen) and the tap; the time shows on hover.
+            !failed && x.life ? el('div', {class: 'mt-0.5 text-[10px] text-slate-500', title: x.life.title, text: x.life.label + (x.life.clicked ? ' · Clicked' : '')}) : null,
             time]);
     }
     function imageLink(url) {
