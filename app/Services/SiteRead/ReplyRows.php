@@ -59,9 +59,9 @@ final class ReplyRows
         $left = fn (): int => self::LIMIT_MS - (int) ((hrtime(true) - $started) / 1e6);
 
         $range = fn (bool $named) => DB::table('chatbot_replies')->when($named, fn ($w) => $w->forceIndex(self::PAGE_INDEX))
+            // Spec 366: no sender filter here. It is not in the index, so it would cost one primary-key read per row of the
+            // day; the bounds of all rows contain the bounds of ours, and the page query below leaves other senders out.
             ->selectRaw('MIN(id) AS lo, MAX(id) AS hi')->where('sent_at', '>=', $day)->where('sent_at', '<', $next)
-            // Spec 366: our own sends only (the rows of other senders are not replies of the bot).
-            ->when(ChatbotReply::hasLife(), fn ($w) => $w->where('sender', 'bot'))
             ->when($ids !== null, fn ($w) => $w->whereIn('page_id', $ids));
         try {
             $bounds = self::run($range($ids !== null), $left())[0] ?? null;
@@ -100,7 +100,7 @@ final class ReplyRows
     }
 
     /** The named index doesn't exist (MySQL/MariaDB 1176; SQLite says "no such index"). */
-    private static function noIndex(QueryException $e): bool
+    public static function noIndex(QueryException $e): bool
     {
         return (int) ($e->errorInfo[1] ?? 0) === self::NO_INDEX_CODE || str_contains($e->getMessage(), 'no such index');
     }
