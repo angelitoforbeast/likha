@@ -3,6 +3,7 @@
 namespace App\Services\Chatbot;
 
 use App\Models\BotcakeChat;
+use App\Models\ChatbotReply;
 use App\Services\BotcakeChatGuard;
 use App\Services\BotcakeMock;
 use App\Services\ChatbotFields;
@@ -121,25 +122,40 @@ class ChatEchoes
      * Ang echo mula sa HandleGatewayEvent (ang mga field ng fields()): iniimbak isang beses kada mid. @return string ang
      * bibilangin: echo, echo_duplicate, echo_no_id
      */
-    public static function store(array $e): string
+    public static function store(array $e, bool $final = true): string
     {
         $pageId = (string) $e['page_id'];
         $psid = (string) $e['psid'];
         $mid = (string) $e['mid'];
         // Ang psid ay ang customer: ang page mismo (ang nagpadala) ay hindi customer.
         if ($mid === '' || !preg_match('/^\d{1,19}$/', $pageId) || !preg_match('/^\d{1,19}$/', $psid) || $psid === $pageId) return 'echo_no_id';
-        if (!Schema::hasTable('chatbot_events')) return self::TYPE;
+        $appId = $e['app_id'] ?? null;
+        // route: ang address ng forbeast gateway kapag ang app ay isa sa mga address nito.
+        $route = self::route($appId);
+        $sender = self::sender($appId);
+        // Spec 366: the echo of our own send marks its reply row instead of adding a row.
+        $own = in_array($sender, ReplyLife::OWN, true) && ChatbotReply::hasLife();
+        if (!$own && !Schema::hasTable('chatbot_events')) return self::TYPE;
 
         $seen = 'chat-echoes:seen:' . sha1($mid);
-        if (!Cache::add($seen, 1, self::SEEN_SECONDS)) return 'echo_duplicate';
+        // A retried echo (echo_try) already holds its mid: only a copy from the other gateway is a duplicate.
+        $retry = is_int($e['echo_try'] ?? null) && $e['echo_try'] > 0;
+        if (!$retry && !Cache::add($seen, 1, self::SEEN_SECONDS)) return 'echo_duplicate';
+        if ($own) {
+            try {
+                $out = ReplyLife::ownEcho($e, $sender, $route, $final);
+            } catch (\Throwable $ex) {
+                if (!$retry) Cache::forget($seen); // nothing stored: the next copy is accepted
+                throw $ex;
+            }
+            Cache::put('chat-echoes:page:' . $pageId, now()->getTimestamp(), self::ACTIVE_SECONDS);
+
+            return $out;
+        }
         $q = fn () => DB::table('chatbot_events')->where('page_id', (int) $pageId)->where('psid', (int) $psid)->where('type', self::TYPE);
         try {
             if ($q()->where('detail->mid', $mid)->exists()) return 'echo_duplicate';
-            $text = (string) $e['text'];
-            if ($text === '' && ($e['attachments'][0]['type'] ?? null)) $text = '[' . ucfirst((string) $e['attachments'][0]['type']) . ']';
-            $appId = $e['app_id'] ?? null;
-            // route: ang address ng forbeast gateway kapag ang app ay isa sa mga address nito.
-            $route = self::route($appId);
+            $text = self::echoText($e);
             DB::table('chatbot_events')->insert(['page_id' => (int) $pageId, 'psid' => (int) $psid, 'chat_id' => null, 'flow_id' => null, 'node_id' => null,
                 'type' => self::TYPE, 'detail' => json_encode(['mid' => $mid, 'app_id' => $appId, 'sender' => self::sender($appId)] + ($route !== null ? ['route' => $route] : [])
                     + ['hash' => self::hash($text), 'text' => mb_substr($text, 0, self::TEXT)], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
@@ -151,6 +167,21 @@ class ChatEchoes
         Cache::put('chat-echoes:page:' . $pageId, now()->getTimestamp(), self::ACTIVE_SECONDS);
 
         return self::TYPE;
+    }
+
+    /** The text of an echo: its text, or "[Image]" / "[Video]" / … for an attachment only. */
+    public static function echoText(array $e): string
+    {
+        $text = (string) ($e['text'] ?? '');
+        if ($text === '' && ($e['attachments'][0]['type'] ?? null)) $text = '[' . ucfirst((string) $e['attachments'][0]['type']) . ']';
+
+        return $text;
+    }
+
+    /** Meta's time of an echo or event (ms), as at() below. */
+    public static function metaTime(mixed $ms): Carbon
+    {
+        return self::at($ms);
     }
 
     /** Ang oras ng Meta (ms) kapag makatwiran (sa loob ng isang araw mula ngayon), kung hindi ay ngayon. */
