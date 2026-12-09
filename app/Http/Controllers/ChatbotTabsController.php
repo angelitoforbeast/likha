@@ -90,6 +90,8 @@ class ChatbotTabsController extends Controller
         if ($this->str($request, 'kind', 20) === 'comments') return $this->comments($date, $day, $pageId, $status, $q, $before);
 
         $rows = ChatbotReply::where('sent_at', '>=', $day)->where('sent_at', '<', $day->copy()->addDay())
+            // Spec 366: the Replies tab lists our own sends; the rows of other senders show in the Inbox thread.
+            ->when(ChatbotReply::hasLife(), fn ($w) => $w->where('sender', 'bot'))
             ->when(ctype_digit($pageId), fn ($w) => $w->where('page_id', (int) $pageId))
             ->when(in_array($status, ['sent', 'failed', 'skipped'], true), fn ($w) => $w->where('status', $status))
             ->when(($via === ChatbotProvider::BOTCAKE || ChatbotProvider::isGateway($via)) && ChatbotReply::hasVia(), fn ($w) => $w->where('via', $via))

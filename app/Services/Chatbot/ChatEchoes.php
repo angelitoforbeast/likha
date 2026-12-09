@@ -133,17 +133,18 @@ class ChatEchoes
         // route: ang address ng forbeast gateway kapag ang app ay isa sa mga address nito.
         $route = self::route($appId);
         $sender = self::sender($appId);
-        // Spec 366: the echo of our own send marks its reply row instead of adding a row.
-        $own = in_array($sender, ReplyLife::OWN, true) && ChatbotReply::hasLife();
-        if (!$own && !Schema::hasTable('chatbot_events')) return self::TYPE;
+        // Spec 366: the echo of our own send marks its reply row; any other echo is one chatbot_replies row (kind echo).
+        $life = ChatbotReply::hasLife();
+        $own = $life && in_array($sender, ReplyLife::OWN, true);
+        if (!$life && !Schema::hasTable('chatbot_events')) return self::TYPE;
 
         $seen = 'chat-echoes:seen:' . sha1($mid);
         // A retried echo (echo_try) already holds its mid: only a copy from the other gateway is a duplicate.
         $retry = is_int($e['echo_try'] ?? null) && $e['echo_try'] > 0;
         if (!$retry && !Cache::add($seen, 1, self::SEEN_SECONDS)) return 'echo_duplicate';
-        if ($own) {
+        if ($life) {
             try {
-                $out = ReplyLife::ownEcho($e, $sender, $route, $final);
+                $out = $own ? ReplyLife::ownEcho($e, $sender, $route, $final) : ReplyLife::echoRow($e, $sender, $route);
             } catch (\Throwable $ex) {
                 if (!$retry) Cache::forget($seen); // nothing stored: the next copy is accepted
                 throw $ex;
@@ -199,13 +200,29 @@ class ChatEchoes
      */
     public static function latest(string $pageId, string $psid): ?array
     {
-        if (!preg_match('/^\d{1,19}$/', $pageId) || !preg_match('/^\d{1,19}$/', $psid) || !Schema::hasTable('chatbot_events')) return null;
-        $row = DB::table('chatbot_events')->where('page_id', (int) $pageId)->where('psid', (int) $psid)->where('type', self::TYPE)
-            ->orderByDesc('created_at')->orderByDesc('id')->first(['detail', 'created_at']);
-        if ($row === null) return null;
-        [$sender, $label] = self::who(json_decode((string) $row->detail, true) ?: []);
+        if (!preg_match('/^\d{1,19}$/', $pageId) || !preg_match('/^\d{1,19}$/', $psid)) return null;
+        $old = null;
+        if (Schema::hasTable('chatbot_events')) {
+            $row = DB::table('chatbot_events')->where('page_id', (int) $pageId)->where('psid', (int) $psid)->where('type', self::TYPE)
+                ->orderByDesc('created_at')->orderByDesc('id')->first(['detail', 'created_at']);
+            if ($row !== null) {
+                [$sender, $label] = self::who(json_decode((string) $row->detail, true) ?: []);
+                $old = ['sender' => $sender, 'label' => $label, 'at' => (string) $row->created_at];
+            }
+        }
+        // Spec 366: the newest answer on the customer's rows (a reply is answered at or after its sent_at, so the newest few
+        // by sent_at hold it). Old echo rows age out after 30 days.
+        $new = null;
+        if (ChatbotReply::hasLife()) {
+            $a = DB::table('chatbot_replies')->where('page_id', (int) $pageId)->where('psid', (int) $psid)->whereIn('kind', ['send', 'manual', 'echo'])
+                ->whereIn('status', SendStatus::DELIVERED)->orderByDesc('sent_at')->orderByDesc('id')->limit(20)
+                ->get(['id', 'page_id', 'psid', 'kind', 'sender', 'via', 'status', 'sent_at', 'confirmed_at', 'echoed_at', 'raw', ...(ChatbotReply::hasRoute() ? ['route'] : [])])
+                ->map(fn ($r) => ReplyLife::answer($r))->filter()->sortBy([['at', 'desc'], ['id', 'desc']])->first();
+            if ($a !== null) $new = ['sender' => $a['sender'], 'label' => $a['label'], 'at' => Carbon::createFromTimestamp($a['at'])->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s')];
+        }
+        if ($old === null || ($new !== null && $new['at'] >= $old['at'])) return $new;
 
-        return ['sender' => $sender, 'label' => $label, 'at' => (string) $row->created_at];
+        return $old;
     }
 
     /**
@@ -238,6 +255,35 @@ class ChatEchoes
         return $out;
     }
 
+    /**
+     * Every answer to the customers of these pages from $from, oldest first, from both places: the old echo rows of
+     * chatbot_events (until they age out) and, spec 366, the chatbot_replies rows (ReplyLife::answer). Two queries whatever
+     * the number of customers. Each: page, psid, at (unix), app (who answered, for the double reply), sender, label.
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    public static function answers(array $pages, Carbon $from, ?array $psids = null): \Illuminate\Support\Collection
+    {
+        $old = !Schema::hasTable('chatbot_events') ? collect() : DB::table('chatbot_events')->where('type', self::TYPE)->whereIn('page_id', array_map('intval', $pages))
+            ->when($psids !== null, fn ($q) => $q->whereIn('psid', array_map('intval', $psids)))
+            ->where('created_at', '>=', $from->format('Y-m-d H:i:s'))->orderBy('created_at')->orderBy('id')
+            ->get(['page_id', 'psid', 'detail', 'created_at'])
+            ->map(function ($r) {
+                $d = json_decode((string) $r->detail, true) ?: [];
+                [$sender, $label] = self::who($d);
+                // app: ang sumagot para sa doble, ang kilalang nagpadala (ang mga address ng forbeast gateway ay iisang bot),
+                // o ang app_id kapag hindi kilala; null kapag walang app_id.
+                $app = isset($d['app_id']) ? ($sender === 'other' ? (string) $d['app_id'] : $sender) : null;
+
+                return ['page' => (string) $r->page_id, 'psid' => (string) $r->psid, 'at' => Carbon::parse($r->created_at)->getTimestamp(),
+                    'app' => $app, 'sender' => $sender, 'label' => $label, 'id' => 0];
+            });
+        if (!ChatbotReply::hasLife()) return $old->values();
+        $start = $from->getTimestamp();
+        $new = ReplyLife::answersQuery($pages, $from, null, $psids)->get()->map(fn ($r) => ReplyLife::answer($r))->filter(fn ($a) => $a !== null && $a['at'] >= $start);
+
+        return $old->concat($new)->sortBy([['at', 'asc'], ['id', 'asc']])->values()->map(fn ($a) => array_diff_key($a, ['id' => 1]));
+    }
+
     private function build(): array
     {
         $names = BotcakeChat::pageMap();
@@ -250,20 +296,7 @@ class ChatEchoes
 
         $wait = self::limit('unanswered_minutes') * 60;
         $since = now()->subMinutes(self::HEALTH_MINUTES);
-        $echoes = DB::table('chatbot_events')->where('type', self::TYPE)->whereIn('page_id', array_map('intval', $pages))
-            ->where('created_at', '>=', $since->copy()->subSeconds(self::EARLY_SECONDS)->format('Y-m-d H:i:s'))->orderBy('created_at')->orderBy('id')
-            ->get(['page_id', 'psid', 'detail', 'created_at'])
-            ->map(function ($r) {
-                $d = json_decode((string) $r->detail, true) ?: [];
-                [$sender, $label] = self::who($d);
-                // app: ang sumagot para sa doble, ang kilalang nagpadala (ang mga address ng forbeast gateway ay iisang bot),
-                // o ang app_id kapag hindi kilala; null kapag walang app_id.
-                $app = isset($d['app_id']) ? ($sender === 'other' ? (string) $d['app_id'] : $sender) : null;
-
-                return ['page' => (string) $r->page_id, 'psid' => (string) $r->psid, 'at' => Carbon::parse($r->created_at)->getTimestamp(),
-                    'app' => $app, 'sender' => $sender, 'label' => $label];
-            })
-            ->groupBy(fn ($x) => $x['page'] . '|' . $x['psid']);
+        $echoes = self::answers($pages, $since->copy()->subSeconds(self::EARLY_SECONDS))->groupBy(fn ($x) => $x['page'] . '|' . $x['psid']);
 
         $out = [];
         $row = function (string $id) use (&$out, $names): void {
@@ -409,6 +442,12 @@ class ChatEchoes
                     ->where('created_at', '>=', $from)->where('created_at', '<', $to)
                     ->where('type', self::TYPE)->whereIn('detail->sender', self::CBB)->distinct()->pluck('psid');
                 foreach ($older as $psid) unset($new[$id][(string) $psid]);
+                // Spec 366: the CBB answers stored as chatbot_replies rows (page_id, psid, sent_at index).
+                if (ChatbotReply::hasLife()) {
+                    $rows = DB::table('chatbot_replies')->where('page_id', (int) $id)->whereIn('psid', $chunk)->where('sent_at', '>=', $from)->where('sent_at', '<', $to)
+                        ->where('kind', 'echo')->whereIn('sender', self::CBB)->distinct()->pluck('psid');
+                    foreach ($rows as $psid) unset($new[$id][(string) $psid]);
+                }
             }
         }
 

@@ -174,7 +174,7 @@ class BotcakeStressPage extends Command
         $result = match (DB::getDriverName()) { 'pgsql' => "detail->>'result'", 'mysql' => "JSON_UNQUOTE(JSON_EXTRACT(detail, '$.result'))", default => "json_extract(detail, '$.result')" };
         $events = fn (string $type, ?string $is = null) => !Schema::hasTable('chatbot_events') ? 0
             : DB::table('chatbot_events')->whereIn('page_id', $ids)->where('type', $type)->when($is, fn ($q) => $q->whereRaw("$result = ?", [$is]))->count();
-        $replies = Schema::hasTable('chatbot_replies') ? DB::table('chatbot_replies')->whereIn('page_id', $ids)->selectRaw('status, COUNT(*) AS n')->groupBy('status')->pluck('n', 'status') : collect();
+        $replies = Schema::hasTable('chatbot_replies') ? DB::table('chatbot_replies')->whereIn('page_id', $ids)->when(\App\Models\ChatbotReply::hasLife(),fn ($q) => $q->where('sender', 'bot'))->selectRaw('status, COUNT(*) AS n')->groupBy('status')->pluck('n', 'status') : collect();
         $jobs = Schema::hasTable('jobs') ? DB::table('jobs')->where('queue', 'chatbot')->count() : 0;
         $aiWaiting = Schema::hasTable(ChatbotAiQueue::TABLE) ? DB::table(ChatbotAiQueue::TABLE)->whereIn('page_id', $ids)->whereIn('status', ['pending', 'sending'])->count() : 0;
 

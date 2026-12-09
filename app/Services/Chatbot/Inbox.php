@@ -391,7 +391,7 @@ class Inbox
         $sig = fn (array $messages) => array_map(fn ($m) => ($m['type'] ?? '') === 'image' ? 'image' : ChatEchoes::hash((string) ($m['text'] ?? '')), $messages);
         $outs = [];
         foreach ($items as $i => $x) {
-            if ($x['src'] === 'out' && isset($x['messages'])) $outs[$i] = [Carbon::parse($x['raw'])->getTimestamp(), $sig($x['messages']), $x['via'] ?? null];
+            if ($x['src'] === 'out' && isset($x['messages']) && empty($x['echo'])) $outs[$i] = [Carbon::parse($x['raw'])->getTimestamp(), $sig($x['messages']), $x['via'] ?? null];
         }
         $known = $shown->map(fn ($r) => [Carbon::parse($r->sent_at)->getTimestamp(), $sig((array) $r->content), $r->via ?? (is_array($r->tags) ? ($r->tags['via'] ?? null) : null)])->all();
         foreach ($echo->sortBy('id') as $e) {
@@ -455,7 +455,16 @@ class Inbox
             $messages = array_values(array_filter(array_map(fn ($m) => ($m['type'] ?? '') === 'image'
                 ? (preg_match('#^https?://#i', (string) ($m['url'] ?? '')) ? ['type' => 'image', 'url' => (string) $m['url']] : null)
                 : ['type' => 'text', 'text' => (string) ($m['text'] ?? '')], (array) $r->content)));
-            $items[] = $base + ['side' => 'out', 'messages' => $messages, 'manual' => $r->kind === 'manual',
+            // Spec 366: a message of another sender (a person, another app) is its own row, shown once with its label.
+            if ($r->kind === 'echo') {
+                $label = ChatEchoes::label((string) $r->sender, $r->route ?? null);
+                $items[] = $base + ['side' => 'out', 'messages' => $messages, 'manual' => false, 'by' => $label, 'via' => null, 'sender' => $label, 'echo' => true];
+                continue;
+            }
+            // Spec 366: our reply that Meta echoed carries who sent it, as the old echo label did.
+            $echoed = ChatbotReply::hasLife() && $r->echoed_at !== null
+                ? ['sender' => ChatEchoes::label($r->via === ChatbotProvider::BOTCAKE ? 'botcake' : ($r->via === Gateways::INCEPXIONBOT ? Gateways::INCEPXIONBOT : Gateways::FORBEAST), $r->route)] : [];
+            $items[] = $echoed + $base + ['side' => 'out', 'messages' => $messages, 'manual' => $r->kind === 'manual',
                 'by' => $r->kind === 'manual' ? ($users[$r->user_id] ?? 'You') : 'Bot',
                 // Ang bot na nagdala (via); ang lumang row na wala nito: ang via ng Results (tags), kung mayroon.
                 'via' => $r->via ?? (is_array($r->tags) ? ($r->tags['via'] ?? null) : null)]

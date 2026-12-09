@@ -799,10 +799,10 @@ class ForbeastWatch
     /** Ang oras (unix) ng mga echo ng page mula $since, kada customer (ChatEchoes). @return array<string, \Illuminate\Support\Collection> */
     private function echoes(string $pageId, \Carbon\Carbon $since): array
     {
-        if (!preg_match('/^\d{1,19}$/', $pageId) || !Schema::hasTable('chatbot_events')) return [];
+        if (!preg_match('/^\d{1,19}$/', $pageId)) return [];
 
-        return DB::table('chatbot_events')->where('type', ChatEchoes::TYPE)->where('page_id', (int) $pageId)->where('created_at', '>=', $since->format('Y-m-d H:i:s'))
-            ->get(['psid', 'created_at'])->groupBy(fn ($r) => (string) $r->psid)->map(fn ($rows) => $rows->map(fn ($r) => \Carbon\Carbon::parse($r->created_at)->getTimestamp()))->all();
+        // Both places (spec 366): the old echo rows and the answers on chatbot_replies.
+        return ChatEchoes::answers([$pageId], $since->copy())->groupBy('psid')->map(fn ($rows) => $rows->pluck('at')->values())->all();
     }
 
     /** Hindi lumipat kahit may ebidensya: isang "held" event kada oras kada dahilan ($kind), at ang log tuwing minuto. */

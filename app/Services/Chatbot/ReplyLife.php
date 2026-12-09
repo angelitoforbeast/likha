@@ -70,9 +70,10 @@ class ReplyLife
                 ->filter(fn ($r) => in_array($hash, self::hashes($r->content), true));
         } else {
             $mid = (string) $e['mid'];
+            // Newest first: a customer with more than LOOKUP_ROWS replies in the window still has the likely match read.
             $rows = $q()->whereIn('via', Gateways::ALL)->whereNotNull('message_ids')
                 ->whereBetween('sent_at', [$at->copy()->subHours(self::MID_HOURS)->format('Y-m-d H:i:s'), $at->copy()->addSeconds(self::MATCH_SECONDS)->format('Y-m-d H:i:s')])
-                ->orderBy('sent_at')->orderBy('id')->limit(self::LOOKUP_ROWS)->get(['id', 'message_ids', 'echoed_at'])
+                ->orderByDesc('sent_at')->orderByDesc('id')->limit(self::LOOKUP_ROWS)->get(['id', 'message_ids', 'echoed_at'])
                 ->filter(fn ($r) => in_array($mid, (array) json_decode((string) $r->message_ids, true), true))->take(1);
         }
         foreach ($rows as $r) {
@@ -109,6 +110,54 @@ class ReplyLife
             + (ChatbotReply::hasRaw() && ($e['app_id'] ?? null) !== null ? ['raw' => json_encode(['app_id' => (string) $e['app_id']])] : []));
 
         return ChatEchoes::TYPE;
+    }
+
+    /**
+     * How long after its sent_at a reply of ours can still be answered (echoed or confirmed): the readers widen their sent_at
+     * range by this much so a reply accepted before the window but sent inside it is read.
+     */
+    public const ANSWER_LAG_SECONDS = 600;
+
+    /**
+     * The rows that can be an answer to a customer: our sends (send, manual) that reached Meta and kind = echo rows of other
+     * senders, on these pages, sent from $from (minus ANSWER_LAG_SECONDS) to $to. Read through (page_id, sent_at) or, with
+     * $psids, (page_id, psid, sent_at).
+     */
+    public static function answersQuery(array $pageIds, \DateTimeInterface $from, ?\DateTimeInterface $to = null, ?array $psids = null)
+    {
+        $cols = ['id', 'page_id', 'psid', 'kind', 'sender', 'via', 'status', 'sent_at', 'confirmed_at', 'echoed_at', 'raw', ...(ChatbotReply::hasRoute() ? ['route'] : [])];
+
+        return DB::table('chatbot_replies')->whereIn('page_id', array_map('intval', $pageIds))
+            ->when($psids !== null, fn ($q) => $q->whereIn('psid', array_map('intval', $psids)))
+            ->where('sent_at', '>=', \Carbon\Carbon::instance($from)->subSeconds(self::ANSWER_LAG_SECONDS)->format('Y-m-d H:i:s'))
+            ->when($to !== null, fn ($q) => $q->where('sent_at', '<', \Carbon\Carbon::instance($to)->format('Y-m-d H:i:s')))
+            ->whereIn('kind', ['send', 'manual', 'echo'])->whereIn('status', SendStatus::DELIVERED)->select($cols);
+    }
+
+    /**
+     * One answer of a row, in the shape of the old echo rows (ChatEchoes::build): page, psid, at (unix), app, sender, label.
+     * Our reply counts when it reached Meta and was echoed, or was not sent through a gateway (Botcake and its pool answer
+     * after Meta took the message); its time is echoed_at, else confirmed_at, else sent_at. A gateway reply that was only
+     * accepted is not an answer: a broken gateway still shows as unanswered customers. null = not an answer.
+     */
+    public static function answer(object $r): ?array
+    {
+        if (!ChatbotReply::hasLife()) return null;
+        if ($r->kind === 'echo') {
+            $sender = (string) $r->sender;
+            $app = $sender === 'other' ? ((json_decode((string) ($r->raw ?? ''), true)['app_id'] ?? null) ?: 'other') : $sender;
+            $at = $r->echoed_at ?? $r->sent_at;
+        } else {
+            $gateway = in_array($r->via, Gateways::ALL, true);
+            if ($gateway && $r->echoed_at === null) return null;
+            $sender = $r->via === ChatbotProvider::BOTCAKE ? 'botcake' : ($r->via === Gateways::INCEPXIONBOT ? Gateways::INCEPXIONBOT : ($gateway ? Gateways::FORBEAST : null));
+            $app = $sender;
+            $at = $r->echoed_at ?? $r->confirmed_at ?? $r->sent_at;
+        }
+        $route = $r->route ?? null;
+
+        return ['page' => (string) $r->page_id, 'psid' => (string) $r->psid, 'at' => \Carbon\Carbon::parse($at)->getTimestamp(), 'app' => $app,
+            'sender' => $sender ?? 'bot', 'label' => $sender === null ? 'Bot' : ChatEchoes::label($sender, $route), 'id' => (int) $r->id];
     }
 
     /** The text hash of every message of a reply's content, an image as "[Image]" (the text of its echo). @return list<string> */

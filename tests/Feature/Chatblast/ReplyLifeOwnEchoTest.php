@@ -242,6 +242,20 @@ class ReplyLifeOwnEchoTest extends ChatblastTestCase
         $this->assertSame([], $this->retries());
     }
 
+    public function test_S_366_B10_the_mid_lookup_reads_the_newest_rows_first_when_a_customer_has_more_than_the_lookup_limit(): void
+    {
+        $limit = (new \ReflectionClassConstant(\App\Services\Chatbot\ReplyLife::class, 'LOOKUP_ROWS'))->getValue();
+        for ($i = 0; $i < $limit + 5; $i++) {
+            $this->gatewayReply('likha-old-' . $i, ['sent_at' => now()->subHours(20)->addSeconds($i)->toDateTimeString(), 'message_ids' => json_encode(['m_old_' . $i])]);
+        }
+        $id = $this->gatewayReply('likha-new', ['message_ids' => json_encode(['m_newest'])]);
+
+        $this->handleEvent(self::echo('m_newest', self::FORBEAST, 'Hello po', '2026-12-09 20:00:02'));
+
+        $this->assertSame('2026-12-09 20:00:02', $this->row($id)->echoed_at);
+        $this->assertSame([], $this->retries());
+    }
+
     public static function badIds(): array
     {
         return [
