@@ -229,7 +229,9 @@ class BotcakeOutbox implements Outbox
             'node_id' => $nodeId, 'kind' => $kind, 'content' => $content, 'status' => $status, 'error' => $error === null ? null : mb_substr($error, 0, 255),
             'http' => $http, 'sent_at' => $now,
         ] + ($raw !== null && ChatbotReply::hasRaw() ? ['raw' => $raw] : []) + ChatbotTags::columns($tags) + ChatbotReply::viaColumn($via) + ChatbotReply::routeColumn($via, $route)
-            + ($kind === 'send' ? ChatbotReply::confirmColumns($clientRef, $via, $status, $now) : []));
+            + ($kind === 'send' ? ChatbotReply::confirmColumns($clientRef, $via, $status, $now) : [])
+            // Spec 366: the Meta code of a failed send, when the answer or the error names one.
+            + ($status === 'failed' && ChatbotReply::hasLife() && ($code = ReplyLife::botcakeCode($error, $raw)) !== null ? ['error_code' => $code] : []));
         ChatbotTags::storeRows($reply, $tags);
         // Ang #2022 ng page (PageRestriction). Ang "sent" ng gateway ay tinanggap pa lang, kaya ang send_status ang bibilang nito.
         // Spec 324: with the failover on, the gateway's own failure is not proof of a page block (Botcake's try decides).
