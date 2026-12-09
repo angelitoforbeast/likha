@@ -6662,7 +6662,7 @@ test runs once for the likha site and once for incepxion.
 
 ## Slice 366 – One row per outgoing message
 
-Spec `docs/specs/366-reply-whole-life.md`. Tests in `tests/Feature/Chatblast/ReplyLife*Test.php`. "Last run" is the developer run of 2026-12-09 on `d54e05cd`; the reviewer's run replaces it.
+Spec `docs/specs/366-reply-whole-life.md`. Tests in `tests/Feature/Chatblast/ReplyLife*Test.php`. "Last run" is the developer run of 2026-12-10 on `e772bcd7`; the reviewer's run replaces it.
 
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
