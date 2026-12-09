@@ -212,6 +212,16 @@ class HandleGatewayEvent implements ShouldQueue
             self::count('unknown_page');
             return;
         }
+        // Spec 366: a button or quick-reply tap marks the reply that offered it, on any route and before the duplicate check
+        // (a second copy keeps the first time). It never stops the chat from being handled.
+        $tapped = $e['type'] === 'postback' ? ($e['postback']['payload'] ?? null) : ($e['type'] === 'message' ? ($e['quick_reply'] ?? null) : null);
+        if (is_string($tapped) && $tapped !== '') {
+            try {
+                ReplyLife::click((int) $e['page_id'], (string) $e['psid'], $tapped, ChatEchoes::metaTime($e['timestamp'] ?? null));
+            } catch (\Throwable $ex) {
+                report($ex);
+            }
+        }
         // Sumulat ang customer (mensahe, postback o quick reply; hindi ang pagbukas ng ad) sa page na hindi tatakbo rito: naaabot
         // na ulit, dahil ang Chatblast ay tumatakbo pa rin sa mga iyon. Ang chat na iimbak ay inaalis sa afterStore (pagkatapos ng ulit).
         $reached = fn () => $e['type'] !== 'referral' ? CustomerReach::clear((string) $e['page_id'], (string) $e['psid']) : null;

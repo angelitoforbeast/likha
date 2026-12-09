@@ -67,6 +67,38 @@ class ReplyLife
             ->where(fn ($q) => $q->whereNull('confirmed_at')->orWhere('confirmed_at', '<=', $at));
     }
 
+    /** How far back a tap looks for the reply that offered its button. */
+    public const CLICK_DAYS = 7;
+    private const CLICK_ROWS = 50;
+
+    /**
+     * A tap on a button or quick reply. Meta's tap names no message, so the reply is the newest of our sends to this
+     * customer on this page, sent at or before the tap, whose content offered exactly this payload (an item sent without
+     * its buttons, left_out, offered nothing). Only that reply is marked, once: an older reply with the same payload is
+     * never tried. No such reply: nothing changes.
+     */
+    public static function click(int $pageId, string $psid, string $payload, \Carbon\Carbon $at): void
+    {
+        if (!ChatbotReply::hasLife() || !preg_match('/^\d{1,19}$/', $psid)) return;
+        $time = $at->copy()->startOfSecond()->format('Y-m-d H:i:s');
+        $offers = function ($content) use ($payload): bool {
+            foreach ((array) (is_string($content) ? json_decode($content, true) : $content) as $m) {
+                if (!is_array($m) || !empty($m['left_out'])) continue;
+                foreach (['buttons', 'quick_replies'] as $key) {
+                    foreach ((array) ($m[$key] ?? []) as $t) if (is_array($t) && ($t['payload'] ?? null) === $payload) return true;
+                }
+            }
+
+            return false;
+        };
+        $row = DB::table('chatbot_replies')->where('page_id', $pageId)->where('psid', (int) $psid)
+            ->whereBetween('sent_at', [$at->copy()->subDays(self::CLICK_DAYS)->format('Y-m-d H:i:s'), $time])
+            ->where('sender', 'bot')->whereIn('kind', ['send', 'manual'])->whereIn('status', SendStatus::DELIVERED)
+            ->orderByDesc('sent_at')->orderByDesc('id')->limit(self::CLICK_ROWS)->get(['id', 'content', 'clicked_at'])
+            ->first(fn ($r) => $offers($r->content));
+        if ($row !== null && $row->clicked_at === null) DB::table('chatbot_replies')->where('id', $row->id)->whereNull('clicked_at')->update(['clicked_at' => $time]);
+    }
+
     /** @return string what to count: read, read_repeat, read_unknown or read_bad */
     public static function read(array $e): string
     {
