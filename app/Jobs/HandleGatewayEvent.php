@@ -183,8 +183,8 @@ class HandleGatewayEvent implements ShouldQueue
             self::count($pageName === null ? 'unknown_page' : app(CommentReplies::class)->receive($e, $pageName));
             return;
         }
-        // Spec 366: delivery and read set delivered_at / seen_at on any page (Botcake route too), no run of the bot.
-        if ($e['kind'] === 'event' && in_array($e['type'], self::LIFE_EVENTS, true) && !$e['is_echo']) {
+        // Spec 366: delivery and read set delivered_at / seen_at on any page (Botcake route too), no run of the bot. Before the migration they are counted as before.
+        if ($e['kind'] === 'event' && in_array($e['type'], self::LIFE_EVENTS, true) && !$e['is_echo'] && \App\Models\ChatbotReply::hasLife()) {
             if ((BotcakeChat::pageMap()[(string) $e['page_id']] ?? null) === null) {
                 self::count('unknown_page');
                 return;
