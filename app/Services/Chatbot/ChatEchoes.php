@@ -265,32 +265,48 @@ class ChatEchoes
      */
     public static function answers(array $pages, Carbon $from, ?array $psids = null): \Illuminate\Support\Collection
     {
-        $old = !Schema::hasTable('chatbot_events') ? collect() : DB::table('chatbot_events')->where('type', self::TYPE)->whereIn('page_id', array_map('intval', $pages))
-            ->when($psids !== null, fn ($q) => $q->whereIn('psid', array_map('intval', $psids)))
-            ->where('created_at', '>=', $from->format('Y-m-d H:i:s'))->orderBy('created_at')->orderBy('id')
-            ->get(['page_id', 'psid', 'detail', 'created_at'])
-            ->map(function ($r) {
+        // A busy hour is about 100k rows: plain arrays and loops, strtotime (the app timezone, as Carbon::parse) and one
+        // sender lookup per distinct app, not an object or a closure per row.
+        $rows = [];
+        if (Schema::hasTable('chatbot_events')) {
+            $who = [];
+            foreach (DB::table('chatbot_events')->where('type', self::TYPE)->whereIn('page_id', array_map('intval', $pages))
+                ->when($psids !== null, fn ($q) => $q->whereIn('psid', array_map('intval', $psids)))
+                ->where('created_at', '>=', $from->format('Y-m-d H:i:s'))->orderBy('created_at')->orderBy('id')
+                ->get(['page_id', 'psid', 'detail', 'created_at']) as $r) {
                 $d = json_decode((string) $r->detail, true) ?: [];
-                [$sender, $label] = self::who($d);
+                [$aid, $snd] = [$d['app_id'] ?? null, $d['sender'] ?? null];
+                $key = ($aid === null || is_scalar($aid)) && ($snd === null || is_scalar($snd)) ? ($aid === null ? "\0" : 'a' . $aid) . "\x1f" . $snd : null;
+                [$sender, $label] = $key === null ? self::who($d) : ($who[$key] ??= self::who($d));
                 // app: ang sumagot para sa doble, ang kilalang nagpadala (ang mga address ng forbeast gateway ay iisang bot),
                 // o ang app_id kapag hindi kilala; null kapag walang app_id.
                 $app = isset($d['app_id']) ? ($sender === 'other' ? (string) $d['app_id'] : $sender) : null;
-
-                return ['page' => (string) $r->page_id, 'psid' => (string) $r->psid, 'at' => Carbon::parse($r->created_at)->getTimestamp(),
+                $rows[] = ['page' => (string) $r->page_id, 'psid' => (string) $r->psid, 'at' => strtotime((string) $r->created_at),
                     'app' => $app, 'sender' => $sender, 'label' => $label, 'id' => 0];
-            });
-        if (!ChatbotReply::hasLife()) return $old->values();
-        $start = $from->getTimestamp();
-        $new = ReplyLife::answersQuery($pages, $from, null, $psids)->get()->map(fn ($r) => ReplyLife::answer($r))->filter(fn ($a) => $a !== null && $a['at'] >= $start);
-        // The switch day: a reply sent before the deploy has its old echo row, and its reply row counts too. A new-place
-        // answer of the same page, customer and app within MATCH_SECONDS of an old one is that same message: kept once.
-        if ($old->isNotEmpty()) {
-            $seen = $old->groupBy(fn ($a) => $a['page'] . '|' . $a['psid'] . '|' . $a['app']);
-            $new = $new->reject(fn ($a) => ($seen[$a['page'] . '|' . $a['psid'] . '|' . $a['app']] ?? collect())
-                ->contains(fn ($o) => abs($o['at'] - $a['at']) <= ReplyLife::MATCH_SECONDS));
+            }
         }
+        if (ChatbotReply::hasLife()) {
+            // The switch day: a reply sent before the deploy has its old echo row, and its reply row counts too. A new-place
+            // answer of the same page, customer and app within MATCH_SECONDS of an old one is that same message: kept once.
+            $seen = [];
+            foreach ($rows as $a) $seen[$a['page'] . '|' . $a['psid'] . '|' . $a['app']][] = $a['at'];
+            $start = $from->getTimestamp();
+            foreach (ReplyLife::answersQuery($pages, $from, null, $psids)->get() as $r) {
+                $a = ReplyLife::answer($r);
+                if ($a === null || $a['at'] < $start) continue;
+                foreach ($seen[$a['page'] . '|' . $a['psid'] . '|' . $a['app']] ?? [] as $at) {
+                    if (abs($at - $a['at']) <= ReplyLife::MATCH_SECONDS) continue 2;
+                }
+                $rows[] = $a;
+            }
+        }
+        // Time, then id (old rows are 0), then the order read: one multisort on three number columns.
+        [$ats, $ids, $order] = [array_column($rows, 'at'), array_column($rows, 'id'), array_keys($rows)];
+        array_multisort($ats, SORT_NUMERIC, $ids, SORT_NUMERIC, $order, SORT_NUMERIC, $rows);
+        foreach ($rows as &$a) unset($a['id']);
+        unset($a);
 
-        return $old->concat($new)->sortBy([['at', 'asc'], ['id', 'asc']])->values()->map(fn ($a) => array_diff_key($a, ['id' => 1]));
+        return collect($rows);
     }
 
     private function build(): array
