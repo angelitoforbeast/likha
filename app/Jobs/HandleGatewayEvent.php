@@ -41,6 +41,8 @@ class HandleGatewayEvent implements ShouldQueue
     private const DEDUPE_SECONDS = 86400;
     /** Ang hintay bago ang bawat ulit ng send_status na wala pang reply (segundo). */
     public const SEND_STATUS_RETRIES = [5, 15, 40, 60];
+    /** Spec 366: the wait before each new try of an own echo with no reply row yet (seconds, about ten minutes). */
+    public const ECHO_RETRIES = [5, 15, 40, 60, 120, 180, 180];
 
     public function __construct(public array $event)
     {
@@ -110,6 +112,27 @@ class HandleGatewayEvent implements ShouldQueue
         return true;
     }
 
+    /**
+     * Spec 366: an own echo whose reply is not known yet (no row, or no mids before its send_status) is tried again after
+     * ECHO_RETRIES[try] seconds, about ten minutes in all. It waits on the normal chatbot queue, never on the reply path, so
+     * waiting echoes never delay a customer's answer. false = no tries left.
+     */
+    private static function echoLater(array $e): bool
+    {
+        $try = self::echoTry($e);
+        if (!isset(self::ECHO_RETRIES[$try])) return false;
+        unset($e['queued_at']);
+        self::dispatch(['echo_try' => $try + 1] + $e)->onQueue(RunChatbotFlow::QUEUE)->delay(self::ECHO_RETRIES[$try]);
+        self::count('echo_retry');
+
+        return true;
+    }
+
+    private static function echoTry(array $e): int
+    {
+        return is_int($e['echo_try'] ?? null) ? $e['echo_try'] : 0;
+    }
+
     /** Bilang kada araw (Manila), 3 araw: ang type ng event, 'echo', 'botcake_page', 'duplicate', … */
     public static function count(string $what): void
     {
@@ -136,7 +159,10 @@ class HandleGatewayEvent implements ShouldQueue
         }
         // Ang echo (padala ng page, alinmang app): iniimbak kahit nasa Botcake ang page o naka-Off ang bot, walang takbo.
         if ($e['kind'] === 'event' && $e['is_echo'] && array_key_exists('app_id', $e)) {
-            self::count(ChatEchoes::store($e));
+            // The last try (no retry left) stores the echo as its own row instead of waiting.
+            $result = ChatEchoes::store($e, !isset(self::ECHO_RETRIES[self::echoTry($e)]));
+            if ($result === ReplyLife::NOT_YET) $result = self::echoLater($e) ? null : 'echo_unknown';
+            if ($result !== null) self::count($result);
             return;
         }
         if ($e['kind'] !== 'event' || !in_array($e['type'], self::CHATS, true) || $e['is_echo']) {

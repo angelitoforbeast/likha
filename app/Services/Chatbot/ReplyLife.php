@@ -2,6 +2,9 @@
 
 namespace App\Services\Chatbot;
 
+use App\Models\ChatbotReply;
+use Illuminate\Support\Facades\DB;
+
 /**
  * Spec 366: one outgoing message is one chatbot_replies row that carries its whole life (sender, Meta message ids, echoed,
  * delivered, seen, clicked, error code). Every value from the gateway or from Botcake is untrusted: it is cleaned here and
@@ -32,6 +35,89 @@ class ReplyLife
         }
 
         return $out ?: null;
+    }
+
+    /** An own echo with no reply row yet: HandleGatewayEvent tries it again later (ECHO_RETRIES). */
+    public const NOT_YET = 'echo_not_yet';
+    /** The senders whose echo is a send of our own bot (a gateway app, or Botcake carrying it on Botcake-route pages). */
+    public const OWN = [Gateways::FORBEAST, Gateways::INCEPXIONBOT, 'botcake'];
+    /** How far back a mid is looked for: a gateway send can wait in its queue, but not for a day. */
+    public const MID_HOURS = 24;
+    /** Same customer, same page, same text within this many seconds of the reply: the Botcake echo of that reply. */
+    public const MATCH_SECONDS = 120;
+    private const LOOKUP_ROWS = 200;
+
+    /**
+     * The echo of one of our own sends ($sender in OWN): sets echoed_at on the reply it belongs to, once (the first echo
+     * wins). The gateway route matches on the Meta mid that send_status stored; the Botcake route has no mid, so it matches
+     * on page + customer + text hash within MATCH_SECONDS, the oldest reply not echoed yet first (two same-text replies get
+     * one echo each). An echo whose reply was already marked is a later message of the same send and adds nothing.
+     * No reply yet: NOT_YET, or on the last try ($final) one echo row, so nothing is lost.
+     * @param array $e the fields of HandleGatewayEvent::fields(), ids already checked by ChatEchoes::store
+     * @return string what to count: echo_matched, echo_duplicate, echo, or NOT_YET
+     */
+    public static function ownEcho(array $e, string $sender, ?string $route, bool $final): string
+    {
+        $at = ChatEchoes::metaTime($e['timestamp'] ?? null);
+        $text = ChatEchoes::echoText($e);
+        $q = fn () => DB::table('chatbot_replies')->where('page_id', (int) $e['page_id'])->where('psid', (int) $e['psid'])->whereIn('kind', ['send', 'manual']);
+
+        if ($sender === 'botcake') {
+            $hash = ChatEchoes::hash($text);
+            $rows = $q()->where('via', ChatbotProvider::BOTCAKE)
+                ->whereBetween('sent_at', [$at->copy()->subSeconds(self::MATCH_SECONDS)->format('Y-m-d H:i:s'), $at->copy()->addSeconds(self::MATCH_SECONDS)->format('Y-m-d H:i:s')])
+                ->orderBy('sent_at')->orderBy('id')->limit(self::LOOKUP_ROWS)->get(['id', 'content', 'echoed_at'])
+                ->filter(fn ($r) => in_array($hash, self::hashes($r->content), true));
+        } else {
+            $mid = (string) $e['mid'];
+            $rows = $q()->whereIn('via', Gateways::ALL)->whereNotNull('message_ids')
+                ->whereBetween('sent_at', [$at->copy()->subHours(self::MID_HOURS)->format('Y-m-d H:i:s'), $at->copy()->addSeconds(self::MATCH_SECONDS)->format('Y-m-d H:i:s')])
+                ->orderBy('sent_at')->orderBy('id')->limit(self::LOOKUP_ROWS)->get(['id', 'message_ids', 'echoed_at'])
+                ->filter(fn ($r) => in_array($mid, (array) json_decode((string) $r->message_ids, true), true))->take(1);
+        }
+        foreach ($rows as $r) {
+            if ($r->echoed_at !== null) continue;
+            if (DB::table('chatbot_replies')->where('id', $r->id)->whereNull('echoed_at')->update(['echoed_at' => $at->format('Y-m-d H:i:s')]) === 1) return 'echo_matched';
+        }
+        if ($rows->isNotEmpty()) return 'echo_duplicate';
+        if (!$final) return self::NOT_YET;
+
+        return self::echoRow($e, $sender, $route);
+    }
+
+    /**
+     * One chatbot_replies row for an echo that is not a reply of ours: kind echo, status sent, the sender, the full text,
+     * Meta's time as sent_at and echoed_at, the mid. No flow, chat, sequence, via or user: the readers of our own sends
+     * (kind send) never see it. Once per mid.
+     */
+    public static function echoRow(array $e, string $sender, ?string $route): string
+    {
+        $at = ChatEchoes::metaTime($e['timestamp'] ?? null);
+        $mid = (string) $e['mid'];
+        $same = DB::table('chatbot_replies')->where('page_id', (int) $e['page_id'])->where('psid', (int) $e['psid'])->where('kind', 'echo')
+            ->whereBetween('sent_at', [$at->copy()->subDay()->format('Y-m-d H:i:s'), $at->copy()->addDay()->format('Y-m-d H:i:s')])
+            ->limit(self::LOOKUP_ROWS)->pluck('message_ids')
+            ->contains(fn ($ids) => in_array($mid, (array) json_decode((string) $ids, true), true));
+        if ($same) return 'echo_duplicate';
+
+        $time = $at->format('Y-m-d H:i:s');
+        DB::table('chatbot_replies')->insert(['page_id' => (int) $e['page_id'], 'psid' => (int) $e['psid'], 'kind' => 'echo', 'status' => 'sent',
+            'content' => json_encode([['type' => 'text', 'text' => ChatEchoes::echoText($e)]], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
+            'sent_at' => $time, 'echoed_at' => $time, 'sender' => mb_substr($sender, 0, 20), 'message_ids' => json_encode([$mid], JSON_UNESCAPED_UNICODE)]
+            + ($route !== null && ChatbotReply::hasRoute() ? ['route' => mb_substr($route, 0, 30)] : [])
+            // The app id tells two unknown apps apart (the double reply of Bot Health).
+            + (ChatbotReply::hasRaw() && ($e['app_id'] ?? null) !== null ? ['raw' => json_encode(['app_id' => (string) $e['app_id']])] : []));
+
+        return ChatEchoes::TYPE;
+    }
+
+    /** The text hash of every message of a reply's content, an image as "[Image]" (the text of its echo). @return list<string> */
+    public static function hashes(mixed $content): array
+    {
+        $list = is_string($content) ? json_decode($content, true) : $content;
+
+        return array_values(array_map(fn ($m) => ChatEchoes::hash(is_array($m) && ($m['type'] ?? '') === 'image' ? '[Image]' : (string) (is_array($m) ? ($m['text'] ?? '') : '')),
+            is_array($list) ? array_filter($list, 'is_array') : []));
     }
 
     /** A Meta error code when it is a positive number that fits the column; anything else is null. */
