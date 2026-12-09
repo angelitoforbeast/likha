@@ -165,6 +165,8 @@ class ChatbotTabsController extends Controller
             'chat_id' => $r->chat_id, 'flow' => $r->flow_id ? ChatbotFlow::whereKey($r->flow_id)->value('name') : null, 'node' => $r->node_id,
             'kind' => $r->kind, 'status' => $r->status, 'error' => $r->error, 'raw' => $r->raw, 'http' => $r->http, 'content' => $r->content, 'via' => $r->via,
             'link' => $r->kind === 'sheet' ? \App\Services\Chatbot\ChatbotSheet::rowLink((array) $r->content) : null,
+            // Spec 366: the sender, the Meta error code and every time of the message's life.
+            'life' => \App\Services\Chatbot\ReplyLife::detail($r),
         ] + ChatbotProvider::viaLabelColumn($r->via, $r->route));
     }
 

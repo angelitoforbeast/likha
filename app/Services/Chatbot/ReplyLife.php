@@ -67,6 +67,49 @@ class ReplyLife
             ->where(fn ($q) => $q->whereNull('confirmed_at')->orWhere('confirmed_at', '<=', $at));
     }
 
+    /**
+     * The one status staff see on an outgoing message (Inbox): Failed with the Meta code, else Seen, Delivered or Sent,
+     * plus the click; the time of each is in title (hover). Only what the row has: a reply with no seen_at is never shown
+     * as Seen. null = no status (skipped, a sheet row, or before the migration).
+     * @return array{label: string, title: string, clicked: ?string}|null
+     */
+    public static function status(object $r): ?array
+    {
+        if (!ChatbotReply::hasLife()) return null;
+        $t = fn ($v) => $v === null ? null : \Carbon\Carbon::parse($v)->format('Y-m-d H:i:s');
+        if ($r->status === 'failed') {
+            $code = $r->error_code ?? null;
+
+            return ['label' => 'Failed' . ($code !== null ? ' (#' . (int) $code . ')' : ''), 'title' => 'Failed', 'clicked' => null];
+        }
+        if (!in_array($r->status, SendStatus::DELIVERED, true)) return null;
+        [$label, $at] = match (true) {
+            $r->seen_at !== null => ['Seen', $r->seen_at],
+            $r->delivered_at !== null => ['Delivered', $r->delivered_at],
+            default => ['Sent', $r->confirmed_at ?? $r->sent_at],
+        };
+        $clicked = $t($r->clicked_at ?? null);
+
+        return ['label' => $label, 'title' => $label . ' ' . $t($at) . ($clicked !== null ? ' · Clicked ' . $clicked : ''), 'clicked' => $clicked];
+    }
+
+    /**
+     * The Replies detail of one row: the sender, the Meta error code and every time it has, in order (Manila).
+     * @return array{sender: string, error_code: ?int, times: list<array{0: string, 1: string}>}|null
+     */
+    public static function detail(object $r): ?array
+    {
+        if (!ChatbotReply::hasLife()) return null;
+        $times = [];
+        foreach (['Sent' => 'sent_at', 'Confirmed' => 'confirmed_at', 'Echoed' => 'echoed_at', 'Delivered' => 'delivered_at', 'Seen' => 'seen_at',
+            'Clicked' => 'clicked_at', 'Replied' => 'replied_at'] as $label => $c) {
+            $v = $r->{$c} ?? null;
+            if ($v !== null) $times[] = [$label, \Carbon\Carbon::parse($v)->timezone('Asia/Manila')->format('Y-m-d H:i:s')];
+        }
+
+        return ['sender' => (string) $r->sender, 'error_code' => $r->error_code === null ? null : (int) $r->error_code, 'times' => $times];
+    }
+
     /** How far back a tap looks for the reply that offered its button. */
     public const CLICK_DAYS = 7;
     private const CLICK_ROWS = 50;

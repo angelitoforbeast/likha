@@ -103,7 +103,9 @@
                 r.link ? el('a', {href: r.link, target: '_blank', rel: 'noopener noreferrer', class: 'text-sm text-blue-700 hover:underline', text: 'Open row'}) : null])
             : el('div', {class: 'space-y-1'}, (r.content || []).map(m => m.type === 'image' ? el('div', {class: 'break-all text-blue-700', text: '[image] ' + m.url}) : el('div', {class: 'whitespace-pre-line break-words rounded-lg bg-blue-50 px-2 py-1', text: m.text})));
         const rows = [['Time', r.time], ['Page', r.page + ' (' + r.page_id + ')'], ['Customer', r.psid], ['Chat', r.chat_id ?? '—'], ['Flow', (r.flow ?? '—') + ' · ' + (r.node ?? '')],
-            ['Kind', r.kind], ['Via', r.via_label || ({botcake: 'Botcake', forbeast: 'Forbeast', incepxionbot: 'Incepxionbot'})[r.via] || '—'], ['Status', r.status + (r.http ? ' (HTTP ' + r.http + ')' : '')], ['Error', r.error ?? '—']];
+            ['Kind', r.kind], ['Via', r.via_label || ({botcake: 'Botcake', forbeast: 'Forbeast', incepxionbot: 'Incepxionbot'})[r.via] || '—'], ['Status', r.status + (r.http ? ' (HTTP ' + r.http + ')' : '')], ['Error', r.error ?? '—'],
+            // Spec 366: who sent it, the Meta error code, and only the times the message has.
+            ...(r.life ? [['Sender', r.life.sender], ['Error code', r.life.error_code ?? '—'], ...r.life.times] : [])];
         dl.replaceChildren(...rows.flatMap(([k, v]) => [el('dt', {class: 'text-slate-500', text: k}), el('dd', {class: 'break-words', text: String(v)})]),
             el('dt', {class: 'text-slate-500', text: 'Content'}), el('dd', {}, content));
         $('rp-modal').classList.remove('hidden'); $('rp-close').focus();
