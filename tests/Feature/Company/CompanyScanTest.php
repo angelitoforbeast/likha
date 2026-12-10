@@ -116,6 +116,8 @@ class CompanyScanTest extends TestCase
         'app/Services/Chat/ChatPush.php' => ['likha-chat-'],
         'app/Http/Controllers/AstraChatController.php' => ['likha.start', 'likha.notice', 'likha.saved'],
         'app/Services/BotcakeAccounts.php' => ['likha'],
+        // Help text: an example of a gateway route name (the names come from GATEWAY_URLS), asserted by ShowRealRouteTest.
+        'app/Http/Controllers/ChatbotFlowController.php' => ['which bot carries this chat: Botcake, Forbeast, or the page\'s gateway address (e.g. Incepxion)'],
         // Screen and log text naming the app.
         'app/Http/Controllers/BotcakeAccountController.php' => ['Nothing to update: every page in Likha matches.'],
         'app/Http/Controllers/ChecklistAiFollowupController.php' => [' in Likha Chat.'],

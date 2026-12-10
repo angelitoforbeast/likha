@@ -413,7 +413,8 @@ class NightAstraRowJobTest extends NightAstraTestCase
             NightRunStep::query()->delete();
             KeywordBlacklist::query()->delete();
             KeywordBlacklist::create(['keyword' => 'sampaguita', 'host_scope' => $entryScope]);
-            config(['app.url' => $appUrl]);
+            // Spec 368-1: the server's company is APP_COMPANY (the address no longer decides); each case sets both.
+            config(['app.url' => $appUrl, 'company.default' => str_contains($appUrl, 'incepxion') ? 'incepxion' : 'likha']);
             // Ibang petsa kada case: kung hindi, "PHONE duplicate sa parehong petsa" ang gate ng mga susunod.
             $order = $this->order(['ts_date' => '2026-09-0' . ++$day]);
             $this->runningStep([$order->id]);
