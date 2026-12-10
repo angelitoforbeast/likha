@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class SupplySetting extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368: host_scope = the company (NULL = the default company)
     protected $table = 'supply_settings';
 
     protected $fillable = [

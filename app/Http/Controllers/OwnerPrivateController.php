@@ -2088,7 +2088,7 @@ class OwnerPrivateController extends Controller
         $cogsDateCol = $pickCol('cogs', ['date','effective_date']) ?? 'date';
         $cogsUnitCol = $pickCol('cogs', ['unit_cost','cost']) ?? 'unit_cost';
 
-        $cogsRows = DB::table('cogs')
+        $cogsRows = \App\Support\Company::table('cogs')
             ->where($cogsDateCol, '<=', $date)
             ->orderByDesc($cogsDateCol)
             ->get([$cogsItemCol, $cogsDateCol, $cogsUnitCol]);
@@ -2113,7 +2113,7 @@ class OwnerPrivateController extends Controller
         $cogsCeoMap = []; // canonical_item_key → unit_cost (CEO's view)
         $cogsCeoLastDateMap = []; // canonical_item_key → YYYY-MM-DD ng ipinapakitang cogs_ceo row
         if (Schema::hasTable('cogs_ceo')) {
-            $cogsCeoRows = DB::table('cogs_ceo')
+            $cogsCeoRows = \App\Support\Company::table('cogs_ceo')
                 ->where('date', '<=', $date)
                 ->orderByDesc('date')
                 ->get(['item_name', 'date', 'unit_cost']);
@@ -2388,11 +2388,11 @@ class OwnerPrivateController extends Controller
         $holdMap = []; // item_key → hold_units
         $holdSnapDate = null;
         if (Schema::hasTable('item_hold_snapshots')) {
-            $holdSnapDate = DB::table('item_hold_snapshots')
+            $holdSnapDate = \App\Support\Company::table('item_hold_snapshots')
                 ->where('snapshot_date', '<=', $endDate)
                 ->max('snapshot_date');
             if ($holdSnapDate) {
-                $holdMap = DB::table('item_hold_snapshots')
+                $holdMap = \App\Support\Company::table('item_hold_snapshots')
                     ->where('snapshot_date', $holdSnapDate)
                     ->pluck('hold_units', 'item_key')
                     ->map(fn ($v) => (int) $v)
@@ -3044,12 +3044,12 @@ class OwnerPrivateController extends Controller
         $oldCols = ['rts_pct', 'promo', 'comment', 'item_value_comment'];
         if ($hasBasisCol) $oldCols[] = 'rts_basis';
         $oldRtsRow = $oldRtsQuery->first($oldCols);
-        $oldCogsRow = DB::table('cogs')
+        $oldCogsRow = \App\Support\Company::table('cogs')
             ->where('item_name', $itemName)
             ->where('date', $effDate)
             ->first(['unit_cost']);
         $oldCogsCeoRow = Schema::hasTable('cogs_ceo')
-            ? DB::table('cogs_ceo')
+            ? \App\Support\Company::table('cogs_ceo')
                 ->where('item_name', $itemName)
                 ->where('date', $effDate)
                 ->first(['unit_cost'])
@@ -3257,7 +3257,7 @@ class OwnerPrivateController extends Controller
                         ['unit_cost' => $itemValue]
                     );
                     if ($applyThrough) {
-                        DB::table('cogs')
+                        \App\Support\Company::table('cogs')
                             ->where('item_name', $itemName)
                             ->where('date', '>', $effDate)
                             ->where('date', '<=', $applyThrough)
@@ -3279,7 +3279,7 @@ class OwnerPrivateController extends Controller
                             ['unit_cost' => $itemValueCeo]
                         );
                         if ($applyThrough) {
-                            DB::table('cogs_ceo')
+                            \App\Support\Company::table('cogs_ceo')
                                 ->where('item_name', $itemName)
                                 ->where('date', '>', $effDate)
                                 ->where('date', '<=', $applyThrough)
@@ -3391,14 +3391,14 @@ class OwnerPrivateController extends Controller
 
         if ($field === 'cogs') {
             DB::transaction(function () use ($item, $eff, $log) {
-                $oldCogs = DB::table('cogs')->where('item_name', $item)->where('date', $eff)->value('unit_cost');
+                $oldCogs = \App\Support\Company::table('cogs')->where('item_name', $item)->where('date', $eff)->value('unit_cost');
                 $oldCeo  = Schema::hasTable('cogs_ceo')
-                    ? DB::table('cogs_ceo')->where('item_name', $item)->where('date', $eff)->value('unit_cost')
+                    ? \App\Support\Company::table('cogs_ceo')->where('item_name', $item)->where('date', $eff)->value('unit_cost')
                     : null;
 
-                DB::table('cogs')->where('item_name', $item)->where('date', $eff)->delete();
+                \App\Support\Company::table('cogs')->where('item_name', $item)->where('date', $eff)->delete();
                 if (Schema::hasTable('cogs_ceo')) {
-                    DB::table('cogs_ceo')->where('item_name', $item)->where('date', $eff)->delete();
+                    \App\Support\Company::table('cogs_ceo')->where('item_name', $item)->where('date', $eff)->delete();
                 }
 
                 if ($oldCogs !== null || $oldCeo !== null) {
@@ -3791,7 +3791,7 @@ class OwnerPrivateController extends Controller
 
         // COGS (global per-item-per-date) — Marketing's table.
         $cogsRows = Schema::hasTable('cogs')
-            ? DB::table('cogs')
+            ? \App\Support\Company::table('cogs')
                 ->where('date', '<=', $endDate)
                 ->orderBy('date')
                 ->get(['item_name', 'date', 'unit_cost'])
@@ -3835,7 +3835,7 @@ class OwnerPrivateController extends Controller
         $isCeoView = $this->isCEO();
         $cogsCeoIdx = [];
         if ($isCeoView && Schema::hasTable('cogs_ceo')) {
-            $cogsCeoRows = DB::table('cogs_ceo')
+            $cogsCeoRows = \App\Support\Company::table('cogs_ceo')
                 ->where('date', '<=', $endDate)
                 ->orderBy('date')
                 ->get(['item_name', 'date', 'unit_cost'])
@@ -4352,7 +4352,7 @@ class OwnerPrivateController extends Controller
         $normItem = fn (string $s): string => strtolower(preg_replace('/[\s\-_]/', '', trim($s)) ?? '');
         $cogsByItem = [];
         if (Schema::hasTable('cogs')) {
-            $crows = DB::table('cogs')
+            $crows = \App\Support\Company::table('cogs')
                 ->whereRaw("DATE($cogsDateCol) <= ?", [$endDate])
                 ->orderByDesc($cogsDateCol)
                 ->get([$cogsItemCol, $cogsDateCol, $cogsUnitCol]);
@@ -5137,7 +5137,7 @@ class OwnerPrivateController extends Controller
         $cogsItemQ = $quote($cogsItemColName);
         $cogsDateQ = $quote($cogsDateColName);
         $cogsUnitQ = $quote($cogsUnitColName);
-        $cogsAll = DB::table('cogs')
+        $cogsAll = \App\Support\Company::table('cogs')
             ->selectRaw("
                 LOWER(REPLACE(REPLACE(REPLACE($trimFn(COALESCE($cogsItemQ,'')),' ',''),'-',''),'_','')) AS item_key,
                 DATE($cogsDateQ) AS eff_date,

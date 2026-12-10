@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class JntAccount extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368: host_scope = the company (NULL = the default company)
     protected $table = 'jnt_accounts';
     protected $guarded = [];
 

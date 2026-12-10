@@ -87,7 +87,7 @@ class NavBadgeService
             ->distinct()
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
-                  ->from('item_type_mappings')
+                  ->from('item_type_mappings')->tap(fn ($q) => \App\Support\Company::scopeHost($q, 'item_type_mappings.host_scope'))
                   ->whereColumn('item_type_mappings.item_name', 'macro_output.ITEM_NAME');
             })
             ->count('ITEM_NAME');
@@ -117,6 +117,6 @@ class NavBadgeService
     private static function noAccountsConfigured(): int
     {
         if (!Schema::hasTable('jnt_accounts')) return 0;
-        return DB::table('jnt_accounts')->count() === 0 ? 1 : 0;
+        return \App\Support\Company::table('jnt_accounts')->count() === 0 ? 1 : 0;
     }
 }

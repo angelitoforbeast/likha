@@ -35,7 +35,7 @@ class ItemTypeMappingController extends Controller
     public function grouped(Request $request)
     {
         // Group mappings by item_type — GROUP_CONCAT puts all item_names sa one cell.
-        $grouped = DB::table('item_type_mappings')
+        $grouped = \App\Support\Company::table('item_type_mappings')
             ->selectRaw("item_type,
                          COUNT(*) as variant_count,
                          GROUP_CONCAT(item_name ORDER BY item_name SEPARATOR ' | ') as item_names")
@@ -49,7 +49,7 @@ class ItemTypeMappingController extends Controller
             ->where('mo.ITEM_NAME', '!=', '')
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
-                  ->from('item_type_mappings as itm')
+                  ->from('item_type_mappings as itm')->tap(fn ($q) => \App\Support\Company::scopeHost($q, 'itm.host_scope'))
                   ->whereColumn('itm.item_name', 'mo.ITEM_NAME');
             })
             ->distinct()
@@ -68,7 +68,7 @@ class ItemTypeMappingController extends Controller
         $search = $request->input('search');
 
         // Pinakabago muna (spec 260): makita agad ng staff ang kaka-upload lang.
-        $query = DB::table('item_type_mappings')->orderByDesc('created_at')->orderByDesc('id');
+        $query = \App\Support\Company::table('item_type_mappings')->orderByDesc('created_at')->orderByDesc('id');
 
         if ($search) {
             $query->where(function ($q) use ($search) {
@@ -80,7 +80,7 @@ class ItemTypeMappingController extends Controller
         $mappings = $query->paginate(100);
 
         // Build item_name → item_type map for conflict detection in JS live preview
-        $existingMap = DB::table('item_type_mappings')
+        $existingMap = \App\Support\Company::table('item_type_mappings')
             ->pluck('item_type', 'item_name');
 
         return view('jnt.item-types', compact('mappings', 'search', 'existingMap'));
@@ -108,7 +108,7 @@ class ItemTypeMappingController extends Controller
             ->get();
 
         // All existing mappings keyed by item_name
-        $mappings = DB::table('item_type_mappings')
+        $mappings = \App\Support\Company::table('item_type_mappings')
             ->get()
             ->keyBy('item_name');
 
@@ -170,20 +170,20 @@ class ItemTypeMappingController extends Controller
 
             if (!$itemName || !$itemType) continue;
 
-            $existing = DB::table('item_type_mappings')->where('item_name', $itemName)->first();
+            $existing = \App\Support\Company::table('item_type_mappings')->where('item_name', $itemName)->first();
 
             if ($existing) {
                 if ($existing->item_type === $itemType) {
                     $skipped++;
                 } else {
-                    DB::table('item_type_mappings')
+                    \App\Support\Company::table('item_type_mappings')
                         ->where('id', $existing->id)
                         ->update(['item_type' => $itemType, 'updated_at' => now()]);
                     $updated++;
                     $changedNames[] = $itemName;
                 }
             } else {
-                DB::table('item_type_mappings')->insert([
+                \App\Support\Company::table('item_type_mappings')->insert(\App\Support\Company::hostColumns() + [
                     'item_name'  => $itemName,
                     'item_type'  => $itemType,
                     'created_at' => now(),
@@ -220,14 +220,14 @@ class ItemTypeMappingController extends Controller
             return response()->json(['error' => 'item_name and item_type are required.'], 422);
         }
 
-        $existing = DB::table('item_type_mappings')->where('item_name', $itemName)->first();
+        $existing = \App\Support\Company::table('item_type_mappings')->where('item_name', $itemName)->first();
 
         if ($existing) {
-            DB::table('item_type_mappings')
+            \App\Support\Company::table('item_type_mappings')
                 ->where('id', $existing->id)
                 ->update(['item_type' => $itemType, 'updated_at' => now()]);
         } else {
-            DB::table('item_type_mappings')->insert([
+            \App\Support\Company::table('item_type_mappings')->insert(\App\Support\Company::hostColumns() + [
                 'item_name'  => $itemName,
                 'item_type'  => $itemType,
                 'created_at' => now(),
@@ -243,8 +243,8 @@ class ItemTypeMappingController extends Controller
     // ── Delete (shared by both UIs) ──────────────────────────────────────────
     public function delete($id)
     {
-        $itemName = DB::table('item_type_mappings')->where('id', $id)->value('item_name');
-        DB::table('item_type_mappings')->where('id', $id)->delete();
+        $itemName = \App\Support\Company::table('item_type_mappings')->where('id', $id)->value('item_name');
+        \App\Support\Company::table('item_type_mappings')->where('id', $id)->delete();
         if ($itemName !== null) $this->aliasesChanged([$itemName]);
         return back()->with('success', 'Mapping deleted. ' . self::BACKGROUND_NOTE);
     }

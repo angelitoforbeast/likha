@@ -39,7 +39,7 @@ class JntWaybillPrintController extends Controller
         ->whereNotNull('ITEM_NAME')->where('ITEM_NAME','!=','')
         ->distinct()->orderBy('ITEM_NAME')->pluck('ITEM_NAME')->values()->all();
 
-    $itemTypes = DB::table('item_type_mappings')
+    $itemTypes = \App\Support\Company::table('item_type_mappings')
         ->select('item_type')->distinct()->orderBy('item_type')
         ->whereIn('item_name', function ($q) use ($start, $end) {
             $q->select('ITEM_NAME')->from('macro_output')
@@ -55,7 +55,7 @@ class JntWaybillPrintController extends Controller
         if ($filterBy === 'page') $macroBase->where('PAGE', $filterValue);
         if ($filterBy === 'item') $macroBase->where('ITEM_NAME', $filterValue);
         if ($filterBy === 'item_type') {
-            $itemNamesForType = DB::table('item_type_mappings')
+            $itemNamesForType = \App\Support\Company::table('item_type_mappings')
                 ->where('item_type', $filterValue)->pluck('item_name');
             $macroBase->whereIn('ITEM_NAME', $itemNamesForType);
         }
@@ -91,7 +91,7 @@ class JntWaybillPrintController extends Controller
         if ($filterBy === 'page') $q->where('m.PAGE', $filterValue);
         if ($filterBy === 'item') $q->where('m.ITEM_NAME', $filterValue);
         if ($filterBy === 'item_type') {
-            $itemNamesForType = DB::table('item_type_mappings')
+            $itemNamesForType = \App\Support\Company::table('item_type_mappings')
                 ->where('item_type', $filterValue)->pluck('item_name');
             $q->whereIn('m.ITEM_NAME', $itemNamesForType);
         }

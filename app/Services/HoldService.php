@@ -184,7 +184,7 @@ class HoldService
     private function writeLog(array $data): void
     {
         try {
-            DB::table('hold_snapshot_logs')->insert(array_merge($data, [
+            \App\Support\Company::table('hold_snapshot_logs')->insert(array_merge($data, \App\Support\Company::hostColumns(), [
                 'created_at' => now(),
                 'updated_at' => now(),
             ]));

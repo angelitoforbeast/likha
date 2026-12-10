@@ -189,7 +189,7 @@ class SupplyFinanceController extends Controller
     /** Unlink a file row (the file itself stays on disk) and log it with the name it was added under. */
     private function unlinkFileRow(SupplyPaymentReceipt $r, int $supplierId): void
     {
-        $name = DB::table('supply_finance_logs')
+        $name = \App\Support\Company::table('supply_finance_logs')
             ->where('action', 'file_added')->where('field', 'file:' . $r->id)
             ->orderByDesc('id')->value('new_value') ?? basename((string) $r->path);
         $isPayment = $r->supply_payment_id !== null;
@@ -264,7 +264,7 @@ class SupplyFinanceController extends Controller
         // "to" is a whole day: compare with the next day, so a date stored with a time still falls inside.
         $before = $filters['to'] ? Carbon::parse($filters['to'])->addDay()->toDateString() : null;
 
-        $orders = DB::table('supply_orders')
+        $orders = \App\Support\Company::table('supply_orders')
             ->selectRaw("'order' as kind, id, supplier_id, order_date as tx_date, created_at")
             ->when(!$filters['deleted'], fn ($q) => $q->whereNull('deleted_at'))
             ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
@@ -305,7 +305,7 @@ class SupplyFinanceController extends Controller
         // Each record's history (Full, CEO), and the names files were added under (untrusted text, shown escaped).
         $history = collect();
         if ($can['full'] && ($orderIds->isNotEmpty() || $paymentIds->isNotEmpty())) {
-            $history = DB::table('supply_finance_logs')
+            $history = \App\Support\Company::table('supply_finance_logs')
                 ->where(function ($q) use ($orderIds, $paymentIds) {
                     $q->where(fn ($w) => $w->where('entity', 'order')->whereIn('entity_id', $orderIds->all() ?: [0]))
                       ->orWhere(fn ($w) => $w->where('entity', 'payment')->whereIn('entity_id', $paymentIds->all() ?: [0]));
@@ -314,7 +314,7 @@ class SupplyFinanceController extends Controller
                 ->groupBy(fn ($r) => $r->entity . ':' . $r->entity_id);
         }
         $fileIds = $orderModels->flatMap->reports->pluck('id')->merge($paymentModels->flatMap->receipts->pluck('id'));
-        $fileNames = $fileIds->isEmpty() ? [] : DB::table('supply_finance_logs')
+        $fileNames = $fileIds->isEmpty() ? [] : \App\Support\Company::table('supply_finance_logs')
             ->where('action', 'file_added')->whereIn('field', $fileIds->map(fn ($id) => 'file:' . $id)->all())
             ->orderBy('id')->pluck('new_value', 'field')->all();
 
@@ -439,7 +439,7 @@ class SupplyFinanceController extends Controller
 
         $history = collect();
         if ($can['full']) {
-            $history = DB::table('supply_finance_logs')->where('supplier_id', $s->id)
+            $history = \App\Support\Company::table('supply_finance_logs')->where('supplier_id', $s->id)
                 ->orderByDesc('created_at')->orderByDesc('id')->limit(200)->get();
         }
         $tx['names'] += $this->userNames($history->pluck('user_id'));
@@ -468,8 +468,8 @@ class SupplyFinanceController extends Controller
         // counted_at is stored in the app timezone; the date filter is a Manila day.
         $tz = config('app.timezone');
         $q = DB::table('supply_order_items as i')
-            ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
-            ->join('suppliers as s', 's.id', '=', 'o.supplier_id')
+            ->join('supply_orders as o', fn ($j) => \App\Support\Company::scopeHost($j->on('o.id', '=', 'i.supply_order_id'), 'o.host_scope'))
+            ->join('suppliers as s', fn ($j) => \App\Support\Company::scopeHost($j->on('s.id', '=', 'o.supplier_id'), 's.host_scope'))
             ->whereNull('o.deleted_at')
             ->whereNotNull('i.received_qty')
             ->when($filters['supplier'], fn ($q, $v) => $q->where('o.supplier_id', $v))
@@ -540,7 +540,7 @@ class SupplyFinanceController extends Controller
 
         // created_at is stored in the app timezone; the date filter is a Manila day.
         $tz = config('app.timezone');
-        $rows = DB::table('supply_finance_logs')
+        $rows = \App\Support\Company::table('supply_finance_logs')
             ->when($filters['user'], fn ($q, $v) => $q->where('user_id', $v))
             ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
             ->when($filters['action'], fn ($q, $v) => $q->where('action', $v))
@@ -549,7 +549,7 @@ class SupplyFinanceController extends Controller
             ->orderByDesc('created_at')->orderByDesc('id')
             ->paginate(50)->withQueryString();
 
-        $userIds = DB::table('supply_finance_logs')->whereNotNull('user_id')->distinct()->pluck('user_id');
+        $userIds = \App\Support\Company::table('supply_finance_logs')->whereNotNull('user_id')->distinct()->pluck('user_id');
         // Who did it, and the user an access row is about.
         $pageIds = collect($rows->items())->pluck('user_id')
             ->merge(collect($rows->items())->where('entity', 'access')->pluck('entity_id'));

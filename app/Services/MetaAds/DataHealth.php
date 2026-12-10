@@ -190,7 +190,7 @@ class DataHealth
     {
         $names = $since = [];
         if (!Schema::hasTable('ad_accounts')) return [$names, $since];
-        foreach (DB::table('ad_accounts')->orderBy('id')->get(['ad_account_id', 'name', 'active', 'created_at']) as $r) {
+        foreach (\App\Support\Company::table('ad_accounts')->orderBy('id')->get(['ad_account_id', 'name', 'active', 'created_at']) as $r) {
             $id = self::bare($r->ad_account_id);
             if ($id === '') continue;
             $day = substr((string) $r->created_at, 0, 10);

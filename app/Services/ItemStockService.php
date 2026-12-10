@@ -219,7 +219,7 @@ class ItemStockService
             return true;
         }
 
-        return Schema::hasTable(StockInSync::TABLE) && DB::table(StockInSync::TABLE)->exists();
+        return Schema::hasTable(StockInSync::TABLE) && \App\Support\Company::table(StockInSync::TABLE)->exists();
     }
 
     /**
@@ -464,16 +464,16 @@ class ItemStockService
         $remain  = [];
         if (!Schema::hasTable(StockInSync::TABLE)) return ['stock_in' => [], 'remaining' => []];
 
-        foreach (DB::table(StockInSync::TABLE)
+        foreach (\App\Support\Company::table(StockInSync::TABLE)
             ->where('stock_date', '<=', $today)
             ->selectRaw('item_name, MIN(CASE WHEN stock_in_pieces > 0 THEN stock_date END) as first_day, SUM(stock_in_pieces) as pieces')
             ->groupBy('item_name')->get() as $r) {
             $stockIn[] = [(string) $r->item_name, $r->first_day === null ? null : substr((string) $r->first_day, 0, 10), (int) $r->pieces];
         }
         $seen = [];
-        foreach (DB::table(StockInSync::TABLE . ' as n')
+        foreach (\App\Support\Company::table(StockInSync::TABLE . ' as n')
             ->whereNotNull('n.as_of')->whereNotNull('n.remaining')
-            ->whereNotExists(fn ($q) => $q->from(StockInSync::TABLE . ' as m')
+            ->whereNotExists(fn ($q) => $q->from(StockInSync::TABLE . ' as m')->tap(fn ($s) => \App\Support\Company::scopeHost($s, 'm.host_scope'))
                 ->whereColumn('m.name_key', 'n.name_key')->whereColumn('m.as_of', '>', 'n.as_of'))
             ->orderByDesc('n.stock_date')
             ->get(['n.name_key', 'n.item_name', 'n.remaining', 'n.as_of']) as $r) {
@@ -813,7 +813,7 @@ class ItemStockService
         if (!Schema::hasTable('supply_settings')) return $out;
 
         $keys = array_map(fn ($n) => 'palugit_' . $n, array_keys($out));
-        foreach (DB::table('supply_settings')->whereIn('key', $keys)->pluck('value', 'key') as $key => $value) {
+        foreach (\App\Support\Company::table('supply_settings')->whereIn('key', $keys)->pluck('value', 'key') as $key => $value) {
             if (is_numeric($value)) $out[substr($key, 8)] = (int) $value;
         }
         return $out;
@@ -940,7 +940,7 @@ class ItemStockService
     {
         if (!Schema::hasTable('supply_order_items') || !Schema::hasTable('supply_orders')) return [];
         $rows = DB::table('supply_order_items as i')
-            ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+            ->join('supply_orders as o', fn ($j) => \App\Support\Company::scopeHost($j->on('o.id', '=', 'i.supply_order_id'), 'o.host_scope'))
             ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
             ->where('o.counted_at', '>=', $stockStart . ' 00:00:00')
             ->whereNotNull('i.received_qty')
@@ -963,7 +963,7 @@ class ItemStockService
         if (!Schema::hasTable('supply_order_items') || !Schema::hasTable('supply_orders')) return [];
         $marks = implode(',', array_fill(0, count(self::OPEN_PO_STATUSES), '?'));
         $rows = DB::table('supply_order_items as i')
-            ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+            ->join('supply_orders as o', fn ($j) => \App\Support\Company::scopeHost($j->on('o.id', '=', 'i.supply_order_id'), 'o.host_scope'))
             ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
             ->whereIn('o.status', self::OPEN_PO_STATUSES)
             ->where('i.ordered_qty', '>', 0)
@@ -992,7 +992,7 @@ class ItemStockService
             if (Schema::hasColumn('supply_item_settings', $c)) $cols[] = $c;
         }
         $out = [];
-        foreach (DB::table('supply_item_settings')->orderBy('id')->get($cols) as $s) {
+        foreach (\App\Support\Company::table('supply_item_settings')->orderBy('id')->get($cols) as $s) {
             $k = ItemBaseKey::key((string) $s->item_name);
             if ($k === '' || isset($out[$k])) continue;
             $out[$k] = [
@@ -1008,8 +1008,8 @@ class ItemStockService
     {
         if (!Schema::hasTable('item_category_assignments') || !Schema::hasTable('item_categories')) return [];
         $out = [];
-        $rows = DB::table('item_category_assignments as a')
-            ->join('item_categories as c', 'c.id', '=', 'a.category_id')
+        $rows = \App\Support\Company::table('item_category_assignments as a')
+            ->join('item_categories as c', fn ($j) => \App\Support\Company::scopeHost($j->on('c.id', '=', 'a.category_id'), 'c.host_scope'))
             ->get(['a.item_key', 'c.id as category_id', 'c.name as category_name']);
         foreach ($rows as $r) $out[(string) $r->item_key] = ['id' => (int) $r->category_id, 'name' => $r->category_name];
         return $out;
@@ -1018,7 +1018,7 @@ class ItemStockService
     private function categories(): array
     {
         if (!Schema::hasTable('item_categories')) return [];
-        return DB::table('item_categories')->orderBy('sort_order')->orderBy('id')->get(['id', 'name'])
+        return \App\Support\Company::table('item_categories')->orderBy('sort_order')->orderBy('id')->get(['id', 'name'])
             ->map(fn ($c) => ['id' => (int) $c->id, 'name' => $c->name])->all();
     }
 

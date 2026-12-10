@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class ItemCategoryAssignment extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368: host_scope = the company (NULL = the default company)
     protected $table = 'item_category_assignments';
 
     protected $fillable = ['item_key', 'category_id', 'updated_by'];

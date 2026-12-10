@@ -277,11 +277,17 @@ class StockInSync
             $now  = Carbon::now(self::TZ);
             $rows = array_map(fn ($r) => $r + ['remaining' => null, 'as_of' => null, 'created_at' => $now, 'updated_at' => $now], array_values($byDay));
             DB::transaction(fn () => DB::table(self::TABLE)->upsert(
-                $rows, ['stock_date', 'name_key'], ['item_name', 'stock_in_lots', 'stock_in_pieces', 'updated_at']
+                array_map(fn ($r) => $r + \App\Support\Company::hostColumns(), $rows), self::uniqueBy(), ['item_name', 'stock_in_lots', 'stock_in_pieces', 'updated_at']
             ));
         }
 
         return ['ok' => true, 'rows' => count($byDay), 'skipped' => $skipped];
+    }
+
+    /** The upsert key: + host_key once spec 368's migration widened the unique index (the same item in two companies). */
+    private static function uniqueBy(): array
+    {
+        return Schema::hasColumn(self::TABLE, 'host_key') ? ['stock_date', 'name_key', 'host_key'] : ['stock_date', 'name_key'];
     }
 
     private function guard(?string $from): ?array
@@ -458,7 +464,7 @@ class StockInSync
             return $fail('malformed', 'Every item in the Nexus answer is invalid');
         }
         if (!$items) {
-            $stored = DB::table(self::TABLE)->where('stock_date', $day)
+            $stored = \App\Support\Company::table(self::TABLE)->where('stock_date', $day)
                 ->where(fn ($q) => $q->where('stock_in_pieces', '>', 0)->orWhere('stock_in_lots', '>', 0))->exists();
 
             // Walang naka-store: normal na araw. May naka-store: nananatili (owner lang ang nagpapa-0, --accept-empty).
@@ -564,19 +570,19 @@ class StockInSync
         }
         if ($rows) {
             DB::table(self::TABLE)->upsert(
-                $rows, ['stock_date', 'name_key'],
+                array_map(fn ($r) => $r + \App\Support\Company::hostColumns(), $rows), self::uniqueBy(),
                 ['item_name', 'stock_in_lots', 'stock_in_pieces', 'remaining', 'as_of', 'updated_at']
             );
         }
 
         $zeroed = 0;
         $keep = array_merge(array_keys($items), $protected);
-        $missing = DB::table(self::TABLE)->where('stock_date', $day)
+        $missing = \App\Support\Company::table(self::TABLE)->where('stock_date', $day)
             ->when($keep, fn ($q) => $q->whereNotIn('name_key', $keep))
             ->where(fn ($q) => $q->where('stock_in_pieces', '>', 0)->orWhere('stock_in_lots', '>', 0))
             ->get(['id', 'name_key', 'stock_in_pieces']);
         foreach ($missing as $m) {
-            DB::table(self::TABLE)->where('id', $m->id)->update(['stock_in_pieces' => 0, 'stock_in_lots' => 0, 'updated_at' => $now]);
+            \App\Support\Company::table(self::TABLE)->where('id', $m->id)->update(['stock_in_pieces' => 0, 'stock_in_lots' => 0, 'updated_at' => $now]);
             Log::info('nexus:sync-stock item missing from the answer, zeroed', [
                 'day' => $day, 'name_key' => $m->name_key, 'old_pieces' => (int) $m->stock_in_pieces,
             ]);

@@ -40,7 +40,7 @@ class SupplyFinanceLog
                 'created_at'  => $now,
             ];
         }
-        if ($rows) DB::table('supply_finance_logs')->insert($rows);
+        if ($rows) \App\Support\Company::table('supply_finance_logs')->insert(array_map(fn ($r) => $r + \App\Support\Company::hostColumns(), $rows));
 
         return count($rows);
     }

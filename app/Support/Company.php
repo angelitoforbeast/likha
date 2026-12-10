@@ -196,10 +196,22 @@ final class Company
     /** Keeps the rows of $co in a table with a nullable host_scope column (NULL = the server's default company). */
     public static function scopeHost($query, string $column = 'host_scope', ?string $co = null)
     {
+        if ($co === null && self::single()) return $query; // S-368.I: one company, every row is its own; the SQL stays as today
         $co ??= self::current();
         if ($co !== self::default()) return $query->where($column, $co);
 
         return $query->where(fn ($q) => $q->where($column, $co)->orWhereNull($column));
+    }
+
+    /**
+     * DB::table() of a company table with a host_scope column ("cogs" or "cogs as c"), kept to the current company's
+     * rows. With one company on the server it is DB::table() as today. An insert through it still needs hostColumns().
+     */
+    public static function table(string $table): \Illuminate\Database\Query\Builder
+    {
+        $alias = preg_match('/\s+as\s+(\w+)$/i', $table, $m) ? $m[1] : $table;
+
+        return self::scopeHost(DB::table($table), $alias . '.host_scope');
     }
 
     /** The host_scope value to write for $co: NULL for the default company (today's rows), else the token. */

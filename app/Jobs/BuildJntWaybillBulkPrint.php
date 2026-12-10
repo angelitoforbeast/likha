@@ -403,7 +403,7 @@ class BuildJntWaybillBulkPrint implements ShouldQueue
         // For item_type, resolve to a list of item_names first
         $itemNamesForType = collect();
         if ($filterValue !== '' && $filterBy === 'item_type') {
-            $itemNamesForType = DB::table('item_type_mappings')
+            $itemNamesForType = \App\Support\Company::table('item_type_mappings')
                 ->where('item_type', $filterValue)
                 ->pluck('item_name');
         }

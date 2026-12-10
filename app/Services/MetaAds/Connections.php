@@ -239,7 +239,7 @@ class Connections
         $page = [];
         if (Schema::hasTable('ad_accounts')) {
             $ids = array_map('strval', array_keys($missing));
-            foreach (DB::table('ad_accounts')->where('active', true)->whereIn('ad_account_id', array_merge($ids, array_map(fn ($i) => 'act_' . $i, $ids)))
+            foreach (\App\Support\Company::table('ad_accounts')->where('active', true)->whereIn('ad_account_id', array_merge($ids, array_map(fn ($i) => 'act_' . $i, $ids)))
                 ->orderBy('id')->get(['ad_account_id', 'name']) as $r) {
                 $page[$bare($r->ad_account_id)] ??= trim((string) $r->name);
             }

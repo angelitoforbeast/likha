@@ -214,9 +214,9 @@ class ItemController extends Controller
         try {
             if (Schema::hasTable('supply_order_items') && Schema::hasTable('supply_orders') && Schema::hasTable('suppliers')) {
                 $rows = DB::table('supply_order_items as i')
-                    ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+                    ->join('supply_orders as o', fn ($j) => \App\Support\Company::scopeHost($j->on('o.id', '=', 'i.supply_order_id'), 'o.host_scope'))
                     ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
-                    ->join('suppliers as s', 's.id', '=', 'o.supplier_id')
+                    ->join('suppliers as s', fn ($j) => \App\Support\Company::scopeHost($j->on('s.id', '=', 'o.supplier_id'), 's.host_scope'))
                     ->where('i.unit_cost', '>', 0)
                     ->orderByDesc('o.order_date')->orderByDesc('i.id')
                     ->get(['i.item_key', 's.id as supplier_id', 's.name as supplier', 'i.unit_cost', 'o.order_date', 'o.order_no']);
@@ -287,9 +287,9 @@ class ItemController extends Controller
         try {
             if (Schema::hasTable('supply_order_items') && Schema::hasTable('supply_orders') && Schema::hasTable('suppliers')) {
                 $lines = DB::table('supply_order_items as i')
-                    ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+                    ->join('supply_orders as o', fn ($j) => \App\Support\Company::scopeHost($j->on('o.id', '=', 'i.supply_order_id'), 'o.host_scope'))
                     ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
-                    ->join('suppliers as s', 's.id', '=', 'o.supplier_id')
+                    ->join('suppliers as s', fn ($j) => \App\Support\Company::scopeHost($j->on('s.id', '=', 'o.supplier_id'), 's.host_scope'))
                     ->where('i.ordered_qty', '>', 0)
                     ->where('i.unit_cost', '>=', 0)
                     ->orderByDesc('o.order_date')->orderByDesc('i.id')
@@ -346,7 +346,7 @@ class ItemController extends Controller
         $lead = [];
         try {
             if (Schema::hasTable('supply_item_settings')) {
-                foreach (DB::table('supply_item_settings')->get(['item_name', 'lead_time_days']) as $s) {
+                foreach (\App\Support\Company::table('supply_item_settings')->get(['item_name', 'lead_time_days']) as $s) {
                     $k = $keyFor($s->item_name);
                     if (isset($hold[$k]) && $s->lead_time_days !== null) $lead[$k] = (int) $s->lead_time_days;
                 }
@@ -630,7 +630,7 @@ class ItemController extends Controller
 
         // Lumang lead / palugit para sa item_edit_logs (palugit = palugit_override; kung wala ang column, safety_days).
         $hasOverride = Schema::hasColumn('supply_item_settings', 'palugit_override');
-        $old = DB::table('supply_item_settings')->get()
+        $old = \App\Support\Company::table('supply_item_settings')->get()
             ->first(fn ($r) => \App\Support\ItemBaseKey::key((string) $r->item_name) === $parsed['key']);
         $oldPalugit = $old ? ($hasOverride ? $old->palugit_override : $old->safety_days) : null;
 
@@ -646,20 +646,20 @@ class ItemController extends Controller
                 $values['palugit_override'] = $palugit === null ? null : (int) $palugit;
             }
             // Maliit ang table — i-filter sa PHP para parehong key ang gamit (kahit magkaiba ang case/spacing).
-            $ids = DB::table('supply_item_settings')->get(['id', 'item_name'])
+            $ids = \App\Support\Company::table('supply_item_settings')->get(['id', 'item_name'])
                 ->filter(fn ($r) => \App\Support\ItemBaseKey::key((string) $r->item_name) === $parsed['key'])
                 ->pluck('id')->all();
 
             if (! $ids) {
                 try {
                     // Savepoint — double submit / collation match = unique violation → update path na lang.
-                    DB::transaction(fn () => DB::table('supply_item_settings')->insert($values + [
+                    DB::transaction(fn () => \App\Support\Company::table('supply_item_settings')->insert($values + \App\Support\Company::hostColumns() + [
                         'item_name'  => $parsed['base'],
                         'created_at' => now(),
                     ]));
                     return;
                 } catch (\Illuminate\Database\QueryException $e) {
-                    $ids = DB::table('supply_item_settings')->get(['id', 'item_name'])
+                    $ids = \App\Support\Company::table('supply_item_settings')->get(['id', 'item_name'])
                         ->filter(fn ($r) => mb_strtolower(trim((string) $r->item_name), 'UTF-8') === mb_strtolower($parsed['base'], 'UTF-8')
                             || \App\Support\ItemBaseKey::key((string) $r->item_name) === $parsed['key'])
                         ->pluck('id')->all();
@@ -668,7 +668,7 @@ class ItemController extends Controller
                     }
                 }
             }
-            DB::table('supply_item_settings')->whereIn('id', $ids)->update($values);
+            \App\Support\Company::table('supply_item_settings')->whereIn('id', $ids)->update($values);
         });
 
         $newPalugit = $data['safety_days'] ?? null;
@@ -721,7 +721,7 @@ class ItemController extends Controller
     private function writeQuoteHistory(\App\Models\ItemSupplierQuote $q, string $action): void
     {
         if (! Schema::hasTable('item_supplier_quote_history')) return;
-        DB::table('item_supplier_quote_history')->insert([
+        \App\Support\Company::table('item_supplier_quote_history')->insert(\App\Support\Company::hostColumns() + [
             'quote_id'    => $q->id,
             'item_key'    => $q->item_key,
             'item_name'   => $q->item_name,
@@ -783,7 +783,7 @@ class ItemController extends Controller
         $hist = []; // "item_key|supplier_id" → [rows, pinakabago muna]
         try {
             if ($quotes->isNotEmpty() && Schema::hasTable('item_supplier_quote_history')) {
-                $h = DB::table('item_supplier_quote_history')->whereNotNull('price')
+                $h = \App\Support\Company::table('item_supplier_quote_history')->whereNotNull('price')
                     ->whereIn('item_key', $quotes->pluck('item_key')->unique()->all())
                     ->orderByDesc('id')->get(['item_key', 'supplier_id', 'price', 'quoted_at']);
                 foreach ($h as $r) $hist[$r->item_key . '|' . $r->supplier_id][] = $r;
@@ -968,7 +968,7 @@ class ItemController extends Controller
         if (! Schema::hasTable('item_edit_logs')) {
             $rows = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 50);
         } else {
-            $q = DB::table('item_edit_logs as l')
+            $q = \App\Support\Company::table('item_edit_logs as l')
                 ->leftJoin('users as u', 'u.id', '=', 'l.user_id')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->select(['l.*', DB::raw('COALESCE(ep.name, u.name) AS user_name')])
@@ -983,12 +983,12 @@ class ItemController extends Controller
             if ($to !== '')      $q->where('l.created_at', '<=', $to . ' 23:59:59');
             $rows = $q->paginate(50)->withQueryString();
 
-            $users = DB::table('item_edit_logs as l')
+            $users = \App\Support\Company::table('item_edit_logs as l')
                 ->join('users as u', 'u.id', '=', 'l.user_id')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->select(['u.id', DB::raw('MAX(COALESCE(ep.name, u.name)) AS name')])
                 ->groupBy('u.id')->orderBy('name')->get();
-            $actions = DB::table('item_edit_logs')->distinct()->orderBy('action')->pluck('action');
+            $actions = \App\Support\Company::table('item_edit_logs')->distinct()->orderBy('action')->pluck('action');
         }
 
         return view('item.edit_logs', compact('rows', 'users', 'actions', 'item', 'user', 'action', 'from', 'to'));

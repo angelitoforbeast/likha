@@ -30,8 +30,8 @@ class SuggestItemCategories extends Command
         uasort($items, fn ($a, $b) => strcmp(mb_strtolower($a, 'UTF-8'), mb_strtolower($b, 'UTF-8')));
 
         $rules    = (array) config('item_categories.rules', []);
-        $existing = DB::table('item_category_assignments as a')
-            ->join('item_categories as c', 'c.id', '=', 'a.category_id')
+        $existing = \App\Support\Company::table('item_category_assignments as a')
+            ->join('item_categories as c', fn ($j) => \App\Support\Company::scopeHost($j->on('c.id', '=', 'a.category_id'), 'c.host_scope'))
             ->pluck('c.name', 'a.item_key')->all();
 
         $matched = []; // key => [base, category]
@@ -53,7 +53,7 @@ class SuggestItemCategories extends Command
             return self::SUCCESS;
         }
 
-        $ids   = DB::table('item_categories')->pluck('id', 'name')->all();
+        $ids   = \App\Support\Company::table('item_categories')->pluck('id', 'name')->all();
         $saved = 0;
         foreach ($matched as $key => [$base, $category]) {
             if (isset($existing[$key])) continue;
@@ -65,7 +65,7 @@ class SuggestItemCategories extends Command
                 $this->warn("Walang category na \"$category\" sa item_categories — nilaktawan: $base");
                 continue;
             }
-            DB::table('item_category_assignments')->insert([
+            \App\Support\Company::table('item_category_assignments')->insert(\App\Support\Company::hostColumns() + [
                 'item_key' => $key, 'category_id' => $ids[$category], 'updated_by' => null,
                 'created_at' => now(), 'updated_at' => now(),
             ]);

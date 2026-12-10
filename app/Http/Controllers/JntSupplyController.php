@@ -544,7 +544,7 @@ class JntSupplyController extends Controller
         //   $cogsMapExact[lower("2 x anti - pulgas")] = 34   — authoritative, used first
         //   $cogsMapBase [lower("anti - pulgas")]      = 17  — fallback only (first-seen
         //                                                     by date DESC so latest wins)
-        $cogsRows = DB::table('cogs')
+        $cogsRows = \App\Support\Company::table('cogs')
             ->where('date', '<=', $asOfDate)
             ->orderBy('item_name')
             ->orderByDesc('date')

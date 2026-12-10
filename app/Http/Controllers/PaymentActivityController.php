@@ -129,7 +129,7 @@ class PaymentActivityController extends Controller
     };
 
     $base = \DB::table('payment_activity_ads_manager as pa')
-        ->leftJoin('ad_accounts as aa', $joinAdAccount);
+        ->leftJoin('ad_accounts as aa', fn ($j) => \App\Support\Company::scopeHost(tap($j, $joinAdAccount), 'aa.host_scope'));
 
     $applyFilters = function ($q) use ($start, $end, $adAccountSel, $paymentMethodSel) {
         $q->whereBetween('pa.date', [$start, $end]);
@@ -171,7 +171,7 @@ class PaymentActivityController extends Controller
 
     // ✅ Ad Account dropdown options (dependent on payment method + date)
     $adOptionsQuery = \DB::table('payment_activity_ads_manager as pa')
-        ->leftJoin('ad_accounts as aa', $joinAdAccount)
+        ->leftJoin('ad_accounts as aa', fn ($j) => \App\Support\Company::scopeHost(tap($j, $joinAdAccount), 'aa.host_scope'))
         ->whereBetween('pa.date', [$start, $end]);
 
     if ($paymentMethodSel !== '') {

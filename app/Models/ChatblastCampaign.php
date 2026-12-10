@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 /** Isang campaign ng /chatblast: trigger na J&T status, mga page, window, mga araw ng text, mode at on/off. */
 class ChatblastCampaign extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368: host_scope = the company (NULL = the default company)
     /** Lahat maliban sa log (na maaaring malaki): para sa pagbuo, pagpapadala at listahan. */
     public const COLUMNS = [
         'id', 'kind', 'name', 'statuses', 'pages', 'window_days', 'days', 'requires_on_delivery', 'mode', 'send_times', 'active',
