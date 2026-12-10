@@ -265,7 +265,10 @@ class AstraDryRun extends Command
         // Blangko ang STATUS noong pinili ng gabi ang row. Hindi sine-save ang model na ito kahit kailan.
         $order->setAttribute('STATUS', null);
 
-        $res = $encoder->dryRunRow($order, $maps, $host, 'new', $this->webFirst);
+        // Spec 368b: the row runs as its page's company (its own keys and lists); one company on the server: as before.
+        $res = \App\Support\Company::single()
+            ? $encoder->dryRunRow($order, $maps, $host, 'new', $this->webFirst)
+            : \App\Support\Company::as(\App\Support\Company::ofPage($order->PAGE), fn () => $encoder->dryRunRow($order, $maps, $host, 'new', $this->webFirst));
         $rowSearches = 0;
         foreach ($res['usage'] as $u) {
             $report['model_calls']++;

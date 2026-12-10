@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use App\Support\Company;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
@@ -212,7 +213,7 @@ class MacroExportController extends Controller
     /** Original macro_output filter logic (unchanged). */
     private function buildMacroQuery(Request $request)
     {
-        $q = DB::table('macro_output');
+        $q = Company::scope(DB::table('macro_output'), 'PAGE'); // spec 368b: the user's company's pages
 
         $start = trim((string) $request->input('start_date', ''));
         $end   = trim((string) $request->input('end_date',   ''));
@@ -289,7 +290,7 @@ class MacroExportController extends Controller
     /** JNT filter logic for from_jnts and from_jnts_2. */
     private function buildJntQuery(Request $request, string $table)
     {
-        $q = DB::table($table);
+        $q = Company::scope(DB::table($table), 'sender', null, 'sender'); // spec 368b: the senders of the user's company's pages
 
         // Date range — signingtime
         $sStart = trim((string) $request->input('signing_start', ''));
@@ -368,9 +369,10 @@ class MacroExportController extends Controller
 
     private function loadMacroDistinctValues(): array
     {
-        return cache()->remember('macro_export.distinct.macro_output.v2', 900, function () {
+        // Spec 368b: per company (the default company keeps today's key).
+        return cache()->remember('macro_export.distinct.macro_output.v2' . Company::cacheSuffix(), 900, function () {
             $distinctOf = function (string $col) {
-                return DB::table('macro_output')
+                return Company::scope(DB::table('macro_output'), 'PAGE')
                     ->whereNotNull($col)->where($col, '!=', '')
                     ->distinct()->orderBy($col)
                     ->pluck($col)->all();
@@ -388,8 +390,9 @@ class MacroExportController extends Controller
 
     private function loadMacroAddressTriples(): array
     {
-        return cache()->remember('macro_export.addr_triples.macro_output.v1', 900, function () {
-            return DB::table('macro_output')
+        // Spec 368b: per company (the default company keeps today's key).
+        return cache()->remember('macro_export.addr_triples.macro_output.v1' . Company::cacheSuffix(), 900, function () {
+            return Company::scope(DB::table('macro_output'), 'PAGE')
                 ->select('PROVINCE', 'CITY', 'BARANGAY')
                 ->whereNotNull('PROVINCE')->where('PROVINCE', '!=', '')
                 ->whereNotNull('CITY')    ->where('CITY',     '!=', '')
@@ -408,10 +411,10 @@ class MacroExportController extends Controller
 
     private function loadJntDistinctValues(string $table): array
     {
-        $key = 'macro_export.distinct.' . $table . '.v1';
+        $key = 'macro_export.distinct.' . $table . '.v1' . Company::cacheSuffix(); // spec 368b: per company
         return cache()->remember($key, 900, function () use ($table) {
             $distinctOf = function (string $col) use ($table) {
-                return DB::table($table)
+                return Company::scope(DB::table($table), 'sender', null, 'sender')
                     ->whereNotNull($col)->where($col, '!=', '')
                     ->distinct()->orderBy($col)
                     ->pluck($col)->all();
@@ -429,9 +432,9 @@ class MacroExportController extends Controller
 
     private function loadJntAddressTriples(string $table): array
     {
-        $key = 'macro_export.addr_triples.' . $table . '.v1';
+        $key = 'macro_export.addr_triples.' . $table . '.v1' . Company::cacheSuffix(); // spec 368b: per company
         return cache()->remember($key, 900, function () use ($table) {
-            return DB::table($table)
+            return Company::scope(DB::table($table), 'sender', null, 'sender')
                 ->select('province', 'city', 'barangay')
                 ->whereNotNull('province')->where('province', '!=', '')
                 ->whereNotNull('city')    ->where('city',     '!=', '')

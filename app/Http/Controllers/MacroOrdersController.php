@@ -80,7 +80,7 @@ class MacroOrdersController extends Controller
             : "DATE(STR_TO_DATE($moTsCol, '%H:%i %d-%m-%Y'))";
 
         // ── Base query — LAHAT ng orders (WALANG hold filter / from_jnts join) ──
-        $baseQ = DB::table(self::MO_TABLE . ' as mo')
+        $baseQ = \App\Support\Company::scope(DB::table(self::MO_TABLE . ' as mo'), 'mo.PAGE') // spec 368b: the user's company's pages
             ->whereBetween(DB::raw($tsExpr), [$startAt, $endAt]);
         if ($q !== '') {
             $baseQ->where(function ($w) use ($q, $likeOp, $moItemRef, $moPageRef) {

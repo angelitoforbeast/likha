@@ -15,6 +15,8 @@ use Illuminate\Console\Command;
  */
 class OrderEncodeAddressLineBacktest extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company; the orders of that company's pages only
+
     protected $signature = 'order-encode:address-line-backtest {--limit=50 : how many orders (at most 1000)} {--from= : first order date (Y-m-d), default yesterday} {--to= : last order date (Y-m-d), default the from date}';
     protected $description = 'Run the strong-model Address Line 1 on old orders and print old vs new, the would-be code, counts and cost (read-only)';
 
@@ -31,7 +33,7 @@ class OrderEncodeAddressLineBacktest extends Command
         }
         $limit = max(1, min(1000, (int) $this->option('limit')));
 
-        $rows = MacroOutput::query()->where('ts_date', '>=', $from)->where('ts_date', '<=', $to . ' 23:59:59')
+        $rows = \App\Support\Company::scope(MacroOutput::query(), 'PAGE')->where('ts_date', '>=', $from)->where('ts_date', '<=', $to . ' 23:59:59')
             ->whereNotNull('all_user_input')->where('all_user_input', '<>', '')->orderBy('id')->limit($limit)->get();
         $this->info(sprintf('model %s, orders %s to %s, limit %d', $writer->model(), $from, $to, $limit));
 

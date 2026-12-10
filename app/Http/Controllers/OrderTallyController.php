@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Company; // spec 368b: every table read keeps to the user's company's pages
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -12,7 +13,7 @@ class OrderTallyController extends Controller
     {
         $filterDate = $request->input('date');
 
-        $likhaQuery = DB::table('likha_orders')
+        $likhaQuery = Company::scope(DB::table('likha_orders'), 'page_name')
             ->select('date as date', 'page_name', DB::raw('COUNT(*) as likha_count'))
             ->groupBy('date', 'page_name');
 
@@ -22,7 +23,7 @@ class OrderTallyController extends Controller
 
         $likhaOrders = $likhaQuery->get();
 
-        $macroRaw = DB::table('macro_output')->select('TIMESTAMP', 'PAGE')->get();
+        $macroRaw = Company::scope(DB::table('macro_output'), 'PAGE')->select('TIMESTAMP', 'PAGE')->get();
 
         $macroGrouped = [];
 
@@ -104,15 +105,15 @@ class OrderTallyController extends Controller
             return $row;
         })->sortByDesc('date')->values();
 
-        $availableDates = DB::table('likha_orders')
+        $availableDates = Company::scope(DB::table('likha_orders'), 'page_name')
             ->select('date')
             ->distinct()
             ->orderByDesc('date')
             ->pluck('date');
 
         $totals = [
-            'likha_orders' => DB::table('likha_orders')->count(),
-            'macro_output' => DB::table('macro_output')->count(),
+            'likha_orders' => Company::scope(DB::table('likha_orders'), 'page_name')->count(),
+            'macro_output' => Company::scope(DB::table('macro_output'), 'PAGE')->count(),
         ];
 
         $dailyTotal = [
@@ -134,12 +135,12 @@ class OrderTallyController extends Controller
     {
         $formattedDate = Carbon::parse($date)->format('Y-m-d');
 
-        $likhaOrders = DB::table('likha_orders')
+        $likhaOrders = Company::scope(DB::table('likha_orders'), 'page_name')
             ->where('date', $formattedDate)
             ->select('date', 'page_name', 'name')
             ->get();
 
-        $rawMacro = DB::table('macro_output')
+        $rawMacro = Company::scope(DB::table('macro_output'), 'PAGE')
             ->select('TIMESTAMP', 'PAGE', 'all_user_input')
             ->get();
 
@@ -196,7 +197,7 @@ class OrderTallyController extends Controller
             ]);
         }
 
-        $availableDates = DB::table('likha_orders')
+        $availableDates = Company::scope(DB::table('likha_orders'), 'page_name')
             ->select('date')
             ->distinct()
             ->orderByDesc('date')

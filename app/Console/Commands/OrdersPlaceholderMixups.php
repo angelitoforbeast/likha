@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\DB;
  */
 class OrdersPlaceholderMixups extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company; that company's orders only
+
     protected $signature = 'orders:placeholder-mixups
         {--from= : unang araw (Y-m-d, ts_date)}
         {--to= : huling araw (Y-m-d, ts_date)}
@@ -75,7 +77,7 @@ class OrdersPlaceholderMixups extends Command
      */
     private function checkDay(string $day, string $page): array
     {
-        $q = DB::table('macro_output')
+        $q = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
             ->where('ts_date', '>=', $day)->where('ts_date', '<=', $day . ' 23:59:59')
             ->orderBy('id');
         if ($page !== '') $q->where('PAGE', $page);

@@ -91,7 +91,7 @@ class SummaryOverallController extends Controller
 
         // DISTINCT sa raw page_name (gamit ang index), tapos trim + isang label kada page sa PHP
         $pages = [];
-        $raw = DB::table('ads_manager_reports')
+        $raw = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name') // spec 368b: the user's company's pages
             ->whereNotNull('page_name')
             ->distinct()
             ->orderBy('page_name')
@@ -244,7 +244,7 @@ class SummaryOverallController extends Controller
         $adsPageLabelExpr = "$trimFn(COALESCE(page_name,''))";
         $adsPageKeyExpr   = "LOWER($adsPageLabelExpr)";
 
-        $adsBase = DB::table('ads_manager_reports');
+        $adsBase = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name'); // spec 368b: the user's company's pages
 
         if ($start && $end) {
             $adsBase->whereBetween('day', [$start, $end]);
@@ -310,6 +310,16 @@ class SummaryOverallController extends Controller
         if (!$AGGREGATE_RANGE && $pageNameNorm !== null && $pageNameNorm !== '') {
             $moWhere[] = "$pageKeyExpr = ?";
             $moBindings[] = $pageNameNorm;
+        }
+        // Spec 368b: the orders of the user's company's pages (the same clause Company::scope builds). With one company on
+        // the server there is nothing to add: the statement stays as it was.
+        if (!\App\Support\Company::single()) {
+            $pq = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.' . $pageColName);
+            $pqSql = $pq->toSql();
+            if (($at = strpos($pqSql, ' where ')) !== false) {
+                $moWhere[] = '(' . substr($pqSql, $at + 7) . ')';
+                array_push($moBindings, ...$pq->getBindings());
+            }
         }
         $moWhereSql = $moWhere ? 'WHERE ' . implode(' AND ', $moWhere) : '';
 
@@ -407,7 +417,7 @@ class SummaryOverallController extends Controller
             ? 'cogs_ceo'
             : 'cogs';
 
-        $cogsAll = DB::table($cogsTable)
+        $cogsAll = \App\Support\Company::table($cogsTable) // spec 368b: the company's own COGS (DB::table with one company)
             ->selectRaw("
                 LOWER(REPLACE(REPLACE(REPLACE($trimFn(COALESCE(" . $quote($cogsItemColName) . ",'')),' ',''),'-',''),'_','')) AS item_key,
                 DATE(" . $quote($cogsDateColName) . ") AS eff_date,
