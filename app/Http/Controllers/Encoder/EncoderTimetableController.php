@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Encoder;
 
 use App\Http\Controllers\Controller;
+use App\Support\Company;
 use App\Support\NavAccess;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -124,7 +125,8 @@ class EncoderTimetableController extends Controller
             return [];
         }
 
-        $base = fn () => DB::table('staff_events as se')
+        // Spec 368b: the orders of the user's company's pages.
+        $base = fn () => Company::scope(DB::table('staff_events as se'), 'mo.PAGE')
             ->join('macro_output as mo', 'mo.id', '=', DB::raw('CAST(se.ref AS '.$this->intType().')'))
             ->whereIn('se.kind', self::CHECKER_KINDS)
             ->where('se.source', 'checker_1')
@@ -188,7 +190,8 @@ class EncoderTimetableController extends Controller
         $done = $this->inList(self::JNT_DONE);
         $failed = $this->inList(self::JNT_FAILED);
 
-        $groups = DB::table('jnt_batch_runs')
+        // Spec 368b: a run belongs to the company of the user who started it (no clause with one company on the server).
+        $groups = $this->byCreator(DB::table('jnt_batch_runs'), Company::single())
             // Walang run para sa order date na ginawa bago ang araw bago nito; binabawasan lang ang JSON na binabasa.
             ->where('created_at', '>=', $from->copy()->subDay()->toDateTimeString())
             ->whereRaw("$date BETWEEN ? AND ?", [$from->toDateString(), $to->toDateString()])
@@ -226,7 +229,8 @@ class EncoderTimetableController extends Controller
             return [];
         }
 
-        $groups = DB::table('jnt_waybill_print_runs')
+        // Spec 368b: a run belongs to the company of the user who started it (no clause with one company on the server).
+        $groups = $this->byCreator(DB::table('jnt_waybill_print_runs'), Company::single())
             ->where('date', '>=', $from->toDateString())
             ->where('date', '<', $to->copy()->addDay()->toDateString())
             ->groupByRaw('DATE(date), filter_by, filter_value')
@@ -382,6 +386,25 @@ class EncoderTimetableController extends Controller
         }
 
         return (int) round(Carbon::parse($a)->diffInSeconds(Carbon::parse($b), false) / 60);
+    }
+
+    /**
+     * Spec 368b: keeps the runs started by users of the current company. The server's default company also keeps the runs
+     * without a user (created_by NULL, as Company::scope keeps rows of pages without a company row).
+     */
+    private function byCreator($query, bool $single)
+    {
+        if ($single) return $query;
+        $co = Company::current();
+        $ids = DB::table('users')->pluck('id')->map(fn ($id) => (int) $id);
+        if ($co === Company::default()) {
+            $foreign = $ids->filter(fn ($id) => Company::ofUser($id) !== $co)->values()->all();
+
+            return $foreign === [] ? $query : $query->where(fn ($q) => $q->whereNull('created_by')->orWhereNotIn('created_by', $foreign));
+        }
+        $own = $ids->filter(fn ($id) => Company::ofUser($id) === $co)->values()->all();
+
+        return $own === [] ? $query->whereRaw('1 = 0') : $query->whereIn('created_by', $own);
     }
 
     private function json(string $column, string $key): string
