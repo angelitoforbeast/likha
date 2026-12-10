@@ -664,6 +664,15 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
 
     private function upsertChunk(array $rows): void
     {
+        // Spec 368b: an upload or sync writes only the rows of its company's pages (the uploader's company, or the company
+        // the sync runs for); another company's page is skipped. The reads and writes below are by these rows' (day, ad_id),
+        // in this table and in ad_campaign_creatives / ad_catalog. One company on the server: every row is kept.
+        $co = \App\Support\Company::current();
+        $kept = array_values(array_filter($rows, fn ($r) => \App\Support\Company::ofPage(isset($r['page_name']) ? (string) $r['page_name'] : null) === $co));
+        $this->skipped += count($rows) - count($kept);
+        $rows = $kept;
+        if (!$rows) return;
+
         // A headline longer than the column is cut (mb-safe), for the upload and the sync alike (spec 264).
         foreach ($rows as &$r) {
             if (isset($r['headline']) && is_string($r['headline'])) $r['headline'] = mb_substr($r['headline'], 0, self::HEADLINE_MAX);

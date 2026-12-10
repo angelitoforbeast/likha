@@ -479,7 +479,8 @@ class Sync
         $missing = array_values(array_unique(array_map(fn ($r) => $r['ad_id'], array_filter($rows, fn ($r) => empty($r['page_name'])))));
         $known = [];
         foreach (array_chunk($missing, 500) as $chunk) {
-            $known += DB::table('ads_manager_reports')->whereIn('ad_id', $chunk)->whereNotNull('page_name')
+            // Spec 368b: only a page of the company the sync runs for (another company's ad keeps no page and is skipped).
+            $known += \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')->whereIn('ad_id', $chunk)->whereNotNull('page_name')
                 ->orderBy('day')->pluck('page_name', 'ad_id')->all();
         }
 

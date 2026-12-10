@@ -144,9 +144,14 @@ class HourlySpend
             }
         }
 
+        // Spec 368b: a run writes and clears only the pages of the company it runs for. A page of another company (and,
+        // for a company other than the server's default, the "Unknown ad" row) is not written. One company: all kept.
+        $co = \App\Support\Company::current();
+        $out = array_values(array_filter($out, fn ($r) => \App\Support\Company::ofPage($r['page_name']) === $co));
+
         DB::transaction(function () use ($day, $out, $complete) {
             if ($complete) {
-                DB::table('cpp_snapshots')->where('snapshot_date', $day)->whereIn('snapshot_bucket', self::buckets())->delete();
+                \App\Support\Company::scope(DB::table('cpp_snapshots'), 'page_name')->where('snapshot_date', $day)->whereIn('snapshot_bucket', self::buckets())->delete();
                 foreach (array_chunk($out, 500) as $chunk) DB::table('cpp_snapshots')->insert($chunk);
                 return;
             }
@@ -168,12 +173,14 @@ class HourlySpend
     private function pageNames(string $day, array $adIds): array
     {
         $out = [];
+        // Spec 368b: the report rows of the current company's pages only.
+        $reports = fn () => \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name');
         foreach (array_chunk($adIds, 500) as $chunk) {
-            $out += DB::table('ads_manager_reports')->whereIn('ad_id', $chunk)->where('day', $day)->whereNotNull('page_name')
+            $out += $reports()->whereIn('ad_id', $chunk)->where('day', $day)->whereNotNull('page_name')
                 ->pluck('page_name', 'ad_id')->all();
             $rest = array_values(array_diff($chunk, array_map('strval', array_keys($out))));
             if ($rest) {
-                $out += DB::table('ads_manager_reports')->whereIn('ad_id', $rest)->whereNotNull('page_name')
+                $out += $reports()->whereIn('ad_id', $rest)->whereNotNull('page_name')
                     ->orderBy('day')->pluck('page_name', 'ad_id')->all(); // the latest day wins in pluck
             }
         }

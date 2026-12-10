@@ -25,6 +25,8 @@ use Illuminate\Support\Sleep;
  */
 class BackfillAdCreatedDay extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company (the company's connections and pages)
+
     protected $signature = 'ads:backfill-created-day
         {--write : Write the days (default: dry run, counts only)}
         {--after=0 : Start after this ad_catalog row id}
@@ -48,7 +50,8 @@ class BackfillAdCreatedDay extends Command
         $pause = max(0, (int) $this->option('pause'));
 
         $tokens = $this->tokens($connections);
-        $rows = DB::table('ad_catalog')->whereNull(CreatedDay::COLUMN)->where('id', '>', $after)
+        // Spec 368b: the catalog rows of the company's pages only (no clause with one company on the server).
+        $rows = \App\Support\Company::scope(DB::table('ad_catalog'), 'page_name')->whereNull(CreatedDay::COLUMN)->where('id', '>', $after)
             ->orderBy('id')->limit($limit)->get(['id', 'ad_id', 'account_id']);
         $this->line('Rows to fill: '.$rows->count());
         if (! $tokens) {
