@@ -60,7 +60,8 @@ class OrderEncodeNotesController extends Controller
         // ang mga halimbawang order: ang petsa ng bawat isa para sa link sa checker 1
         $ids = $notes->getCollection()->flatMap(fn (AddressNote $n) => (array) $n->order_ids)->unique()->values()->all();
         $dates = $ids && Schema::hasTable('macro_output') && Schema::hasColumn('macro_output', 'ts_date')
-            ? DB::table('macro_output')->whereIn('id', $ids)->pluck('ts_date', 'id')->map(fn ($d) => substr((string) $d, 0, 10))->all() : [];
+            // Spec 368b: the notes are shared; only the user's company's orders get a link.
+            ? \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')->whereIn('id', $ids)->pluck('ts_date', 'id')->map(fn ($d) => substr((string) $d, 0, 10))->all() : [];
 
         return view('order-encode.notes', [
             'notes' => $notes, 'filters' => $filters, 'dates' => $dates, 'filterCount' => NoteFilter::query($filters)->where('status', 'pending')->where('conflict', false)->count(),

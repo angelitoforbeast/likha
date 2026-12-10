@@ -48,7 +48,8 @@ class OrderEncodeController extends Controller
         $onlyDiff = (bool) $request->query('only_diff');
         $mode = $request->query('mode') === 'live' ? 'live' : 'shadow'; // live: ang mga order ng Encode order step (walang sheet na ihahambing)
 
-        $base = OrderEncode::where('mode', $mode)
+        // Spec 368b: the orders of the user's company's pages.
+        $base = \App\Support\Company::scope(OrderEncode::where('mode', $mode), 'page')
             ->where('created_at', '>=', $from->copy()->startOfDay())->where('created_at', '<=', $to->copy()->endOfDay())
             ->when($page !== '', fn ($q) => $q->where('page', $page));
 
@@ -70,7 +71,7 @@ class OrderEncodeController extends Controller
             'paginator' => $paginator,
             'fields' => array_keys(Comparer::FIELDS),
             'filters' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'page' => $page, 'field' => $field, 'only_diff' => $onlyDiff, 'mode' => $mode],
-            'pages' => OrderEncode::where('mode', $mode)->distinct()->orderBy('page')->pluck('page'),
+            'pages' => \App\Support\Company::scope(OrderEncode::where('mode', $mode), 'page')->distinct()->orderBy('page')->pluck('page'),
         ]);
     }
 
@@ -116,7 +117,7 @@ class OrderEncodeController extends Controller
     private function rows(\Illuminate\Support\Collection $orders): array
     {
         $ids = $orders->pluck('macro_output_id')->filter()->all();
-        $stamps = $ids ? MacroOutput::whereIn('id', $ids)->pluck('TIMESTAMP', 'id')->all() : [];
+        $stamps = $ids ? \App\Support\Company::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->pluck('TIMESTAMP', 'id')->all() : [];
 
         return $orders->map(fn (OrderEncode $o) => $this->row($o, $stamps[$o->macro_output_id] ?? null))->all();
     }

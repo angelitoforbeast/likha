@@ -68,7 +68,8 @@ class OrderEncodeFinalController extends Controller
         $sort = in_array($request->query('sort'), self::SORTS, true) ? $request->query('sort') : 'page';
         $dir = $request->query('dir') === 'desc' ? 'desc' : 'asc';
 
-        $scope = fn () => OrderEncode::whereIn('mode', [ImportShadow::MODE, 'shadow'])->whereNotNull('macro_output_id');
+        // Spec 368b: the orders of the user's company's pages.
+        $scope = fn () => \App\Support\Company::scope(OrderEncode::whereIn('mode', [ImportShadow::MODE, 'shadow']), 'page')->whereNotNull('macro_output_id');
         $base = $scope()->where('created_at', '>=', $from->copy()->startOfDay())->where('created_at', '<=', $to->copy()->endOfDay())
             ->when($page !== '', fn ($q) => $q->where('page', $page));
 
