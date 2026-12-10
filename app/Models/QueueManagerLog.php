@@ -14,7 +14,7 @@ class QueueManagerLog extends Model
      * Spec 368 (owner's answer to Q4): the queue tables are shared, so clearing them clears both companies' jobs.
      * Allowed for now; every use is logged here with the user's company and the rows deleted per queue.
      */
-    public const WARNING = 'This clears the whole queue for both companies.';
+    public const WARNING = 'This clears the whole queue for all companies.';
 
     protected $fillable = [
         'action',

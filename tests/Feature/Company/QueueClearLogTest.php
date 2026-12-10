@@ -124,7 +124,7 @@ class QueueClearLogTest extends CompanyTestCase
 
     public function test_the_warning_is_shown_before_each_clear(): void
     {
-        $this->assertSame('This clears the whole queue for both companies.', QueueManagerLog::WARNING);
+        $this->assertSame('This clears the whole queue for all companies.', QueueManagerLog::WARNING);
         $src = file_get_contents(resource_path('views/queue_manager/index.blade.php'));
         foreach (['btnClearPending', 'btnClearFailed', 'btnNuclear'] as $button) {
             $handler = substr($src, strpos($src, "getElementById('{$button}')"), 900);
