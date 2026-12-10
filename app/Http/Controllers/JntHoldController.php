@@ -98,7 +98,8 @@ class JntHoldController extends Controller
         // -----------------------------------------------
         // 1) HOLD base query (rows considered "hold")
         // -----------------------------------------------
-        $base = DB::table($mo)
+        // Spec 368b: only the orders of the user's company's pages (one company: no clause).
+        $base = \App\Support\Company::scope(DB::table($mo), 'mo.PAGE')
             ->leftJoin($fj, 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
             ->whereNull('fj.' . self::FJ_WAYBILL_COL);
 
@@ -124,7 +125,7 @@ class JntHoldController extends Controller
         // -----------------------------------------------
         $universe = collect(); // labels (page | item_name | item base)
         if ($group === 'page') {
-            $uv = DB::table($mo)->selectRaw("$moPageRef as label");
+            $uv = \App\Support\Company::scope(DB::table($mo), 'mo.PAGE')->selectRaw("$moPageRef as label");
             if ($startAt && $endAt) $uv->whereBetween(DB::raw($tsExpr), [$startAt, $endAt]);
             if ($q !== '') {
                 $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
@@ -139,7 +140,7 @@ class JntHoldController extends Controller
                            ->filter(fn($v) => $v !== '')
                            ->unique()->sort()->values();
         } else {
-            $uv = DB::table($mo)->selectRaw("$moItemRef as label");
+            $uv = \App\Support\Company::scope(DB::table($mo), 'mo.PAGE')->selectRaw("$moItemRef as label");
             if ($startAt && $endAt) $uv->whereBetween(DB::raw($tsExpr), [$startAt, $endAt]);
             if ($q !== '') {
                 $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
@@ -230,7 +231,7 @@ class JntHoldController extends Controller
         $recentMap   = [];  // label => count (or units for 'item')
         $recentGrand = 0;
 
-        $recentBase = DB::table($mo)
+        $recentBase = \App\Support\Company::scope(DB::table($mo), 'mo.PAGE')
             ->whereBetween(DB::raw($tsExpr), [
                 $withinStart->format('Y-m-d H:i:s'),
                 $withinEnd->format('Y-m-d H:i:s')

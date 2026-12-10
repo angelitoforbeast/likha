@@ -40,6 +40,21 @@ abstract class JntCompanyTestCase extends TestCase
         Company::flush();
     }
 
+    /** The MySQL functions some J&T screens use (STR_TO_DATE with '%H:%i %d-%m-%Y' or '%d-%m-%Y', RIGHT), for sqlite. */
+    protected function mysqlFunctions(): void
+    {
+        $pdo = DB::connection()->getPdo();
+        $add = fn (string $name, callable $fn, int $args) => method_exists($pdo, 'createFunction')
+            ? $pdo->createFunction($name, $fn, $args) : $pdo->sqliteCreateFunction($name, $fn, $args);
+        $add('STR_TO_DATE', function ($value, $format) {
+            $php = strtr((string) $format, ['%H' => 'H', '%i' => 'i', '%d' => 'd', '%m' => 'm', '%Y' => 'Y']);
+            $d = \DateTime::createFromFormat('!' . $php, trim((string) $value));
+
+            return $d ? $d->format(str_contains($php, 'H') ? 'Y-m-d H:i:s' : 'Y-m-d') : null;
+        }, 2);
+        $add('RIGHT', fn ($s, $n) => mb_substr((string) $s, -((int) $n)), 2);
+    }
+
     protected function pageOf(string $page, string $co): void
     {
         PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
