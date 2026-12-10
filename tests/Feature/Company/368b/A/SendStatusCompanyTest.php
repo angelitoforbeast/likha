@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Company\S368b\A;
 
+use App\Models\ChatbotReply;
 use App\Services\Chatbot\PageRestriction;
 use App\Services\Chatbot\SendStatus;
 use App\Support\Company;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Chatblast\ChatblastTestCase;
 use Tests\Feature\Chatblast\ReplyLifeSetup;
 
@@ -55,6 +57,31 @@ class SendStatusCompanyTest extends ChatblastTestCase
         $this->assertSame('send_status', $this->sendStatus('2001'));
         $this->assertSame('send_status', $this->sendStatus('1001'));
         $this->assertSame(['2001:incepxion', '1001:likha'], $this->seen);
+        $this->assertSame('likha', Company::current());
+    }
+
+    /** As at ab532e9b: without the confirm columns, an event is unknown before its page_id is read (no "undefined key"). */
+    public function test_a_status_without_page_id_and_without_the_confirm_columns_is_unknown_as_at_the_base(): void
+    {
+        $this->twoCompanies();
+        Schema::table('chatbot_replies', fn ($t) => $t->dropColumn('confirmed_at'));
+        $cache = new \ReflectionProperty(ChatbotReply::class, 'hasConfirm');
+        $cache->setValue(null, null);
+        $this->assertFalse(ChatbotReply::hasConfirm());
+
+        $this->assertSame('send_status_unknown', app(SendStatus::class)->receive(['psid' => '7001', 'send' => ['status' => 'sent', 'client_ref' => 'ref-x']]));
+        $this->assertSame([], $this->seen);
+        $this->assertSame('likha', Company::current());
+    }
+
+    /** The shape the gateway job passes (HandleGatewayEvent::fields: a missing page_id is null): unknown, as at the base. */
+    public function test_a_status_with_a_null_page_id_is_unknown_as_at_the_base(): void
+    {
+        $this->twoCompanies();
+        $this->assertSame('send_status_unknown', app(SendStatus::class)->receive(['page_id' => null, 'psid' => '7001',
+            'send' => ['status' => 'sent', 'client_ref' => 'ref-1001']]));
+        $this->assertSame([], $this->seen);
+        $this->assertNull(DB::table('chatbot_replies')->where('page_id', 1001)->value('confirmed_status'));
         $this->assertSame('likha', Company::current());
     }
 
