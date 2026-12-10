@@ -9,6 +9,11 @@ return [
     // Empty: the host of APP_URL decides (contains "incepxion" = incepxion, else likha), as ForbeastSite::self() did.
     'default' => env('APP_COMPANY'),
 
+    // Read the company rows (page_settings site/company, app_settings company.user.<id>). Off: the server has one
+    // company and no row is read at all, so no request or job makes an extra query or cache read (S-368.I). Turn on
+    // (APP_COMPANY_ROWS=true) only when a second company's pages and users move onto the server.
+    'rows' => (bool) env('APP_COMPANY_ROWS', false),
+
     'all' => ['likha', 'incepxion'],
 
     // Credentials per company (S-368.F): filled from env lines with the company in the name. An empty value for the

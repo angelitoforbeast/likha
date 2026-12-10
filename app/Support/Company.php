@@ -354,6 +354,7 @@ final class Company
      */
     private static function map(): array
     {
+        if (!config('company.rows')) return ['names' => [], 'spell' => [], 'users' => []]; // one company: nothing to read
         if (self::$memo !== null && microtime(true) - self::$memoAt < self::MEMO_SECONDS) return self::$memo;
         try {
             $map = Cache::remember(self::CACHE, self::CACHE_SECONDS, fn () => self::load());

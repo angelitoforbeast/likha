@@ -143,4 +143,17 @@ class CompanyTest extends CompanyTestCase
         $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
         Company::ensurePage('Shop I');
     }
+    public function test_S_368_I_with_the_rows_switch_off_no_company_row_is_read(): void
+    {
+        $this->twoCompanies();
+        config(['company.rows' => false]);
+        Company::flush();
+        $n = 0;
+        \Illuminate\Support\Facades\DB::listen(function () use (&$n) { $n++; });
+
+        $this->assertSame('likha', Company::ofPage('Shop I'), 'off: every page is the server\'s company');
+        $this->assertTrue(Company::single());
+        $this->assertSame('localhost', Company::host());
+        $this->assertSame(0, $n, 'no query and no database cache read');
+    }
 }

@@ -16,7 +16,7 @@ abstract class CompanyTestCase extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['company.default' => 'likha']);
+        config(['company.default' => 'likha', 'company.rows' => true]);
         Artisan::call('migrate', ['--path' => [
             'database/migrations/2026_04_10_000003_create_app_settings_table.php',
             'database/migrations/2026_10_17_100000_create_page_settings_table.php',
