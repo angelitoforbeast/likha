@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Support\Company;
 use App\Support\CompanyConfig;
+use App\Support\CompanyTransfer\SourceAppKey;
 use App\Support\ConfigTransfer;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Crypt;
@@ -14,6 +15,9 @@ use Illuminate\Support\Facades\DB;
  * (company:transfer-key) and writes the bundle's company rows as company:import-env does: `company.<slug>.config.<key>`
  * or the mail-from list fields, secrets encrypted with this server's app key, a row with the same value left alone.
  * All rows are written in one transaction: any error writes nothing. --dry-run writes nothing.
+ * A bundle made with --with-app-key (amendment 371-1) also carries the source server's app key: it is kept only as
+ * storage/app/company-transfer/source-app-key-<slug> (0600, SourceAppKey) for the data move, written last inside the
+ * transaction (a file error rolls the rows back), never in the database or env and never used as this server's key.
  *
  * The output has only env names, row keys, "would set / set / same / skip", counts and the bundle's sha256; never a
  * value. No exception reaches the handler (a database error could carry a value in its SQL): only its class is printed.
@@ -110,6 +114,13 @@ class CompanyImportConfig extends Command
                         }
                     }
                     $lines[] = sprintf('%-28s %-56s %s', $env, $rowKey, $status);
+                }
+                // Amendment 371-1: the source server's app key, kept only in its file for the data move (never used here).
+                if (isset($payload['app_key'])) {
+                    $file = 'storage/app/company-transfer/' . SourceAppKey::PREFIX . $co;
+                    $state = SourceAppKey::for($co) === trim($payload['app_key']) ? 'same' : ($dry ? 'would store' : 'stored');
+                    if ($state === 'stored') SourceAppKey::store($co, trim($payload['app_key']));
+                    $lines[] = sprintf('%-28s %-56s %s', 'Source app key', $file, $state);
                 }
 
                 return $counts;

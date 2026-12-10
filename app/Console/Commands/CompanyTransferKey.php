@@ -14,7 +14,7 @@ class CompanyTransferKey extends Command
 {
     protected $signature = 'company:transfer-key
         {--rotate : Replace the key pair with a new one (bundles made for the old key can no longer be opened)}
-        {--forget : Delete the key pair and every bundle in the transfer folder}';
+        {--forget : Delete the key pair, every bundle and every source app key in the transfer folder}';
 
     protected $description = 'Make (or forget) this server\'s key pair for receiving a company\'s sealed config (spec 371)';
 
@@ -28,7 +28,7 @@ class CompanyTransferKey extends Command
                 return self::FAILURE;
             }
             $n = ConfigTransfer::forget();
-            $this->line("Deleted {$n} files from the transfer folder (key pair and bundles).");
+            $this->line("Deleted {$n} files from the transfer folder (key pair, bundles, source app keys).");
 
             return self::SUCCESS;
         }

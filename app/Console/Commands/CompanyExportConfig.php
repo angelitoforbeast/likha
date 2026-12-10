@@ -12,13 +12,15 @@ use Illuminate\Console\Command;
  * env, as the app reads them) for the receiving server's public key (company:transfer-key there) into one bundle file.
  * Prints the env names included and where each came from, the counts, the bundle's sha256 and the recipient's
  * fingerprint; never a value. Run by hand; the bundle goes to the receiving server with scp.
+ * --with-app-key (amendment 371-1) also seals this server's app key, for the data move of spec 372 only.
  */
 class CompanyExportConfig extends Command
 {
     protected $signature = 'company:export-config
         {company : The company slug (a company of the list)}
         {--recipient= : The public key printed by company:transfer-key on the receiving server}
-        {--out= : The bundle file (default: storage/app/company-transfer/<company>-config.bundle)}';
+        {--out= : The bundle file (default: storage/app/company-transfer/<company>-config.bundle)}
+        {--with-app-key : Also seal this server\'s app key, for the data move (amendment 371-1)}';
 
     protected $description = 'Seal a company\'s keys and settings for another server (spec 371)';
 
@@ -60,7 +62,17 @@ class CompanyExportConfig extends Command
                 return self::FAILURE;
             }
 
-            $bundle = ConfigTransfer::seal($co, $found['values'], $public);
+            $appKey = null;
+            if ($this->option('with-app-key')) {
+                $appKey = trim((string) config('app.key'));
+                if ($appKey === '') {
+                    $this->error('This server has no app key to include; no file written.');
+
+                    return self::FAILURE;
+                }
+            }
+            $bundle = ConfigTransfer::seal($co, $found['values'], $public, $appKey);
+            $appKey = null;
             $found = null;
             $out = trim((string) $this->option('out'));
             $path = ConfigTransfer::writeOwnerOnly($out !== '' ? $out : ConfigTransfer::folder() . DIRECTORY_SEPARATOR . $co . '-config.bundle', $bundle);
@@ -70,6 +82,7 @@ class CompanyExportConfig extends Command
             return self::FAILURE;
         }
 
+        if ($this->option('with-app-key')) $this->line('App key: included (sealed)');
         $this->line("Bundle: {$path}");
         $this->line('sha256: ' . hash('sha256', $bundle));
         $this->line('Recipient fingerprint: ' . ConfigTransfer::fingerprint($public));

@@ -145,14 +145,18 @@ final class ConfigTransfer
 
     /**
      * The bundle file for $public (raw public key): three text lines, the header, `recipient <fingerprint>` and the
-     * base64 sealed box of {"v":1,"company":..,"made_at":..,"values":{config key: value}}. Only the holder of the private
-     * key can open it; any change to the box makes it fail to open.
+     * base64 sealed box of {"v":1,"company":..,"made_at":..,"values":{config key: value}}, plus "app_key" (the sending
+     * server's app key, amendment 371-1) only when $appKey is given. Only the holder of the private key can open it; any
+     * change to the box makes it fail to open.
      *
      * @param array<string, string> $values
      */
-    public static function seal(string $co, array $values, string $public): string
+    public static function seal(string $co, array $values, string $public, ?string $appKey = null): string
     {
-        $json = json_encode(['v' => 1, 'company' => $co, 'made_at' => now()->toIso8601String(), 'values' => $values], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $payload = ['v' => 1, 'company' => $co, 'made_at' => now()->toIso8601String(), 'values' => $values];
+        if ($appKey !== null) $payload['app_key'] = $appKey;
+        $json = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $payload = null;
         $box = sodium_crypto_box_seal($json, $public);
         sodium_memzero($json);
 
@@ -163,7 +167,7 @@ final class ConfigTransfer
      * Opens a bundle with this server's key pair. Throws \UnexpectedValueException with a message that names no value:
      * unknown format, made for another key (the two fingerprints), or changed/damaged.
      *
-     * @return array{v: int, company: string, made_at: string, values: array<string, string>}
+     * @return array{v: int, company: string, made_at: string, values: array<string, string>, app_key?: string}
      */
     public static function open(string $bundle, string $pair): array
     {
@@ -184,6 +188,7 @@ final class ConfigTransfer
         $ok = is_array($payload) && ($payload['v'] ?? null) === 1 && is_string($payload['company'] ?? null)
             && preg_match('/^[a-z0-9_-]+$/', $payload['company']) && is_array($payload['values'] ?? null);
         if ($ok) foreach ($payload['values'] as $k => $v) $ok = $ok && is_string($k) && is_string($v);
+        if ($ok && array_key_exists('app_key', $payload)) $ok = is_string($payload['app_key']) && trim($payload['app_key']) !== '';
         if (!$ok) throw new \UnexpectedValueException(self::E_FORMAT);
         $payload['made_at'] = is_string($payload['made_at'] ?? null) ? $payload['made_at'] : '';
 
