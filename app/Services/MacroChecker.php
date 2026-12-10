@@ -44,7 +44,7 @@ class MacroChecker
     /** Timeout ng address calls na may web_search (may search sa loob ng call). */
     public const SEARCH_TIMEOUT_S = 120;
 
-    /** The company (likha or incepxion) whose blacklists/whitelist the row is checked with (spec 368); null = the default. */
+    /** The company whose blacklists/whitelist the row is checked with (spec 368); null = the default. */
     private ?string $host = null;
     /** Ebidensya ng kasalukuyang row (search queries/sources, dahilan, gate) → `AI EVIDENCE`. */
     private array $evidence = [];
@@ -951,7 +951,7 @@ class MacroChecker
         return config('services.openai.key') ?: (\App\Support\Company::isDefault() ? env('OPENAI_API_KEY') : null);
     }
 
-    /** The row's company (likha or incepxion; anything else = the default) — set by AstraEncoder before validateRow(). */
+    /** The row's company (a slug of the company list; anything else = the default) — set by AstraEncoder before validateRow(). */
     public function setHost(?string $host): void
     {
         $this->host = $host;

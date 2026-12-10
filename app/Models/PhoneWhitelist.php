@@ -24,7 +24,7 @@ class PhoneWhitelist extends Model
     }
 
     /**
-     * All whitelisted phone numbers of a company (likha or incepxion) as a flat array (spec 368).
+     * All whitelisted phone numbers of a company (a slug of the company list) as a flat array (spec 368).
      */
     public static function phonesFor(string $company): array
     {

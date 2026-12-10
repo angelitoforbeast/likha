@@ -6773,3 +6773,23 @@ Shop I and Shop I2 (incepxion). "Last run" is the developer run of 2026-12-10 on
 | S-368.I1 | edge | One company, no rows: `scope()`, `Company::table()` and the models add no SQL; deletes TRUNCATE; inserts and setting keys as today; no schedule entry added; empty company env lines read today's config | the `test_S_368_I_…` tests (7) | 2026-12-10 pass |
 | S-368.I2 | edge | Every existing test passes unchanged (known failures only) | full suite | see the result file |
 | S-368.scan | edge | No site check outside the helper and the listed infrastructure; no raw per-company setting key; no new unfiltered read of a company table (allow list may only shrink) | `CompanyScanTest` (3 tests) | 2026-12-10 pass |
+
+## Slice 368-1 – Companies as rows (amendment 368-1 to spec 368)
+
+Amendment `C:\mira\mira\projects\likha\handoff\368-company-key\AMENDMENT-1.md` (not committed). Companies are N:
+app_settings rows `company.<slug>.name/.url/.mail_from_address/.mail_from_name/.ref_prefix`, the company's own values
+in `company.<slug>.config.<config key>` (secrets encrypted). No code names a company. Tests in `tests/Feature/Company/`;
+"Last run" is the developer run of 2026-12-11 on `feat/368-company-key`.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-368.1-1 | happy | Two and three companies in one database: each gets its own keys, setting, fee rate, whitelist and J&T reference prefix | `ManyCompaniesTest::test_S_368_1_each_company_gets_its_own_…` (2 data sets) | 2026-12-11 pass |
+| S-368.1-2 | happy | A third company by rows only: valid, its page and user, served, name, label, host, order ref, key, schedule entries, `company:check` | `ManyCompaniesTest::test_S_368_1_a_third_company_works_by_rows_only` | 2026-12-11 pass |
+| S-368.1-3 | negative | A company without its own rows borrows no key; its reference prefix is its slug in capitals | `ManyCompaniesTest::test_S_368_1_a_company_without_rows_…`, `CompanyConfigTest` (no borrowing) | 2026-12-11 pass |
+| S-368.1-4 | happy | Read order: the company row first (default company only with `APP_COMPANY_ROWS` on), else today's env value; config() inside a company's work is that company's value; secrets are stored encrypted | `CompanyConfigTest` (7 tests) | 2026-12-11 pass |
+| S-368.1-5 | happy | `company:import-env` copies the env values into the default company's rows, encrypts secrets, a second run changes nothing; the rows then give the same values | `ImportEnvTest` (3 tests) | 2026-12-11 pass |
+| S-368.1-6 | negative | `--dry-run` prints only env names, row keys and would set / same / skip, never a value, and writes nothing; an unknown APP_COMPANY imports nothing; the command is not in the schedule or a deploy script | `ImportEnvTest` (3 tests) | 2026-12-11 pass |
+| S-368.1-7 | negative | Empty APP_COMPANY: logged as critical, `company:check` fails; an unknown APP_COMPANY is used as written (no quiet fallback) and `company:check` fails | `CompanyTest::test_S_368_1_…` (2 tests) | 2026-12-11 pass |
+| S-368.1-8 | edge | No company literal in app/ (only the listed product-name strings) | `CompanyScanTest::test_S_368_1_no_company_literal_in_app` | 2026-12-11 pass |
+| S-368.1-9 | edge | One route of each of the 38 changed controllers answers without a 500 (two have no working route since before 368: class check) | `ControllerSmokeTest` (38 data sets) | 2026-12-11 pass |
+| S-368.1-10 | edge | With no company rows and the switch off, the full suite has no new failures and the query budgets hold | full suite | see the result file |

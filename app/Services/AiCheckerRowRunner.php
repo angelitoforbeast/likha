@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class AiCheckerRowRunner
 {
-    /** $company: likha or incepxion to force one; anything else (null) = the company of the row's page (spec 368). */
+    /** $company: a company slug to force one; anything else (null) = the company of the row's page (spec 368). */
     public function run(int $id, string $engine, ?string $company, array $ctx): array
     {
         $row = MacroOutput::find($id);

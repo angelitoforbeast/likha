@@ -75,7 +75,11 @@ class ChecklistText
     /** The site hosts of the company list as one regex group; a group that never matches when there is none. */
     private static function sites(): string
     {
-        $hosts = array_map(fn (string $h) => preg_quote($h, '~'), \App\Support\Company::siteHosts());
+        try {
+            $hosts = array_map(fn (string $h) => preg_quote($h, '~'), \App\Support\Company::siteHosts());
+        } catch (\Throwable) {
+            $hosts = []; // no company list readable: plain URLs and /paths still link
+        }
 
         return $hosts === [] ? '(?!)' : '(?:' . implode('|', $hosts) . ')';
     }

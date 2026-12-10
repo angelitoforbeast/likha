@@ -26,7 +26,7 @@ class FeeSetting extends Model
     ];
 
     /**
-     * Get the effective rate for a given key, company (likha or incepxion) and date.
+     * Get the effective rate for a given key, company (a slug of the company list) and date.
      * Returns the setting with the latest effective_date <= $date.
      */
     public static function getRate(string $key, string $company, string $date): ?float

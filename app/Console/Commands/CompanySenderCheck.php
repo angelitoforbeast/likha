@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Spec 368 (Q2): a J&T row (from_jnts) gets its company through its sender (page_sender_mappings SENDER_NAME → PAGE).
- * A sender mapped to pages of both companies makes its rows ambiguous: this lists them so they are fixed before the data
+ * A sender mapped to pages of more than one company makes its rows ambiguous: this lists them so they are fixed before the data
  * move. Read-only. Exit code 1 when any is found.
  */
 class CompanySenderCheck extends Command

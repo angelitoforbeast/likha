@@ -27,7 +27,7 @@ class FinanceCategory extends Model
         return $this->hasMany(FinanceTransaction::class, 'category_id');
     }
 
-    /** Spec 368: the categories of a company (likha or incepxion). */
+    /** Spec 368: the categories of a company (a slug of the company list). */
     public static function forCompany(string $company)
     {
         $scope = FeeSetting::scopeOf($company);

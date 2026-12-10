@@ -176,7 +176,7 @@ class JntUploadV2Controller extends Controller
             'confirm' => 'required|in:YES_CLEAR_ALL',
         ]);
 
-        // Spec 368: a whole-queue clear of both companies, allowed by the owner and logged (queue_manager_logs).
+        // Spec 368: a whole-queue clear of every company, allowed by the owner and logged (queue_manager_logs).
         return \App\Models\QueueManagerLog::clear('jnt_v2_clear_queue', ['jobs', 'failed_jobs'], $request, function () {
         $deleted = ['jobs' => \App\Models\QueueManagerLog::perQueue('jobs'), 'failed_jobs' => \App\Models\QueueManagerLog::perQueue('failed_jobs')];
         $pendingBefore = DB::table('jobs')->count();
