@@ -306,7 +306,7 @@ return [
     'app/Http/Controllers/OwnerPrivateController.php::breakdownPage' => 'waiting on 368b',
     'app/Http/Controllers/OwnerPrivateController.php::cogsSetByMap' => 'waiting on 368b',
     'app/Http/Controllers/OwnerPrivateController.php::editLogs' => 'waiting on 368b',
-    'app/Http/Controllers/OwnerPrivateController.php::mirrorMissingCogsToCogsCeo' => 'waiting on 368b',
+    'app/Http/Controllers/OwnerPrivateController.php::mirrorCogsSql' => 'the INSERT text only; its SELECT is Company::table(cogs) and host_scope from mirrorMissingCogsToCogsCeo',
     'app/Http/Controllers/OwnerPrivateController.php::projectedRtsFromDays' => 'waiting on 368b',
     'app/Http/Controllers/OwnerPrivateController.php::resolveAnchorStreakStart' => 'waiting on 368b',
     'app/Http/Controllers/OwnerPrivateController.php::rtsSetByMap' => 'waiting on 368b',

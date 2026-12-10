@@ -65,28 +65,37 @@ class OwnerPrivateController extends Controller
     private function mirrorMissingCogsToCogsCeo(string $itemName): void
     {
         try {
-            $driver = DB::connection()->getDriverName();
-            if ($driver === 'pgsql') {
-                DB::statement('
-                    INSERT INTO cogs_ceo (item_name, date, unit_cost, created_at, updated_at)
-                    SELECT item_name, date, unit_cost, NOW(), NOW()
-                    FROM cogs
-                    WHERE item_name = ?
-                    ON CONFLICT (item_name, date) DO NOTHING
-                ', [$itemName]);
-            } else {
-                DB::statement('
-                    INSERT IGNORE INTO cogs_ceo (item_name, date, unit_cost, created_at, updated_at)
-                    SELECT item_name, date, unit_cost, NOW(), NOW()
-                    FROM cogs
-                    WHERE item_name = ?
-                ', [$itemName]);
+            // Spec 368: only the current company's cogs rows, written as its cogs_ceo rows (host_scope; none for the
+            // default company, so with one company the statement is today's). The unique key is per company.
+            $host = \App\Support\Company::hostValue();
+            $cols = ['item_name', 'date', 'unit_cost'];
+            $pick = 'item_name, date, unit_cost';
+            $bind = [];
+            if ($host !== null) {
+                $cols[] = 'host_scope';
+                $pick .= ', ?';
+                $bind[] = $host;
             }
+            $src = \App\Support\Company::table('cogs')->where('item_name', $itemName)
+                ->selectRaw($pick . ', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP', $bind);
+            DB::statement(self::mirrorCogsSql(DB::connection()->getDriverName(), $src->toSql(), [...$cols, 'created_at', 'updated_at']), $src->getBindings());
         } catch (\Throwable $e) {
             \Log::warning('mirrorMissingCogsToCogsCeo failed', [
                 'item' => $itemName, 'err' => $e->getMessage(),
             ]);
         }
+    }
+
+    /** INSERT of $select's rows into cogs_ceo that skips an (item, day) the company already has there. */
+    private static function mirrorCogsSql(string $driver, string $select, array $cols): string
+    {
+        $into = 'cogs_ceo (' . implode(', ', $cols) . ') ' . $select;
+
+        return match ($driver) {
+            'pgsql' => 'INSERT INTO ' . $into . ' ON CONFLICT (item_name, date, host_key) DO NOTHING',
+            'sqlite' => 'INSERT OR IGNORE INTO ' . $into,
+            default => 'INSERT IGNORE INTO ' . $into,
+        };
     }
 
     /** Canonical role string from the logged-in user's employee profile. */
