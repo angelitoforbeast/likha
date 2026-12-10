@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Spec 306: ang ResponseSpeed ng base 528326cc, buo at hindi binago maliban sa namespace at pangalan, bilang sukatan ng
  * "parehong numero" (ang dating kuwenta kada filter sa web request).
+ * Spec 370: plus the never-sent rule of 370 in the per-filter build (marked "Spec 370"), so both builds follow one rule.
  *
  * /chatbot/speed: gaano kabilis sumagot ang bot kada oras (00–23 Manila) sa isang araw. Ang sukat: mula sa oras ng
  * mensahe ng customer (received_at ng chat) hanggang sa unang padala ng bot sa parehong customer (page + PSID) pagkatapos
@@ -404,19 +405,20 @@ class BaseResponseSpeed
 
         // Ang mga mensahe muna (para ang sagot lang ng mga customer na ito ang babasahin), sa magkakahiwalay na listahan ng
         // scalar para magaan ang buong araw: page:PSID, oras, oras sa araw, bot (Botcake, o ang gateway ng page), nasa bot.
-        [$keys, $ats, $hrs, $fbs, $ons] = [[], [], [], [], []];
+        [$keys, $ats, $hrs, $fbs, $ons, $ids] = [[], [], [], [], [], []];
         $names = \App\Models\BotcakeChat::pageMap();
         $gwOf = [];
         foreach (self::windows($start, $end) as [$a, $b]) {
             // Ang dobleng tala ng parehong mensahe ay parehong oras, kaya nasa iisang window: sapat ang tanda kada window.
             $seen = [];
             foreach (DB::table('botcake_chats')->where('received_at', '>=', $a)->where('received_at', '<', $b)
-                ->when($f['page_id'] !== null, fn ($q) => $q->where('page_id', $f['page_id']))->select(['page_id', 'psid', 'received_at', 'payload'])->cursor() as $c) {
+                ->when($f['page_id'] !== null, fn ($q) => $q->where('page_id', $f['page_id']))->select(['id', 'page_id', 'psid', 'received_at', 'payload'])->cursor() as $c) {
                 $payload = json_decode((string) $c->payload, true) ?: [];
                 // Ang attachment lang ay sadyang hindi sinasagot; ang standby ay kopya ng Botcake sa page na nasa Forbeast; ang
                 // pagbukas ng ad ay hindi mensahe (ang mensahe kasunod nito ang sinasagot). Bago ang tanda ng doble: ang pagbukas
                 // at ang mensahe sa parehong segundo ay hindi doble.
-                if (!empty($payload['_ignored']) || !empty($payload['_standby']) || !empty($payload[ChatbotInbound::AD_OPEN]) || self::seenTwice($seen, $c)) continue;
+                if (!empty($payload['_ignored']) || !empty($payload['_standby']) || !empty($payload[ChatbotInbound::AD_OPEN]) || self::seenTwice($seen, $c, $ids)) continue;
+                $ids[] = (int) $c->id;
                 $keys[] = $c->page_id . ':' . $c->psid;
                 $ats[] = strtotime($c->received_at);
                 $hrs[] = (int) substr($c->received_at, 11, 2);
@@ -483,8 +485,10 @@ class BaseResponseSpeed
         };
         $list = [];
         foreach ($keys as $i => $key) {
-            [$secs, $confirmed, $chat] = $ons[$i] ? self::firstReply($replies, $key, $ats[$i]) : [null, true, null];
+            [$secs, $confirmed, $chat, $own] = $ons[$i] ? self::firstReply($replies, $key, $ats[$i]) : [null, true, null, null];
             [$tries, $err] = $ons[$i] ? self::failedBefore($replies, $key, $ats[$i], $secs !== null) : [0, null];
+            // Spec 370: the same never-sent rule as ResponseSpeed.
+            if ($tries > 0 && $own !== null && $own > $ids[$i]) [$secs, $confirmed, $chat] = [null, true, null];
             $bot = $fbs[$i];
             $byBot[$bot] ??= $blank;
             $add($byBot[$bot], $ons[$i], $secs, $confirmed, $chat, $tries);
@@ -669,11 +673,16 @@ class BaseResponseSpeed
      * Ang parehong mensahe na naitala nang dalawang beses (parehong page, PSID at oras ng dating, karaniwang magkasunod na
      * ID) ay isang mensahe lang: ang doble ay dodoble rin ang bigat ng sagot nito sa average. true kapag nakita na.
      */
-    private static function seenTwice(array &$seen, object $c): bool
+    private static function seenTwice(array &$seen, object $c, ?array &$ids = null): bool
     {
         $k = $c->page_id . ':' . $c->psid . ':' . $c->received_at;
-        if (isset($seen[$k])) return true;
-        $seen[$k] = true;
+        if (isset($seen[$k])) {
+            // Spec 370: the highest ID of the message and its doubles.
+            if ($ids !== null) $ids[$seen[$k]] = max($ids[$seen[$k]], (int) $c->id);
+
+            return true;
+        }
+        $seen[$k] = $ids === null ? 0 : count($ids);
 
         return false;
     }
@@ -761,6 +770,8 @@ class BaseResponseSpeed
             $out['real'][$k][] = strtotime($real ? $r->confirmed_at : $r->sent_at);
             $out['confirmed'][$k][] = $real;
             $out['chat'][$k][] = $r->chat_id === null ? null : (int) $r->chat_id;
+            // Spec 370: the reply's own chat_id (chat may be replaced below).
+            $out['raw'][$k][] = $r->chat_id === null ? null : (int) $r->chat_id;
         }
         foreach ($out['real'] as $k => $real) {
             for ($i = count($real) - 2; $i >= 0; $i--) {
@@ -806,10 +817,10 @@ class BaseResponseSpeed
             $mid = intdiv($lo + $hi, 2);
             $times[$mid] >= $at ? $hi = $mid : $lo = $mid + 1;
         }
-        if ($lo === count($times)) return [null, true, null];
+        if ($lo === count($times)) return [null, true, null, null];
         $secs = max(0, $replies['real'][$key][$lo] - $at);
 
-        return $secs > self::MAX_WAIT_SECONDS ? [null, true, null] : [$secs, $replies['confirmed'][$key][$lo], $replies['chat'][$key][$lo]];
+        return $secs > self::MAX_WAIT_SECONDS ? [null, true, null, null] : [$secs, $replies['confirmed'][$key][$lo], $replies['chat'][$key][$lo], $replies['raw'][$key][$lo]];
     }
 
     /** Bilang, average, median, p90 at max ng mga segundo. */
