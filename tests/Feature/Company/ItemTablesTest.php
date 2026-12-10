@@ -95,4 +95,65 @@ class ItemTablesTest extends CompanyTestCase
         Artisan::call('migrate', ['--path' => [self::MIGRATION]]);
         $this->assertTrue(Schema::hasColumn('cogs', 'host_key'));
     }
+
+    /** Review fix 2: a run that stopped after host_key but before the unique swap still has the old index; a rerun swaps it. */
+    public function test_a_rerun_after_a_stopped_unique_swap_finishes_it(): void
+    {
+        Artisan::call('migrate:rollback', ['--path' => [self::MIGRATION]]);
+        Schema::table('cogs', function ($t) {
+            $t->string('host_scope', 20)->nullable();
+            $t->string('host_key', 20)->virtualAs("coalesce(host_scope, '')");
+        });
+        $this->assertTrue($this->hasIndex('cogs', 'cogs_item_name_date_unique'));
+
+        $this->migration()->up();
+
+        $this->assertTrue($this->hasIndex('cogs', 'cogs_item_date_company_unique'));
+        $this->assertFalse($this->hasIndex('cogs', 'cogs_item_name_date_unique'));
+        $this->assertTrue($this->hasIndex('cogs', 'cogs_host_scope_index'), 'a column without its index gets the index');
+    }
+
+    public function test_a_second_run_changes_nothing(): void
+    {
+        $before = Schema::getIndexes('cogs');
+        $this->migration()->up();
+        $this->assertEquals($before, Schema::getIndexes('cogs'));
+    }
+
+    /** Review fix 3: down() skips an index that is not there. */
+    public function test_down_skips_a_missing_index(): void
+    {
+        Schema::table('cogs', fn ($t) => $t->dropIndex('cogs_host_scope_index'));
+        Schema::table('cogs', fn ($t) => $t->dropUnique('cogs_item_date_company_unique'));
+
+        $this->migration()->down();
+
+        $this->assertFalse(Schema::hasColumn('cogs', 'host_scope'));
+        $this->assertTrue($this->hasIndex('cogs', 'cogs_item_name_date_unique'), 'the old unique index is back');
+    }
+
+    /** Review fix 2: on MySQL the swap is one ALTER, so a failed or timed-out run keeps the old unique index. */
+    public function test_the_mysql_unique_swap_is_one_statement(): void
+    {
+        $m = $this->migration();
+        $this->assertSame(
+            'ALTER TABLE `cogs` DROP INDEX `cogs_item_name_date_unique`, ADD UNIQUE `cogs_item_date_company_unique` (`item_name`, `date`, `host_key`)',
+            $m->swapSql('cogs', 'cogs_item_name_date_unique', 'cogs_item_date_company_unique', ['item_name', 'date', 'host_key']),
+        );
+        $this->assertSame(
+            'ALTER TABLE `cogs` ADD UNIQUE `cogs_item_date_company_unique` (`item_name`, `date`, `host_key`)',
+            $m->swapSql('cogs', null, 'cogs_item_date_company_unique', ['item_name', 'date', 'host_key']),
+            'no old index: only the new one is added',
+        );
+    }
+
+    private function migration(): object
+    {
+        return require base_path(self::MIGRATION);
+    }
+
+    private function hasIndex(string $table, string $name): bool
+    {
+        return collect(Schema::getIndexes($table))->pluck('name')->map(fn ($n) => strtolower($n))->contains(strtolower($name));
+    }
 }
