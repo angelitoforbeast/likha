@@ -50,6 +50,7 @@
                   'clear_pending'   => ['warn', '🗑 Clear Pending'],
                   'clear_failed'    => ['warn', '🗑 Clear Failed'],
                   'nuclear_reset'   => ['bad',  '☢ Nuclear Reset'],
+                  'jnt_v2_clear_queue' => ['bad', '☢ J&T v2 Clear Queue'],
                   default           => ['info', $row->action],
                 };
                 $d = $row->details ?? [];
@@ -59,6 +60,8 @@
                 if (isset($d['failed_cleared']))   $detailParts[] = number_format($d['failed_cleared']) . ' failed cleared';
                 if (isset($d['runs_cancelled']))   $detailParts[] = number_format($d['runs_cancelled']) . ' runs cancelled';
                 if (isset($d['message']))          $detailParts[] = $d['message'];
+                if (isset($d['error']))            $detailParts[] = 'failed: ' . $d['error'];
+                if (isset($d['company']))          $detailParts[] = 'company: ' . $d['company'];
               @endphp
               <tr>
                 <td style="font-size:11px;color:#64748b;white-space:nowrap;">{{ optional($row->created_at)->format('Y-m-d H:i:s') }}</td>
@@ -97,6 +100,7 @@
         case 'clear_pending':   return ['warn', '🗑 Clear Pending'];
         case 'clear_failed':    return ['warn', '🗑 Clear Failed'];
         case 'nuclear_reset':   return ['bad',  '☢ Nuclear Reset'];
+        case 'jnt_v2_clear_queue': return ['bad', '☢ J&T v2 Clear Queue'];
         default:                return ['info', action];
       }
     }
@@ -109,6 +113,8 @@
       if (d.failed_cleared != null)  parts.push(d.failed_cleared.toLocaleString() + ' failed cleared');
       if (d.runs_cancelled != null)  parts.push(d.runs_cancelled.toLocaleString() + ' runs cancelled');
       if (d.message != null)         parts.push(d.message);
+      if (d.error != null)           parts.push('failed: ' + d.error);
+      if (d.company != null)         parts.push('company: ' + d.company);
       return parts.length ? parts.join(' · ') : '—';
     }
 
