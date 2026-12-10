@@ -674,14 +674,14 @@ class ItemStockService
                                        AND (b.submission_time < fj.submission_time
                                             OR (b.submission_time = fj.submission_time AND b.id < fj.id)))) f
                ON f.waybill_number = mo.waybill
-             WHERE " . self::notCancelledSql() . "
-             GROUP BY $item, DATE(f.submission_time)";
+             WHERE " . self::rowSql(\App\Support\Company::current()) . "
+             GROUP BY $item, DATE(f.submission_time)"; // spec 368b: the company's pages only (bindings: shippedBindings)
     }
 
     /** @return array<int,mixed> */
     public static function shippedBindings(string $from, ?string $to = null): array
     {
-        return array_merge([$from . ' 00:00:00', ($to ?? '9999-12-31') . ' 23:59:59'], HoldService::CANCELLED_STATUSES);
+        return array_merge([$from . ' 00:00:00', ($to ?? '9999-12-31') . ' 23:59:59'], self::rowBindings());
     }
 
     /**
@@ -756,7 +756,7 @@ class ItemStockService
     {
         $endC  = Carbon::parse($end, 'Asia/Manila');
         $item  = $this->col('ITEM_NAME');
-        $rows  = DB::table('macro_output as mo')
+        $rows  = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->whereBetween('mo.ts_date', [$endC->copy()->subDays(2 * self::DEMAND_DAYS - 1)->toDateString(), $end])
             ->selectRaw(
                 "$item as item_name,
@@ -789,7 +789,7 @@ class ItemStockService
 
         return Cache::remember($key, self::FIRST_DATES_TTL, function () use ($end) {
             $item = $this->col('ITEM_NAME');
-            $rows = DB::table('macro_output as mo')
+            $rows = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
                 ->where('mo.ts_date', '<=', $end)
                 ->selectRaw("$item as item_name, MIN(mo.ts_date) as first_date")
                 ->groupByRaw($item)
@@ -823,6 +823,36 @@ class ItemStockService
     public static function col(string $name): string
     {
         return DB::getDriverName() === 'pgsql' ? 'mo."' . $name . '"' : 'mo.`' . $name . '`';
+    }
+
+    /**
+     * Spec 368b: the company filter of a raw query on macro_output (alias mo): [' AND …', bindings]. The server's own
+     * company leaves out the pages of another company (none today: ['', []], the SQL stays as before); another company
+     * keeps its own pages only.
+     *
+     * @return array{0: string, 1: array<int, string>}
+     */
+    public static function pageSql(?string $co = null): array
+    {
+        $co ??= \App\Support\Company::current();
+        $page = self::col('PAGE');
+        $own  = $co !== \App\Support\Company::default();
+        $list = $own ? \App\Support\Company::pages($co) : \App\Support\Company::foreignPages($co);
+        if ($list === []) return [$own ? ' AND 1 = 0' : '', []];
+
+        return [" AND $page " . ($own ? 'IN' : 'NOT IN') . ' (' . implode(',', array_fill(0, count($list), '?')) . ')', $list];
+    }
+
+    /** notCancelledSql() and the company's pages (pageSql()); bindings: rowBindings(). One company: notCancelledSql(). */
+    public static function rowSql(?string $co = null): string
+    {
+        return self::notCancelledSql() . self::pageSql($co)[0];
+    }
+
+    /** @return array<int, string> the bindings of rowSql() */
+    public static function rowBindings(?string $co = null): array
+    {
+        return array_merge(HoldService::CANCELLED_STATUSES, self::pageSql($co)[1]);
     }
 
     /** STATUS expression kapareho ng HoldService::liveHoldQuery (bindings: HoldService::CANCELLED_STATUSES). */
@@ -859,7 +889,7 @@ class ItemStockService
         $from  = Carbon::parse($end, 'Asia/Manila')->subDays(self::DEMAND_DAYS - 1)->toDateString();
         $from7 = Carbon::parse($end, 'Asia/Manila')->subDays(self::SCALING_DAYS - 1)->toDateString();
         $item  = $this->col('ITEM_NAME');
-        $rows = DB::table('macro_output as mo')
+        $rows = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->whereBetween('mo.ts_date', [$from, $end])
             ->whereRaw($this->notCancelledSql(), HoldService::CANCELLED_STATUSES)
             ->selectRaw(
@@ -911,9 +941,9 @@ class ItemStockService
                                      WHERE fj2.waybill_number = fj.waybill_number
                                        AND fj2.submission_time < ?)) s
                ON s.waybill_number = mo.waybill
-             WHERE " . $this->notCancelledSql() . "
+             WHERE " . self::rowSql($co = \App\Support\Company::current()) . "
              GROUP BY $item",
-            array_merge([$from, $from], HoldService::CANCELLED_STATUSES)
+            array_merge([$from, $from], self::rowBindings($co)) // spec 368b: the company's pages only
         );
 
         return array_map(fn ($r) => [(string) ($r->item_name ?? ''), (int) $r->cnt], $rows);
@@ -1048,7 +1078,7 @@ class ItemStockService
     private function values(string $start, string $end, bool $withCeoValue): array
     {
         $item  = $this->col('ITEM_NAME');
-        $names = DB::table('macro_output as mo')
+        $names = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->whereBetween('mo.ts_date', [$start, $end])
             ->whereRaw("NULLIF(TRIM($item), '') IS NOT NULL")
             ->distinct()
@@ -1079,7 +1109,7 @@ class ItemStockService
     {
         if (!Schema::hasTable($table)) return [];
         $map = [];
-        foreach (DB::table($table)->where('date', '<=', $end)->orderByDesc('date')->get(['item_name', 'unit_cost']) as $r) {
+        foreach (\App\Support\Company::table($table)->where('date', '<=', $end)->orderByDesc('date')->get(['item_name', 'unit_cost']) as $r) {
             $rawNames[mb_strtolower(trim((string) ($r->item_name ?? '')))] ??= (string) $r->item_name;
             $k = $aliases->canonicalKey((string) ($r->item_name ?? ''));
             if ($k === '' || array_key_exists($k, $map)) continue;

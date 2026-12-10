@@ -375,7 +375,13 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
         if (!empty($touchedDates)) {
             try {
                 $svc = app(\App\Services\DailyPrimaryItemService::class);
-                $summary = $svc->recomputeDates(array_keys($touchedDates));
+                // Spec 368b: the recompute keeps to one company's pages, so it runs for each company the server serves
+                // (one call, as before, with one company).
+                $summary = [];
+                foreach (\App\Support\Company::served() as $co) {
+                    $summary[$co] = \App\Support\Company::as($co, fn () => $svc->recomputeDates(array_keys($touchedDates)));
+                }
+                if (count($summary) === 1) $summary = reset($summary);
                 Log::info('daily_page_primary_item recompute after macro import', [
                     'run_id'  => $run->id,
                     'dates'   => array_keys($touchedDates),

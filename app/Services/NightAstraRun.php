@@ -89,7 +89,10 @@ class NightAstraRun
      */
     public function selection(string $ordersDate): Builder
     {
-        return self::whereNotOnlyAddressLine(self::whereStatusBlank(MacroOutput::query()->where('ts_date', $ordersDate)))
+        // Spec 368b: the orders of the company the run is for (night:astra-tick --company; the server's own by default).
+        $orders = \App\Support\Company::scope(MacroOutput::query(), 'PAGE')->where('ts_date', $ordersDate);
+
+        return self::whereNotOnlyAddressLine(self::whereStatusBlank($orders))
             ->orderBy('TIMESTAMP')
             ->orderBy('id');
     }

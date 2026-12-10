@@ -7,12 +7,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use App\Models\Cogs;
 use App\Services\ItemSettingsLog;
+use App\Support\Company;
 use Carbon\Carbon;
 
 class ItemCogsController extends Controller
 {
     // ⬇️ Change these if your schema differs
     private const MACRO_TABLE = 'macro_output';
+    private const COL_PAGE    = 'PAGE';
     private const COL_ITEM    = 'ITEM_NAME';   // e.g. 'ITEM_NAME' or 'item_name'
     private const COL_DATE    = 'TIMESTAMP';   // literal column name (reserved word)
 
@@ -36,8 +38,8 @@ class ItemCogsController extends Controller
 
         $dateExpr = $this->dateExpr(self::COL_DATE);
 
-        // 1) Items present at least once in the month (from macro_output)
-        $items = DB::table(self::MACRO_TABLE)
+        // 1) Items present at least once in the month (from macro_output; spec 368b: the company's pages only)
+        $items = Company::scope(DB::table(self::MACRO_TABLE), self::COL_PAGE)
             ->select(self::COL_ITEM.' as item_name')
             ->whereRaw($dateExpr.' BETWEEN ? AND ?', [$start->toDateString(), $end->toDateString()])
             ->pluck('item_name')
@@ -47,7 +49,7 @@ class ItemCogsController extends Controller
             ->values();
 
         // 2) Presence map: item -> [day => true] for that month
-        $presence = DB::table(self::MACRO_TABLE)
+        $presence = Company::scope(DB::table(self::MACRO_TABLE), self::COL_PAGE)
             ->select(self::COL_ITEM.' as item_name', DB::raw($dateExpr.' as d'))
             ->whereRaw($dateExpr.' BETWEEN ? AND ?', [$start->toDateString(), $end->toDateString()])
             ->get()
@@ -150,7 +152,7 @@ class ItemCogsController extends Controller
         $dateExpr = $this->dateExpr(self::COL_DATE);
 
         // Edit allowed only when the item is present on that date in macro_output
-        $present = DB::table(self::MACRO_TABLE)
+        $present = Company::scope(DB::table(self::MACRO_TABLE), self::COL_PAGE) // spec 368b: the company's pages
             ->where(self::COL_ITEM, $item)
             ->whereRaw($dateExpr.' = ?', [$date])
             ->exists();
