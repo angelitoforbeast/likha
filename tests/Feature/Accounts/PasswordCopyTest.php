@@ -1,0 +1,195 @@
+<?php
+
+namespace Tests\Feature\Accounts;
+
+use App\Support\PasswordCopy;
+use Illuminate\Encryption\Encrypter;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
+
+/**
+ * S-369.A, B and D: the password copy is stored encrypted, the CEO still reads it on /owner/users, nobody else gets
+ * it, and a value encrypted with another key shows "—" without breaking the page.
+ */
+class PasswordCopyTest extends AccountsTestCase
+{
+    private const MIGRATION = 'database/migrations/2026_12_11_369000_encrypt_password_plain_on_users.php';
+
+    // S-369.A ------------------------------------------------------------------------------------------------
+
+    public function test_S_369_A1_a_new_account_stores_an_encrypted_copy(): void
+    {
+        $this->actingAs($this->user('CEO'))->post('/accounts', $this->form())->assertSessionHasNoErrors();
+
+        $this->assertSealed('nina-pass-1', $this->rawOf('nina@example.test'));
+    }
+
+    public function test_S_369_A2_a_password_set_by_the_ceo_stores_an_encrypted_copy(): void
+    {
+        $ceo = $this->user('CEO');
+        $staff = $this->user('Marketing', 'Staff', 'staff@example.test');
+
+        $this->actingAs($ceo)
+            ->postJson(route('owner.users.password', $staff->id), ['password' => 'ceo-set-pass-2'])
+            ->assertOk()
+            ->assertExactJson(['ok' => true, 'id' => $staff->id, 'password' => 'ceo-set-pass-2']);
+
+        $this->assertSealed('ceo-set-pass-2', $this->rawOf('staff@example.test'));
+    }
+
+    public function test_S_369_A3_two_saves_of_the_same_password_store_different_values(): void
+    {
+        $ceo = $this->user('CEO');
+        $staff = $this->user('Marketing', 'Staff', 'staff@example.test');
+
+        $this->actingAs($ceo)->postJson(route('owner.users.password', $staff->id), ['password' => 'same-pass-3'])->assertOk();
+        $first = $this->rawOf('staff@example.test');
+        $this->actingAs($ceo)->postJson(route('owner.users.password', $staff->id), ['password' => 'same-pass-3'])->assertOk();
+
+        $this->assertNotSame($first, $this->rawOf('staff@example.test'));
+        $this->assertSealed('same-pass-3', $this->rawOf('staff@example.test'));
+    }
+
+    // S-369.B ------------------------------------------------------------------------------------------------
+
+    public function test_S_369_B1_the_ceo_sees_a_password_set_before_the_migration(): void
+    {
+        $ceo = $this->user('CEO');
+        (require base_path(self::MIGRATION))->down();
+        $old = $this->user('Marketing', 'Old Staff', 'old@example.test');
+        DB::table('users')->where('id', $old->id)->update(['password_plain' => 'old-plain-pass']);
+        (require base_path(self::MIGRATION))->up();
+        $this->assertSealed('old-plain-pass', $this->rawOf('old@example.test'));
+
+        $tr = $this->rowOf($this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent(), 'old@example.test');
+
+        $this->assertMatchesRegularExpression(
+            '/<span class="pw-cell" data-pw="old-plain-pass" id="pw-' . $old->id . '">old-plain-pass<\/span>/', $tr);
+    }
+
+    public function test_S_369_B2_the_ceo_sees_a_password_set_after_the_migration(): void
+    {
+        $ceo = $this->user('CEO');
+        $staff = $this->user('Marketing', 'Staff', 'staff@example.test');
+        $this->actingAs($ceo)->postJson(route('owner.users.password', $staff->id), ['password' => 'new-pass-<&>"'])->assertOk();
+        $this->actingAs($ceo)->post('/accounts', $this->form())->assertSessionHasNoErrors();
+
+        $html = $this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent();
+
+        $staffRow = $this->rowOf($html, 'staff@example.test');
+        $this->assertStringContainsString('data-pw="new-pass-&lt;&amp;&gt;&quot;"', $staffRow);
+        $this->assertStringContainsString('>new-pass-&lt;&amp;&gt;&quot;</span>', $staffRow);
+        $this->assertStringContainsString('>nina-pass-1</span>', $this->rowOf($html, 'nina@example.test'));
+        $this->assertStringNotContainsString($this->rawOf('nina@example.test'), $html);
+    }
+
+    public function test_S_369_B3_a_user_never_given_a_copy_still_reads_not_set(): void
+    {
+        $ceo = $this->user('CEO');
+        $this->user('Marketing', 'Old Staff', 'old@example.test');
+
+        $tr = $this->rowOf($this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent(), 'old@example.test');
+
+        $this->assertStringContainsString('— not set via this page —', $tr);
+    }
+
+    public function test_S_369_B4_a_non_ceo_gets_404_and_no_password(): void
+    {
+        $staff = $this->user('Marketing - OIC', 'Olivia', 'olivia@example.test');
+        $other = $this->user('Marketing', 'Other', 'other@example.test');
+        DB::table('users')->where('id', $other->id)->update(['password_plain' => PasswordCopy::seal('other-secret-4')]);
+
+        $get = $this->actingAs($staff)->get('/owner/users')->assertNotFound();
+        $post = $this->actingAs($staff)
+            ->postJson(route('owner.users.password', $other->id), ['password' => 'forged-pass-5'])
+            ->assertNotFound();
+
+        foreach ([$get, $post] as $response) {
+            $body = $response->getContent();
+            $this->assertStringNotContainsString('other-secret-4', $body);
+            $this->assertStringNotContainsString('forged-pass-5', $body);
+            $this->assertStringNotContainsString($this->rawOf('other@example.test'), $body);
+        }
+        $this->assertSame('other-secret-4', PasswordCopy::open($this->rawOf('other@example.test')));
+    }
+
+    // S-369.D ------------------------------------------------------------------------------------------------
+
+    public function test_S_369_D1_a_value_encrypted_with_another_key_shows_a_dash_and_the_page_loads(): void
+    {
+        $ceo = $this->user('CEO');
+        $moved = $this->user('Marketing', 'Moved Staff', 'moved@example.test');
+        $foreign = (new Encrypter(random_bytes(32), 'AES-256-CBC'))->encryptString('other-server-pass');
+        DB::table('users')->where('id', $moved->id)->update(['password_plain' => $foreign]);
+        $staff = $this->user('Marketing', 'Staff', 'staff@example.test');
+        DB::table('users')->where('id', $staff->id)->update(['password_plain' => PasswordCopy::seal('readable-pass-6')]);
+        $logged = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $e) use (&$logged) {
+            $logged[] = $e->message . ' ' . json_encode($e->context);
+        });
+
+        $html = $this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent();
+
+        $tr = $this->rowOf($html, 'moved@example.test');
+        $this->assertMatchesRegularExpression('/<span class="pw-empty" id="pw-' . $moved->id . '">—<\/span>/', $tr);
+        $this->assertStringNotContainsString('pw-cell', $tr);
+        $this->assertStringNotContainsString($foreign, $html);
+        $this->assertStringNotContainsString('other-server-pass', $html);
+        $this->assertStringContainsString('>readable-pass-6</span>', $this->rowOf($html, 'staff@example.test'));
+        // Nothing about the copy reaches the log (the layout's own unrelated warnings may be there in this test base).
+        foreach ($logged as $line) {
+            $this->assertDoesNotMatchRegularExpression('/decrypt|MAC|payload|password/i', $line);
+            $this->assertStringNotContainsString($foreign, $line);
+        }
+    }
+
+    public function test_S_369_D2_a_damaged_or_old_plain_value_shows_a_dash(): void
+    {
+        $ceo = $this->user('CEO');
+        $damaged = $this->user('Marketing', 'Damaged', 'damaged@example.test');
+        DB::table('users')->where('id', $damaged->id)->update(['password_plain' => 'not-encrypted-at-all']);
+
+        $html = $this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent();
+
+        $tr = $this->rowOf($html, 'damaged@example.test');
+        $this->assertMatchesRegularExpression('/<span class="pw-empty" id="pw-' . $damaged->id . '">—<\/span>/', $tr);
+        $this->assertStringNotContainsString('not-encrypted-at-all', $html);
+    }
+
+    public function test_S_369_D3_a_value_sealed_with_a_previous_app_key_still_opens(): void
+    {
+        $oldKey = random_bytes(32);
+        $sealed = (new Encrypter($oldKey, 'AES-256-CBC'))->encryptString('previous-key-pass');
+        $this->app->forgetInstance('encrypter');
+        config(['app.previous_keys' => ['base64:' . base64_encode($oldKey)]]);
+        Crypt::clearResolvedInstance('encrypter');
+
+        $this->assertSame('previous-key-pass', PasswordCopy::open($sealed));
+    }
+
+    private function assertSealed(string $plain, ?string $raw): void
+    {
+        $this->assertNotNull($raw);
+        $this->assertNotSame($plain, $raw);
+        $this->assertStringNotContainsString($plain, $raw);
+        $this->assertSame($plain, Crypt::decryptString($raw));
+    }
+
+    private function rawOf(string $email): ?string
+    {
+        return DB::table('users')->where('email', $email)->value('password_plain');
+    }
+
+    /** The <tr> of /owner/users that holds this email. */
+    private function rowOf(string $html, string $email): string
+    {
+        foreach (preg_split('/<tr\b/', $html) as $chunk) {
+            if (str_contains($chunk, $email)) {
+                return explode('</tr>', $chunk)[0];
+            }
+        }
+        $this->fail("No row for $email on /owner/users.");
+    }
+}

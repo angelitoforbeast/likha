@@ -245,7 +245,7 @@ class CreateAccountTest extends AccountsTestCase
         $row = DB::table('users')->where('email', 'nina@example.test')->first();
         $this->assertNotSame(4242, (int) $row->id);
         $this->assertSame($ceo->id, (int) $row->created_by);
-        $this->assertSame('nina-pass-1', $row->password_plain);
+        $this->assertSame('nina-pass-1', \App\Support\PasswordCopy::open($row->password_plain)); // stored encrypted (spec 369)
         $this->assertNotSame('forged', $row->remember_token);
     }
 

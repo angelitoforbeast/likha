@@ -100,6 +100,9 @@
                 <td>
                   @if(!empty($u->password_plain))
                     <span class="pw-cell" data-pw="{{ $u->password_plain }}" id="pw-{{ $u->id }}">{{ $u->password_plain }}</span>
+                  @elseif(!empty($u->password_unreadable))
+                    {{-- Spec 369: a copy this server's key cannot decrypt (e.g. moved from another server). --}}
+                    <span class="pw-empty" id="pw-{{ $u->id }}">—</span>
                   @else
                     <span class="pw-empty" id="pw-{{ $u->id }}">— not set via this page —</span>
                   @endif
@@ -126,7 +129,7 @@
       </div>
 
       <div style="padding:9px 14px;font-size:10.5px;color:#94a3b8;border-top:1px solid #f1f5f9;">
-        ⚠ Plaintext passwords stored sa <code>users.password_plain</code> column. Only populated after a CEO-driven password set via this page, or when an account is made at /accounts/create.
+        ⚠ A copy of each password is kept encrypted with the app key in <code>users.password_plain</code>. Only populated after a CEO-driven password set via this page, or when an account is made at /accounts/create. "—" means this server's key cannot read the copy.
       </div>
     </div>
 
