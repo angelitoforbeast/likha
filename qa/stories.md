@@ -6715,3 +6715,32 @@ Spec `docs/specs/367-one-code-line.md`. Same code on both sites; the J&T setting
 | S-367.C2 | edge | No connection: an account that stopped is still Missing | `AdsDataHealthUploadOnlyTest::test_S_367_C_…_an_account_that_stopped_is_still_missing` | 2026-12-10 pass |
 | S-367.C3 | negative | With a connection: an uploaded account the API cannot read is still Not readable by API (253 as before) | `AdsDataHealthUploadOnlyTest::test_S_367_C_with_an_api_connection_…`, `AdsDataHealthAfterUploadTest`, `AdsDataHealthTest` | 2026-12-10 pass |
 | S-367.D1 | edge | Every test file that differs between 72d0fb86 and 7b1c4551 (main's versions: 315, 275, 318 kept) passes under both settings; SharedPagesBasePinTest `/owner/private` is the known failure | the 17 files + `tests/Feature/Jnt` (394 tests) | 2026-12-10 pass (both settings) |
+
+## Slice 369 – The stored copy of user passwords is encrypted
+
+Spec `docs/specs/369-encrypt-plain-passwords.md`. Tests in `tests/Feature/Accounts/PasswordCopy*Test.php` (sqlite in memory). "Last run" is the developer run of 2026-12-11 on this branch; the reviewer's run replaces it.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-369.A1 | happy | A new account at /accounts stores a `password_plain` that is not the password, does not contain it, and decrypts to it | `PasswordCopyTest::test_S_369_A1…` | 2026-12-11 pass |
+| S-369.A2 | happy | The CEO sets a password on /owner/users: same; the JSON answer to the CEO is unchanged | `PasswordCopyTest::test_S_369_A2…` | 2026-12-11 pass |
+| S-369.A3 | edge | Saving the same password twice stores two different values, both opening to it | `PasswordCopyTest::test_S_369_A3…` | 2026-12-11 pass |
+| S-369.B1 | happy | A value stored readable before the migration is encrypted by it; the CEO sees the same cell as before (`pw-cell`, `data-pw`, text) | `PasswordCopyTest::test_S_369_B1…` | 2026-12-11 pass |
+| S-369.B2 | happy | Values set after the migration (CEO set, account create) show readable, HTML-escaped; the encrypted value never appears in the page | `PasswordCopyTest::test_S_369_B2…` | 2026-12-11 pass |
+| S-369.B3 | edge | A user never given a copy still reads "— not set via this page —" | `PasswordCopyTest::test_S_369_B3…` | 2026-12-11 pass |
+| S-369.B4 | negative | A non-CEO gets 404 on GET /owner/users and POST …/password; neither body holds the password or its encrypted value; the stored value is unchanged | `PasswordCopyTest::test_S_369_B4…` | 2026-12-11 pass |
+| S-369.C1 | happy | The migration makes the column `text` and encrypts each plain value (unicode, quotes, tags kept exactly) | `PasswordCopyMigrationTest::test_S_369_C1…` | 2026-12-11 pass |
+| S-369.C2 | edge | Running it twice leaves every raw value as it was | `PasswordCopyMigrationTest::test_S_369_C2…` | 2026-12-11 pass |
+| S-369.C3 | edge | A value that already decrypts is left alone | `PasswordCopyMigrationTest::test_S_369_C3…` | 2026-12-11 pass |
+| S-369.C4 | edge | Null stays null, empty stays empty | `PasswordCopyMigrationTest::test_S_369_C4…` | 2026-12-11 pass |
+| S-369.C5 | happy | `down()` restores the readable values and the `string(255)` column | `PasswordCopyMigrationTest::test_S_369_C5…` | 2026-12-11 pass |
+| S-369.C6 | edge | `down()` leaves a value it cannot decrypt as it is and keeps the column `text` when that value is longer than 255 | `PasswordCopyMigrationTest::test_S_369_C6…` | 2026-12-11 pass |
+| S-369.D1 | negative | A value encrypted with another key shows "—" (`pw-empty`), the page is 200, other rows still read; neither the value nor its text reaches the page or the log | `PasswordCopyTest::test_S_369_D1…` | 2026-12-11 pass |
+| S-369.D2 | edge | A value that is not encrypted at all (e.g. code deployed, migration not yet run) shows "—", never the raw text | `PasswordCopyTest::test_S_369_D2…` | 2026-12-11 pass |
+| S-369.D3 | edge | A value sealed with a key listed in `app.previous_keys` (APP_PREVIOUS_KEYS) still opens | `PasswordCopyTest::test_S_369_D3…` | 2026-12-11 pass |
+
+### Rewritten for the new place (numbers kept)
+
+| Case | Given / When / Then (new place) | Test | Last run |
+|------|---------------------------------|------|----------|
+| AR-3 (spec 298) | The account's `password_plain` opens to the password (was: equals it) | `AccountCreatorTest::test_AR3_an_account_by_a_marketing_oic_…`, `CreateAccountTest::test_AR2_no_other_field_reaches_the_new_account` | 2026-12-11 pass |
