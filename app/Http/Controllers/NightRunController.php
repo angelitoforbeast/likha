@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\NightRunStep;
 use App\Services\NightAstraRun;
+use App\Support\Company;
 use App\Support\NightRunSettings;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -91,7 +92,8 @@ class NightRunController extends Controller
         $step = $this->astraStep($step);
         $time = fn ($ts) => $ts ? Carbon::parse($ts)->timezone(self::TZ)->format('Y-m-d H:i') : null;
 
-        $rows = DB::table('night_astra_rows as r')
+        // Spec 368b: the rows of the user's company's orders.
+        $rows = Company::scope(DB::table('night_astra_rows as r'), 'm.PAGE')
             ->leftJoin('macro_output as m', 'm.id', '=', 'r.macro_output_id')
             ->leftJoin('ai_checker_logs as l', 'l.id', '=', 'r.log_id')
             ->where('r.step_id', $step->id)

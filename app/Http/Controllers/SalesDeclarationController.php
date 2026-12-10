@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Company; // spec 368b: J&T rows of the senders of the user's company's pages; orders of its pages
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -19,18 +20,18 @@ class SalesDeclarationController extends Controller
         $endDate   = $startDate->copy()->endOfMonth();
 
         // Month summary (Delivered only)
-        $monthTotal = DB::table('from_jnts')
+        $monthTotal = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->where('status', 'Delivered')
             ->sum('cod');
 
-        $monthCount = DB::table('from_jnts')
+        $monthCount = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->where('status', 'Delivered')
             ->count();
 
         // Available statuses
-        $statuses = DB::table('from_jnts')
+        $statuses = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->whereNotNull('status')
             ->distinct()
@@ -62,7 +63,7 @@ class SalesDeclarationController extends Controller
         };
 
         // --- Senders: filtered by selected items ---
-        $senderQuery = DB::table('from_jnts')->where($baseWhere);
+        $senderQuery = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')->where($baseWhere);
         if (!empty($selectedItems)) {
             // Extract raw item names (strip the price parenthesis)
             $rawItems = array_map(function ($item) {
@@ -79,7 +80,7 @@ class SalesDeclarationController extends Controller
             ->values();
 
         // --- Items with prices: filtered by selected senders ---
-        $itemQuery = DB::table('from_jnts')->where($baseWhere);
+        $itemQuery = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')->where($baseWhere);
         if (!empty($selectedSenders)) {
             $itemQuery->whereIn('sender', $selectedSenders);
         }
@@ -119,7 +120,7 @@ class SalesDeclarationController extends Controller
         usort($items, fn ($a, $b) => strcmp($a['value'], $b['value']));
 
         // --- COD values: filtered by selected senders + items ---
-        $codQuery = DB::table('from_jnts')->where($baseWhere);
+        $codQuery = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')->where($baseWhere);
         if (!empty($selectedSenders)) {
             $codQuery->whereIn('sender', $selectedSenders);
         }
@@ -171,7 +172,7 @@ class SalesDeclarationController extends Controller
         $endDate   = $startDate->copy()->endOfMonth();
 
         // Build query
-        $query = DB::table('from_jnts')
+        $query = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->where('status', $status)
             ->where('cod', '>', 0);
@@ -205,7 +206,7 @@ class SalesDeclarationController extends Controller
         $waybills = $allOrders->pluck('waybill_number')->filter()->unique()->values()->all();
         $addrByWaybill = [];
         if (!empty($waybills)) {
-            $addrByWaybill = DB::table('macro_output')
+            $addrByWaybill = Company::scope(DB::table('macro_output'), 'PAGE')
                 ->whereIn('waybill', $waybills)
                 ->whereNotNull('ADDRESS')
                 ->pluck('ADDRESS', 'waybill')
@@ -363,7 +364,7 @@ class SalesDeclarationController extends Controller
         $startDate = Carbon::createFromFormat('Y-m', $month)->startOfMonth();
         $endDate   = $startDate->copy()->endOfMonth();
 
-        $query = DB::table('from_jnts')
+        $query = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->where('status', $status)
             ->where('cod', '>', 0);
@@ -395,7 +396,7 @@ class SalesDeclarationController extends Controller
         $addrByWaybill = [];
         $waybills = $allOrders->pluck('waybill_number')->filter()->unique()->values()->all();
         if (!empty($waybills)) {
-            $addrByWaybill = DB::table('macro_output')
+            $addrByWaybill = Company::scope(DB::table('macro_output'), 'PAGE')
                 ->whereIn('waybill', $waybills)
                 ->whereNotNull('ADDRESS')
                 ->pluck('ADDRESS', 'waybill')
