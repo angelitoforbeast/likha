@@ -12,8 +12,8 @@ class AdsInsightsController extends Controller
 {
     public function index(Request $request)
     {
-        // Distinct pages for the dropdown
-        $pages = DB::table('ads_manager_reports')
+        // Distinct pages for the dropdown (spec 368b: the signed-in company's pages only)
+        $pages = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->whereNotNull('page_name')
             ->selectRaw('TRIM(page_name) AS page_name')
             ->distinct()
