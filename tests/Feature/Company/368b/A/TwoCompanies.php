@@ -65,8 +65,10 @@ trait TwoCompanies
     /** Signs in a user of $co (a fresh users row when the table has one, else a plain model). */
     protected function actingAsCompany(string $co, array $attrs = []): \App\Models\User
     {
+        $base = ['name' => ucfirst($co) . ' user', 'email' => $co . uniqid() . '@test.local', 'password' => 'x']
+            + (Schema::hasTable('users') && Schema::hasColumn('users', 'role') ? ['role' => 'CEO'] : []);
         $user = Schema::hasTable('users')
-            ? \App\Models\User::forceCreate(array_merge(['name' => ucfirst($co) . ' user', 'email' => $co . uniqid() . '@test.local', 'password' => 'x', 'role' => 'CEO'], $attrs))
+            ? \App\Models\User::forceCreate(array_merge($base, $attrs))
             : new \App\Models\User(array_merge(['id' => $co === 'likha' ? 901 : 902, 'name' => ucfirst($co) . ' user', 'role' => 'CEO'], $attrs));
         $this->userOf((int) $user->id, $co);
         $this->actingAs($user);
