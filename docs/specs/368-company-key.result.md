@@ -1,6 +1,7 @@
 # 368 result – 368a (stages 0–5 and 7) and amendment 368-1
 
-Branch `feat/368-company-key`, cut from `0dedd97c` (main, live on both sites). Head: see "Head and tests" below.
+Branch `feat/368-company-key`, cut from `0dedd97c`, rebased onto `ab596ed5` (main with spec 369, live; 2026-12-11; one
+conflict, both slices kept at the end of `qa/stories.md`). Head: see "Head and tests" below.
 368a puts the company key everywhere the plan lists, but changes nothing on today's servers: each server has one
 company and no company page/user rows. Amendment 368-1 (owner, 2026-12-11; saved outside the repo as
 `projects/likha/handoff/368-company-key/AMENDMENT-1.md`) makes the companies N rows instead of two names in code, and
@@ -323,8 +324,11 @@ Code head: the commit before this file (see `git log`; this file is committed on
 | Affected groups again at 86150ce5, one at a time (Unit, Chat, NightRun, Company, Jnt, Checklist, SummaryOverall) | 1,525 | 79,879 | 0 | 14 |
 | Full suite after the review fixes (fac00ad0 + the first fix-4 version), 36 groups, 4 at a time | 9,237 | 292,114 | 6 (below) | 27 |
 | OwnerPrivate and Company again at the code head, one at a time | 602 | 7,543 | 1 (known) | 0 |
+| After the rebase onto ab596ed5: Company and Accounts, one at a time | 202 | 765 | 0 | 0 |
 
-Head lists 9,237 tests: 9,113 + 124 in tests/Feature/Company (87 tests + 37 smoke data sets).
+Head lists 9,253 tests: 9,129 at ab596ed5 (9,113 + 369's 16; the same known 3) + 124 in tests/Feature/Company (87
+tests + 37 smoke data sets). From now on compare against ab596ed5. After the rebase, `php -l` on the 178 PHP files
+added or changed since ab596ed5 and on 369's 10: 0 errors. The tree is the pre-rebase head plus exactly 369's 14 files.
 
 The 6 of the run after the review fixes: the known 3 (`ExampleTest`, `ItemTableFitScriptTest::test_every_catalog_
 column_id_…`, `SharedPagesBasePinTest` `/owner/private`); `NightRun\AstraReplayCommandTest::test_S_31_3_…` (the
