@@ -22,6 +22,7 @@ abstract class CompanyTestCase extends TestCase
             'database/migrations/2026_10_17_100000_create_page_settings_table.php',
             'database/migrations/2026_11_03_100000_add_replaced_by_to_page_settings.php',
             'database/migrations/2026_11_12_100000_add_source_to_page_settings.php',
+            'database/migrations/2026_12_11_368300_seed_company_rows.php',
         ]]);
         if (!Schema::hasTable('users')) {
             Schema::create('users', function (Blueprint $t) {
@@ -59,6 +60,21 @@ abstract class CompanyTestCase extends TestCase
     protected function userOf(int $id, string $co): void
     {
         AppSetting::set(Company::USER_PREFIX . $id, $co);
+    }
+
+    /** A company row (spec 368-1): company.<slug>.<field>, e.g. a third company by rows only. */
+    protected function companyRow(string $slug, string $field, string $value): void
+    {
+        \Illuminate\Support\Facades\DB::table('app_settings')->updateOrInsert(['key' => "company.{$slug}.{$field}"], ['value' => $value]);
+        Company::flush();
+    }
+
+    /** A company's own config value (secrets encrypted, as company:import-env writes them). */
+    protected function credential(string $co, string $key, string $value): void
+    {
+        $stored = \App\Support\CompanyConfig::secret($key) ? \Illuminate\Support\Facades\Crypt::encryptString($value) : $value;
+        \Illuminate\Support\Facades\DB::table('app_settings')->updateOrInsert(['key' => \App\Support\CompanyConfig::rowKey($key, $co)], ['value' => $stored]);
+        Company::flush();
     }
 
     /** Two companies in one database: the server's default is likha; Shop I and Shop I2 are incepxion pages. */

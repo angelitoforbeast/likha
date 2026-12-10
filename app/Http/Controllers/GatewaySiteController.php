@@ -107,7 +107,7 @@ class GatewaySiteController extends Controller
         if ($page === null) return self::json(PageTransfers::error(404, 'unknown_page', 'This page is not on this site.'));
         $data = json_decode($raw, true);
         $to = is_array($data) ? ($data['to'] ?? null) : null;
-        if (!is_string($to) || !isset(ForbeastSite::SITES[$to])) return self::json(PageTransfers::invalid(['to' => 'The site is ' . implode(' or ', array_keys(ForbeastSite::SITES)) . '.']));
+        if (!ForbeastSite::known($to)) return self::json(PageTransfers::invalid(['to' => 'The site is ' . implode(' or ', array_keys(ForbeastSite::sites())) . '.']));
 
         return self::json($this->transfers->release($page, $metaPageId, $to));
     }

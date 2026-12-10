@@ -21,16 +21,18 @@ class CompanyTest extends CompanyTestCase
         $this->assertSame('incepxion', Company::ofPage('Shop I'));
     }
 
-    public function test_S_368_I_without_app_company_the_app_url_decides_as_before(): void
+    public function test_S_368_1_empty_app_company_is_logged_and_fails_the_check(): void
     {
+        \Illuminate\Support\Facades\Log::spy();
         config(['company.default' => null, 'app.url' => 'https://incepxion.pro']);
-        $this->assertSame('incepxion', Company::default());
-        config(['app.url' => 'https://likhaaitech.com']);
-        $this->assertSame('likha', Company::default());
-        config(['app.url' => 'http://localhost']);
-        $this->assertSame('likha', Company::default());
+        Company::reset();
+        $this->assertSame('incepxion', Company::default(), 'the listed company in the host keeps the server running');
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('critical')->with('COMPANY_DEFAULT_MISSING', \Mockery::any())->once();
+        $this->artisan('company:check')->expectsOutputToContain('APP_COMPANY is empty')->assertExitCode(1);
+
         config(['company.default' => 'likha', 'app.url' => 'https://incepxion.pro']);
         $this->assertSame('likha', Company::default(), 'APP_COMPANY wins');
+        $this->artisan('company:check')->expectsOutputToContain('APP_COMPANY likha (Likha)')->assertExitCode(0);
     }
 
     public function test_S_368_A_a_page_with_no_row_is_the_default_company(): void
@@ -41,10 +43,15 @@ class CompanyTest extends CompanyTestCase
         $this->assertSame('incepxion', Company::ofPage('No Row Page'));
     }
 
-    public function test_S_368_A_an_unknown_default_or_row_value_falls_back(): void
+    public function test_S_368_1_an_unknown_app_company_is_not_replaced_quietly_and_fails_the_check(): void
     {
         config(['company.default' => 'acme']);
-        $this->assertSame('likha', Company::default());
+        $this->assertSame('acme', Company::default(), 'no quiet fallback to another company');
+        $this->artisan('company:check')->expectsOutputToContain("APP_COMPANY 'acme' is not a company of the list (likha, incepxion)")->assertExitCode(1);
+    }
+
+    public function test_S_368_A_an_unknown_row_value_is_the_default_company(): void
+    {
         $this->pageOf('Odd', 'acme');
         $this->assertSame('likha', Company::ofPage('Odd'));
     }

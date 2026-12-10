@@ -10,7 +10,8 @@ use Illuminate\Support\HtmlString;
  * Ligtas: lahat ng text ay HTML-escaped muna; ang idinadagdag lang ay <br> at <a>. Ang link ay
  * ginagawa lang mula sa:
  *   - buong URL na http:// o https:// (ang ibang scheme gaya ng javascript: o data: ay text lang),
- *   - likhaaitech.com/... (o www.likhaaitech.com/...): papunta sa parehong path sa kasalukuyang host,
+ *   - <site ng company>/... (o www.<site>/...; ang mga url row ng company, spec 368-1): papunta sa parehong path sa
+ *     kasalukuyang host,
  *   - /path na nagsisimula sa titik, numero, _ o - (hindi "//", kaya walang ibang host).
  * Bukas sa bagong tab, rel="noopener".
  */
@@ -18,7 +19,7 @@ class ChecklistText
 {
     private const LINK = '~
         (?<url> https?://[^\s<>"\'`]+ )
-      | (?<host> (?<![\w.@/-]) (?:www\.)? likhaaitech\.com (?: /[^\s<>"\'`]* )? (?![\w.-]*\w) )
+      | (?<host> (?<![\w.@/-]) (?:www\.)? SITES (?: /[^\s<>"\'`]* )? (?![\w.-]*\w) )
       | (?<path> (?<![\w.:/@<-]) /[A-Za-z0-9_-][^\s<>"\'`]* )
     ~xiu';
 
@@ -26,7 +27,7 @@ class ChecklistText
     {
         $text = str_replace(["\r\n", "\r"], "\n", (string) $text);
 
-        if (preg_match_all(self::LINK, $text, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL) === false) {
+        if (preg_match_all(self::pattern(), $text, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL) === false) {
             // Hal. sirang UTF-8: escaped na text na lang, walang link.
             return new HtmlString(nl2br(e($text), false));
         }
@@ -57,12 +58,26 @@ class ChecklistText
             return preg_match('~^https?://[^/?#\s]~i', $label) ? $label : null;
         }
         if (self::group($m, 'host')) {
-            $path = preg_replace('~^(?:www\.)?likhaaitech\.com~i', '', $label);
+            $path = preg_replace('~^(?:www\.)?' . self::sites() . '~i', '', $label);
 
             return str_starts_with($path, '/') ? $path : '/';
         }
 
         return preg_match('~^/[A-Za-z0-9_-]~', $label) ? $label : null;
+    }
+
+    /** LINK with the companies' site hosts in place of SITES. */
+    private static function pattern(): string
+    {
+        return str_replace('SITES', self::sites(), self::LINK);
+    }
+
+    /** The site hosts of the company list as one regex group; a group that never matches when there is none. */
+    private static function sites(): string
+    {
+        $hosts = array_map(fn (string $h) => preg_quote($h, '~'), \App\Support\Company::siteHosts());
+
+        return $hosts === [] ? '(?!)' : '(?:' . implode('|', $hosts) . ')';
     }
 
     private static function group(array $m, string $name): bool

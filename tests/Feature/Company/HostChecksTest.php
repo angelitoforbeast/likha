@@ -55,14 +55,14 @@ class HostChecksTest extends CompanyTestCase
         $this->assertSame(0.03, FeeSetting::getRate('cod_fee_rate', 'incepxion', '2026-12-01'));
         // The server's own address (Company::host of the default company) is the default company, as before.
         $this->assertSame(0.02, FeeSetting::getRate('cod_fee_rate', Company::host(), '2026-12-01'));
-        // A request host saying "incepxion" no longer picks a company.
-        $this->assertSame(0.02, FeeSetting::getRate('cod_fee_rate', 'incepxion.pro', '2026-12-01'));
+        // A host that is no company's address is the default company.
+        $this->assertSame(0.02, FeeSetting::getRate('cod_fee_rate', 'shop.example.test', '2026-12-01'));
         $this->assertSame(0.03, Company::as('incepxion', fn () => FeeSetting::getRate('cod_fee_rate', Company::current(), '2026-12-01')));
     }
 
     public function test_S_368_C_a_company_address_maps_back_to_its_company(): void
     {
-        config(['company.credentials.incepxion' => ['app.url' => 'https://incepxion.pro']]);
+        // The address is the company's url row (written by the 368 seed migration).
         $this->assertSame('incepxion.pro', Company::host('incepxion'));
         $this->assertSame('incepxion', FeeSetting::scopeOf('incepxion.pro'));
         $this->assertSame(0.03, FeeSetting::getRate('cod_fee_rate', Company::as('incepxion', fn () => Company::host()), '2026-12-01'));

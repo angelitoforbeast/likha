@@ -948,7 +948,7 @@ class MacroChecker
 
     private function getApiKey(): ?string
     {
-        return config('services.openai.key') ?: env('OPENAI_API_KEY');
+        return config('services.openai.key') ?: (\App\Support\Company::isDefault() ? env('OPENAI_API_KEY') : null);
     }
 
     /** The row's company (likha or incepxion; anything else = the default) — set by AstraEncoder before validateRow(). */

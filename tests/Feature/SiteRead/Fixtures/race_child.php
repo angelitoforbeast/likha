@@ -18,6 +18,9 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 config([
     'app.url' => $payload['app_url'] ?? 'https://likhaaitech.com',
+    // Spec 368-1: the server's company and the first two companies (the parent test's config does not reach this process).
+    'company.default' => 'likha',
+    'company.list' => ['likha' => ['name' => 'Likha', 'url' => 'https://likhaaitech.com'], 'incepxion' => ['name' => 'Incepxion', 'url' => 'https://incepxion.pro']],
     'database.default' => 'sqlite',
     'database.connections.sqlite.database' => $db,
     'database.connections.sqlite.busy_timeout' => 20000,
@@ -28,6 +31,7 @@ config([
     'services.gateway.url' => 'https://gateway.test', 'services.forbeast_site.key' => 'fbs_test', 'services.forbeast_site.secret' => 'test-root-secret',
     'services.incepxionbot.url' => '', 'services.incepxionbot.site_key' => '', 'services.incepxionbot.site_secret' => '',
 ]);
+App\Support\Company::reset();
 
 // sqlite's default (deferred) transactions answer SQLITE_BUSY at once when two processes both read and then write, where
 // MySQL's SELECT ... FOR UPDATE (DatabaseStore::increment) would wait. Taking the write lock at BEGIN gives the waiting

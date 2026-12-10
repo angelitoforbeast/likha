@@ -212,7 +212,7 @@ class TableSettings
         $hosts = [];
         foreach ($lines as $l) {
             $h = self::host($l);
-            if ($h === '' || !str_contains($h, '.')) return '"' . mb_substr($l, 0, 60) . '" is not a host name (e.g. likha.example.com).';
+            if ($h === '' || !str_contains($h, '.')) return '"' . mb_substr($l, 0, 60) . '" is not a host name (e.g. shop.example.com).';
             $hosts[$h] = true;
         }
         if (count($hosts) > self::MAX_HOSTS) return 'At most ' . self::MAX_HOSTS . ' hosts.';

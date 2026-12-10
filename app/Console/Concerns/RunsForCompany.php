@@ -17,7 +17,7 @@ trait RunsForCompany
     protected function configure(): void
     {
         parent::configure();
-        $this->addOption('company', null, InputOption::VALUE_REQUIRED, 'Run as this company (likha or incepxion); default: the server\'s company');
+        $this->addOption('company', null, InputOption::VALUE_REQUIRED, 'Run as this company (a slug of the company list); default: the server\'s company');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -26,7 +26,7 @@ trait RunsForCompany
         if ($co === null || $co === '') return parent::execute($input, $output);
         $co = mb_strtolower(trim((string) $co));
         if (!Company::valid($co)) {
-            $output->writeln('<error>Unknown company: ' . $co . ' (likha or incepxion).</error>');
+            $output->writeln('<error>Unknown company: ' . $co . ' (' . implode(', ', array_keys(Company::companies())) . ').</error>');
 
             return self::FAILURE;
         }

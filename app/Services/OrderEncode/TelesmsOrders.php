@@ -577,7 +577,7 @@ class TelesmsOrders
     {
         $site = ForbeastOrders::site($co);
 
-        return in_array($site, ['likha', 'incepxion'], true) ? $site : ForbeastSite::self($co);
+        return ForbeastSite::known($site) ? $site : ForbeastSite::self($co);
     }
 
     /** Ang mga bilang kada araw ng order (ts_date) at estado, sa huling $days na araw. @return array<string, array<string, int>> */

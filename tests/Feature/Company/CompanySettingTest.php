@@ -51,7 +51,8 @@ class CompanySettingTest extends CompanyTestCase
     public function test_S_368_I_one_company_server_reads_and_writes_the_plain_key_only(): void
     {
         AppSetting::set('hold_snapshot_time', '05:30');
-        $this->assertSame(['hold_snapshot_time'], DB::table('app_settings')->pluck('key')->all());
+        $keys = array_values(array_filter(DB::table('app_settings')->pluck('key')->all(), fn ($k) => !preg_match('/^company\.[a-z]+\.(name|url|ref_prefix)$/', $k))); // not the seeded company rows
+        $this->assertSame(['hold_snapshot_time'], $keys);
         $this->assertSame('hold_snapshot_time', CompanySetting::readKey('hold_snapshot_time'));
         $this->assertSame('05:30', AppSetting::get('hold_snapshot_time'));
     }

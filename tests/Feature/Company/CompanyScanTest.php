@@ -9,12 +9,14 @@ use PHPUnit\Framework\TestCase;
  * Spec 368 scan, no database:
  * - Done when 2: no request host, APP_URL or "incepxion" host check outside the Company helper and the listed infrastructure.
  * - S-368.D: no per-company app_settings key is read or written raw (without CompanySetting::readKey/writeKey).
+ * - Amendment 368-1: no company literal in app/.
  */
 class CompanyScanTest extends TestCase
 {
     /** Infrastructure lines allowed to read APP_URL (they address this server, not a company). */
     private const SITE_ALLOW = [
         'app/Support/Company.php',
+        'app/Support/CompanyConfig.php',                       // names APP_URL among the env lines kept per server
         'app/Services/SiteRead/SiteIdentity.php',              // 357 signed read API answers for the server (cutover spec)
         'app/Services/Chatbot/ChatbotConnections.php',         // which webhook address is ours
         'app/Services/Chatbot/ChatbotSequences.php',           // per-server id prefix
@@ -79,5 +81,62 @@ class CompanyScanTest extends TestCase
 
         $this->assertSame([], array_values(array_diff($found, array_keys($allow))), 'new unfiltered reads: use Company:: or add a reviewed reason to scan-allow.php');
         $this->assertSame([], array_values(array_diff(array_keys($allow), $found)), 'converted methods: remove them from scan-allow.php so the list only shrinks');
+    }
+
+    /**
+     * Amendment 368-1: no code names a company. A string in app/ may not hold a company slug as a word, nor a company's
+     * site address; the companies are app_settings rows (written first by the 368 seed migration). The only words left
+     * are the product name "Likha" (the app itself, the same on every company's server): feature names, stored keys,
+     * protocol and event names, and screen text. Each is listed here; a new one fails.
+     */
+    private const PRODUCT_NAME = [
+        // The Likha sheet import (a feature): its command argument, schedule kind, cache key, run summary and screen text.
+        'app/Console/Commands/NightImport.php' => ['night:import {kind : macro|likha} {slot : 1|2}', 'Start the night macro or Likha import (one step per night and kind)', 'likha', 'Usage: night:import {macro|likha} {1|2}'],
+        'app/Services/Imports/LikhaImportStarter.php' => ['import-start:likha'],
+        'app/Services/NightRunSummary.php' => ['Likha import', 'likha'],
+        'app/Services/NightAstraRun.php' => ['an import was still running (Likha)'],
+        'app/Jobs/ImportLikhaFromGoogleSheet.php' => ['daily_page_primary_item recompute after Likha import failed (non-fatal): '],
+        'app/Http/Controllers/GsheetGroupController.php' => ['likha'],                      // JSON key of the Likha sheet URL
+        'app/Jobs/DeleteGsheetRowsJob.php' => ['Likha'],                                     // which sheet of the group (log label)
+        // The Likha encode (the app's own encoder) compared with the sheet and the final order: column names and screen text.
+        'app/Console/Commands/OrderEncodeBacktest.php' => ['Likha'],
+        'app/Console/Commands/OrderEncodeCompareFinal.php' => ['Compare the Likha encode of imported orders with the final order in macro_output'],
+        'app/Http/Controllers/OrderEncodeController.php' => ['likha'],
+        'app/Http/Controllers/OrderEncodeFinalController.php' => ['likha'],
+        'app/Services/OrderEncode/FlowHook.php' => ['encoded in Likha'],
+        'app/Services/OrderEncode/LiveOrder.php' => ['Likha encode'],
+        // Stored keys and protocol names of the app: nav item key, flow field source, hold reason, gateway message refs,
+        // push tags, Astra chat stream events, the Botcake token compare.
+        'app/Models/NavLink.php' => ['likha', 'Likha'],
+        'app/Services/NavIconGuesser.php' => ['likha'],
+        'app/Services/Chatbot/FlowFields.php' => ['likha'],
+        'app/Services/Chatbot/ForbeastWatch.php' => ['likha', 'held: Likha ingest lag '],
+        'app/Services/Chatbot/ChatbotProvider.php' => ['likha-'],
+        'app/Services/Chatbot/GatewayFailover.php' => ['likha-p-', 'likha-fb-'],
+        'app/Services/Chat/ChatPush.php' => ['likha-chat-'],
+        'app/Http/Controllers/AstraChatController.php' => ['likha.start', 'likha.notice', 'likha.saved'],
+        'app/Services/BotcakeAccounts.php' => ['likha'],
+        // Screen and log text naming the app.
+        'app/Http/Controllers/BotcakeAccountController.php' => ['Nothing to update: every page in Likha matches.'],
+        'app/Http/Controllers/ChecklistAiFollowupController.php' => [' in Likha Chat.'],
+        'app/Http/Controllers/JntShipmentController.php' => ['Cancel via Likha UI'],
+        'app/Services/Chatbot/ChatbotSheet.php' => ['Likha Chatbot'],
+        'app/Services/Chatbot/ForbeastSendHealth.php' => ['Likha: oldest pending Forbeast reply '],
+        'app/Services/Chatbot/ProblemsPanel.php' => [' answered by both CBB and the Likha bot'],
+        'app/Services/Chatbot/TestOutbox.php' => ['Share it with the Likha service account as Editor, then try again.'],
+    ];
+
+    public function test_S_368_1_no_company_literal_in_app(): void
+    {
+        $found = [];
+        foreach (self::files('app') as $rel => $src) {
+            foreach (token_get_all($src) as $t) {
+                if (!is_array($t) || !in_array($t[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true)) continue;
+                if (!preg_match('/\b(likha|incepxion)\b|likhaaitech|incepxion\.pro/i', $t[1])) continue;
+                $value = stripslashes(trim($t[1], "'\""));
+                if (!in_array($value, self::PRODUCT_NAME[$rel] ?? [], true)) $found[] = $rel . ':' . $t[2] . ': ' . $value;
+            }
+        }
+        $this->assertSame([], $found, 'a company in code: read it from the company rows (App\Support\Company)');
     }
 }

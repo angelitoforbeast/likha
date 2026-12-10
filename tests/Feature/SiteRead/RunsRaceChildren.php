@@ -42,7 +42,7 @@ trait RunsRaceChildren
         $procs = [];
         foreach ($payloads as $i => $payload) {
             $cmd = [$php, '-d', 'memory_limit=512M', base_path('tests/Feature/SiteRead/Fixtures/race_child.php'), base_path(), $this->raceDb, $start, $mode, json_encode($payload)];
-            $env = ['APP_ENV' => 'testing', 'APP_KEY' => 'base64:VVvUiS3qw3zt5eRUlZFUn/3twiQXv9WDMBv373TmXjg=', 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => $this->raceDb,
+            $env = ['APP_ENV' => 'testing', 'APP_KEY' => 'base64:VVvUiS3qw3zt5eRUlZFUn/3twiQXv9WDMBv373TmXjg=', 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => $this->raceDb, 'APP_COMPANY' => 'likha',
                 'CACHE_STORE' => 'database', 'QUEUE_CONNECTION' => 'sync', 'SESSION_DRIVER' => 'array', 'TELESCOPE_ENABLED' => 'false', 'PULSE_ENABLED' => 'false',
                 'SystemRoot' => getenv('SystemRoot') ?: 'C:\\Windows', 'TEMP' => sys_get_temp_dir(), 'TMP' => sys_get_temp_dir(), 'PATH' => getenv('PATH'), 'RACE_LOG' => 'stderr'];
             // stderr goes to a file: a child writing a long error to a full stderr pipe would wait forever while this

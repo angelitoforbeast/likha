@@ -25,6 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Spec 294: who each page would block, per role (record mode never blocks; enforce answers 403).
         $middleware->appendToGroup('web', \App\Http\Middleware\RecordPageAccess::class);
+
+        // Spec 368-1: a signed-in user's request runs with the user's company's config values (only with APP_COMPANY_ROWS on).
+        $middleware->appendToGroup('web', \App\Http\Middleware\ApplyCompanyConfig::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Huwag kailanman i-flash sa session ang API key fields (/boardroom/agents) kapag may validation error.

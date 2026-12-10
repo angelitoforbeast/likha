@@ -57,7 +57,7 @@ class ChatbotOwnersController extends Controller
         $ceo = $this->ceo();
         $linked = ForbeastSite::linked();
         $res = $linked ? $this->site->pages() : null;
-        $site = $res !== null && $res['ok'] && isset(ForbeastSite::SITES[$res['body']['site'] ?? '']) ? $res['body']['site'] : ForbeastSite::self();
+        $site = $res !== null && $res['ok'] && ForbeastSite::known($res['body']['site'] ?? null) ? $res['body']['site'] : ForbeastSite::self();
         $pages = $res !== null && $res['ok'] ? $this->pages($res['body']) : [];
         // Marketing: ang walang may-ari at ang sa site na ito lang, at walang request (hindi nila ito magagalaw).
         if (!$ceo) {
@@ -98,7 +98,7 @@ class ChatbotOwnersController extends Controller
 
         $res = $this->site->pages();
         if (!$res['ok']) return $fail($res['error']);
-        $site = isset(ForbeastSite::SITES[$res['body']['site'] ?? '']) ? $res['body']['site'] : ForbeastSite::self();
+        $site = ForbeastSite::known($res['body']['site'] ?? null) ? $res['body']['site'] : ForbeastSite::self();
         $pages = $this->pages($res['body']);
 
         $plan = $this->plan($action, $target, $pages, $site);
@@ -207,7 +207,7 @@ class ChatbotOwnersController extends Controller
     private function pages(array $body): array
     {
         $str = fn ($v, int $max = 200) => is_scalar($v) && trim((string) $v) !== '' ? mb_substr(trim((string) $v), 0, $max) : null;
-        $site = fn ($v) => is_string($v) && isset(ForbeastSite::SITES[$v]) ? $v : null;
+        $site = fn ($v) => ForbeastSite::known($v) ? $v : null;
         $out = [];
         foreach (self::list($body['pages'] ?? []) as $p) {
             $id = $str($p['meta_page_id'] ?? null, 20);

@@ -30,7 +30,7 @@ class JntPayloadBuilder
 
         // txlogisticid: must be your internal unique order number
         $tx = (string)($opts['txlogisticid']
-            ?? ('LIKHA-' . ($row['id'] ?? Str::uuid()->toString()) . '-' . $now->format('YmdHis')));
+            ?? (\App\Support\Company::refPrefix() . '-' . ($row['id'] ?? Str::uuid()->toString()) . '-' . $now->format('YmdHis')));
 
         // Receiver RAW fields (DO NOT NORMALIZE prov/city/area/address)
         $receiverNameRaw  = (string)($row['full_name'] ?? $row['FULL_NAME'] ?? $row['consignee'] ?? '');
@@ -127,7 +127,7 @@ class JntPayloadBuilder
             'weight'          => $weight,
             'itemsvalue'      => (string)$cod,
             'totalquantity'   => (string) $qty,
-            'remark'          => (string)($opts['remark'] ?? 'LIKHA'),
+            'remark'          => (string)($opts['remark'] ?? \App\Support\Company::refPrefix()),
             'isInsured'       => '0',
 
             'items' => [[

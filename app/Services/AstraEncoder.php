@@ -134,6 +134,10 @@ class AstraEncoder
         } catch (\Throwable $e) {
             Log::warning('ASTRA_KEY_DECRYPT', ['error' => $e->getMessage()]);
         }
+        // Spec 368-1: the company's own key row first; another company never falls back to this server's env keys.
+        $own = \App\Support\CompanyConfig::own('services.openai.astra_encoder_key') ?? \App\Support\CompanyConfig::own('services.openai.key');
+        if ($own !== null && trim($own) !== '') return ['key' => trim($own), 'source' => 'company', 'masked' => '…' . substr(trim($own), -4)];
+        if (!\App\Support\Company::isDefault()) return ['key' => null, 'source' => 'wala', 'masked' => ''];
         $k = (string) env('ASTRA_ENCODER_API_KEY', '');
         if (trim($k) !== '') return ['key' => trim($k), 'source' => 'env_astra', 'masked' => '…' . substr(trim($k), -4)];
         $k = (string) (config('services.openai.key') ?: env('OPENAI_API_KEY', ''));

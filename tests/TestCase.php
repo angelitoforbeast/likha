@@ -13,6 +13,11 @@ abstract class TestCase extends BaseTestCase
 
         // Spec 368: the company map and context are statics; a new app per test does not reset them.
         \App\Support\Company::reset();
+        // Spec 368-1: the first two companies, as the 368 seed migration writes them, for tests without app_settings rows.
+        config(['company.list' => [
+            'likha' => ['name' => 'Likha', 'url' => 'https://likhaaitech.com', 'ref_prefix' => 'LIKHA'],
+            'incepxion' => ['name' => 'Incepxion', 'url' => 'https://incepxion.pro', 'ref_prefix' => 'LIKHA'],
+        ]]);
 
         // The storage banner on every <x-layout> page reads the disk of `/`; without this a page render would change
         // with the disk of the machine running the tests (a full disk shows the banner). The spec 242 tests bind

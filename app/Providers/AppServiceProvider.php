@@ -49,6 +49,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Spec 368: a queued job runs as the company that dispatched it (the user's, or the one set with Company::as).
+        // Spec 368-1: the server's own company's rows over today's env values (only with APP_COMPANY_ROWS on).
+        if (config('company.rows')) \App\Support\CompanyConfig::apply(null);
         \Illuminate\Support\Facades\Queue::createPayloadUsing(fn () => ['company' => \App\Support\Company::current()]);
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Queue\Events\JobProcessing::class,
             fn ($e) => \App\Support\Company::enterJob((string) ($e->job->uuid() ?? $e->job->getJobId()), $e->job->payload()['company'] ?? null));
