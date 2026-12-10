@@ -131,6 +131,7 @@ final class Company
 
     public static function ofPageId(?string $pageId): string
     {
+        if (self::map()['names'] === []) return self::default(); // no company rows: no page map read
         $name = BotcakeChat::pageMap()[trim((string) $pageId)] ?? null;
 
         return $name === null ? self::default() : self::ofPage($name);
@@ -398,6 +399,7 @@ final class Company
 
     private static function idsWhere(callable $match): array
     {
+        if (self::map()['names'] === []) return []; // no company rows: no page map read
         $out = [];
         foreach (BotcakeChat::pageMap() as $id => $name) {
             $co = self::map()['names'][self::pageKey($name)] ?? null;

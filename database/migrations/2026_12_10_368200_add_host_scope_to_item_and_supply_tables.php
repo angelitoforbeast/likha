@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -41,6 +42,11 @@ return new class extends Migration
 
     public function up(): void
     {
+        $this->shortLockWait(fn () => $this->addColumns());
+    }
+
+    private function addColumns(): void
+    {
         foreach (self::TABLES as $t) {
             if (!Schema::hasTable($t) || Schema::hasColumn($t, 'host_scope')) continue;
             Schema::table($t, function (Blueprint $table) use ($t) {
@@ -62,6 +68,11 @@ return new class extends Migration
 
     public function down(): void
     {
+        $this->shortLockWait(fn () => $this->dropColumns());
+    }
+
+    private function dropColumns(): void
+    {
         foreach (self::WIDEN as $t => [$cols, $old, $new]) {
             if (!Schema::hasTable($t) || !Schema::hasColumn($t, 'host_key')) continue;
             Schema::table($t, function (Blueprint $table) use ($cols, $old, $new) {
@@ -77,6 +88,22 @@ return new class extends Migration
                 $table->dropIndex($t . '_host_scope_index');
                 $table->dropColumn('host_scope');
             });
+        }
+    }
+
+    /**
+     * Spec 368: ALTER waits at most 5 s for a table lock. A long report holding the table makes the step fail (rerun
+     * `php artisan migrate` later) instead of queueing every other query on that table behind the waiting ALTER.
+     */
+    private function shortLockWait(callable $work): void
+    {
+        $mysql = DB::getDriverName() === 'mysql';
+        $before = $mysql ? (int) (DB::selectOne('SELECT @@SESSION.lock_wait_timeout AS v')->v ?? 31536000) : 0;
+        if ($mysql) DB::statement('SET SESSION lock_wait_timeout = 5');
+        try {
+            $work();
+        } finally {
+            if ($mysql) DB::statement('SET SESSION lock_wait_timeout = ' . $before);
         }
     }
 };

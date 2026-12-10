@@ -55,6 +55,12 @@ class FeeSetting extends Model
             ->get();
     }
 
+    /** @deprecated Spec 368: use forCompany(); kept for one release. */
+    public static function forHost(string $host)
+    {
+        return self::forCompany($host);
+    }
+
     /** Spec 368: the host_scope of a company token or of a company's own host (Company::host); else the default company. */
     public static function scopeOf(string $company): string
     {

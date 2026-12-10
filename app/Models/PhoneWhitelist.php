@@ -37,4 +37,10 @@ class PhoneWhitelist extends Model
             ->values()
             ->all();
     }
+
+    /** @deprecated Spec 368: use phonesFor(); kept for one release. */
+    public static function phonesForHost(string $host): array
+    {
+        return self::phonesFor($host);
+    }
 }

@@ -33,4 +33,10 @@ class FinanceCategory extends Model
         $scope = FeeSetting::scopeOf($company);
         return static::where('host_scope', $scope)->orderBy('type')->orderBy('name')->get();
     }
+
+    /** @deprecated Spec 368: use forCompany(); kept for one release. */
+    public static function forHost(string $host)
+    {
+        return self::forCompany($host);
+    }
 }

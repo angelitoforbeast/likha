@@ -287,7 +287,12 @@ class StockInSync
     /** The upsert key: + host_key once spec 368's migration widened the unique index (the same item in two companies). */
     private static function uniqueBy(): array
     {
-        return Schema::hasColumn(self::TABLE, 'host_key') ? ['stock_date', 'name_key', 'host_key'] : ['stock_date', 'name_key'];
+        $key = 'nexus.stock_in.unique_by';
+        if (!app()->bound($key)) {
+            app()->instance($key, Schema::hasColumn(self::TABLE, 'host_key') ? ['stock_date', 'name_key', 'host_key'] : ['stock_date', 'name_key']);
+        }
+
+        return app($key);
     }
 
     private function guard(?string $from): ?array
