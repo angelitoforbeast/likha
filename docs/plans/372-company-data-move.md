@@ -624,18 +624,18 @@ plan runs again and any blocker stops it.
 | 0 | `--plan`: tables, phases, row estimates, new AUTO_INCREMENT per table, blockers | tool (read-only) | minutes |
 | 1 | `--phase=setup`: everything the bot, encode and screens need from minute one; writes `company.likha.active = 0` | tool | minutes |
 | 2 | `--phase=recent --days=60`: the rows that decide replies and checks right after the switch | tool | minutes |
-| 3 | Switch: incepxionbot and DNS pointed at the target by hand, then `php artisan company:activate likha` and a restart of the scheduler and workers | owner | minutes |
+| 3 | Switch: incepxionbot and DNS pointed at the target by hand, then `php artisan company:activate likha` (spec 368c) and a restart of the scheduler and workers | owner | minutes |
 | 4 | `--phase=history [--max-rows-per-second=N]`: everything else, all ids, resumable | tool | hours |
 | 5 | `--phase=resync --since=<time step 4 started>`: rows changed or deleted on the source since, and new ones | tool | minutes to an hour |
 | 6 | `--verify` | tool (read-only) | as history |
 
-### 10.1 Inactive company
-`company.<slug>.active` (a company row field, like `name`) = `0`: the company is on the server but does no work.
-`Company::active()` / `Company::working()`; no row = active; the server's own company is always active. While inactive:
-no schedule entries (the per-company loop of `routes/console.php` uses `Company::working()`), no AI usage send, no bot,
-flow, sequence or wait on its pages (`ChatbotPage::flow`, `ChatbotSequences::pageOn`), no logins for its users
-(`LoginController`). Setup writes `0` only when the row is absent; `company:activate <slug>` writes `1`
-(`--off` writes `0`).
+### 10.1 Inactive company (built by spec 368c, slice 1)
+368c owns `app/Support/Company*.php` and the schedule loop. Its contract: the row `company.<slug>.active` in app_settings
+(`'1'`/`'0'`). A missing row means active for the server's default company and inactive for any other company.
+`Company::active(): array` and `Company::served()` return only active companies. The commands are
+`company:activate <slug>` and `company:deactivate <slug>`.
+372's only part: `--phase=setup` writes `company.<slug>.active = '0'` when the row is missing. The move never writes
+`'1'`, never changes an existing row, and never copies the source's own `company.*.active` rows.
 
 ### 10.2 Reservation before the first row
 `start()` of each table runs before its first moved row lands in any phase: it records the table's watermark and top
