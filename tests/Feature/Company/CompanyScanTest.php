@@ -70,4 +70,14 @@ class CompanyScanTest extends TestCase
         }
         $this->assertSame([], $bad);
     }
+    /** Plan section 3: every method that reads a company table goes through the Company helpers or is on the allow list. */
+    public function test_no_new_unfiltered_read_of_a_company_table(): void
+    {
+        require_once __DIR__ . '/CompanyReadScan.php';
+        $found = CompanyReadScan::unfiltered(self::root());
+        $allow = require __DIR__ . '/scan-allow.php';
+
+        $this->assertSame([], array_values(array_diff($found, array_keys($allow))), 'new unfiltered reads: use Company:: or add a reviewed reason to scan-allow.php');
+        $this->assertSame([], array_values(array_diff(array_keys($allow), $found)), 'converted methods: remove them from scan-allow.php so the list only shrinks');
+    }
 }
