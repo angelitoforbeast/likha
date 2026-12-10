@@ -82,7 +82,31 @@ class ForbeastOrders
     /** <site>-mo-<id>; the site is the company of the row's page ($page, else read from the row when companies differ). */
     public static function ref(int $rowId, ?string $page = null): string
     {
+        // Spec 372: a moved order keeps the ref it was sent with from its old server (<site>-mo-<old id>).
+        $moved = \App\Support\Company::movedOrder($rowId);
+        if ($moved !== null) return self::site($moved[0]) . '-mo-' . $moved[1];
+
         return self::site(self::companyOfRow($rowId, $page)) . '-mo-' . $rowId;
+    }
+
+    /**
+     * Spec 372: the macro_output id of a ref made by ref() (the reverse lookup), or null when it is not one. A moved
+     * company's old id inside its moved range is that id + the offset; its orders made here keep their own id.
+     */
+    public static function rowIdOfRef(string $ref): ?int
+    {
+        if (!preg_match('/^(.+)-mo-(\d+)$/', trim($ref), $m)) return null;
+        $id = (int) $m[2];
+        if ($id <= 0) return null;
+        foreach (array_keys(\App\Support\Company::companies()) as $co) {
+            if (self::site($co) !== strtolower($m[1])) continue;
+            $range = \App\Support\Company::movedRange($co);
+            if ($range !== null && $id <= $range['top'] - $range['offset']) return $id + $range['offset'];
+
+            return $id;
+        }
+
+        return null;
     }
 
     /** Spec 368: the company of an order row; no read when this server has no company rows. */

@@ -5,11 +5,13 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Isang hakbang ng night run (import o Astra) sa isang gabi. Unique (night_date, kind).
+ * Isang hakbang ng night run (import o Astra) sa isang gabi. Unique (night_date, kind) per company (spec 372).
  * night_date = 'Y-m-d' string (walang cast) para pareho ang laman sa mysql, pgsql at sqlite.
  */
 class NightRunStep extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 372: host_scope = the company (NULL = the default company)
+
     protected $table = 'night_run_steps';
 
     protected $fillable = [
