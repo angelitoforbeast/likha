@@ -93,6 +93,103 @@ final class ConfigTransfer
         return is_string($raw) && strlen($raw) === SODIUM_CRYPTO_BOX_PUBLICKEYBYTES ? $raw : null;
     }
 
+    /**
+     * The values of $co that this server uses, by CompanyConfig's read order, for the MOVED names only (never APP_KEY):
+     * the company's own row (the server's default company only with APP_COMPANY_ROWS on), else for the server's default
+     * company today's env value; another company never borrows env. SHARED and FALLBACK values are not exported (the
+     * receiving server resolves them itself). Switches are '1'/'0' and empty values are left out, as company:import-env.
+     *
+     * @return array{values: array<string, string>, source: array<string, string>, unreadable: array<int, string>}
+     *   values: config key => value; source: config key => 'row' | 'env'; unreadable: config keys whose secret row
+     *   does not decrypt with this server's app key (left out, or env for the default company as the app does)
+     */
+    public static function effectiveValues(string $co): array
+    {
+        $out = ['values' => [], 'source' => [], 'unreadable' => []];
+        $isDefault = $co === Company::default();
+        $rowsCount = !$isDefault || (bool) config('company.rows');
+        $row = Company::rows()[$co] ?? [];
+        foreach (CompanyConfig::MOVED as $key => [, $secret]) {
+            $value = self::text(CompanyConfig::own($key, $co));
+            if ($value !== null) {
+                $out['values'][$key] = $value;
+                $out['source'][$key] = 'row';
+                continue;
+            }
+            $raw = isset(CompanyConfig::FIELD[$key]) ? ($row[CompanyConfig::FIELD[$key]] ?? null) : ($row['config'][$key] ?? null);
+            if ($rowsCount && $secret && trim((string) $raw) !== '') $out['unreadable'][] = $key;
+            if (!$isDefault) continue;
+            $value = self::text(CompanyConfig::today($key));
+            if ($value !== null) {
+                $out['values'][$key] = $value;
+                $out['source'][$key] = 'env';
+            }
+        }
+
+        return $out;
+    }
+
+    /** The value as stored: '1'/'0' for a switch, null when empty (as company:import-env). */
+    public static function text(mixed $value): ?string
+    {
+        if (is_bool($value)) return $value ? '1' : '0';
+        if ($value === null || is_array($value) || is_object($value)) return null;
+        $s = trim((string) $value);
+
+        return $s === '' ? null : $s;
+    }
+
+    public const HEADER = 'company-config-bundle 1';
+    public const E_FORMAT = 'The file is not a company config bundle (unknown format); nothing written.';
+    public const E_CHANGED = 'The bundle cannot be opened: the file was changed or damaged; nothing written.';
+
+    /**
+     * The bundle file for $public (raw public key): three text lines, the header, `recipient <fingerprint>` and the
+     * base64 sealed box of {"v":1,"company":..,"made_at":..,"values":{config key: value}}. Only the holder of the private
+     * key can open it; any change to the box makes it fail to open.
+     *
+     * @param array<string, string> $values
+     */
+    public static function seal(string $co, array $values, string $public): string
+    {
+        $json = json_encode(['v' => 1, 'company' => $co, 'made_at' => now()->toIso8601String(), 'values' => $values], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $box = sodium_crypto_box_seal($json, $public);
+        sodium_memzero($json);
+
+        return self::HEADER . "\nrecipient " . self::fingerprint($public) . "\n" . base64_encode($box) . "\n";
+    }
+
+    /**
+     * Opens a bundle with this server's key pair. Throws \UnexpectedValueException with a message that names no value:
+     * unknown format, made for another key (the two fingerprints), or changed/damaged.
+     *
+     * @return array{v: int, company: string, made_at: string, values: array<string, string>}
+     */
+    public static function open(string $bundle, string $pair): array
+    {
+        $lines = preg_split('/\R/', trim($bundle));
+        if (count($lines) !== 3 || $lines[0] !== self::HEADER || !preg_match('/^recipient ([0-9a-f]{16})$/', $lines[1], $m)) {
+            throw new \UnexpectedValueException(self::E_FORMAT);
+        }
+        $box = base64_decode($lines[2], true);
+        if (!is_string($box) || strlen($box) <= SODIUM_CRYPTO_BOX_SEALBYTES) throw new \UnexpectedValueException(self::E_FORMAT);
+        $own = self::fingerprint(sodium_crypto_box_publickey($pair));
+        if ($m[1] !== $own) {
+            throw new \UnexpectedValueException("The bundle was made for another transfer key (bundle: {$m[1]}, this server: {$own}); nothing written.");
+        }
+        $json = sodium_crypto_box_seal_open($box, $pair);
+        if ($json === false) throw new \UnexpectedValueException(self::E_CHANGED);
+        $payload = json_decode($json, true);
+        sodium_memzero($json);
+        $ok = is_array($payload) && ($payload['v'] ?? null) === 1 && is_string($payload['company'] ?? null)
+            && preg_match('/^[a-z0-9_-]+$/', $payload['company']) && is_array($payload['values'] ?? null);
+        if ($ok) foreach ($payload['values'] as $k => $v) $ok = $ok && is_string($k) && is_string($v);
+        if (!$ok) throw new \UnexpectedValueException(self::E_FORMAT);
+        $payload['made_at'] = is_string($payload['made_at'] ?? null) ? $payload['made_at'] : '';
+
+        return $payload;
+    }
+
     /** Writes a file readable by the owner only (0600) in the transfer folder (0700), under umask 0077. */
     public static function writePrivate(string $name, string $bytes): string
     {
