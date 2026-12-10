@@ -6744,3 +6744,32 @@ Spec `docs/specs/369-encrypt-plain-passwords.md`. Tests in `tests/Feature/Accoun
 | Case | Given / When / Then (new place) | Test | Last run |
 |------|---------------------------------|------|----------|
 | AR-3 (spec 298) | The account's `password_plain` opens to the password (was: equals it) | `AccountCreatorTest::test_AR3_an_account_by_a_marketing_oic_…`, `CreateAccountTest::test_AR2_no_other_field_reaches_the_new_account` | 2026-12-11 pass |
+
+## Slice 368a – Company key, without visible change (stages 0–5 and 7)
+
+Spec `docs/specs/368-company-key.md`, plan `docs/plans/368-company-key.md`. 368a adds the company key everywhere it is
+needed but changes nothing on today's servers (one company, no company rows). The list filters (S-368.B lists, stage 6)
+are 368b. All tests are in `tests/Feature/Company/`; the two-company cases use one sqlite database with Shop L (likha),
+Shop I and Shop I2 (incepxion). "Last run" is the developer run of 2026-12-10 on `feat/368-company-key`.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-368.A1 | happy | A page with `site/company = likha` is likha, `incepxion` is incepxion; no row → `APP_COMPANY` | `CompanyTest::test_S_368_A_…` (4 tests) | 2026-12-10 pass |
+| S-368.A2 | negative | `site.company` is a system key: the settings grid cannot edit it | `CompanyTest::test_S_368_A_the_company_row_is_a_system_key_…` | 2026-12-10 pass |
+| S-368.B1 | happy | A user's `company.user.<id>` row decides the user's company; no row = default; the request host never decides | `CompanyTest::test_S_368_B_…` (3 tests) | 2026-12-10 pass |
+| S-368.B2 | negative | `Company::ensurePage` is 404 for another company's page (used by the 368b routes) | `CompanyTest::test_S_368_B_ensure_page_is_404_…` | 2026-12-10 pass |
+| S-368.C1 | happy | Each row gets its own company's blacklists, whitelist and fee rate | `HostChecksTest::test_S_368_C_…` (2 tests) | 2026-12-10 pass |
+| S-368.C2 | happy | Order refs carry the page's company (`likha-mo-10`, `incepxion-mo-11`) | `HostChecksTest::test_S_368_C_each_order_ref_carries_its_page_company` | 2026-12-10 pass |
+| S-368.D1 | happy | meta_ads.accounts, rts_projection_rates, jnt_pickup_days_offset: the company key wins; a second company saves its own row | `CompanySettingTest::test_S_368_D_…` (3 tests) | 2026-12-10 pass |
+| S-368.D2 | edge | The `_all` settings page is per company (`_all`, `_all@incepxion`); keys not listed stay shared | `CompanySettingTest` (2 tests) | 2026-12-10 pass |
+| S-368.E1 | happy | The same item name in two companies has its own COGS and item type; a likha order reads likha's | `ItemTablesTest::test_S_368_E_…` (3 tests) | 2026-12-10 pass |
+| S-368.E2 | negative | The widened unique index still refuses a duplicate in one company | `ItemTablesTest::test_S_368_E_the_unique_index_still_guards_…` | 2026-12-10 pass |
+| S-368.E3 | edge | A J&T sender mapped to pages of both companies is listed by `company:sender-check` | `ItemTablesTest::test_Q2_…` | 2026-12-10 pass |
+| S-368.F1 | happy | Each company reads its own Forbeast site key, J&T ids and TeleSMS key; an order goes out with its page company's key | `CompanyConfigTest::test_S_368_F_…` (3 tests) | 2026-12-10 pass |
+| S-368.F2 | negative | A second company never borrows the default company's secret | `CompanyConfigTest::test_S_368_F_another_company_never_borrows_…` | 2026-12-10 pass |
+| S-368.G1 | happy | A second company gets its own schedule entries (`--company=incepxion`) at its own times | `BackgroundPerCompanyTest::test_S_368_G_…` (2 tests) | 2026-12-10 pass |
+| S-368.H1 | happy | Likha deletes all → Incepxion rows remain, and back; host_scope tables keep the other company's rows | `DeleteAllTest::test_S_368_H_…` (3 tests) | 2026-12-10 pass |
+| S-368.H2 | edge | Queue admin clears (shared queue, allowed by the owner): warning first, one log row per use with company and rows per queue, failures logged, no access → 404 | `QueueClearLogTest` (5 tests) | 2026-12-10 pass |
+| S-368.I1 | edge | One company, no rows: `scope()`, `Company::table()` and the models add no SQL; deletes TRUNCATE; inserts and setting keys as today; no schedule entry added; empty company env lines read today's config | the `test_S_368_I_…` tests (7) | 2026-12-10 pass |
+| S-368.I2 | edge | Every existing test passes unchanged (known failures only) | full suite | see the result file |
+| S-368.scan | edge | No site check outside the helper and the listed infrastructure; no raw per-company setting key; no new unfiltered read of a company table (allow list may only shrink) | `CompanyScanTest` (3 tests) | 2026-12-10 pass |
