@@ -40,6 +40,13 @@ class PageSetting extends Model
     {
         static::saved(fn (self $s) => \App\Services\PageSettings::forget((string) $s->page_name));
         static::deleted(fn (self $s) => \App\Services\PageSettings::forget((string) $s->page_name));
+        // Spec 368: a page's company row, or a page id (ids map to pages), changes the company map.
+        $company = function (self $s) {
+            if (($s->provider === \App\Support\Company::PROVIDER && $s->key === \App\Support\Company::KEY)
+                || ($s->provider === 'botcake' && $s->key === 'page_id')) \App\Support\Company::flush();
+        };
+        static::saved($company);
+        static::deleted($company);
     }
 
     public function plainValue(): ?string

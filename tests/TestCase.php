@@ -11,6 +11,9 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
+        // Spec 368: the company map and context are statics; a new app per test does not reset them.
+        \App\Support\Company::reset();
+
         // The storage banner on every <x-layout> page reads the disk of `/`; without this a page render would change
         // with the disk of the machine running the tests (a full disk shows the banner). The spec 242 tests bind
         // their own fake numbers. The server stats (spec 243) likewise never come from the machine running the tests.
