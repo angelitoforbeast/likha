@@ -466,7 +466,8 @@ class ItemController extends Controller
 
         $data = $request->validate([
             'item_name'   => 'required|string|max:255',
-            'supplier_id' => 'required|integer|exists:suppliers,id',
+            // Spec 368b: a supplier of the user's company only (another company's id fails like a missing one).
+            'supplier_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('suppliers', 'id')->where(fn ($q) => \App\Support\Company::scopeHost($q))],
             'price'       => 'nullable|numeric|min:0|max:99999999',
             'moq'         => 'nullable|integer|min:0|max:100000000',
             'link'        => 'nullable|string|max:500',
@@ -544,7 +545,8 @@ class ItemController extends Controller
 
         $data = $request->validate([
             'item_name'    => 'required|string|max:190',
-            'category_id'  => 'nullable|integer|exists:item_categories,id',
+            // Spec 368b: a category of the user's company only (another company's id fails like a missing one).
+            'category_id'  => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('item_categories', 'id')->where(fn ($q) => \App\Support\Company::scopeHost($q))],
             'new_category' => 'nullable|string|max:60',
         ]);
 

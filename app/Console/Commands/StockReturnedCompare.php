@@ -16,6 +16,7 @@ use Illuminate\Console\Command;
  */
 class StockReturnedCompare extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company=<slug> compares that company's returned
     protected $signature = 'stock:returned-compare';
 
     protected $description = 'Read-only: J&T returned and Nexus RTS returned pieces per item, side by side';

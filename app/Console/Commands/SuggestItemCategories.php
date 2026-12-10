@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class SuggestItemCategories extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company=<slug> runs for that company's items
     protected $signature   = 'items:suggest-categories {--apply : I-save ang mga mungkahi (para lang sa walang category pa)}';
     protected $description = 'Suggest (dry run) or apply item categories from keyword rules';
 
@@ -82,15 +83,19 @@ class SuggestItemCategories extends Command
         $since = Carbon::now('Asia/Manila')->subDays(90)->toDateString();
         $names = [];
 
+        // Spec 368b: the current company's orders, supply orders and quotes only (one company: the same SQL as before).
         if (Schema::hasTable('macro_output')) {
-            $names = array_merge($names, DB::table('macro_output')->where('ts_date', '>=', $since)
+            $names = array_merge($names, \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')->where('ts_date', '>=', $since)
                 ->whereNotNull('ITEM_NAME')->distinct()->orderBy('ITEM_NAME')->pluck('ITEM_NAME')->all());
         }
-        foreach (['supply_order_items', 'item_supplier_quotes'] as $table) {
-            if (Schema::hasTable($table)) {
-                $names = array_merge($names, DB::table($table)->whereNotNull('item_name')
-                    ->distinct()->orderBy('item_name')->pluck('item_name')->all());
-            }
+        if (Schema::hasTable('supply_order_items')) {
+            $q = DB::table('supply_order_items')->whereNotNull('item_name');
+            if (!\App\Support\Company::single()) $q->whereIn('supply_order_id', \App\Support\Company::table('supply_orders')->select('id'));
+            $names = array_merge($names, $q->distinct()->orderBy('item_name')->pluck('item_name')->all());
+        }
+        if (Schema::hasTable('item_supplier_quotes')) {
+            $names = array_merge($names, \App\Support\Company::table('item_supplier_quotes')->whereNotNull('item_name')
+                ->distinct()->orderBy('item_name')->pluck('item_name')->all());
         }
 
         $items = [];
