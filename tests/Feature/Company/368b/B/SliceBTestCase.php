@@ -35,6 +35,10 @@ abstract class SliceBTestCase extends TestCase
                 // MySQL-only statements (data fixes, MODIFY, information_schema): not needed here.
             }
         }
+        // Columns a MySQL-only migration adds or renames on the servers.
+        \Illuminate\Support\Facades\Schema::table('macro_output', function (\Illuminate\Database\Schema\Blueprint $t) {
+            foreach (['all_user_input'] as $c) if (!\Illuminate\Support\Facades\Schema::hasColumn('macro_output', $c)) $t->text($c)->nullable();
+        });
         Http::preventStrayRequests();
         Http::fake();
         Bus::fake();

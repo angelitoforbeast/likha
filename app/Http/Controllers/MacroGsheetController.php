@@ -252,8 +252,9 @@ class MacroGsheetController extends Controller
 
     public function index()
     {
-        $records = MacroOutput::latest()->paginate(500);
-        $totalCount = MacroOutput::count();
+        // Spec 368b: the user's company's pages.
+        $records = \App\Support\Company::scope(MacroOutput::latest(), 'PAGE')->paginate(500);
+        $totalCount = \App\Support\Company::scope(MacroOutput::query(), 'PAGE')->count();
         return view('macro.gsheet.index', compact('records', 'totalCount'));
     }
 
