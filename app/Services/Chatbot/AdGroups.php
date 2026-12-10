@@ -398,6 +398,9 @@ class AdGroups
      */
     private function metaToken(string $page): array
     {
+        // Spec 368b: the page's company picks the connection (its Meta Ads connections and app); nothing changes with one company.
+        $co = \App\Support\Company::ofPage($page);
+        if ($co !== \App\Support\Company::current()) return \App\Support\Company::as($co, fn () => $this->metaToken($page));
         try {
             $connections = app(Connections::class);
             $every = $connections->all();
