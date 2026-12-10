@@ -145,6 +145,14 @@ class JntV2PipelineController extends Controller
             ], 422);
         }
 
+        // Spec 368: the work tables are shared by both companies on one server; emptying them is refused while there are two.
+        if (!\App\Support\Company::single()) {
+            return response()->json([
+                'ok'      => false,
+                'message' => "Cannot clear {$allowed[$table]}: it is shared by both companies on this server.",
+            ], 409);
+        }
+
         DB::statement("TRUNCATE TABLE {$allowed[$table]}");
 
         Log::warning("JntV2Pipeline: TRUNCATE {$allowed[$table]} by user " . (Auth::id() ?? 'unknown'));

@@ -127,7 +127,7 @@ class CancelDetectorImportController extends Controller
     public function view(Request $request)
     {
         if ($request->isMethod('delete')) {
-            CancelDetector::truncate();
+            \App\Support\Company::deleteAll('cancel_detectors', 'page_name'); // spec 368: only the signed-in company's rows
             return redirect('/conversation/cancel-detector/view')
                 ->with('status', '🗑️ All records deleted.');
         }

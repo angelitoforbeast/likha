@@ -110,7 +110,7 @@ class ConversationTrackerImportController extends Controller
     public function view(Request $request)
     {
         if ($request->isMethod('delete')) {
-            ConversationTracker::truncate();
+            \App\Support\Company::deleteAll('conversation_trackers', 'page_name'); // spec 368: only the signed-in company's rows
             return redirect('/conversation/tracker/view')->with('status', '🗑️ All records deleted.');
         }
 

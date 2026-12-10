@@ -259,7 +259,7 @@ class MacroGsheetController extends Controller
 
     public function deleteAll()
     {
-        MacroOutput::truncate();
+        \App\Support\Company::deleteAll('macro_output', 'PAGE'); // spec 368: only the signed-in company's rows
         return back()->with('success', 'All records deleted successfully.');
     }
 }

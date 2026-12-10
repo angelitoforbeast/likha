@@ -42,44 +42,20 @@ class AppServiceProvider extends ServiceProvider
             [\App\Listeners\StaffLoginActivity::class, 'recordLogout']
         );
     }
-    public function deleteAll()
-{
-    // 1. Truncate local database table
-    DB::table('macro_output')->truncate();
-
-    // 2. Get settings (sheet ID + range) from likha_order_settings
-    $settings = DB::table('likha_order_settings')->get();
-
-    // 3. Setup Google Client
-    $client = new \Google_Client();
-    $client->setApplicationName('Laravel GSheet');
-    $client->setScopes([\Google_Service_Sheets::SPREADSHEETS]);
-    $client->setAuthConfig(storage_path('app/google/credentials.json')); // make sure this file exists
-    $client->setAccessType('offline');
-
-    $service = new \Google_Service_Sheets($client);
-
-    // 4. Loop through each sheet and clear Column I
-    foreach ($settings as $setting) {
-        $sheetId = $setting->sheet_id;
-        $rangeToClear = preg_replace('/!.*/', '!I2:I', $setting->range); // keep same tab, clear only I2 down
-
-        try {
-            $requestBody = new \Google_Service_Sheets_ClearValuesRequest();
-            $service->spreadsheets_values->clear($sheetId, $rangeToClear, $requestBody);
-        } catch (\Exception $e) {
-            \Log::error("❌ Failed to clear column I for sheet $sheetId: " . $e->getMessage());
-        }
-    }
-
-    return back()->with('success', '✅ Cleared macro_output table and column I in all linked sheets.');
-}
 
     /**
      * Bootstrap any application services.
      */
     public function boot(): void
     {
+        // Spec 368: a queued job runs as the company that dispatched it (the user's, or the one set with Company::as).
+        \Illuminate\Support\Facades\Queue::createPayloadUsing(fn () => ['company' => \App\Support\Company::current()]);
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Queue\Events\JobProcessing::class,
+            fn ($e) => \App\Support\Company::enterJob((string) ($e->job->uuid() ?? $e->job->getJobId()), $e->job->payload()['company'] ?? null));
+        foreach ([\Illuminate\Queue\Events\JobProcessed::class, \Illuminate\Queue\Events\JobFailed::class, \Illuminate\Queue\Events\JobExceptionOccurred::class] as $done) {
+            \Illuminate\Support\Facades\Event::listen($done, fn ($e) => \App\Support\Company::leaveJob((string) ($e->job->uuid() ?? $e->job->getJobId())));
+        }
+
         // /api/botcake/chat: kada IP, ayon sa services.botcake.chat_rate (binabasa kada request). Ang IP ng Botcake at ang
         // test IP ay walang limit (Limit::none: walang cache write, na nag-deadlock sa dami ng chat).
         \Illuminate\Support\Facades\RateLimiter::for('botcake-chat', fn (\Illuminate\Http\Request $request) =>

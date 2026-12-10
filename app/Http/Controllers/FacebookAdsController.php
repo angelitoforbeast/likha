@@ -34,7 +34,7 @@ class FacebookAdsController extends Controller
                 ]);
                 $updated++;
             } else {
-                OfflineAd::create([
+                OfflineAd::create(\App\Support\Company::hostColumns() + [
                     'reporting_starts' => $r['reporting_starts'],
                     'campaign_id'      => $r['campaign_id'],
                     'ad_id'            => $r['ad_id'],
@@ -64,7 +64,7 @@ class FacebookAdsController extends Controller
 
     public function deleteAll()
     {
-        OfflineAd::truncate();
+        \App\Support\Company::deleteAll('offline_ads', 'host_scope', 'host'); // spec 368: only the signed-in company's rows
         return redirect()
             ->route('offline_ads.campaign_view')
             ->with('success', 'All records deleted.');

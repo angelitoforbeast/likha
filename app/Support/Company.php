@@ -210,6 +210,14 @@ final class Company
         return $co === self::default() ? null : $co;
     }
 
+    /** The host_scope column to add to an insert: none for the default company (today's inserts unchanged), else the token. */
+    public static function hostColumns(?string $co = null, string $column = 'host_scope'): array
+    {
+        $v = self::hostValue($co);
+
+        return $v === null ? [] : [$column => $v];
+    }
+
     /** A cache key part: '' for the default company (today's keys unchanged), else ':<co>'. */
     public static function cacheSuffix(?string $co = null): string
     {
@@ -263,6 +271,45 @@ final class Company
     public static function allPages(): array
     {
         return array_map(fn (string $co) => self::allPage($co), self::ALL);
+    }
+
+    /**
+     * "Delete all" of a table, for the current company only (S-368.H). $kind: `name` (page name column), `id` (page id
+     * column) or `host` (a host_scope column). A server with one company (single()) empties the table as before (TRUNCATE).
+     * Returns the rows deleted, or null after a TRUNCATE.
+     */
+    public static function deleteAll(string $table, string $column, string $kind = 'name', ?string $co = null): ?int
+    {
+        $co ??= self::current();
+        if (self::single()) {
+            DB::table($table)->truncate();
+
+            return null;
+        }
+        $scoped = fn () => $kind === 'host' ? self::scopeHost(DB::table($table), $column, $co) : self::scope(DB::table($table), $column, $co, $kind);
+        $deleted = 0;
+        do {
+            $ids = $scoped()->orderBy('id')->limit(2000)->pluck('id')->all();
+            if ($ids) $deleted += DB::table($table)->whereIn('id', $ids)->delete();
+        } while (count($ids) === 2000);
+
+        return $deleted;
+    }
+
+    /** Queue jobs: the company of the dispatcher is restored while the job runs (keyed by the job id). */
+    private static array $jobStack = [];
+
+    public static function enterJob(string $jobId, ?string $co): void
+    {
+        self::$jobStack[$jobId] = self::$context;
+        self::$context = self::valid($co) ? $co : null;
+    }
+
+    public static function leaveJob(string $jobId): void
+    {
+        if (!array_key_exists($jobId, self::$jobStack)) return;
+        self::$context = self::$jobStack[$jobId];
+        unset(self::$jobStack[$jobId]);
     }
 
     /** 404 when the page belongs to another company than the current one. */

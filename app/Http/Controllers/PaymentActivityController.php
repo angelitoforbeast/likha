@@ -265,7 +265,7 @@ class PaymentActivityController extends Controller
     /** Optional: Delete All */
     public function truncate()
     {
-        \DB::table('payment_activity_ads_manager')->truncate();
+        \App\Support\Company::deleteAll('payment_activity_ads_manager', 'host_scope', 'host'); // spec 368: only the signed-in company's rows
 
         return redirect()
             ->route('ads_payment.records.index')
