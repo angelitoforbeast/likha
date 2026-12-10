@@ -11,6 +11,7 @@ use App\Services\ChatblastSetupCheck;
 use App\Services\ChatbotFields;
 use App\Services\OrderEncode\FlowEncode;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -24,6 +25,10 @@ use Throwable;
  * chat. Spec 317: ang lahat ng pinagmulan ay kinukuwenta sa background (warm, ang chatbot:problems-warm kada minuto) at
  * iniimbak; ang screen ay nagbabasa lang ng naimbak (panel) at ng mga ack, kaya ang mabagal na query ay hindi nagpapahintay
  * ng page. Ang pumalyang pinagmulan ay hindi nagtatago ng iba, at ang huling mabuti nito ay nananatili (may oras).
+ *
+ * Spec 368b: the warm builds one stored panel per company on this server (Company::served), each as that company: its
+ * own pages' rows (Company::scope) and only lines of its own pages (or the site-wide lines); a screen reads the stored
+ * panel of the user's company. The default company keeps today's cache keys (Company::cacheSuffix is empty).
  */
 class ProblemsPanel
 {
@@ -81,8 +86,27 @@ class ProblemsPanel
      */
     public function warm(): array
     {
+        $out = ['failed' => [], 'secs' => []];
+        $echoFail = null; // ChatEchoes::warm() builds every company's echo health at once: run it with the first company only
+        foreach (Company::served() as $i => $co) {
+            $r = Company::as($co, function () use ($co, $i, &$echoFail) {
+                return $this->warmCompany($co, $i === 0, $echoFail);
+            });
+            // The default company's names are today's; another company's carry its slug.
+            $tag = Company::isDefault($co) ? '' : $co . ':';
+            foreach ($r['failed'] as $k => $v) $out['failed'][$tag . $k] = $v;
+            foreach ($r['secs'] as $k => $v) $out['secs'][$tag . $k] = $v;
+        }
+
+        return $out;
+    }
+
+    /** One company's panel (warm() runs it as that company): its sources, kept to its own pages and the site lines. */
+    private function warmCompany(string $co, bool $echo, ?string &$echoFail): array
+    {
         $now = now()->getTimestamp();
-        $stored = Cache::get(self::STORE);
+        $store = self::STORE . Company::cacheSuffix($co);
+        $stored = Cache::get($store);
         $previous = is_array($stored) ? (array) ($stored['parts'] ?? []) : [];
         $failed = $secs = $parts = [];
         $run = function (string $name, callable $fn) use (&$failed, &$secs): mixed {
@@ -96,8 +120,9 @@ class ProblemsPanel
                 $secs[$name] = round(microtime(true) - $t, 2);
             }
         };
-        $part = function (string $name, callable $fn) use ($run, &$parts, &$failed, $previous, $now): void {
+        $part = function (string $name, callable $fn) use ($run, &$parts, &$failed, $previous, $now, $co): void {
             $lines = isset($failed[$name]) ? null : $run($name, $fn);
+            if (is_array($lines)) $lines = array_values(array_filter($lines, fn ($l) => $l['page'] === self::SITE || Company::ofPage($l['page']) === $co));
             if (!isset($failed[$name])) {
                 $parts[$name] = ['lines' => (array) $lines, 'at' => $now];
             } elseif (isset($previous[$name]['at']) && $now - (int) $previous[$name]['at'] <= self::STORE_SECONDS) {
@@ -106,9 +131,14 @@ class ProblemsPanel
         };
 
         // Ang echo muna: ang sends (BotHealth::problems) at ang echoes ay parehong bumabasa ng naimbak nito.
-        $run('echo_health', fn () => app(ChatEchoes::class)->warm());
+        if ($echo) {
+            $run('echo_health', fn () => app(ChatEchoes::class)->warm());
+            $echoFail = $failed['echo_health'] ?? null;
+        } elseif ($echoFail !== null) {
+            $failed['echo_health'] = $echoFail;
+        }
         if (isset($failed['echo_health'])) $failed['echoes'] = $failed['echo_health'];
-        Cache::forget(BotHealth::PROBLEM_CACHE);
+        Cache::forget(BotHealth::PROBLEM_CACHE . Company::cacheSuffix($co));
         // Ang mga sukat na gamit ng setup lang (hindi linya): ang dating fallback kapag hindi nabasa.
         $sending = $run('sending', fn () => array_map(fn ($p) => $this->settings->pageKey($p), app(Chatblast::class)->sendingPages())) ?? [];
         $selling = $run('selling', fn () => $this->selling());
@@ -128,14 +158,14 @@ class ProblemsPanel
         ];
         foreach (self::PARTS as $name) $part($name, $sources[$name]);
         // Lahat ng pinagmulan ay pumalya at walang nauna: walang isinusulat (checking pa rin, hindi "walang problema").
-        if ($parts) Cache::put(self::STORE, ['parts' => $parts, 'at' => $now], self::STORE_SECONDS);
+        if ($parts) Cache::put($store, ['parts' => $parts, 'at' => $now], self::STORE_SECONDS);
 
         return ['failed' => $failed, 'secs' => $secs];
     }
 
     private function build(): ?array
     {
-        $stored = Cache::get(self::STORE);
+        $stored = Cache::get(self::STORE . Company::cacheSuffix());
         if (!is_array($stored) || !is_array($stored['parts'] ?? null)) {
             if (Cache::add(self::MISSING_WARNED, 1, self::STORE_SECONDS)) {
                 Log::warning('Problems banner: nothing stored yet; chatbot:problems-warm has not run (is the scheduler running?)');
@@ -365,7 +395,7 @@ class ProblemsPanel
         $usual = $this->usual()['median'];
         $out = [];
         foreach (app(ResponseSpeed::class)->pageSeconds(now()->subHour()->format('Y-m-d H:i:s'), $now, $now) as $id => $secs) {
-            if (count($secs) < max(1, (int) $c['slow_min_replies']) || BotcakeMock::isTestId((string) $id)) continue;
+            if (count($secs) < max(1, (int) $c['slow_min_replies']) || BotcakeMock::isTestId((string) $id) || Company::ofPageId((string) $id) !== Company::current()) continue;
             $m = (int) round(BotHealth::median($secs));
             $u = $usual[$id] ?? null;
             if ($m < (int) $c['slow_seconds'] && !($u > 0 && $m >= (float) $c['slow_factor'] * $u)) continue;
@@ -386,12 +416,12 @@ class ProblemsPanel
         $c = config('services.chatbot.problems');
         $minutes = max(1, (int) $c['no_chats_minutes']);
         // Ang pagbukas ng ad (ChatbotInbound::AD_OPEN) ay hindi chat ng customer: dito at sa karaniwang bilang sa ibaba.
-        $recent = BotcakeChat::active()->whereNull('payload->' . ChatbotInbound::AD_OPEN)->where('received_at', '>=', now()->subMinutes($minutes))->pluck('page_id')->map(fn ($id) => (string) $id)->flip();
+        $recent = Company::scope(BotcakeChat::active(), 'page_id', null, 'id')->whereNull('payload->' . ChatbotInbound::AD_OPEN)->where('received_at', '>=', now()->subMinutes($minutes))->pluck('page_id')->map(fn ($id) => (string) $id)->flip();
         $guard = app(BotcakeChatGuard::class);
         $out = [];
         foreach ($this->usual()['chats'] as $id => $perHour) {
             $id = (string) $id;
-            if ($perHour < (int) $c['no_chats_per_hour'] || isset($recent[$id]) || BotcakeMock::isTestId($id)) continue;
+            if ($perHour < (int) $c['no_chats_per_hour'] || isset($recent[$id]) || BotcakeMock::isTestId($id) || Company::ofPageId($id) !== Company::current()) continue;
             $name = BotcakeChat::pageMap()[$id] ?? null;
             if ($name === null || $guard->botOff($name)) continue;
             $out[] = self::line($name, 'white', 'No chats in the last ' . $minutes . ' min (usually ' . $perHour . ' an hour)', [self::inbox($id), self::speed($id)], null, $minutes);
@@ -407,7 +437,7 @@ class ProblemsPanel
      */
     private function usual(): array
     {
-        $key = 'chatbot:problems-usual:' . now()->format('Y-m-d H:') . intdiv((int) now()->format('i'), 10);
+        $key = 'chatbot:problems-usual:' . now()->format('Y-m-d H:') . intdiv((int) now()->format('i'), 10) . Company::cacheSuffix();
 
         return Cache::remember($key, self::USUAL_CACHE_SECONDS, function () {
             $speed = app(ResponseSpeed::class);
@@ -418,7 +448,7 @@ class ProblemsPanel
                 [$f, $t] = [$from->format('Y-m-d H:i:s'), $to->format('Y-m-d H:i:s')];
                 foreach ($speed->pageSeconds($f, $t, $t) as $id => $list) $secs[$id] = array_merge($secs[$id] ?? [], $list);
                 // Binibilang sa PHP (isang oras lang ng page_id): walang COUNT o GROUP BY sa botcake_chats.
-                foreach (BotcakeChat::active()->whereNull('payload->' . ChatbotInbound::AD_OPEN)->where('received_at', '>=', $f)->where('received_at', '<', $t)->pluck('page_id') as $id) {
+                foreach (Company::scope(BotcakeChat::active(), 'page_id', null, 'id')->whereNull('payload->' . ChatbotInbound::AD_OPEN)->where('received_at', '>=', $f)->where('received_at', '<', $t)->pluck('page_id') as $id) {
                     $chats[(string) $id] = ($chats[(string) $id] ?? 0) + 1;
                 }
             }
@@ -450,7 +480,7 @@ class ProblemsPanel
         $from = now()->subMinutes($minutes)->format('Y-m-d H:i:s');
         $pages = [];
         // Ang hinihintay ng Encode order ay hindi tawag sa AI (gaya ng BotHealth); ang "No AI load" ay hindi rin humingi ng AI.
-        foreach (DB::table(ChatbotAiQueue::TABLE)->where('created_at', '>=', $from)->where('model', '<>', FlowEncode::MODEL)->groupBy('page_id', 'error')
+        foreach (Company::scope(DB::table(ChatbotAiQueue::TABLE), 'page_id', null, 'id')->where('created_at', '>=', $from)->where('model', '<>', FlowEncode::MODEL)->groupBy('page_id', 'error')
             ->selectRaw('page_id, error, COUNT(*) AS n, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS recent', [now()->subMinutes($siteMinutes)->format('Y-m-d H:i:s')])
             ->get() as $r) {
             $id = (string) $r->page_id;
@@ -480,7 +510,7 @@ class ProblemsPanel
 
         // Ang mga palyang row (pinakabago muna): ang mga chat na ili-link at ang failed port ng flow version na tumakbo.
         $rows = [];
-        foreach (DB::table(ChatbotAiQueue::TABLE)->where('created_at', '>=', $from)->whereNotNull('error')->where('error', '<>', ChatbotAiLoad::ERROR)
+        foreach (Company::scope(DB::table(ChatbotAiQueue::TABLE), 'page_id', null, 'id')->where('created_at', '>=', $from)->whereNotNull('error')->where('error', '<>', ChatbotAiLoad::ERROR)
             ->where('model', '<>', FlowEncode::MODEL)->orderByDesc('created_at')->orderByDesc('id')->limit(self::AI_ROWS)
             ->get(['id', 'page_id', 'psid', 'flow_id', 'node_id', 'error', 'created_at']) as $r) {
             $rows[(string) $r->page_id][] = $r;
@@ -514,7 +544,7 @@ class ProblemsPanel
     {
         $seconds = max(1, (int) ($c['ai_stuck_seconds'] ?? 120));
         $out = [];
-        foreach (DB::table(ChatbotAiQueue::TABLE)->whereIn('status', ['pending', 'sending'])->where('created_at', '<=', now()->subSeconds($seconds)->format('Y-m-d H:i:s'))
+        foreach (Company::scope(DB::table(ChatbotAiQueue::TABLE), 'page_id', null, 'id')->whereIn('status', ['pending', 'sending'])->where('created_at', '<=', now()->subSeconds($seconds)->format('Y-m-d H:i:s'))
             ->groupBy('page_id')->selectRaw('page_id, COUNT(*) AS n, MIN(created_at) AS since')->get() as $r) {
             $id = (string) $r->page_id;
             if (BotcakeMock::isTestId($id)) continue;
@@ -665,7 +695,7 @@ class ProblemsPanel
         if (!Schema::hasTable('macro_output')) return null;
         $page = DB::getQueryGrammar()->wrap('PAGE');
         $out = [];
-        foreach (DB::table('macro_output')->where('ts_date', '>=', now('Asia/Manila')->subDays(self::ORDER_DAYS - 1)->toDateString())
+        foreach (Company::scope(DB::table('macro_output'), 'PAGE')->where('ts_date', '>=', now('Asia/Manila')->subDays(self::ORDER_DAYS - 1)->toDateString())
             ->whereNotNull('PAGE')->selectRaw("$page AS page")->groupBy('PAGE')->pluck('page') as $name) {
             $out[$this->settings->pageKey((string) $name)] = true;
         }
@@ -682,7 +712,7 @@ class ProblemsPanel
     {
         if (!Schema::hasTable('ads_manager_reports')) return null;
         $out = [];
-        foreach (DB::table('ads_manager_reports')->where('day', '>=', now('Asia/Manila')->subDays(self::AD_DAYS - 1)->toDateString())
+        foreach (Company::scope(DB::table('ads_manager_reports'), 'page_name')->where('day', '>=', now('Asia/Manila')->subDays(self::AD_DAYS - 1)->toDateString())
             ->whereNotNull('page_name')->groupBy('page_name')->havingRaw('SUM(amount_spent_php) > 0')->pluck('page_name') as $name) {
             $out[$this->settings->pageKey((string) $name)] = true;
         }

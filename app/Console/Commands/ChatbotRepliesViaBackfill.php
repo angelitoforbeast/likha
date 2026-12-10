@@ -2,7 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\RunsForCompany;
 use App\Services\Chatbot\ChatbotProvider;
+use App\Support\Company;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -16,6 +18,9 @@ use Illuminate\Support\Facades\Schema;
  */
 class ChatbotRepliesViaBackfill extends Command
 {
+    // Spec 368b: --company runs it as that company (its pages' replies only; without it the server's default company).
+    use RunsForCompany;
+
     protected $signature = 'chatbot:replies-via-backfill {--apply : Write the values (default: dry run, counts only)}';
 
     protected $description = 'Fill chatbot_replies.via on old sends from their tags or the stored provider answer';
@@ -30,7 +35,7 @@ class ChatbotRepliesViaBackfill extends Command
         $hasRaw = Schema::hasColumn('chatbot_replies', 'raw');
         $counts = [ChatbotProvider::BOTCAKE => 0, ChatbotProvider::FORBEAST => 0, 'unsure' => 0];
 
-        DB::table('chatbot_replies')->whereNull('via')->whereIn('kind', ['send', 'manual'])
+        Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->whereNull('via')->whereIn('kind', ['send', 'manual'])
             ->select(array_merge(['id'], $hasTags ? ['tags'] : [], $hasRaw ? ['raw'] : []))
             ->chunkById(1000, function ($rows) use (&$counts) {
                 $set = [ChatbotProvider::BOTCAKE => [], ChatbotProvider::FORBEAST => []];

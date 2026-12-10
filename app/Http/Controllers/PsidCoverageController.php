@@ -80,7 +80,8 @@ class PsidCoverageController extends Controller
     {
         $empty = "(mo.botcake_psid IS NULL OR mo.botcake_psid = '')";
 
-        return DB::table('macro_output as mo')
+        // Spec 368b: the signed-in user's company's pages only.
+        return \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE')
             ->whereBetween('mo.ts_date', [$from, $to])
             ->whereNotNull('mo.PAGE')
             ->selectRaw($this->pageExpr() . ' AS page_key')
@@ -209,6 +210,7 @@ class PsidCoverageController extends Controller
         [$from, $to] = $this->range($request);
 
         $pageName = preg_replace('/\s+/u', ' ', trim((string) $request->query('page_name', '')));
+        \App\Support\Company::ensurePage($pageName); // spec 368b: another company's page is 404
         $jnt      = in_array($request->query('jnt'), self::JNT, true) ? $request->query('jnt') : 'all';
         $reason   = in_array($request->query('reason'), self::REASONS, true) ? $request->query('reason') : 'all';
         $psid     = in_array($request->query('psid'), self::PSID, true) ? $request->query('psid') : 'all';

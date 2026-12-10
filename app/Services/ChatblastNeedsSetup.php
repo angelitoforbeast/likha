@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\BotcakeMessage;
+use App\Support\Company;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
@@ -124,21 +125,21 @@ class ChatblastNeedsSetup
     {
         $last = $this->cached();
         if ($this->fresh($last)) return $last['data'];
-        if (Cache::has(self::FAILED)) return $last['data'] ?? null;
+        if (Cache::has(self::FAILED . Company::cacheSuffix())) return $last['data'] ?? null;
 
-        $lock = Cache::lock(self::LOCK, self::LOCK_SECONDS);
+        $lock = Cache::lock(self::LOCK . Company::cacheSuffix(), self::LOCK_SECONDS);
         if ($lock->get()) {
             try {
                 // Maaaring natapos ng iba ang pagbuo bago nakuha ang lock na ito.
                 $now = $this->cached();
                 if ($this->fresh($now)) return $now['data'];
                 $data = $this->build();
-                Cache::put(self::CACHE, ['v' => self::VERSION, 'at' => now()->getTimestamp(), 'data' => $data], self::KEEP);
+                Cache::put(self::CACHE . Company::cacheSuffix(), ['v' => self::VERSION, 'at' => now()->getTimestamp(), 'data' => $data], self::KEEP);
 
                 return $data;
             } catch (Throwable $e) {
                 report($e);
-                Cache::put(self::FAILED, 1, self::TTL);
+                Cache::put(self::FAILED . Company::cacheSuffix(), 1, self::TTL);
 
                 return $last['data'] ?? null;
             } finally {
@@ -158,7 +159,7 @@ class ChatblastNeedsSetup
     /** @return array{v: int, at: int, data: array}|null ang nasa cache, kung ganito ang anyo */
     private function cached(): ?array
     {
-        $c = Cache::get(self::CACHE);
+        $c = Cache::get(self::CACHE . Company::cacheSuffix()); // spec 368b: per company (today's key for the default)
 
         return is_array($c) && ($c['v'] ?? null) === self::VERSION && is_int($c['at'] ?? null)
             && is_array($c['data'] ?? null) && array_key_exists('box', $c['data']) ? $c : null;
@@ -181,7 +182,9 @@ class ChatblastNeedsSetup
         };
 
         $rows = [];
-        foreach (BotcakeMessage::where('created_at', '>=', $from['d3'])->whereIn('status', self::STATUSES)->where('is_test', false)
+        // Spec 368b: the rows of the current company's pages (no clause with one company); the cache is per company (data()).
+        $own = fn ($q) => Company::scope($q, 'page_name');
+        foreach ($own(BotcakeMessage::where('created_at', '>=', $from['d3']))->whereIn('status', self::STATUSES)->where('is_test', false)
             ->where(fn ($q) => $q->where('status', '!=', 'failed')->orWhereNull('reason')->orWhereNot($candidate))
             ->selectRaw('page_name, status, reason, COUNT(*) AS n, MAX(created_at) AS latest')->groupBy('page_name', 'status', 'reason')->get() as $r) {
             $rows[] = ['page_name' => (string) $r->page_name, 'status' => (string) $r->status, 'reason' => (string) $r->reason, 'n' => (int) $r->n, 'latest' => $r->latest];
@@ -230,7 +233,7 @@ class ChatblastNeedsSetup
         // Ang naipadala at ang hindi tiyak: isang query para sa tatlong saklaw.
         $lastSent = [];
         $sum = 'SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END)';
-        foreach (BotcakeMessage::where('created_at', '>=', $from['d3'])->where('is_test', false)->whereIn('status', ['sent', 'unknown'])
+        foreach ($own(BotcakeMessage::where('created_at', '>=', $from['d3']))->where('is_test', false)->whereIn('status', ['sent', 'unknown'])
             ->selectRaw("page_name, status, COUNT(*) AS d3, $sum AS d1, $sum AS h1, MAX(sent_at) AS last_sent", [$from['d1'], $from['h1']])
             ->groupBy('page_name', 'status')->get() as $r) {
             $pk = $this->settings->pageKey((string) $r->page_name);
@@ -312,7 +315,7 @@ class ChatblastNeedsSetup
     {
         $id = 0;
         do {
-            $chunk = BotcakeMessage::where('status', $status)->where('is_test', false)->where('created_at', '>=', $since)
+            $chunk = Company::scope(BotcakeMessage::where('status', $status), 'page_name')->where('is_test', false)->where('created_at', '>=', $since)
                 ->when($id > 0, fn ($q) => $q->where(fn ($q) => $q->where('created_at', '>', $since)->orWhere('id', '>', $id)))
                 ->orderBy('created_at')->orderBy('id')->limit(self::CHUNK)
                 ->get(['id', 'page_name', 'reason', 'steps', 'created_at', 'updated_at']);

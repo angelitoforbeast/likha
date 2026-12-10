@@ -173,8 +173,9 @@ class BotcakeChatController extends Controller
 
         if (!$this->isDuplicate($f)) {
             $chat = BotcakeChat::create($f + ['page_name' => $pageName, 'payload' => $payload, 'received_at' => now()]);
-            // Ang sequence, Results at takbo ng flow: iisang daan kasama ng Forbeast Gateway.
-            if (!$standby) ChatbotInbound::afterStore($chat, $pageName);
+            // Ang sequence, Results at takbo ng flow: iisang daan kasama ng Forbeast Gateway. Spec 368b: the chat carries no
+            // user, so this work (and every job it queues) runs as the page's company.
+            if (!$standby) \App\Support\Company::as(\App\Support\Company::ofPage($pageName), fn () => ChatbotInbound::afterStore($chat, $pageName));
         }
 
         return response()->json(['ok' => true]);

@@ -14,6 +14,7 @@ use App\Services\ChatblastSender;
 use App\Services\PageSettings;
 use App\Support\ChatblastReason;
 use App\Support\NavAccess;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -101,7 +102,7 @@ class ChatblastController extends Controller
             'view'      => $view,
             'campaigns' => ChatblastCampaign::orderBy('id')->get(['kind', 'name', 'active']),
             'statuses'  => self::STATUSES,
-            'pages'     => BotcakeMessage::query()->distinct()->orderBy('page_name')->pluck('page_name')->all(),
+            'pages'     => Company::scope(BotcakeMessage::query(), 'page_name')->distinct()->orderBy('page_name')->pluck('page_name')->all(), // spec 368b: the company's pages
             'today'     => Carbon::now('Asia/Manila')->toDateString(),
             // Walang tumatakbong J&T track-sync dito: ang Delivering ay ayon sa status ng upload (paalala sa To send).
             'jntOff'    => $view === 'send' && !\App\Services\Jnt\JntAutoTrackSync::active(),
@@ -181,6 +182,7 @@ class ChatblastController extends Controller
         $this->checkAccess();
 
         $m = BotcakeMessage::findOrFail($id);
+        Company::ensurePage($m->page_name); // spec 368b: another company's row is not found
         $names = User::whereIn('id', array_filter([$m->created_by, $m->sent_by]))->pluck('name', 'id');
         $at = fn ($t) => $t?->timezone('Asia/Manila')->format('Y-m-d H:i:s');
 
@@ -306,6 +308,7 @@ class ChatblastController extends Controller
         $page = $this->str($request, 'page');
         $q    = BotcakeCustomerMatcher::normName($this->str($request, 'q', 100));
         if ($page === '' || mb_strlen($q) < 2) return response()->json(['customers' => []]);
+        Company::ensurePage($page); // spec 368b
 
         $rows = $this->pageCustomers($page)->where('name_key', 'like', addcslashes($q, '%_\\') . '%')->orderBy('fb_name')->limit(20)->get(['id', 'fb_name', 'psid']);
 
@@ -320,6 +323,7 @@ class ChatblastController extends Controller
     {
         $this->checkAccess();
         $page = $this->str($request, 'page');
+        if ($page !== '') Company::ensurePage($page); // spec 368b
         $customer = $page === '' ? null : $this->pageCustomers($page)->whereKey((int) $this->str($request, 'customer_id', 20))->first();
         if (!$customer) return response()->json(['error' => 'No such customer on this page.'], 422);
 
@@ -349,7 +353,8 @@ class ChatblastController extends Controller
      */
     private function sendable(Request $request)
     {
-        $q = BotcakeMessage::where('status', 'ready')->where('is_test', false)->whereNotIn('kind', ChatblastCampaign::where('active', false)->pluck('kind'));
+        // Spec 368b: the company's pages only (its own sequences: BelongsToCompany).
+        $q = Company::scope(BotcakeMessage::where('status', 'ready'), 'page_name')->where('is_test', false)->whereNotIn('kind', ChatblastCampaign::where('active', false)->pluck('kind'));
         if (($page = $this->str($request, 'page')) !== '') $q->where('page_name', $page);
         if (($kind = $this->str($request, 'kind', 30)) !== '') $q->where('kind', $kind);
 
@@ -387,7 +392,7 @@ class ChatblastController extends Controller
      */
     private function filtered(Request $request, bool $withStatus)
     {
-        $q = BotcakeMessage::whereIn('status', self::TO_SEND)->where('is_test', false);
+        $q = Company::scope(BotcakeMessage::whereIn('status', self::TO_SEND), 'page_name')->where('is_test', false); // spec 368b
 
         if (($page = $this->str($request, 'page')) !== '') $q->where('page_name', $page);
         if (($kind = $this->str($request, 'kind', 30)) !== '') $q->where('kind', $kind);
@@ -404,8 +409,8 @@ class ChatblastController extends Controller
     {
         return [
             'paused' => $this->sender->paused(),
-            'queued' => BotcakeMessage::whereIn('status', ['queued', 'sending'])->count(),
-            'sent'   => BotcakeMessage::where('status', 'sent')->where('sent_at', '>=', now()->subHour())->count(),
+            'queued' => Company::scope(BotcakeMessage::whereIn('status', ['queued', 'sending']), 'page_name')->count(), // spec 368b: the company's pages
+            'sent'   => Company::scope(BotcakeMessage::where('status', 'sent'), 'page_name')->where('sent_at', '>=', now()->subHour())->count(),
             'build'  => ChatblastBuildJob::run(), // ang huling "Refresh now" (queued, running, done, failed, busy, stopped)
             'refresh' => $this->chatblast->refreshState(), // "Updated HH:MM · next refresh HH:MM"
         ];

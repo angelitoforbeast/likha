@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\RunsForCompany;
 use App\Jobs\HandleGatewayEvent;
 use App\Models\BotcakeChat;
 use App\Services\Chatbot\GatewayProvider;
@@ -9,6 +10,7 @@ use App\Services\Chatbot\Gateways;
 use App\Services\Chatbot\MessagingProvider;
 use App\Services\Chatbot\RealSendTime;
 use App\Services\Chatbot\SendStatus;
+use App\Support\Company;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -23,6 +25,9 @@ use Throwable;
  */
 class ChatbotHealSendConfirmations extends Command
 {
+    // Spec 368b: --company runs it as that company (its pages' replies only; without it the server's default company).
+    use RunsForCompany;
+
     protected $signature = 'chatbot:heal-send-confirmations {--hours=24 : How far back, by sent_at (1-48)} {--apply : Ask the gateway and write; without it only the counts}
         {--sleep-ms=500 : Pause between gateway calls (they share the API limit with live sends)}';
     protected $description = 'One-off: fill the confirmation of unconfirmed gateway replies by asking the gateway for each send by client_ref (dry run by default)';
@@ -34,7 +39,7 @@ class ChatbotHealSendConfirmations extends Command
             return self::SUCCESS;
         }
         $hours = max(1, min(48, (int) $this->option('hours')));
-        $rows = DB::table('chatbot_replies')->whereIn('via', Gateways::ALL)->whereIn('kind', ['send', 'manual'])->where('status', 'sent')
+        $rows = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->whereIn('via', Gateways::ALL)->whereIn('kind', ['send', 'manual'])->where('status', 'sent')
             ->whereBetween('http', [200, 299])->whereNull('confirmed_status')->whereNotNull('client_ref')->where('client_ref', '!=', '')
             ->where('sent_at', '>=', now()->subHours($hours)->format('Y-m-d H:i:s'))->orderBy('id')
             ->get(['id', 'page_id', 'psid', 'content', 'client_ref', 'via']);

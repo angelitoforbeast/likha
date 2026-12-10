@@ -3,6 +3,7 @@
 namespace App\Services\Chatbot;
 
 use App\Models\ChatbotReply;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -25,9 +26,15 @@ class SendStatus
      */
     public const NOT_YET = 'send_status_not_yet';
 
-    /** @return string ang bibilangin: send_status, send_status_repeat, send_status_unknown o send_status_bad; o NOT_YET */
+    /**
+     * @return string ang bibilangin: send_status, send_status_repeat, send_status_unknown o send_status_bad; o NOT_YET
+     * Spec 368b: handled as the company of the reply's page (its settings and keys for the failover and the watch); with
+     * one company that is the current company and nothing changes.
+     */
     public function receive(array $e): string
     {
+        $co = Company::ofPageId((string) $e['page_id']);
+        if ($co !== Company::current()) return Company::as($co, fn () => $this->receive($e));
         $s = $e['send'];
         if (!ChatbotReply::hasConfirm() || !ctype_digit((string) $e['page_id'])) return 'send_status_unknown';
         if (!in_array($s['status'], self::STATUSES, true)) return 'send_status_bad';

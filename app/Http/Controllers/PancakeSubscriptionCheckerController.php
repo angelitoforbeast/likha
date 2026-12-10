@@ -35,7 +35,8 @@ class PancakeSubscriptionCheckerController extends Controller
          * Required fields: day (Y-m-d), page_name, purchases
          * Sum purchases per page within [from, to]
          */
-        $adsRows = AdsManagerReport::query()
+        // Spec 368b: the signed-in user's company's pages only (ads and orders).
+        $adsRows = \App\Support\Company::scope(AdsManagerReport::query(), 'page_name')
             ->select(['day', 'page_name', 'purchases'])
             ->whereBetween('day', [$from, $to])
             ->get();
@@ -54,7 +55,7 @@ class PancakeSubscriptionCheckerController extends Controller
          * TIMESTAMP format: "H:i d-m-Y"
          * OR-like per day sa period
          */
-        $ordersRows = MacroOutput::query()
+        $ordersRows = \App\Support\Company::scope(MacroOutput::query(), 'PAGE')
             ->select(['TIMESTAMP', 'PAGE'])
             ->when(count($datesDMY) > 0, function ($q) use ($datesDMY) {
                 $q->where(function ($qq) use ($datesDMY) {

@@ -7,6 +7,7 @@ use App\Models\PageSetting;
 use App\Models\User;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -33,9 +34,19 @@ use Illuminate\Support\Facades\Schema;
  * Every read that the one-Page filter (page_id) limits is limited by the list instead: the day pieces, the orders and
  * the unsubscribes. The key is added only when a list is present, so every existing key (staff, whole-site) is the same
  * as before. A set with a list never builds pieces without it.
+ *
+ * Spec 368b: every read keeps the current company's pages (Company::scope; no clause with one company), the copies, the
+ * wanted list and the reports are per company (key(): today's keys for the default company), and the warm runs each
+ * company on this server.
  */
 class ChatbotResults
 {
+    /** Spec 368b: a cache key of the current company (unchanged for the default company). */
+    private static function key(string $k): string
+    {
+        return $k . Company::cacheSuffix();
+    }
+
     public const CACHE_SECONDS = 300;
     /** Ang default na view ay binubuo ulit kapag ganito na katanda ang kopya. */
     public const DEFAULT_STALE_SECONDS = 900;
@@ -156,7 +167,7 @@ class ChatbotResults
     /** Ang naitabing kopya ng hiling (lahat ng sakop ng output()), o null. @return array{built_at: string, out: array}|null */
     public function stored(array $in): ?array
     {
-        $copy = Cache::get(self::COPY . self::requestId($in));
+        $copy = Cache::get(self::key(self::COPY) . self::requestId($in));
 
         return is_array($copy) && isset($copy['built_at'], $copy['out']) ? $copy : null;
     }
@@ -195,7 +206,7 @@ class ChatbotResults
     public function wantIfRoom(array $in, callable $claimNew, float $waitSeconds, int $room = self::WANTED_MAX): string
     {
         $room = min($room, self::WANTED_MAX);
-        $lock = Cache::lock(self::WANTED_LOCK, 10);
+        $lock = Cache::lock(self::key(self::WANTED_LOCK), 10);
         $until = microtime(true) + max(0.0, $waitSeconds);
         while (!$lock->get()) {
             $left = $until - microtime(true);
@@ -209,7 +220,7 @@ class ChatbotResults
             if (count($list) >= $room) return 'full';
             if (!$claimNew()) return 'capped';
             $list[$id] = ['in' => self::request($in), 'at' => now()->getTimestamp()];
-            Cache::put(self::WANTED, $list, self::COPY_KEEP_SECONDS);
+            Cache::put(self::key(self::WANTED), $list, self::COPY_KEEP_SECONDS);
 
             return 'added';
         } finally {
@@ -220,7 +231,7 @@ class ChatbotResults
     /** @return array<string, array{in: array, at: int}> */
     public function wanted(): array
     {
-        $list = Cache::get(self::WANTED);
+        $list = Cache::get(self::key(self::WANTED));
 
         return is_array($list) ? $list : [];
     }
@@ -228,9 +239,9 @@ class ChatbotResults
     /** Ang pagbago ng wanted sa ilalim ng maikling lock (sabay ang page at ang warm); kapag hindi makuha, isinusulat pa rin. */
     private function editWanted(callable $edit): void
     {
-        $write = fn () => Cache::put(self::WANTED, $edit($this->wanted()), self::COPY_KEEP_SECONDS);
+        $write = fn () => Cache::put(self::key(self::WANTED), $edit($this->wanted()), self::COPY_KEEP_SECONDS);
         try {
-            Cache::lock(self::WANTED_LOCK, 10)->block(3, $write);
+            Cache::lock(self::key(self::WANTED_LOCK), 10)->block(3, $write);
         } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
             $write();
         }
@@ -242,7 +253,7 @@ class ChatbotResults
         $f = self::filters($in);
         $c = self::compareFrom($in);
         $copy = ['built_at' => now()->toIso8601String(), 'out' => $this->build($f) + ['compare' => $c ? $this->compareBuild($f, ...$c) : null]];
-        Cache::put(self::COPY . self::requestId($in), $copy, $default ? self::DEFAULT_KEEP_SECONDS : self::COPY_KEEP_SECONDS);
+        Cache::put(self::key(self::COPY) . self::requestId($in), $copy, $default ? self::DEFAULT_KEEP_SECONDS : self::COPY_KEEP_SECONDS);
 
         return $copy;
     }
@@ -275,6 +286,23 @@ class ChatbotResults
     {
         $budget ??= self::WARM_SECONDS;
         $t0 = microtime(true);
+        $out = ['built' => [], 'failed' => [], 'dropped' => 0, 'pieces' => 0, 'pending' => []];
+        foreach (Company::served() as $co) {
+            // Spec 368b: each company on this server in turn, within the same run time (each always builds at least one piece).
+            $r = Company::as($co, fn () => $this->warmCompany($t0, $budget));
+            $tag = Company::isDefault($co) ? '' : $co . ' ';
+            foreach ($r['built'] as [$label, $secs]) $out['built'][] = [$tag . $label, $secs];
+            foreach (['failed', 'pending'] as $k) foreach ($r[$k] as $label) $out[$k][] = $tag . $label;
+            $out['dropped'] += $r['dropped'];
+            $out['pieces'] += $r['pieces'];
+        }
+
+        return $out;
+    }
+
+    /** One company's warm (warm() runs it as each company on this server). */
+    private function warmCompany(float $t0, int $budget): array
+    {
         $r = ['built' => [], 'failed' => [], 'dropped' => 0, 'pieces' => 0, 'pending' => []];
         $stop = false;
         // true: tapos na ang hiling (may kopya o pumalya); false: may bahagi pang kulang (lampas na sa oras ng takbo).
@@ -363,7 +391,7 @@ class ChatbotResults
     public function report(array $f): array
     {
         // v3: mula sa mga bahagi ng araw (spec 278-2); ang lumang cache ay hindi na binabasa pagka-deploy.
-        return Cache::remember('chatbot-results:v3:' . md5(json_encode($f)), self::CACHE_SECONDS, fn () => $this->build($f));
+        return Cache::remember(self::key('chatbot-results:v3:' . md5(json_encode($f))), self::CACHE_SECONDS, fn () => $this->build($f));
     }
 
     /**
@@ -574,7 +602,7 @@ class ChatbotResults
      */
     private function orders(array $f, Carbon $start, Carbon $end): Collection
     {
-        return DB::table('chatbot_events')->where('type', 'order')->where('created_at', '>=', $start)->where('created_at', '<', $end)
+        return Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('type', 'order')->where('created_at', '>=', $start)->where('created_at', '<', $end)
             ->tap(fn ($q) => self::byPages($q, $f))
             ->orderBy('id')->get(['id', 'page_id', 'psid', 'flow_id', 'created_at', 'detail'])
             ->map(function ($o) {
@@ -760,10 +788,10 @@ class ChatbotResults
 
         $unsub = [];
         if (Schema::hasTable('chatbot_sequence_subscriptions')) {
-            $subs = DB::table('chatbot_sequence_subscriptions')->where('status', 'unsubscribed')->where('updated_at', '>=', $start)->where('updated_at', '<', $end)
+            $subs = Company::scope(DB::table('chatbot_sequence_subscriptions'), 'page_id', null, 'id')->where('status', 'unsubscribed')->where('updated_at', '>=', $start)->where('updated_at', '<', $end)
                 ->tap(fn ($q) => self::byPages($q, $f))->limit(50000)->get(['sequence_id', 'page_id', 'psid', 'updated_at']);
             foreach ($subs->chunk(1000) as $chunk) {
-                $sent = DB::table('chatbot_replies')->whereIn('psid', $chunk->pluck('psid')->unique()->values()->all())->whereNotNull('sequence_id')
+                $sent = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->whereIn('psid', $chunk->pluck('psid')->unique()->values()->all())->whereNotNull('sequence_id')
                     ->where('sent_at', '>=', $start->copy()->subDays(self::MAX_DAYS))->where('sent_at', '<', $end)
                     ->orderBy('sent_at')->get(['page_id', 'psid', 'sequence_id', 'sequence_step', 'sent_at'])
                     ->groupBy(fn ($r) => $r->page_id . ':' . $r->psid . ':' . $r->sequence_id);
@@ -852,7 +880,7 @@ class ChatbotResults
      */
     public function compare(array $f, string $kind, int $a, int $b): array
     {
-        return Cache::remember('chatbot-results-compare:v3:' . md5(json_encode([$f, $kind, $a, $b])), self::CACHE_SECONDS, fn () => $this->compareBuild($f, $kind, $a, $b));
+        return Cache::remember(self::key('chatbot-results-compare:v3:' . md5(json_encode([$f, $kind, $a, $b]))), self::CACHE_SECONDS, fn () => $this->compareBuild($f, $kind, $a, $b));
     }
 
     private function compareBuild(array $f, string $kind, int $a, int $b): array
@@ -914,7 +942,7 @@ class ChatbotResults
 
         $candidates = collect();
         foreach ($orders->pluck('psid')->map(fn ($p) => (string) $p)->unique()->chunk(1000) as $chunk) {
-            $candidates = $candidates->concat(DB::table('macro_output')->whereIn('botcake_psid', $chunk->values()->all())
+            $candidates = $candidates->concat(Company::scope(DB::table('macro_output'), 'PAGE')->whereIn('botcake_psid', $chunk->values()->all())
                 ->where('ts_date', '>=', $from)->where('ts_date', '<', $to)->get(['id', 'PAGE', 'botcake_psid', 'waybill', 'ts_date']));
         }
         $byPsid = $candidates->groupBy(fn ($m) => (string) $m->botcake_psid);
