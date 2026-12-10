@@ -18,7 +18,7 @@ class Specials
     public const OWN = ['app_settings', 'model_has_roles', 'model_has_permissions', 'role_has_permissions'];
 
     /** List settings whose user ids are joined (plan 3.2 rows 4 and 5). */
-    public const UNION_KEYS = ['ai_checker_allowed_user_ids', 'site_read.actors'];
+    public const UNION_KEYS = ['ai_checker_allowed_user_ids', \App\Services\SiteRead\SiteReadActors::KEY];
 
     public function __construct(private Context $ctx, private Copier $copier)
     {
@@ -91,6 +91,11 @@ class Specials
                 continue;
             }
             if (in_array($key, self::UNION_KEYS, true)) {
+                // the read API is turned on by hand only (spec 357): with no row here the move adds none
+                if ($key === \App\Services\SiteRead\SiteReadActors::KEY && !array_key_exists($key, $target)) {
+                    $notes[] = "app_settings $key is not on this server: the moved users' read access is not added (turn it on by hand)";
+                    continue;
+                }
                 $writes[] = [$key, $this->union($key, $target[$key] ?? null, $value), 'union'];
                 continue;
             }

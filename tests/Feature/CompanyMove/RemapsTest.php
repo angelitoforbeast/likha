@@ -59,6 +59,18 @@ class RemapsTest extends MoveTestCase
         $this->assertSame([3, 4], $nav); // the template's nav links are the same on both servers: the target's own ids
     }
 
+    public function test_the_move_never_turns_the_read_api_on(): void
+    {
+        $this->base();
+        $this->setting($this->src(), \App\Services\SiteRead\SiteReadActors::KEY, 'gw:1');
+
+        $plan = $this->moveOutput(['--plan' => true]);
+        $this->all();
+
+        $this->assertStringContainsString('is not on this server: the moved users\' read access is not added', $plan);
+        $this->assertNull($this->targetValue(\App\Services\SiteRead\SiteReadActors::KEY));
+    }
+
     public function test_S_372_D_identical_shared_rows_are_reused_and_different_ones_get_the_company_suffix(): void
     {
         $this->base();
