@@ -248,6 +248,7 @@ class JntLabelsAheadTest extends TestCase
     public function test_a_booking_with_a_mailno_queues_the_label_job_on_jnt_label(): void
     {
         Queue::fake();
+        config(['jnt.labels.after_booking' => true]); // S-367.A: a site with a jnt-label worker (Likha)
         $id = $this->shipment();
 
         (new CreateJntOrder($id))->handle();
@@ -257,6 +258,28 @@ class JntLabelsAheadTest extends TestCase
         Queue::assertPushedOn('jnt-label', FetchJntLabel::class, fn (FetchJntLabel $job) => $job->mailno === $mailno
             && $job->page === self::PAGE && $job->shipmentId === $id);
         $this->assertCount(1, $this->creates);
+    }
+
+    // ---- S-367.A: the label job after booking is a setting (jnt.labels.after_booking) ----
+
+    public function test_S_367_A_with_labels_after_booking_off_the_waybill_is_booked_without_a_label_job(): void
+    {
+        Queue::fake();
+        config(['jnt.labels.after_booking' => false]); // a site without a jnt-label worker (Incepxion)
+        $id = $this->shipment();
+
+        (new CreateJntOrder($id))->handle();
+
+        $this->assertNotSame('', (string) DB::table('jnt_shipments')->where('id', $id)->value('mailno'));
+        Queue::assertNotPushed(FetchJntLabel::class);
+        $this->assertCount(1, $this->creates);
+    }
+
+    public function test_S_367_A_labels_after_booking_is_off_without_its_env_line_and_on_with_true(): void
+    {
+        $this->assertFalse(JntConfigFile::read([])['labels']['after_booking']);
+        $this->assertFalse(JntConfigFile::read(['JNT_LABEL_AFTER_BOOKING' => 'false'])['labels']['after_booking']);
+        $this->assertTrue(JntConfigFile::read(['JNT_LABEL_AFTER_BOOKING' => 'true'])['labels']['after_booking']);
     }
 
     public function test_a_failed_booking_queues_no_label_job(): void

@@ -26,7 +26,10 @@ return [
     // Waybill labels kept on the local disk (spec 269): printing stitches them instead of fetching each one again.
     // J&T label calls run `batch` at a time per worker, and never more than `max_concurrent` at once across all
     // workers (a shared cache limiter). Stored labels older than `keep_days` are pruned daily (jnt:prune-labels).
+    // `after_booking` (spec 367): queue FetchJntLabel right after each booking. Turn it on only on a server with a
+    // `jnt-label` worker (Likha: JNT_LABEL_AFTER_BOOKING=true); off, a print run still fetches its missing labels itself.
     'labels' => [
+        'after_booking'  => (bool) env('JNT_LABEL_AFTER_BOOKING', false),
         'batch'          => (int) env('JNT_LABEL_BATCH', 10),
         'max_concurrent' => (int) env('JNT_LABEL_MAX_CONCURRENT', 20),
         'keep_days'      => (int) env('JNT_LABEL_KEEP_DAYS', 14),

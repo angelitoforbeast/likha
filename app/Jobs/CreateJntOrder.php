@@ -226,8 +226,9 @@ class CreateJntOrder implements ShouldQueue
             }
         });
 
-        // Spec 269: the label is fetched and kept now, so printing only stitches it.
-        if ($booked) {
+        // Spec 269: the label is fetched and kept now, so printing only stitches it. Spec 367: only on a server with a
+        // jnt-label worker (config jnt.labels.after_booking, off by default).
+        if ($booked && config('jnt.labels.after_booking', false)) {
             $this->queueLabel((string) $mailno, $page);
         }
 
