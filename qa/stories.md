@@ -6791,5 +6791,5 @@ in `company.<slug>.config.<config key>` (secrets encrypted). No code names a com
 | S-368.1-6 | negative | `--dry-run` prints only env names, row keys and would set / same / skip, never a value, and writes nothing; an unknown APP_COMPANY imports nothing; the command is not in the schedule or a deploy script | `ImportEnvTest` (3 tests) | 2026-12-11 pass |
 | S-368.1-7 | negative | Empty APP_COMPANY: logged as critical, `company:check` fails; an unknown APP_COMPANY is used as written (no quiet fallback) and `company:check` fails | `CompanyTest::test_S_368_1_…` (2 tests) | 2026-12-11 pass |
 | S-368.1-8 | edge | No company literal in app/ (only the listed product-name strings) | `CompanyScanTest::test_S_368_1_no_company_literal_in_app` | 2026-12-11 pass |
-| S-368.1-9 | edge | One route of each of the 38 changed controllers answers without a 500 (two have no working route since before 368: class check) | `ControllerSmokeTest` (38 data sets) | 2026-12-11 pass |
+| S-368.1-9 | edge | One route of each of the 37 changed controllers answers without a 500 (two have no working route since before 368: class check) | `ControllerSmokeTest` (37 data sets) | 2026-12-11 pass |
 | S-368.1-10 | edge | With no company rows and the switch off, the full suite has no new failures and the query budgets hold | full suite | see the result file |

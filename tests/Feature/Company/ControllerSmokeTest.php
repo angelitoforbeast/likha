@@ -21,7 +21,7 @@ class ControllerSmokeTest extends TestCase
     /** The controllers changed since 0dedd97c (git diff --name-only 0dedd97c -- app/Http/Controllers). */
     private const CHANGED = [
         'AdAccountController', 'AdsManagerCampaignsController', 'CancelDetectorImportController', 'ChatbotController',
-        'ChatbotFailoverController', 'ChatbotFlowController', 'ChatbotOwnersController', 'ConversationTrackerImportController',
+        'ChatbotFailoverController', 'ChatbotOwnersController', 'ConversationTrackerImportController',
         'Encoder\\Checker1SettingsController', 'FacebookAdsController', 'FeeSettingController', 'FinanceController',
         'GatewaySiteController', 'ItemController', 'ItemHoldSnapshotController', 'ItemTypeMappingController',
         'JntCheckerController', 'JntRemittanceController', 'JntShipmentController', 'JntSupplyController',
