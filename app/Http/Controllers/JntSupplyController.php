@@ -1437,14 +1437,16 @@ class JntSupplyController extends Controller
     {
         $this->ensureCeo();
 
-        $excluded = SupplyExcludedPage::orderBy('page_name')->get();
+        // Spec 368b: the user's company's pages only (supply_excluded_pages has no company column: by page; one company: no clause).
+        $co = \App\Support\Company::current();
+        $excluded = \App\Support\Company::scope(SupplyExcludedPage::query(), 'page_name', $co)->orderBy('page_name')->get();
 
         $driver  = DB::getDriverName();
         $pageCol = $driver === 'pgsql' ? '"PAGE"' : '`PAGE`';
 
         // Distinct pages from macro_output for the picker (recent 120 days)
         $since = Carbon::now('Asia/Manila')->subDays(120)->toDateString();
-        $pages = DB::table('macro_output')
+        $pages = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE', $co)
             ->where('ts_date', '>=', $since)
             ->selectRaw(($driver === 'pgsql'
                 ? "BTRIM(COALESCE({$pageCol}::text,'')) as page_name"
@@ -1470,6 +1472,8 @@ class JntSupplyController extends Controller
             'reason'    => 'nullable|string|max:255',
         ]);
 
+        \App\Support\Company::ensurePage(trim($validated['page_name'])); // spec 368b: another company's page is 404
+
         $row = SupplyExcludedPage::updateOrCreate(
             ['page_name' => trim($validated['page_name'])],
             ['reason'    => $validated['reason'] ?? null]
@@ -1483,6 +1487,7 @@ class JntSupplyController extends Controller
         $this->ensureCeo();
 
         $row = SupplyExcludedPage::findOrFail($id);
+        \App\Support\Company::ensurePage((string) $row->page_name); // spec 368b: another company's row is 404
         $row->delete();
 
         return response()->json(['success' => true]);

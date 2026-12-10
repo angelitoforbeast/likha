@@ -19,12 +19,13 @@ class JntHoldDownloadController extends Controller
      * but no matching record in from_jnts.
      * Always filtered to STATUS = 'PROCEED' only.
      */
-    private function holdBaseQuery(string $driver)
+    private function holdBaseQuery(string $driver, string $co)
     {
         $mo = self::MO_TABLE . ' as mo';
         $fj = self::FJ_TABLE . ' as fj';
 
-        return DB::table($mo)
+        // Spec 368b: only the orders of $co's pages (one company: no clause).
+        return \App\Support\Company::scope(DB::table($mo), 'mo.PAGE', $co)
             ->leftJoin($fj, 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
             ->whereNull('fj.' . self::FJ_WAYBILL_COL)
             ->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL")
@@ -153,7 +154,7 @@ class JntHoldDownloadController extends Controller
     public function index(Request $request)
     {
         $driver = DB::getDriverName();
-        $query  = $this->holdBaseQuery($driver);
+        $query  = $this->holdBaseQuery($driver, \App\Support\Company::current());
 
         [$rangeSta, $rangeEnd, $q, $page] = $this->applyFilters($query, $request, $driver);
 
@@ -162,7 +163,7 @@ class JntHoldDownloadController extends Controller
 
         // Pages dropdown — use a SEPARATE query with only date+search filters
         // (no page filter) so all pages always appear in the dropdown
-        $pagesQuery = $this->holdBaseQuery($driver);
+        $pagesQuery = $this->holdBaseQuery($driver, \App\Support\Company::current());
         $this->applyDateAndSearchOnly($pagesQuery, $request, $driver);
         $pages = $pagesQuery
             ->select('mo.PAGE')
@@ -208,7 +209,7 @@ class JntHoldDownloadController extends Controller
     public function export(Request $request)
     {
         $driver = DB::getDriverName();
-        $query  = $this->holdBaseQuery($driver);
+        $query  = $this->holdBaseQuery($driver, \App\Support\Company::current());
 
         [$rangeSta, $rangeEnd, $q, $page] = $this->applyFilters($query, $request, $driver);
 

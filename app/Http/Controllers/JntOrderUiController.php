@@ -7,6 +7,7 @@ use App\Models\JntBatchRun;
 use App\Models\JntShipment;
 use App\Models\PageJntMapping;
 use App\Services\Jnt\JntClient; // ✅ FIX: correct namespace
+use App\Support\Company;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
@@ -25,6 +26,8 @@ class JntOrderUiController extends Controller
 
     // ✅ Run only if explicitly provided
     $run = $runId ? JntBatchRun::query()->find((int)$runId) : null;
+    $co  = Company::current();
+    if ($run) $this->ownRun($run, $co); // spec 368b: another company's run is 404
 
     // ✅ Base date/page from request
     $date = $request->input('date') ?: now('Asia/Manila')->toDateString();
@@ -42,6 +45,8 @@ class JntOrderUiController extends Controller
     }
 
     // ✅ Date range (index-friendly for DATETIME ts_date)
+    if ($page !== '') Company::ensurePage($page); // spec 368b: another company's page is 404
+
     $dayStart = Carbon::parse($date, 'Asia/Manila')->startOfDay();
     $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();
 
@@ -195,8 +200,8 @@ class JntOrderUiController extends Controller
     }
 
     // ✅ Pages dropdown (broad)
-    $pages = Cache::remember("jnt_orders_pages_" . $date, 60, function () use ($dayStart, $dayEnd) {
-        return DB::table('macro_output')
+    $pages = Cache::remember("jnt_orders_pages_" . $date . Company::cacheSuffix($co), 60, function () use ($dayStart, $dayEnd, $co) {
+        return Company::scope(DB::table('macro_output'), 'PAGE', $co)
             ->whereBetween('ts_date', [$dayStart, $dayEnd])
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->select('PAGE')->distinct()
@@ -227,7 +232,7 @@ class JntOrderUiController extends Controller
      * - validate_1/validate_2/item_checker = 1
      * - required fields
      */
-    $eligibilityBase = DB::table('macro_output')
+    $eligibilityBase = Company::scope(DB::table('macro_output'), 'PAGE', $co)
         ->whereBetween('ts_date', [$dayStart, $dayEnd])
         ->whereNotNull('PAGE')->where('PAGE', '!=', '')
         ->where('STATUS', 'PROCEED')
@@ -422,7 +427,8 @@ class JntOrderUiController extends Controller
         $dayStart = Carbon::parse($date, 'Asia/Manila')->startOfDay();
         $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();
 
-        $pages = DB::table('macro_output')
+        // Spec 368b: the pages of the user's company only.
+        $pages = Company::scope(DB::table('macro_output'), 'PAGE')
             ->whereBetween('ts_date', [$dayStart, $dayEnd])
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->select('PAGE')->distinct()
@@ -466,6 +472,7 @@ class JntOrderUiController extends Controller
      */
     private function batchPage(string $date, string $page): array
     {
+    Company::ensurePage($page); // spec 368b: another company's page is 404
     // ✅ JNT Account mapping check — hard block if no account mapped
     $mapping = PageJntMapping::with('account')->where('page', $page)->first();
     if (!$mapping || !$mapping->account) {
@@ -613,6 +620,7 @@ class JntOrderUiController extends Controller
         if ($page === '') {
             return redirect()->back()->with('error', 'Page is required.');
         }
+        Company::ensurePage($page); // spec 368b
 
         $dayStart = Carbon::parse($date, 'Asia/Manila')->startOfDay();
         $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();
@@ -660,6 +668,7 @@ class JntOrderUiController extends Controller
     public function retryFailed(int $runId)
     {
         $run = JntBatchRun::query()->findOrFail($runId);
+        $this->ownRun($run, Company::current());
 
         // Get failed shipments only — success=0 and no mailno yet
         $failedIds = JntShipment::query()
@@ -695,6 +704,7 @@ class JntOrderUiController extends Controller
     public function status(Request $request, int $runId)
 {
     $run = JntBatchRun::query()->findOrFail($runId);
+    $this->ownRun($run, Company::current());
 
     $idsRaw = trim((string) $request->query('ids', ''));
     $ids = collect(explode(',', $idsRaw))
@@ -763,6 +773,7 @@ class JntOrderUiController extends Controller
     public function stop(int $runId)
     {
         $run = JntBatchRun::query()->findOrFail($runId);
+        $this->ownRun($run, Company::current());
         $run->status = 'stopped';
         $run->save();
 
@@ -773,6 +784,7 @@ class JntOrderUiController extends Controller
     public function debug(int $shipmentId)
     {
         $s = JntShipment::query()->findOrFail($shipmentId);
+        $this->ownShipment($s, Company::current());
 
         return response()->json([
             'id' => (int) $s->id,
@@ -791,6 +803,7 @@ class JntOrderUiController extends Controller
         ]);
 
         $shipment = JntShipment::query()->findOrFail((int) $request->shipment_id);
+        $this->ownShipment($shipment, Company::current());
 
         if (empty($shipment->mailno)) {
             return back()->with('error', 'No mailno yet. Create order first.');
@@ -819,12 +832,37 @@ class JntOrderUiController extends Controller
         ]);
     }
 
+    /**
+     * Spec 368b: 404 unless the run is $co's. A run's company is its page's (filters.page, written by batchPage; else
+     * the page of its first shipment). With one company nothing is read.
+     */
+    private function ownRun(JntBatchRun $run, string $co): void
+    {
+        if (Company::single()) return;
+        $filters = is_array($run->filters) ? $run->filters : (json_decode((string) $run->filters, true) ?: []);
+        $page = trim((string) ($filters['page'] ?? ''));
+        if ($page === '') {
+            $page = (string) DB::table('jnt_shipments as s')->join('macro_output as m', 'm.id', '=', 's.macro_output_id')
+                ->where('s.jnt_batch_run_id', $run->id)->orderBy('s.id')->value('m.PAGE');
+        }
+        if (Company::ofPage($page) !== $co) abort(404);
+    }
+
+    /** Spec 368b: 404 unless the shipment's order (macro_output row) is a page of $co. With one company nothing is read. */
+    private function ownShipment(JntShipment $s, string $co): void
+    {
+        if (Company::single()) return;
+        $page = (string) DB::table('macro_output')->where('id', (int) $s->macro_output_id)->value('PAGE');
+        if (Company::ofPage($page) !== $co) abort(404);
+    }
+
     // ✅ ZIP print for whole run
     public function printRunZip(Request $request, int $runId)
     {
         set_time_limit(0);
 
         $run = JntBatchRun::query()->findOrFail($runId);
+        $this->ownRun($run, Company::current());
 
         // must have mailno
         $hasAny = JntShipment::query()

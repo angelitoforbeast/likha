@@ -13,6 +13,7 @@ use App\Jobs\BuildJntWaybillBulkPrint;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Log;
+use App\Support\Company;
 
 class JntWaybillPrintController extends Controller
 {
@@ -29,12 +30,14 @@ class JntWaybillPrintController extends Controller
 
     $filterValue = trim((string) $request->input('filter_value',''));
 
-    $pages = DB::table('macro_output')
+    // Spec 368b: the user's company's pages and orders only (one company: no clause).
+    if ($filterBy === 'page' && $filterValue !== '') Company::ensurePage($filterValue);
+    $pages = Company::scope(DB::table('macro_output'), 'PAGE')
         ->where('ts_date', '>=', $start)->where('ts_date', '<', $end)
         ->whereNotNull('PAGE')->where('PAGE','!=','')
         ->distinct()->orderBy('PAGE')->pluck('PAGE')->values()->all();
 
-    $items = DB::table('macro_output')
+    $items = Company::scope(DB::table('macro_output'), 'PAGE')
         ->where('ts_date', '>=', $start)->where('ts_date', '<', $end)
         ->whereNotNull('ITEM_NAME')->where('ITEM_NAME','!=','')
         ->distinct()->orderBy('ITEM_NAME')->pluck('ITEM_NAME')->values()->all();
@@ -42,13 +45,13 @@ class JntWaybillPrintController extends Controller
     $itemTypes = \App\Support\Company::table('item_type_mappings')
         ->select('item_type')->distinct()->orderBy('item_type')
         ->whereIn('item_name', function ($q) use ($start, $end) {
-            $q->select('ITEM_NAME')->from('macro_output')
+            Company::scope($q->select('ITEM_NAME')->from('macro_output'), 'PAGE')
               ->where('ts_date', '>=', $start)->where('ts_date', '<', $end)
               ->whereNotNull('ITEM_NAME')->where('ITEM_NAME', '!=', '');
         })
         ->pluck('item_type')->values()->all();
 
-    $macroBase = DB::table('macro_output')
+    $macroBase = Company::scope(DB::table('macro_output'), 'PAGE')
         ->where('ts_date', '>=', $start)->where('ts_date', '<', $end);
 
     if ($filterValue !== '') {
@@ -69,7 +72,7 @@ class JntWaybillPrintController extends Controller
         ->whereNotNull('mailno')->where('mailno','!=','')
         ->groupBy('macro_output_id');
 
-    $q = DB::table('macro_output as m')
+    $q = Company::scope(DB::table('macro_output as m'), 'm.PAGE')
         ->leftJoinSub($latestShipments, 'ls', fn($join) => $join->on('ls.macro_output_id','=','m.id'))
         ->leftJoin('jnt_shipments as s', 's.id','=','ls.shipment_id')
         ->where('m.ts_date','>=',$start)->where('m.ts_date','<',$end)
@@ -121,6 +124,7 @@ class JntWaybillPrintController extends Controller
     if (!in_array($filterBy, ['page','item','item_type'], true)) $filterBy = 'page';
 
     $filterValue = trim((string) $request->input('filter_value', ''));
+    if ($filterBy === 'page' && $filterValue !== '') Company::ensurePage($filterValue); // spec 368b
 
     $run = JntWaybillPrintRun::query()->create([
         'created_by'   => auth()->id(),
@@ -144,6 +148,16 @@ class JntWaybillPrintController extends Controller
             ->unique()
             ->values()
             ->all();
+
+        // Spec 368b: only the waybills of the user's company's orders (another company's are dropped).
+        if (!Company::single()) {
+            $own = [];
+            foreach (array_chunk($mailnos, 1000) as $chunk) {
+                array_push($own, ...Company::scope(DB::table('jnt_shipments as s')->join('macro_output as m', 'm.id', '=', 's.macro_output_id'), 'm.PAGE')
+                    ->whereIn('s.mailno', $chunk)->pluck('s.mailno')->all());
+            }
+            $mailnos = array_values(array_intersect($mailnos, $own));
+        }
 
         if (count($mailnos) <= 0) {
             return back()->with('error', 'No mailno selected.');
@@ -178,15 +192,24 @@ class JntWaybillPrintController extends Controller
     return redirect()->to(url("/jnt/waybills/print-bulk/run/{$run->id}"));
 }
 
+/** Spec 368b: 404 unless the print run was made by a user of $co. With one company nothing is checked. */
+private function ownRun(JntWaybillPrintRun $run, string $co): void
+{
+    if (Company::single()) return;
+    if (Company::ofUser((int) $run->created_by) !== $co) abort(404);
+}
+
 public function runPage(int $runId)
 {
     $run = JntWaybillPrintRun::query()->findOrFail($runId);
+    $this->ownRun($run, Company::current());
     return view('jnt.waybills.print_run', compact('run'));
 }
 
 public function statusRun(int $runId)
 {
     $run = JntWaybillPrintRun::query()->findOrFail($runId);
+    $this->ownRun($run, Company::current());
 
     $fails = JntWaybillPrintRunItem::query()
         ->where('run_id', $runId)
@@ -213,6 +236,7 @@ public function statusRun(int $runId)
 public function download(int $runId)
 {
     $run = JntWaybillPrintRun::findOrFail($runId);
+    $this->ownRun($run, Company::current());
 
     // only allow download when finished
     abort_unless((string)$run->status === 'finished', 409, 'Run not finished yet.');
@@ -264,6 +288,7 @@ public function download(int $runId)
 public function cancel(int $runId)
 {
     $run = JntWaybillPrintRun::query()->findOrFail($runId);
+    $this->ownRun($run, Company::current());
     if (!in_array((string)$run->status, ['finished','failed'], true)) {
         $run->status = 'cancelled';
         $run->message = 'Cancelled by user.';

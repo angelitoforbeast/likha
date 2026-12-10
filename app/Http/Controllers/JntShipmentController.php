@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\CreateJntOrder;
 use App\Models\JntShipment;
 use App\Services\Jnt\JntClient;
+use App\Support\Company;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -13,6 +14,10 @@ class JntShipmentController extends Controller
     public function index(Request $req)
     {
         $q = JntShipment::query()->orderByDesc('id');
+        // Spec 368b: the shipments of the user's company's pages (through their order). One company: no clause.
+        if (!Company::single()) {
+            $q->whereIn('macro_output_id', fn ($s) => Company::scope($s->from('macro_output')->select('id'), 'PAGE'));
+        }
 
         if ($req->filled('status')) $q->where('status', $req->status);
         if ($req->filled('mailno')) $q->where('mailno', $req->mailno);
@@ -26,6 +31,7 @@ class JntShipmentController extends Controller
     // Create for 1 macro_output row
     public function createOne(int $macroOutputId)
     {
+        $this->ownOrder($macroOutputId, Company::current());
         CreateJntOrder::dispatch($macroOutputId);
         return back()->with('success', "Queued J&T create for macro_output_id={$macroOutputId}");
     }
@@ -36,7 +42,7 @@ class JntShipmentController extends Controller
         $date = $req->input('date'); // YYYY-MM-DD
         $page = $req->input('page'); // page name or id
 
-        $query = DB::table('macro_output')->select('id');
+        $query = Company::scope(DB::table('macro_output')->select('id'), 'PAGE'); // spec 368b: the user's company's orders
 
         // Adjust column names based on your macro_output schema
         if ($date) {
@@ -61,9 +67,17 @@ class JntShipmentController extends Controller
         return back()->with('success', 'Queued ' . count($ids) . ' J&T create jobs.');
     }
 
+    /** Spec 368b: 404 unless the order (macro_output row) is a page of $co. With one company nothing is read. */
+    private function ownOrder(int $macroOutputId, string $co): void
+    {
+        if (Company::single()) return;
+        if (Company::ofPage((string) DB::table('macro_output')->where('id', $macroOutputId)->value('PAGE')) !== $co) abort(404);
+    }
+
     public function track(int $shipmentId)
     {
         $s = JntShipment::findOrFail($shipmentId);
+        $this->ownOrder((int) $s->macro_output_id, Company::current());
         if (!$s->mailno) return back()->with('error', 'No mailno yet.');
 
         $client = JntClient::fromConfig();
@@ -85,6 +99,7 @@ class JntShipmentController extends Controller
     public function cancel(int $shipmentId)
     {
         $s = JntShipment::findOrFail($shipmentId);
+        $this->ownOrder((int) $s->macro_output_id, Company::current());
         if (!$s->txlogisticid) return back()->with('error', 'No txlogisticid.');
 
         $client = JntClient::fromConfig();

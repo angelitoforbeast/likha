@@ -39,7 +39,7 @@ class JntV2PipelineController extends Controller
     public function dataStaging()
     {
         $this->checkAccess();
-        return response()->json($this->buildTableStats('from_jnts_2_staging', [
+        return response()->json($this->buildTableStats(\App\Support\Company::current(), 'from_jnts_2_staging', [
             'id', 'bulk_run_id', 'waybill_number', 'status', 'sender',
             'item_name', 'cod', 'submission_time', 'signingtime', 'parsed_at',
         ]));
@@ -49,7 +49,7 @@ class JntV2PipelineController extends Controller
     public function dataWinners()
     {
         $this->checkAccess();
-        return response()->json($this->buildTableStats('from_jnts_2_winners', [
+        return response()->json($this->buildTableStats(\App\Support\Company::current(), 'from_jnts_2_winners', [
             'id', 'bulk_run_id', 'waybill_number', 'status', 'sender',
             'item_name', 'cod', 'submission_time', 'signingtime',
         ]));
@@ -59,7 +59,7 @@ class JntV2PipelineController extends Controller
     public function dataFinal()
     {
         $this->checkAccess();
-        return response()->json($this->buildTableStats('from_jnts_2', [
+        return response()->json($this->buildTableStats(\App\Support\Company::current(), 'from_jnts_2', [
             'id', 'waybill_number', 'status', 'sender', 'item_name', 'cod',
             'submission_time', 'signingtime', 'updated_at',
         ]));
@@ -174,21 +174,24 @@ class JntV2PipelineController extends Controller
             'message'=> 'No active phase.',
         ]);
 
-        // Add live row counts (cheap)
-        $state['stagingCount'] = (int) DB::table('from_jnts_2_staging')->count();
-        $state['winnersCount'] = (int) DB::table('from_jnts_2_winners')->count();
-        $state['finalCount']   = (int) DB::table('from_jnts_2')->count();
+        // Add live row counts (cheap). Spec 368b: the user's company's rows (by sender; one company: no clause).
+        $own = fn (string $t) => (int) \App\Support\Company::scope(DB::table($t), 'sender', null, 'sender')->count();
+        $state['stagingCount'] = $own('from_jnts_2_staging');
+        $state['winnersCount'] = $own('from_jnts_2_winners');
+        $state['finalCount']   = $own('from_jnts_2');
         $state['fetched_at']   = now()->format('Y-m-d H:i:s');
 
         return response()->json($state);
     }
 
     /** Helper: count + top 5 sample rows for a table. */
-    private function buildTableStats(string $table, array $columns): array
+    private function buildTableStats(string $co, string $table, array $columns): array
     {
-        $count = (int) DB::table($table)->count();
+        // Spec 368b: the rows of $co (by sender; one company: no clause).
+        $own = fn () => \App\Support\Company::scope(DB::table($table), 'sender', $co, 'sender');
+        $count = (int) $own()->count();
 
-        $rows = DB::table($table)
+        $rows = $own()
             ->orderByDesc('id')
             ->limit(5)
             ->get($columns)
@@ -200,7 +203,7 @@ class JntV2PipelineController extends Controller
         // Per-bulk_run_id breakdown for staging + winners (helpful for users)
         $perRun = [];
         if (in_array($table, ['from_jnts_2_staging', 'from_jnts_2_winners'], true)) {
-            $perRun = DB::table($table)
+            $perRun = $own()
                 ->select('bulk_run_id', DB::raw('COUNT(*) AS rows_count'))
                 ->groupBy('bulk_run_id')
                 ->orderBy('bulk_run_id', 'desc')

@@ -20,7 +20,8 @@ class PageSenderMappingController extends Controller
         $search = $request->input('search');
         $defaultColumns = $this->getDefaultColumns();
 
-        $query = DB::table('page_sender_mappings')->orderBy('created_at', 'desc');
+        // Spec 368b: the mappings of the user's company's pages (one company: no clause).
+        $query = \App\Support\Company::scope(DB::table('page_sender_mappings'), 'PAGE')->orderBy('created_at', 'desc');
 
         $likeOperator = DB::getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
 
@@ -36,7 +37,7 @@ class PageSenderMappingController extends Controller
 
         // Build shop name → page map for conflict detection in live preview
         // If a shop name appears on multiple pages (existing violations), first occurrence wins
-        $shopPageMap = DB::table('page_sender_mappings')
+        $shopPageMap = \App\Support\Company::scope(DB::table('page_sender_mappings'), 'PAGE')
             ->select('SENDER_NAME', 'PAGE')
             ->orderBy('created_at', 'asc')
             ->get()
@@ -72,6 +73,8 @@ class PageSenderMappingController extends Controller
         $rowsToInsert = [];
         $skippedCount = 0;
         $conflictCount = 0;
+        $otherCompanyCount = 0;
+        $co = \App\Support\Company::current();
 
         // Load existing shop→page map for conflict detection
         $shopPageMap = DB::table('page_sender_mappings')
@@ -106,6 +109,13 @@ class PageSenderMappingController extends Controller
             }
 
             if (!$page || !$senderName) continue;
+
+            // Spec 368b: only the user's company's pages. The shop-name check below stays across every company, so one
+            // sender never maps to two companies' pages (the J&T rows get their company through it).
+            if (\App\Support\Company::ofPage($page) !== $co) {
+                $otherCompanyCount++;
+                continue;
+            }
 
             // Check: shop name already used by a different page (existing DB records)
             if (isset($shopPageMap[$senderName]) && $shopPageMap[$senderName] !== $page) {
@@ -152,6 +162,7 @@ class PageSenderMappingController extends Controller
         }
         if ($skippedCount) $parts[] = $skippedCount . ' skipped (already exist)';
         if ($conflictCount) $parts[] = $conflictCount . ' skipped (shop name already used by a different page)';
+        if ($otherCompanyCount) $parts[] = $otherCompanyCount . ' skipped (page not found)';
 
         if (count($rowsToInsert)) {
             return back()->with('success', implode('. ', $parts) . '.');
@@ -162,6 +173,11 @@ class PageSenderMappingController extends Controller
 
     public function delete($id)
     {
+        // Spec 368b: another company's mapping is 404 (one company: nothing extra is read).
+        if (!\App\Support\Company::single()) {
+            $page = DB::table('page_sender_mappings')->where('id', $id)->value('PAGE');
+            if ($page !== null) \App\Support\Company::ensurePage((string) $page);
+        }
         DB::table('page_sender_mappings')->where('id', $id)->delete();
         return back()->with('success', 'Deleted successfully.');
     }
