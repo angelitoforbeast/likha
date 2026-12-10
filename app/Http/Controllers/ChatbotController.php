@@ -88,7 +88,7 @@ class ChatbotController extends Controller
         $this->checkAccess();
         $listed = array_map(fn ($p) => $this->settings->pageKey($p), $this->pages());
         // Para sa "+ Page": ang mga page sa page settings na wala pa sa listahan.
-        $others = PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->where('page_name', '!=', \App\Services\ChatblastSetupCheck::ALL_PAGE)->distinct()->orderBy('page_name')->pluck('page_name')
+        $others = PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->whereNotIn('page_name', \App\Support\Company::allPages())->distinct()->orderBy('page_name')->pluck('page_name')
             ->unique(fn ($p) => $this->settings->pageKey($p))->reject(fn ($p) => in_array($this->settings->pageKey($p), $listed, true))->values();
 
         return view('chatbot.index', ['canSetUp' => $this->canSetUp(), 'newTokenGateway' => $this->newTokenGateway(), 'otherPages' => $others, 'repliesOn' => \App\Services\Chatbot\BotcakeOutbox::enabled(),
@@ -960,7 +960,7 @@ class ChatbotController extends Controller
 
         // Ang "_all" ay hindi page; ang AI site default lang nito ang kasama (ipinapakita bilang "Site default").
         $q = ($page !== '' ? $this->settings->pageQuery($page) : PageSetting::query())
-            ->where(fn ($s) => $s->where('page_name', '!=', \App\Services\ChatblastSetupCheck::ALL_PAGE)
+            ->where(fn ($s) => $s->whereNotIn('page_name', \App\Support\Company::allPages())
                 ->orWhere(fn ($a) => $a->where('provider', ChatbotFields::PROVIDER)->whereIn('key', ChatbotAiSettings::keys())))
             ->where(fn ($w) => $w->where(fn ($a) => $a->where('provider', ChatbotFields::PROVIDER)->whereNotIn('key', self::HIDDEN_KEYS))
                 ->orWhere(function ($b) {
@@ -1021,7 +1021,7 @@ class ChatbotController extends Controller
             return [
                 'id' => $s->id, 'at' => $when?->timezone('Asia/Manila')->format('Y-m-d H:i'),
                 'by' => $clear ? ($s->replaced_by ? ($users[$s->replaced_by] ?? 'user #' . $s->replaced_by) : (PageValues::by($s->replaced_source) ?? 'system')) : $this->who($s, $users),
-                'page' => $s->page_name === ChatbotAiSettings::SITE_PAGE ? 'Site default' : $s->page_name, 'provider' => $s->provider, 'key' => $s->key,
+                'page' => in_array($s->page_name, \App\Support\Company::allPages(), true) ? 'Site default' : $s->page_name, 'provider' => $s->provider, 'key' => $s->key,
                 'field' => self::SETUP_LABELS[$s->provider . '.' . $s->key] ?? ($labels[$s->key] ?? ucwords(str_replace('_', ' ', $s->key))),
                 'old' => $before ? ($this->clearedBefore($before, $s) ? '(none)' : $this->shown($before)) : null, 'new' => $clear ? '(none)' : $this->shown($s),
             ];

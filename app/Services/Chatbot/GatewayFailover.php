@@ -118,7 +118,7 @@ class GatewayFailover
     public static function on(): bool
     {
         try {
-            $v = app(PageSettings::class)->get(self::SITE_PAGE, self::PROVIDER, self::PREFIX . 'enabled');
+            $v = app(PageSettings::class)->get(\App\Support\Company::allPage(), self::PROVIDER, self::PREFIX . 'enabled');
         } catch (Throwable) {
             $v = null;
         }
@@ -143,7 +143,7 @@ class GatewayFailover
     private function site(): array
     {
         try {
-            return $this->settings->all(self::SITE_PAGE, self::PROVIDER);
+            return $this->settings->all(\App\Support\Company::allPage(), self::PROVIDER);
         } catch (Throwable) {
             return [];
         }
@@ -672,9 +672,9 @@ class GatewayFailover
         Cache::add($countKey, 0, self::NEW_TTL);
         Cache::increment($countKey);
         $key = self::PREFIX . 'new.' . $id;
-        if (!self::validId($id) || !Cache::add('gateway-failover:new-seen:' . $id, 1, self::NEW_TTL) || $this->settings->get(self::SITE_PAGE, self::PROVIDER, $key) !== null) return;
+        if (!self::validId($id) || !Cache::add('gateway-failover:new-seen:' . $id, 1, self::NEW_TTL) || $this->settings->get(\App\Support\Company::allPage(), self::PROVIDER, $key) !== null) return;
         try {
-            $this->settings->set(self::SITE_PAGE, self::PROVIDER, $key, json_encode(['page' => $page, 'at' => now()->toIso8601String(), 'message' => self::mask($message)],
+            $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, $key, json_encode(['page' => $page, 'at' => now()->toIso8601String(), 'message' => self::mask($message)],
                 JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), false, null, true);
         } catch (Throwable $e) {
             report($e);

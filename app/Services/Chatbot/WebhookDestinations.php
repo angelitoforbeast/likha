@@ -43,7 +43,7 @@ class WebhookDestinations
      */
     public function all(): array
     {
-        $raw = $this->settings->all(self::PAGE, self::PROVIDER);
+        $raw = $this->settings->all(\App\Support\Company::allPage(), self::PROVIDER);
         $out = [];
         foreach ($raw as $k => $v) {
             if (!preg_match('/^(d[a-f0-9]{8})\.info$/', $k, $m)) continue;
@@ -93,7 +93,7 @@ class WebhookDestinations
         $key = trim((string) $key);
         $id = 'd' . bin2hex(random_bytes(4));
         DB::transaction(function () use ($id, $name, $url, $format, $key, $userId) {
-            $this->settings->set(self::PAGE, self::PROVIDER, $id . '.secret', $key, true, $userId, true);
+            $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, $id . '.secret', $key, true, $userId, true);
             $this->write($id, ['name' => trim((string) $name), 'url' => trim((string) $url), 'format' => $format, 'last4' => substr($key, -4), 'added_at' => now()->toIso8601String()], $userId);
         });
 
@@ -108,7 +108,7 @@ class WebhookDestinations
         $newKey = is_string($key) && trim($key) !== '';
         if ($e = $this->problems($name, $url, $format, $key, $newKey)) return $e;
         DB::transaction(function () use ($id, $d, $name, $url, $format, $key, $newKey, $userId) {
-            if ($newKey) $this->settings->set(self::PAGE, self::PROVIDER, $id . '.secret', trim($key), true, $userId, true);
+            if ($newKey) $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, $id . '.secret', trim($key), true, $userId, true);
             $this->write($id, array_replace($this->info($id), ['name' => trim((string) $name), 'url' => trim((string) $url), 'format' => $format]
                 + ($newKey ? ['last4' => substr(trim($key), -4)] : ['last4' => $d['last4']])), $userId);
         });
@@ -122,12 +122,12 @@ class WebhookDestinations
         if (!preg_match(self::ID, $id) || !isset($this->all()[$id])) return 'This destination is not in the list.';
         DB::transaction(function () use ($id, $userId) {
             $this->write($id, array_replace($this->info($id), ['deleted' => true, 'deleted_at' => now()->toIso8601String()]), $userId);
-            $secret = fn () => $this->settings->pageQuery(self::PAGE)->where('provider', self::PROVIDER)->where('key', $id . '.secret');
+            $secret = fn () => $this->settings->pageQuery(\App\Support\Company::allPage())->where('provider', self::PROVIDER)->where('key', $id . '.secret');
             $secret()->where('active', true)->update(['active' => false, 'replaced_at' => now()]
                 + ($userId && Schema::hasColumn('page_settings', 'replaced_by') ? ['replaced_by' => $userId] : []));
             $secret()->update(['value' => null, 'updated_at' => now()]);
         });
-        PageSettings::forget(self::PAGE);
+        PageSettings::forget(\App\Support\Company::allPage());
 
         return null;
     }
@@ -159,11 +159,11 @@ class WebhookDestinations
 
     private function info(string $id): array
     {
-        return (array) json_decode((string) $this->settings->get(self::PAGE, self::PROVIDER, $id . '.info'), true);
+        return (array) json_decode((string) $this->settings->get(\App\Support\Company::allPage(), self::PROVIDER, $id . '.info'), true);
     }
 
     private function write(string $id, array $value, ?int $userId): void
     {
-        $this->settings->set(self::PAGE, self::PROVIDER, $id . '.info', json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, $userId, true);
+        $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, $id . '.info', json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, $userId, true);
     }
 }

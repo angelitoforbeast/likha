@@ -60,7 +60,7 @@ class PageSettingsGrid
         $now    = $this->now();
         // Ang "_all" (ang mga pangalan ng Setup box) ay hindi page: wala sa grid; ang mga pangalan ay para sa Setup box.
         [$all, $active] = PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->orderBy('id')->get()
-            ->partition(fn ($s) => $this->settings->pageKey($s->page_name) === ChatblastSetupCheck::ALL_PAGE);
+            ->partition(fn ($s) => in_array($this->settings->pageKey($s->page_name), \App\Support\Company::allPages(), true));
         $active = $active->values();
         $names  = $this->userNames($active);
         $checked = $this->imageChecks($active);
@@ -148,7 +148,7 @@ class PageSettingsGrid
     {
         $now     = $this->now();
         $changed = PageSetting::where(fn ($q) => $q->where('created_at', '>=', $since)->orWhere('replaced_at', '>=', $since))
-            ->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->where('page_name', '!=', ChatblastSetupCheck::ALL_PAGE)->orderBy('id')->get();
+            ->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->whereNotIn('page_name', \App\Support\Company::allPages())->orderBy('id')->get();
         $names   = $this->userNames($changed->where('active', true));
 
         $cells = [];
@@ -218,7 +218,7 @@ class PageSettingsGrid
     public function values(string $page): ?array
     {
         $pk = $this->settings->pageKey($page);
-        if ($pk === '' || $pk === ChatblastSetupCheck::ALL_PAGE) return null;
+        if ($pk === '' || in_array($pk, \App\Support\Company::allPages(), true)) return null;
 
         $names = DB::table('page_settings')->select('page_name')->groupBy('page_name')->pluck('page_name')->map(fn ($n) => (string) $n)
             ->filter(fn ($n) => $this->settings->pageKey($n) === $pk || $this->settings->normPage($n) !== $n)->push($pk)->unique()->values();

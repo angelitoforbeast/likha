@@ -21,12 +21,12 @@ class AppSetting extends Model
 
     public static function get(string $key, mixed $default = null): mixed
     {
-        $row = static::where('key', $key)->first();
+        $row = static::where('key', \App\Support\CompanySetting::readKey($key))->first(); // spec 368: per-company keys
         return $row ? $row->value : $default;
     }
 
     public static function set(string $key, mixed $value): void
     {
-        static::updateOrCreate(['key' => $key], ['value' => (string) $value]);
+        static::updateOrCreate(['key' => \App\Support\CompanySetting::writeKey($key)], ['value' => (string) $value]);
     }
 }

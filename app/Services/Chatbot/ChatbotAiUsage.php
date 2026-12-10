@@ -162,14 +162,14 @@ class ChatbotAiUsage
 
     private function pause(string $gateway, string $error): void
     {
-        app(PageSettings::class)->set(ChatbotAiKeys::PAGE, ChatbotAiKeys::PROVIDER, 'usage.' . $gateway . '.paused', json_encode(['at' => now()->toIso8601String(),
+        app(PageSettings::class)->set(\App\Support\Company::allPage(), ChatbotAiKeys::PROVIDER, 'usage.' . $gateway . '.paused', json_encode(['at' => now()->toIso8601String(),
             'error' => $error, 'retry_at' => now()->addMinutes(self::PAUSE_MINUTES)->getTimestamp()]), false, null, true);
     }
 
     private function resume(string $gateway): void
     {
         $s = app(PageSettings::class);
-        foreach ($s->pageQuery(ChatbotAiKeys::PAGE)->where('provider', ChatbotAiKeys::PROVIDER)->where('key', 'usage.' . $gateway . '.paused')->where('active', true)->get() as $row) {
+        foreach ($s->pageQuery(\App\Support\Company::allPage())->where('provider', ChatbotAiKeys::PROVIDER)->where('key', 'usage.' . $gateway . '.paused')->where('active', true)->get() as $row) {
             $s->deactivate($row);
         }
     }

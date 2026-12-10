@@ -277,7 +277,7 @@ class PageTransfers
         $page = $this->page($metaPageId);
         if ($page === null) {
             $name = ForbeastSite::squash((string) ($values['name'] ?? ''));
-            if ($name === '' || mb_strlen($name) > 255 || $this->settings->pageKey($name) === \App\Services\ChatblastSetupCheck::ALL_PAGE) return self::invalid(['name' => 'The page name is required (at most 255 characters) for a page that is not here yet.']);
+            if ($name === '' || mb_strlen($name) > 255 || in_array($this->settings->pageKey($name), \App\Support\Company::allPages(), true)) return self::invalid(['name' => 'The page name is required (at most 255 characters) for a page that is not here yet.']);
             if ($this->clash($name, $metaPageId)) return self::error(409, 'name_taken', 'Another page here already uses this name.');
             $page = $name;
         }

@@ -625,13 +625,14 @@ class StockInSync
 
     private function setting(string $key): ?string
     {
-        $v = DB::table('app_settings')->where('key', $key)->value('value');
+        $v = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($key))->value('value');
         return is_string($v) ? trim($v) : null;
     }
 
     private function put(string $key, string $value): void
     {
         $now = Carbon::now(self::TZ);
+        $key = \App\Support\CompanySetting::writeKey($key); // spec 368: per-company Nexus state
         $updated = DB::table('app_settings')->where('key', $key)->update(['value' => $value, 'updated_at' => $now]);
         if (!$updated && !DB::table('app_settings')->where('key', $key)->exists()) {
             DB::table('app_settings')->insert(['key' => $key, 'value' => $value, 'created_at' => $now, 'updated_at' => $now]);

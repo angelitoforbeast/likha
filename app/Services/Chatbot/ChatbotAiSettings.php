@@ -173,7 +173,7 @@ class ChatbotAiSettings
         $statuses = DB::transaction(function () use ($changes, $userId) {
             $out = [];
             foreach ($changes as $f => $value) {
-                $out[] = $this->settings->set(self::SITE_PAGE, ChatbotAiChain::PROVIDER, 'ai_' . $f, $value, false, $userId, true)['status'];
+                $out[] = $this->settings->set(\App\Support\Company::allPage(), ChatbotAiChain::PROVIDER, 'ai_' . $f, $value, false, $userId, true)['status'];
                 AppSetting::set(ChatbotAiChain::SITE_PREFIX . $f, $value);
             }
 

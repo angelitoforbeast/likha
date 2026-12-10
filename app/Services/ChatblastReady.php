@@ -49,7 +49,7 @@ class ChatblastReady
     {
         $out = [];
         PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', [...self::CONFIG, 'test_ok', ...self::CHECK_KEYS])
-            ->where('page_name', '!=', ChatblastSetupCheck::ALL_PAGE)
+            ->whereNotIn('page_name', \App\Support\Company::allPages())
             ->orderBy('id')->get(['page_name', 'key', 'value', 'created_at', 'created_by'])
             ->each(function ($s) use (&$out) {
                 $pk = $this->settings->pageKey($s->page_name);
@@ -110,7 +110,7 @@ class ChatblastReady
 
     private function fresh(string $page): ?string
     {
-        if ($this->settings->pageKey($page) === ChatblastSetupCheck::ALL_PAGE) return self::NOT_TESTED;
+        if (in_array($this->settings->pageKey($page), \App\Support\Company::allPages(), true)) return self::NOT_TESTED;
         $rows = $this->settings->pageQuery($page)->where('active', true)->where('provider', 'botcake')
             ->whereIn('key', [...self::CONFIG, 'test_ok', ...self::CHECK_KEYS])->orderBy('id')->get(['key', 'value', 'created_at', 'created_by']);
         $s = self::blank();

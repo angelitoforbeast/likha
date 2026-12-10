@@ -215,7 +215,7 @@ class ItemStockService
     private function nexusPreviouslySynced(): bool
     {
         if (Schema::hasTable('app_settings')
-            && trim((string) DB::table('app_settings')->where('key', StockInSync::LAST_SYNCED)->value('value')) !== '') {
+            && trim((string) DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(StockInSync::LAST_SYNCED))->value('value')) !== '') {
             return true;
         }
 
@@ -236,10 +236,8 @@ class ItemStockService
     {
         $now  = Carbon::now('Asia/Manila');
         $set  = Schema::hasTable('app_settings')
-            ? DB::table('app_settings')
-                ->whereIn('key', [StockInSync::LAST_SYNCED, StockInSync::LAST_ERROR, ReturnedSources::SETTING,
+            ? \App\Support\CompanySetting::many([StockInSync::LAST_SYNCED, StockInSync::LAST_ERROR, ReturnedSources::SETTING,
                                  StockInSync::UNCONFIRMED_EMPTY, StockInSync::DAILY_PASS])
-                ->pluck('value', 'key')->all()
             : [];
         $src  = app(ReturnedSources::class)->forSetting(array_key_exists(ReturnedSources::SETTING, $set) ? $set[ReturnedSources::SETTING] : null);
 
@@ -436,7 +434,7 @@ class ItemStockService
         $t = microtime(true);
         $this->refreshClosed = max(0, $refreshClosedDays);
         $this->warming = ['keys' => [], 'busy' => []];
-        $this->hostOverride = \App\Support\Company::host(); // spec 368: the company's address (APP_URL for the default)
+        $this->hostOverride = \App\Support\Company::host(); // spec 368: the company's address (the server's own for the default)
         try {
             $this->build(Carbon::now('Asia/Manila')->startOfMonth()->subMonth()->toDateString(), Carbon::now('Asia/Manila')->toDateString(), false);
 
@@ -1033,7 +1031,7 @@ class ItemStockService
     public static function startSetting(): ?string
     {
         if (!Schema::hasTable('app_settings')) return null;
-        $v = DB::table('app_settings')->where('key', self::START_SETTING)->value('value');
+        $v = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(self::START_SETTING))->value('value');
         $v = is_string($v) ? trim($v) : '';
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) || !checkdate((int) substr($v, 5, 2), (int) substr($v, 8, 2), (int) substr($v, 0, 4))) {
             return null;

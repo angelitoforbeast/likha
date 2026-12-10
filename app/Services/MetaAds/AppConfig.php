@@ -75,14 +75,14 @@ class AppConfig
 
     private static function put(string $key, string $value): void
     {
-        DB::table('app_settings')->updateOrInsert(['key' => $key], ['value' => $value, 'updated_at' => now(), 'created_at' => now()]);
+        DB::table('app_settings')->updateOrInsert(['key' => \App\Support\CompanySetting::writeKey($key)], ['value' => $value, 'updated_at' => now(), 'created_at' => now()]);
     }
 
     /** Ang value ng row, o null kapag walang row. */
     private static function row(string $key): ?string
     {
         try {
-            $row = DB::table('app_settings')->where('key', $key)->first(['value']);
+            $row = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($key))->first(['value']);
         } catch (Throwable) {
             return null; // walang app_settings table: .env lang
         }

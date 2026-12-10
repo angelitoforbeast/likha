@@ -71,7 +71,7 @@ class PageSettingController extends Controller
             if ($v === '' || mb_strlen($v) > 255) return response()->json(['error' => ucfirst($what === 'field' ? 'custom field' : $what) . ' name: 1 to 255 characters.'], 422);
             $names[$key] = $v;
         }
-        foreach ($names as $key => $v) $this->settings->set(ChatblastSetupCheck::ALL_PAGE, 'botcake', $key, $v, false, Auth::id(), true);
+        foreach ($names as $key => $v) $this->settings->set(\App\Support\Company::allPage(), 'botcake', $key, $v, false, Auth::id(), true);
 
         return response()->json(['names' => app(ChatblastSetupCheck::class)->names()] + $this->queueCheckAll(true));
     }
@@ -88,7 +88,7 @@ class PageSettingController extends Controller
         if ($tries === null) {
             return response()->json(['error' => 'Tries of send_flow: a whole number from ' . ChatblastSender::UTILITY_TRIES_MIN . ' to ' . ChatblastSender::UTILITY_TRIES_MAX . '.'], 422);
         }
-        $this->settings->set(ChatblastSetupCheck::ALL_PAGE, 'botcake', ChatblastSender::UTILITY_TRIES_KEY, (string) $tries, false, Auth::id(), true);
+        $this->settings->set(\App\Support\Company::allPage(), 'botcake', ChatblastSender::UTILITY_TRIES_KEY, (string) $tries, false, Auth::id(), true);
 
         return response()->json(['tries' => app(ChatblastSender::class)->utilityTries()]);
     }

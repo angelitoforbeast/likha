@@ -107,7 +107,7 @@ class ChatblastSender
     /** The send_flow calls per run on the pages_utility_messaging refusal: the _all row, or 3 when it is missing or not 1 to 5. */
     public function utilityTries(): int
     {
-        $v = trim((string) $this->settings->get(ChatblastSetupCheck::ALL_PAGE, 'botcake', self::UTILITY_TRIES_KEY));
+        $v = trim((string) $this->settings->get(\App\Support\Company::allPage(), 'botcake', self::UTILITY_TRIES_KEY));
 
         return self::validTries($v) ?? self::UTILITY_TRIES_DEFAULT;
     }

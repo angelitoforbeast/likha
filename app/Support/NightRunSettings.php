@@ -38,7 +38,7 @@ class NightRunSettings
         $stored = [];
         try {
             if (Schema::hasTable('app_settings')) {
-                $stored = AppSetting::whereIn('key', self::keys())->pluck('value', 'key')->all();
+                $stored = \App\Support\CompanySetting::many(self::keys()); // spec 368: per-company night settings
             }
         } catch (\Throwable $e) {
             // DB di available (hal. fresh migrate) — lahat OFF, defaults.

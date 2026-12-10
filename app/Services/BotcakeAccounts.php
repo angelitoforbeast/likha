@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Botcake Accounts (spec 272): one Botcake account-level Access Token per row set, kept in page_settings of the reserved
- * page "_all" (ChatblastSetupCheck::ALL_PAGE, the same place as the AI key pool), provider botcake_accounts, so every
+ * page "_all" (\App\Support\Company::allPage(), the same place as the AI key pool), provider botcake_accounts, so every
  * change has the usual history (who and when) and no new table is needed. Each account <id> (8 hex) has:
  * - a<id>.token: the Access Token, encrypted (is_secret). On Remove the value of every row of it, history included, is
  *   nulled: the secret is gone, not only hidden.
@@ -216,7 +216,7 @@ class BotcakeAccounts
      */
     private function stored(): array
     {
-        $raw = $this->settings->all(self::PAGE, self::PROVIDER);
+        $raw = $this->settings->all(\App\Support\Company::allPage(), self::PROVIDER);
         $out = [];
         foreach ($raw as $k => $v) {
             if (! preg_match('/^a([a-f0-9]{8})\.info$/', $k, $m)) {
@@ -263,7 +263,7 @@ class BotcakeAccounts
 
     private function write(string $id, string $part, array $value, ?int $userId): void
     {
-        $this->settings->set(self::PAGE, self::PROVIDER, 'a'.$id.'.'.$part, json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, $userId, true);
+        $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, 'a'.$id.'.'.$part, json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, $userId, true);
     }
 
     /** Record a check: OK with the page count, or failed with the reason (the last page count stays). */
@@ -318,7 +318,7 @@ class BotcakeAccounts
             : ['label' => $label, 'user_id' => $botcakeUser, 'hash' => $hash, 'added_by' => $userId, 'added_at' => $now, 'updated_by' => null, 'updated_at' => null];
 
         DB::transaction(function () use ($id, $token, $info, $tokens, $userId) {
-            $this->settings->set(self::PAGE, self::PROVIDER, 'a'.$id.'.token', $token, true, $userId, true);
+            $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, 'a'.$id.'.token', $token, true, $userId, true);
             $this->write($id, 'info', $info, $userId);
             $this->recordCheck($id, $tokens, $userId);
         });
@@ -334,12 +334,12 @@ class BotcakeAccounts
             return 'This account is not saved.';
         }
         DB::transaction(function () use ($id, $userId) {
-            foreach ($this->settings->pageQuery(self::PAGE)->where('provider', self::PROVIDER)->where('key', 'like', 'a'.$id.'.%')->where('active', true)->get() as $row) {
+            foreach ($this->settings->pageQuery(\App\Support\Company::allPage())->where('provider', self::PROVIDER)->where('key', 'like', 'a'.$id.'.%')->where('active', true)->get() as $row) {
                 $this->settings->deactivate($row, $userId);
             }
-            $this->settings->pageQuery(self::PAGE)->where('provider', self::PROVIDER)->where('key', 'a'.$id.'.token')->update(['value' => null, 'updated_at' => now()]);
+            $this->settings->pageQuery(\App\Support\Company::allPage())->where('provider', self::PROVIDER)->where('key', 'a'.$id.'.token')->update(['value' => null, 'updated_at' => now()]);
         });
-        PageSettings::forget(self::PAGE);
+        PageSettings::forget(\App\Support\Company::allPage());
         Log::info('BotcakeAccounts: removed', ['account' => $id, 'by' => $userId]);
 
         return null;
@@ -353,7 +353,7 @@ class BotcakeAccounts
     private function likhaPages(): array
     {
         $rows = PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)
-            ->where('page_name', '!=', self::PAGE)->orderBy('id')->get(['page_name', 'value']);
+            ->whereNotIn('page_name', \App\Support\Company::allPages())->orderBy('id')->get(['page_name', 'value']);
         $this->settings->preload($rows->pluck('page_name')->all());
         $out = [];
         foreach ($rows as $r) {

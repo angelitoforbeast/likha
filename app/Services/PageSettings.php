@@ -267,7 +267,7 @@ class PageSettings
 
         if ($this->normPage($page) === '') return ['page_name' => 'The page is required.'];
         // Ang "_all" ay ang mga pangalan ng Setup box (ChatblastSetupCheck), hindi page: isinusulat lang ng Setup box.
-        if (!$system && $this->pageKey($page) === ChatblastSetupCheck::ALL_PAGE) return ['page_name' => '"' . ChatblastSetupCheck::ALL_PAGE . '" is reserved for the Setup box.'];
+        if (!$system && in_array($this->pageKey($page), \App\Support\Company::allPages(), true)) return ['page_name' => '"' . \App\Support\Company::allPage() . '" is reserved for the Setup box.'];
         if (mb_strlen($this->normPage($page)) > 255) return ['page_name' => 'Page: 255 characters at most.'];
         if (!preg_match('/^[a-z0-9_]{1,50}$/', $provider)) return ['provider' => 'Provider: lowercase letters, digits and _ only.'];
         // Ang key ng analyst (rts_pct:<item>) ay may pangalan ng item sa dulo, kaya system lang at hindi sa karaniwang key rule.
@@ -664,7 +664,7 @@ class PageSettings
     public function pagesWith(string $provider, array $keys): array
     {
         $keys = array_values(array_unique($keys));
-        $rows = PageSetting::where('provider', $provider)->whereIn('key', $keys)->where('active', true)->where('page_name', '!=', ChatblastSetupCheck::ALL_PAGE)
+        $rows = PageSetting::where('provider', $provider)->whereIn('key', $keys)->where('active', true)->whereNotIn('page_name', \App\Support\Company::allPages())
             ->orderBy('id')->get(['page_name', 'key']);
 
         return $rows->groupBy(fn ($r) => $this->pageKey($r->page_name))

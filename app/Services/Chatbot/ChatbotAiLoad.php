@@ -86,7 +86,7 @@ class ChatbotAiLoad
     {
         return Cache::remember(self::PAGES, 600, function () {
             $out = [];
-            $rows = PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->where('page_name', '!=', ChatblastSetupCheck::ALL_PAGE)
+            $rows = PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->whereNotIn('page_name', \App\Support\Company::allPages())
                 ->orderBy('id')->get(['page_name', 'value']);
             foreach ($rows as $r) {
                 $id = trim((string) $r->value);

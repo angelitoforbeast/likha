@@ -126,7 +126,7 @@ class FacebookName
     public function overview(): array
     {
         $ids = [];
-        foreach (PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->where('page_name', '!=', ChatblastSetupCheck::ALL_PAGE)
+        foreach (PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->whereNotIn('page_name', \App\Support\Company::allPages())
             ->orderBy('id')->get(['page_name', 'value']) as $s) {
             $id = trim((string) $s->value);
             if ($id !== '') $ids[$this->settings->pageKey($s->page_name)] = ['page' => (string) $s->page_name, 'id' => $id];

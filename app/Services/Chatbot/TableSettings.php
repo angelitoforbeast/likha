@@ -82,7 +82,7 @@ class TableSettings
     /** @return array<int, string> the trusted internal API hosts (lowercase); [] when none or broken */
     public function apiHosts(): array
     {
-        $raw = json_decode((string) $this->settings->get(self::PAGE, self::PROVIDER, 'api_hosts'), true);
+        $raw = json_decode((string) $this->settings->get(\App\Support\Company::allPage(), self::PROVIDER, 'api_hosts'), true);
         if (!is_array($raw) || !array_is_list($raw)) return [];
 
         return array_values(array_unique(array_filter(array_map(fn ($h) => is_string($h) ? self::host($h) : '', $raw), fn ($h) => $h !== '')));
@@ -173,7 +173,7 @@ class TableSettings
     private function saved(): array
     {
         $out = [];
-        foreach ($this->settings->all(self::PAGE, self::PROVIDER) as $key => $value) {
+        foreach ($this->settings->all(\App\Support\Company::allPage(), self::PROVIDER) as $key => $value) {
             if (!preg_match('/^table\.([a-z][a-z0-9_]{0,63})$/', $key, $m)) continue;
             $v = json_decode((string) $value, true);
             $ok = is_array($v) && is_array($v['read'] ?? null) && is_array($v['write'] ?? null);
@@ -199,7 +199,7 @@ class TableSettings
         $write = array_values(array_diff($pick($write), self::NEVER_WRITE));
         $read = array_values(array_unique(array_merge($pick($read), $write)));
         $read = array_values(array_filter($columns, fn ($c) => in_array($c, $read, true)));
-        $this->settings->set(self::PAGE, self::PROVIDER, 'table.' . $table, json_encode(['read' => $read, 'write' => $write], JSON_UNESCAPED_UNICODE), false, $userId, true);
+        $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, 'table.' . $table, json_encode(['read' => $read, 'write' => $write], JSON_UNESCAPED_UNICODE), false, $userId, true);
         self::forgetSchema($table);
 
         return null;
@@ -216,7 +216,7 @@ class TableSettings
             $hosts[$h] = true;
         }
         if (count($hosts) > self::MAX_HOSTS) return 'At most ' . self::MAX_HOSTS . ' hosts.';
-        $this->settings->set(self::PAGE, self::PROVIDER, 'api_hosts', json_encode(array_keys($hosts)), false, $userId, true);
+        $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, 'api_hosts', json_encode(array_keys($hosts)), false, $userId, true);
 
         return null;
     }

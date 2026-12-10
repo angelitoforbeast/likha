@@ -10,7 +10,7 @@ class PageSenderMappingController extends Controller
     private function getDefaultColumns(): int
     {
         $val = DB::table('app_settings')
-            ->where('key', 'jnt_sender_default_columns')
+            ->where('key', \App\Support\CompanySetting::readKey('jnt_sender_default_columns'))
             ->value('value');
         return (int) ($val ?: 2);
     }
@@ -52,7 +52,7 @@ class PageSenderMappingController extends Controller
         $cols = in_array($cols, [2, 3]) ? $cols : 2;
 
         DB::table('app_settings')->upsert(
-            [['key' => 'jnt_sender_default_columns', 'value' => (string) $cols, 'created_at' => now(), 'updated_at' => now()]],
+            [['key' => \App\Support\CompanySetting::writeKey('jnt_sender_default_columns'), 'value' => (string) $cols, 'created_at' => now(), 'updated_at' => now()]],
             ['key'],
             ['value', 'updated_at']
         );

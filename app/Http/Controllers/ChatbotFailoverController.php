@@ -72,14 +72,14 @@ class ChatbotFailoverController extends Controller
         $user = Auth::id();
         DB::transaction(function () use ($request, $changes, $known, $user) {
             foreach (array_keys(GatewayFailover::NUMBERS) as $k) {
-                $this->settings->set(GatewayFailover::SITE_PAGE, GatewayFailover::PROVIDER, GatewayFailover::PREFIX . $k, (string) (int) $request->input('numbers.' . $k), false, $user, true);
+                $this->settings->set(\App\Support\Company::allPage(), GatewayFailover::PROVIDER, GatewayFailover::PREFIX . $k, (string) (int) $request->input('numbers.' . $k), false, $user, true);
             }
-            if ($request->filled('enabled')) $this->settings->set(GatewayFailover::SITE_PAGE, GatewayFailover::PROVIDER, GatewayFailover::PREFIX . 'enabled', (string) $request->input('enabled'), false, $user, true);
+            if ($request->filled('enabled')) $this->settings->set(\App\Support\Company::allPage(), GatewayFailover::PROVIDER, GatewayFailover::PREFIX . 'enabled', (string) $request->input('enabled'), false, $user, true);
             foreach ($changes as $id => $r) {
                 $now = $known[$id] ?? null;
                 // An unchanged seeded class writes no row (the seed stays the source).
                 if ($now !== null && !$now['changed'] && $now['meaning'] === $r['meaning'] && $now['class'] === $r['class'] && $now['botcake'] === $r['botcake'] && $now['counts'] === $r['counts']) continue;
-                $this->settings->set(GatewayFailover::SITE_PAGE, GatewayFailover::PROVIDER, GatewayFailover::PREFIX . 'rule.' . $id,
+                $this->settings->set(\App\Support\Company::allPage(), GatewayFailover::PROVIDER, GatewayFailover::PREFIX . 'rule.' . $id,
                     json_encode($r, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, $user, true);
             }
         });
