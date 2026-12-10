@@ -24,7 +24,7 @@ class CardReconcile
     /** Mga card (payment_method) na nasa Meta records. */
     public function cards(): array
     {
-        return DB::table('payment_activity_ads_manager')
+        return \App\Support\Company::table('payment_activity_ads_manager') // spec 368b: the company's Meta records
             ->whereNotNull('payment_method')->where('payment_method', '!=', '')
             ->distinct()->orderBy('payment_method')->pluck('payment_method')->all();
     }
@@ -118,7 +118,7 @@ class CardReconcile
     public function meta(array $period, ?string $card = null): array
     {
         if ($period[0] === null) return [];
-        $q = DB::table('payment_activity_ads_manager')
+        $q = \App\Support\Company::table('payment_activity_ads_manager') // spec 368b: the company's Meta records
             ->whereBetween('date', [
                 Carbon::parse($period[0])->subDays(CardMatcher::NEAR_DAYS)->toDateString(),
                 Carbon::parse($period[1])->addDays(CardMatcher::NEAR_DAYS)->toDateString(),
@@ -180,7 +180,7 @@ class CardReconcile
     /** Meta records na malinaw na mali ang petsa (lampas sa araw na ito), para suriin ng tao. */
     public function suspicious(): array
     {
-        return DB::table('payment_activity_ads_manager')
+        return \App\Support\Company::table('payment_activity_ads_manager') // spec 368b: the company's Meta records
             ->where('date', '>', now('Asia/Manila')->toDateString())
             ->orderByDesc('date')->limit(50)
             ->get(['id', 'date', 'transaction_id', 'amount', 'ad_account', 'payment_method'])->all();

@@ -52,7 +52,7 @@ class NavBadgeService
     private static function unmappedPagesForJntAccount(): int
     {
         if (!Schema::hasTable('page_jnt_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return DB::table('macro_output')
+        return \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->distinct()
             ->whereNotExists(function ($q) {
@@ -67,7 +67,7 @@ class NavBadgeService
     private static function unmappedPagesForSender(): int
     {
         if (!Schema::hasTable('page_sender_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return DB::table('macro_output')
+        return \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->distinct()
             ->whereNotExists(function ($q) {
@@ -82,7 +82,7 @@ class NavBadgeService
     private static function unmappedItems(): int
     {
         if (!Schema::hasTable('item_type_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return DB::table('macro_output')
+        return \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
             ->whereNotNull('ITEM_NAME')->where('ITEM_NAME', '!=', '')
             ->distinct()
             ->whereNotExists(function ($q) {

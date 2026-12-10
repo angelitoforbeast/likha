@@ -196,7 +196,10 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
         // Main item ng bawat page-day ng mga petsang ginalaw — non-fatal, gaya ng macro import.
         if (!empty($this->touchedDates)) {
             try {
-                app(\App\Services\DailyPrimaryItemService::class)->recomputeDates(array_keys($this->touchedDates));
+                // Spec 368b: the recompute keeps to one company's pages, so it runs for each company the server serves.
+                foreach (\App\Support\Company::served() as $co) {
+                    \App\Support\Company::as($co, fn () => app(\App\Services\DailyPrimaryItemService::class)->recomputeDates(array_keys($this->touchedDates)));
+                }
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning('daily_page_primary_item recompute after Likha import failed (non-fatal): ' . $e->getMessage());
             }

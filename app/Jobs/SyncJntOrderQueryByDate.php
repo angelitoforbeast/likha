@@ -170,7 +170,8 @@ class SyncJntOrderQueryByDate implements ShouldQueue
 
     private function baseQuery(): Builder
     {
-        $q = DB::table('jnt_shipments as s')
+        // Spec 368b: the shipments of the company's orders (the job runs as the company that started the run).
+        $q = \App\Support\Company::scope(DB::table('jnt_shipments as s'), 'm.PAGE')
             ->join('macro_output as m', 'm.id', '=', 's.macro_output_id')
             ->whereDate('s.created_at', $this->uploadDate)
             ->whereNotNull('s.txlogisticid')
