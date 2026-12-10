@@ -22,7 +22,7 @@ abstract class CompanyTestCase extends TestCase
             'database/migrations/2026_10_17_100000_create_page_settings_table.php',
             'database/migrations/2026_11_03_100000_add_replaced_by_to_page_settings.php',
             'database/migrations/2026_11_12_100000_add_source_to_page_settings.php',
-            'database/migrations/2026_12_11_368300_seed_company_rows.php',
+            'database/migrations/2026_12_10_368000_seed_company_rows.php',
         ]]);
         if (!Schema::hasTable('users')) {
             Schema::create('users', function (Blueprint $t) {

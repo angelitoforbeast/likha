@@ -93,11 +93,15 @@ final class Company
         return $name !== '' ? $name : self::fallbackName($co);
     }
 
-    /** The prefix of the company's order references (J&T txlogisticid): its `ref_prefix` row, else the slug in capitals. */
+    /**
+     * The prefix of the company's order references (J&T txlogisticid): its `ref_prefix` row, else the one of config
+     * company.list (today's value while the row is missing), else the slug in capitals.
+     */
     public static function refPrefix(?string $co = null): string
     {
         $co ??= self::current();
         $p = trim((string) (self::rows()[$co]['ref_prefix'] ?? ''));
+        if ($p === '') $p = trim((string) (((array) config('company.list', []))[$co]['ref_prefix'] ?? ''));
 
         return $p !== '' ? $p : mb_strtoupper($co);
     }

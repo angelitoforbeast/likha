@@ -14,12 +14,14 @@ return [
     'default' => env('APP_COMPANY'),
 
     // Read the default company's rows (page_settings site/company, app_settings company.user.<id> and its
-    // company.<slug>.config.* values). Off: the server has one company and no such row is read at all, so no request or
-    // job makes an extra query or cache read (S-368.I) and every value comes from env as today. Turn on
-    // (APP_COMPANY_ROWS=true) after `company:import-env`, or when a second company's pages and users move onto the server.
+    // company.<slug>.config.* values). Off: the server has one company, none of those rows is read and every value comes
+    // from env as today (S-368.I). The company list itself (company.<slug>.name/url/ref_prefix) is read either way, only
+    // where a list is needed: one cache read per PHP process every 30 seconds, a query only when the cache is empty.
+    // Turn on (APP_COMPANY_ROWS=true) after `company:import-env`, or when a second company's pages and users move onto
+    // the server.
     'rows' => (bool) env('APP_COMPANY_ROWS', false),
 
-    // The company list when the database has no company rows (a database before the 368 seed migration, and the tests).
-    // slug => ['name' => ..., 'url' => ...]. Empty on a server: the seed migration writes the rows.
-    'list' => [],
+    // The company list when the database has no company rows (a database before the 368 seed migration): today's two
+    // companies, the same file the seed migration writes. slug => ['name' => ..., 'url' => ..., 'ref_prefix' => ...].
+    'list' => require dirname(__DIR__) . '/database/companies.php',
 ];
