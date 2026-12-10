@@ -183,14 +183,47 @@ class Context
         return is_array($j) && isset($j['iv'], $j['value'], $j['mac']);
     }
 
-    /** A value encrypted with the source key, encrypted again with this server's key (other values unchanged). */
-    public function reencrypt(mixed $v): mixed
+    /** --skip-undecryptable: a value the source key cannot decrypt is copied as it is (and counted) instead of refused. */
+    public bool $skipUndecryptable = false;
+
+    /** @var array<string, int> "table.column" => values the source key could not decrypt (counts only) */
+    public array $undecryptable = [];
+
+    /**
+     * A value encrypted with the source key, encrypted again with this server's key (other values unchanged). A value
+     * the key cannot decrypt (encrypted with an older source key) refuses the copy, or with --skip-undecryptable is
+     * copied unchanged and counted under $where ("table.column").
+     */
+    public function reencrypt(mixed $v, string $where = ''): mixed
     {
         if (!self::looksEncrypted($v)) return $v;
-        $problem = SourceAppKey::problem();
+        $problem = SourceAppKey::problem($this->co);
         if ($problem !== null) throw new RuntimeException('Refused: an encrypted value cannot be copied: ' . $problem . '.');
+        try {
+            $plain = SourceAppKey::encrypter($this->co)->decrypt($v, false);
+        } catch (\Illuminate\Contracts\Encryption\DecryptException) {
+            if (!$this->skipUndecryptable) {
+                throw new RuntimeException("Refused: $where has a value the source key cannot decrypt (an older key?); see --plan, or run with --skip-undecryptable.");
+            }
+            $this->undecryptable[$where] = ($this->undecryptable[$where] ?? 0) + 1;
 
-        return app('encrypter')->encrypt(SourceAppKey::encrypter()->decrypt($v, false), false);
+            return $v;
+        }
+
+        return app('encrypter')->encrypt($plain, false);
+    }
+
+    /** True when the value is encrypted and the source key cannot decrypt it. */
+    public function undecryptable(mixed $v): bool
+    {
+        if (!self::looksEncrypted($v)) return false;
+        try {
+            SourceAppKey::encrypter($this->co)->decrypt($v, false);
+
+            return false;
+        } catch (\Illuminate\Contracts\Encryption\DecryptException) {
+            return true;
+        }
     }
 
     /** The plain text of an encrypted value (for comparisons only; never printed). */
@@ -198,7 +231,7 @@ class Context
     {
         if (!self::looksEncrypted($v)) return $v;
         try {
-            return ($source ? SourceAppKey::encrypter() : app('encrypter'))->decrypt($v, false);
+            return ($source ? SourceAppKey::encrypter($this->co) : app('encrypter'))->decrypt($v, false);
         } catch (\Throwable) {
             return '(undecryptable)';
         }

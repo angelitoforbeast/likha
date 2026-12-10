@@ -10,9 +10,8 @@ return [
 
     'source_connection' => 'source',
 
-    // The source server's APP_KEY (spec 371 delivers it here, mode 600): one line, the key exactly as APP_KEY is written
-    // in an env file (`base64:...`). Read only through App\Support\CompanyMove\SourceAppKey.
-    'source_app_key_file' => env('COMPANY_MOVE_SOURCE_KEY_FILE', storage_path('app/company-transfer/source-app-key')),
+    // The source server's APP_KEY comes from spec 371's reader, App\Support\CompanyTransfer\SourceAppKey::for($slug)
+    // (storage/app/company-transfer/source-app-key-<slug>, mode 600); see App\Support\CompanyMove\SourceAppKey.
 
     // The reviewed list of app_settings keys whose values differ between the two databases (Q3).
     'settings_file' => database_path('company_move/settings.php'),

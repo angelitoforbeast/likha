@@ -72,17 +72,21 @@ class Planner
                 'target_max' => $tmax, 'auto_increment' => $pk === 'id' ? $top + 1 : null, 'status' => $status];
         }
 
-        // encrypted values need the source key (spec 371 delivers it)
-        $keyProblem = SourceAppKey::problem();
-        if ($keyProblem !== null) {
-            foreach (Catalog::tables() as $table => [$strategy, , , $o]) {
-                if ($strategy === 'skip' || empty($o['enc'])) continue;
-                foreach ($o['enc'] as $col) {
-                    if ($this->hasEncrypted($table, $col)) {
-                        $blockers[] = "$table.$col holds encrypted values and " . $keyProblem;
-                        break;
-                    }
-                }
+        // encrypted values need the source key (spec 371 delivers it); values an older key encrypted are counted
+        $keyProblem = SourceAppKey::problem($ctx->co);
+        $columns = [['app_settings', 'value']];
+        foreach (Catalog::tables() as $table => [$strategy, , , $o]) {
+            if ($strategy !== 'skip') foreach ($o['enc'] ?? [] as $col) $columns[] = [$table, $col];
+        }
+        foreach ($columns as [$table, $col]) {
+            [$encrypted, $bad] = $this->encryptedCounts($table, $col, $keyProblem === null);
+            if ($encrypted === 0) continue;
+            if ($keyProblem !== null) {
+                $blockers[] = "$table.$col holds $encrypted encrypted values and " . $keyProblem;
+            } elseif ($bad > 0) {
+                $line = "$table.$col: $bad of $encrypted encrypted values do not decrypt with the source key (an older key?)";
+                if ($ctx->skipUndecryptable) $notes[] = $line . '; --skip-undecryptable copies them unchanged';
+                else $blockers[] = $line . '; give --skip-undecryptable to copy them unchanged';
             }
         }
 
@@ -135,21 +139,21 @@ class Planner
         return (int) $db->table($table)->count();
     }
 
-    private function hasEncrypted(string $table, string $col): bool
+    /** [encrypted values, of those the ones the source key cannot decrypt] in a source column (counts only). */
+    private function encryptedCounts(string $table, string $col, bool $tryKey): array
     {
         $pk = Catalog::pk($table) ?? 'id';
-        $found = false;
-        $this->ctx->source()->table($table)->whereNotNull($col)->select([$pk, $col])->orderBy($pk)->chunk(2000, function ($rows) use ($col, &$found) {
-            foreach ($rows as $r) {
-                if (Context::looksEncrypted($r->{$col})) {
-                    $found = true;
-
-                    return false;
+        $encrypted = $bad = 0;
+        $this->ctx->source()->table($table)->whereNotNull($col)->select([$pk, $col])->orderBy($pk)
+            ->chunkById(2000, function ($rows) use ($col, $tryKey, &$encrypted, &$bad) {
+                foreach ($rows as $r) {
+                    if (!Context::looksEncrypted($r->{$col})) continue;
+                    $encrypted++;
+                    if ($tryKey && $this->ctx->undecryptable($r->{$col})) $bad++;
                 }
-            }
-        });
+            }, $pk);
 
-        return $found;
+        return [$encrypted, $bad];
     }
 
     /**

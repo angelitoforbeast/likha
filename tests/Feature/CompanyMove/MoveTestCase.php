@@ -52,11 +52,13 @@ abstract class MoveTestCase extends TestCase
         DB::setDefaultConnection('sqlite');
 
         $this->sourceKey = 'base64:' . base64_encode(Encrypter::generateKey((string) config('app.cipher')));
-        $this->keyFile = $dir . DIRECTORY_SEPARATOR . 'source-app-key';
+        // the file spec 371 delivers: storage/app/company-transfer/source-app-key-<slug>
+        $this->app->useStoragePath($dir . DIRECTORY_SEPARATOR . 'storage');
+        @mkdir(storage_path('app/company-transfer'), 0700, true);
+        $this->keyFile = storage_path('app/company-transfer/source-app-key-likha');
         file_put_contents($this->keyFile, $this->sourceKey . "\n");
         @chmod($this->keyFile, 0600);
-        config(['company_move.source_app_key_file' => $this->keyFile]);
-        SourceAppKey::flush();
+        SourceAppKey::flush('likha');
         DB::table('app_settings')->insert(['key' => 'company_move.is_copy', 'value' => '1']);
         // chatblast_campaigns.kind is widened with the company by 368b; until then the move refuses (one test checks it)
         DB::statement('DROP INDEX IF EXISTS chatblast_campaigns_kind_unique');
@@ -92,8 +94,10 @@ abstract class MoveTestCase extends TestCase
         DB::disconnect('sqlite');
         DB::disconnect('source');
         foreach ([$this->sourceFile, $this->targetFile, $this->keyFile] as $f) @unlink($f);
-        @rmdir(dirname($this->sourceFile));
-        SourceAppKey::flush();
+        $dir = dirname($this->sourceFile);
+        foreach (['storage/app/company-transfer', 'storage/app', 'storage'] as $d) @rmdir($dir . DIRECTORY_SEPARATOR . $d);
+        @rmdir($dir);
+        SourceAppKey::flush('likha');
         \App\Support\CompanyMove\Copier::$sleeper = null;
         parent::tearDown();
     }

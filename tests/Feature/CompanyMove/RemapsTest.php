@@ -103,19 +103,40 @@ class RemapsTest extends MoveTestCase
         $this->assertSame($ledger, $this->tgt()->table('address_notes')->where('id', 1)->value('ledger')); // counted once
     }
 
+    public function test_values_an_older_source_key_encrypted_are_counted_and_copied_only_with_skip_undecryptable(): void
+    {
+        $this->base();
+        $older = new \Illuminate\Encryption\Encrypter(\Illuminate\Encryption\Encrypter::generateKey((string) config('app.cipher')), (string) config('app.cipher'));
+        $old = $older->encrypt('old-secret', false);
+        $this->page($this->src(), 'Likha Shop', 'botcake', 'api_key', $this->sourceEncrypt('k-1'), ['is_secret' => true]);
+        $this->page($this->src(), 'Likha Shop', 'botcake', 'old_key', $old, ['is_secret' => true]);
+
+        $plan = $this->moveOutput(['--plan' => true]);
+        $this->assertStringContainsString('page_settings.value: 1 of 2 encrypted values do not decrypt with the source key (an older key?); give --skip-undecryptable', $plan);
+        $this->assertStringNotContainsString('old-secret', $plan);
+        $this->assertSame(1, $this->move(['--phase' => 'setup']));
+        $this->assertSame(0, $this->tgt()->table('page_settings')->where('page_name', 'Likha Shop')->count());
+
+        $out = $this->moveOutput(['--phase' => 'setup', '--target-is-copy' => true, '--skip-undecryptable' => true]);
+        $this->assertStringContainsString('page_settings.value: 1 values the source key cannot decrypt were copied unchanged', $out);
+        $this->assertStringNotContainsString('old-secret', $out);
+        $this->assertSame($old, $this->tgt()->table('page_settings')->where('key', 'old_key')->value('value'));
+        $this->assertSame('k-1', decrypt($this->tgt()->table('page_settings')->where('key', 'api_key')->value('value'), false));
+    }
+
     public function test_encrypted_values_are_encrypted_again_and_refused_without_the_source_key(): void
     {
         $this->base();
         $this->page($this->src(), 'Likha Shop', 'botcake', 'api_key', $this->sourceEncrypt('k-123'), ['is_secret' => true]);
         unlink($this->keyFile);
-        \App\Support\CompanyMove\SourceAppKey::flush();
+        \App\Support\CompanyMove\SourceAppKey::flush('likha');
 
         $out = $this->moveOutput(['--phase' => 'setup', '--target-is-copy' => true]);
-        $this->assertStringContainsString('page_settings.value holds encrypted values and', $out);
+        $this->assertStringContainsString('page_settings.value holds 1 encrypted values and the source app key of likha is missing', $out);
         $this->assertSame(0, $this->tgt()->table('page_settings')->where('page_name', 'Likha Shop')->count());
 
         file_put_contents($this->keyFile, $this->sourceKey . "\n");
-        \App\Support\CompanyMove\SourceAppKey::flush();
+        \App\Support\CompanyMove\SourceAppKey::flush('likha');
         $this->assertSame(0, $this->move(['--phase' => 'setup']));
         $stored = $this->tgt()->table('page_settings')->where('key', 'api_key')->value('value');
         $this->assertSame('k-123', decrypt($stored, false));

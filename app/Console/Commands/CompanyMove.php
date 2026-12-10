@@ -32,6 +32,7 @@ class CompanyMove extends Command
         {--table=* : Only these tables}
         {--offset= : The id offset (default config company_move.offset, 1,000,000,000)}
         {--verify : Compare every copied table with the source}
+        {--skip-undecryptable : Copy values an older source key encrypted unchanged (counted per table and column) instead of refusing}
         {--stop : Ask a running copy to stop after its current batch}
         {--target-is-copy : The target is a copy, not the live database}
         {--confirm-live= : The token from --plan, to write to the live target}';
@@ -48,6 +49,7 @@ class CompanyMove extends Command
 
             return self::FAILURE;
         }
+        $ctx->skipUndecryptable = (bool) $this->option('skip-undecryptable');
         $only = array_values(array_filter((array) $this->option('table')));
         foreach ($only as $t) {
             if (!array_key_exists($t, Catalog::tables())) {
@@ -127,6 +129,11 @@ class CompanyMove extends Command
             $this->error($e->getMessage());
 
             return self::FAILURE;
+        }
+        if ($ctx->undecryptable !== []) {
+            // counts only: never a value
+            foreach ($ctx->undecryptable as $where => $n) $this->warn("$where: $n values the source key cannot decrypt were copied unchanged");
+            \Illuminate\Support\Facades\Log::warning('COMPANY_MOVE_UNDECRYPTABLE', ['company' => $ctx->co, 'phase' => $phase, 'counts' => $ctx->undecryptable]);
         }
         if ($phase === 'setup') {
             Company::flush();

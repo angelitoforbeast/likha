@@ -122,7 +122,7 @@ class Specials
         foreach ($plan['writes'] as [$key, $value, $mode]) {
             $now = $this->ctx->target()->table('app_settings')->where('key', $key)->value('value');
             if ($now !== null && ($live || $mode === 'absent' || $this->samePlain($value, $now, $mode !== 'union'))) continue;
-            $w->setting($key, $mode === 'union' ? $value : $this->ctx->reencrypt($value), $mode);
+            $w->setting($key, $mode === 'union' ? $value : $this->ctx->reencrypt($value, 'app_settings.value'), $mode);
             $n++;
         }
 

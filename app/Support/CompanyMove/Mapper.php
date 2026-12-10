@@ -50,7 +50,7 @@ class Mapper
             $row['template_code'] = $this->free($table, 'template_code', (string) $src['template_code'], (int) $row['id'], '-');
         }
         foreach ($o['enc'] ?? [] as $col) {
-            if (array_key_exists($col, $row)) $row[$col] = $ctx->reencrypt($row[$col]);
+            if (array_key_exists($col, $row)) $row[$col] = $ctx->reencrypt($row[$col], "$table.$col");
         }
 
         return $row;

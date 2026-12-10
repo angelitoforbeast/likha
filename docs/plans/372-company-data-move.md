@@ -606,7 +606,8 @@ SELECT-only user on the source copy, and the marker row on the target copy.
 
 **Answers (reviewer, 2026-12-11).** 1–5 and 7: yes as recommended. 6 changed: no key in env. Spec 371 delivers the
 source server's APP_KEY sealed to the target as a file under `storage/app/company-transfer/` (mode 600); the tool reads
-it through `App\Support\CompanyMove\SourceAppKey` (path in `config/company_move.php`, `source_app_key_file`), decrypts
+it through 371's reader `App\Support\CompanyTransfer\SourceAppKey::for($slug)` (file `source-app-key-<slug>`; a stub
+with that signature until 371 is merged) and `App\Support\CompanyMove\SourceAppKey`, decrypts
 source-encrypted values with it and encrypts them again with the target's key while copying, never printing them, and
 refuses to copy encrypted columns while the file is missing or unusable.
 
