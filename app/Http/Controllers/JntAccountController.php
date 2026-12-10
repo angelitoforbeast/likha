@@ -72,7 +72,8 @@ class JntAccountController extends Controller
     {
         $accounts = JntAccount::orderBy('label')->get();
 
-        $pages = DB::table('macro_output')
+        // Spec 368b: the user's company's pages and their mappings (one company: no clause).
+        $pages = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
             ->whereNotNull('PAGE')
             ->where('PAGE', '!=', '')
             ->select('PAGE')
@@ -80,7 +81,7 @@ class JntAccountController extends Controller
             ->orderBy('PAGE')
             ->pluck('PAGE');
 
-        $mappings = PageJntMapping::with('account')
+        $mappings = \App\Support\Company::scope(PageJntMapping::with('account'), 'page')
             ->get()
             ->keyBy('page');
 
@@ -95,6 +96,9 @@ class JntAccountController extends Controller
         ]);
 
         foreach ($data['mappings'] ?? [] as $page => $accountId) {
+            // Spec 368b: the page and the account must be the user's company's (another company's: 404).
+            \App\Support\Company::ensurePage((string) $page);
+            if ($accountId && !\App\Support\Company::single() && !JntAccount::whereKey((int) $accountId)->exists()) abort(404);
             if ($accountId) {
                 PageJntMapping::updateOrCreate(
                     ['page' => $page],
