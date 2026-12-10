@@ -6715,3 +6715,33 @@ Spec `docs/specs/367-one-code-line.md`. Same code on both sites; the J&T setting
 | S-367.C2 | edge | No connection: an account that stopped is still Missing | `AdsDataHealthUploadOnlyTest::test_S_367_C_…_an_account_that_stopped_is_still_missing` | 2026-12-10 pass |
 | S-367.C3 | negative | With a connection: an uploaded account the API cannot read is still Not readable by API (253 as before) | `AdsDataHealthUploadOnlyTest::test_S_367_C_with_an_api_connection_…`, `AdsDataHealthAfterUploadTest`, `AdsDataHealthTest` | 2026-12-10 pass |
 | S-367.D1 | edge | Every test file that differs between 72d0fb86 and 7b1c4551 (main's versions: 315, 275, 318 kept) passes under both settings; SharedPagesBasePinTest `/owner/private` is the known failure | the 17 files + `tests/Feature/Jnt` (394 tests) | 2026-12-10 pass (both settings) |
+
+## Slice 370 – Speed: a failed, unanswered message is never sent, not a slow reply
+
+Spec `docs/specs/370-speed-own-reply.md`. Result `docs/specs/370-speed-own-reply.result.md`. Tests in `tests/Feature/Chatblast/ResponseSpeedTest.php` (`test_S_370_*`). "Last run" is the developer run of 2026-12-11 on this branch; the reviewer's run replaces it.
+
+### S-370.A A failed, unanswered message is never sent (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-370.A1 | happy | M (00:18:47) fails (`chat_id` = M); later M2 (14:53:33) gets a reply with `chat_id` = M2 → M is out of the average, median, p90, With AI and No AI of its hour and the day, adds 1 to never, and is listed `never` with attempts 1 and no wait; M2 counts 0 s | `ResponseSpeedTest::test_S_370_A1_a_failed_message_answered_only_for_a_later_message_is_never_sent` | 2026-12-11 pass |
+| S-370.A2 | happy | M fails, then a reply with `chat_id` = M 4 s later → M counts 4 s and is `late`, as before | `ResponseSpeedTest::test_S_370_A2_a_failed_send_then_a_sent_reply_to_the_same_message_stays_sent_late` | 2026-12-11 pass |
+| S-370.A3 | edge | No failure; M1 and M2 two seconds apart, one reply with `chat_id` = M2 → M1 keeps its timing (5 s), nothing in Not sent | `ResponseSpeedTest::test_S_370_A3_a_quick_double_with_no_failure_keeps_its_timing` | 2026-12-11 pass |
+| S-370.A4 | edge | M fails; the next sent reply (after a newer message) has `chat_id` null → counted, `late`, as before | `ResponseSpeedTest::test_S_370_A4_a_failed_message_whose_next_reply_has_no_chat_keeps_todays_timing` | 2026-12-11 pass |
+| S-370.A5 | edge | M fails; the next sent reply's `chat_id` is an earlier message → counted, `late`, as before | `ResponseSpeedTest::test_S_370_A5_a_failed_message_whose_next_reply_is_for_an_earlier_message_keeps_todays_timing` | 2026-12-11 pass |
+| S-370.A6 | negative | M fails twice and nothing is sent within 24 h → never, attempts 2, as before | `ResponseSpeedTest::test_S_370_A6_a_failed_message_with_no_sent_reply_within_24_hours_is_never_sent_as_today` | 2026-12-11 pass |
+| S-370.A7 | edge | Five messages each fail, then a sixth is answered (the 2026-12-10 pattern) → all five never, none in an hour's average; the sixth counts its own 2 s | `ResponseSpeedTest::test_S_370_A7_five_failed_messages_then_a_reply_to_the_sixth_are_five_never_and_one_own_time` | 2026-12-11 pass |
+
+### S-370.B Every place that times a message by its first reply uses the same rule (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-370.B1 | happy | The A1 pattern in the last hour → `pageSeconds()` (problems panel "Slow: median first reply") gives 0 s for M2 and nothing for M | `ResponseSpeedTest::test_S_370_B1_the_problems_panel_seconds_leave_out_a_failed_message_answered_for_a_later_one` | 2026-12-11 pass |
+
+### S-370.C Past days show the corrected numbers (P1)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-370.C1 | edge | Days stored under the old keys (`response-speed-day:v1:`, `response-speed:v6:`, `response-speed-not-sent:v2:`) → the page says computing and asks for the day; the warm builds today, yesterday, the day before and the asked days only; an older day stays computing until asked | `ResponseSpeedTest::test_S_370_C1_a_day_stored_under_the_old_keys_is_rebuilt_not_served` | 2026-12-11 pass |
+
+### S-370.D The screen says what never means (P2)
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-370.D1 | happy | The Not sent list shows "Never sent: the bot's reply to that message never went out within 24 h, even if the customer was answered later for a newer message." | `ResponseSpeedTest::test_S_370_D1_the_not_sent_list_says_what_never_sent_means` | 2026-12-11 pass |
