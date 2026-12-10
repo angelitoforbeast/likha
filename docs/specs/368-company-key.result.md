@@ -17,6 +17,9 @@ Add the env line first, then deploy (the migrations run with the deploy).
 - Without the line the default comes from the APP_URL host (contains "incepxion" → incepxion, else likha), so a
   missed line still behaves as today; the line makes it explicit. A wrong value (likha on Incepxion) would change fee
   rates, lists and order refs: check it before the deploy.
+- Leave `APP_COMPANY_ROWS` out (off). Off, the company rows are never read: no request, job or command makes an
+  extra query or cache read, so the query budgets of today's tests hold. It is the switch for the day a second
+  company's pages and users move onto a server (with its rows), after 368b.
 - No company env lines are needed: every `<NAME>_LIKHA` / `<NAME>_INCEPXION` credential (config/company.php) falls
   back to today's env name for the server's own company. They are only needed once a second company lives on a server.
 - No `site/company` page rows and no `company.user.<id>` rows: with none, `Company::single()` is true and every path
@@ -29,6 +32,10 @@ Add the env line first, then deploy (the migrations run with the deploy).
 
 ## How S-368.I (no change today) was checked
 
+0. The switch: with `APP_COMPANY_ROWS` off, `Company` reads no row and no cache at all; every page and user is the
+   server's company and `single()` is true (`CompanyTest::test_S_368_I_with_the_rows_switch_off_no_company_row_is_read`
+   counts 0 queries). The first full run, before the switch, found +1 to +5 queries per request from the company map
+   (cache read and row load) in two query-budget tests; the switch removed them.
 1. SQL comparison: with no company rows, `Company::scope()` returns the query untouched; the test compares the SQL
    string before and after (`CompanyTest::test_S_368_I_scope_adds_no_sql_without_company_rows`). The same for
    `Company::table('cogs')` and the company models (`ItemTablesTest::test_S_368_I_one_company_reads_add_no_sql`:
@@ -115,7 +122,26 @@ makes its J&T rows count for both.
 
 ## Head and tests
 
-(filled in at the end of the run)
+Code head `7f7fde84` (this file is committed on top of it). Full suite on `7f7fde84`, run as 36 groups, 6 at a time
+(tests/Unit, each tests/Feature folder, ExampleTest), sqlite `:memory:`, 2026-12-11:
+
+| | Tests listed | Ran | Failures | Errors | Skipped |
+|---|---|---|---|---|---|
+| 0dedd97c | 9,113 | – | known: 3 | – | – |
+| head | 9,168 (+55 in tests/Feature/Company) | 9,168, 291,857 assertions | 5 | 1 | 27 |
+
+- Known failures (also at 0dedd97c): `ExampleTest`, `ItemTableFitScriptTest::test_every_catalog_column_id_…`,
+  `SharedPagesBasePinTest` `/owner/private`.
+- Parallel flakes, each passes alone: `Chat\VoiceTest` (7/7 alone), `NightRun\AstraReplayCommandTest` (19/19 alone; it
+  checks that laravel.log did not change, and another group wrote to it), `Jnt\JntLabelsAheadTest` (20/20 alone; the
+  shared fake disk folder). An earlier run also had `Chat\MessagesTest` flake once (passes alone).
+- One existing test changed: `Jnt\JntCheckerTest::test_RU_H_RS_upload_…` asserted the queued job carries the request
+  host (`likha.test`). The job now carries `Company::host()` (spec: the request host never decides; on the live
+  servers the two are the same address). The assertion expects `Company::host()`; see decision 9.
+- The first full run (before the `APP_COMPANY_ROWS` switch) also failed `SummaryOverall\SameNumbersTest` (22 vs 21
+  statements) and `Chatblast\ChatbotDataSpeedTest` S-207.9 (65 vs 60 cold queries): the company map's cache read and
+  row load. With the switch off both pass (checked alone and in the second full run). Base and head SQL were compared
+  statement by statement to find them.
 
 ## For the reviewer to decide
 
@@ -136,3 +162,5 @@ makes its J&T rows count for both.
    the old index). Roll back only before the data move.
 8. The scan allow list starts with 838 methods (`scan-allow.php`, "waiting on 368b"); the test fails if a new one
    appears or a converted one is not removed.
+9. The JntChecker test edit above: accept, or keep the request host in that one job?
+10. `APP_COMPANY_ROWS` (new, off by default) is how 368a stays query-for-query identical; the data move turns it on.
