@@ -74,7 +74,7 @@ class ForbeastOrders
     /** Ang pangalan ng site sa ref: ang config, o ang company (spec 368: $co, ang company ng page ng order). */
     public static function site(?string $co = null): string
     {
-        $site = strtolower((string) preg_replace('/[^A-Za-z0-9_.-]/', '', (string) config('order_encode.forbeast.site')));
+        $site = strtolower((string) preg_replace('/[^A-Za-z0-9_.-]/', '', (string) \App\Support\CompanyConfig::get('order_encode.forbeast.site', null, $co)));
 
         return $site !== '' ? $site : ForbeastSite::self($co);
     }
