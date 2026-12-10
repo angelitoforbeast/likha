@@ -16,7 +16,8 @@ return [
     // Read the default company's rows (page_settings site/company, app_settings company.user.<id> and its
     // company.<slug>.config.* values). Off: the server has one company, none of those rows is read and every value comes
     // from env as today (S-368.I). The company list itself (company.<slug>.name/url/ref_prefix) is read either way, only
-    // where a list is needed: one cache read per PHP process every 30 seconds, a query only when the cache is empty.
+    // where a list is needed: one cache read per web request that needs it (a worker: at most one per 30 seconds), a
+    // query only when the cache is empty.
     // Turn on (APP_COMPANY_ROWS=true) after `company:import-env`, or when a second company's pages and users move onto
     // the server.
     'rows' => (bool) env('APP_COMPANY_ROWS', false),

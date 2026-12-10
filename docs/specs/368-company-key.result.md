@@ -14,9 +14,13 @@ list) is the next run on this branch.
   `company.<slug>.ref_prefix` (J&T order reference prefix). Adding a company = adding these rows; no code change
   (`ManyCompaniesTest::test_S_368_1_a_third_company_works_by_rows_only`: page, user, schedule entries, keys, refs,
   `company:check`, by rows only).
-- The first two rows come from the seed migration `2026_12_11_368300_seed_company_rows` (insertOrIgnore, so a row
-  changed by hand stays): likha (Likha, https://likhaaitech.com, LIKHA), incepxion (Incepxion, https://incepxion.pro,
-  LIKHA). It is the only file outside the tests that names them.
+- The first two companies are `database/companies.php`: likha (Likha, https://likhaaitech.com, LIKHA), incepxion
+  (Incepxion, https://incepxion.pro, LIKHA), the only file outside the tests that names them. The seed migration
+  `2026_12_10_368000_seed_company_rows` writes them as rows (insertOrIgnore, so a row changed by hand stays); it sorts
+  before the two 368 ALTER migrations. Nothing depends on it having run: a database without company rows uses the same
+  file as `config('company.list')`, so the J&T prefix (`LIKHA` on both servers), the read API's site, the Forbeast
+  transfer sites and the checklist links are today's values before the seed (`NoCompanyRowsTest`, with APP_COMPANY
+  likha and incepxion).
 - A company's own values: `company.<slug>.config.<config key>` (e.g. `company.likha.config.services.openai.key`),
   secrets encrypted with `Crypt` (APP_KEY), plain otherwise. `App\Support\CompanyConfig::MOVED` is the list.
 - Read order (`CompanyConfig::resolve`): the company's row; else today's env value through config (the server's
@@ -28,9 +32,14 @@ list) is the next run on this branch.
   `config('services.openai.key')` and the rest need no change. The three direct `env('OPENAI_API_KEY')` /
   `env('ASTRA_ENCODER_API_KEY')` fallbacks (AstraEncoder, MacroChecker, OpenAIAdsAdvisor) now apply to the server's own
   company only.
-- The default company's rows are read only with `APP_COMPANY_ROWS=true` (the same switch as the page/user rows), so a
-  server with the switch off reads no company row at all and every value is today's env value. Another company's rows
-  are read whenever its work runs (it has nothing else).
+- The default company's own rows (its `company.<slug>.config.*` values, and the page/user company rows) are read only
+  with `APP_COMPANY_ROWS=true`, so with the switch off every value is today's env value. The company list itself
+  (`company.<slug>.name/url/ref_prefix`) is read either way, but only where a list is needed (partner sites, the read
+  API site check, checklist links, the J&T prefix, `--company`, another company's work): one `Cache::get` per web
+  request that needs it (a queue worker or the scheduler keeps it in memory: at most one per 30 seconds), a database
+  query only when that cache is empty (then cached for 10 minutes; a database without company rows caches nothing and
+  uses `database/companies.php`). Another company's rows are read
+  whenever its work runs (it has nothing else).
 - `APP_COMPANY` is required. Empty: the listed company whose slug is in the APP_URL host is used so the site keeps
   running, `COMPANY_DEFAULT_MISSING` is logged as critical, and `php artisan company:check` fails (exit 1). Unknown
   (e.g. a typo): used as written, no quiet fallback to another company, and `company:check` fails with the list.
@@ -165,12 +174,15 @@ Without `--dry-run` the states read `set` / `same` / `skip (empty)`.
 
 ## How S-368.I (no change today) was checked
 
-0. The switch: with `APP_COMPANY_ROWS` off, `Company` reads no page/user row and no cache, and `CompanyConfig` reads no
-   row of the server's own company; every page and user is the server's company and `single()` is true
-   (`CompanyTest::test_S_368_I_with_the_rows_switch_off_no_company_row_is_read` and
-   `CompanyConfigTest::test_S_368_1_with_the_switch_off_the_default_company_reads_no_row` count 0 queries). The company
-   list itself (names, addresses) is read only where a screen or another company needs it (partner sites, the read API
-   site check, checklist links, `--company`), one cached read, and a database without company rows caches nothing.
+0. The switch: with `APP_COMPANY_ROWS` off, `Company` reads no page/user row (no query and no cache read for the map),
+   and `CompanyConfig` reads no row of the server's own company; every page and user is the server's company and
+   `single()` is true (`CompanyTest::test_S_368_I_with_the_rows_switch_off_no_company_row_is_read` and
+   `CompanyConfigTest::test_S_368_1_with_the_switch_off_the_default_company_reads_no_row` count 0 queries). Not zero:
+   the company list (names, addresses, prefix) is still read where a list is needed (partner sites, the read API site
+   check, checklist links, the J&T prefix, `--company`): one `Cache::get` per web request that needs it
+   (a queue worker or the scheduler: at most one per 30 seconds), a query only when that cache is empty, and a
+   database without company rows caches nothing (it uses `database/companies.php`, so each of those reads is also one
+   query).
 1. SQL comparison: with no company rows, `Company::scope()` returns the query untouched; the test compares the SQL
    string before and after (`CompanyTest::test_S_368_I_scope_adds_no_sql_without_company_rows`). The same for
    `Company::table('cogs')` and the company models (`ItemTablesTest::test_S_368_I_one_company_reads_add_no_sql`:
@@ -184,10 +196,11 @@ Without `--dry-run` the states read `set` / `same` / `skip (empty)`.
 7. Cache keys, labels, error texts and JSON `host` values use `Company::host()`, which is today's APP_URL host for the
    default company (existing tests asserting `…:localhost:` keys pass unchanged).
 8. Order refs skip the row read when single (`HostChecksTest::test_S_368_I_…`). The J&T reference prefix is the
-   company's `ref_prefix` row: `LIKHA` for both seeded companies, as today.
+   company's `ref_prefix` row, else the one in `database/companies.php`: `LIKHA` for both companies, as today, with or
+   without the rows (`NoCompanyRowsTest::test_ref_prefix_is_todays_LIKHA`).
 9. Full suite (below).
 
-## Per-company test database cases (tests/Feature/Company, 69 tests + 37 smoke data sets)
+## Per-company test database cases (tests/Feature/Company, 87 tests + 37 smoke data sets)
 
 One sqlite database with the seeded company rows, Shop L (likha) and Shop I, Shop I2 (incepxion); the server default is
 likha; `ManyCompaniesTest` adds a third company (acme) by rows only and runs its cases with two and with three companies.
@@ -206,7 +219,7 @@ and the controller smoke test. Stories: `qa/stories.md` Slices 368a and 368-1.
 ```
 for f in $(git diff --name-only --diff-filter=AM 0dedd97c -- '*.php'); do php -l "$f"; done
 ```
-Output: 175 files, each "No syntax errors detected" (0 errors) at the code head. The review found three files that
+Output: 178 files, each "No syntax errors detected" (0 errors) at the code head. The review found three files that
 did not parse (`FinanceController.php:16`,
 `PhoneWhitelistController.php:15`, `ValidationListController.php:18`: the statement's `;` was inside the comment);
 fixed in `c7602c7a`.
@@ -233,13 +246,13 @@ skipped), every outside call faked: no answer is a 500. `QueueManagerController`
   queue context), `app/Support/CompanySetting.php`, `app/Support/CompanyConfig.php` (rows, read order, `apply`),
   `app/Http/Middleware/ApplyCompanyConfig.php`, `app/Services/ValidationLists.php`,
   `app/Models/Concerns/BelongsToCompany.php` (20 models), `app/Console/Concerns/RunsForCompany.php` (13 commands),
-  commands `company:sender-check`, `company:check`, `company:import-env`, the three migrations,
+  commands `company:sender-check`, `company:check`, `company:import-env`, the three migrations, `database/companies.php`,
   `tests/Feature/Company/*` and `scan-allow.php`.
 - Removed: `app/Jobs/ClearLikhaOrders.php` and the stray `AppServiceProvider::deleteAll` (dead code).
 - Kept for one release as thin aliases: `FeeSetting::forHost`, `FinanceCategory::forHost`, `PhoneWhitelist::phonesForHost`.
 - Changed: 37 controllers, 17 commands, 5 jobs, 42 services, 4 support classes, 27 models, AppServiceProvider,
   `bootstrap/app.php` (middleware), `routes/console.php`, 3 views, `phpunit.xml` (`APP_COMPANY=likha`),
-  `tests/TestCase.php` (the two seeded companies as `company.list` for tests without app_settings), `qa/stories.md`.
+  `tests/TestCase.php` (resets the company statics per test), `qa/stories.md`.
   Full list: `git diff --stat 0dedd97c..HEAD`.
 - Existing tests changed: `Jnt\JntCheckerTest` (accepted earlier), `Chatblast\ChatbotLiveScoreboardTest`,
   `OrderEncode\TelesmsOrdersTest`, `NightRun\NightAstraRowJobTest` (their Incepxion case now also sets
@@ -250,7 +263,8 @@ skipped), every outside call faked: no answer is a 500. `QueueManagerController`
   and `_all` page (95f95d72), 4 credentials (816936d8), 5 item/supply rows (2264883a), queue clear log (c4451a96),
   7 background (02e059a7), read scan (bff3efc1), switch (7f7fde84); amendment: parse fix (c7602c7a), review fixes
   (e913745d), companies as rows (0a5d466d), tests (6fee8276), smoke (f07cab72), wording and checklist (0583dd5d), test fixes
-  (86150ce5), smoke list (87ac5b72), this file (head).
+  (86150ce5), smoke list (87ac5b72), result (36ef2d4e); review of 36ef2d4e: no-rows fallback and seed order (278f602e),
+  migration reruns (4a7767fa), COGS to CEO copy (2cc62f66), warning (fac00ad0), this file (head).
 
 ## Done when 2 (the grep)
 
@@ -277,8 +291,8 @@ the whole queue for now, every use logged.
   `details`: `company` (the user's), `tables`, `deleted` (rows per table per queue name, counted before the clear),
   plus the old counts. A failed run writes one row with `ok: false` and the error class only. The J&T v2 clear-queue
   (`jnt_v2_clear_queue`) was not logged before; it is now. /queue-manager/history shows the company and failures.
-- Warning: the three queue-manager confirm dialogs now start with "This clears the whole queue for both companies."
-  (the owner's words; see decision E). The J&T v2 clear-queue route has no screen (no view calls it), so there is no
+- Warning: the three queue-manager confirm dialogs now start with "This clears the whole queue for all companies."
+  (decision E). The J&T v2 clear-queue route has no screen (no view calls it), so there is no
   dialog to add the warning to.
 - Tests: `QueueClearLogTest` (count per queue, company, failure row, no-access users still get 404, warning text).
 
@@ -307,10 +321,19 @@ Code head: the commit before this file (see `git log`; this file is committed on
 | 0dedd97c (listed) | 9,113 | – | known 3 | – |
 | Full suite on f07cab72, 36 groups, 6 at a time | 9,220 | 292,024 | 32 (below) | 27 |
 | Affected groups again at 86150ce5, one at a time (Unit, Chat, NightRun, Company, Jnt, Checklist, SummaryOverall) | 1,525 | 79,879 | 0 | 14 |
+| Full suite after the review fixes (fac00ad0 + the first fix-4 version), 36 groups, 4 at a time | 9,237 | 292,114 | 6 (below) | 27 |
+| OwnerPrivate and Company again at the code head, one at a time | 602 | 7,543 | 1 (known) | 0 |
 
-Head lists 9,219 tests: 9,113 + 106 in tests/Feature/Company (69 tests + 37 smoke data sets).
+Head lists 9,237 tests: 9,113 + 124 in tests/Feature/Company (87 tests + 37 smoke data sets).
 
-The 32 of the full run:
+The 6 of the run after the review fixes: the known 3 (`ExampleTest`, `ItemTableFitScriptTest::test_every_catalog_
+column_id_…`, `SharedPagesBasePinTest` `/owner/private`); `NightRun\AstraReplayCommandTest::test_S_31_3_…` (the
+laravel.log flake; 19/19 alone); `OwnerPrivate\JntDateFirstTest` `ceo-30-cogs-save` and `SummaryDaysTest::test_S_326_1_3_…`:
+the first fix-4 version added a sqlite `INSERT OR IGNORE`, so on sqlite the COGS to CEO copy ran for the first time and
+changed those fixtures. Removed (sqlite keeps today's failing-and-logged copy); both pass in the OwnerPrivate rerun.
+
+The 32 of the full run on f07cab72:
+
 - Known, also at 0dedd97c (3): `ExampleTest`, `ItemTableFitScriptTest::test_every_catalog_column_id_…`,
   `SharedPagesBasePinTest` `/owner/private`.
 - Fixed after the run (25): `Unit\ChecklistTextTest` (23; the class needs the app now, 0583dd5d), `ShowRealRouteTest::
@@ -318,9 +341,10 @@ The 32 of the full run:
   comes_from_the_app_url` (sets `company.default` with its Incepxion address). All pass in the rerun.
 - Parallel flakes that pass alone and in the rerun (4): `Chat\VoiceTest` (3), `NightRun\AstraReplayCommandTest` (it
   checks that laravel.log did not change; another group wrote to it).
-- Query budgets: `SummaryOverall\SameNumbersTest` and `Chatblast\ChatbotDataSpeedTest` pass (no extra query or cache
-  read with the switch off).
-- Done when 1: `php -l` on every PHP file added or changed since 0dedd97c: 175 files, 0 errors (at the code head).
+- Query budgets: `SummaryOverall\SameNumbersTest` and `Chatblast\ChatbotDataSpeedTest` pass (no extra query with the
+  switch off; the company list's one `Cache::get` per request, at most one per 30 seconds in a worker, happens only where a list
+  is needed).
+- Done when 1: `php -l` on every PHP file added or changed since 0dedd97c: 178 files, 0 errors (at the code head).
 
 ## For the reviewer to decide
 
@@ -331,30 +355,45 @@ Still open from 368a: `supply_finance` is a nav-link key (nothing to make per co
 caches stay shared until 368b; a widened unique index cannot be rolled back once two companies share an item name; the
 scan allow list starts at 838 methods for 368b; `APP_COMPANY_ROWS` is how the code stays query-for-query identical.
 
-New with amendment 368-1:
+Amendment 368-1 decisions, answered in the review of 36ef2d4e:
 
-A. Product name. The scan allows the word "Likha" in 29 files, listed in `CompanyScanTest::PRODUCT_NAME` with reasons
-   (plus the gateway help example "e.g. Incepxion" in ChatbotFlowController, asserted by ShowRealRouteTest):
-   the app's own name in feature names, stored keys (nav key `likha`, flow field source `likha`), protocol names
-   (gateway refs `likha-`, push tags, Astra stream events) and screen text. They are the app, not a company; renaming
-   them would change stored rows and what the gateway and the browser match on. Accept, or rename some in a later spec?
-B. Loud APP_COMPANY. Chosen: `php artisan company:check` (exit 1) plus a critical log when it is empty; the site keeps
-   running. Not chosen: failing at boot (a missing line would take the site down) and failing Laravel's `/up` (it could
-   take a server out of a load balancer). Add `company:check` to the deploy runbook's checks? Hook `/up` too?
-C. One switch. The server's own company reads its config rows only with `APP_COMPANY_ROWS=true` (query budgets), the
-   same switch as the page/user rows. Hence the order: deploy → import → switch on → (later) remove env lines. OK, or a
-   separate switch for the config rows?
-D. Incepxion's `ref_prefix` is seeded `LIKHA`, today's J&T order reference prefix on its server. Change the row to
-   `INCEPXION` when wanted (new bookings only; no code reads the prefix back).
-E. The queue warning keeps the owner's words "for both companies". With N companies: "for all companies"? One line.
-F. APP_URL stays the server's own company's address (links, webhooks, cache keys); the `url` row is used for other
-   companies, the read API's site check and checklist links. Keeps today's keys even if a row is written differently.
-G. On Incepxion's server, deploy day changes three small things (AI follow-up prompt says Incepxion, `incepxion.pro/...`
-   checklist links, backtest lists): listed under "Before deploy". Accept?
-H. Inbound signed calls and webhooks are checked with the server's own company's values (they carry no user). Fine for
-   one company per server; per-company inbound checks belong to 368b's move.
-I. Tests: `phpunit.xml` now sets `APP_COMPANY=likha`, and `tests/TestCase.php` gives tests without app_settings the two
-   seeded companies as `config('company.list')` (a database without company rows reads that config list; empty on a
-   server). Existing tests changed: ChatbotLiveScoreboardTest, TelesmsOrdersTest and NightAstraRowJobTest set
-   `company.default` for their Incepxion case; ChecklistTextTest now extends `Tests\TestCase` (it needs the company
-   list); the 357 race fixture passes APP_COMPANY to its child processes. Accept these edits?
+A. Product name: accepted. The word "Likha" stays in the 29 files listed in `CompanyScanTest::PRODUCT_NAME` (feature
+   names, stored keys, protocol names, screen text), plus the gateway help example "e.g. Incepxion".
+B. Loud APP_COMPANY: kept as built. No boot failure, `/up` unchanged; `php artisan company:check` becomes a deploy step
+   (run by the reviewer).
+C. One switch (`APP_COMPANY_ROWS`) for the page/user rows and the default company's config rows: accepted.
+D. Incepxion's `ref_prefix` stays `LIKHA`.
+E. The queue warning now reads "This clears the whole queue for all companies." (`QueueClearLogTest` asserts it).
+F. APP_URL stays the server's own company's address: accepted.
+G. The three deploy-day changes on Incepxion's server (AI follow-up prompt, checklist links, backtest lists): accepted;
+   the owner will be told.
+H. Inbound signed calls and webhooks checked with the server's own company's values: accepted for now.
+I. The test edits: accepted.
+
+## Review of 36ef2d4e (fixes)
+
+1. Today's values never depend on migration order or on the seed. The seed migration is now
+   `2026_12_10_368000_seed_company_rows` (before `…368100` and `…368200`). With no company rows, the list is
+   `database/companies.php` through `config('company.list')`: `refPrefix()` is `LIKHA` for both companies,
+   `SiteIdentity::current()` answers the server's company (no 503), `ForbeastSite::sites()`/`other()` still give the
+   other site, the checklist links still link both sites, and `company:check` passes. `refPrefix()` also falls back to
+   that file's prefix when a company has rows but no `ref_prefix` row. Tests: `NoCompanyRowsTest` (5 tests × APP_COMPANY
+   likha and incepxion, app_settings present and empty, the list as `config/company.php` ships it).
+2. `2026_12_10_368200`: each step is guarded on what it makes. The unique swap is skipped when the new index exists; on
+   MySQL it is one statement, `ALTER TABLE t DROP INDEX old, ADD UNIQUE new (cols…, host_key)` (only `ADD UNIQUE` when
+   the old index is not there), so a failed or timed-out run keeps the old unique index and the next `migrate` finishes
+   the job; sqlite (tests) keeps the schema-builder path. Tests: `ItemTablesTest::test_a_rerun_after_a_stopped_unique_
+   swap_finishes_it`, `…_a_second_run_changes_nothing`, `…_the_mysql_unique_swap_is_one_statement` (the SQL text).
+3. Same file: the `host_scope` column and its index are added separately, each when missing (the index by its name);
+   `down()` drops an index or column only when it is there and puts the old unique index back with the same one-statement
+   swap. Test: `ItemTablesTest::test_down_skips_a_missing_index`.
+4. `OwnerPrivateController::mirrorMissingCogsToCogsCeo` reads `Company::table('cogs')` (the current company's rows) and
+   writes `host_scope` for a company other than the server's (none for the server's own, so with one company the
+   statement is today's, with `CURRENT_TIMESTAMP` for `NOW()`). Postgres: `ON CONFLICT (item_name, date, host_key)`.
+   On the tests' sqlite the statement still fails and is logged, as before 368 (two OwnerPrivate fixtures were built on
+   that), so `CogsCeoMirrorTest` (4) reads the statement the copy sends (`DB::pretend`): one company sends today's
+   statement, another company reads only its own cogs rows and writes its `host_scope`, the default company reads its
+   own rows only and writes none, and the postgres conflict key. Scan allow list: `mirrorMissingCogsToCogsCeo` is no longer listed; `mirrorCogsSql` (the INSERT text
+   only) is, with its reason.
+5. The cache-read statements above are corrected: with the switch off there is no page/user/config row read, but the
+   company list costs one `Cache::get` per request that needs it (a worker: at most one per 30 seconds).

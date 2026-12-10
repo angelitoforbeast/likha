@@ -156,8 +156,9 @@ final class Company
 
     /**
      * The company rows: slug => [field => value, 'config' => [config key => stored value]], in the order of the rows.
-     * One query per 10 minutes (cache), read only where the list or another company's value is needed. A database
-     * without company rows uses config company.list.
+     * Read only where the list or another company's value is needed: kept in memory for 30 s (a worker; a web request
+     * reads once), else one cache read, else one query (cached 10 minutes). A database without company rows caches
+     * nothing and uses config company.list (database/companies.php).
      */
     public static function rows(): array
     {
