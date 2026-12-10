@@ -7,7 +7,11 @@ use App\Support\Company;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
-/** Review fix 4: saving an item's COGS copies only that company's missing COGS days to cogs_ceo, as that company's rows. */
+/**
+ * Review fix 4: saving an item's COGS copies only that company's missing COGS days to cogs_ceo, as that company's rows.
+ * The statement is MySQL/postgres SQL (on the tests' sqlite it fails and is logged, as before 368), so the tests read
+ * the statement the copy sends.
+ */
 class CogsCeoMirrorTest extends CompanyTestCase
 {
     protected function setUp(): void
@@ -21,51 +25,41 @@ class CogsCeoMirrorTest extends CompanyTestCase
         ]]);
     }
 
-    private function mirror(string $item): void
+    /** The one statement the copy sends for $item (pretend writes the bindings into it). */
+    private function mirror(string $item): string
     {
+        Company::single(); // the company map is read before, not inside, the pretend
         $m = new \ReflectionMethod(OwnerPrivateController::class, 'mirrorMissingCogsToCogsCeo');
-        $m->invoke(new OwnerPrivateController(), $item);
+        $log = DB::pretend(fn () => $m->invoke(new OwnerPrivateController(), $item));
+        $this->assertCount(1, $log);
+
+        return $log[0]['query'];
     }
 
-    private function ceoRows(): array
+    private const INTO = 'INSERT IGNORE INTO cogs_ceo (item_name, date, unit_cost, ';
+
+    public function test_one_company_sends_todays_statement(): void
     {
-        return DB::table('cogs_ceo')->orderBy('id')->get(['date', 'unit_cost', 'host_scope'])
-            ->map(fn ($r) => [substr((string) $r->date, 0, 10), (float) $r->unit_cost, $r->host_scope])->all();
-    }
-
-    public function test_one_company_copies_as_today(): void
-    {
-        DB::table('cogs')->insert([['item_name' => 'SOAP', 'date' => '2026-12-01', 'unit_cost' => 50], ['item_name' => 'SOAP', 'date' => '2026-12-02', 'unit_cost' => 55]]);
-        DB::table('cogs_ceo')->insert(['item_name' => 'SOAP', 'date' => '2026-12-02', 'unit_cost' => 40]);
-
-        $this->mirror('SOAP');
-
-        $this->assertSame([['2026-12-02', 40.0, null], ['2026-12-01', 50.0, null]], $this->ceoRows(), 'only the missing day; the CEO value is kept');
+        $this->assertSame(self::INTO . 'created_at, updated_at) select item_name, date, unit_cost, CURRENT_TIMESTAMP, '
+            . "CURRENT_TIMESTAMP from \"cogs\" where \"item_name\" = 'SOAP'", $this->mirror('SOAP'));
     }
 
     public function test_another_company_copies_only_its_own_cogs_as_its_rows(): void
     {
         $this->twoCompanies();
-        DB::table('cogs')->insert([
-            ['item_name' => 'SOAP', 'date' => '2026-12-01', 'unit_cost' => 50, 'host_scope' => null],
-            ['item_name' => 'SOAP', 'date' => '2026-12-01', 'unit_cost' => 80, 'host_scope' => 'incepxion'],
-        ]);
-        DB::table('cogs_ceo')->insert(['item_name' => 'SOAP', 'date' => '2026-12-01', 'unit_cost' => 45]);
 
-        Company::as('incepxion', fn () => $this->mirror('SOAP'));
-
-        $this->assertSame([['2026-12-01', 45.0, null], ['2026-12-01', 80.0, 'incepxion']], $this->ceoRows(),
-            "the default company's CEO row does not block incepxion's day, and likha's cost is not copied");
+        $this->assertSame(self::INTO . "host_scope, created_at, updated_at) select item_name, date, unit_cost, 'incepxion', "
+            . "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP from \"cogs\" where \"cogs\".\"host_scope\" = 'incepxion' and \"item_name\" = 'SOAP'",
+            Company::as('incepxion', fn () => $this->mirror('SOAP')));
     }
 
     public function test_the_default_company_does_not_copy_another_companys_cogs(): void
     {
         $this->twoCompanies();
-        DB::table('cogs')->insert(['item_name' => 'SOAP', 'date' => '2026-12-01', 'unit_cost' => 80, 'host_scope' => 'incepxion']);
 
-        $this->mirror('SOAP');
-
-        $this->assertSame([], $this->ceoRows());
+        $this->assertSame(self::INTO . 'created_at, updated_at) select item_name, date, unit_cost, CURRENT_TIMESTAMP, '
+            . "CURRENT_TIMESTAMP from \"cogs\" where (\"cogs\".\"host_scope\" = 'likha' or \"cogs\".\"host_scope\" is null) and \"item_name\" = 'SOAP'",
+            $this->mirror('SOAP'), 'its rows keep host_scope NULL');
     }
 
     public function test_postgres_conflicts_on_the_company_key(): void

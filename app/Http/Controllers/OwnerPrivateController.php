@@ -93,7 +93,6 @@ class OwnerPrivateController extends Controller
 
         return match ($driver) {
             'pgsql' => 'INSERT INTO ' . $into . ' ON CONFLICT (item_name, date, host_key) DO NOTHING',
-            'sqlite' => 'INSERT OR IGNORE INTO ' . $into,
             default => 'INSERT IGNORE INTO ' . $into,
         };
     }
