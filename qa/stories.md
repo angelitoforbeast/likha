@@ -6697,3 +6697,21 @@ The original rows above stay true on a table without the 366 columns (S-366.A4);
 | S-074.x, S-149.25, S-117.14 | The thread shows other senders once with their label, our reply as "Bot · via …" with no duplicate; the list is as today | `ReplyLifeReadersTest::…G3…` (two tests) | 2026-12-09 pass |
 | S-111.5 | On a Botcake page a message only counts; delivery and read are applied | `ReplyLifeDeliveryReadTest::test_S_111_5…` | 2026-12-09 pass |
 | S-183.1b, S-202.1a/.2a/.3a, S-182.1, S-184.2, S-153, S-155 | Readers that never read echo rows, or read them only through the health cache rewritten above: their existing tests apply unchanged | existing tests (full suite) | 2026-12-09 pass |
+
+## Slice 367 – One code line for Likha and Incepxion.pro
+
+Spec `docs/specs/367-one-code-line.md`. Same code on both sites; the J&T settings decide. "Last run" is the developer run of 2026-12-10 on this branch, once with no JNT env lines (Incepxion) and once with `JNT_PRINT_QUEUE=jnt-print JNT_LABEL_AFTER_BOOKING=true` (Likha).
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-367.A1 | happy | `jnt.labels.after_booking = true`: a booking with a mailno queues FetchJntLabel on `jnt-label` | `JntLabelsAheadTest::test_a_booking_with_a_mailno_queues_the_label_job_on_jnt_label` | 2026-12-10 pass |
+| S-367.A2 | happy | `false`: the waybill is booked (one J&T create call, mailno kept) and no label job is queued | `JntLabelsAheadTest::test_S_367_A_with_labels_after_booking_off_…` | 2026-12-10 pass |
+| S-367.A3 | edge | config/jnt.php with no `JNT_LABEL_AFTER_BOOKING` → false; `false` → false; `true` → true | `JntLabelsAheadTest::test_S_367_A_labels_after_booking_is_off_without_its_env_line_…` | 2026-12-10 pass |
+| S-367.B1 | happy | `jnt.queues.print = jnt-print`: both bulk print routes queue on `jnt-print` | `JntQueuesTest::test_bulk_print_queues_on_jnt_print` | 2026-12-10 pass |
+| S-367.B2 | happy | `default`: both bulk print routes queue on `default` | `JntQueuesTest::test_S_367_B_bulk_print_stays_on_default_…` | 2026-12-10 pass |
+| S-367.B3 | edge | config/jnt.php with no `JNT_PRINT_QUEUE` → `default`; `jnt-print` when set; book and label queues unchanged | `JntQueuesTest::test_S_367_B_the_print_queue_is_default_without_its_env_line_…` | 2026-12-10 pass |
+| S-367.B4 | edge | The print job with the setting removed falls back to `default` | `JntQueuesTest::test_S_367_B_a_bulk_print_job_without_the_print_queue_setting_…` | 2026-12-10 pass |
+| S-367.C1 | happy | No Meta Ads API connection: uploaded accounts are OK, attention 0, no red notice on /ads_manager/report | `AdsDataHealthUploadOnlyTest::test_S_367_C_without_any_api_connection_uploaded_accounts_…` | 2026-12-10 pass |
+| S-367.C2 | edge | No connection: an account that stopped is still Missing | `AdsDataHealthUploadOnlyTest::test_S_367_C_…_an_account_that_stopped_is_still_missing` | 2026-12-10 pass |
+| S-367.C3 | negative | With a connection: an uploaded account the API cannot read is still Not readable by API (253 as before) | `AdsDataHealthUploadOnlyTest::test_S_367_C_with_an_api_connection_…`, `AdsDataHealthAfterUploadTest`, `AdsDataHealthTest` | 2026-12-10 pass |
+| S-367.D1 | edge | Every test file that differs between 72d0fb86 and 7b1c4551 (main's versions: 315, 275, 318 kept) passes under both settings; SharedPagesBasePinTest `/owner/private` is the known failure | the 17 files + `tests/Feature/Jnt` (394 tests) | 2026-12-10 pass (both settings) |
