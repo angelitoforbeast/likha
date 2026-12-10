@@ -1,0 +1,101 @@
+<?php
+
+namespace Tests\Feature\Company\Slice368bD;
+
+use App\Http\Middleware\AllowedIpMiddleware;
+use App\Models\AppSetting;
+use App\Models\PageSetting;
+use App\Models\User;
+use App\Support\Company;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Tests\TestCase;
+
+/**
+ * Spec 368b, slice D (J&T): one sqlite database built from every migration that runs on sqlite, with two companies.
+ * The server's default is likha; Shop L is a likha page, Shop I and Shop I2 are incepxion pages. J&T rows get their
+ * company through the sender (from_jnts.sender → page_sender_mappings → page): Sender L → Shop L, Sender I → Shop I.
+ */
+abstract class JntCompanyTestCase extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $migrator = app('migrator');
+        if (!$migrator->repositoryExists()) $migrator->getRepository()->createRepository();
+        foreach (glob(base_path('database/migrations/*.php')) as $file) {
+            try {
+                $migrator->run([$file]);
+            } catch (\Throwable) {
+                // MySQL-only statements (data fixes, MODIFY, information_schema): not needed here.
+            }
+        }
+        config(['company.default' => 'likha', 'company.rows' => true]);
+        Http::preventStrayRequests();
+        Http::fake();
+        Queue::fake();
+        $this->withoutMiddleware(AllowedIpMiddleware::class);
+        config(['app.debug' => true]);
+        Company::flush();
+    }
+
+    protected function pageOf(string $page, string $co): void
+    {
+        PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
+        Company::flush();
+    }
+
+    protected function senderOf(string $page, string $sender, ?string $item = null): void
+    {
+        DB::table('page_sender_mappings')->insert(['PAGE' => $page, 'SENDER_NAME' => $sender, 'item_name' => $item,
+            'created_at' => now(), 'updated_at' => now()]);
+        Company::flush();
+    }
+
+    /** Two companies in one database; each page with its sender. */
+    protected function twoCompanies(): void
+    {
+        $this->pageOf('Shop L', 'likha');
+        $this->pageOf('Shop I', 'incepxion');
+        $this->pageOf('Shop I2', 'incepxion');
+        $this->senderOf('Shop L', 'Sender L');
+        $this->senderOf('Shop I', 'Sender I');
+    }
+
+    /** Signs in a user of $co with $role (CEO: every screen opens). */
+    protected function signIn(string $co, string $role = 'CEO'): User
+    {
+        static $n = 0;
+        $n++;
+        $user = User::create(['name' => "User {$co} {$n}", 'email' => "u{$n}.{$co}@example.test", 'password' => 'secret-password']);
+        $user->employeeProfile()->update(['role' => $role]);
+        AppSetting::set(Company::USER_PREFIX . $user->id, $co);
+        Company::flush();
+        $this->actingAs($user->fresh());
+
+        return $user;
+    }
+
+    protected function macro(string $page, array $attrs = []): int
+    {
+        return (int) DB::table('macro_output')->insertGetId(array_merge([
+            'PAGE' => $page, 'ITEM_NAME' => 'Item ' . $page, 'STATUS' => 'PROCEED', 'ts_date' => '2026-12-01 10:00:00',
+            'TIMESTAMP' => '10:00 01-12-2026', 'FULL NAME' => 'Buyer', 'PHONE NUMBER' => '09170000000', 'ADDRESS' => 'Addr',
+            'PROVINCE' => 'Prov', 'CITY' => 'City', 'BARANGAY' => 'Brgy', 'COD' => '100', 'validate_1' => 1, 'validate_2' => 1,
+            'item_checker' => 1,
+        ], $attrs));
+    }
+
+    protected function jnt(string $sender, array $attrs = []): int
+    {
+        static $wb = 0;
+        $wb++;
+
+        return (int) DB::table('from_jnts')->insertGetId(array_merge([
+            'waybill_number' => 'WB' . $wb, 'sender' => $sender, 'item_name' => 'Item ' . $sender, 'status' => 'In Transit',
+            'cod' => '100', 'submission_time' => '2026-12-01 10:00:00', 'receiver' => 'Buyer ' . $sender,
+            'created_at' => now(), 'updated_at' => now(),
+        ], $attrs));
+    }
+}
