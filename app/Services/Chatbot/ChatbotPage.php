@@ -24,6 +24,7 @@ class ChatbotPage
     public function flow(string $page, ?int $group = null): ?ChatbotFlow
     {
         if ($this->settings->get($page, 'chatbot', 'active') === '0') return null;
+        if (!\App\Support\Company::pageWorks($page)) return null; // spec 372: the page's company is not active here yet
         // Ang ad group na may sariling flow (AdGroups): iyon ang tumatakbo para sa mga ad nito; ang On/Off ay sa page pa rin.
         // Ang flow ng group na na-delete na: ang flow ng page (hindi tahimik na walang sagot).
         $own = $group !== null ? trim((string) ($this->groups()->groups($page)[$group]['values']['flow_id'] ?? '')) : '';

@@ -251,6 +251,25 @@ class NotesBuilder
         return ['new' => $new, 'approved' => $approved];
     }
 
+    /**
+     * Spec 372 (plan 4.4): another database's observations of a written key, added to this database's note through the
+     * same rules as build() (the ledger keeps each order counted once; a reviewed answer is not changed).
+     *
+     * @param array{province: string, city: string, barangay: string} $parts
+     * @param array<int, array{id: int, answer: array{0: string, 1: string, 2: string}, sources: array<int, string>, delivered: bool}> $obs
+     * @return array{new: bool, approved: bool}
+     */
+    public function mergeObservations(string $key, array $parts, array $obs): array
+    {
+        return $this->apply($key, $parts, $obs);
+    }
+
+    /** Spec 372: the ledger's answer hash (the part before ':' of a ledger entry). @param array<int, string> $answer */
+    public static function answerHash(array $answer): string
+    {
+        return self::hash($answer);
+    }
+
     /** @param array<int, string> $answer */
     private static function hash(array $answer): string
     {

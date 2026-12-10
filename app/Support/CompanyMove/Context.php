@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Support\CompanyMove;
+
+use App\Support\Company;
+use Illuminate\Database\Connection;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+/**
+ * Spec 372: one move of company $co from the `source` connection into the default (target) connection.
+ * Holds the offset, the per-table progress (app_settings `company_move.<co>.<table>` on the target), the maps of the
+ * shared tables and the source app key.
+ */
+class Context
+{
+    public const PROGRESS_PREFIX = 'company_move.';
+
+    /** @var array<string, array<int, int>> */
+    private array $maps = [];
+
+    /** @var array<string, array<string, mixed>|null> */
+    private array $progress = [];
+
+    /** @var array<string, array<int, string>> */
+    private array $columns = [];
+
+    public readonly int $offset;
+
+    public function __construct(public readonly string $co, ?int $offset = null)
+    {
+        $this->offset = $offset ?? (int) config('company_move.offset');
+        if ($this->offset < 1) throw new RuntimeException('The offset must be above 0.');
+        if (!Company::valid($co)) throw new RuntimeException('Unknown company ' . $co . '.');
+        if (Company::isDefault($co)) throw new RuntimeException('Company ' . $co . ' is this server\'s own company: nothing to move.');
+    }
+
+    public function source(): Connection
+    {
+        $db = DB::connection((string) config('company_move.source_connection', 'source'));
+        static $prepared = [];
+        $key = spl_object_id($db->getPdo());
+        if ($db->getDriverName() === 'mysql' && !isset($prepared[$key])) {
+            // Never a write on the source, and no read longer than the cap (bounded reads on a live database).
+            $db->statement('SET SESSION TRANSACTION READ ONLY');
+            $db->statement('SET SESSION max_execution_time = ' . (int) config('company_move.source_read_ms', 15000));
+            $prepared[$key] = true;
+        }
+
+        return $db;
+    }
+
+    public function target(): Connection
+    {
+        return DB::connection();
+    }
+
+    /** True when source and target are the same database (the tool then refuses). */
+    public function sameDatabase(): bool
+    {
+        $s = $this->source()->getConfig();
+        $t = $this->target()->getConfig();
+        $norm = function (array $c) {
+            $db = (string) ($c['database'] ?? '');
+            if (($c['driver'] ?? '') === 'sqlite' && $db !== ':memory:' && is_file($db)) $db = (string) realpath($db);
+
+            return [$c['driver'] ?? '', strtolower((string) ($c['host'] ?? '')), (string) ($c['port'] ?? ''), $db];
+        };
+
+        return $norm($s) === $norm($t);
+    }
+
+    // ---- ids -------------------------------------------------------------------------------------------------------
+
+    /** The target id of a source id of $table: through the map for shared tables, else + offset. 0 and null stay. */
+    public function id(string $table, mixed $v): mixed
+    {
+        if ($v === null || $v === '' || (int) $v === 0) return $v;
+        if (Catalog::mapped($table)) return $this->map($table)[(int) $v] ?? ((int) $v + $this->offset);
+
+        return (int) $v + $this->offset;
+    }
+
+    /** [source id => target id] of a shared table (computed from both databases; the same on every run). */
+    public function map(string $table): array
+    {
+        return $this->maps[$table] ??= Maps::build($table, $this);
+    }
+
+    public function forgetMaps(): void
+    {
+        $this->maps = [];
+    }
+
+    /** The moved ids of $table: [offset + 1, top]. Before the copy reserved them, top = offset + the source's max id. */
+    public function range(string $table): array
+    {
+        $p = $this->progress($table);
+        $top = $p['top'] ?? null;
+        if ($top === null) {
+            $pk = Catalog::pk($table) ?? 'id';
+            $top = $this->offset + (int) $this->source()->table($table)->max($pk);
+        }
+
+        return [$this->offset + 1, (int) $top];
+    }
+
+    public function inRange(string $table, mixed $id): bool
+    {
+        [$lo, $hi] = $this->range($table);
+
+        return $id !== null && (int) $id >= $lo && (int) $id <= $hi;
+    }
+
+    /** A target query on $table without the moved rows (the target's own rows). */
+    public function own(string $table): \Illuminate\Database\Query\Builder
+    {
+        $pk = Catalog::pk($table) ?? 'id';
+        [$lo, $hi] = $this->range($table);
+
+        return $this->target()->table($table)->where(fn ($q) => $q->where($pk, '<', $lo)->orWhere($pk, '>', $hi));
+    }
+
+    // ---- progress ----------------------------------------------------------------------------------------------------
+
+    public function progressKey(string $table): string
+    {
+        return self::PROGRESS_PREFIX . $this->co . '.' . $table;
+    }
+
+    /** app_settings key that asks a running copy to stop after its batch (company:move --stop). */
+    public function stopKey(): string
+    {
+        return self::PROGRESS_PREFIX . $this->co . '.stop';
+    }
+
+    public function progress(string $table): ?array
+    {
+        if (!array_key_exists($table, $this->progress)) {
+            $raw = $this->target()->table('app_settings')->where('key', $this->progressKey($table))->value('value');
+            $this->progress[$table] = is_string($raw) ? (json_decode($raw, true) ?: null) : null;
+        }
+
+        return $this->progress[$table];
+    }
+
+    public function rememberProgress(string $table, array $p): void
+    {
+        $this->progress[$table] = $p;
+    }
+
+    public function forgetProgress(): void
+    {
+        $this->progress = [];
+    }
+
+    // ---- columns -----------------------------------------------------------------------------------------------------
+
+    /** The target columns a row may be written to (generated columns such as host_key left out). */
+    public function writable(string $table): array
+    {
+        if (!isset($this->columns[$table])) {
+            $this->columns[$table] = collect($this->target()->getSchemaBuilder()->getColumns($table))
+                ->filter(fn ($c) => empty($c['generation']))->pluck('name')->values()->all();
+        }
+
+        return $this->columns[$table];
+    }
+
+    public function hasColumn(string $table, string $column): bool
+    {
+        return in_array($column, $this->writable($table), true);
+    }
+
+    // ---- encrypted values --------------------------------------------------------------------------------------------
+
+    /** A Laravel encrypted payload (base64 JSON with iv, value and mac). */
+    public static function looksEncrypted(mixed $v): bool
+    {
+        if (!is_string($v) || strlen($v) < 40 || !preg_match('/^[A-Za-z0-9+\/=]+$/', $v)) return false;
+        $j = json_decode((string) base64_decode($v, true), true);
+
+        return is_array($j) && isset($j['iv'], $j['value'], $j['mac']);
+    }
+
+    /** A value encrypted with the source key, encrypted again with this server's key (other values unchanged). */
+    public function reencrypt(mixed $v): mixed
+    {
+        if (!self::looksEncrypted($v)) return $v;
+        $problem = SourceAppKey::problem();
+        if ($problem !== null) throw new RuntimeException('Refused: an encrypted value cannot be copied: ' . $problem . '.');
+
+        return app('encrypter')->encrypt(SourceAppKey::encrypter()->decrypt($v, false), false);
+    }
+
+    /** The plain text of an encrypted value (for comparisons only; never printed). */
+    public function plain(mixed $v, bool $source): mixed
+    {
+        if (!self::looksEncrypted($v)) return $v;
+        try {
+            return ($source ? SourceAppKey::encrypter() : app('encrypter'))->decrypt($v, false);
+        } catch (\Throwable) {
+            return '(undecryptable)';
+        }
+    }
+}

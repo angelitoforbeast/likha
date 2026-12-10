@@ -1,0 +1,191 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Support\Company;
+use App\Support\CompanyMove\Catalog;
+use App\Support\CompanyMove\Context;
+use App\Support\CompanyMove\Copier;
+use App\Support\CompanyMove\Phases;
+use App\Support\CompanyMove\Planner;
+use App\Support\CompanyMove\StopRequested;
+use App\Support\CompanyMove\Verifier;
+use Illuminate\Console\Command;
+
+/**
+ * Spec 372: move one company's data from its own database (connection `source`) into this server's database, while
+ * both servers work. Phases: setup (minutes; the company starts inactive), recent (minutes), the switch (by hand, not
+ * here), history (hours, throttled, resumable), resync (changes since a time). --plan and --verify only read.
+ *
+ * Every write needs --target-is-copy (and the target's app_settings company_move.is_copy = 1) or
+ * --confirm-live=<token> (the token --plan prints for these two databases, this offset and today).
+ */
+class CompanyMove extends Command
+{
+    protected $signature = 'company:move
+        {--from= : The company to move (its database is the source connection)}
+        {--plan : Read both databases and list what each phase does, and what stops it}
+        {--phase= : setup, recent, history or resync}
+        {--days=60 : recent: the orders and chats of the last N days}
+        {--since= : resync: the rows changed on the source since this time (Y-m-d H:i:s)}
+        {--max-rows-per-second=0 : history/resync: at most this many rows per second (0 = no limit)}
+        {--table=* : Only these tables}
+        {--offset= : The id offset (default config company_move.offset, 1,000,000,000)}
+        {--verify : Compare every copied table with the source}
+        {--stop : Ask a running copy to stop after its current batch}
+        {--target-is-copy : The target is a copy, not the live database}
+        {--confirm-live= : The token from --plan, to write to the live target}';
+
+    protected $description = 'Move a company\'s data into this server, in phases (spec 372)';
+
+    public function handle(): int
+    {
+        Company::flush();
+        try {
+            $ctx = new Context((string) $this->option('from'), $this->option('offset') !== null ? (int) $this->option('offset') : null);
+        } catch (\RuntimeException $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
+        $only = array_values(array_filter((array) $this->option('table')));
+        foreach ($only as $t) {
+            if (!array_key_exists($t, Catalog::tables())) {
+                $this->error("Unknown table $t.");
+
+                return self::FAILURE;
+            }
+        }
+
+        if ($this->option('plan')) return $this->plan($ctx);
+        if ($this->option('verify')) return $this->verify($ctx, $only);
+
+        $phase = (string) $this->option('phase');
+        if (!$this->option('stop') && !in_array($phase, Phases::NAMES, true)) {
+            $this->error('Give --plan, --verify, --stop or --phase=' . implode('|', Phases::NAMES) . '.');
+
+            return self::FAILURE;
+        }
+        if (($refusal = $this->guard($ctx)) !== null) {
+            $this->error($refusal);
+
+            return self::FAILURE;
+        }
+        if ($this->option('stop')) {
+            (new Copier($ctx))->writer()->setting($ctx->stopKey(), '1');
+            $this->info('Asked the running copy to stop after its current batch.');
+
+            return self::SUCCESS;
+        }
+        if ($phase === 'resync' && !$this->validTime((string) $this->option('since'))) {
+            $this->error('resync needs --since=<Y-m-d H:i:s> (the time the history copy started, or the switch).');
+
+            return self::FAILURE;
+        }
+
+        $plan = (new Planner($ctx))->plan((int) $this->option('days'));
+        if ($plan['blockers'] !== []) {
+            $this->error('Refused; fix these first:');
+            foreach ($plan['blockers'] as $b) $this->line('- ' . $b);
+
+            return self::FAILURE;
+        }
+
+        return $this->runPhase($ctx, $phase, $only);
+    }
+
+    private function runPhase(Context $ctx, string $phase, array $only): int
+    {
+        $copier = new Copier($ctx);
+        $writer = $copier->writer();
+        $writer->setting($ctx->stopKey(), '0');
+        $live = in_array($phase, ['history', 'resync'], true);
+        $copier->live($live, (int) $this->option('max-rows-per-second'));
+        $tables = match ($phase) {
+            'setup' => Phases::setup(),
+            'recent' => Phases::recent(),
+            default => Phases::all(),
+        };
+        if ($only !== []) $tables = array_values(array_intersect($tables, $only));
+        $cutoff = now()->subDays(max(1, (int) $this->option('days')))->toDateTimeString();
+        $firstIds = [];
+        $t0 = microtime(true);
+        try {
+            foreach ($tables as $table) {
+                $s = match ($phase) {
+                    'recent' => $copier->copyRecent($table, $cutoff, $firstIds),
+                    'resync' => $copier->resync($table, (string) $this->option('since')),
+                    default => $copier->copy($table),
+                };
+                $this->line(sprintf('%-34s %s', $table, collect($s)->map(fn ($v, $k) => "$k " . (is_float($v) ? round($v, 1) : var_export($v, true)))->implode(', ')));
+            }
+        } catch (StopRequested $e) {
+            $this->warn($e->getMessage());
+
+            return self::SUCCESS;
+        } catch (\RuntimeException $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
+        if ($phase === 'setup') {
+            Company::flush();
+            $this->info("Setup done. The company is on this server but inactive (company.{$ctx->co}.active = 0) until php artisan company:activate {$ctx->co}.");
+        }
+        $this->info(sprintf('Phase %s done in %.1f s.', $phase, microtime(true) - $t0));
+
+        return self::SUCCESS;
+    }
+
+    private function plan(Context $ctx): int
+    {
+        $p = (new Planner($ctx))->plan((int) $this->option('days'));
+        $this->table(['table', 'phase', 'strategy', 'source rows', 'recent rows', 'target max id', 'new AUTO_INCREMENT', 'status'],
+            array_map(fn ($r) => [$r['table'], $r['phase'], $r['strategy'], $r['rows'], $r['recent'] ?? '', $r['target_max'] ?? '', $r['auto_increment'] ?? '', $r['status']], $p['tables']));
+        foreach ($p['notes'] as $n) $this->line('note: ' . $n);
+        if ($p['blockers'] !== []) {
+            $this->error('Refused (' . count($p['blockers']) . '):');
+            foreach ($p['blockers'] as $b) $this->line('- ' . $b);
+
+            return self::FAILURE;
+        }
+        $this->info('No blockers. Token for --confirm-live today: ' . $p['token']);
+
+        return self::SUCCESS;
+    }
+
+    private function verify(Context $ctx, array $only): int
+    {
+        $bad = 0;
+        foreach ((new Verifier($ctx))->verify($only ?: null) as $table => $r) {
+            $ok = Verifier::clean($r);
+            $bad += $ok ? 0 : 1;
+            $this->line(sprintf('%-34s %s expected %d, found %d, missing %d, extra %d, differ %d%s, kept %d%s', $table, $ok ? 'OK  ' : 'DIFF',
+                $r['expected'], $r['found'], $r['missing'], $r['extra'], $r['differ'], $r['columns'] ? ' (' . implode(', ', $r['columns']) . ')' : '',
+                $r['kept'], $r['first'] ? ' first ' . implode(', ', $r['first']) : ''));
+        }
+        $bad === 0 ? $this->info('Verify: every copied table matches.') : $this->error("Verify: $bad tables differ.");
+
+        return $bad === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /** null when writing is allowed. */
+    private function guard(Context $ctx): ?string
+    {
+        if ($ctx->sameDatabase()) return 'Refused: source and target are the same database.';
+        if ($this->option('target-is-copy')) {
+            $marker = $ctx->target()->table('app_settings')->where('key', 'company_move.is_copy')->value('value');
+
+            return $marker === '1' ? null : 'Refused: --target-is-copy, but the target has no app_settings company_move.is_copy = 1.';
+        }
+        $token = (string) $this->option('confirm-live');
+        if ($token === '') return 'Refused: give --target-is-copy (a copy) or --confirm-live=<token from --plan> (the live target).';
+
+        return hash_equals((new Planner($ctx))->token(), $token) ? null : 'Refused: the --confirm-live token does not match these databases, offset and day; run --plan again.';
+    }
+
+    private function validTime(string $t): bool
+    {
+        return (bool) preg_match('/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/', $t);
+    }
+}
