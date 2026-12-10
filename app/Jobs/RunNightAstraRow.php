@@ -130,10 +130,10 @@ class RunNightAstraRow implements ShouldQueue
             return;
         }
 
-        // 5. Ang parehong run-one-row function ng browser. Ang buong app.url ang host (str_contains ang scope rule).
+        // 5. Ang parehong run-one-row function ng browser. Ang company ng page ng row ang pumipili ng blacklists (spec 368).
         // Hawak ang lock ng row: walang ibang Astra (on the spot ng live na order) o update ng encode na sabay sumusulat.
         try {
-            $out = RowLock::hold((int) $row->macro_output_id, (int) config('order_encode.night_row_lock_wait', 200), fn () => app(AiCheckerRowRunner::class)->run((int) $row->macro_output_id, 'astra', (string) config('app.url'), [
+            $out = RowLock::hold((int) $row->macro_output_id, (int) config('order_encode.night_row_lock_wait', 200), fn () => app(AiCheckerRowRunner::class)->run((int) $row->macro_output_id, 'astra', null, [
                 'source'                 => 'night',
                 'user_id'                => null,
                 'user_name'              => 'Night run',

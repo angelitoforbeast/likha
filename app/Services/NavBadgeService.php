@@ -103,9 +103,7 @@ class NavBadgeService
         if (!Schema::hasTable('fee_settings')) return 0;
         $required = ['shipping_fee_per_order', 'cod_fee_rate', 'cod_fee_vat_rate'];
         // Map full hostname → short host_scope token used sa fee_settings rows.
-        $host = strtolower((string) request()->getHost());
-        $scope = str_contains($host, 'incepxion') ? 'incepxion'
-                 : (str_contains($host, 'likha') ? 'likha' : 'likha');
+        $scope = \App\Support\Company::current(); // spec 368: the signed-in user's company
         $found = DB::table('fee_settings')
             ->whereIn('setting_key', $required)
             ->whereIn('host_scope', [$scope, '*'])

@@ -503,8 +503,8 @@ class TelesmsOrders
         $at = self::orderedAt($row->TIMESTAMP) ?? ($row->created_at ? $row->created_at->copy() : now());
 
         $body = [
-            'external_id' => ForbeastOrders::ref((int) $row->id),
-            'source' => self::source(),
+            'external_id' => ForbeastOrders::ref((int) $row->id, (string) $row->PAGE),
+            'source' => self::source(\App\Support\Company::ofPage((string) $row->PAGE)),
             'shop_name' => self::cut(trim((string) $row->PAGE), 120),
             'customer_name' => trim($name),
             'customer_phone' => OrderPhone::website((string) $row->{'PHONE NUMBER'}),
@@ -564,12 +564,12 @@ class TelesmsOrders
         return trim(self::cut(trim($value), $length));
     }
 
-    /** Ang source ng kontrata (likha o incepxion): ang site ng ref kapag isa sa dalawa, kung hindi ay ayon sa app.url. */
-    public static function source(): string
+    /** Ang source ng kontrata (likha o incepxion): ang site ng ref kapag isa sa dalawa, kung hindi ay ang company ($co). */
+    public static function source(?string $co = null): string
     {
-        $site = ForbeastOrders::site();
+        $site = ForbeastOrders::site($co);
 
-        return in_array($site, ['likha', 'incepxion'], true) ? $site : ForbeastSite::self();
+        return in_array($site, ['likha', 'incepxion'], true) ? $site : ForbeastSite::self($co);
     }
 
     /** Ang mga bilang kada araw ng order (ts_date) at estado, sa huling $days na araw. @return array<string, array<string, int>> */

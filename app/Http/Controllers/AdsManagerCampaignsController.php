@@ -1869,7 +1869,7 @@ class AdsManagerCampaignsController extends Controller
         if (false) {
         try {
             $endRef    = $end ?? (new \DateTime('now', new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
-            $hostName  = strtolower((string) $request->getHost());
+            $hostName  = \App\Support\Company::host();
             $SHIPPING  = \App\Models\FeeSetting::getRate('shipping_fee_per_order', $hostName, $endRef);
             $COD_RATE  = \App\Models\FeeSetting::getRate('cod_fee_rate',           $hostName, $endRef);
             $VAT_RATE  = \App\Models\FeeSetting::getRate('cod_fee_vat_rate',       $hostName, $endRef);

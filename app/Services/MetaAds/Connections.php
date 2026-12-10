@@ -41,15 +41,15 @@ class Connections
         return AppConfig::configId();
     }
 
-    /** Ang host ng APP_URL: ang App Domain na ilalagay sa Meta app. */
+    /** Ang host ng site ng company (APP_URL ng default na company, spec 368): ang App Domain na ilalagay sa Meta app. */
     public function appDomain(): string
     {
-        return (string) parse_url((string) config('app.url'), PHP_URL_HOST);
+        return (string) parse_url(\App\Support\Company::url(), PHP_URL_HOST);
     }
 
     public function redirectUri(): string
     {
-        return rtrim((string) config('app.url'), '/') . '/ads_manager/meta/callback';
+        return \App\Support\Company::url() . '/ads_manager/meta/callback';
     }
 
     public function dialogUrl(string $state): string

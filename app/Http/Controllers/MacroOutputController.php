@@ -414,7 +414,7 @@ class MacroOutputController extends Controller
 
         $records = MacroOutput::whereIn('id', $ids)->get([
             'id', 'FULL NAME', 'PROVINCE', 'CITY', 'BARANGAY', 'PHONE NUMBER',
-            'ADDRESS', 'fb_name', 'all_user_input'
+            'ADDRESS', 'fb_name', 'all_user_input', 'PAGE'
         ]);
 
         // phone duplicate counts within batch
@@ -424,36 +424,15 @@ class MacroOutputController extends Controller
             if ($phone !== '') $phoneCounts[$phone] = ($phoneCounts[$phone] ?? 0) + 1;
         }
 
-        // ✅ Load whitelisted phone numbers (skip duplicate check for these)
-        $whitelistedPhones = PhoneWhitelist::phonesForHost($request->getHost());
-        $whitelistSet = array_flip($whitelistedPhones);
-
-        // ✅ Load FB name blacklist (case-insensitive)
-        $hostScope = str_contains(strtolower((string) $request->getHost()), 'incepxion') ? 'incepxion' : 'likha';
-        $fbnameBlacklist = FbnameBlacklist::where('host_scope', $hostScope)
-            ->pluck('fb_name')
-            ->map(fn($v) => mb_strtolower(trim($v)))
-            ->toArray();
-
-        // ✅ Load keyword blacklist (case-insensitive, partial match)
-        $keywordBlacklist = KeywordBlacklist::where('host_scope', $hostScope)
-            ->pluck('keyword')
-            ->map(fn($v) => mb_strtolower(trim($v)))
-            ->filter(fn($v) => $v !== '')
-            ->toArray();
-
-        // ✅ Load ADDRESS keyword blacklist (case-insensitive, partial match sa ADDRESS Line 1)
-        $addressKeywordBlacklist = AddressKeywordBlacklist::where('host_scope', $hostScope)
-            ->pluck('keyword')
-            ->map(fn($v) => mb_strtolower(trim($v)))
-            ->filter(fn($v) => $v !== '')
-            ->toArray();
+        // ✅ The whitelist and blacklists of each row's page company (spec 368), read once per company.
+        $lists = new \App\Services\ValidationLists();
 
         $results = [];
         $validIds = [];
         $invalidIds = [];
 
         foreach ($records as $record) {
+            ['whitelist' => $whitelistSet, 'fbname' => $fbnameBlacklist, 'keyword' => $keywordBlacklist, 'addrkw' => $addressKeywordBlacklist] = $lists->forPage($record->PAGE ?? null);
             $prov  = strtolower(trim((string)($record->PROVINCE ?? '')));
             $city  = strtolower(trim((string)($record->CITY ?? '')));
             $brgy  = strtolower(trim((string)($record->BARANGAY ?? '')));
@@ -654,30 +633,8 @@ class MacroOutputController extends Controller
         $phoneCounts[$p] = ($phoneCounts[$p] ?? 0) + 1;
     }
 
-    // ✅ Load whitelisted phone numbers (skip duplicate check for these)
-    $whitelistedPhones = PhoneWhitelist::phonesForHost($request->getHost());
-    $whitelistSet = array_flip($whitelistedPhones);
-
-    // ✅ Load FB name blacklist (case-insensitive)
-    $hostScope = str_contains(strtolower((string) $request->getHost()), 'incepxion') ? 'incepxion' : 'likha';
-    $fbnameBlacklist = FbnameBlacklist::where('host_scope', $hostScope)
-        ->pluck('fb_name')
-        ->map(fn($v) => mb_strtolower(trim($v)))
-        ->toArray();
-
-    // ✅ Load keyword blacklist (case-insensitive, partial match)
-    $keywordBlacklist = KeywordBlacklist::where('host_scope', $hostScope)
-        ->pluck('keyword')
-        ->map(fn($v) => mb_strtolower(trim($v)))
-        ->filter(fn($v) => $v !== '')
-        ->toArray();
-
-    // ✅ Load ADDRESS keyword blacklist (case-insensitive, partial match sa ADDRESS Line 1)
-    $addressKeywordBlacklist = AddressKeywordBlacklist::where('host_scope', $hostScope)
-        ->pluck('keyword')
-        ->map(fn($v) => mb_strtolower(trim($v)))
-        ->filter(fn($v) => $v !== '')
-        ->toArray();
+    // ✅ The whitelist and blacklists of each row's page company (spec 368), read once per company.
+    $lists = new \App\Services\ValidationLists();
 
     // ✅ only rows with checker = ✅ (or blank/null) are candidates for update
     $CHECKER = $wrap('APP SCRIPT CHECKER');
@@ -691,7 +648,7 @@ class MacroOutputController extends Controller
         ->get([
             'id', 'FULL NAME', 'PHONE NUMBER', 'PROVINCE', 'CITY', 'BARANGAY',
             'ADDRESS', 'ITEM_NAME', 'COD', 'APP SCRIPT CHECKER',
-            'SHOP DETAILS', 'all_user_input', 'fb_name',
+            'SHOP DETAILS', 'all_user_input', 'fb_name', 'PAGE',
         ]);
 
     if ($candidates->isEmpty()) {
@@ -747,6 +704,7 @@ class MacroOutputController extends Controller
     $idsLine      = [];
 
     foreach ($candidates as $r) {
+        ['whitelist' => $whitelistSet, 'fbname' => $fbnameBlacklist, 'keyword' => $keywordBlacklist, 'addrkw' => $addressKeywordBlacklist] = $lists->forPage($r->PAGE ?? null);
         $prov  = strtolower(trim((string)($r->PROVINCE ?? '')));
         $city  = strtolower(trim((string)($r->CITY ?? '')));
         $brgy  = strtolower(trim((string)($r->BARANGAY ?? '')));

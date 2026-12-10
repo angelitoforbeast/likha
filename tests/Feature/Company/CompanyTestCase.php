@@ -23,6 +23,17 @@ abstract class CompanyTestCase extends TestCase
             'database/migrations/2026_11_03_100000_add_replaced_by_to_page_settings.php',
             'database/migrations/2026_11_12_100000_add_source_to_page_settings.php',
         ]]);
+        if (!Schema::hasTable('users')) {
+            Schema::create('users', function (Blueprint $t) {
+                $t->id();
+                $t->string('name')->nullable();
+                $t->string('email')->nullable();
+                $t->string('password')->nullable();
+                $t->string('role')->nullable();
+                $t->rememberToken();
+                $t->timestamps();
+            });
+        }
         if (!Schema::hasTable('page_sender_mappings')) {
             Schema::create('page_sender_mappings', function (Blueprint $t) {
                 $t->id();

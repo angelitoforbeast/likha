@@ -27,9 +27,10 @@ class FinanceCategory extends Model
         return $this->hasMany(FinanceTransaction::class, 'category_id');
     }
 
-    public static function forHost(string $host)
+    /** Spec 368: the categories of a company (likha or incepxion). */
+    public static function forCompany(string $company)
     {
-        $scope = str_contains(strtolower($host), 'incepxion') ? 'incepxion' : 'likha';
+        $scope = FeeSetting::scopeOf($company);
         return static::where('host_scope', $scope)->orderBy('type')->orderBy('name')->get();
     }
 }

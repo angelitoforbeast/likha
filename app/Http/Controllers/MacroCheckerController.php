@@ -187,7 +187,7 @@ class MacroCheckerController extends Controller
         $out = (new AiCheckerRowRunner())->run(
             (int) $id,
             $request->input('engine') === 'astra' ? 'astra' : 'classic',   // ✨ Astra Fix/Check o 🤖 AI Fix/Checker
-            (string) $request->getHost(),
+            null,   // the company of the row's page (spec 368)
             [
                 'source'      => $request->input('source') === 'batch' ? 'batch' : 'single',
                 'batch_id'    => $request->input('batch_id') ?: null,

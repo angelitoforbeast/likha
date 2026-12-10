@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Support\Company;
 
 class FeeSetting extends Model
 {
@@ -25,17 +26,12 @@ class FeeSetting extends Model
     ];
 
     /**
-     * Get the effective rate for a given key, host, and date.
+     * Get the effective rate for a given key, company (likha or incepxion) and date.
      * Returns the setting with the latest effective_date <= $date.
      */
-    public static function getRate(string $key, string $host, string $date): ?float
+    public static function getRate(string $key, string $company, string $date): ?float
     {
-        $scope = 'likha'; // default
-        if (str_contains(strtolower($host), 'incepxion')) {
-            $scope = 'incepxion';
-        } elseif (str_contains(strtolower($host), 'likha')) {
-            $scope = 'likha';
-        }
+        $scope = self::scopeOf($company);
 
         $setting = static::where('setting_key', $key)
             ->where('host_scope', $scope)
@@ -47,20 +43,21 @@ class FeeSetting extends Model
     }
 
     /**
-     * Get all settings for a given host scope, ordered by key and effective date.
+     * Get all settings of a company, ordered by key and effective date.
      */
-    public static function forHost(string $host)
+    public static function forCompany(string $company)
     {
-        $scope = 'likha';
-        if (str_contains(strtolower($host), 'incepxion')) {
-            $scope = 'incepxion';
-        } elseif (str_contains(strtolower($host), 'likha')) {
-            $scope = 'likha';
-        }
+        $scope = self::scopeOf($company);
 
         return static::where('host_scope', $scope)
             ->orderBy('setting_key')
             ->orderByDesc('effective_date')
             ->get();
+    }
+
+    /** Spec 368: the host_scope of a company token or of a company's own host (Company::host); else the default company. */
+    public static function scopeOf(string $company): string
+    {
+        return Company::ofHost($company);
     }
 }

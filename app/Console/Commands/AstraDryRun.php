@@ -144,7 +144,7 @@ class AstraDryRun extends Command
 
         $maps    = MacroChecker::loadAddressMaps();
         $encoder = (new AstraEncoder())->httpTimeout(self::HTTP_TIMEOUT_S);
-        $host    = (string) config('app.url');   // gaya ng night job: ang app.url ang pumipili ng blacklists
+        $host    = '';   // gaya ng night job: ang company ng page ng row ang pumipili ng blacklists (spec 368)
         $logIds  = array_values(array_filter(array_map(fn ($r) => $r->log_id, $picked)));
         $logs    = $logIds ? DB::table('ai_checker_logs')->whereIn('id', $logIds)->get(['id', 'detail'])->keyBy('id') : collect();
 

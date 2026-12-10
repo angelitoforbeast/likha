@@ -44,7 +44,7 @@ class MacroChecker
     /** Timeout ng address calls na may web_search (may search sa loob ng call). */
     public const SEARCH_TIMEOUT_S = 120;
 
-    /** Host ng request — para sa per-host blacklists/whitelist (same as Validate). */
+    /** The company (likha or incepxion) whose blacklists/whitelist the row is checked with (spec 368); null = the default. */
     private ?string $host = null;
     /** Ebidensya ng kasalukuyang row (search queries/sources, dahilan, gate) → `AI EVIDENCE`. */
     private array $evidence = [];
@@ -951,7 +951,7 @@ class MacroChecker
         return config('services.openai.key') ?: env('OPENAI_API_KEY');
     }
 
-    /** Host ng request (per-host blacklists) — ginagamit ng AstraEncoder bago tumawag ng validateRow(). */
+    /** The row's company (likha or incepxion; anything else = the default) — set by AstraEncoder before validateRow(). */
     public function setHost(?string $host): void
     {
         $this->host = $host;
@@ -1091,7 +1091,8 @@ class MacroChecker
     public function validateRow($row, array $final, array $maps, bool $checkDuplicatePhone = true): array
     {
         $hard = []; $soft = [];
-        $refs = $this->valRefs ??= $this->loadValidationRefs();
+        $co   = \App\Models\FeeSetting::scopeOf((string) ($this->host ?? ''));
+        $refs = $this->valRefs[$co] ??= $this->loadValidationRefs($co);
 
         // hierarchy vs jnt_address.txt (same maps na ginagamit ng fix steps)
         $provKey = self::normProv($final['PROVINCE']);
@@ -1152,18 +1153,14 @@ class MacroChecker
         return ['hard' => $hard, 'soft' => $soft];
     }
 
-    /** Blacklists + whitelist — per host (same scope rule ng Validate: 'incepxion' o 'likha'). */
-    private function loadValidationRefs(): array
+    /** Blacklists + whitelist of a company (spec 368), the same lists the Validate screen uses. */
+    private function loadValidationRefs(string $co): array
     {
-        $host  = (string) ($this->host ?? '');
-        $scope = str_contains(strtolower($host), 'incepxion') ? 'incepxion' : 'likha';
-        $refs  = ['fbname' => [], 'keyword' => [], 'addrkw' => [], 'whitelist' => []];
-        $lower = fn ($c) => $c->map(fn ($v) => mb_strtolower(trim((string) $v)))->filter(fn ($v) => $v !== '')->values()->all();
-        try { if (class_exists(\App\Models\FbnameBlacklist::class))         $refs['fbname']  = $lower(\App\Models\FbnameBlacklist::where('host_scope', $scope)->pluck('fb_name')); } catch (\Throwable $e) {}
-        try { if (class_exists(\App\Models\KeywordBlacklist::class))        $refs['keyword'] = $lower(\App\Models\KeywordBlacklist::where('host_scope', $scope)->pluck('keyword')); } catch (\Throwable $e) {}
-        try { if (class_exists(\App\Models\AddressKeywordBlacklist::class)) $refs['addrkw']  = $lower(\App\Models\AddressKeywordBlacklist::where('host_scope', $scope)->pluck('keyword')); } catch (\Throwable $e) {}
-        try { if (class_exists(\App\Models\PhoneWhitelist::class))          $refs['whitelist'] = array_flip((array) \App\Models\PhoneWhitelist::phonesForHost($host)); } catch (\Throwable $e) {}
-        return $refs;
+        try {
+            return (new \App\Services\ValidationLists())->for($co);
+        } catch (\Throwable) {
+            return ['fbname' => [], 'keyword' => [], 'addrkw' => [], 'whitelist' => []];
+        }
     }
 
     /** Duplicate phone sa PAREHONG petsa ng row (ts_date o TIMESTAMP), excluding CANNOT PROCEED at ang row mismo. */

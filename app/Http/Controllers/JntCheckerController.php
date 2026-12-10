@@ -146,7 +146,7 @@ class JntCheckerController extends Controller
             (string) $uploaded->getClientOriginalName(),
             $start,
             $end,
-            strtolower((string) $request->getHost()),
+            \App\Support\Company::host(),
         );
 
         session(['jnt_checker_run' => $runId]);

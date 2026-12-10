@@ -49,7 +49,7 @@ class RunSpotAstra implements ShouldQueue
                 $row = MacroOutput::find($id);
                 if (!$row || trim((string) $row->STATUS) !== '') return null; // may STATUS na (tao o ang encode): walang Astra
 
-                return app(AiCheckerRowRunner::class)->run($id, 'astra', (string) config('app.url'), [
+                return app(AiCheckerRowRunner::class)->run($id, 'astra', null, [
                     'source' => 'spot', 'user_id' => null, 'user_name' => LiveOrder::USER, 'batch_id' => 'spot-' . $o->id,
                     'http_timeout' => 120, 'only_when_status_blank' => true,
                 ]);

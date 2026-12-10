@@ -71,17 +71,30 @@ class ForbeastOrders
         return 'forbeast-orders:paused:' . $gateway;
     }
 
-    /** Ang pangalan ng site sa ref: ang config, o ang site na ito ayon sa app.url (likha / incepxion). */
-    public static function site(): string
+    /** Ang pangalan ng site sa ref: ang config, o ang company (spec 368: $co, ang company ng page ng order). */
+    public static function site(?string $co = null): string
     {
         $site = strtolower((string) preg_replace('/[^A-Za-z0-9_.-]/', '', (string) config('order_encode.forbeast.site')));
 
-        return $site !== '' ? $site : ForbeastSite::self();
+        return $site !== '' ? $site : ForbeastSite::self($co);
     }
 
-    public static function ref(int $rowId): string
+    /** <site>-mo-<id>; the site is the company of the row's page ($page, else read from the row when companies differ). */
+    public static function ref(int $rowId, ?string $page = null): string
     {
-        return self::site() . '-mo-' . $rowId;
+        return self::site(self::companyOfRow($rowId, $page)) . '-mo-' . $rowId;
+    }
+
+    /** Spec 368: the company of an order row; no read when this server has no company rows. */
+    public static function companyOfRow(int $rowId, ?string $page = null): string
+    {
+        if ($page !== null) return \App\Support\Company::ofPage($page);
+        if (\App\Support\Company::single()) return \App\Support\Company::default();
+        try {
+            return \App\Support\Company::ofPage((string) \App\Models\MacroOutput::whereKey($rowId)->value('PAGE'));
+        } catch (\Throwable) {
+            return \App\Support\Company::default();
+        }
     }
 
     /**
@@ -110,7 +123,7 @@ class ForbeastOrders
 
             // Ang oras ng sulat sa ms; laging lampas sa huling padala ng row na ito, para hindi ito "duplicate" sa Forbeast.
             $version = max(now()->getTimestampMs(), (int) $o->forbeast_version + 1);
-            $state = ['ref' => self::ref((int) $row->id), 'row' => (int) $row->id, 'gateway' => $gateway, 'stage' => $stage === self::ENCODED ? self::ENCODED : self::UPLOADED,
+            $state = ['ref' => self::ref((int) $row->id, (string) $row->PAGE), 'row' => (int) $row->id, 'gateway' => $gateway, 'stage' => $stage === self::ENCODED ? self::ENCODED : self::UPLOADED,
                 'tries' => 0, 'reason' => null, 'queued_at' => now()->toIso8601String()];
             $this->store($o, ['forbeast_state' => self::QUEUED, 'forbeast_version' => $version, 'forbeast' => $state]);
             self::dispatch((int) $o->id, $version);

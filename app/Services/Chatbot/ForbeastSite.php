@@ -80,12 +80,13 @@ class ForbeastSite
     }
 
     /**
-     * Ang site na ito ayon sa host ng APP_URL (incepxion.pro = incepxion, ang iba = likha), para sa mga request ng
-     * Forbeast na walang sinasabing site. Ang screen ay ang "site" ng GET /v1/site/pages ang gamit.
+     * Ang site (company) para sa mga request ng Forbeast na walang sinasabing site: $co kapag likha o incepxion, kung hindi
+     * ay ang company ng kasalukuyang gawain (spec 368: Company::current(), hindi ang host). Ang screen ay ang "site" ng
+     * GET /v1/site/pages ang gamit.
      */
-    public static function self(): string
+    public static function self(?string $co = null): string
     {
-        return str_contains(mb_strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST)), 'incepxion') ? 'incepxion' : 'likha';
+        return \App\Support\Company::valid($co) ? $co : \App\Support\Company::current();
     }
 
     /** Ang kabilang site ng $site. */

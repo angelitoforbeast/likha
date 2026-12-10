@@ -330,7 +330,7 @@ class OwnerPrivateController extends Controller
     private function cacheKeyForData(Request $request): string
     {
         $parts = [
-            'host' => strtolower((string) $request->getHost()),
+            'host' => \App\Support\Company::host(),
             'start'=> (string) $request->input('start_date', ''),
             'end'  => (string) $request->input('end_date', ''),
             'page' => (string) $request->input('page_name', 'all'),
@@ -397,7 +397,7 @@ class OwnerPrivateController extends Controller
         // Fee settings — pinapasa sa view as window.__FEES__ kaya yung JS-side
         // formulas (breakeven_cpp, profit_pct sa campaigns expand) ay hindi na
         // hardcoded. Latest effective values lang gamit (today's date).
-        $host = strtolower((string) request()->getHost());
+        $host = \App\Support\Company::host();
         $today = (new \DateTime('now', new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
         $feeShipping  = FeeSetting::getRate('shipping_fee_per_order', $host, $today);
         $feeCodRate   = FeeSetting::getRate('cod_fee_rate',           $host, $today);
@@ -517,7 +517,7 @@ class OwnerPrivateController extends Controller
         $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
 
         // === FEE SETTINGS (from database with effective date) — no fallback ===
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
         $refDate = $end ?? $start ?? $today;
         $COD_FEE_RATE         = FeeSetting::getRate('cod_fee_rate', $host, $refDate);
         $COD_FEE_VAT_RATE     = FeeSetting::getRate('cod_fee_vat_rate', $host, $refDate);
@@ -1786,7 +1786,7 @@ class OwnerPrivateController extends Controller
         // All of those should anchor on END_DATE per spec.
         $date = $endDate;
 
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
 
         $pickCol = function (string $table, array $candidates) {
             foreach ($candidates as $c) {
@@ -2288,7 +2288,7 @@ class OwnerPrivateController extends Controller
 
         // fees history: setting_key → [ ['eff'=>date, 'val'=>float], ... ] DESC
         $feeHistoryMap = [];
-        foreach (FeeSetting::forHost($host) as $f) {
+        foreach (FeeSetting::forCompany($host) as $f) {
             $feeHistoryMap[(string)$f->setting_key][] = [
                 'eff' => substr((string)$f->effective_date, 0, 10),
                 'val' => (float)$f->setting_value,
@@ -3942,7 +3942,7 @@ class OwnerPrivateController extends Controller
         }
 
         // 3) Fee settings — no fallback, must be configured at /jnt/fee-settings
-        $host    = strtolower((string) request()->getHost());
+        $host    = \App\Support\Company::host();
         $refDate = $endDate ?? $startDate;
         $SHIPPING_PER_SHIPPED = FeeSetting::getRate('shipping_fee_per_order', $host, $refDate);
         $COD_FEE_RATE         = FeeSetting::getRate('cod_fee_rate',           $host, $refDate);
@@ -4479,9 +4479,9 @@ class OwnerPrivateController extends Controller
         }
 
         // Fees per-date (back-fill aware) — same as main view.
-        $hostBd = strtolower((string) $request->getHost());
+        $hostBd = \App\Support\Company::host();
         $feeHistoryBd = [];
-        foreach (\App\Models\FeeSetting::forHost($hostBd) as $f) {
+        foreach (\App\Models\FeeSetting::forCompany($hostBd) as $f) {
             $feeHistoryBd[(string)$f->setting_key][] = [
                 'eff' => substr((string)$f->effective_date, 0, 10),
                 'val' => (float)$f->setting_value,
@@ -4968,7 +4968,7 @@ class OwnerPrivateController extends Controller
         if (!$valid($end))   $end   = (new \DateTime('now', $tz))->modify('-1 day')->format('Y-m-d');
         if ($start > $end) [$start, $end] = [$end, $start];
 
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
         $COD_FEE_RATE         = FeeSetting::getRate('cod_fee_rate', $host, $end);
         $COD_FEE_VAT_RATE     = FeeSetting::getRate('cod_fee_vat_rate', $host, $end);
         $SHIPPING_PER_SHIPPED = FeeSetting::getRate('shipping_fee_per_order', $host, $end);

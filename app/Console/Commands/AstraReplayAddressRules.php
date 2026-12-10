@@ -89,9 +89,8 @@ class AstraReplayAddressRules extends Command
     {
         $this->maps    = MacroChecker::loadAddressMaps();
         $this->listCrc = AstraEncoder::listCrc();
-        // Iisang checker para sa buong takbo: ang mga blacklist ay isang beses lang binabasa. Host = app.url, gaya ng night job.
+        // Iisang checker para sa buong takbo: ang mga blacklist ay isang beses lang binabasa kada company (spec 368).
         $this->checker = new MacroChecker();
-        $this->checker->setHost((string) config('app.url'));
 
         $states = ['done' => 0, 'failed' => 0, 'skipped' => 0, 'not_run' => 0, 'waiting' => 0, 'other' => 0];
         $ids = array_fill_keys([
@@ -185,6 +184,7 @@ class AstraReplayAddressRules extends Command
 
                 if ($d['proceed']) {
                     // Impormasyon lang: ang kaparehong phone sa parehong petsa ay hindi na hold sa bagong rules; ang Validate ang huhuli.
+                    $this->checker->setHost(\App\Support\Company::ofPage($order->PAGE ?? null));
                     $withDup = $this->checker->validateRow($order, $d['final'], $this->maps, true);
                     if (count($withDup['hard']) > count($d['gate']['hard'])) $ids['dup_phone'][] = $oid;
                 }

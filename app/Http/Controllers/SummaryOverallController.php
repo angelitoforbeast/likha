@@ -134,7 +134,7 @@ class SummaryOverallController extends Controller
         $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
 
         // === FEE SETTINGS (from database with effective date) — no fallback ===
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
         $refDate = $end ?? $start ?? $today;
         $COD_FEE_RATE         = FeeSetting::getRate('cod_fee_rate',           $host, $refDate);
         $COD_FEE_VAT_RATE     = FeeSetting::getRate('cod_fee_vat_rate',       $host, $refDate);

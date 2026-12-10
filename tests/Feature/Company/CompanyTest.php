@@ -21,6 +21,18 @@ class CompanyTest extends CompanyTestCase
         $this->assertSame('incepxion', Company::ofPage('Shop I'));
     }
 
+    public function test_S_368_I_without_app_company_the_app_url_decides_as_before(): void
+    {
+        config(['company.default' => null, 'app.url' => 'https://incepxion.pro']);
+        $this->assertSame('incepxion', Company::default());
+        config(['app.url' => 'https://likhaaitech.com']);
+        $this->assertSame('likha', Company::default());
+        config(['app.url' => 'http://localhost']);
+        $this->assertSame('likha', Company::default());
+        config(['company.default' => 'likha', 'app.url' => 'https://incepxion.pro']);
+        $this->assertSame('likha', Company::default(), 'APP_COMPANY wins');
+    }
+
     public function test_S_368_A_a_page_with_no_row_is_the_default_company(): void
     {
         $this->assertSame('likha', Company::ofPage('No Row Page'));

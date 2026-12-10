@@ -15,7 +15,7 @@ class JntRemittanceController extends Controller
         $driver = DB::getDriverName();
 
         // Host-based scope
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
 
         $start = $request->input('start_date');
         $end   = $request->input('end_date');

@@ -86,7 +86,7 @@ class ItemController extends Controller
         $colFormatRules          = $colsCtrl->loadColFormat('owner_private')['byCol'] ?? [];
         $campaignsColFormatRules = $colsCtrl->loadColFormat('campaigns')['byCol'] ?? [];
 
-        $host  = strtolower((string) $request->getHost());
+        $host  = \App\Support\Company::host();
         $today = (new \DateTime('now', new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
         $feeShipping = FeeSetting::getRate('shipping_fee_per_order', $host, $today);
         $feeCodRate  = FeeSetting::getRate('cod_fee_rate',           $host, $today);

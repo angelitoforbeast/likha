@@ -86,7 +86,7 @@ class PageTransfers
             if ($this->clash($name, $metaPageId)) return self::error(409, 'name_taken', 'Another page here already uses this name.');
             $page = ForbeastSite::squash($name);
         }
-        $source = $mode === 'take' ? 'taken by ' . ($actor ?? 'Forbeast (transfer ' . $transferId . ')') : $this->from($transferId);
+        $source = $mode === 'take' ? 'taken by ' . ($actor ?? 'Forbeast (transfer ' . $transferId . ')') : $this->from($transferId, $name);
 
         DB::transaction(function () use ($page, $metaPageId, $token, $mode, $source, $transferId, $gateway) {
             $this->settings->set($page, 'botcake', 'page_id', $metaPageId, false, null, true, $source);
@@ -129,9 +129,9 @@ class PageTransfers
     }
 
     /** Ang source ng sulat ng paglipat: "transfer <id> from <site>". */
-    private function from(string $transferId): string
+    private function from(string $transferId, ?string $page = null): string
     {
-        return 'transfer ' . $transferId . ' from ' . ForbeastSite::other(ForbeastSite::self());
+        return 'transfer ' . $transferId . ' from ' . ForbeastSite::other(ForbeastSite::self($page === null ? null : \App\Support\Company::ofPage($page)));
     }
 
     // ---- export ----
@@ -252,7 +252,7 @@ class PageTransfers
     public function import(string $metaPageId, string $part, array $items, string $transferId): array
     {
         return match ($part) {
-            'values' => $this->importValues($metaPageId, $items, $this->from($transferId)),
+            'values' => $this->importValues($metaPageId, $items, $this->from($transferId, $this->page($metaPageId))),
             'fields' => $this->importFields((int) $metaPageId, $items),
             default => $this->importSequences((int) $metaPageId, $items, $transferId),
         };

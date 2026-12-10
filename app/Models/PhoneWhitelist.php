@@ -24,11 +24,11 @@ class PhoneWhitelist extends Model
     }
 
     /**
-     * Get all whitelisted phone numbers for a given host as a flat array.
+     * All whitelisted phone numbers of a company (likha or incepxion) as a flat array (spec 368).
      */
-    public static function phonesForHost(string $host): array
+    public static function phonesFor(string $company): array
     {
-        $scope = str_contains(strtolower($host), 'incepxion') ? 'incepxion' : 'likha';
+        $scope = FeeSetting::scopeOf($company);
 
         return static::where('host_scope', $scope)
             ->pluck('phone_number')

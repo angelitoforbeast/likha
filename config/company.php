@@ -6,7 +6,8 @@
  */
 return [
     // The company of a page or user without a company row. Likha's server: likha. Incepxion's server: incepxion.
-    'default' => env('APP_COMPANY', 'likha'),
+    // Empty: the host of APP_URL decides (contains "incepxion" = incepxion, else likha), as ForbeastSite::self() did.
+    'default' => env('APP_COMPANY'),
 
     'all' => ['likha', 'incepxion'],
 

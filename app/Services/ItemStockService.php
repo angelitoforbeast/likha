@@ -46,7 +46,7 @@ class ItemStockService
     private const INPUTS_TTL     = 900;
     /** Habang nagpapainit (warmInputs): {keys, busy}; null = karaniwang page call. */
     private ?array $warming = null;
-    /** Ang host ng key habang nagpapainit (mula APP_URL); null = ang host ng request. */
+    /** Ang host ng key habang nagpapainit (Company::host()); null = Company::host() din (spec 368). */
     private ?string $hostOverride = null;
     /** Habang nagpapainit: ilan sa huling saradong araw ang kukuwentahin ulit (gabi-gabi: 7). */
     private int $refreshClosed = 0;
@@ -264,7 +264,7 @@ class ItemStockService
         $unmatched = [];
         $remainingAsOf = null;
         $syncKey = $synced?->format('YmdHis') ?? 'never';
-        $host    = $this->hostOverride ?? strtolower(request()->getHost());
+        $host    = $this->hostOverride ?? \App\Support\Company::host();
         $today   = $now->toDateString();
 
         if ($stockStart !== null) {
@@ -425,7 +425,7 @@ class ItemStockService
 
     /**
      * Pinapainit ang stock inputs ng default na /item/stock (walang start_date / end_date: mula sa unang araw ng nakaraang
-     * buwan hanggang ngayon). Ang host ay galing sa APP_URL, kaya ang key ay ang ginagamit ng page sa host na iyon:
+     * buwan hanggang ngayon). Ang host ay Company::host() (APP_URL ng default na company), gaya ng page:
      * item_stock:stockin:v2:{host}:{huling sync}:{ngayon} at item_stock:moves:v2:{host}:{hangganan}:{source}:{huling sync}:{ngayon}.
      * Ang mga input ay hindi nakadepende sa mga petsa ng page, kaya iisa ang key ng lahat ng page call sa host na iyon.
      *
@@ -436,8 +436,7 @@ class ItemStockService
         $t = microtime(true);
         $this->refreshClosed = max(0, $refreshClosedDays);
         $this->warming = ['keys' => [], 'busy' => []];
-        $host = parse_url((string) config('app.url'), PHP_URL_HOST);
-        $this->hostOverride = is_string($host) && $host !== '' ? strtolower($host) : 'localhost';
+        $this->hostOverride = \App\Support\Company::host(); // spec 368: the company's address (APP_URL for the default)
         try {
             $this->build(Carbon::now('Asia/Manila')->startOfMonth()->subMonth()->toDateString(), Carbon::now('Asia/Manila')->toDateString(), false);
 
@@ -788,7 +787,7 @@ class ItemStockService
     /** base key => pinakamaagang order date <= $end. Buong scan ng macro_output kaya naka-cache (12 oras). */
     private function firstDates(string $end): array
     {
-        $key = 'item_stock:first_dates:v1:' . strtolower(request()->getHost()) . ':' . $end;
+        $key = 'item_stock:first_dates:v1:' . \App\Support\Company::host() . ':' . $end;
 
         return Cache::remember($key, self::FIRST_DATES_TTL, function () use ($end) {
             $item = $this->col('ITEM_NAME');

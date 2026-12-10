@@ -593,7 +593,7 @@ class JntSupplyController extends Controller
         }
 
         // Fee settings — no fallback, must be configured at /jnt/fee-settings
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
         $COD_FEE_RATE         = FeeSetting::getRate('cod_fee_rate',           $host, $asOfDate);
         $COD_FEE_VAT_RATE     = FeeSetting::getRate('cod_fee_vat_rate',       $host, $asOfDate);
         $SHIPPING_PER_SHIPPED = FeeSetting::getRate('shipping_fee_per_order', $host, $asOfDate);

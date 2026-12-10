@@ -265,7 +265,8 @@ class AstraEncoder
 
     public function processRow(int $id, array $maps, ?string $host = null): array
     {
-        $this->host = $host; $this->evidence = []; $this->usage = []; $this->searches = [];
+        $this->host = $host; // spec 368: the row's company (AiCheckerRowRunner passes it)
+        $this->evidence = []; $this->usage = []; $this->searches = [];
         $this->lastError = null;
         $t0 = microtime(true);
 
@@ -480,7 +481,8 @@ class AstraEncoder
      */
     public function dryRunRow(MacroOutput $row, array $maps, ?string $host = null, string $rules = 'new', bool $webFirst = false): array
     {
-        $this->host = $host; $this->evidence = []; $this->usage = []; $this->searches = [];
+        $this->host = \App\Support\Company::valid($host) ? $host : \App\Support\Company::ofPage($row->PAGE ?? null); // spec 368
+        $this->evidence = []; $this->usage = []; $this->searches = [];
         $this->lastError = null;
         $this->row = $row;
 

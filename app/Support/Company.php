@@ -48,9 +48,14 @@ final class Company
 
     public static function default(): string
     {
-        $co = mb_strtolower(trim((string) config('company.default', self::LIKHA)));
+        $co = mb_strtolower(trim((string) config('company.default')));
+        if (in_array($co, self::ALL, true)) return $co;
+        if ($co !== '') return self::LIKHA;
 
-        return in_array($co, self::ALL, true) ? $co : self::LIKHA;
+        // No APP_COMPANY: the server's own address decides, exactly as the site was chosen before spec 368.
+        $host = mb_strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
+
+        return str_contains($host, self::INCEPXION) ? self::INCEPXION : self::LIKHA;
     }
 
     public static function valid(?string $co): bool
@@ -99,6 +104,12 @@ final class Company
         }
 
         return $out;
+    }
+
+    /** True when no page or user row names a company other than the default (today's servers): nothing to tell apart. */
+    public static function single(): bool
+    {
+        return self::served() === [self::default()];
     }
 
     public static function ofUser(mixed $user): string
@@ -205,6 +216,39 @@ final class Company
         $co ??= self::current();
 
         return $co === self::default() ? '' : ':' . $co;
+    }
+
+    /**
+     * The address of $co's site: APP_URL_<CO> (config company.credentials.<co>), else APP_URL for the default company.
+     * Used for cache keys, labels and links that carried the request host before spec 368 (same value on today's servers).
+     */
+    public static function url(?string $co = null): string
+    {
+        $co ??= self::current();
+        $url = trim((string) (((array) config('company.credentials.' . $co, []))['app.url'] ?? ''));
+        if ($url === '' && $co === self::default()) $url = trim((string) config('app.url'));
+
+        return rtrim($url, '/');
+    }
+
+    /** The host of url($co), lower-case; `localhost` when the default company has no address, else the token. */
+    public static function host(?string $co = null): string
+    {
+        $co ??= self::current();
+        $host = parse_url(self::url($co), PHP_URL_HOST);
+        if (is_string($host) && $host !== '') return mb_strtolower($host);
+
+        return $co === self::default() ? 'localhost' : $co;
+    }
+
+    /** The company whose host() is $host, else the default company (a token is returned as it is). */
+    public static function ofHost(?string $host): string
+    {
+        $host = mb_strtolower(trim((string) $host));
+        if (self::valid($host)) return $host;
+        foreach (self::ALL as $co) if ($co !== self::default() && $host !== '' && $host === self::host($co)) return $co;
+
+        return self::default();
     }
 
     /** The reserved "all pages" settings page of $co: `_all` for the default company, else `_all@<co>`. */
