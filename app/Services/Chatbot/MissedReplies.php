@@ -4,6 +4,7 @@ namespace App\Services\Chatbot;
 
 use App\Jobs\RunMissedReplies;
 use App\Models\BotcakeChat;
+use App\Support\Company;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,8 @@ use Throwable;
  *   per-customer mark (a chatbot_events row) that makes every customer run at most once per window.
  * - Job state lives in the cache, like RunChatblastSetupCheck's progress: the job, its customer list, the sends still in
  *   the send pool, the current job and the list of past jobs.
+ * - Spec 368b: a window takes the current company's pages only; the marks are read from its pages; the job state is the
+ *   company's own (key(): today's keys for the server's default company), so each company has its own send and list.
  */
 class MissedReplies
 {
@@ -88,7 +91,7 @@ class MissedReplies
         $map = BotcakeChat::pageMap();
         $pages = [];
         foreach ($ids as $id) {
-            if (!ctype_digit($id) || !isset($map[$id])) throw new MissedRepliesRefused('Choose pages from the list.');
+            if (!ctype_digit($id) || !isset($map[$id]) || Company::ofPage($map[$id]) !== Company::current()) throw new MissedRepliesRefused('Choose pages from the list.');
             $pages[$id] = $map[$id];
         }
 
@@ -213,7 +216,7 @@ class MissedReplies
     public function start(array $w, ?\App\Models\User $user): array
     {
         if (!BotcakeOutbox::enabled()) throw new MissedRepliesRefused('Replies are switched off on this site, so nothing can be sent.');
-        $lock = Cache::lock(self::KEY . 'start', 30);
+        $lock = Cache::lock(self::key('start'), 30);
         if (!$lock->get()) throw new MissedRepliesRefused('A send is being started right now. Wait a moment and look again.');
         try {
             $cur = self::current();
@@ -232,10 +235,10 @@ class MissedReplies
                 'floor' => (int) DB::table('chatbot_replies')->max('id'), 'resolve_ticks' => 0, 'beat' => now()->getTimestamp(),
             ];
             $ttl = now()->addDays(self::KEEP_DAYS);
-            Cache::put(self::KEY . 'queue:' . $id, $p['customers'], $ttl);
-            Cache::put(self::KEY . 'job:' . $id, $state, $ttl);
-            Cache::put(self::KEY . 'current', $id, $ttl);
-            Cache::put(self::KEY . 'jobs', array_slice(array_merge([$id], self::jobIds()), 0, self::KEEP_JOBS), $ttl);
+            Cache::put(self::key('queue:' . $id), $p['customers'], $ttl);
+            Cache::put(self::key('job:' . $id), $state, $ttl);
+            Cache::put(self::key('current'), $id, $ttl);
+            Cache::put(self::key('jobs'), array_slice(array_merge([$id], self::jobIds()), 0, self::KEEP_JOBS), $ttl);
         } finally {
             $lock->release();
         }
@@ -246,7 +249,7 @@ class MissedReplies
 
     public static function job(string $id): ?array
     {
-        $s = Cache::get(self::KEY . 'job:' . $id);
+        $s = Cache::get(self::key('job:' . $id));
 
         return is_array($s) ? $s : null;
     }
@@ -257,13 +260,13 @@ class MissedReplies
      */
     public static function current(): ?array
     {
-        $id = Cache::get(self::KEY . 'current');
+        $id = Cache::get(self::key('current'));
         $s = is_string($id) ? self::job($id) : null;
         if ($s && $s['status'] === 'running' && (int) ($s['beat'] ?? 0) < now()->getTimestamp() - self::STALE_MINUTES * 60) {
             $s['status'] = 'stopped';
             $s['stop_reason'] = 'Stopped: no progress for ' . self::STALE_MINUTES . ' minutes (the queue worker may be down).';
             $s['finished_at'] = now()->format('Y-m-d H:i:s');
-            Cache::put(self::KEY . 'job:' . $s['id'], $s, now()->addDays(self::KEEP_DAYS));
+            Cache::put(self::key('job:' . $s['id']), $s, now()->addDays(self::KEEP_DAYS));
         }
 
         return $s;
@@ -277,7 +280,7 @@ class MissedReplies
 
     private static function jobIds(): array
     {
-        $ids = Cache::get(self::KEY . 'jobs');
+        $ids = Cache::get(self::key('jobs'));
 
         return is_array($ids) ? array_values(array_filter($ids, 'is_string')) : [];
     }
@@ -288,7 +291,7 @@ class MissedReplies
      */
     public function tick(string $id): void
     {
-        $lock = Cache::lock(self::KEY . 'tick', self::TICK_SECONDS * 5);
+        $lock = Cache::lock(self::key('tick'), self::TICK_SECONDS * 5);
         if (!$lock->get()) return;
         $began = microtime(true);
         $next = now()->addSeconds(self::TICK_SECONDS);
@@ -296,8 +299,8 @@ class MissedReplies
         try {
             $s = self::job($id);
             if (!$s || $s['status'] !== 'running') return;
-            $queue = (array) Cache::get(self::KEY . 'queue:' . $id, []);
-            $pending = (array) Cache::get(self::KEY . 'pending:' . $id, []);
+            $queue = (array) Cache::get(self::key('queue:' . $id), []);
+            $pending = (array) Cache::get(self::key('pending:' . $id), []);
             $this->resolve($s, $pending);
             if ($s['stop_reason'] === null && !BotcakeOutbox::enabled()) $s['stop_reason'] = 'Stopped: replies were switched off on this site.';
             $runs = 0;
@@ -308,7 +311,7 @@ class MissedReplies
                 if ($r['result'] !== 'skipped') $runs++;
                 $this->tally($s, $r, $pending);
                 $s['beat'] = now()->getTimestamp();
-                Cache::put(self::KEY . 'job:' . $id, $s, now()->addDays(self::KEEP_DAYS));
+                Cache::put(self::key('job:' . $id), $s, now()->addDays(self::KEEP_DAYS));
             }
             $s['beat'] = now()->getTimestamp();
             if ($s['stop_reason'] !== null) {
@@ -320,8 +323,8 @@ class MissedReplies
             }
             if ($s['status'] !== 'running') $s['finished_at'] = now()->format('Y-m-d H:i:s');
             $again = $s['status'] === 'running';
-            Cache::put(self::KEY . 'pending:' . $id, $pending, now()->addDays(self::KEEP_DAYS));
-            Cache::put(self::KEY . 'job:' . $id, $s, now()->addDays(self::KEEP_DAYS));
+            Cache::put(self::key('pending:' . $id), $pending, now()->addDays(self::KEEP_DAYS));
+            Cache::put(self::key('job:' . $id), $s, now()->addDays(self::KEEP_DAYS));
         } finally {
             $lock->release();
         }
@@ -335,7 +338,7 @@ class MissedReplies
      */
     public function stop(string $id, ?\App\Models\User $user): array
     {
-        $lock = Cache::lock(self::KEY . 'tick', self::TICK_SECONDS * 5);
+        $lock = Cache::lock(self::key('tick'), self::TICK_SECONDS * 5);
         try {
             $lock->block(self::TICK_BUDGET + 10);
         } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
@@ -347,7 +350,7 @@ class MissedReplies
             $s['status'] = 'stopped';
             $s['stop_reason'] = 'Stopped by ' . ($user?->name ?? 'Unknown') . '.';
             $s['finished_at'] = now()->format('Y-m-d H:i:s');
-            Cache::put(self::KEY . 'job:' . $id, $s, now()->addDays(self::KEEP_DAYS));
+            Cache::put(self::key('job:' . $id), $s, now()->addDays(self::KEEP_DAYS));
 
             return $s;
         } finally {
@@ -363,7 +366,7 @@ class MissedReplies
         $s['status'] = 'stopped';
         $s['stop_reason'] = 'Stopped: the job failed (' . class_basename($e) . ').';
         $s['finished_at'] = now()->format('Y-m-d H:i:s');
-        Cache::put(self::KEY . 'job:' . $id, $s, now()->addDays(self::KEEP_DAYS));
+        Cache::put(self::key('job:' . $id), $s, now()->addDays(self::KEEP_DAYS));
     }
 
     /**
@@ -528,11 +531,17 @@ class MissedReplies
     private static function eventKeys(string $type, string $since): array
     {
         $out = [];
-        foreach (DB::table('chatbot_events')->where('type', $type)->where('created_at', '>=', $since)->select(['page_id', 'psid'])->cursor() as $e) {
+        foreach (Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('type', $type)->where('created_at', '>=', $since)->select(['page_id', 'psid'])->cursor() as $e) {
             $out[$e->page_id . ':' . $e->psid] = true;
         }
 
         return $out;
+    }
+
+    /** A cache or lock key of the current company's job state: today's key for the server's default company. */
+    private static function key(string $part): string
+    {
+        return self::KEY . $part . Company::cacheSuffix();
     }
 
     /** [$from, $to) an hour at a time. */
