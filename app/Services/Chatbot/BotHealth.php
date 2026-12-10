@@ -4,6 +4,7 @@ namespace App\Services\Chatbot;
 
 use App\Models\AppSetting;
 use App\Models\BotcakeChat;
+use App\Support\Company;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,9 @@ use Illuminate\Support\Facades\Schema;
  * kahapon, bawat araw sa range, at ngayon kada oras. Ang mga kahulugan ay nasa spec 134 (inbound, unang sagot, reasons).
  * Isang query kada pamilya ng metric; ang kinukuwenta (walang ilaw at queue) ay naka-cache 5 minuto kada (page, range),
  * kaya ang ilaw ay sumusunod agad sa binago na threshold at ang queue ay laging bago.
+ *
+ * Spec 368b: every count and list keeps the current company's pages (Company::scope on page_id; no clause with one
+ * company), and the cached copies are per company (Company::cacheSuffix: today's keys for the default company).
  */
 class BotHealth
 {
@@ -175,7 +179,7 @@ class BotHealth
     {
         $f = self::filters($query);
         $today = now()->toDateString();
-        $payload = Cache::remember('bot-health:' . md5(json_encode([$f, $today])), self::CACHE_SECONDS, fn () => $this->build($f, $today));
+        $payload = Cache::remember('bot-health:' . md5(json_encode([$f, $today])) . Company::cacheSuffix(), self::CACHE_SECONDS, fn () => $this->build($f, $today));
         $queue = $this->queue();
         $payload['queue'] = $queue;
         $payload['thresholds'] = self::thresholds();
@@ -255,7 +259,7 @@ class BotHealth
     public function problems(): array
     {
         // Ang tingin sa table ay nasa loob ng cache: walang query ang banner habang naka-cache.
-        return Cache::remember(self::PROBLEM_CACHE, self::PROBLEM_CACHE_SECONDS,
+        return Cache::remember(self::PROBLEM_CACHE . Company::cacheSuffix(), self::PROBLEM_CACHE_SECONDS,
             fn () => \Illuminate\Support\Facades\Schema::hasTable('chatbot_replies') ? $this->buildProblems(self::thresholds()) : []);
     }
 
@@ -280,7 +284,7 @@ class BotHealth
 
     private function buildProblems(array $t): array
     {
-        $rows = DB::table('chatbot_replies')->where('kind', 'send')->whereIn('status', ['sent', 'partial', 'failed'])
+        $rows = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->where('kind', 'send')->whereIn('status', ['sent', 'partial', 'failed'])
             ->where('sent_at', '>=', now()->subMinutes(self::PROBLEM_MINUTES)->format('Y-m-d H:i:s'))
             ->selectRaw('page_id, status, ' . self::reasonSql() . ' as reason, COUNT(*) as n, MIN(sent_at) as first_at, MAX(sent_at) as last_at')
             ->groupBy('page_id', 'status', 'reason')->get();
@@ -326,7 +330,7 @@ class BotHealth
         // Ang mga customer na walang sagot mula sa anumang app (echo) sa loob ng ilang minuto: pula ang page kapag sapat ang dami.
         $wait = ChatEchoes::limit('unanswered_minutes');
         foreach (app(ChatEchoes::class)->health()['pages'] as $e) {
-            if ($e['unanswered'] < ChatEchoes::limit('unanswered_customers')) continue;
+            if ($e['unanswered'] < ChatEchoes::limit('unanswered_customers') || Company::ofPageId((string) $e['page_id']) !== Company::current()) continue;
             $text = $e['unanswered'] . ' customers not answered in ' . $wait . ' min';
             $row = $out[$e['page_id']] ?? ['page_id' => $e['page_id'], 'page' => $e['page'], 'light' => null, 'sends' => 0, 'failed' => 0, 'unreachable' => 0,
                 'failed_pct' => 0.0, 'blocked' => 0, 'reason' => $text, 'first_at' => $e['first_at'], 'last_at' => '', 'failures' => [], 'send_light' => null];
@@ -453,7 +457,7 @@ class BotHealth
         $orders = $this->orders($startAt, $endAt, $pages);
         $comments = $this->comments($startAt, $endAt, $pages);
         // Ang mensaheng attachment lang na hindi sinagot (ChatAttachments): ang "ignored" event.
-        $ignored = DB::table('chatbot_events')->where('type', 'ignored')->where('created_at', '>=', $startAt)->where('created_at', '<', $endAt)
+        $ignored = Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('type', 'ignored')->where('created_at', '>=', $startAt)->where('created_at', '<', $endAt)
             ->when($pages !== null, fn ($q) => $q->whereIn('page_id', $pages))
             ->selectRaw('DATE(created_at) as d, COUNT(*) as n')->groupBy('d')->pluck('n', 'd')->map(fn ($n) => (int) $n)->all();
         $adOpens = $this->adOpensWithoutMessage($startAt, $endAt, $pages);
@@ -478,7 +482,7 @@ class BotHealth
     private function adOpensWithoutMessage(string $startAt, string $endAt, ?array $pages): array
     {
         $opens = [];
-        foreach (DB::table('botcake_chats')->whereNotNull('payload->' . ChatbotInbound::AD_OPEN)->where('received_at', '>=', $startAt)->where('received_at', '<', $endAt)
+        foreach (Company::scope(DB::table('botcake_chats'), 'page_id', null, 'id')->whereNotNull('payload->' . ChatbotInbound::AD_OPEN)->where('received_at', '>=', $startAt)->where('received_at', '<', $endAt)
             ->when($pages !== null, fn ($q) => $q->whereIn('page_id', $pages))
             ->selectRaw('page_id, psid, DATE(received_at) as d, MIN(received_at) as first_at')->groupBy('page_id', 'psid', 'd')->get() as $r) {
             $opens[$r->page_id . '|' . $r->psid][] = [(string) $r->d, strtotime((string) $r->first_at)];
@@ -546,7 +550,7 @@ class BotHealth
     {
         $settings = app(\App\Services\PageSettings::class);
         $only = $page !== null ? $settings->pageKey((string) (BotcakeChat::pageMap()[$page] ?? '')) : null;
-        $rows = \App\Models\PageSetting::where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', ForbeastWatch::KEY)
+        $rows = Company::scope(\App\Models\PageSetting::query(), 'page_name')->where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', ForbeastWatch::KEY)
             ->where('created_at', '>=', $start . ' 00:00:00')->where('created_at', '<', CarbonImmutable::parse($end)->addDay()->toDateString() . ' 00:00:00')
             ->get(['page_name', 'value', 'is_secret', 'created_at']);
         $out = [];
@@ -578,6 +582,7 @@ class BotHealth
         $answered = [];
         foreach (array_keys($spans) as $page) {
             if ($pages !== null && !in_array((string) $page, array_map('strval', $pages), true)) continue;
+            if (Company::ofPageId((string) $page) !== Company::current()) continue; // spec 368b: the company's pages only
             if (DB::table('chatbot_replies')->where('page_id', (int) $page)->where('sent_at', '>=', $startAt)->where('sent_at', '<', $endAt)
                 ->where('kind', 'send')->where('status', 'sent')->exists()) $answered[] = (string) $page;
         }
@@ -644,7 +649,7 @@ class BotHealth
     private function replies(string $startAt, string $endAt, ?array $pages): array
     {
         $out = [];
-        $rows = DB::table('chatbot_replies')->whereIn('kind', ['send', 'sheet'])->where('sent_at', '>=', $startAt)->where('sent_at', '<', $endAt)
+        $rows = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->whereIn('kind', ['send', 'sheet'])->where('sent_at', '>=', $startAt)->where('sent_at', '<', $endAt)
             ->when($pages !== null, fn ($q) => $q->whereIn('page_id', $pages))->where(self::notUnreachableSkip(...))
             ->selectRaw('DATE(sent_at) as d, kind, ' . self::reasonSql() . ' as reason, COUNT(*) as n')->groupBy('d', 'kind', 'reason')->get();
         foreach ($rows as $r) {
@@ -668,7 +673,7 @@ class BotHealth
     private function aiCalls(string $startAt, string $endAt, ?array $pages): array
     {
         $out = [];
-        $rows = DB::table('chatbot_ai_requests')->where('created_at', '>=', $startAt)->where('created_at', '<', $endAt)->where('model', '<>', \App\Services\OrderEncode\FlowEncode::MODEL)->where('status', '<>', 'sync') // ang hinihintay ng Encode order ay hindi tawag sa AI; ang sync ay record lang ng naghihintay na tawag
+        $rows = Company::scope(DB::table('chatbot_ai_requests'), 'page_id', null, 'id')->where('created_at', '>=', $startAt)->where('created_at', '<', $endAt)->where('model', '<>', \App\Services\OrderEncode\FlowEncode::MODEL)->where('status', '<>', 'sync') // ang hinihintay ng Encode order ay hindi tawag sa AI; ang sync ay record lang ng naghihintay na tawag
             ->when($pages !== null, fn ($q) => $q->whereIn('page_id', $pages))->get(['created_at', 'answered_at', 'status', 'error', 'attempts']);
         foreach ($rows as $r) {
             $day = &$out[substr($r->created_at, 0, 10)];
@@ -686,7 +691,7 @@ class BotHealth
     /** @return array<string, int> */
     private function orders(string $startAt, string $endAt, ?array $pages): array
     {
-        return DB::table('chatbot_events')->where('type', 'order')->where('created_at', '>=', $startAt)->where('created_at', '<', $endAt)
+        return Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('type', 'order')->where('created_at', '>=', $startAt)->where('created_at', '<', $endAt)
             ->when($pages !== null, fn ($q) => $q->whereIn('page_id', $pages))
             ->selectRaw('DATE(created_at) as d, COUNT(*) as n')->groupBy('d')->pluck('n', 'd')->map(fn ($n) => (int) $n)->all();
     }
@@ -699,7 +704,7 @@ class BotHealth
     {
         if (!\Illuminate\Support\Facades\Schema::hasTable('chatbot_comment_events')) return [];
         $out = [];
-        $rows = DB::table('chatbot_comment_events')->where('received_at', '>=', $startAt)->where('received_at', '<', $endAt)
+        $rows = Company::scope(DB::table('chatbot_comment_events'), 'page_id', null, 'id')->where('received_at', '>=', $startAt)->where('received_at', '<', $endAt)
             ->when($pages !== null, fn ($q) => $q->whereIn('page_id', $pages))
             ->selectRaw('DATE(received_at) as d, status, COUNT(*) as n')->groupBy('d', 'status')->get();
         foreach ($rows as $r) {
@@ -771,13 +776,13 @@ class BotHealth
     {
         [$from, $to] = [$today . ' 00:00:00', CarbonImmutable::parse($today)->addDay()->toDateString() . ' 00:00:00'];
         $like = CustomerReach::REASON . '%';
-        $bot = DB::table('chatbot_replies')->where('kind', 'send')->where('status', 'skipped')->where('error', 'like', $like)
+        $bot = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->where('kind', 'send')->where('status', 'skipped')->where('error', 'like', $like)
             ->where('sent_at', '>=', $from)->where('sent_at', '<', $to)->when($pages !== null, fn ($q) => $q->whereIn('page_id', $pages))
             ->groupBy('page_id')->selectRaw('page_id, COUNT(*) as n')->pluck('n', 'page_id');
         $out = [];
         $blasts = Schema::hasTable('botcake_messages');
         foreach ($names as $id => $name) {
-            if ($pages !== null && !in_array((int) $id, $pages, true)) continue;
+            if (($pages !== null && !in_array((int) $id, $pages, true)) || Company::ofPageId((string) $id) !== Company::current()) continue;
             $blast = $blasts ? DB::table('botcake_messages')->where('page_name', $name)->where('status', 'skipped')
                 ->where('updated_at', '>=', $from)->where('updated_at', '<', $to)->where('reason', 'like', $like)->count() : 0;
             $n = (int) ($bot[$id] ?? 0);
@@ -799,7 +804,7 @@ class BotHealth
             $s = $real ? $r['real'] : $r['secs'];
             if ($s !== null && str_starts_with($r['at'], $today)) $hours[(int) substr($r['at'], 11, 2)]['secs'][] = $s;
         }
-        $failed = DB::table('chatbot_replies')->where('kind', 'send')->where('status', '<>', 'sent')->where(self::notUnreachableSkip(...))
+        $failed = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->where('kind', 'send')->where('status', '<>', 'sent')->where(self::notUnreachableSkip(...))
             ->where('sent_at', '>=', $today . ' 00:00:00')->where('sent_at', '<', CarbonImmutable::parse($today)->addDay()->toDateString() . ' 00:00:00')
             ->when($pages !== null, fn ($q) => $q->whereIn('page_id', $pages))->pluck('sent_at');
         foreach ($failed as $at) $hours[(int) substr($at, 11, 2)]['failed']++;
@@ -831,7 +836,7 @@ class BotHealth
             $first[$r->chat_id] ??= $r;
         }
         // Ang pagbukas ng ad bago ang mensahe ay hindi sunod-sunod na mensahe (burst).
-        $near = DB::table('botcake_chats')->whereIn('psid', $chats->pluck('psid')->unique()->all())->whereNull('payload->' . ChatbotInbound::AD_OPEN)
+        $near = Company::scope(DB::table('botcake_chats'), 'page_id', null, 'id')->whereIn('psid', $chats->pluck('psid')->unique()->all())->whereNull('payload->' . ChatbotInbound::AD_OPEN)
             ->where('received_at', '>=', date('Y-m-d H:i:s', strtotime(min(array_column($top, 'at'))) - self::BURST_SECONDS))
             ->where('received_at', '<=', max(array_column($top, 'first')))->get(['id', 'page_id', 'psid', 'received_at']);
 
@@ -853,7 +858,7 @@ class BotHealth
     /** Ang pinakabagong 20 pumalyang send sa range, may dahilan. Walang text ng customer: ang error ng Botcake lang. */
     private function failures(array $f, ?array $pages, array $names): array
     {
-        $rows = DB::table('chatbot_replies')->where('kind', 'send')->where('status', '<>', 'sent')->where(self::notUnreachableSkip(...))
+        $rows = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->where('kind', 'send')->where('status', '<>', 'sent')->where(self::notUnreachableSkip(...))
             ->where('sent_at', '>=', $f['from'] . ' 00:00:00')->where('sent_at', '<', CarbonImmutable::parse($f['to'])->addDay()->toDateString() . ' 00:00:00')
             ->when($pages !== null, fn ($q) => $q->whereIn('page_id', $pages))->orderByDesc('sent_at')->orderByDesc('id')->limit(self::LIST_LIMIT)
             ->selectRaw('id, page_id, node_id, error, http, sent_at, ' . self::reasonSql() . ' as reason')->get();

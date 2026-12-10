@@ -3,6 +3,7 @@
 namespace App\Services\Chatbot;
 
 use App\Models\ChatbotReply;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,9 @@ use Illuminate\Support\Facades\DB;
  *
  * Spec 360: a scope may carry a Page list (`page_ids`, from the site read API). Its reads then use the list wherever the
  * one Page would be used, through the same indexes, so a list's day piece reads only the listed Pages' rows.
+ *
+ * Spec 368b: a piece holds the current company's pages only (Company::scope; no clause with one company), and its key
+ * carries the company (Company::cacheSuffix: today's key for the default company).
  */
 class ResultsPieces
 {
@@ -111,7 +115,7 @@ class ResultsPieces
 
     private static function key(string $day, array $scope): string
     {
-        return self::PREFIX . $day . ':' . md5(json_encode($scope));
+        return self::PREFIX . $day . ':' . md5(json_encode($scope)) . Company::cacheSuffix();
     }
 
     // ---- Tago at basa ----
@@ -309,7 +313,7 @@ class ResultsPieces
     private function readSends(array $scope, Carbon $start, Carbon $end, bool $steps, bool $median): array
     {
         $cols = array_merge(['page_id', 'psid', 'replied_at', self::viaColumn()], $steps ? ['sequence_id', 'sequence_step', 'ad_id'] : [], $median ? ['id', 'reply_seconds'] : []);
-        $q = fn (Carbon $a, Carbon $b) => DB::table('chatbot_replies')->where('sent_at', '>=', $a)->where('sent_at', '<', $b)->where('kind', 'send')->where('status', 'sent')
+        $q = fn (Carbon $a, Carbon $b) => Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->where('sent_at', '>=', $a)->where('sent_at', '<', $b)->where('kind', 'send')->where('status', 'sent')
             ->tap(fn ($q) => self::byPages($q, $scope))
             ->when($scope['kind'] === 'main' && $scope['flow_id'], fn ($q) => $q->where('flow_id', (int) $scope['flow_id']))
             ->when($scope['kind'] === 'main' && $scope['version_id'], fn ($q) => $q->where('flow_version_id', (int) $scope['version_id']))
@@ -374,7 +378,7 @@ class ResultsPieces
         foreach (self::hours($start, $end) as [$a, $b]) {
             $hour = [];
             foreach (array_chunk($pages, self::CHUNK) as $pageChunk) {
-                foreach (DB::table('chatbot_reply_tags')->whereIn('page_id', $pageChunk)->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
+                foreach (Company::scope(DB::table('chatbot_reply_tags'), 'page_id', null, 'id')->whereIn('page_id', $pageChunk)->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
                     ->when($scope['flow_id'], fn ($q, $v) => $q->where('flow_id', (int) $v))
                     ->when($scope['version_id'], fn ($q, $v) => $q->where('flow_version_id', (int) $v))
                     ->get(['reply_id', 'flow_id', 'node_id', 'botfield', 'setting_id']) as $t) {
@@ -418,7 +422,7 @@ class ResultsPieces
     public function chatSets(?string $pageId, Carbon $start, Carbon $end, ?array $pageIds = null): array
     {
         // Spec 360: $pageIds, a Page list, instead of the one Page. botcake_chats.page_id is text, so strings here.
-        $q = fn (Carbon $a, Carbon $b) => DB::table('botcake_chats')->where('received_at', '>=', $a)->where('received_at', '<', $b)
+        $q = fn (Carbon $a, Carbon $b) => Company::scope(DB::table('botcake_chats'), 'page_id', null, 'id')->where('received_at', '>=', $a)->where('received_at', '<', $b)
             ->when($pageIds !== null, fn ($q) => $q->whereIn('page_id', array_map('strval', $pageIds)))
             ->when($pageIds === null && $pageId, fn ($q) => $q->where('page_id', (string) $pageId))->select(['page_id', 'psid', 'payload']);
         $out = [];
@@ -439,7 +443,7 @@ class ResultsPieces
     private function readBotfield(array $scope, Carbon $start, Carbon $end): array
     {
         $ids = [];
-        self::stream(fn (Carbon $a, Carbon $b) => DB::table('chatbot_reply_tags')->where('setting_id', $scope['id'])->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
+        self::stream(fn (Carbon $a, Carbon $b) => Company::scope(DB::table('chatbot_reply_tags'), 'page_id', null, 'id')->where('setting_id', $scope['id'])->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
             ->tap(fn ($q) => self::byPages($q, $scope))->select('reply_id'), $start, $end, function ($t) use (&$ids) { $ids[(int) $t->reply_id] = true; });
 
         $pages = [];
