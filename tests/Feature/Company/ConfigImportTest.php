@@ -160,6 +160,18 @@ class ConfigImportTest extends ConfigTransferTestCase
         $this->assertSame(0, DB::table('app_settings')->where('key', 'like', '%app.key%')->count());
     }
 
+    public function test_S_371_C_the_sha256_is_required(): void
+    {
+        foreach ([null, '', 'abc', str_repeat('g', 64)] as $given) {
+            [$code, $out] = $this->run371('company:import-config', ['file' => $this->bundle, '--sha256' => $given]);
+            $this->assertSame(1, $code);
+            $this->assertStringContainsString('--sha256 is required', $out);
+        }
+        [$code] = $this->run371('company:import-config', ['file' => $this->bundle, '--dry-run' => true, '--sha256' => null]);
+        $this->assertSame(1, $code, 'a dry run too');
+        $this->assertNothingWritten();
+    }
+
     public function test_S_371_C_the_sha256_check_refuses_a_different_file(): void
     {
         [$code, $out] = $this->run371('company:import-config', ['file' => $this->bundle, '--sha256' => str_repeat('0', 64)]);
@@ -173,7 +185,7 @@ class ConfigImportTest extends ConfigTransferTestCase
 
     public function test_S_371_C_no_key_pair_or_no_file_is_refused(): void
     {
-        [$code, $out] = $this->run371('company:import-config', ['file' => $this->bundle . '.missing']);
+        [$code, $out] = $this->run371('company:import-config', ['file' => $this->bundle . '.missing', '--sha256' => hash_file('sha256', $this->bundle)]);
         $this->assertSame(1, $code);
         $this->assertStringContainsString('No bundle file', $out);
 

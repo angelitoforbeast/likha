@@ -32,9 +32,16 @@ abstract class ConfigTransferTestCase extends CompanyTestCase
         return $this->storage . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'company-transfer';
     }
 
-    /** Runs an artisan command; returns [exit code, output with \n line ends]. */
+    /**
+     * Runs an artisan command; returns [exit code, output with \n line ends]. company:import-config gets the required
+     * --sha256 of the file as it is now (as the deployer copies it from the export), unless the test passes its own
+     * (`'--sha256' => null` leaves it out).
+     */
     protected function run371(string $command, array $args = []): array
     {
+        if ($command === 'company:import-config' && !array_key_exists('--sha256', $args) && is_file((string) ($args['file'] ?? ''))) {
+            $args['--sha256'] = hash_file('sha256', $args['file']);
+        }
         $code = Artisan::call($command, $args);
 
         return [$code, str_replace("\r\n", "\n", Artisan::output())];

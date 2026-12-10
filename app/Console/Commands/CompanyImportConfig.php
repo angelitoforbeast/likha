@@ -27,7 +27,7 @@ class CompanyImportConfig extends Command
     protected $signature = 'company:import-config
         {file : The bundle file from company:export-config}
         {--dry-run : Show what would be written; write nothing}
-        {--sha256= : Refuse unless the file\'s sha256 is this one (as printed by company:export-config)}';
+        {--sha256= : Required: the bundle\'s sha256 as printed by company:export-config (refused when it differs)}';
 
     protected $description = 'Write a company\'s keys and settings from a sealed bundle (spec 371)';
 
@@ -40,6 +40,14 @@ class CompanyImportConfig extends Command
 
             return self::FAILURE;
         }
+        // Required (reviewer, 371): the sealed box proves only that the bundle was made for this key, not by whom; the
+        // sha256 printed by company:export-config on the sending server ties the file to that run.
+        $expected = mb_strtolower(trim((string) $this->option('sha256')));
+        if (!preg_match('/^[0-9a-f]{64}$/', $expected)) {
+            $this->error('--sha256 is required: the 64-hex "sha256:" line printed by company:export-config; nothing written.');
+
+            return self::FAILURE;
+        }
         $file = (string) $this->argument('file');
         if (!is_file($file) || !is_readable($file)) {
             $this->error('No bundle file at that path; nothing written.');
@@ -48,8 +56,7 @@ class CompanyImportConfig extends Command
         }
         $bytes = (string) file_get_contents($file);
         $sha = hash('sha256', $bytes);
-        $expected = mb_strtolower(trim((string) $this->option('sha256')));
-        if ($expected !== '' && !hash_equals($expected, $sha)) {
+        if (!hash_equals($expected, $sha)) {
             $this->error("The bundle's sha256 differs from --sha256 (file: {$sha}); nothing written.");
 
             return self::FAILURE;
