@@ -404,7 +404,9 @@ class ChatbotFlowController extends Controller
     {
         if (!Schema::hasTable('chatbot_customer_values')) return [];
         $pages = array_map(fn ($p) => $this->settings->pageKey($p), $this->pagesUsing($flow->id));
-        $ids = array_keys(array_filter(BotcakeChat::pageMap(), fn ($name, $id) => ctype_digit((string) $id) && in_array($this->settings->pageKey($name), $pages, true), ARRAY_FILTER_USE_BOTH));
+        // Spec 368b: the flow is shared; the customer fields are those of the user's company's pages only.
+        $ids = array_keys(array_filter(BotcakeChat::pageMap(), fn ($name, $id) => ctype_digit((string) $id) && in_array($this->settings->pageKey($name), $pages, true)
+            && \App\Support\Company::ofPage((string) $name) === \App\Support\Company::current(), ARRAY_FILTER_USE_BOTH));
         if (!$ids) return [];
 
         return DB::table('chatbot_customer_values')->whereIn('page_id', array_map('intval', $ids))
