@@ -18,7 +18,7 @@ use Tests\TestCase;
 
 /**
  * Spec 267: J&T booking (CreateJntOrder) runs on `jnt-book` and bulk waybill printing (BuildJntWaybillBulkPrint) on
- * `jnt-print`, from every dispatch site. Several booking workers never call J&T twice for one shipment, a failing
+ * `jnt.queues.print` (spec 367: `jnt-print` where that worker runs, else `default`), from every dispatch site. Several booking workers never call J&T twice for one shipment, a failing
  * order counts once in its run, and a missing SENDER_NAME fails at once. Sqlite in memory, a fake J&T; the retries
  * run through the real database queue worker.
  */
@@ -114,7 +114,7 @@ class JntQueuesTest extends TestCase
             if (($req->data()['msg_type'] ?? '') === 'BILLQUERY') {
                 return Http::response(['responseitems' => []]); // the label fetch after booking (spec 269): no label yet
             }
-            $tx =(string) (json_decode($req->data()['logistics_interface'] ?? '{}', true)['txlogisticid'] ?? '');
+            $tx = (string) (json_decode($req->data()['logistics_interface'] ?? '{}', true)['txlogisticid'] ?? '');
             $this->creates[] = $tx;
             if ($this->duringCall) {
                 $during = $this->duringCall;
@@ -220,6 +220,7 @@ class JntQueuesTest extends TestCase
     public function test_bulk_print_queues_on_jnt_print(): void
     {
         Queue::fake();
+        config(['jnt.queues.print' => 'jnt-print']); // S-367.B: a site with jnt-print workers (Likha)
 
         $this->post('/jnt/waybills/print-bulk', ['mode' => 'selected', 'date' => '2026-11-12', 'mailnos' => ['JT0001', 'JT0002']])
             ->assertRedirect();
@@ -227,6 +228,36 @@ class JntQueuesTest extends TestCase
             ->assertRedirect();
 
         $this->assertJobsOn(BuildJntWaybillBulkPrint::class, 'jnt-print', 2);
+    }
+
+    public function test_S_367_B_bulk_print_stays_on_default_when_the_print_queue_is_default(): void
+    {
+        Queue::fake();
+        config(['jnt.queues.print' => 'default']); // a site without a jnt-print worker (Incepxion)
+
+        $this->post('/jnt/waybills/print-bulk', ['mode' => 'selected', 'date' => '2026-11-12', 'mailnos' => ['JT0001', 'JT0002']])
+            ->assertRedirect();
+        $this->post('/jnt/waybills/print-bulk', ['mode' => 'all', 'date' => '2026-11-12', 'filter_by' => 'page', 'filter_value' => self::PAGE])
+            ->assertRedirect();
+
+        $this->assertJobsOn(BuildJntWaybillBulkPrint::class, 'default', 2);
+    }
+
+    public function test_S_367_B_the_print_queue_is_default_without_its_env_line_and_jnt_print_when_set(): void
+    {
+        $this->assertSame('default', JntConfigFile::read([])['queues']['print']);
+        $this->assertSame('jnt-print', JntConfigFile::read(['JNT_PRINT_QUEUE' => 'jnt-print'])['queues']['print']);
+        $this->assertSame('jnt-book', JntConfigFile::read([])['queues']['book']);
+        $this->assertSame('jnt-label', JntConfigFile::read([])['queues']['label']);
+    }
+
+    public function test_S_367_B_a_bulk_print_job_without_the_print_queue_setting_goes_to_default(): void
+    {
+        $queues = config('jnt.queues');
+        unset($queues['print']);
+        config(['jnt.queues' => $queues]);
+
+        $this->assertSame('default', (new BuildJntWaybillBulkPrint(1))->queue);
     }
 
     public function test_the_queue_names_come_from_config_and_survive_a_retry_from_failed_jobs(): void

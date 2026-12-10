@@ -14,11 +14,13 @@ return [
 
     'timeout' => env('JNT_TIMEOUT', 30),
 
-    // Queues of the J&T jobs (spec 267): booking (CreateJntOrder) and bulk waybill print (BuildJntWaybillBulkPrint)
-    // each have their own workers (deploy/supervisor/likha-queue-jnt.conf), apart from `default`.
+    // Queues of the J&T jobs (spec 267): booking (CreateJntOrder) has its own workers on both servers
+    // (deploy/supervisor/likha-queue-jnt.conf, incepxion-queue-jnt.conf), apart from `default`. Bulk waybill print
+    // (BuildJntWaybillBulkPrint) runs on `default` unless the server has a `jnt-print` worker (spec 367: Likha sets
+    // JNT_PRINT_QUEUE=jnt-print), so a missing env line never leaves print runs without a worker.
     'queues' => [
         'book'  => env('JNT_BOOK_QUEUE', 'jnt-book'),
-        'print' => env('JNT_PRINT_QUEUE', 'jnt-print'),
+        'print' => env('JNT_PRINT_QUEUE', 'default'),
         // Spec 269: the label of each booked waybill is fetched right after booking (FetchJntLabel).
         'label' => env('JNT_LABEL_QUEUE', 'jnt-label'),
     ],
