@@ -16,14 +16,14 @@ class AdsViewController extends Controller
         $end = $request->input('end_date');
         $search = $request->input('search');
 
-        // Filter AdsManager
-        $adsQuery = AdsManager::query();
+        // Filter AdsManager (spec 368b: the signed-in company's pages only, here and in the orders below)
+        $adsQuery = \App\Support\Company::scope(AdsManager::query(), 'page');
         if ($start) $adsQuery->where('reporting_starts', '>=', $start);
         if ($end) $adsQuery->where('reporting_starts', '<=', $end);
         $ads = $adsQuery->get();
 
         // Filter LikhaOrder
-        $ordersQuery = LikhaOrder::query();
+        $ordersQuery = \App\Support\Company::scope(LikhaOrder::query(), 'page_name');
         if ($start) $ordersQuery->where('date', '>=', $start);
         if ($end) $ordersQuery->where('date', '<=', $end);
         $orders = $ordersQuery->get();

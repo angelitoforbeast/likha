@@ -60,7 +60,8 @@ class HourlyTimeline
         $pages = [];    // date => page_key => ['page' => name, 'spend' => [h => row]]
         $storedAt = []; // date => latest snapshot_at
         $lastBucket = []; // date => the latest hour stored for any page
-        $hourly = DB::table('cpp_snapshots')->whereBetween('snapshot_date', [$start, $end])
+        // Spec 368b: the current company's pages only, here and in the report and order reads below.
+        $hourly = \App\Support\Company::scope(DB::table('cpp_snapshots'), 'page_name')->whereBetween('snapshot_date', [$start, $end])
             ->whereIn('snapshot_bucket', HourlySpend::buckets())
             ->get(['snapshot_date', 'snapshot_bucket', 'page_name', 'page_key', 'amount_spent', 'cpi', 'cpm', 'snapshot_at']);
         foreach ($hourly as $r) {
@@ -77,7 +78,7 @@ class HourlyTimeline
             ? "COALESCE(NULLIF(REGEXP_REPLACE(COALESCE((amount_spent_php)::text, ''), '[^0-9\\.\\-]', '', 'g'), '')::numeric, 0)"
             : "CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
         if (Schema::hasTable('ads_manager_reports')) {
-            $adPages = DB::table('ads_manager_reports')->whereBetween('day', [$start, $end])
+            $adPages = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')->whereBetween('day', [$start, $end])
                 ->selectRaw("day, page_name, SUM($castMoney) AS spent")->groupBy('day', 'page_name')->havingRaw("SUM($castMoney) > 0")->get();
             foreach ($adPages as $r) {
                 $key = $normalize($r->page_name);
@@ -151,7 +152,7 @@ class HourlyTimeline
             $hh   = "SUBSTRING_INDEX($ts, ':', 1)";
             $dmy  = "SUBSTRING_INDEX($ts, ' ', -1)";
             $page = '`' . $pageCol . '`';
-            $rows = DB::table('macro_output')
+            $rows = \App\Support\Company::scope(DB::table('macro_output'), $pageCol)
                 ->selectRaw("ts_date AS d, $page AS pg, $hh AS hh, $dmy AS dmy, COUNT(*) AS n")
                 ->whereBetween('ts_date', [$start, $end])
                 ->whereRaw("$ts REGEXP ?", [self::TS_SQL_PATTERN])
@@ -169,7 +170,7 @@ class HourlyTimeline
 
         // Parsed here so the same code reads Postgres and sqlite.
         $dateOfDmy = array_flip($dmyOf);
-        $rows = DB::table('macro_output')
+        $rows = \App\Support\Company::scope(DB::table('macro_output'), $pageCol)
             ->when($byTsDate,
                 fn ($q) => $q->whereBetween('ts_date', [$start, $end]),
                 fn ($q) => $q->where(function ($w) use ($dmyOf) {

@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\Schema;
  */
 class FillOrderAdIds extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company (the company's pages)
+
     protected $signature = 'orders:fill-ad-id
         {--date= : The order day (ts_date), YYYY-MM-DD; default today in Manila}
         {--page= : Only this page}
@@ -38,10 +40,16 @@ class FillOrderAdIds extends Command
         $dry = (bool) $this->option('dry-run');
         $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
         $pageCol = DB::getQueryGrammar()->wrap('PAGE');
-        $day = fn () => MacroOutput::query()->where('ts_date', '>=', $date)->where('ts_date', '<=', $date . ' 23:59:59')
+        // Spec 368b: the orders of the company's pages only; --page of another company is refused.
+        $day = fn () => \App\Support\Company::scope(MacroOutput::query(), 'PAGE')->where('ts_date', '>=', $date)->where('ts_date', '<=', $date . ' 23:59:59')
             ->whereNotNull('botcake_psid')->where('botcake_psid', '<>', '')->whereRaw(BotcakeCustomerMatcher::EMPTY_AD);
 
         $only = trim((string) $this->option('page'));
+        if ($only !== '' && \App\Support\Company::ofPage($only) !== \App\Support\Company::current()) {
+            $this->error('--page is not a page of this company.');
+
+            return self::FAILURE;
+        }
         $pages = $only !== '' ? [$only] : $day()->distinct()->pluck('PAGE')->filter(fn ($p) => trim((string) $p) !== '')->all();
 
         $checked = $filled = 0;

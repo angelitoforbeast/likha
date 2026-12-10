@@ -339,9 +339,12 @@ class Insights
         if (!$ads || !Schema::hasTable('page_settings')) return [];
         $map = BotcakeChat::pageMap();
         $out = [];
+        // Spec 368b: only the pages of the company the work runs for; another company's page counts as not a Likha page
+        // here, so its rows are skipped (never written for this company). One company: every page is its own.
+        $co = \App\Support\Company::current();
         foreach ($ads as $ad) {
             $id = self::pageId($ad);
-            if ($id !== null && isset($map[$id])) $out[$id] = (string) $map[$id];
+            if ($id !== null && isset($map[$id]) && \App\Support\Company::ofPage((string) $map[$id]) === $co) $out[$id] = (string) $map[$id];
         }
 
         return $out;

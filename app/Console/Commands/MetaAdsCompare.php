@@ -10,6 +10,8 @@ use Illuminate\Console\Command;
 /** Shadow: ang Ads Manager report mula sa Meta API laban sa mga upload (ads_manager_reports). Walang isinusulat. */
 class MetaAdsCompare extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company (the company's connections, accounts and uploads)
+
     protected $signature = 'meta-ads:compare {--from= : Y-m-d (default: 6 araw bago ang --to)} {--to= : Y-m-d (default: ngayon, Manila)}';
 
     protected $description = 'Compare the Meta Ads API report with the uploaded Ads Manager report, per ad account (writes nothing)';
