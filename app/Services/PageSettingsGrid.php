@@ -116,8 +116,9 @@ class PageSettingsGrid
     {
         $days = $this->orderDays();
 
-        return Cache::remember('page-settings-grid:orders:' . $days, self::ORDER_COUNT_TTL, function () use ($days) {
-            $counts = DB::table('macro_output')
+        // Spec 368b: the company's pages, one cache per company (the server's own company keeps today's key).
+        return Cache::remember('page-settings-grid:orders:' . $days . \App\Support\Company::cacheSuffix(), self::ORDER_COUNT_TTL, function () use ($days) {
+            $counts = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
                 ->where('ts_date', '>=', now('Asia/Manila')->subDays($days)->toDateString())
                 ->whereNotNull('PAGE')
                 ->select('PAGE')->selectRaw('COUNT(*) AS n')->groupBy('PAGE')->get();

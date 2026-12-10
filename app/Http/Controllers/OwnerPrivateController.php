@@ -151,7 +151,8 @@ class OwnerPrivateController extends Controller
             $hasScope = Schema::hasColumn('page_item_settings_log', 'scope');
             if ($hasScope) $select[] = 'l.scope';
 
-            $rows = DB::table('page_item_settings_log as l')
+            // Spec 368b: the RTS rows of the company's pages.
+            $rows = \App\Support\Company::scope(DB::table('page_item_settings_log as l'), 'l.page_name')
                 ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->where('l.effective_date', '<=', $date)
@@ -236,7 +237,8 @@ class OwnerPrivateController extends Controller
 
         try {
             $dates = array_values(array_unique(array_merge(array_values($wanted), array_values($wantedCeo))));
-            $rows = DB::table('page_item_settings_log as l')
+            // Spec 368b: the company's rows (its pages' rows and its own COGS rows without a page).
+            $rows = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log as l'), 'l.page_name', \App\Support\Company::current())
                 ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->whereIn('l.effective_date', $dates)
@@ -1692,7 +1694,8 @@ class OwnerPrivateController extends Controller
         // Cache 10 minuto kada (pages, range), kasama ang version ng /owner/private: bagong upload = bagong bilang.
         $pages = array_values(array_unique($v['pages']));
         sort($pages, SORT_STRING);
-        $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . ':'
+        // Spec 368b: AdDeliveryStatus keeps the company's pages, so the cache is per company too.
+        $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . \App\Support\Company::cacheSuffix() . ':'
              . md5(json_encode([$pages, $v['start_date'], $v['end_date']]));
         $byPage = Cache::remember($key, 600, fn () => $status->forPages($pages, $v['start_date'], $v['end_date']));
 
@@ -3489,8 +3492,10 @@ class OwnerPrivateController extends Controller
         $changedOnly = $request->boolean('changed_only', false);
 
         $hasScopeCol = Schema::hasColumn('page_item_settings_log', 'scope');
+        // Spec 368b: the company's rows (its pages' rows and its own COGS rows without a page).
+        $co = \App\Support\Company::current();
 
-        $query = DB::table('page_item_settings_log as l')
+        $query = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log as l'), 'l.page_name', $co)
             ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
             ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
             ->select([
@@ -3541,10 +3546,12 @@ class OwnerPrivateController extends Controller
 
         $rows = $query->paginate(50)->appends($request->query());
 
-        $allUsers = DB::table('page_item_settings_log')
+        $allUsers = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co)
             ->whereNotNull('user_email')->distinct()->orderBy('user_email')->pluck('user_email');
-        $allPages = DB::table('page_item_settings_log')
-            ->whereNotNull('page_name')->where('page_name', '<>', '')->distinct()->orderBy('page_name')->pluck('page_name');
+        $allPages = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co)
+            ->whereNotNull('page_name')->where('page_name', '<>', '')
+            ->when($co !== \App\Support\Company::default(), fn ($q) => $q->where('page_name', '<>', \App\Services\ItemSettingsLog::noPage($co)))
+            ->distinct()->orderBy('page_name')->pluck('page_name');
 
         return view('owner.edit_logs', [
             'rows'         => $rows,
@@ -3644,7 +3651,8 @@ class OwnerPrivateController extends Controller
             return $this->renderBreakdownMatrix($startDate, $endDate, $itemsFilter);
         }
 
-        // Single-page view: best-effort label lookup for <title>
+        // Single-page view: best-effort label lookup for <title>. Spec 368b: another company's page is 404.
+        \App\Support\Company::ensurePage($pageKey);
         $pageLabel = $pageKey;
         $row = DB::table('daily_page_primary_item')
             ->where('page_key', $pageKey)
@@ -4742,6 +4750,7 @@ class OwnerPrivateController extends Controller
         ]);
 
         $pageKey = trim((string) $validated['page_key']);
+        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
         $tsDate  = substr((string) $validated['ts_date'], 0, 10);
         $comment = trim((string) ($validated['comment'] ?? ''));
 
@@ -4823,6 +4832,7 @@ class OwnerPrivateController extends Controller
         if ($pageKey === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tsDate)) {
             return response()->json(['ok' => false, 'message' => 'Invalid input'], 422);
         }
+        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
 
         $logs = DB::table('page_day_action_logs')
             ->where('page_key', $pageKey)

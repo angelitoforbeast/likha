@@ -74,7 +74,7 @@ class DailyPrimaryItemService
         $itemKey = "LOWER(REPLACE(REPLACE(REPLACE($trimFn(COALESCE(" . $quote($itemCol) . ",'')),' ',''),'-',''),'_',''))";
 
         $from  = now('Asia/Manila')->subDays(max(1, $days) - 1)->toDateString();
-        $dates = DB::table('macro_output')
+        $dates = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's pages
             ->where('ts_date', '>=', $from)
             ->whereIn(DB::raw($itemKey), $keys)
             ->distinct()
@@ -83,6 +83,21 @@ class DailyPrimaryItemService
             ->all();
 
         return $this->recomputeDates($dates);
+    }
+
+    /**
+     * Spec 368b: keeps the rows of $co's pages in a table keyed by page_key (LOWER(TRIM(page)), as written here). The
+     * server's own company leaves out another company's pages (none today: no clause); another company keeps its own.
+     */
+    public static function scopeKeys($query, string $column, ?string $co = null)
+    {
+        $co ??= \App\Support\Company::current();
+        $own = $co !== \App\Support\Company::default();
+        $names = $own ? \App\Support\Company::pages($co) : \App\Support\Company::foreignPages($co);
+        $keys = array_values(array_unique(array_map(fn ($p) => mb_strtolower(trim((string) $p), 'UTF-8'), $names)));
+        if ($keys === []) return $own ? $query->whereRaw('1 = 0') : $query;
+
+        return $own ? $query->whereIn($column, $keys) : $query->whereNotIn($column, $keys);
     }
 
     // ------------------------------------------------------------------
@@ -170,7 +185,9 @@ class DailyPrimaryItemService
         }
 
         // ---- Load (date, page, item) -> count + cod histogram -----------
-        $q = DB::table('macro_output as mo')
+        // Spec 368b: the current company's pages only; its rows are the only ones deleted and written below.
+        $co = \App\Support\Company::current();
+        $q = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.' . $pageColName, $co)
             ->selectRaw("
                 $dateExpr            AS ts_date,
                 MIN($pageLabel)      AS page_label,
@@ -290,7 +307,7 @@ class DailyPrimaryItemService
         $storedPrev = [];
         $prevDates = array_values(array_filter(array_map($prevOf, array_keys($slice)), fn($d) => !$inScope($d)));
         if (!empty($prevDates)) {
-            foreach (DB::table('daily_page_primary_item')->whereIn('ts_date', array_unique($prevDates))
+            foreach (self::scopeKeys(DB::table('daily_page_primary_item'), 'page_key', $co)->whereIn('ts_date', array_unique($prevDates))
                          ->get(['ts_date', 'page_key', 'primary_item_key']) as $pr) {
                 $storedPrev[substr((string)$pr->ts_date, 0, 10)][(string)$pr->page_key] = (string)$pr->primary_item_key;
             }
@@ -365,11 +382,11 @@ class DailyPrimaryItemService
         }
 
         // ---- Persist: delete the scope + insert the resolved primaries ---
-        DB::transaction(function () use ($filter, $toUpsert) {
+        DB::transaction(function () use ($filter, $toUpsert, $co) {
             // 1) Wipe everything that falls inside our scope first — then re-insert
             //    only the resolved slices. This guarantees vanished slices (no orders
-            //    left on that page-day) leave no stale row behind.
-            $del = DB::table('daily_page_primary_item');
+            //    left on that page-day) leave no stale row behind. Spec 368b: the company's pages only.
+            $del = self::scopeKeys(DB::table('daily_page_primary_item'), 'page_key', $co);
             if (isset($filter['range'])) {
                 [$from, $to] = $filter['range'];
                 $del->whereBetween('ts_date', [$from, $to]);
@@ -390,7 +407,7 @@ class DailyPrimaryItemService
         // price reference. Only NULLs sa same date range are touched — already-
         // tagged rows stay as-is. Rows whose (page, item, date) doesn't match
         // any primary stay NULL → orphaned (won't apply sa lookups).
-        $backfilled = $this->backfillSettingsPrices($filter);
+        $backfilled = $this->backfillSettingsPrices($filter, $co);
 
         return [
             'dates'         => count($dateSet),
@@ -410,8 +427,9 @@ class DailyPrimaryItemService
      *
      * Returns count of rows updated.
      */
-    private function backfillSettingsPrices(array $filter): int
+    private function backfillSettingsPrices(array $filter, ?string $co = null): int
     {
+        $co ??= \App\Support\Company::current();
         if (!Schema::hasTable('page_item_settings')) return 0;
         if (!Schema::hasColumn('page_item_settings', 'mode_cod_int')) return 0;
 
@@ -489,8 +507,18 @@ class DailyPrimaryItemService
             ";
         }
 
+        // Spec 368b: the company's pages only (none to leave out with one company: the statement stays as before).
+        $own = $co !== \App\Support\Company::default();
+        $pages = $own ? \App\Support\Company::pages($co) : \App\Support\Company::foreignPages($co);
+        $bindings = [];
+        if ($own || $pages !== []) {
+            $sql .= $pages === [] ? ' AND 1 = 0'
+                : ' AND pis.page_name ' . ($own ? 'IN' : 'NOT IN') . ' (' . implode(',', array_fill(0, count($pages), '?')) . ')';
+            $bindings = $pages;
+        }
+
         try {
-            return (int) DB::affectingStatement($sql);
+            return (int) DB::affectingStatement($sql, $bindings);
         } catch (\Throwable $e) {
             Log::warning('backfillSettingsPrices failed (non-fatal): ' . $e->getMessage());
             return 0;

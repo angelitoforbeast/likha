@@ -3,6 +3,7 @@
 namespace App\Services\OwnerPrivate;
 
 use App\Services\RtsProjection;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -29,6 +30,10 @@ use Illuminate\Support\Str;
  * of today is served from its entry; when an open finds it older than `fresh_minutes`, it is read again in the
  * background (owner-private:warm), which covers the writers that do not touch (the J&T status tracker, the encoders).
  * Older days are kept until touched. With no page open nothing is read (spec 332).
+ *
+ * Spec 368b: the parts read the current company's pages, so a day's entry, the wanted ranges and the range lock are
+ * per company (the server's own company keeps today's keys). The tokens stay shared: a writer's touch renews the day
+ * for every company, which only reads it again.
  */
 class SummaryDays
 {
@@ -273,7 +278,7 @@ class SummaryDays
                 : "DATE(COALESCE(TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI DD-MM-YYYY'),TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI MM-DD-YYYY'),mo.\"created_at\"))";
         }
 
-        $rows = DB::table('macro_output as mo')
+        $rows = Company::scope(DB::table('macro_output as mo'), 'mo.' . $pageCol) // spec 368b: the company's pages
             ->where(fn ($q) => $hasTsDate
                 ? self::whereDayIn($q, 'mo.ts_date', $dateExpr, $from, $to)
                 : $q->whereRaw("$dateExpr BETWEEN ? AND ?", [$from, $to]))
@@ -303,7 +308,7 @@ class SummaryDays
     {
         $trimFn = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
         $castSpend = self::castMoney('amount_spent_php');
-        $rows = DB::table('ads_manager_reports')
+        $rows = Company::scope(DB::table('ads_manager_reports'), 'page_name') // spec 368b: the company's pages
             ->where(fn ($q) => self::whereDayIn($q, 'day', 'DATE(day)', $from, $to))
             ->selectRaw("
                 DATE(day) AS d,
@@ -355,7 +360,8 @@ class SummaryDays
             ")
             ->groupByRaw("DATE(fj.submission_time), $sender, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND($jntCodClean)");
 
-        return DB::query()->fromSub($parcels, 'j')
+        // Spec 368b: the counts go to the company's pages only (a sender maps to pages; pages have a company).
+        return Company::scope(DB::query()->fromSub($parcels, 'j'), 'psm.PAGE')
             ->join('page_sender_mappings as psm', 'j.sender_key', '=', DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))"))
             ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
             ->selectRaw("
@@ -400,7 +406,7 @@ class SummaryDays
         try {
             $w = self::wanted();
             $w[$label] = ['need' => $need, 'at' => Carbon::now(self::TZ)->timestamp];
-            Cache::forever(self::WANTED, $w);
+            Cache::forever(self::WANTED . Company::cacheSuffix(), $w);
         } catch (\Throwable $e) {
             Log::warning('owner_private days want failed: ' . $e->getMessage());
         }
@@ -409,7 +415,7 @@ class SummaryDays
     /** The ranges asked for in the last wanted_minutes, newest first: label => ['need' => ..., 'at' => ...]. */
     public static function wanted(): array
     {
-        $w = Cache::get(self::WANTED, []);
+        $w = Cache::get(self::WANTED . Company::cacheSuffix(), []);
         if (!is_array($w)) return [];
         $since = Carbon::now(self::TZ)->timestamp - 60 * (int) config('owner_private.wanted_minutes', 10);
         $w = array_filter($w, fn ($e) => is_array($e) && ($e['at'] ?? 0) >= $since);
@@ -450,7 +456,7 @@ class SummaryDays
     /** One computation per range at a time (the request's inline part and the warm). */
     public static function lock(string $label): \Illuminate\Contracts\Cache\Lock
     {
-        return Cache::lock('owner_private:days:lock:' . md5($label), 900);
+        return Cache::lock('owner_private:days:lock:' . md5($label) . Company::cacheSuffix(), 900);
     }
 
     public static function label(string $start, string $end, ?string $partial): string
@@ -568,7 +574,7 @@ class SummaryDays
 
     private static function entryKey(string $part, string $day): string
     {
-        return 'owner_private:day:' . self::VERSION . ':' . $part . ':' . $day;
+        return 'owner_private:day:' . self::VERSION . Company::cacheSuffix() . ':' . $part . ':' . $day;
     }
 
     private static function tokKey(string $part, string $day): string
