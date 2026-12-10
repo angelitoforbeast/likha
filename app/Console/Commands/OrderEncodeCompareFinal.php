@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Schema;
  */
 class OrderEncodeCompareFinal extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company; the orders of that company's pages only
+
     protected $signature = 'order-encode:compare-final';
     protected $description = 'Compare the Likha encode of imported orders with the final order in macro_output';
 
@@ -31,7 +33,7 @@ class OrderEncodeCompareFinal extends Command
 
         // Ang mga id lang muna ang binabasa nang sunod-sunod, saka ang mga row ayon sa id (spec 335): kung may sort ang MySQL, hindi
         // kasama ang malalaking JSON ng row (ang row na hindi kasya sa sort buffer ay error 1038).
-        OrderEncode::select('id')->whereIn('mode', ['import', 'shadow'])->whereNotNull('macro_output_id')->where('status', 'done')->whereNull('final_compare')
+        \App\Support\Company::scope(OrderEncode::select('id'), 'page')->whereIn('mode', ['import', 'shadow'])->whereNotNull('macro_output_id')->where('status', 'done')->whereNull('final_compare')
             ->chunkById(200, function ($found) use ($giveUp, &$counts) {
                 $orders = OrderEncode::findMany($found->modelKeys())->sortBy('id');
                 $macros = MacroOutput::whereIn('id', $orders->pluck('macro_output_id'))->get()->keyBy('id');

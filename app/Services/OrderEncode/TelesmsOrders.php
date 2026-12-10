@@ -451,7 +451,8 @@ class TelesmsOrders
         $ids = DB::table(self::TABLE)->where('state', self::INVALID_PHONE)->where('created_at', '>=', now()->subHours(max(1, $hours)))
             ->orderBy('macro_output_id')->pluck('macro_output_id');
         foreach ($ids->chunk(500) as $chunk) {
-            foreach (MacroOutput::query()->whereKey($chunk->values()->all())->orderBy('id')->get(self::COLUMNS) as $row) {
+            // Spec 368b: only the orders of the company it runs for.
+            foreach (\App\Support\Company::scope(MacroOutput::query(), 'PAGE')->whereKey($chunk->values()->all())->orderBy('id')->get(self::COLUMNS) as $row) {
                 $out['found']++;
                 if (!self::fresh($row) || !$this->on((string) $row->PAGE)) {
                     $out['stale']++;
@@ -603,6 +604,8 @@ class TelesmsOrders
         $rows = DB::table(self::TABLE)->where('ts_date', '>=', now()->subDays(max(1, $days) - 1)->toDateString())
             ->where(fn ($q) => $q->where('state', 'like', self::FAILED . ':%')->orWhere('state', self::GAVE_UP)
                 ->orWhere(fn ($s) => $s->whereIn('state', [self::QUEUED, self::WAITING])->where('updated_at', '<', self::stuckBefore())))
+            // Spec 368b: the sends of the user's company's orders (one company on the server: no extra SQL).
+            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('macro_output_id', \App\Support\Company::scope(DB::table('macro_output')->select('id'), 'PAGE')))
             ->orderByDesc('macro_output_id')->limit($limit)->get(['macro_output_id', 'state']);
         $orders = MacroOutput::query()->whereKey($rows->pluck('macro_output_id')->all())->get(['id', 'PAGE', 'FULL NAME', 'fb_name', 'TIMESTAMP'])->keyBy('id');
 

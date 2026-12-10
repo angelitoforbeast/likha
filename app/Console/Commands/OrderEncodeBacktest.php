@@ -23,6 +23,8 @@ use Throwable;
  */
 class OrderEncodeBacktest extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company; the stored inputs of that company's pages only
+
     protected $signature = 'order-encode:backtest {--source-mode=backtest2 : the mode of the stored inputs} {--limit= : encode only the first N orders}';
     protected $description = 'Re-encode the stored inputs of an earlier test under the current rules and compare with the final orders (after the Validate rules)';
 
@@ -35,7 +37,7 @@ class OrderEncodeBacktest extends Command
         }
         $source = trim((string) $this->option('source-mode'));
         $limit = $this->option('limit') !== null && $this->option('limit') !== '' ? max(1, (int) $this->option('limit')) : null;
-        $from = OrderEncode::where('mode', $source)->orderBy('id')->when($limit, fn ($q) => $q->limit($limit))->get();
+        $from = \App\Support\Company::scope(OrderEncode::where('mode', $source), 'page')->orderBy('id')->when($limit, fn ($q) => $q->limit($limit))->get();
         if ($from->isEmpty()) {
             $this->warn("No stored inputs with mode \"{$source}\".");
 

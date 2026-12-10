@@ -376,7 +376,8 @@ class ForbeastOrders
     /** Ang mga naka-pause ng isang gateway, pinakaluma muna (ang filter ay sa SQL, kaya ang ibang gateway ay hindi nakakaharang). */
     private static function paused(string $gateway)
     {
-        return OrderEncode::where('forbeast_state', self::PAUSED)->where('forbeast->gateway', $gateway)->orderBy('id');
+        // Spec 368b: the paused sends of the company it runs for (send() runs as the row's company; the probe as --company).
+        return \App\Support\Company::scope(OrderEncode::where('forbeast_state', self::PAUSED), 'page')->where('forbeast->gateway', $gateway)->orderBy('id');
     }
 
     /**
