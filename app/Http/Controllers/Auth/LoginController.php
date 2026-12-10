@@ -20,12 +20,6 @@ class LoginController extends Controller
         $credentials = $request->only('email', 'password');
 
         if (Auth::attempt($credentials)) {
-            // Spec 372: the user's company is on this server but not active yet (its data is being moved).
-            if (!\App\Support\Company::active(\App\Support\Company::ofUser(Auth::user()))) {
-                Auth::logout();
-
-                return back()->withErrors(['email' => 'Your company is not active on this server yet.'])->onlyInput('email');
-            }
             // CEO lang ang may "remembered" login na 30 araw. Ang role ay binabasa lang
             // PAGKATAPOS tanggapin ang password (kaya pareho ang bigong login may account man o wala), at
             // galing sa account sa database, hindi sa form: walang binabasang `remember` na request parameter.

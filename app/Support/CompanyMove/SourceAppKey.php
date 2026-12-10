@@ -16,10 +16,10 @@ class SourceAppKey
     /** @var array<string, Encrypter> */
     private static array $memo = [];
 
-    /** The file 371 writes (only for the mode check here; the key itself is read through 371's reader). */
+    /** The file spec 371 writes (for messages and the mode check; the key itself is read through 371's reader). */
     public static function path(string $co): string
     {
-        return storage_path('app/company-transfer/source-app-key-' . $co);
+        return (string) TransferKey::path($co);
     }
 
     /** Why the key cannot be used, or null when it can. */
@@ -49,15 +49,10 @@ class SourceAppKey
         return self::$memo[$co] = new Encrypter($key, $cipher);
     }
 
+    /** Forgets the encrypter kept in memory (never the file: 371's forget() deletes it). */
     public static function flush(?string $co = null): void
     {
-        if ($co === null) {
-            foreach (array_keys(self::$memo) as $c) TransferKey::forget($c);
-            self::$memo = [];
-
-            return;
-        }
-        unset(self::$memo[$co]);
-        TransferKey::forget($co);
+        if ($co === null) self::$memo = [];
+        else unset(self::$memo[$co]);
     }
 }

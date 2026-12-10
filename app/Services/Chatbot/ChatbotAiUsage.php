@@ -71,7 +71,7 @@ class ChatbotAiUsage
     {
         // Spec 368: each company's usage goes out with its own site key (the rows of its pages, by page id).
         $sent = 0;
-        foreach (\App\Support\Company::working() as $co) $sent += \App\Support\Company::as($co, fn () => $this->sendFor($gateway));
+        foreach (\App\Support\Company::served() as $co) $sent += \App\Support\Company::as($co, fn () => $this->sendFor($gateway));
 
         return $sent;
     }

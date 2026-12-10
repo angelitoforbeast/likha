@@ -36,7 +36,7 @@ final class Company
     /** The company rows of app_settings (list fields and company.<slug>.config.* values). */
     public const ROWS_CACHE = 'company:rows:v1';
     /** The list fields of a company row: `company.<slug>.<field>`. A company is listed when it has a `name` row. */
-    public const FIELDS = ['name', 'url', 'mail_from_address', 'mail_from_name', 'ref_prefix', 'active'];
+    public const FIELDS = ['name', 'url', 'mail_from_address', 'mail_from_name', 'ref_prefix'];
     public const CONFIG_PREFIX = 'config.';
     private const CACHE_SECONDS = 600;
     /** A long-running worker reads the map again after this many seconds. */
@@ -197,10 +197,6 @@ final class Company
                 $out[$m[1]][$m[2]] = (string) $r->value;
             } elseif (str_starts_with($m[2], self::CONFIG_PREFIX)) {
                 $out[$m[1]]['config'][substr($m[2], strlen(self::CONFIG_PREFIX))] = (string) $r->value;
-            } elseif ($m[2] === 'moved.macro_output') {
-                // spec 372: the ids the moved company's orders got here, {"offset": O, "top": T}
-                $moved = json_decode((string) $r->value, true);
-                if (isset($moved['offset'], $moved['top'])) $out[$m[1]]['moved'] = ['offset' => (int) $moved['offset'], 'top' => (int) $moved['top']];
             }
         }
 
@@ -237,57 +233,6 @@ final class Company
         $host = mb_strtolower(trim((string) parse_url(trim($url), PHP_URL_HOST)));
 
         return str_starts_with($host, 'www.') ? substr($host, 4) : $host;
-    }
-
-    /**
-     * Spec 372: a company can be on this server before it works here (its data is being moved): app_settings
-     * `company.<slug>.active` = 0. Such a company gets no schedule entries, its pages run no bot, flow, sequence or
-     * wait, and its users cannot sign in, until `php artisan company:activate <slug>`. No row = active. The server's own
-     * company is always active.
-     */
-    public static function active(?string $co = null): bool
-    {
-        $co ??= self::current();
-        if ($co === self::default()) return true;
-
-        return (self::rows()[$co]['active'] ?? '1') !== '0';
-    }
-
-    /** The served companies that are active (the ones background work runs for). */
-    public static function working(): array
-    {
-        return array_values(array_filter(self::served(), fn ($co) => self::active($co)));
-    }
-
-    /** False when the page belongs to a company that is not active yet; no read on a one-company server. */
-    public static function pageWorks(?string $pageName): bool
-    {
-        if (self::single()) return true;
-
-        return self::active(self::ofPage($pageName));
-    }
-
-    /**
-     * Spec 372: the company whose moved orders hold this macro_output id, and the id the order had on its old server
-     * ([company, old id]), or null. A moved order keeps its old ref (likha-mo-<old id>). No read on a one-company server.
-     */
-    public static function movedOrder(int $id): ?array
-    {
-        if (self::single()) return null;
-        foreach (self::rows() as $co => $c) {
-            $m = $c['moved'] ?? null;
-            if ($m !== null && $id > $m['offset'] && $id <= $m['top']) return [(string) $co, $id - $m['offset']];
-        }
-
-        return null;
-    }
-
-    /** Spec 372: the moved range of a company's orders here, or null. @return array{offset: int, top: int}|null */
-    public static function movedRange(string $co): ?array
-    {
-        if (self::single()) return null;
-
-        return self::rows()[$co]['moved'] ?? null;
     }
 
     public static function isDefault(?string $co = null): bool

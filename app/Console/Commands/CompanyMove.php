@@ -137,7 +137,7 @@ class CompanyMove extends Command
         }
         if ($phase === 'setup') {
             Company::flush();
-            $this->info("Setup done. The company is on this server but inactive (company.{$ctx->co}.active = 0) until php artisan company:activate {$ctx->co}.");
+            $this->info("Setup done. The company is on this server but inactive (company.{$ctx->co}.active = 0 unless the row was already there) until php artisan company:activate {$ctx->co}.");
         }
         $this->info(sprintf('Phase %s done in %.1f s.', $phase, microtime(true) - $t0));
 

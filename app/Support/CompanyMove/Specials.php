@@ -71,6 +71,8 @@ class Specials
             $key = (string) $r->key;
             $value = $r->value === null ? null : (string) $r->value;
             if (str_starts_with($key, Context::PROGRESS_PREFIX) || str_starts_with($key, Company::USER_PREFIX)) continue;
+            // a company's on/off row is this server's decision (spec 368c): setup writes 0 when it is missing, never 1
+            if (preg_match('/^company\.[a-z0-9_-]+\.active$/', $key)) continue;
 
             if (preg_match('/^company\.([a-z0-9_-]+)\.(.+)$/', $key, $m)) {
                 $have = $target[$key] ?? null;

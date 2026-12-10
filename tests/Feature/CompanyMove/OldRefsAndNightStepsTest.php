@@ -17,6 +17,7 @@ class OldRefsAndNightStepsTest extends MoveTestCase
         $this->tgt()->table('macro_output')->insert(['id' => 41, 'PAGE' => 'Incep Shop', 'created_at' => now()]);
         foreach (['setup', 'recent'] as $phase) $this->assertSame(0, $this->move(['--phase' => $phase]));
         Company::flush();
+        \App\Support\CompanyMove\MovedOrders::flush();
 
         $this->assertSame('likha-mo-41', ForbeastOrders::ref(self::OFFSET + 41));
         $this->assertSame('likha-mo-42', ForbeastOrders::ref(self::OFFSET + 42, 'Likha Shop'));
@@ -36,6 +37,7 @@ class OldRefsAndNightStepsTest extends MoveTestCase
     {
         config(['company.default' => 'likha']);
         Company::flush();
+        \App\Support\CompanyMove\MovedOrders::flush();
         \Illuminate\Support\Facades\DB::enableQueryLog();
         $this->assertSame('likha-mo-12', ForbeastOrders::ref(12));
         $this->assertSame(12, ForbeastOrders::rowIdOfRef('likha-mo-12'));
@@ -50,6 +52,7 @@ class OldRefsAndNightStepsTest extends MoveTestCase
 
         $this->setting($this->tgt(), Company::USER_PREFIX . '99', 'likha'); // two companies on this server
         Company::flush();
+        \App\Support\CompanyMove\MovedOrders::flush();
         $row = ['night_date' => '2026-12-11', 'kind' => 'astra', 'state' => 'done', 'trigger' => 'schedule'];
         NightRunStep::create($row);
         Company::as('likha', fn () => NightRunStep::create($row));

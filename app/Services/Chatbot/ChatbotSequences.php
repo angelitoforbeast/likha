@@ -225,7 +225,7 @@ class ChatbotSequences
     /** Ang page na On (walang setting = On). */
     private function pageOn(string $page): bool
     {
-        return $this->settings->get($page, 'chatbot', 'active') !== '0' && \App\Support\Company::pageWorks($page); // spec 372: company not active yet = off
+        return $this->settings->get($page, 'chatbot', 'active') !== '0';
     }
 
     /**

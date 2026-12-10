@@ -82,19 +82,27 @@ class SetupPhaseTest extends MoveTestCase
         $this->assertSame('0', $this->targetValue('company.likha.active'));
         $this->assertSame(0, $this->tgt()->table('macro_output')->count()); // orders are not setup
 
-        // inactive: no bot on its pages, no schedule entries, no logins; the server's own pages work as before
-        $this->assertFalse(Company::active('likha'));
-        $this->assertNotContains('likha', Company::working());
-        $this->assertNull(app(ChatbotPage::class)->flow('Likha Shop'));
+        // the server's own pages work as before (what an inactive company may do is spec 368c's)
         $this->assertNotNull(app(ChatbotPage::class)->flow('Incep Shop'));
 
         // the reserved range: the target's next users id is above it
         $this->assertSame(self::OFFSET + 2 + 100, (int) $this->tgt()->table('sqlite_sequence')->where('name', 'users')->value('seq'));
+    }
 
-        $this->artisan('company:activate', ['slug' => 'likha'])->assertSuccessful();
-        Company::flush();
-        $this->assertTrue(Company::active('likha'));
-        $this->assertSame('Main (Likha)', app(ChatbotPage::class)->flow('Likha Shop')?->name);
+    public function test_setup_writes_the_active_row_only_when_it_is_missing_and_never_1(): void
+    {
+        $this->likhaData();
+        $this->setting($this->src(), 'company.likha.active', '1'); // the source's own row is not copied
+        $this->setting($this->tgt(), 'company.likha.active', '1'); // turned on here by hand: setup leaves it
+
+        $this->assertSame(0, $this->move(['--phase' => 'setup']));
+        $this->assertSame('1', $this->targetValue('company.likha.active'));
+
+        $this->tgt()->table('app_settings')->where('key', 'company.likha.active')->delete();
+        foreach (['setup', 'recent', 'history'] as $phase) $this->assertSame(0, $this->move(['--phase' => $phase]));
+        $this->assertSame('0', $this->targetValue('company.likha.active'));
+        $this->assertSame(0, $this->move(['--phase' => 'resync', '--since' => now()->subDay()->toDateTimeString()]));
+        $this->assertSame('0', $this->targetValue('company.likha.active'));
     }
 
     public function test_setup_twice_adds_nothing(): void
@@ -105,22 +113,6 @@ class SetupPhaseTest extends MoveTestCase
         $first = $counts();
         $this->assertSame(0, $this->move(['--phase' => 'setup']));
         $this->assertSame($first, $counts());
-    }
-
-    public function test_an_inactive_companys_user_cannot_sign_in(): void
-    {
-        $this->likhaData();
-        $this->assertSame(0, $this->move(['--phase' => 'setup']));
-        $this->tgt()->table('users')->where('id', self::OFFSET + 1)->update(['password' => bcrypt('pw-1')]);
-        Company::flush();
-
-        $this->post('/login', ['email' => 'owner@likha.test', 'password' => 'pw-1'])->assertSessionHasErrors('email');
-        $this->assertGuest();
-
-        $this->artisan('company:activate', ['slug' => 'likha'])->assertSuccessful();
-        Company::flush();
-        $this->post('/login', ['email' => 'owner@likha.test', 'password' => 'pw-1']);
-        $this->assertAuthenticated();
     }
 
     public function test_S_372_D_a_differing_setting_that_is_not_marked_stops_setup(): void

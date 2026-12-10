@@ -83,7 +83,7 @@ class ForbeastOrders
     public static function ref(int $rowId, ?string $page = null): string
     {
         // Spec 372: a moved order keeps the ref it was sent with from its old server (<site>-mo-<old id>).
-        $moved = \App\Support\Company::movedOrder($rowId);
+        $moved = \App\Support\CompanyMove\MovedOrders::of($rowId);
         if ($moved !== null) return self::site($moved[0]) . '-mo-' . $moved[1];
 
         return self::site(self::companyOfRow($rowId, $page)) . '-mo-' . $rowId;
@@ -100,7 +100,7 @@ class ForbeastOrders
         if ($id <= 0) return null;
         foreach (array_keys(\App\Support\Company::companies()) as $co) {
             if (self::site($co) !== strtolower($m[1])) continue;
-            $range = \App\Support\Company::movedRange($co);
+            $range = \App\Support\CompanyMove\MovedOrders::range($co);
             if ($range !== null && $id <= $range['top'] - $range['offset']) return $id + $range['offset'];
 
             return $id;

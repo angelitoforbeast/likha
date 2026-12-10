@@ -86,6 +86,7 @@ class Copier
             if ($pk === 'id') $this->writer->reserve($table, $top);
             if ($table === 'macro_output') {
                 $this->writer->setting('company.' . $this->ctx->co . '.moved.macro_output', json_encode(['offset' => $this->ctx->offset, 'top' => $top]));
+                MovedOrders::flush();
             }
             $this->save($table, $p);
         });

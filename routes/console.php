@@ -389,8 +389,7 @@ Schedule::command('stock:warm --closed-days=7')
 // this server, as that company (--company: its own settings, credentials, item rows and stock keys). With one company on
 // the server (today) nothing is added and `schedule:list` is unchanged. The chatbot/owner warmers stay shared until the
 // lists filter by company (368b): their numbers are the same for both companies until then.
-// Spec 372: a company that is on the server but not active yet (company.<slug>.active = 0) gets no entries.
-foreach (\App\Support\Company::working() as $company) {
+foreach (\App\Support\Company::served() as $company) {
     if ($company === \App\Support\Company::default()) continue;
     \App\Support\Company::as($company, function () use ($company) {
         $co = ' --company=' . $company;
