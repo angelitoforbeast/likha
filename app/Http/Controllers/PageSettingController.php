@@ -355,7 +355,8 @@ class PageSettingController extends Controller
         return response()->json([
             'name'      => $name,
             'key'       => $this->settings->pageKey($name),
-            'in_orders' => MacroOutput::whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($name)])->exists(),
+            // Spec 368b: the orders of the signed-in user's company only.
+            'in_orders' => \App\Support\Company::scope(MacroOutput::whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($name)]), 'PAGE')->exists(),
         ]);
     }
 

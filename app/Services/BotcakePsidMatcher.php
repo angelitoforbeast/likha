@@ -286,7 +286,8 @@ class BotcakePsidMatcher
     {
         $since = now('Asia/Manila')->subDays(self::REORDER_DAYS)->toDateString();
 
-        $customers = $this->emptyPsid(MacroOutput::query())
+        // Spec 368b: the orders of the company the run is for (the import job runs as its dispatcher's company).
+        $customers = \App\Support\Company::scope($this->emptyPsid(MacroOutput::query()), 'PAGE')
             ->where('ts_date', '>=', $since)
             ->whereNotNull('PAGE')->where('PAGE', '<>', '')
             ->whereNotNull('fb_name')->where('fb_name', '<>', '')
