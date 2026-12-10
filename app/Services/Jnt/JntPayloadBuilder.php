@@ -22,8 +22,8 @@ class JntPayloadBuilder
         $now = Carbon::now('Asia/Manila');
 
         // Use per-page credentials from opts if provided, fallback to config
-        $ec   = (string) ($opts['eccompanyid'] ?? config('jnt.credentials.eccompanyid'));
-        $cust = (string) ($opts['customerid']  ?? config('jnt.credentials.customerid'));
+        $ec   = (string) ($opts['eccompanyid'] ?? \App\Support\CompanyConfig::get('jnt.credentials.eccompanyid'));
+        $cust = (string) ($opts['customerid']  ?? \App\Support\CompanyConfig::get('jnt.credentials.customerid'));
 
         // Environment: doc says staging=yes, production=no(default)
         $envYesNo = (string)($opts['environment'] ?? (config('jnt.env') === 'sandbox' ? 'yes' : 'no'));

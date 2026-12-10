@@ -39,7 +39,7 @@ class Gateways
     public static function config(string $gateway): array
     {
         if ($gateway === self::INCEPXIONBOT) {
-            $c = (array) config('services.incepxionbot');
+            $c = (array) \App\Support\CompanyConfig::get('services.incepxionbot');
             return ['url' => rtrim((string) ($c['url'] ?? ''), '/'), 'key' => trim((string) ($c['key'] ?? '')), 'webhook_secret' => (string) ($c['webhook_secret'] ?? ''),
                 'timeout' => (int) ($c['timeout'] ?? 10), 'typing' => (bool) ($c['typing'] ?? true), 'site_key' => trim((string) ($c['site_key'] ?? '')),
                 'site_secret' => trim((string) ($c['site_secret'] ?? '')), 'app_id' => trim((string) ($c['app_id'] ?? ''))];
@@ -47,8 +47,8 @@ class Gateways
 
         return ['url' => rtrim((string) config('services.gateway.url'), '/'), 'key' => trim((string) config('services.gateway.key')),
             'webhook_secret' => (string) config('services.gateway.webhook_secret'), 'timeout' => (int) config('services.gateway.timeout', 10),
-            'typing' => (bool) config('services.gateway.typing', true), 'site_key' => trim((string) config('services.forbeast_site.key')),
-            'site_secret' => trim((string) config('services.forbeast_site.secret')), 'app_id' => ''];
+            'typing' => (bool) config('services.gateway.typing', true), 'site_key' => trim((string) \App\Support\CompanyConfig::get('services.forbeast_site.key')),
+            'site_secret' => trim((string) \App\Support\CompanyConfig::get('services.forbeast_site.secret')), 'app_id' => ''];
     }
 
     public static function url(string $gateway): string

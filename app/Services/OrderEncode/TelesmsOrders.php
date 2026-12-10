@@ -89,7 +89,7 @@ class TelesmsOrders
 
     public static function configured(): bool
     {
-        return trim((string) config('services.telesms.url')) !== '' && trim((string) config('services.telesms.order_feed_key')) !== '';
+        return trim((string) \App\Support\CompanyConfig::get('services.telesms.url')) !== '' && trim((string) \App\Support\CompanyConfig::get('services.telesms.order_feed_key')) !== '';
     }
 
     /** Ang go-live: ang mga row na nagawa mula noon lang. null = nakapatay. */
@@ -292,6 +292,14 @@ class TelesmsOrders
      */
     public function send(int $rowId, bool $probe = false): array
     {
+        // Spec 368: the order goes out with the TeleSMS address and key of its page's company.
+        if (\App\Support\Company::single()) return $this->sendNow($rowId, $probe);
+
+        return \App\Support\Company::as(\App\Support\Company::ofPage((string) MacroOutput::whereKey($rowId)->value('PAGE')), fn () => $this->sendNow($rowId, $probe));
+    }
+
+    private function sendNow(int $rowId, bool $probe): array
+    {
         $state = self::state($rowId);
         if ($state !== self::QUEUED) return ['result' => self::SKIPPED, 'reason' => 'not queued (' . $state . ')'];
         $row = MacroOutput::query()->whereKey($rowId)->first(self::COLUMNS);
@@ -309,9 +317,9 @@ class TelesmsOrders
         if (!$probe && Cache::has(self::PAUSE_KEY)) return $this->pause($rowId, 'paused');
 
         try {
-            $res = Http::withToken((string) config('services.telesms.order_feed_key'))->acceptJson()->asJson()
+            $res = Http::withToken((string) \App\Support\CompanyConfig::get('services.telesms.order_feed_key'))->acceptJson()->asJson()
                 ->connectTimeout(5)->timeout(max(1, (int) config('telesms.order_feed.timeout', 10)))
-                ->post(rtrim(trim((string) config('services.telesms.url')), '/') . self::PATH, $body);
+                ->post(rtrim(trim((string) \App\Support\CompanyConfig::get('services.telesms.url')), '/') . self::PATH, $body);
         } catch (ConnectionException) {
             return ['result' => 'retry', 'reason' => 'TeleSMS did not answer'];
         } catch (Throwable $e) {

@@ -21,19 +21,19 @@ class AppConfig
 
     public static function appId(): ?string
     {
-        return self::blankToNull(self::row(self::APP_ID) ?? config('services.meta_ads.app_id'));
+        return self::blankToNull(self::row(self::APP_ID) ?? \App\Support\CompanyConfig::get('services.meta_ads.app_id'));
     }
 
     /** Facebook Login for Business configuration. Ang naka-save na walang laman ay "wala" (kahit may nasa .env). */
     public static function configId(): ?string
     {
-        return self::blankToNull(self::row(self::CONFIG_ID) ?? config('services.meta_ads.config_id'));
+        return self::blankToNull(self::row(self::CONFIG_ID) ?? \App\Support\CompanyConfig::get('services.meta_ads.config_id'));
     }
 
     public static function appSecret(): ?string
     {
         $row = self::row(self::APP_SECRET);
-        if ($row === null) return self::blankToNull(config('services.meta_ads.app_secret'));
+        if ($row === null) return self::blankToNull(\App\Support\CompanyConfig::get('services.meta_ads.app_secret'));
         try {
             return self::blankToNull(Crypt::decryptString($row));
         } catch (Throwable) {
@@ -46,7 +46,7 @@ class AppConfig
     {
         if (self::row(self::PREFIX . $field) !== null) return 'saved';
 
-        return trim((string) config('services.meta_ads.' . $field)) !== '' ? 'env' : null;
+        return trim((string) \App\Support\CompanyConfig::get('services.meta_ads.' . $field)) !== '' ? 'env' : null;
     }
 
     /**

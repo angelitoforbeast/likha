@@ -17,9 +17,9 @@ class JntOrderQueryClient
     {
         $this->baseUrl = rtrim((string) config('jnt.base_url'), '/');
 
-        $this->eccompanyid = (string) data_get(config('jnt.credentials'), 'eccompanyid');
-        $this->customerid  = (string) data_get(config('jnt.credentials'), 'customerid');
-        $this->secret      = (string) data_get(config('jnt.credentials'), 'secret');
+        $this->eccompanyid = (string) data_get(\App\Support\CompanyConfig::get('jnt.credentials'), 'eccompanyid');
+        $this->customerid  = (string) data_get(\App\Support\CompanyConfig::get('jnt.credentials'), 'customerid');
+        $this->secret      = (string) data_get(\App\Support\CompanyConfig::get('jnt.credentials'), 'secret');
 
         $this->endpointQueryOrder = (string) data_get(config('jnt.endpoints'), 'queryOrder', '/api/order/queryOrder');
         $this->msgTypeOrderQuery  = (string) data_get(config('jnt.msg_types'), 'query', 'ORDERQUERY');

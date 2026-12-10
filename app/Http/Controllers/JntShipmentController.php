@@ -90,8 +90,8 @@ class JntShipmentController extends Controller
         $client = JntClient::fromConfig();
 
         $payloadCancel = [
-            'eccompanyid' => config('jnt.credentials.eccompanyid'),
-            'customerid'  => config('jnt.credentials.customerid'),
+            'eccompanyid' => \App\Support\CompanyConfig::get('jnt.credentials.eccompanyid'),
+            'customerid'  => \App\Support\CompanyConfig::get('jnt.credentials.customerid'),
             'txlogisticid'=> $s->txlogisticid,
             'country'     => 'PH',
             'reason'      => 'Cancel via Likha UI',

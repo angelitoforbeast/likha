@@ -28,7 +28,7 @@ class JntClient
     {
         $baseUrl = rtrim((string) config('jnt.base_url'), '/');
 
-        $creds = (array) config('jnt.credentials', []);
+        $creds = (array) \App\Support\CompanyConfig::get('jnt.credentials', []);
         $endpoints = (array) config('jnt.endpoints', []);
 
         $ec = (string) ($creds['eccompanyid'] ?? '');
@@ -62,8 +62,8 @@ class JntClient
     {
         $baseUrl   = rtrim((string) config('jnt.base_url'), '/');
         $endpoints = (array) config('jnt.endpoints', []);
-        $secret    = (string) (config('jnt.credentials.secret') ?? '');
-        $apiKey    = config('jnt.credentials.api_key') ?? null;
+        $secret    = (string) (\App\Support\CompanyConfig::get('jnt.credentials.secret') ?? '');
+        $apiKey    = \App\Support\CompanyConfig::get('jnt.credentials.api_key') ?? null;
         $apiKey    = is_string($apiKey) && trim($apiKey) === '' ? null : $apiKey;
 
         // Check DB mapping first
@@ -82,8 +82,8 @@ class JntClient
             $useItemSenderMapping = (bool) $mapping->account->use_item_sender_mapping;
             $pickupDaysOffset     = (int)  $mapping->account->pickup_days_offset;
         } else {
-            $ec   = (string) (config('jnt.credentials.eccompanyid') ?? '');
-            $cust = (string) (config('jnt.credentials.customerid') ?? '');
+            $ec   = (string) (\App\Support\CompanyConfig::get('jnt.credentials.eccompanyid') ?? '');
+            $cust = (string) (\App\Support\CompanyConfig::get('jnt.credentials.customerid') ?? '');
         }
 
         if ($ec === '' || $cust === '' || $secret === '') {

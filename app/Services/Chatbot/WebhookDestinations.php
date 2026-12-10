@@ -61,9 +61,9 @@ class WebhookDestinations
     /** The built-in TeleSMS (the server settings), shaped like a saved one. */
     public static function telesms(): array
     {
-        $key = trim((string) config('services.telesms.order_feed_key'));
+        $key = trim((string) \App\Support\CompanyConfig::get('services.telesms.order_feed_key'));
 
-        return ['id' => self::TELESMS, 'name' => 'TeleSMS', 'url' => trim((string) config('services.telesms.url')), 'format' => 'telesms',
+        return ['id' => self::TELESMS, 'name' => 'TeleSMS', 'url' => trim((string) \App\Support\CompanyConfig::get('services.telesms.url')), 'format' => 'telesms',
             'last4' => $key !== '' ? substr($key, -4) : '', 'secret' => '', 'added_at' => null, 'builtin' => true];
     }
 

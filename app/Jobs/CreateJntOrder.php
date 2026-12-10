@@ -51,7 +51,10 @@ class CreateJntOrder implements ShouldQueue
         }
 
         try {
-            $this->book();
+            // Spec 368: the booking goes out with the J&T account of the order's page company.
+            $page = \App\Support\Company::single() ? null
+                : (string) \Illuminate\Support\Facades\DB::table('macro_output')->where('id', (int) \Illuminate\Support\Facades\DB::table('jnt_shipments')->where('id', $this->shipmentId)->value('macro_output_id'))->value('PAGE');
+            $page === null ? $this->book() : \App\Support\Company::as(\App\Support\Company::ofPage($page), fn () => $this->book());
         } finally {
             $lock->release();
         }
@@ -228,7 +231,7 @@ class CreateJntOrder implements ShouldQueue
 
         // Spec 269: the label is fetched and kept now, so printing only stitches it. Spec 367: only on a server with a
         // jnt-label worker (config jnt.labels.after_booking, off by default).
-        if ($booked && config('jnt.labels.after_booking', false)) {
+        if ($booked && \App\Support\CompanyConfig::get('jnt.labels.after_booking', false)) {
             $this->queueLabel((string) $mailno, $page);
         }
 

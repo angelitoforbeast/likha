@@ -142,6 +142,15 @@ class ForbeastOrders
      */
     public function send(int $id, int $version, bool $probe = false): array
     {
+        // Spec 368: the order goes out with the site key of its page's company.
+        $page = \App\Support\Company::single() ? null : (string) MacroOutput::whereKey((int) (((array) OrderEncode::find($id)?->forbeast)['row'] ?? 0))->value('PAGE');
+
+        return $page === null ? $this->sendNow($id, $version, $probe)
+            : \App\Support\Company::as(\App\Support\Company::ofPage($page), fn () => $this->sendNow($id, $version, $probe));
+    }
+
+    private function sendNow(int $id, int $version, bool $probe): array
+    {
         $o = OrderEncode::find($id);
         if (!$o || (int) $o->forbeast_version !== $version) return ['result' => 'skipped', 'reason' => 'superseded'];
         if ($o->forbeast_state !== self::QUEUED) return ['result' => 'skipped', 'reason' => 'not queued (' . $o->forbeast_state . ')'];

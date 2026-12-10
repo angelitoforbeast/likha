@@ -53,7 +53,7 @@ class StockInSync
 
     public static function configured(): bool
     {
-        return trim((string) config('services.nexus.token')) !== '';
+        return trim((string) \App\Support\CompanyConfig::get('services.nexus.token')) !== '';
     }
 
     /** NFC, trim, isang space (kasama ang NBSP at iba pang Unicode space), lowercase: batayan ng name_key. */
@@ -224,11 +224,11 @@ class StockInSync
         $fail = fn (string $kind, string $message) => ['ok' => false, 'kind' => $kind, 'message' => $message];
 
         try {
-            $resp = Http::withToken((string) config('services.nexus.token'))
+            $resp = Http::withToken((string) \App\Support\CompanyConfig::get('services.nexus.token'))
                 ->acceptJson()
                 ->connectTimeout(5)
                 ->timeout(max(1, (int) config('services.nexus.timeout', 20)))
-                ->get(rtrim((string) config('services.nexus.url'), '/') . '/api/item-stock', ['from' => $from, 'to' => $to]);
+                ->get(rtrim((string) \App\Support\CompanyConfig::get('services.nexus.url'), '/') . '/api/item-stock', ['from' => $from, 'to' => $to]);
         } catch (ConnectionException $e) {
             return $fail('timeout', 'Nexus did not answer (timeout or no connection)');
         }
@@ -427,11 +427,11 @@ class StockInSync
         $fail = fn (string $kind, string $message, bool $stop = false) => ['ok' => false, 'kind' => $kind, 'message' => $message, 'stop' => $stop];
 
         try {
-            $resp = Http::withToken((string) config('services.nexus.token'))
+            $resp = Http::withToken((string) \App\Support\CompanyConfig::get('services.nexus.token'))
                 ->acceptJson()
                 ->connectTimeout(5)
                 ->timeout(max(1, (int) config('services.nexus.timeout', 20)))
-                ->get(rtrim((string) config('services.nexus.url'), '/') . '/api/item-stock', ['date' => $day]);
+                ->get(rtrim((string) \App\Support\CompanyConfig::get('services.nexus.url'), '/') . '/api/item-stock', ['date' => $day]);
         } catch (ConnectionException $e) {
             return $fail('timeout', 'Nexus did not answer (timeout or no connection)');
         }
