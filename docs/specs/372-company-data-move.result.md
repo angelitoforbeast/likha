@@ -146,3 +146,37 @@ See "Head and tests" at the end.
    - the recent scans read in windows of 50,000.
    The target side has no cap.
 7. **Files on Likha's disk** (uploads, images) are not in this tool. They are part of the cutover.
+
+## Head and tests
+
+`php -l` passes on every PHP file this branch adds or changes. The targeted suite is
+`tests/Feature/CompanyMove`: 27 tests, 1,253 assertions, all passing. It runs on two sqlite test databases, both built
+from every migration.
+
+| Group | Tests | What they cover |
+|---|---|---|
+| CatalogTest | 4 | the catalog against the schema |
+| SetupPhaseTest | 8 | S-372.A, D, F; setup; the active row |
+| PhasesTest | 5 | S-372.B, E, F: recent, history, stop and resume, throttle, kept rows, resync, verify |
+| RemapsTest | 6 | S-372.C, D; encrypted values and older keys; read API |
+| OldRefsAndNightStepsTest | 4 | old refs, the reverse lookup, the 372 migration |
+
+**Full suite.** It ran in 37 directory groups, 6 at a time. The head run was on `0e444c21`; the one fix after it is
+in `Specials` plus its test, and `tests/Feature/CompanyMove` and `tests/Feature/SiteRead` were rerun after that fix.
+The base was `ab532e9b`, run the same way.
+
+| Run | Tests | Assertions | Failing | Skipped |
+|---|---|---|---|---|
+| base `ab532e9b` | 9,253 | 288,825 | 206 | 27 |
+| head `0e444c21` (with 371 merged) | 9,317 | 290,418 | 212 | 28 |
+
+- **The 206 base failures** fail on both runs. 199 are `tests/Feature/Chatblast` screen and speed tests (for example
+  CopyValuesScreenTest 87 and PagesScreenPartsTest 37). The rest are the known ones (`ExampleTest`, OwnerPrivate,
+  NightRun, Item). None of them is in code this branch touches.
+- **New on head (9):**
+  - `SiteReadAccessTest` test_357_1, 2 data sets. This was a real failure: the move tool named the `site_read.actors`
+    key literally. It is fixed in `1ddec330`, which also makes the move never add that row on a server where the read
+    API is off. SiteRead now passes, 168 tests.
+  - 7 parallel flakes that pass alone: MetaAds 4 (the whole group passes, 326 tests), `JntLabelsAheadTest` 2 and
+    `VoiceTest` 1.
+- **3 base failures pass on head:** `VoiceTest` 2 and `ChatbotButtonsGraphTest` 1, both parallel flakes.
