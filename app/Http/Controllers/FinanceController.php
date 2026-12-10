@@ -13,7 +13,7 @@ class FinanceController extends Controller
 
     private function scope(Request $request): string
     {
-        return \App\Support\Company::current() // spec 368: the signed-in user's company;
+        return \App\Support\Company::current(); // spec 368: the signed-in user's company
     }
 
     private function assertCEO(): void
