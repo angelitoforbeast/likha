@@ -43,7 +43,7 @@ class JntSyncCheckerSupplyTest extends JntCompanyTestCase
         $this->jnt('Sender I', ['waybill_number' => 'TI1', 'status' => 'In Transit', 'submission_time' => '2026-11-30 10:00:00']);
     }
 
-    public function test_S_368b_1_the_hourly_track_sync_tracks_and_records_each_companys_own_waybills(): void
+    public function test_S_368b_3_the_hourly_track_sync_tracks_and_records_each_companys_own_waybills(): void
     {
         $this->trackSyncFixture();
         $l = app(JntAutoTrackSync::class)->runIfDue();
@@ -82,7 +82,7 @@ class JntSyncCheckerSupplyTest extends JntCompanyTestCase
         $this->getJson('/jnt/track-sync/status/' . $i)->assertNotFound();
     }
 
-    public function test_S_368b_1_the_checker_matches_only_against_the_uploading_companys_orders(): void
+    public function test_S_368b_3_the_checker_matches_only_against_the_uploading_companys_orders(): void
     {
         $this->macro('Shop L', ['FULL NAME' => 'Ana Cruz', 'PHONE NUMBER' => '09170000001', 'COD' => '299', 'TIMESTAMP' => '10:00 01-12-2026']);
         $i = $this->macro('Shop I', ['FULL NAME' => 'Ben Reyes', 'PHONE NUMBER' => '09170000002', 'COD' => '299', 'TIMESTAMP' => '10:00 01-12-2026']);
