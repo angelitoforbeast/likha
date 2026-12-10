@@ -92,7 +92,7 @@ class ConfigImportTest extends ConfigTransferTestCase
 
         [$code, $out] = $this->run371('company:import-config', ['file' => $this->bundle]);
         $this->assertSame(0, $code);
-        $this->assertMatchesRegularExpression('/^set: 0, same: ' . count($rows) . ', skip: 0$/m', $out, 'a second run changes nothing');
+        $this->assertMatchesRegularExpression('/^set: 0, same: ' . count($rows) . ', skip: 0, kept \(not in bundle\): 0$/m', $out, 'a second run changes nothing');
         $this->assertSame($rows, $this->likhaRows());
     }
 

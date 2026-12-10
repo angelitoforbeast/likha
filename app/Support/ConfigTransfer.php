@@ -203,17 +203,27 @@ final class ConfigTransfer
         return self::writeOwnerOnly($dir . DIRECTORY_SEPARATOR . $name, $bytes);
     }
 
-    /** Writes $bytes to $path (0600; its folder 0700 when this creates it) under umask 0077. */
+    /**
+     * Writes $bytes to $path, owner-only: a new temp file beside it (umask 0077, chmod 0600 checked), then renamed over
+     * the target, so an existing file with wider modes is replaced, never written into. The transfer folder is 0700
+     * (checked). Throws on any failure; no temp file is left behind.
+     */
     public static function writeOwnerOnly(string $path, string $bytes): string
     {
         $old = umask(0077);
+        $tmp = null;
         try {
             $dir = dirname($path);
-            if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) throw new \RuntimeException('cannot create the transfer folder');
-            if ($dir === self::folder()) @chmod($dir, 0700);
-            if (file_put_contents($path, $bytes, LOCK_EX) === false) throw new \RuntimeException('cannot write the file');
-            @chmod($path, 0600);
+            if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) throw new \RuntimeException('cannot create the folder');
+            if (realpath($dir) === realpath(self::folder()) && !@chmod($dir, 0700)) throw new \RuntimeException('cannot set the transfer folder to 0700');
+            if (is_dir($path)) throw new \RuntimeException('a folder is in the way');
+            $tmp = $dir . DIRECTORY_SEPARATOR . '.' . basename($path) . '.tmp-' . bin2hex(random_bytes(6));
+            if (@file_put_contents($tmp, $bytes, LOCK_EX) === false) throw new \RuntimeException('cannot write the file');
+            if (!@chmod($tmp, 0600)) throw new \RuntimeException('cannot set the file to 0600');
+            if (!@rename($tmp, $path)) throw new \RuntimeException('cannot move the file into place');
+            $tmp = null;
         } finally {
+            if ($tmp !== null && is_file($tmp)) @unlink($tmp);
             umask($old);
         }
 
