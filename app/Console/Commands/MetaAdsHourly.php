@@ -14,6 +14,8 @@ use Illuminate\Console\Command;
  */
 class MetaAdsHourly extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature = 'meta-ads:hourly {--scheduled : today (and yesterday on the 00:10 run)}
         {--date= : Y-m-d} {--from= : Y-m-d} {--to= : Y-m-d} {--pause=3 : seconds between Meta requests for --from/--to}';
 

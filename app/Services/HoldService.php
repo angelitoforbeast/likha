@@ -34,7 +34,7 @@ class HoldService
             ? "to_timestamp($moTsCol, 'HH24:MI DD-MM-YYYY')"
             : "STR_TO_DATE($moTsCol, '%H:%i %d-%m-%Y')";
 
-        $rows = DB::table('macro_output as mo')
+        $rows = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368: the company's pages
             ->leftJoin('from_jnts as fj', 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
             ->whereNull('fj.' . self::FJ_WAYBILL_COL)                              // not yet in J&T = HELD
             ->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL") // has waybill
@@ -68,7 +68,7 @@ class HoldService
         $statusCol = $driver === 'pgsql' ? 'mo."STATUS"' : 'mo.`STATUS`';
         $marks     = implode(',', array_fill(0, count(self::CANCELLED_STATUSES), '?'));
 
-        $q = DB::table('macro_output as mo')
+        $q = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368: the company's pages
             ->leftJoin('from_jnts as fj', 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
             ->whereNull('fj.' . self::FJ_WAYBILL_COL)                              // not yet in J&T = HELD
             ->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL") // has waybill

@@ -13,6 +13,8 @@ use App\Services\HoldService;
  */
 class SnapshotItemHolds extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature   = 'holds:snapshot {date? : Y-m-d (default = kahapon PH)} {--window=60 : days lookback for held orders}';
     protected $description = 'Capture daily HOLD snapshot (units per base item) into item_hold_snapshots';
 

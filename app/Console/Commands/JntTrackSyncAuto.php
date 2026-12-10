@@ -11,6 +11,8 @@ use Illuminate\Console\Command;
  */
 class JntTrackSyncAuto extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature   = 'jnt:track-sync-auto';
     protected $description = 'Hourly J&T track-sync: latest scan, status and rider of the open waybills of the last 60 days';
 

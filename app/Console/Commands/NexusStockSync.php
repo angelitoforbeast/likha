@@ -14,6 +14,8 @@ use Illuminate\Console\Command;
  */
 class NexusStockSync extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature = 'nexus:sync-stock
         {--from= : Y-m-d, ask again from this day (never before the stock start)}
         {--days= : also ask the last N days (the daily pass uses 7)}

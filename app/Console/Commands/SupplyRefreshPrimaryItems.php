@@ -7,6 +7,8 @@ use Illuminate\Console\Command;
 
 class SupplyRefreshPrimaryItems extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature = 'supply:refresh-primary-items
                             {--from= : Start date YYYY-MM-DD}
                             {--to= : End date YYYY-MM-DD}

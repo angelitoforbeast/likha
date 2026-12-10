@@ -384,3 +384,49 @@ Schedule::command('stock:warm --closed-days=7')
     ->dailyAt('02:55')
     ->withoutOverlapping(30)
     ->runInBackground();
+
+// Spec 368 (S-368.G): the background work whose result belongs to one company runs once more for every other company on
+// this server, as that company (--company: its own settings, credentials, item rows and stock keys). With one company on
+// the server (today) nothing is added and `schedule:list` is unchanged. The chatbot/owner warmers stay shared until the
+// lists filter by company (368b): their numbers are the same for both companies until then.
+foreach (\App\Support\Company::served() as $company) {
+    if ($company === \App\Support\Company::default()) continue;
+    \App\Support\Company::as($company, function () use ($company) {
+        $co = ' --company=' . $company;
+        $as = fn (callable $check) => fn () => \App\Support\Company::as($company, $check);
+
+        $time = '06:00';
+        try {
+            $t = AppSetting::get('hold_snapshot_time', '06:00');
+            if (is_string($t) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t)) $time = $t;
+        } catch (\Throwable $e) {
+        }
+        Schedule::command('holds:snapshot' . $co)->timezone('Asia/Manila')->dailyAt($time)->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/holds-snapshot.log'));
+
+        $night = NightRunSettings::read();
+        foreach ([1 => $night['night_import_time_1'], 2 => $night['night_import_time_2']] as $slot => $at) {
+            foreach (['macro', 'likha'] as $kind) {
+                if ($night["night_{$kind}_import_enabled"]) {
+                    Schedule::command("night:import {$kind} {$slot}" . $co)->timezone('Asia/Manila')->dailyAt($at)->withoutOverlapping(30);
+                }
+            }
+        }
+        if ($night['night_astra_enabled']) Schedule::command('night:astra-tick' . $co)->timezone('Asia/Manila')->everyMinute()->withoutOverlapping(5);
+
+        Schedule::command('supply:refresh-primary-items --last=14' . $co)->timezone('Asia/Manila')->dailyAt('03:50')->withoutOverlapping();
+        Schedule::command('chatbot:ai-load' . $co)->everyMinute()->withoutOverlapping(5)->runInBackground();
+        Schedule::command('jnt:track-sync-auto' . $co)->timezone('Asia/Manila')->cron('20 2,4-23 * * *')->withoutOverlapping(60)->runInBackground();
+        Schedule::command('rts:learn' . $co)->timezone('Asia/Manila')->dailyAt('04:40')->withoutOverlapping();
+        Schedule::command('meta-ads:sync --scheduled' . $co)->everyMinute()->when($as(fn () => \App\Services\MetaAds\Sync::writeMode()))
+            ->withoutOverlapping(\App\Services\MetaAds\Sync::OVERLAP_MINUTES)->runInBackground();
+        Schedule::command('meta-ads:hourly --scheduled' . $co)->timezone('Asia/Manila')->hourlyAt(10)->when($as(fn () => \App\Services\MetaAds\Sync::writeMode()))
+            ->withoutOverlapping(50)->runInBackground();
+        Schedule::command('meta-ads:account-health' . $co)->hourly()->withoutOverlapping(10)->runInBackground();
+        Schedule::command('ads:data-health --record' . $co)->timezone('Asia/Manila')->dailyAt((string) config('services.meta_ads.data_health_at', '12:00'))->withoutOverlapping(30);
+        Schedule::command('nexus:sync-stock' . $co)->timezone('Asia/Manila')->hourlyAt(10)->withoutOverlapping(30);
+        Schedule::command('nexus:sync-stock --days=7' . $co)->timezone('Asia/Manila')->dailyAt('02:40')->withoutOverlapping(60);
+        Schedule::command('stock:warm' . $co)->timezone('Asia/Manila')->cron('5-59/10 * * * *')->withoutOverlapping(10)->runInBackground();
+        Schedule::command('stock:warm --closed-days=7' . $co)->timezone('Asia/Manila')->dailyAt('02:55')->withoutOverlapping(30)->runInBackground();
+    });
+}

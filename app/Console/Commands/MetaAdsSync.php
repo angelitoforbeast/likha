@@ -16,6 +16,8 @@ use Throwable;
  */
 class MetaAdsSync extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature = 'meta-ads:sync {--from= : Y-m-d} {--to= : Y-m-d} {--scheduled : tumakbo lang sa oras ng schedule}';
 
     protected $description = 'Write the Meta Ads API report into ads_manager_reports (only when write mode is on)';

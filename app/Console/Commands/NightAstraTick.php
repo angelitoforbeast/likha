@@ -12,6 +12,8 @@ use Illuminate\Console\Command;
  */
 class NightAstraTick extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature   = 'night:astra-tick';
     protected $description = 'Start tonight\'s Astra run when it is due and watch the running ones';
 
