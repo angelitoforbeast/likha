@@ -497,6 +497,9 @@ item_category_assignments, botcake_psid_import_events, chatbot_sequence_*, emplo
   `_all@likha`). S-372.F tests drive it with out-of-range writes and expect refusals.
 
 ### 6.6 The freeze pass (`--delta`)
+*Superseded by section 10 (no long write freeze): the commands are `--phase=setup|recent|history|resync`, and the
+freeze pass became `--phase=resync --since=…`.*
+
 Run during the Likha write freeze (7.3):
 1. Rows with id > W: copied as in 6.3.
 2. Updated rows: tables with `updated_at`: source rows with `updated_at >= copy start − 10 min` and id ≤ W are re-read
@@ -600,3 +603,113 @@ SELECT-only user on the source copy, and the marker row on the target copy.
 7. **Page names and ids without a company row.** The move writes `site/company = likha` for every Likha page name found
    in any page column (not only the active pages), and refuses while a Likha page id in the chat tables has no
    `botcake/page_id` row; 368b makes `Company::ofPageId` read inactive `botcake/page_id` rows too, so old ids map. [Yes]
+
+**Answers (reviewer, 2026-12-11).** 1–5 and 7: yes as recommended. 6 changed: no key in env. Spec 371 delivers the
+source server's APP_KEY sealed to the target as a file under `storage/app/company-transfer/` (mode 600); the tool reads
+it through `App\Support\CompanyMove\SourceAppKey` (path in `config/company_move.php`, `source_app_key_file`), decrypts
+source-encrypted values with it and encrypts them again with the target's key while copying, never printing them, and
+refuses to copy encrypted columns while the file is missing or unusable.
+
+## 10. Phases and switch (owner, 2026-12-11: no long write freeze)
+
+Replaces the freeze of 6.6 and 7.3. Likha's pages switch to the target early, the bot keeps replying there, and
+Likha's history is backfilled while both servers are live. Every phase is `php artisan company:move --from=likha
+--phase=<name>` with the live guard of 6.5 (`--target-is-copy` on a copy, `--confirm-live=<token>` on the live target;
+the token is printed by `--plan` and covers both databases, the company, the offset and the day). Before each phase the
+plan runs again and any blocker stops it.
+
+| Step | What | Who | Runs for |
+|---|---|---|---|
+| 0 | `--plan`: tables, phases, row estimates, new AUTO_INCREMENT per table, blockers | tool (read-only) | minutes |
+| 1 | `--phase=setup`: everything the bot, encode and screens need from minute one; writes `company.likha.active = 0` | tool | minutes |
+| 2 | `--phase=recent --days=60`: the rows that decide replies and checks right after the switch | tool | minutes |
+| 3 | Switch: incepxionbot and DNS pointed at the target by hand, then `php artisan company:activate likha` and a restart of the scheduler and workers | owner | minutes |
+| 4 | `--phase=history [--max-rows-per-second=N]`: everything else, all ids, resumable | tool | hours |
+| 5 | `--phase=resync --since=<time step 4 started>`: rows changed or deleted on the source since, and new ones | tool | minutes to an hour |
+| 6 | `--verify` | tool (read-only) | as history |
+
+### 10.1 Inactive company
+`company.<slug>.active` (a company row field, like `name`) = `0`: the company is on the server but does no work.
+`Company::active()` / `Company::working()`; no row = active; the server's own company is always active. While inactive:
+no schedule entries (the per-company loop of `routes/console.php` uses `Company::working()`), no AI usage send, no bot,
+flow, sequence or wait on its pages (`ChatbotPage::flow`, `ChatbotSequences::pageOn`), no logins for its users
+(`LoginController`). Setup writes `0` only when the row is absent; `company:activate <slug>` writes `1`
+(`--off` writes `0`).
+
+### 10.2 Reservation before the first row
+`start()` of each table runs before its first moved row lands in any phase: it records the table's watermark and top
+(`offset + max(source max id, source AUTO_INCREMENT − 1) + max(10 % of that, 10,000)`) in the progress row and moves
+the target's AUTO_INCREMENT to top + 1 (MySQL `ALTER TABLE … AUTO_INCREMENT`, lock_wait_timeout 5 s; sqlite
+`sqlite_sequence`). `macro_output_telesms` (key = order id) uses the range of `macro_output`. `--plan` prints the new
+AUTO_INCREMENT per table and refuses when the target already has ids in the range, when the target's AUTO_INCREMENT is
+already past the offset, or when the top (or a moved id stored in another table's id column) would overflow the
+column type (int 2,147,483,647; unsigned 4,294,967,295; bigint). A source row above the top (more growth than the
+margin) stops its table with a message; raise `COMPANY_MOVE_HEADROOM_*` before the first run on the live target.
+
+### 10.3 Tables per phase (209 tables: 12 skipped)
+
+**setup (in copy order):** the 6 map tables (roles, permissions, nav_links, br_model_capabilities,
+prompt_generator_settings, gpt_video_analyses) and the special map tables (chatblast_messages, br_agents); the user
+tables (users, model_has_roles, model_has_permissions, role_has_permissions, user_roles, employee_profiles,
+nav_link_role_visibility); app_settings (4.2, with the user company rows and `company.likha.active = 0`); flows and
+sequences (chatbot_flows, chatbot_flow_versions, chatbot_sequences, chatbot_sequence_steps, conversation_flow_contents);
+page_settings (with the page company rows); every host table except the 7 logs below (items, categories, class rules,
+images, quotes, type mappings, COGS, stock-ins, suppliers and supply rows, finance categories and balances, fees,
+whitelists and blacklists, ad and J&T accounts, sheet settings, chatblast_campaigns); the setup copies of the 25 plain
+tables in `Phases::SETUP_COPY` (supply order items and payments, page J&T and sender mappings, sender addresses,
+checker/tracker/detector/PSID settings, page item settings, primary items, schedules, sheet groups, campaign
+assignments, pancake ids, br_groups and br_group_agents). About 90 tables, all S or M.
+
+**recent (`Phases::RECENT`, cutoff = now − N days, default 60):**
+
+| Table | Rows | Why |
+|---|---|---|
+| macro_output | ids from the first created_at ≥ cutoff | the orders the bot, encode, J&T and TeleSMS act on now |
+| macro_output_telesms | order ids ≥ the first recent order | TeleSMS state of those orders (no double send) |
+| order_encodes | from the first created_at ≥ cutoff | encode state and compare of open chats; Forbeast sends |
+| jnt_shipments | from created_at ≥ cutoff, order ≥ first recent order | waybills of those orders (no second booking) |
+| likha_orders | from created_at ≥ cutoff | the import's dedupe of recent orders |
+| from_jnts | from created_at ≥ cutoff | J&T status of recent waybills (chatblast status checks, RTS screens) |
+| botcake_messages | from created_at ≥ cutoff | one message per waybill per day, broadcast dedupe keys |
+| botcake_chats | from received_at ≥ cutoff | the conversation the AI and flows read back |
+| chatbot_customer_values | updated_at ≥ cutoff (id-window scan) | botfields of the conversations that are open |
+| botcake_psids | updated_at ≥ cutoff (id-window scan) | customer and PSID lookups of recent buyers |
+| chatbot_waits | dispatched_at is null (scan) | waits still open: resumed on the target |
+| chatbot_sequence_subscriptions | status active or paused (scan) | sequence runs still open |
+| address_notes | all | the encode's address library (merge rule 4.4) |
+
+The id of "the first row on or after the cutoff" is found by binary search on the primary key (about 30 point reads
+per table), so the copy reads only that id range; scanned tables are read in id windows of 50,000. Rows are not
+picked again by history (same moved id).
+
+**history:** every moved table in copy order, all ids from the source's min to its current max; rows that setup or
+recent wrote are left alone (the moved id exists). This includes the 7 host logs (item_edit_logs,
+item_hold_snapshots, hold_snapshot_logs, night_run_steps, offline_ads, payment_activity_ads_manager,
+finance_transactions) and every chat, ads, Boardroom, checklist, HR, import and J&T table.
+
+**resync:** the same tables; per id chunk of 10,000: moved rows whose source row is gone are deleted, source rows with
+`updated_at ≥ --since` (every row of S/M tables without updated_at) that differ are written over their moved copy,
+new source rows are copied. A moved row the target changed after `--since` (its updated_at is later) is neither
+overwritten nor deleted: the target's version wins and the row is counted as a conflict. app_settings adds missing
+keys only (no overwrite of settings the target may have changed after the switch).
+
+### 10.4 Row estimates (`--plan`)
+"source rows": MySQL `information_schema.TABLES.TABLE_ROWS` (the server's own estimate, no scan; InnoDB is within
+about 10 %), count(*) on other drivers. "recent rows" for the `since` tables: source max id − the first recent id + 1
+(an upper bound; gaps from deletes make it smaller). Scanned tables show `scan` (their count needs a scan; take the
+rehearsal's number), address_notes `all`. Time per phase = rows ÷ the rows per second the rehearsal measured per
+table (progress rows keep `rows` and `secs`).
+
+### 10.5 Both servers live: what keeps history safe
+- **Unique keys held by the target's own new rows.** After the switch the bot writes Likha rows on the target (a
+  botfield, a wait, a sequence run, a page setting) that can share a unique key with an older source row. In history and
+  resync a batch that hits a unique key is retried row by row; a row whose key is held by a target row outside the moved
+  range is left out and counted as `kept` (the target's newer row wins); a hit on a moved row stops the table.
+  `--verify` reports such rows as kept, not missing.
+- **Throttle:** `--max-rows-per-second=N` sleeps after each batch to keep the rate.
+- **Lock waits:** a batch that waits on a lock (MySQL 1205/1213) is retried after 2, 4, 8, 16 and 32 s, then the run
+  stops cleanly (rerun to resume). Each batch is one short transaction.
+- **Stop and resume:** `company:move --from=likha --stop` sets `company_move.likha.stop = 1`; the running copy ends
+  after its current batch. Every run clears the flag and continues after the last committed batch.
+- **Order of history:** copy order (parents first), so foreign keys hold; recent copies only children whose parents
+  (users, flows, sequences) are setup tables.
