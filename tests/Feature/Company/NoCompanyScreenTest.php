@@ -45,9 +45,10 @@ class NoCompanyScreenTest extends JntCompanyTestCase
         ], $r->viewData('pancake'));
 
         $senders = $r->viewData('senders');
-        $this->assertSame(['nobody', 'Orphan Sender'], array_column($senders, 'sender'), 'mapped senders and an empty sender are not listed; spellings are one sender');
+        // Spec 368e merge: a mapped sender always has a company (its host_scope, NULL = the server's), so 'Orphan Sender'
+        // (mapped to a page with no company row) is no longer listed; only senders with no mapping are.
+        $this->assertSame(['nobody'], array_column($senders, 'sender'), 'mapped senders and an empty sender are not listed; spellings are one sender');
         $this->assertSame([2, 'No sender mapping', '2026-12-03 09:00:00'], [$senders[0]['rows'], $senders[0]['why'], $senders[0]['last_seen']]);
-        $this->assertSame(['Page Without Company', 'The page has no company'], [$senders[1]['page'], $senders[1]['why']]);
     }
 
     public function test_D9_only_the_owner_opens_it(): void
