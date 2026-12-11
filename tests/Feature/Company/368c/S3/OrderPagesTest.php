@@ -13,6 +13,7 @@ use App\Models\MacroOutput;
 use App\Models\OrderEncode;
 use App\Services\OrderEncode\Input;
 use App\Services\OrderEncode\LiveOrder;
+use App\Services\OrderEncode\OrderChannels;
 use App\Services\OrderEncode\OrderPages;
 use App\Services\OrderEncode\TelesmsOrders;
 use App\Support\Company;
@@ -30,8 +31,6 @@ use Illuminate\Support\Facades\Schema;
  */
 class OrderPagesTest extends SliceS3TestCase
 {
-    private const SHEET = 'https://docs.google.com/spreadsheets/d/sheet368c5/edit';
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -95,46 +94,6 @@ class OrderPagesTest extends SliceS3TestCase
             Schema::rename('macro_output_pages_gone', OrderPages::TABLE);
         }
     }
-
-    /** The real handle() of the Macro import, as $co, on a sheet whose rows are $rows. */
-    private function macroImport(array $rows, string $co): MacroImportRunItem
-    {
-        // The setting is the importing company's (a company model): made as $co.
-        $setting = $this->as($co, fn () => MacroGsheetSetting::create(['gsheet_name' => 'Macro', 'sheet_url' => self::SHEET, 'sheet_range' => 'Orders!A2:P']));
-        $run = MacroImportRun::create(['status' => 'queued', 'total_settings' => 1]);
-        MacroImportRunItem::create(['run_id' => $run->id, 'setting_id' => $setting->id, 'status' => 'queued', 'sheet_url' => self::SHEET, 'sheet_range' => 'Orders!A2:P']);
-        $values = new class($rows) {
-            public function __construct(private array $rows) {}
-
-            public function get($id, $range)
-            {
-                return new ValueRange(['values' => $this->rows]);
-            }
-
-            public function batchUpdate($id, $body) {}
-        };
-        $job = new class($run->id) extends ImportMacroFromGoogleSheet {
-            public $fake;
-
-            protected function sheets(): Sheets
-            {
-                return $this->fake;
-            }
-        };
-        $sheets = new Sheets(new \Google_Client());
-        $sheets->spreadsheets_values = $values;
-        $job->fake = $sheets;
-        $this->as($co, fn () => $job->handle());
-
-        return MacroImportRunItem::sole();
-    }
-
-    private function macroRow(string $page, string $name): array
-    {
-        return ['10:15 10-12-2026', $name, '09171234567', 'Blk 5 Lot 3', 'Cebu', 'Cebu City', 'Lahug', 'Glow Serum', '998', $page,
-            "FB NAME: {$name}\nHi po, order ko", "ITEM: GLOW SERUM\nPRICE: ₱998", 'cxd', '', 'OK', ''];
-    }
-
     public function test_S_368c_5_the_macro_import_resolves_the_page_id_by_name_and_saves_an_unknown_page_with_the_importers_company(): void
     {
         $item = $this->macroImport([$this->macroRow(self::I, 'Ana Cruz'), $this->macroRow('Shop Gone', 'Ben Reyes'), $this->macroRow('Shop Gone', 'Cora Lim')], 'incepxion');
@@ -148,6 +107,75 @@ class OrderPagesTest extends SliceS3TestCase
         // The owner's No company list (D9 screen): the page, its orders and the reason.
         $this->assertSame([['page' => 'Shop Gone', 'orders' => 2, 'reason' => OrderPages::NOT_LISTED]],
             array_map(fn ($r) => array_diff_key($r, ['last_seen' => 1]), OrderPages::unlisted()));
+    }
+
+    public function test_S_368c_6_a_channel_order_is_saved_with_no_page_id_and_is_never_listed_a_real_unlisted_page_is(): void
+    {
+        OrderChannels::set('Tele, rid ,,tele', 'incepxion'); // the owner's list: case, spaces, blanks and repeats cleaned
+        OrderChannels::set('tcp', 'likha');
+        $this->assertSame('tele,rid', OrderChannels::text('incepxion'));
+
+        $item = $this->macroImport([
+            $this->macroRow(self::I, 'Ana Cruz'),
+            $this->macroRow('TELE  Ana', 'Ben Reyes'),       // a channel of the importing company (prefix + space)
+            $this->macroRow('RID', 'Cora Lim'),              // a channel (the prefix alone)
+            $this->macroRow('Telemarketing X', 'Dan Sy'),    // not a channel: "tele" must be followed by a space or the end
+            $this->macroRow('TCP Mark', 'Eve Tan'),          // likha's channel, not the importer's
+            $this->macroRow('Shop Gone', 'Fay Uy'),          // a real page that is not in the page list
+        ], 'incepxion');
+
+        $this->assertSame(6, $item->inserted); // never refused
+        $side = MacroOutput::orderBy('id')->get(['id', 'PAGE'])->mapWithKeys(fn ($r) => [$r->PAGE => $this->sideRow($r->id)])->all();
+        $this->assertSame([self::I => ['2002', 'incepxion'], 'TELE  Ana' => [null, 'incepxion'], 'RID' => [null, 'incepxion'],
+            'Telemarketing X' => [null, 'incepxion'], 'TCP Mark' => [null, 'incepxion'], 'Shop Gone' => [null, 'incepxion']], $side);
+        $this->assertStringContainsString('3 orders saved with no page id (Page not in your page list): Telemarketing X 1, TCP Mark 1, Shop Gone 1.', (string) $item->message);
+        $this->assertStringNotContainsString('TELE', str_replace('Telemarketing', '', (string) $item->message));
+        $this->assertStringNotContainsString('RID', (string) $item->message);
+
+        // The owner's list: by each order's company's channels.
+        $this->assertEqualsCanonicalizing(['Telemarketing X', 'TCP Mark', 'Shop Gone'], array_column(OrderPages::unlisted(), 'page'));
+        OrderChannels::set('tele,rid,tcp', 'incepxion'); // the owner adds a channel: the list follows at once
+        $this->assertEqualsCanonicalizing(['Telemarketing X', 'Shop Gone'], array_column(OrderPages::unlisted(), 'page'));
+        $this->assertTrue(OrderChannels::is('tcp mark', 'incepxion'));
+        $this->assertFalse(OrderChannels::is('', 'incepxion'));
+    }
+
+    public function test_S_368c_6_the_owner_sees_and_edits_the_list_on_the_import_settings_of_their_company(): void
+    {
+        $this->twoCompanies();
+        OrderChannels::set('4ro,tele,tcp,rid', 'likha');
+        $ceo = $this->userOf('incepxion');
+
+        $this->actingAs($ceo)->get('/order-encode/final')->assertOk()->assertSee(OrderChannels::LABEL)->assertSee('name="order_channels"', false);
+        $this->actingAs($ceo)->post('/order-encode/import-settings', ['switch' => 'off', 'cap' => 10, 'order_channels' => 'TELE, rid'])->assertRedirect();
+        $this->assertSame('tele,rid', OrderChannels::text('incepxion'));
+        $this->assertSame('4ro,tele,tcp,rid', OrderChannels::text('likha')); // the other company's list is untouched
+        $this->assertSame('tele,rid', $this->actingAs($ceo)->get('/order-encode/final')->assertOk()->viewData('import')['order_channels']);
+
+        $this->actingAs($ceo)->post('/order-encode/import-settings', ['switch' => 'off', 'cap' => 10])->assertRedirect(); // no field: unchanged
+        $this->assertSame('tele,rid', OrderChannels::text('incepxion'));
+        $this->actingAs($ceo)->post('/order-encode/import-settings', ['switch' => 'off', 'cap' => 10, 'order_channels' => ''])->assertRedirect(); // emptied
+        $this->assertSame('', OrderChannels::text('incepxion'));
+        $this->actingAs($this->userOf('incepxion', 'Marketing'))->post('/order-encode/import-settings', ['switch' => 'off', 'cap' => 10, 'order_channels' => 'x'])->assertNotFound();
+        $this->assertSame('', OrderChannels::text('incepxion'));
+    }
+
+    public function test_S_368c_6_the_seed_writes_the_servers_company_list_only_when_it_is_missing(): void
+    {
+        $seed = require base_path('database/migrations/2026_12_11_368330_seed_order_channel_prefixes.php');
+        DB::table('app_settings')->where('key', 'like', 'company.%.orders.channel_prefixes')->delete();
+
+        $seed->up();
+        $this->assertSame(['company.likha.orders.channel_prefixes' => '4ro,tele,tcp,rid'],
+            DB::table('app_settings')->where('key', 'like', 'company.%.orders.channel_prefixes')->pluck('value', 'key')->all());
+        $this->assertSame(['4ro', 'tele', 'tcp', 'rid'], OrderChannels::prefixes('likha'));
+        $this->assertSame([], OrderChannels::prefixes('incepxion'));
+
+        OrderChannels::set('4ro,tele', 'likha'); // the owner's edit survives a rerun
+        $seed->up();
+        $this->assertSame('4ro,tele', OrderChannels::text('likha'));
+        $this->assertFalse(OrderChannels::is('ff Shop', 'likha')); // ff and manual: pending, not channels
+        $this->assertFalse(OrderChannels::is('manual', 'likha'));
     }
 
     public function test_S_368c_5_the_likha_import_writes_the_row_and_lists_an_unknown_page(): void

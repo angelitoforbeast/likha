@@ -25,6 +25,7 @@
       <span>Switch: <b>{{ $import['on'] ? 'on' : 'off' }}</b></span>
       <span>Daily cap: <b>{{ $import['cap'] }}</b></span>
       <span>Skipped pages: <b>{{ $import['skip_pages'] !== '' ? $import['skip_pages'] : 'none' }}</b></span>
+      <span>Order channels (not Facebook pages): <b>{{ $import['order_channels'] !== '' ? $import['order_channels'] : 'none' }}</b></span>
       <span>Encoded today: <b>{{ $import['encoded_today'] }}</b></span>
       <span>Skipped today: <b>{{ $import['skipped_cap'] }}</b> over the cap, <b>{{ $import['skipped_pages'] }}</b> skipped page</span>
       <span>Rules: <b>{{ $import['rules'] }}</b></span>
@@ -71,6 +72,10 @@
         </label>
         <label class="flex flex-col">Skip pages (comma list)
           <input type="text" name="skip_pages" value="{{ $import['skip_pages'] }}" class="border rounded px-2 py-1 w-96">
+        </label>
+        <label class="flex flex-col">{{ \App\Services\OrderEncode\OrderChannels::LABEL }}
+          <input type="text" name="order_channels" value="{{ $import['order_channels'] }}" placeholder="4ro,tele,tcp,rid" class="border rounded px-2 py-1 w-72"
+            title="Comma list of order page name prefixes that are channels (telesales, resellers, manual entry), not Facebook pages. They need no page id.">
         </label>
         <button type="submit" class="bg-blue-500 text-white px-3 py-1 rounded">Save</button>
       </form>

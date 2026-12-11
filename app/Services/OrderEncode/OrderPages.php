@@ -107,23 +107,44 @@ final class OrderPages
 
     /**
      * For the owner's No company list: the page names of orders saved with no page id, with the count and the last time.
-     * Every company's orders (the list is the owner's). Newest first, at most $limit pages.
+     * Every company's orders (the list is the owner's); a name that is a channel of the order's company (368c-6,
+     * OrderChannels) is not listed. Newest first, at most $limit pages.
      * @return array<int, array{page: string, orders: int, last_seen: ?string, reason: string}>
      */
     public static function unlisted(int $limit = 200): array
     {
-        return DB::table(self::TABLE . ' as mop')->join('macro_output as mo', 'mo.id', '=', 'mop.macro_output_id')
-            ->whereNull('mop.page_id')->groupBy('mo.PAGE')
-            ->selectRaw('mo.PAGE as page, COUNT(*) as orders, MAX(mop.created_at) as last_seen')
-            ->orderByDesc('last_seen')->limit($limit)->get()
-            ->map(fn ($r) => ['page' => (string) $r->page, 'orders' => (int) $r->orders, 'last_seen' => $r->last_seen, 'reason' => self::NOT_LISTED])
-            ->all();
+        $groups = DB::table(self::TABLE . ' as mop')->join('macro_output as mo', 'mo.id', '=', 'mop.macro_output_id')
+            ->whereNull('mop.page_id')->groupBy('mo.PAGE', 'mop.host_scope')
+            ->selectRaw('mo.PAGE as page, mop.host_scope as host, COUNT(*) as orders, MAX(mop.created_at) as last_seen')->get();
+        $channels = [];
+        $out = [];
+        foreach ($groups as $g) {
+            $co = $g->host !== null && Company::valid($g->host) ? (string) $g->host : Company::default();
+            $channels[$co] ??= OrderChannels::prefixes($co);
+            if (OrderChannels::matches($channels[$co], $g->page)) continue;
+            $page = (string) $g->page;
+            $out[$page] ??= ['page' => $page, 'orders' => 0, 'last_seen' => null, 'reason' => self::NOT_LISTED];
+            $out[$page]['orders'] += (int) $g->orders;
+            if ($g->last_seen !== null && ($out[$page]['last_seen'] === null || $g->last_seen > $out[$page]['last_seen'])) $out[$page]['last_seen'] = $g->last_seen;
+        }
+        usort($out, fn ($a, $b) => strcmp((string) $b['last_seen'], (string) $a['last_seen']));
+
+        return array_slice($out, 0, $limit);
     }
 
     /** Whether the page named $page has a page id in the page settings (the sheet imports' check). */
     public static function listed(?string $page): bool
     {
         return self::idOfName($page) !== null;
+    }
+
+    /**
+     * Spec 368c-6: whether an imported order of page $page goes on the import screen's missing-page line: no page id in
+     * the page settings, and not a channel of company $co (default: the current one, the importer's).
+     */
+    public static function missing(?string $page, ?string $co = null): bool
+    {
+        return !self::listed($page) && !OrderChannels::is($page, $co);
     }
 
     /** "id" of the table whose PAGE column is $pageColumn ("mo.PAGE" → "mo.id"; "PAGE" → the query's table). */

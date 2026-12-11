@@ -4,8 +4,14 @@ namespace Tests\Feature\Company\Slice368cS3;
 
 require_once dirname(__DIR__, 2) . '/368b/B/SliceBTestCase.php';
 
+use App\Jobs\ImportMacroFromGoogleSheet;
+use App\Models\MacroGsheetSetting;
+use App\Models\MacroImportRun;
+use App\Models\MacroImportRunItem;
 use App\Services\OrderEncode\LocationList;
 use App\Support\Company;
+use Google\Service\Sheets;
+use Google\Service\Sheets\ValueRange;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Company\Slice368bB\SliceBTestCase;
 use Tests\Feature\OrderEncode\Fixtures;
@@ -63,5 +69,44 @@ abstract class SliceS3TestCase extends SliceBTestCase
             'extracted_details' => "- Name: Maria Santos\n- Phone Number: 09171234567\n- Province: Cebu\n- City: Cebu City\n- Brgy: {$brgy}\n- Address: Blk 5",
             'HISTORICAL LOGS' => "{$at}|Staff Juan|BARANGAY|LAHOG|LAHUG",
         ]);
+    }
+
+    /** The real handle() of the Macro import, as $co, on a sheet whose rows are $rows. */
+    protected function macroImport(array $rows, string $co): MacroImportRunItem
+    {
+        // The setting is the importing company's (a company model): made as $co.
+        $setting = $this->as($co, fn () => MacroGsheetSetting::create(['gsheet_name' => 'Macro', 'sheet_url' => 'https://docs.google.com/spreadsheets/d/sheet368c5/edit', 'sheet_range' => 'Orders!A2:P']));
+        $run = MacroImportRun::create(['status' => 'queued', 'total_settings' => 1]);
+        MacroImportRunItem::create(['run_id' => $run->id, 'setting_id' => $setting->id, 'status' => 'queued', 'sheet_url' => 'https://docs.google.com/spreadsheets/d/sheet368c5/edit', 'sheet_range' => 'Orders!A2:P']);
+        $values = new class($rows) {
+            public function __construct(private array $rows) {}
+
+            public function get($id, $range)
+            {
+                return new ValueRange(['values' => $this->rows]);
+            }
+
+            public function batchUpdate($id, $body) {}
+        };
+        $job = new class($run->id) extends ImportMacroFromGoogleSheet {
+            public $fake;
+
+            protected function sheets(): Sheets
+            {
+                return $this->fake;
+            }
+        };
+        $sheets = new Sheets(new \Google_Client());
+        $sheets->spreadsheets_values = $values;
+        $job->fake = $sheets;
+        $this->as($co, fn () => $job->handle());
+
+        return MacroImportRunItem::where('run_id', $run->id)->sole();
+    }
+
+    protected function macroRow(string $page, string $name): array
+    {
+        return ['10:15 10-12-2026', $name, '09171234567', 'Blk 5 Lot 3', 'Cebu', 'Cebu City', 'Lahug', 'Glow Serum', '998', $page,
+            "FB NAME: {$name}\nHi po, order ko", "ITEM: GLOW SERUM\nPRICE: ₱998", 'cxd', '', 'OK', ''];
     }
 }

@@ -132,6 +132,7 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
             $skipped   = 0;
             $noKey     = 0;
             $unlisted  = []; // spec 368c-5: page name => orders saved with no page id
+            $missing   = []; // spec 368c-6: page name => no page id and not a channel
 
             try {
                 $spreadsheetId = $this->extractSpreadsheetId($setting->sheet_url);
@@ -265,7 +266,8 @@ class ImportMacroFromGoogleSheet implements ShouldQueue
                             // company or the importer's), in one transaction. Never refused: a page with no page id is listed.
                             $made = \App\Services\OrderEncode\OrderPages::create($data);
                             $pg = (string) ($data['PAGE'] ?? '');
-                            if (!\App\Services\OrderEncode\OrderPages::listed($pg)) $unlisted[$pg] = ($unlisted[$pg] ?? 0) + 1;
+                            $missing[$pg] ??= \App\Services\OrderEncode\OrderPages::missing($pg); // 368c-6: a channel (OrderChannels) is not missing
+                            if ($missing[$pg]) $unlisted[$pg] = ($unlisted[$pg] ?? 0) + 1;
                             // Bagong order lang (hindi ang update sa ibaba): ang confirmation call ng TeleSMS (spec 314), pagkatapos ng commit.
                             // Spec 320: naghihintay muna ilang segundo, at ang phone ay hinuhusgahan sa padala (napupunan o
                             // naaayos ito pagkatapos ng insert).

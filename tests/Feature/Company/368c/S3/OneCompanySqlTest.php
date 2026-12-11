@@ -109,4 +109,33 @@ class OneCompanySqlTest extends SliceS3TestCase
         $this->assertStringNotContainsString('host_scope', $rest);
         $this->assertStringNotContainsStringIgnoringCase(' not in ', $rest);
     }
+
+    /**
+     * Amendment 368c-6 with one company: an import whose pages are all listed reads no channel list and shows today's
+     * message; a channel order is saved (no page id, the server's company) and kept off the missing-page line; a real
+     * unlisted page is on it. The import's other SQL has no company filter.
+     */
+    public function test_S_368c_6_one_company_channel_orders_and_unlisted_pages(): void
+    {
+        $this->assertTrue(Company::single());
+        $this->pageId('Shop L', '1001');
+        \App\Services\OrderEncode\OrderChannels::set(\App\Services\OrderEncode\OrderChannels::SEED, 'likha');
+
+        $item = null;
+        $sql = $this->sqlOf(function () use (&$item) {
+            $item = $this->macroImport([$this->macroRow('Shop L', 'Ana Cruz')], 'likha');
+        });
+        $this->assertSame('Imported successfully.', $item->message);
+        $text = implode("\n", $sql);
+        $this->assertStringNotContainsString('channel_prefixes', $text);
+        $this->assertStringNotContainsString('host_scope', implode("\n", array_filter($sql, fn ($s) => !str_contains($s, 'macro_output_pages'))));
+        $this->assertStringNotContainsStringIgnoringCase(' not in ', $text);
+
+        $item = $this->macroImport([$this->macroRow('TELE Ben', 'Ben Reyes'), $this->macroRow('Shop Gone', 'Cora Lim')], 'likha');
+        $this->assertSame('Imported successfully. 1 order saved with no page id (Page not in your page list): Shop Gone 1. Add the page to the page settings.', $item->message);
+        $rows = DB::table('macro_output as mo')->join(OrderPages::TABLE . ' as mop', 'mop.macro_output_id', '=', 'mo.id')->orderBy('mo.id')
+            ->get(['mo.PAGE', 'mop.page_id', 'mop.host_scope'])->map(fn ($r) => [$r->PAGE, $r->page_id, $r->host_scope])->all();
+        $this->assertSame([['Shop L', '1001', null], ['TELE Ben', null, null], ['Shop Gone', null, null]], $rows);
+        $this->assertSame(['Shop Gone'], array_column(OrderPages::unlisted(), 'page'));
+    }
 }

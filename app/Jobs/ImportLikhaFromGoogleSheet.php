@@ -43,6 +43,9 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
     /** Spec 368c-5: the sheet's orders saved with no page id (page name => count), for the sheet's message. */
     private array $unlisted = [];
 
+    /** Spec 368c-6: page name => no page id and not a channel of the importing company (memo of OrderPages::missing). */
+    private array $missing = [];
+
     /** @var array<string,bool> ts_date (Y-m-d) ng mga row na ginawa o binago ng import na ito */
     private array $touchedDates = [];
 
@@ -468,7 +471,7 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
             // Nakikita ng staff sa AI ANALYZE: walang pangalan at walang phone, kaya hindi ito maiuugnay sa customer.
             // Isinusulat lang kapag may flag, para hindi magalaw ang column sa ibang order.
             + (PlaceholderName::is($fbName) && $namePhone === '' ? ['AI ANALYZE' => OrderIdentity::NO_NAME_NO_PHONE] : []));
-        if (!\App\Services\OrderEncode\OrderPages::listed((string) $page)) $this->unlisted[(string) $page] = ($this->unlisted[(string) $page] ?? 0) + 1;
+        if ($this->missing[(string) $page] ??= \App\Services\OrderEncode\OrderPages::missing((string) $page)) $this->unlisted[(string) $page] = ($this->unlisted[(string) $page] ?? 0) + 1; // 368c-6: not a channel
 
         // Bagong order lang (hindi ang update sa itaas): ang confirmation call ng TeleSMS (spec 314), pagkatapos ng commit.
         // Spec 320: naghihintay muna ilang segundo, at ang phone ay hinuhusgahan sa padala (napupunan o naaayos ito pagkatapos

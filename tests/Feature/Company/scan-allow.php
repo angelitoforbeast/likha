@@ -522,6 +522,5 @@ return [
     'app/Services/OrderEncode/NotesBuilder.php::delivered' => 'order scope: OrderPages::scope on PAGE (its macro_output_pages row, else Company::scope), spec 368c-5',
     'app/Services/OrderEncode/NotesBuilder.php::staffFixes' => 'order scope: OrderPages::scope on PAGE (its macro_output_pages row, else Company::scope), spec 368c-5',
     'app/Services/OrderEncode/OrderPages.php::create' => 'no read: creates one order and its macro_output_pages row (spec 368c-5)',
-    'app/Services/OrderEncode/OrderPages.php::unlisted' => 'owner only: the No company list of orders saved with no page id, every company (spec 368c D9, 368c-5)',
     'app/Services/OrderEncode/TelesmsOrders.php::recheckSkipped' => 'order scope: OrderPages::scope on PAGE (its macro_output_pages row, else Company::scope), spec 368c-5',
 ];
