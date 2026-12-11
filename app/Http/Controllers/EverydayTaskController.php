@@ -19,6 +19,8 @@ class EverydayTaskController extends Controller
         $usersByRole = DB::table('employee_profiles')
             ->whereNotNull('role')
             ->join('users', 'employee_profiles.user_id', '=', 'users.id')
+            // Spec 368d (D12): the viewer's company's staff; the owner sees every company's. One company: no clause.
+            ->tap(fn ($q) => \App\Support\UserCompanies::forViewer($q, 'users.id', auth()->user()))
             ->select('employee_profiles.role', 'employee_profiles.name', 'users.id')
             ->get()
             ->groupBy('role');
@@ -36,7 +38,8 @@ class EverydayTaskController extends Controller
             'target_users' => 'required|array|min:1',
         ]);
 
-        foreach ($request->target_users as $userId) {
+        // Spec 368d (D12): a person of another company is skipped, as on the picker (the owner may pick anyone).
+        foreach (\App\Support\UserCompanies::idsForViewer((array) $request->target_users, auth()->user()) as $userId) {
             $employee = DB::table('employee_profiles')->where('user_id', $userId)->first();
             if (!$employee) continue;
 

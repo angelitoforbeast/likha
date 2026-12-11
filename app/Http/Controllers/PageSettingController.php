@@ -52,9 +52,9 @@ class PageSettingController extends Controller
     /**
      * Spec 368c: a per-page action on another company's page is 404 (Company::ensurePage). The "for all pages" row is the
      * company's own allPage() only. $adding: a page with no company yet ("+ Page", its first cells) is allowed. With two or
-     * more active companies (D9, reviewer's answer 2) the owner saves on it as it is, and staff tag it with their own
-     * company on the first save, as the chatbot "+ Page" does (#24): the company to tag is returned (tagPage() after the
-     * input checks). A page of another company is still 404. One company: every page is the server's; nothing is read.
+     * more active companies (D9, reviewer's answer 2; the owner too since 368d) the first save tags it with the saver's
+     * company, as the chatbot "+ Page" does (#24): the company to tag is returned (tagPage() after the input checks). A
+     * page of another company is still 404. One company: every page is the server's; nothing is read.
      */
     private function ensurePage(string $page, bool $adding = false): ?string
     {
@@ -65,9 +65,15 @@ class PageSettingController extends Controller
             return null;
         }
         if ($adding && Company::ofPage($page) === null) {
-            if (!Company::hidesUnowned() || \App\Support\CompanyNoOwner::isOwner(Auth::user())) return null;
-            if (Company::tagOf($page) !== null) abort(404); // a row of a company not active here: not staff's to take
+            if (!Company::hidesUnowned()) return null;
+            if (Company::tagOf($page) !== null) {
+                // A row of a company not active here: the owner saves on it as it is; not staff's to take.
+                if (\App\Support\CompanyNoOwner::isOwner(Auth::user())) return null;
+                abort(404);
+            }
 
+            // Spec 368d (reviewer's ruling on slice A's open point 1): the owner's first save tags the page with the
+            // owner's company too, as a staff save does since 368c.
             return Company::current();
         }
         Company::ensurePage($page);

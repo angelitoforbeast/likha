@@ -46,6 +46,27 @@ final class UserCompanies
         return $own === [] ? $query->whereRaw('1 = 0') : $query->whereIn($column, $own);
     }
 
+    /**
+     * Spec 368d (D12, reviewer's ruling on slice A's open point 2): a list of people seen by $viewer. The owner
+     * (CompanyNoOwner::isOwner) sees every company's people; anyone else only their own company's ($column holds the user
+     * id). One company: nothing is read and no clause is added.
+     */
+    public static function forViewer($query, string $column, mixed $viewer)
+    {
+        if (Company::single() || CompanyNoOwner::isOwner($viewer)) return $query;
+
+        return self::scope($query, $column, Company::ofUser($viewer));
+    }
+
+    /** forViewer() for a list of user ids: the ids $viewer may see (in their order). One company: $ids as they are. */
+    public static function idsForViewer(array $ids, mixed $viewer): array
+    {
+        if ($ids === [] || Company::single() || CompanyNoOwner::isOwner($viewer)) return $ids;
+        $co = Company::ofUser($viewer);
+
+        return array_values(array_filter($ids, fn ($id) => Company::ofUser((int) $id) === $co));
+    }
+
     /** @return array<int, string> user id => company, of the users with a company row (Company::ofUser decides) */
     private static function tagged(): array
     {

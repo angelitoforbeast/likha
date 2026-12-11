@@ -81,7 +81,7 @@ class ChatController extends Controller
         $q = $request->query('q');
         $q = is_string($q) ? mb_substr($q, 0, 60) : '';
 
-        return response()->json(['people' => ChatPeople::search($q, $request->user()->id)]);
+        return response()->json(['people' => ChatPeople::search($q, $request->user()->id, 30, $request->user())]);
     }
 
     /** Buksan (o gawin) ang iisang direct chat ng dalawang tao. */
@@ -93,7 +93,7 @@ class ChatController extends Controller
         if ($other === $me->id) {
             throw ValidationException::withMessages(['user_id' => 'You cannot start a chat with yourself.']);
         }
-        if (! ChatPeople::activeIds([$other])) {
+        if (! ChatPeople::activeIds([$other], $me)) { // spec 368d (D12): the viewer's company's people (the owner: all)
             throw ValidationException::withMessages(['user_id' => 'That person is not an active employee.']);
         }
 

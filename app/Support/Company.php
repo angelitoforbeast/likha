@@ -860,13 +860,44 @@ final class Company
         return $out;
     }
 
+    /**
+     * The normalised senders of the J&T sender-name mappings whose company $match accepts.
+     * - One company (single()): today's rule and SQL: a mapping is the company's of its page.
+     * - Otherwise (spec 368d amendment C1, at the merge): a mapping is its own company's, the `host_scope` it was saved
+     *   with; NULL is the server's own company, except a row whose page has a company row, which keeps that page's
+     *   company (rows written before the column, such as a moved-in company's). Channel names (TELE, RID, …) have no
+     *   company row, so their mappings follow the company that saved them.
+     */
     private static function sendersWhere(callable $match): array
     {
-        $names = array_filter(self::map()['names'], fn ($co) => $match($co));
+        // single() without its read when no row names another company (one company: today's SQL, in today's order).
+        $map = self::map();
+        $others = array_filter([...array_values($map['names']), ...array_values($map['users'])], fn ($co) => $co !== self::default());
+        if ($others !== [] && !self::single()) return self::mappingSendersWhere($match);
+        $names = array_filter($map['names'], fn ($co) => $match($co));
         if ($names === [] || !Schema::hasTable('page_sender_mappings')) return [];
         $out = [];
         foreach (DB::table('page_sender_mappings')->get(['PAGE', 'SENDER_NAME']) as $r) {
             if (isset($names[self::pageKey($r->PAGE)])) $out[] = self::sqlKey($r->SENDER_NAME);
+        }
+
+        return array_values(array_unique(array_filter($out, fn ($s) => $s !== '')));
+    }
+
+    /** sendersWhere() with two or more companies on the server: each mapping row's own company (see there). */
+    private static function mappingSendersWhere(callable $match): array
+    {
+        if (!Schema::hasTable('page_sender_mappings')) return [];
+        $host = Schema::hasColumn('page_sender_mappings', 'host_scope'); // before `migrate`: every row is NULL
+        $pages = self::map()['names'];
+        $out = [];
+        foreach (DB::table('page_sender_mappings')->get($host ? ['PAGE', 'SENDER_NAME', 'host_scope'] : ['PAGE', 'SENDER_NAME']) as $r) {
+            $co = $host ? mb_strtolower(trim((string) ($r->host_scope ?? ''))) : '';
+            if (!self::valid($co)) {
+                $page = $pages[self::pageKey($r->PAGE)] ?? null;
+                $co = self::valid($page) ? $page : self::default();
+            }
+            if ($match($co)) $out[] = self::sqlKey($r->SENDER_NAME);
         }
 
         return array_values(array_unique(array_filter($out, fn ($s) => $s !== '')));
