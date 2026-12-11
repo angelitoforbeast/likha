@@ -775,6 +775,8 @@ class ChatbotController extends Controller
         // Spec 368c #24: a page with a company row must be the user's company's (368b); a new page gets the adding user's
         // company row, except on a server with one company (no row, as today).
         $tagged = Company::tagOf($page);
+        // Spec 368d item 6: page_settings is unique on (page, provider, key), so another company's page name is refused.
+        if ($tagged !== null && Company::pageNameTaken($page)) return response()->json(['error' => Company::PAGE_NAME_TAKEN], 422);
         if ($tagged !== null) Company::ensurePage($page); // spec 368b: never another company's page
         $tag = $tagged === null && !(Company::single() && Company::isDefault()) ? Company::current() : null;
         if ($this->listedPage($page) !== null) return response()->json(['error' => 'This page is already on the list.'], 422);

@@ -192,8 +192,11 @@ class ChatblastGapsCompanyTest extends ChatblastTestCase
         $this->postJson($p . '/image-check', ['page_name' => 'Shop I'])->assertNotFound();
         $this->getJson($p . '/history?page_name=Shop%20I&provider=botcake&key=token')->assertNotFound();
         $this->getJson($p . '/values?page_name=Shop%20I')->assertNotFound();
-        $this->postJson($p . '/cell', ['page_name' => 'Shop I', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '9999'])->assertNotFound();
-        $this->post($p, ['page_name' => 'Shop I', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '9999'])->assertNotFound();
+        // Spec 368d item 6: a save under another company's page name is refused with the reason (404 in 368c).
+        $this->postJson($p . '/cell', ['page_name' => 'Shop I', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '9999'])
+            ->assertStatus(422)->assertJson(['error' => Company::PAGE_NAME_TAKEN]);
+        $this->post($p, ['page_name' => 'Shop I', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '9999'])
+            ->assertSessionHasErrors(['page_name' => Company::PAGE_NAME_TAKEN]);
         $this->post($p . '/' . $setting->id . '/deactivate')->assertNotFound();
         $this->postJson($p . '/cell', ['page_name' => Company::allPage('incepxion'), 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '9999'])->assertNotFound();
 
@@ -223,8 +226,9 @@ class ChatblastGapsCompanyTest extends ChatblastTestCase
         $this->post($p, ['page_name' => 'Shop N', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5503'])->assertRedirect();
         $this->assertSame('incepxion', $tag('Shop N'));
         $this->postJson($p . '/cell', ['page_name' => 'Shop I', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5502'])->assertOk();
-        // Another company's page is still 404, and nothing is written.
-        $this->postJson($p . '/cell', ['page_name' => 'Shop L', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5504'])->assertNotFound();
+        // Another company's page name is refused (spec 368d item 6; 404 in 368c), and nothing is written.
+        $this->postJson($p . '/cell', ['page_name' => 'Shop L', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5504'])
+            ->assertStatus(422)->assertJson(['error' => Company::PAGE_NAME_TAKEN]);
         $this->assertFalse(PageSetting::where('page_name', 'Shop L')->where('value', '5504')->exists());
 
         // The owner (a CEO of the server's own company) saves on a page with no company as before: no company row.
@@ -232,8 +236,9 @@ class ChatblastGapsCompanyTest extends ChatblastTestCase
         $this->postJson($p . '/cell', ['page_name' => 'Shop O', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5505'])->assertOk();
         $this->assertTrue(PageSetting::where('page_name', 'Shop O')->exists());
         $this->assertNull($tag('Shop O'));
-        // The page staff tagged is now incepxion's: 404 for likha.
-        $this->postJson($p . '/cell', ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5506'])->assertNotFound();
+        // The page staff tagged is now incepxion's: refused for likha (spec 368d item 6; 404 in 368c).
+        $this->postJson($p . '/cell', ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5506'])
+            ->assertStatus(422)->assertJson(['error' => Company::PAGE_NAME_TAKEN]);
     }
 
     // ---- One company ----

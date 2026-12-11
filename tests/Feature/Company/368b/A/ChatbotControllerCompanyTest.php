@@ -62,7 +62,9 @@ class ChatbotControllerCompanyTest extends ChatblastTestCase
         $this->signIn('likha');
         $this->getJson('/chatbot/history?page_name=Shop%20I&key=active')->assertStatus(422)->assertJsonPath('error', 'This page is not on the chatbot list.');
         $this->getJson('/chatbot/history?page_name=Shop%20L&key=active')->assertOk();
-        $this->postJson('/chatbot/pages', ['page_name' => 'Shop I', 'page_id' => '2001', 'token' => 'x'])->assertNotFound();
+        // Spec 368d item 6: refused with the reason (404 in 368b).
+        $this->postJson('/chatbot/pages', ['page_name' => 'Shop I', 'page_id' => '2001', 'token' => 'x'])
+            ->assertStatus(422)->assertJson(['error' => \App\Support\Company::PAGE_NAME_TAKEN]);
         $this->assertSame(0, DB::table('page_settings')->where('page_name', 'Shop I')->where('created_by', auth()->id())->count());
     }
 

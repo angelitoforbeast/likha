@@ -450,6 +450,39 @@ final class Company
         return self::hidesUnowned() ? null : self::default();
     }
 
+    /** Spec 368d item 6: the refusal of "+ Page" and the Page Settings first save for a name another company uses. */
+    public const PAGE_NAME_TAKEN = 'This page name is used by another company';
+
+    /**
+     * Spec 368d item 6: true when $pageName (any case or spacing) has a company row of a company other than $co (default:
+     * the current one). page_settings is unique on (page, provider, key), so two companies can't share a page name. One
+     * company (no rows read): false.
+     */
+    public static function pageNameTaken(?string $pageName, ?string $co = null): bool
+    {
+        $tag = self::tagOf($pageName);
+
+        return $tag !== null && $tag !== ($co ?? self::current());
+    }
+
+    /**
+     * Spec 368d item 1: the ids of the users whose company row says $co. A user with no row is the default company's, so
+     * for the default company this lists only the tagged ones (callers that need "every user of the default company"
+     * leave out the other companies' ids instead: otherUsers()).
+     *
+     * @return array<int, int>
+     */
+    public static function users(string $co): array
+    {
+        return array_keys(array_filter(self::map()['users'], fn ($c) => $c === $co));
+    }
+
+    /** @return array<int, int> the ids of the users whose company row says another company than $co */
+    public static function otherUsers(string $co): array
+    {
+        return array_keys(array_filter(self::map()['users'], fn ($c) => $c !== $co));
+    }
+
     /** Spec 368c #24: the company named by the page's own company row, or null when the page has none (whatever D9). */
     public static function tagOf(?string $pageName): ?string
     {
@@ -698,15 +731,38 @@ final class Company
 
     /** Queue jobs: the company of the dispatcher is restored while the job runs (keyed by the job id). */
     private static array $jobStack = [];
+    /** @var array<string, string> spec 368d item 4: job id => the inactive company enterJob() refused */
+    private static array $refusedJobs = [];
 
+    /**
+     * A queued job starts: it runs as the company that dispatched it. Spec 368d item 4: a company that is listed but not
+     * active on this server (made inactive after the dispatch) is refused with CompanyInactive. The refusal is kept until
+     * leaveJob(), so CompanyJobGuard (the Bus pipe around the job's handle) drops the job once with its log line, also when
+     * the caller (the JobProcessing listener, which runs outside the pipe) swallows the throw. leaveJob() restores as before.
+     * One company: the default company is always active (no row read with APP_COMPANY_ROWS off).
+     */
     public static function enterJob(string $jobId, ?string $co): void
     {
-        self::$jobStack[$jobId] = [self::$context, CompanyConfig::apply(self::valid($co) ? $co : self::default())];
-        self::$context = self::valid($co) ? $co : null;
+        $valid = self::valid($co);
+        self::$jobStack[$jobId] = [self::$context, CompanyConfig::apply($valid ? $co : self::default())];
+        self::$context = $valid ? $co : null;
+        if ($valid && $co !== self::default() && !self::isActive($co)) {
+            self::$refusedJobs[$jobId] = $co;
+
+            throw new CompanyInactive($co);
+        }
+    }
+
+    /** Spec 368d item 4: throws CompanyInactive when the job running now (the last one entered) was refused by enterJob(). */
+    public static function refuseJob(): void
+    {
+        $last = array_key_last(self::$jobStack);
+        if ($last !== null && isset(self::$refusedJobs[$last])) throw new CompanyInactive(self::$refusedJobs[$last]);
     }
 
     public static function leaveJob(string $jobId): void
     {
+        unset(self::$refusedJobs[$jobId]);
         if (!array_key_exists($jobId, self::$jobStack)) return;
         [self::$context, $config] = self::$jobStack[$jobId];
         unset(self::$jobStack[$jobId]);
@@ -740,6 +796,7 @@ final class Company
         self::$rows = null;
         self::$guess = null;
         self::$jobStack = [];
+        self::$refusedJobs = [];
         CompanyConfig::reset();
     }
 

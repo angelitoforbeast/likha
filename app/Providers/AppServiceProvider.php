@@ -54,8 +54,14 @@ class AppServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Queue::createPayloadUsing(fn () => ['company' => \App\Support\Company::current()]);
         // Spec 368c: a job that meets an inactive company is dropped once with a log line, not retried or failed.
         \Illuminate\Support\Facades\Bus::pipeThrough([\App\Support\CompanyJobGuard::class]);
-        \Illuminate\Support\Facades\Event::listen(\Illuminate\Queue\Events\JobProcessing::class,
-            fn ($e) => \App\Support\Company::enterJob((string) ($e->job->uuid() ?? $e->job->getJobId()), $e->job->payload()['company'] ?? null));
+        // Spec 368d item 4: enterJob refuses a company that is no longer active; the refusal is kept and the job guard
+        // drops the job inside the Bus pipe (a throw here, outside the pipe, would retry the job and fail it).
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Queue\Events\JobProcessing::class, function ($e) {
+            try {
+                \App\Support\Company::enterJob((string) ($e->job->uuid() ?? $e->job->getJobId()), $e->job->payload()['company'] ?? null);
+            } catch (\App\Support\CompanyInactive) {
+            }
+        });
         foreach ([\Illuminate\Queue\Events\JobProcessed::class, \Illuminate\Queue\Events\JobFailed::class, \Illuminate\Queue\Events\JobExceptionOccurred::class] as $done) {
             \Illuminate\Support\Facades\Event::listen($done, fn ($e) => \App\Support\Company::leaveJob((string) ($e->job->uuid() ?? $e->job->getJobId())));
         }

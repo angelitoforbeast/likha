@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Company;
+use App\Support\CompanyNoOwner;
 use App\Support\PasswordCopy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,6 +26,10 @@ use Illuminate\Support\Facades\Schema;
  * Security: route guarded by CEO role check. Plaintext exposure is intentional
  * per CEO request. Walang password_plain sa response kung non-CEO accesses
  * (defense in depth: kahit may bug sa frontend gate, server response strips it).
+ *
+ * Spec 368d item 1 (D12): the owner (a CEO of the server's own company, CompanyNoOwner::isOwner) sees and resets every
+ * user; a CEO of another company sees and resets only their own company's users (404 for any other user). With one
+ * company every CEO is the owner: the SQL is today's.
  */
 class OwnerUsersController extends Controller
 {
@@ -32,6 +38,18 @@ class OwnerUsersController extends Controller
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
         if (!preg_match('/^ceo$/iu', $norm)) abort(404);
+    }
+
+    /**
+     * Spec 368d item 1: null for the owner (sees every user), else the signed-in CEO's company (sees only its users). With
+     * one company nothing is read: every CEO is the owner.
+     */
+    private function ownCompany(): ?string
+    {
+        if (Company::single()) return null;
+        $user = Auth::user();
+
+        return CompanyNoOwner::isOwner($user) ? null : Company::ofUser($user);
     }
 
     /** GET /owner/users — table view */
@@ -68,6 +86,13 @@ class OwnerUsersController extends Controller
             $query->addSelect(DB::raw('NULL as created_by_email'), DB::raw('NULL as created_by_name'));
         }
 
+        // Spec 368d item 1: another company's CEO lists only their company's users (each of them has a company row).
+        $co = $this->ownCompany();
+        if ($co !== null) {
+            $ids = Company::users($co);
+            $ids === [] ? $query->whereRaw('1 = 0') : $query->whereIn('u.id', $ids);
+        }
+
         $rows = $query
             ->orderBy('ep.role')
             ->orderBy('ep.name')
@@ -82,8 +107,15 @@ class OwnerUsersController extends Controller
             $row->password_unreadable = $stored !== null && $stored !== '' && $row->password_plain === null;
         }
 
+        // The owner sees which company each user is in, once the server has more than one (one company: as today).
+        $showCompany = $co === null && !Company::single();
+        if ($showCompany) {
+            foreach ($rows as $row) $row->company = Company::ofUser((int) $row->id);
+        }
+
         return view('owner.users', [
             'users' => $rows,
+            'showCompany' => $showCompany,
         ]);
     }
 
@@ -100,6 +132,9 @@ class OwnerUsersController extends Controller
 
         $exists = DB::table('users')->where('id', $id)->exists();
         if (!$exists) abort(404, 'User not found.');
+        // Spec 368d item 1: another company's user is not found for a CEO who is not the owner.
+        $co = $this->ownCompany();
+        if ($co !== null && Company::ofUser($id) !== $co) abort(404, 'User not found.');
 
         $updates = ['password' => Hash::make($newPlain)];
         if (Schema::hasColumn('users', 'password_plain')) {

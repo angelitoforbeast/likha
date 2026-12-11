@@ -66,6 +66,10 @@
               <th style="min-width:220px;">Password</th>
               <th style="min-width:160px;">Date Created</th>
               <th style="min-width:180px;">Created by</th>
+              @if(!empty($showCompany))
+                {{-- Spec 368d: the owner sees each user's company once the server has more than one. --}}
+                <th style="min-width:140px;">Company</th>
+              @endif
             </tr>
           </thead>
           <tbody>
@@ -118,6 +122,9 @@
                 <td style="font-size:12px;color:#475569;" data-created-by>
                   {{ ($u->created_by_name ?? null) ?: (($u->created_by_email ?? null) ?: '—') }}
                 </td>
+                @if(!empty($showCompany))
+                  <td style="font-size:12px;color:#475569;" data-user-company="{{ $u->company }}">{{ \App\Support\Company::name($u->company) }}</td>
+                @endif
               </tr>
             @empty
               <tr>
