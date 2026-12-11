@@ -7,10 +7,13 @@ use App\Models\MacroOutput;
 use App\Support\Company;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Spec 368c, amendment 368c-5: the Facebook page id and the company of an order, in the side table macro_output_pages
- * (one row per order, written in the same transaction as the order). macro_output itself is not altered (its FULLTEXT
+ * (one row per order, written in the same transaction as the order; a missing table or a failing insert never stops the
+ * order: record()). macro_output itself is not altered (its FULLTEXT
  * index allows no instant ALTER), as with macro_output_telesms (spec 314-1).
  *
  * host_scope follows 368a: NULL = the server's own company. An order with no row (every order made before this) is the
@@ -20,6 +23,9 @@ use Illuminate\Support\Facades\DB;
 final class OrderPages
 {
     public const TABLE = 'macro_output_pages';
+
+    /** @var \WeakMap<\PDO, bool>|null hasTable() per database connection. */
+    private static ?\WeakMap $tables = null;
 
     /** The order's page name has no page id in the page settings (import screens and the owner's No company list). */
     public const NOT_LISTED = 'Page not in your page list';
@@ -49,14 +55,48 @@ final class OrderPages
         $page = (string) $row->PAGE;
         $id = self::cleanId($pageId) ?? self::idOfName($page);
         $co = ($id !== null ? Company::ofPageId($id) : null) ?? Company::current();
-        DB::table(self::TABLE)->insertOrIgnore([
-            'macro_output_id' => (int) $row->id,
-            'page_id' => $id,
-            'host_scope' => Company::hostValue($co),
-            'created_at' => now(),
-        ]);
+        // Release review (blocker): the order never depends on its side row. With the table not there yet (the code is
+        // live before `migrate` ran) nothing is written; a failing insert is logged and the order still commits. A
+        // deadlock is the one exception: MySQL has rolled the whole transaction back, so the order is not saved either
+        // and the caller must see the error.
+        if (!self::hasTable()) return $co;
+        try {
+            DB::table(self::TABLE)->insertOrIgnore([
+                'macro_output_id' => (int) $row->id,
+                'page_id' => $id,
+                'host_scope' => Company::hostValue($co),
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            if (self::rolledBack($e)) throw $e;
+            Log::warning('ORDER_PAGE_ROW_FAILED', ['order_id' => (int) $row->id, 'class' => get_class($e), 'message' => $e->getMessage()]);
+        }
 
         return $co;
+    }
+
+    /** Whether macro_output_pages exists, read once per database connection (as AdPages::has()). */
+    public static function hasTable(): bool
+    {
+        $pdo = DB::connection()->getPdo();
+        self::$tables ??= new \WeakMap();
+        if (!isset(self::$tables[$pdo])) self::$tables[$pdo] = Schema::hasTable(self::TABLE);
+
+        return self::$tables[$pdo];
+    }
+
+    /** Forgets hasTable()'s answer (tests; the next call reads it again). */
+    public static function flush(): void
+    {
+        self::$tables = null;
+    }
+
+    /** A deadlock or serialization failure: the database rolled the whole transaction back (SQLSTATE 40001, MySQL 1213). */
+    private static function rolledBack(\Throwable $e): bool
+    {
+        if (!$e instanceof \Illuminate\Database\QueryException) return false;
+
+        return ($e->errorInfo[0] ?? null) === '40001' || (int) ($e->errorInfo[1] ?? 0) === 1213;
     }
 
     /**

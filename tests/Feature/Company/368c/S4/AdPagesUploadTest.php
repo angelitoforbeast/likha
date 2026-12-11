@@ -86,16 +86,17 @@ class AdPagesUploadTest extends MetaAdsTestCase
 
         $this->assertSame('done', $log->status, (string) $log->error_message);
         $rows = DB::table('ads_manager_reports')->orderBy('ad_id')->get(['ad_id', 'page_id', 'page_name', 'host_scope'])->map(fn ($r) => array_values((array) $r))->all();
+        // Release review: a page not in the list keeps the file's own Page Name (before the "Page <id>" placeholder).
         $this->assertSame([
             ['a1', 'p1', 'Page P1', null],
-            ['a2', null, AdPages::NO_PAGE_ID_NAME, null],
-            ['a3', 'p9', 'Page p9', null],
-            ['a4', 'p9', 'Page p9', null],
+            ['a2', null, AdPages::NO_PAGE_ID_NAME, null], // no page id: the marker stays (Pages without a page ID)
+            ['a3', 'p9', 'Other Page', null],
+            ['a4', 'p9', 'Other Page', null],
         ], $rows, 'every row is saved, as the default company (NULL)');
         $this->assertSame(0, (int) $log->error_rows);
         $this->assertSame([
             ['page_id' => null, 'page_name' => AdPages::NO_PAGE_ID_NAME, 'rows' => 1],
-            ['page_id' => 'p9', 'page_name' => 'Page p9', 'rows' => 2],
+            ['page_id' => 'p9', 'page_name' => 'Other Page', 'rows' => 2],
         ], $log->protected_details['missing_pages']);
         // The creative and the catalog row of each ad carry its page id.
         $this->assertSame('p1', DB::table('ad_campaign_creatives')->where('ad_id', 'a1')->value('page_id'));
@@ -113,6 +114,27 @@ class AdPagesUploadTest extends MetaAdsTestCase
         $this->assertSame([['page_id' => 'p9', 'page_name' => 'Old Page', 'rows' => 1]], $log->protected_details['missing_pages']);
     }
 
+    /**
+     * Release review: a row's page name is the page list's name, else an earlier row of the same ad, else the file's own
+     * Page Name, else the placeholder ("Page <id>", or "Page (no page id)").
+     */
+    public function test_S1_the_page_name_order_list_then_earlier_row_then_the_files_name_then_the_placeholder(): void
+    {
+        DB::table('ads_manager_reports')->insert(['day' => '2026-10-01', 'ad_id' => 'a8', 'campaign_id' => 'c-a8', 'ad_set_id' => 'as-a8',
+            'page_name' => 'Old Page', 'amount_spent_php' => 5, 'created_at' => now(), 'updated_at' => now()]);
+        $this->upload([
+            ['a1', 'Renamed In File', 'p1'],   // in the page list: the list's name
+            ['a8', 'File Page 8', 'p6'],       // an earlier row of the ad: its name
+            ['a5', 'File Page', 'p7'],         // the file's own Page Name
+            ['a6', '', 'p8'],                  // no name in the file: the placeholder
+            ['a7', 'File Page 7', ''],         // no page id: "Page (no page id)" even with a name in the file
+        ]);
+
+        $this->assertSame([
+            'a1' => 'Page P1', 'a5' => 'File Page', 'a6' => 'Page p8', 'a7' => AdPages::NO_PAGE_ID_NAME, 'a8' => 'Old Page',
+        ], DB::table('ads_manager_reports')->where('day', self::DAY)->orderBy('ad_id')->pluck('page_name', 'ad_id')->all());
+    }
+
     public function test_S1_the_upload_screen_lists_each_missing_page_with_its_row_count(): void
     {
         $user = $this->user('CEO', 'ceo@example.test');
@@ -120,7 +142,7 @@ class AdPagesUploadTest extends MetaAdsTestCase
 
         $html = $this->actingAs($user)->get('/ads_manager/report')->assertOk()->getContent();
         $this->assertStringContainsString('Page not in your page list: add it in page settings (2)', $html);
-        $this->assertStringContainsString('page p9 · saved as "Page p9": 2 rows', $html);
+        $this->assertStringContainsString('page p9 · saved as "Other Page": 2 rows', $html);
         $this->assertStringContainsString('no page id · saved as "' . AdPages::NO_PAGE_ID_NAME . '": 1 row', $html);
         $json = $this->actingAs($user)->getJson('/ads_manager/report/status')->assertOk()->json('logs');
         $this->assertSame(2, $json[0]['missing_pages']);
@@ -283,7 +305,7 @@ class AdPagesUploadTest extends MetaAdsTestCase
             'page_name' => 'Before page ids', 'amount_spent_php' => 7, 'created_at' => now(), 'updated_at' => now()]); // NULL page id, a real name
 
         $this->assertSame([
-            ['page_id' => 'p9', 'page_name' => 'Page p9', 'rows' => 2, 'spend' => 200.0, 'last_day' => '2026-10-20'],
+            ['page_id' => 'p9', 'page_name' => 'Other Page', 'rows' => 2, 'spend' => 200.0, 'last_day' => '2026-10-20'],
             ['page_id' => null, 'page_name' => AdPages::NO_PAGE_ID_NAME, 'rows' => 1, 'spend' => 100.0, 'last_day' => '2026-10-20'],
         ], AdPages::missingPages());
 

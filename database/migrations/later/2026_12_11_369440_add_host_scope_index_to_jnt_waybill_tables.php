@@ -6,8 +6,11 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Spec 368c amendment 1: the index for the company reads of the J&T waybill tables, (host_scope, submission_time), on
- * from_jnts and from_jnts_2 (the two tables the screens read by date). Kept apart from the column (369430) so it can be
- * run on its own, at a quiet hour: `php artisan migrate --path=database/migrations/<this file>`.
+ * from_jnts and from_jnts_2 (the two tables the screens read by date). Kept apart from the column (369430).
+ *
+ * Release review: not part of the 368c release. It lives in database/migrations/later/, which a plain `php artisan
+ * migrate` does not scan. Run it on its own, at a quiet hour, when a second company is activated on the server:
+ * `php artisan migrate --path=database/migrations/later/2026_12_11_369440_add_host_scope_index_to_jnt_waybill_tables.php`.
  *
  * With one company on the server no query filters on host_scope, so nothing waits for this index; it serves the
  * second company. MySQL builds it INPLACE with LOCK=NONE: inserts and updates go on while it builds (the build reads

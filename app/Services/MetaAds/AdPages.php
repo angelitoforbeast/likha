@@ -151,7 +151,8 @@ class AdPages
 
     /**
      * Sets each row's page_name: the page list's name for a page of the company's list; otherwise the name of an earlier
-     * row of the same ad (the company's rows), otherwise the placeholder. Rows keep their page_id (cleaned).
+     * row of the same ad (the company's rows), otherwise the file's own Page Name (release review; only with a page id, and
+     * not another company's page name), otherwise the placeholder. Rows keep their page_id (cleaned).
      * @return array{0: list<array>, 1: array<string, array{page_id: ?string, page_name: string, rows: int}>} the rows,
      *         and the pages not in the page list, by page id ('' = no page id)
      */
@@ -175,7 +176,14 @@ class AdPages
                 $rows[$i]['page_name'] = $list[$page];
                 continue;
             }
-            $name = $earlier[(string) ($r['ad_id'] ?? '')] ?? ($page === null ? self::NO_PAGE_ID_NAME : sprintf(self::PLACEHOLDER, $page));
+            // Release review: the file's own Page Name before the "Page <id>" placeholder. Not for a row with no page id:
+            // "Page (no page id)" is how missingPages() (Pages without a page ID) tells it from the rows saved before page
+            // ids. With two or more companies not when it is another company's page name either: the ads screens still
+            // read by page name, so the row would show on that company's screens (slice 4: no other company's page name).
+            $file = $page === null ? '' : trim((string) ($r['page_name'] ?? ''));
+            if ($file !== '' && !Company::single() && !in_array(Company::tagOf($file), [null, $co], true)) $file = '';
+            $name = $earlier[(string) ($r['ad_id'] ?? '')]
+                ?? ($file !== '' ? $file : ($page === null ? self::NO_PAGE_ID_NAME : sprintf(self::PLACEHOLDER, $page)));
             $rows[$i]['page_name'] = mb_substr($name, 0, 255);
             $key = $page ?? '';
             $missing[$key] ??= ['page_id' => $page, 'page_name' => $rows[$i]['page_name'], 'rows' => 0];

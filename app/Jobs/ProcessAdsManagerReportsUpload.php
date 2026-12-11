@@ -687,8 +687,9 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
     {
         // Spec 368c amendments 2 and 4: every row is saved, as the run's company (the uploader's, or the company the sync
         // runs for), never by its page. An upload row gets its page id (file, stored, Meta) and its page name (the page
-        // list's, else an earlier row's, else "Page <page id>"); the sync's rows come named (Sync::withPageNames). The
-        // pages not in the company's page list are listed on the log.
+        // list's, else an earlier row's, else the file's Page Name when it has a page id, else "Page <page id>" or "Page (no
+        // page id)"); the sync's rows come named (Sync::withPageNames). The pages not in the company's page list are
+        // listed on the log.
         $co = \App\Support\Company::current();
         if (!$this->fromSync) {
             $this->adPages ??= new \App\Services\MetaAds\AdPages(app(\App\Services\MetaAds\Graph::class), app(\App\Services\MetaAds\Connections::class));

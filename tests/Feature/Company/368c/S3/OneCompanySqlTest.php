@@ -92,15 +92,23 @@ class OneCompanySqlTest extends SliceS3TestCase
             $this->assertStringNotContainsString('macro_output_pages', implode("\n", $this->sqlOf($work)), $family);
         }
 
-        // The live encode: one more statement, the row's insert.
-        $o = \App\Models\OrderEncode::create([
+        // The live encode: one more statement, the row's insert. Release review fix 1: plus, once per database
+        // connection, the check that macro_output_pages exists (OrderPages::hasTable()); a later order sends only the insert.
+        OrderPages::flush();
+        $make = fn () => \App\Models\OrderEncode::create([
             'page' => 'Shop L', 'psid' => 0, 'spreadsheet_id' => 'S', 'tab' => 'T', 'mode' => 'live', 'status' => 'done',
             'input' => ['page_id' => '1001', 'fields' => ['date' => '2026-12-10 09:05:00', 'page' => 'Shop L', 'name' => 'Ben Cruz', 'phone' => '09171112222',
                 'input' => 'order po', 'shop' => '', 'cxd' => '', 'price' => '']],
             'outputs' => ['name' => 'Ben Cruz', 'phone' => '09171112222', 'address_line' => 'Street 1', 'province' => 'CEBU', 'city' => 'CEBU CITY',
                 'barangay' => 'LAHUG', 'item' => '', 'cod' => '', 'remark' => '', 'final' => '', 'proceed' => false],
         ]);
+        $first = $make();
+        $firstSql = $this->sqlOf(fn () => app(LiveOrder::class)->create($first));
+        $check = array_values(array_filter($firstSql, fn ($s) => str_contains($s, 'macro_output_pages') && !str_starts_with($s, 'insert')));
+        $this->assertCount(1, $check, 'the table check, once');
+        $o = $make();
         $sql = $this->sqlOf(fn () => app(LiveOrder::class)->create($o));
+        // (the side-row filter below asserts that the second order sends exactly one macro_output_pages statement, the insert)
         $side = array_values(array_filter($sql, fn ($s) => str_contains($s, 'macro_output_pages')));
         $this->assertCount(1, $side);
         $this->assertStringStartsWith('insert or ignore into "macro_output_pages"', $side[0]);

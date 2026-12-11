@@ -82,17 +82,29 @@ class OrderPagesTest extends SliceS3TestCase
         $this->assertSame('incepxion', OrderPages::companyOf($made->id, 'Shop I (renamed)'));
     }
 
-    public function test_S_368c_5_the_order_and_its_row_are_one_transaction(): void
+    /**
+     * Release review (blocker, overrides slice 3's "the order is rolled back too"): a failing side insert keeps the order
+     * and logs ORDER_PAGE_ROW_FAILED with the order id, the class and the message.
+     */
+    public function test_S_368c_5_a_failing_side_row_keeps_the_order_and_is_logged(): void
     {
+        $logged = [];
+        \Illuminate\Support\Facades\Log::listen(function ($m) use (&$logged) { if ($m->message === 'ORDER_PAGE_ROW_FAILED') $logged[] = $m->context; });
+        $this->assertTrue(OrderPages::hasTable()); // remembered: the table goes away after the check, so the insert throws
         Schema::rename(OrderPages::TABLE, 'macro_output_pages_gone');
         try {
-            app(LiveOrder::class)->create($this->encode(self::I, '2002'));
-            $this->fail('the row could not be written');
-        } catch (\Illuminate\Database\QueryException) {
-            $this->assertSame(0, MacroOutput::count()); // the order was rolled back with it
+            $made = app(LiveOrder::class)->create($this->encode(self::I, '2002'));
         } finally {
             Schema::rename('macro_output_pages_gone', OrderPages::TABLE);
         }
+
+        $this->assertSame(1, MacroOutput::count());
+        $this->assertSame($made->id, MacroOutput::first()->id);
+        $this->assertNull($this->sideRow($made->id));
+        $this->assertCount(1, $logged);
+        $this->assertSame(['order_id', 'class', 'message'], array_keys($logged[0]));
+        $this->assertSame($made->id, $logged[0]['order_id']);
+        $this->assertSame(\Illuminate\Database\QueryException::class, $logged[0]['class']);
     }
     public function test_S_368c_5_the_macro_import_resolves_the_page_id_by_name_and_saves_an_unknown_page_with_the_importers_company(): void
     {

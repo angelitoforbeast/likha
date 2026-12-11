@@ -82,12 +82,12 @@ class JntCompanyRowsTest extends JntCompanyTestCase
     {
         $col = require base_path('database/migrations/2026_12_11_369430_add_host_scope_to_jnt_waybill_tables.php');
         $this->assertSame('ALTER TABLE `from_jnts` ADD COLUMN `host_scope` VARCHAR(20) NULL, ALGORITHM=INSTANT', $col->addSql('from_jnts'));
-        $idx = require base_path('database/migrations/2026_12_11_369440_add_host_scope_index_to_jnt_waybill_tables.php');
+        $idx = require base_path('database/migrations/later/2026_12_11_369440_add_host_scope_index_to_jnt_waybill_tables.php');
         $this->assertSame('CREATE INDEX `idx_from_jnts_host_submission` ON `from_jnts` (`host_scope`, `submission_time`) ALGORITHM=INPLACE LOCK=NONE',
             $idx->createSql('from_jnts', 'idx_from_jnts_host_submission'));
 
         $col->up();
-        $idx->up(); // both ran in setUp: nothing to do
+        $idx->up(); // 369440 is in migrations/later (not run by migrate): this builds the index; 369430 ran in setUp
         foreach ($col::TABLES as $t) $this->assertTrue(Schema::hasColumn($t, 'host_scope'), $t);
         foreach ($idx::INDEXES as $t => $name) {
             $this->assertContains($name, collect(Schema::getIndexes($t))->pluck('name')->all(), $t);

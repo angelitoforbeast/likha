@@ -10,10 +10,13 @@ use Illuminate\Support\Facades\Schema;
  * campaign assignments and the item settings log. host_scope is nullable and means what it means on the 368a tables:
  * NULL = the server's default company. New rows of the default company keep writing NULL (today's inserts unchanged).
  *
- * Per table one ALTER statement (MySQL): the column, its index and, for gpt_video_analyses, the widened unique key
- * (file_sha256 per company, through host_key = COALESCE(host_scope, ''), as the 368a tables do). Each ALTER waits at most
- * 5 s for the table lock; a run that fails or times out part way is finished by the next `php artisan migrate`, since
- * every part checks first what is already there.
+ * Per table separate statements, each on its own, as in 368310 and 372100 (release review): add the column, add its
+ * index and, for gpt_video_analyses, add the virtual host_key = COALESCE(host_scope, '') and swap the unique key to
+ * (file_sha256, host_key) (file_sha256 per company, as the 368a tables do). On MySQL each statement names
+ * ALGORITHM=INPLACE, LOCK=NONE, so MySQL refuses it rather than copying the table or blocking writes; the swap drops the
+ * old unique key and adds the new one in the same statement, so the table is never without one. Each waits at most 5 s
+ * for the table lock; a run that fails or times out part way is finished by the next `php artisan migrate`, since every
+ * statement checks first whether its part is already there.
  *
  * Existing rows are not written: they keep NULL, which means the server's company, as on every other 368c table (spec
  * 368c merge, reviewer's answer: no writes to live rows, one rule for the server's company).
@@ -48,51 +51,52 @@ return new class extends Migration
         });
     }
 
-    /** The column, its index and (WIDEN) the unique key per company: one ALTER on MySQL, only the parts not there yet. */
+    /** The column, its index and (WIDEN) the unique key per company: one statement per part, only the parts not there yet. */
     private function addTo(string $t): void
     {
         $index = $t . '_host_scope_index';
         $widen = self::WIDEN[$t] ?? null;
-        $needColumn = !Schema::hasColumn($t, 'host_scope');
-        $needIndex = !$this->hasIndex($t, $index);
-        $needKey = $widen !== null && !Schema::hasColumn($t, 'host_key');
-        $needUnique = $widen !== null && !$this->hasIndex($t, $widen[2]);
-        $dropOld = $needUnique && $this->hasIndex($t, $widen[1]);
-        if (!$needColumn && !$needIndex && !$needKey && !$needUnique) return;
-
-        if (DB::getDriverName() === 'mysql') {
-            DB::statement($this->alterSql($t, $needColumn, $needIndex, $needKey, $needUnique, $dropOld));
-
-            return;
-        }
-        Schema::table($t, function (Blueprint $table) use ($t, $index, $widen, $needColumn, $needIndex, $needKey) {
-            if ($needColumn) $table->string('host_scope', 20)->nullable();
-            if ($needIndex) $table->index('host_scope', $index);
-            if ($needKey) $table->string('host_key', 20)->virtualAs("coalesce(host_scope, '')");
-        });
-        if ($needUnique) {
-            Schema::table($t, function (Blueprint $table) use ($widen, $dropOld) {
-                if ($dropOld) $table->dropUnique($widen[1]);
-                $table->unique([...$widen[0], 'host_key'], $widen[2]);
-            });
+        if (!Schema::hasColumn($t, 'host_scope')) $this->run($t, 'column', fn (Blueprint $b) => $b->string('host_scope', 20)->nullable());
+        if (!$this->hasIndex($t, $index)) $this->run($t, 'index', fn (Blueprint $b) => $b->index('host_scope', $index));
+        if ($widen === null) return;
+        if (!Schema::hasColumn($t, 'host_key')) $this->run($t, 'key', fn (Blueprint $b) => $b->string('host_key', 20)->virtualAs("coalesce(host_scope, '')"));
+        if (!$this->hasIndex($t, $widen[2])) {
+            $old = $this->hasIndex($t, $widen[1]) ? $widen[1] : null;
+            $this->run($t, 'unique', function (Blueprint $b) use ($widen, $old) {
+                if ($old !== null) $b->dropUnique($old);
+                $b->unique([...$widen[0], 'host_key'], $widen[2]);
+            }, $old);
         }
     }
 
-    /** The one MySQL statement of addTo(). Public for its test. */
-    public function alterSql(string $t, bool $column, bool $index, bool $key, bool $unique, bool $dropOld): string
+    /** One part: on MySQL its own ALTER (sqlSteps()), elsewhere (the tests' sqlite) the schema builder. */
+    private function run(string $t, string $part, callable $build, ?string $dropOld = null): void
+    {
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement($this->stepSql($t, $part, $dropOld));
+
+            return;
+        }
+        Schema::table($t, $build);
+    }
+
+    /**
+     * The MySQL statement of one part ('column', 'index', 'key', 'unique'), each ALGORITHM=INPLACE, LOCK=NONE: MySQL
+     * refuses a part it cannot do that way instead of copying the table. Public for its test.
+     */
+    public function stepSql(string $t, string $part, ?string $dropOld = null): string
     {
         $q = fn (string $name) => '`' . str_replace('`', '``', $name) . '`';
         $widen = self::WIDEN[$t] ?? null;
-        $parts = [];
-        if ($column) $parts[] = 'ADD COLUMN `host_scope` VARCHAR(20) NULL';
-        if ($index) $parts[] = 'ADD INDEX ' . $q($t . '_host_scope_index') . ' (`host_scope`)';
-        if ($key) $parts[] = "ADD COLUMN `host_key` VARCHAR(20) GENERATED ALWAYS AS (COALESCE(`host_scope`, '')) VIRTUAL";
-        if ($unique && $widen !== null) {
-            if ($dropOld) $parts[] = 'DROP INDEX ' . $q($widen[1]);
-            $parts[] = 'ADD UNIQUE ' . $q($widen[2]) . ' (' . implode(', ', array_map($q, [...$widen[0], 'host_key'])) . ')';
-        }
+        $sql = match ($part) {
+            'column' => 'ADD COLUMN `host_scope` VARCHAR(20) NULL',
+            'index' => 'ADD INDEX ' . $q($t . '_host_scope_index') . ' (`host_scope`)',
+            'key' => "ADD COLUMN `host_key` VARCHAR(20) GENERATED ALWAYS AS (COALESCE(`host_scope`, '')) VIRTUAL",
+            'unique' => ($dropOld !== null ? 'DROP INDEX ' . $q($dropOld) . ', ' : '')
+                . 'ADD UNIQUE ' . $q($widen[2]) . ' (' . implode(', ', array_map($q, [...$widen[0], 'host_key'])) . ')',
+        };
 
-        return 'ALTER TABLE ' . $q($t) . ' ' . implode(', ', $parts);
+        return 'ALTER TABLE ' . $q($t) . ' ' . $sql . ', ALGORITHM=INPLACE, LOCK=NONE';
     }
 
     private function dropFrom(string $t): void
