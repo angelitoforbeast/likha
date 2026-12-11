@@ -146,7 +146,7 @@ class PageSettingController extends Controller
     private function queueCheckAll(bool $namesChanged = false): array
     {
         // Atomic: dalawang sabay na pindot ay isa lang ang nagpapadala ng job.
-        $lock = \Illuminate\Support\Facades\Cache::lock('chatblast:setup-check:queue', 10);
+        $lock = \Illuminate\Support\Facades\Cache::lock(RunChatblastSetupCheck::queueLockName(), 10);
         if (!$lock->get()) return ['queued' => false, 'progress' => RunChatblastSetupCheck::progress()];
         try {
             $p = RunChatblastSetupCheck::progress();
@@ -154,7 +154,7 @@ class PageSettingController extends Controller
             // takbo pagkatapos nito.
             if ($p && in_array($p['status'] ?? '', ['queued', 'running'], true)
                 && now()->diffInMinutes(\Illuminate\Support\Carbon::parse($p['started_at'] ?? $p['queued_at'] ?? now())) < 60) {
-                if ($namesChanged) \Illuminate\Support\Facades\Cache::put(RunChatblastSetupCheck::AGAIN, true, now()->addDay());
+                if ($namesChanged) \Illuminate\Support\Facades\Cache::put(RunChatblastSetupCheck::againKey(), true, now()->addDay());
                 return ['queued' => false, 'progress' => $p];
             }
             RunChatblastSetupCheck::queued(Auth::id());

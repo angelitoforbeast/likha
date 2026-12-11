@@ -37,6 +37,18 @@ class RunChatblastSetupCheck implements ShouldQueue
         return self::PROGRESS . \App\Support\Company::cacheSuffix();
     }
 
+    /** Spec 368d merge: "names changed, run again" is per company too (the server's company keeps today's key). */
+    public static function againKey(): string
+    {
+        return self::AGAIN . \App\Support\Company::cacheSuffix();
+    }
+
+    /** Spec 368d merge: the lock around queueing a Check all, per company (the server's company keeps today's name). */
+    public static function queueLockName(): string
+    {
+        return 'chatblast:setup-check:queue' . \App\Support\Company::cacheSuffix();
+    }
+
     /** Itala na naka-queue (bago pa tumakbo), para makita agad sa page. */
     public static function queued(?int $by): void
     {
@@ -74,7 +86,7 @@ class RunChatblastSetupCheck implements ShouldQueue
         }
         Cache::put(self::progressKey(), ['status' => 'done', 'finished_at' => now()->toIso8601String()] + $p, now()->addDays(7));
         // Nagbago ang mga pangalan habang tumatakbo: ang mga naunang page ay sinuri sa lumang pangalan, kaya isa pang takbo.
-        if (Cache::pull(self::AGAIN)) {
+        if (Cache::pull(self::againKey())) {
             self::queued($this->by);
             self::dispatch($this->by);
         }
