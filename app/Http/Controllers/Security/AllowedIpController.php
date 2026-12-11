@@ -4,12 +4,17 @@ namespace App\Http\Controllers\Security;
 
 use App\Http\Controllers\Controller;
 use App\Models\AllowedIp;
+use App\Support\ViewerRows;
 use Illuminate\Http\Request;
 
 class AllowedIpController extends Controller
 {
     public function index()
     {
+        // Spec 368e E2.4: the allowed IPs are the server's login gate: with two or more active companies only the owner may
+        // list, add, edit or delete them (404 for anyone else). One active company: as before.
+        ViewerRows::ownerOnlyWhenShared(auth()->user());
+
         $role = auth()->user()->employeeProfile?->role;
 
         if ($role === 'CEO') {
@@ -28,6 +33,7 @@ class AllowedIpController extends Controller
 
     public function store(Request $request)
     {
+        ViewerRows::ownerOnlyWhenShared(auth()->user()); // spec 368e E2.4
         $data = $request->validate([
             'ip_address' => ['required', 'ip', 'unique:allowed_ips,ip_address'],
             'label'      => ['nullable', 'string', 'max:100'],
@@ -43,6 +49,7 @@ class AllowedIpController extends Controller
 
     public function update(Request $request, AllowedIp $allowedIp)
     {
+        ViewerRows::ownerOnlyWhenShared(auth()->user()); // spec 368e E2.4
         $data = $request->validate([
             'ip_address' => ['required', 'ip', 'unique:allowed_ips,ip_address,' . $allowedIp->id],
             'label'      => ['nullable', 'string', 'max:100'],
@@ -55,6 +62,7 @@ class AllowedIpController extends Controller
 
     public function destroy(AllowedIp $allowedIp)
     {
+        ViewerRows::ownerOnlyWhenShared(auth()->user()); // spec 368e E2.4
         $allowedIp->delete();
         return back()->with('success', 'IP deleted.');
     }

@@ -6,6 +6,7 @@ use App\Models\ChatMessage;
 use App\Models\ChecklistAiFollowup;
 use App\Services\AiFollowups;
 use App\Services\ChecklistDueToday;
+use App\Support\ViewerRows;
 use Carbon\Carbon;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
@@ -32,11 +33,12 @@ class ChecklistAiFollowupController extends Controller
 
         $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'drafts';
         $with = ['assignedUsers.employeeProfile', 'followsTask', 'reviewer.employeeProfile'];
-        $drafts = ChecklistAiFollowup::with($with)->where('review_status', 'draft')
+        // Spec 368e E2.3: only the follow-ups of the viewer's company's staff (the owner sees all). One company: no clause.
+        $drafts = $this->scopeCompany(ChecklistAiFollowup::with($with))->where('review_status', 'draft')
             ->orderByDesc('created_at')->orderByDesc('id')->get();
-        $sent = ChecklistAiFollowup::with($with)->where('review_status', 'approved')
+        $sent = $this->scopeCompany(ChecklistAiFollowup::with($with))->where('review_status', 'approved')
             ->orderByDesc('reviewed_at')->orderByDesc('id')->limit(self::LIST_LIMIT)->get();
-        $rejected = ChecklistAiFollowup::with($with)->whereIn('review_status', ['rejected', 'expired'])
+        $rejected = $this->scopeCompany(ChecklistAiFollowup::with($with))->whereIn('review_status', ['rejected', 'expired'])
             ->orderByDesc('updated_at')->orderByDesc('id')->limit(self::LIST_LIMIT)->get();
         $doneIds = AiFollowups::doneIds($sent);
         $states = $sent->mapWithKeys(fn ($f) => [$f->id => AiFollowups::state($f, $doneIds, $now)]);
@@ -139,6 +141,7 @@ class ChecklistAiFollowupController extends Controller
     {
         $this->authorizeCeo();
         $f = ChecklistAiFollowup::with('assignedUsers:id')->findOrFail($followup);
+        $this->abortUnlessSees($f); // spec 368e E2.3: never another company's follow-up
         $now = Carbon::now(AiFollowups::TZ);
         if ($f->review_status !== 'approved' || AiFollowups::state($f, AiFollowups::doneIds(collect([$f])), $now) !== 'waiting') {
             return $this->fail('Only a follow-up that is approved and still waiting today can be sent to chat.', 409);
@@ -200,6 +203,7 @@ class ChecklistAiFollowupController extends Controller
     private function draft(int $id): ChecklistAiFollowup
     {
         $f = ChecklistAiFollowup::findOrFail($id);
+        $this->abortUnlessSees($f); // spec 368e E2.3: approve, edit and reject only the viewer's company's
         AiFollowups::expireStale(Carbon::now(AiFollowups::TZ));
         $f->refresh();
         if ($f->review_status !== 'draft') {
@@ -209,6 +213,23 @@ class ChecklistAiFollowupController extends Controller
         }
 
         return $f;
+    }
+
+    /**
+     * Spec 368e E2.3: a follow-up belongs to the company of the staff it is for (its assignee; created_by too, as the
+     * Daily Checklist's tasks). The owner sees every company's; anyone else only their own. One company: no clause.
+     */
+    private function scopeCompany($query)
+    {
+        return ViewerRows::scope($query, [$query->qualifyColumn('created_by')], Auth::user(), 'assignedUsers');
+    }
+
+    /** Spec 368e E2.3: 404 for another company's follow-up (before anything is approved or sent to chat). */
+    private function abortUnlessSees(ChecklistAiFollowup $f): void
+    {
+        if (!ViewerRows::sees(fn () => [$f->created_by, ...$f->assignedUsers()->pluck('users.id')->all()], Auth::user())) {
+            abort(404);
+        }
     }
 
     private function ok(Request $request, ChecklistAiFollowup $f, string $message)
