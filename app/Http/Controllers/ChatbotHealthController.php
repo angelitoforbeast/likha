@@ -72,7 +72,8 @@ class ChatbotHealthController extends Controller
             $new[$key] = ['amber' => $t['amber'] + 0, 'red' => ($t['red'] ?? '') === '' ? null : $t['red'] + 0];
         }
         AppSetting::set(BotHealth::SETTING, json_encode($new));
-        \Illuminate\Support\Facades\Cache::forget(BotHealth::PROBLEM_CACHE); // ang banner ay sumusunod agad
+        // Ang banner ay sumusunod agad. Spec 368c #21: the thresholds are one setting, so every company's banner cache goes.
+        foreach (\App\Support\Company::served() as $co) \Illuminate\Support\Facades\Cache::forget(BotHealth::PROBLEM_CACHE . \App\Support\Company::cacheSuffix($co));
 
         return redirect()->route('chatbot.health', Arr::only($request->query(), ['page_id', 'bot', 'from', 'to']))->with('status', 'Thresholds saved.');
     }

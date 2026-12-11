@@ -176,6 +176,8 @@ class ChatblastSender
     }
 
     private const UNSURE = 'Not sure it was sent (send_flow was called)';
+    /** Spec 368c D9: the reason on a row whose page has no company while two or more companies are active. */
+    public const NO_COMPANY = 'The page has no company on this site; not sent';
 
     /**
      * Ang lock ng isang customer (page + PSID). Iisang custom field at flow ang gamit ng lahat ng mensahe ng page, kaya
@@ -221,6 +223,12 @@ class ChatblastSender
         // Spec 368b: a row is sent as its page's company (its campaign, settings and keys), whoever queued it. One company:
         // always the same company, nothing changes.
         $co = Company::ofPage($m->page_name);
+        if ($co === null) {
+            // Spec 368c D9: a page with no company (two or more companies active) is never sent from.
+            $this->finish($m, 'no_config', self::NO_COMPANY, null, []);
+
+            return;
+        }
         if ($co !== Company::current()) {
             Company::as($co, fn () => $this->deliver($m));
 

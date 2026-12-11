@@ -187,7 +187,7 @@ return [
     'app/Jobs/HandleComment.php::__construct' => 'no read: chatbot_connection is the queue connection name',
     'app/Jobs/HandleGatewayEvent.php::__construct' => 'no read: chatbot_connection is the queue connection name',
     'app/Jobs/HandleGatewayEvent.php::fields' => 'no read: ad_id is a field of the event',
-    'app/Jobs/HandleGatewayEvent.php::handle' => 'by row: the event page_id and psid (botcake_page is a counter name)',
+    'app/Jobs/HandleGatewayEvent.php::work' => 'by row: the event page_id and psid, run as the page company by handle() (botcake_page is a counter name)',
     'app/Jobs/HandleGatewayEvent.php::message' => 'no read: ad_id is a field of the event',
     'app/Jobs/ImportBotcakePsidFromGoogleSheet.php::runImport' => 'by row: each sheet row page; ad_filled is a count of the matcher result',
     'app/Jobs/ImportLikhaFromGoogleSheet.php::importRow' => 'by row: the order with the sheet row TIMESTAMP and PAGE',

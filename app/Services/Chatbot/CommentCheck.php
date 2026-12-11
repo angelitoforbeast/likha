@@ -147,7 +147,7 @@ class CommentCheck
         $co = Company::ofPage($page);
 
         return array_values(array_filter($this->settings->pagesWith('botcake', ['page_id']),
-            fn ($p) => ($k = $this->settings->pageKey($p)) !== $own && mb_strlen($k) >= 3 && !str_contains($own, $k) && Company::ofPage($p) === $co));
+            fn ($p) => ($k = $this->settings->pageKey($p)) !== $own && mb_strlen($k) >= 3 && !str_contains($own, $k) && $co !== null && Company::ofPage($p) === $co));
     }
 
     /** Ang unang ibang page na binabanggit ng text (buong salita, kahit anong laki ng titik o dami ng espasyo), o null. */

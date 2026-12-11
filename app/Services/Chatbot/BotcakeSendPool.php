@@ -246,6 +246,33 @@ class BotcakeSendPool extends TicketPool
     {
         $id = (string) $row->request_id;
         $this->inflight[$id] = true;
+        // Spec 368c #21: as the page's company (TicketPool::takeCompany); a page with no company here is never sent from.
+        if ($this->takeCompany($id, (string) $row->page_name) === null) {
+            $this->noCompany($row);
+            return;
+        }
+        $this->asTicket($id, fn () => $this->takeNow($row));
+    }
+
+    /** Spec 368c D9: the ticket's page has no company on this site, or its company is not active: nothing is sent. */
+    private function noCompany(object $row): void
+    {
+        $this->forget((string) $row->request_id);
+        try {
+            if ($row->kind === 'chatbot') {
+                BotcakeSendQueue::finishChatbot($row, $this->owner, ['status' => 'skipped', 'error' => self::NO_COMPANY, 'http' => null]);
+                return;
+            }
+            BotcakeMessage::whereKey($row->message_id)->where('status', 'sending')->update(['status' => 'failed', 'reason' => self::NO_COMPANY]);
+            $this->finishBlast($row);
+        } catch (Throwable $e) {
+            report($e); // sending pa: ang sweep ang magtatapos
+        }
+    }
+
+    private function takeNow(object $row): void
+    {
+        $id = (string) $row->request_id;
         try {
             if ($row->kind === 'chatbot') {
                 if (($why = $this->mismatch($row)) !== null) {
@@ -416,8 +443,14 @@ class BotcakeSendPool extends TicketPool
         }
     }
 
-    /** @return float|null ang oras na lumabas ang tawag, o null kapag walang tawag (hindi na hawak, o nilaktawan) */
+    /** Spec 368c #21: the call goes out as the ticket's company (TicketPool::asTicket). */
     private function issue(string $id): ?float
+    {
+        return $this->asTicket($id, fn () => $this->issueNow($id));
+    }
+
+    /** @return float|null ang oras na lumabas ang tawag, o null kapag walang tawag (hindi na hawak, o nilaktawan) */
+    private function issueNow(string $id): ?float
     {
         $job = $this->jobs[$id] ?? null;
         if ($job === null) return null;
@@ -485,8 +518,14 @@ class BotcakeSendPool extends TicketPool
         return $at;
     }
 
-    /** Ang sagot ng isang request: ulit (ayon sa BotcakeClient::retryWait), ang susunod na hakbang, o tapos na. */
+    /** Spec 368c #21: the answer is handled as the ticket's company (TicketPool::asTicket). */
     private function respond(string $id, int $status, mixed $body, ?string $retryAfter, ?Throwable $error = null): void
+    {
+        $this->asTicket($id, fn () => $this->respondNow($id, $status, $body, $retryAfter, $error));
+    }
+
+    /** Ang sagot ng isang request: ulit (ayon sa BotcakeClient::retryWait), ang susunod na hakbang, o tapos na. */
+    private function respondNow(string $id, int $status, mixed $body, ?string $retryAfter, ?Throwable $error = null): void
     {
         $job = $this->jobs[$id] ?? null;
         if ($job === null) return;
@@ -848,6 +887,7 @@ class BotcakeSendPool extends TicketPool
     {
         $this->unlock($id);
         unset($this->jobs[$id], $this->inflight[$id]);
+        $this->dropCompany($id);
     }
 
     /** Let go of the ImageFlow page+PSID lock the job holds, if any. */

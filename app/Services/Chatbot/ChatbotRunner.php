@@ -36,6 +36,7 @@ class ChatbotRunner
         if (!$chat || !ctype_digit((string) $chat->page_id) || !ctype_digit((string) $chat->psid) || $chat->page_name === null) return 'skipped';
         // Spec 368b: the run is its page's company's work (its AI, gateway and Meta keys); one company: no change.
         $co = Company::ofPage((string) $chat->page_name);
+        if ($co === null) return 'skipped'; // spec 368c D9: a page with no company (two or more active) is never run
         if ($co !== Company::current()) return Company::as($co, fn () => $this->handle($chatId));
 
         $lock = Cache::lock('chatbot-run:' . $chat->page_id . ':' . $chat->psid, self::LOCK_SECONDS);
@@ -126,6 +127,7 @@ class ChatbotRunner
         if (!$wait) return 'gone';
         // Spec 368b: the skip runs as its page's company; one company: no change.
         $co = Company::ofPageId((string) $wait->page_id);
+        if ($co === null) return 'gone'; // spec 368c D9
         if ($co !== Company::current()) return Company::as($co, fn () => $this->skip($waitId));
 
         $lock = Cache::lock('chatbot-run:' . $wait->page_id . ':' . $wait->psid, self::LOCK_SECONDS);
@@ -241,6 +243,7 @@ class ChatbotRunner
         if (!$row || !in_array($row->status, $finished, true)) return 'gone';
         // Spec 368b: the run goes on as its page's company; one company: no change.
         $co = Company::ofPageId((string) $row->page_id);
+        if ($co === null) return 'gone'; // spec 368c D9
         if ($co !== Company::current()) return Company::as($co, fn () => $this->resume($table, $finished, $mark, $nodeTypes, $dropEvent, $ticket, $apply));
 
         $lock = Cache::lock('chatbot-run:' . $row->page_id . ':' . $row->psid, self::LOCK_SECONDS);

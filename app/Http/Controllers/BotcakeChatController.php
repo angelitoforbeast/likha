@@ -121,7 +121,8 @@ class BotcakeChatController extends Controller
 
         // (6b) Naka-Off ang bot ng page sa /chatbot: sumasagot pero walang iniimbak (binibilang).
         if ($guard->botOff($pageName)) {
-            $guard->count('bot_off');
+            // Spec 368c #21: counted for the page's company (ResponseSpeed's Refused, bot off, per company).
+            $guard->count('bot_off', \App\Support\Company::ofPage($pageName));
             // Sumulat ang customer: naaabot na ulit (ang Chatblast ng page ay tumatakbo kahit Off ang bot).
             if ($f['psid'] !== null) CustomerReach::clear($f['page_id'], $f['psid']);
             return response()->json(['ok' => true]);
@@ -175,7 +176,9 @@ class BotcakeChatController extends Controller
             $chat = BotcakeChat::create($f + ['page_name' => $pageName, 'payload' => $payload, 'received_at' => now()]);
             // Ang sequence, Results at takbo ng flow: iisang daan kasama ng Forbeast Gateway. Spec 368b: the chat carries no
             // user, so this work (and every job it queues) runs as the page's company.
-            if (!$standby) \App\Support\Company::as(\App\Support\Company::ofPage($pageName), fn () => ChatbotInbound::afterStore($chat, $pageName));
+            // Spec 368c D9: a page with no company (two or more companies active) is stored but never run.
+            $co = \App\Support\Company::ofPage($pageName);
+            if (!$standby && $co !== null) \App\Support\Company::as($co, fn () => ChatbotInbound::afterStore($chat, $pageName));
         }
 
         return response()->json(['ok' => true]);

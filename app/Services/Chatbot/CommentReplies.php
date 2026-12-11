@@ -60,6 +60,7 @@ class CommentReplies
     public function receive(array $e, string $pageName): string
     {
         $co = Company::ofPage($pageName);
+        if ($co === null) return 'unknown_page'; // spec 368c D9
         if ($co !== Company::current()) return Company::as($co, fn () => $this->receive($e, $pageName));
         if ((string) $e['comment_id'] === '' || !Schema::hasTable('chatbot_comment_events')) return 'no_id';
         try {

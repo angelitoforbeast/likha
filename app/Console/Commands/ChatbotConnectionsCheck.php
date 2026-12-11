@@ -37,7 +37,9 @@ class ChatbotConnectionsCheck extends Command
         foreach ($pages as $page) {
             $counts['pages']++;
             // Spec 368b: each page is tested as its own company (its gateway keys and Meta app); one company: as today.
-            $lookups[$page] = Company::as(Company::ofPage($page), function () use ($page, $settings, $forbeast, $connections, &$counts) {
+            // Spec 368c D9: a page with no company (two or more companies active) is not tested.
+            if (($co = Company::ofPage($page)) === null) continue;
+            $lookups[$page] = Company::as($co, function () use ($page, $settings, $forbeast, $connections, &$counts) {
                 try {
                     $test = $connections->testBotcake($page, null)['body'];
                     $counts[$test['status'] === 'ok' ? 'botcake_ok' : 'botcake_bad']++;
@@ -70,7 +72,7 @@ class ChatbotConnectionsCheck extends Command
         // Ang page na gateway lang (page ID at gateway token, walang Botcake token) ay nasa listahan din ng /chatbot/pages.
         $listed = array_map(fn ($p) => $settings->pageKey($p), $pages);
         foreach ($settings->pagesWith('botcake', ['page_id']) as $page) {
-            if (in_array($settings->pageKey($page), $listed, true)) continue;
+            if (in_array($settings->pageKey($page), $listed, true) || Company::ofPage($page) === null) continue;
             foreach (Gateways::ALL as $gw) {
                 if ($forbeast->on($gw)->token($page) === '') continue;
                 $lookups[$page] = [];
@@ -79,7 +81,8 @@ class ChatbotConnectionsCheck extends Command
         }
         // Pagkatapos ng lahat ng retest: ang doble ng page na nabasa na ng gateway ngayong run ay hindi na tumatawag sa Graph.
         foreach ($lookups as $page => $probed) {
-            Company::as(Company::ofPage((string) $page), function () use ($facebook, $page, $probed, $started, &$counts) {
+            if (($co = Company::ofPage((string) $page)) === null) continue; // spec 368c D9
+            Company::as($co, function () use ($facebook, $page, $probed, $started, &$counts) {
                 $this->facebookName($facebook, (string) $page, $probed, $started, $counts);
             });
         }

@@ -400,6 +400,7 @@ class AdGroups
     {
         // Spec 368b: the page's company picks the connection (its Meta Ads connections and app); nothing changes with one company.
         $co = \App\Support\Company::ofPage($page);
+        if ($co === null) return [null, false]; // spec 368c D9: a page with no company has no connection
         if ($co !== \App\Support\Company::current()) return \App\Support\Company::as($co, fn () => $this->metaToken($page));
         try {
             $connections = app(Connections::class);

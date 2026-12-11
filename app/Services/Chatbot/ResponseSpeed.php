@@ -629,7 +629,8 @@ class ResponseSpeed
      */
     private function refusedOff(string $date): ?int
     {
-        $n = (app(BotcakeChatGuard::class)->counts($date)['bot_off'] ?? 0) + (int) Cache::get('gateway-events:' . $date . ':bot_off', 0);
+        // Spec 368c #21: the current company's counts (HandleGatewayEvent and BotcakeChatGuard count per company).
+        $n = (app(BotcakeChatGuard::class)->counts($date)['bot_off'] ?? 0) + (int) Cache::get('gateway-events:' . $date . ':bot_off' . Company::cacheSuffix(), 0);
 
         return $n > 0 ? $n : null;
     }
