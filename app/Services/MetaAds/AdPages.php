@@ -10,22 +10,36 @@ use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 /**
- * Spec 368c amendment 2: the Facebook page of an ad row, and the rule of the ads upload.
+ * Spec 368c amendments 2 and 4: the Facebook page of an ad row.
  *
- * Every row of an ads upload must resolve to a page id: the file's "Page ID" when it has one, else the page id stored
- * for its ad (ad_catalog, then ad_campaign_creatives), else Meta's answer for that ad when the company has a Meta
- * connection. A page id that is not in the company's page list (the active botcake.page_id rows of /page-settings whose
- * page is the company's) is unresolved too. Unresolved rows are not saved; the upload log lists them with the reason.
- *
- * The company of a row is the run's company (Company::current(): the uploader's, or the sync's), never its page name.
+ * An upload row's page id is the file's "Page ID" when it has one, else the page id stored for its ad (ad_catalog, then
+ * ad_campaign_creatives), else Meta's answer for that ad when the company has a Meta connection; the sync reads it from
+ * Meta (Insights::pageId). Every ad row is saved (amendment 4: spend never disappears), with its page id and the run's
+ * company (Company::current(): the uploader's, or the company the sync runs for), never the page's. Its page_name is
+ * the page list's name when the page is in the company's page list (the active botcake.page_id rows of /page-settings
+ * whose page is the company's); otherwise the name of an earlier row of the same ad, otherwise "Page <page id>"
+ * (page_name is NOT NULL). Those pages are listed on the run's log as missing ("Page not in your page list: add it in
+ * page settings"). Once the page is added, the next sync renames its rows of the last 60 days (renameListed()).
  */
 class AdPages
 {
-    public const NO_PAGE_ID = 'no page id';
-    public const NOT_IN_LIST = 'page not in your page list';
+    /** The heading of the missing pages on the run log and the upload screen. */
+    public const MISSING = 'Page not in your page list: add it in page settings';
 
-    /** Rows of one upload listed on its log (the count is always whole). */
-    public const LIST_MAX = 200;
+    /** The page_name of a row whose page id is known but not in the page list, and that no earlier row names. */
+    public const PLACEHOLDER = 'Page %s';
+
+    /** The page_name of a row without any page id, that no earlier row names. */
+    public const NO_PAGE_ID_NAME = 'Page (no page id)';
+
+    /** Days of rows renamed when a page is added to the page list. */
+    public const RENAME_DAYS = 60;
+
+    /** Rows read per rename batch. */
+    public const RENAME_BATCH = 5000;
+
+    /** Cache key (per company) of the page ids of the page list at the last rename. */
+    public const RENAMED_KEY = 'meta_ads.ad_pages.renamed_list';
 
     /** Ads asked of Meta per upload at most (50 per call), so a file of unknown ads cannot keep the job on the API. */
     public const API_MAX = 1000;
@@ -112,13 +126,13 @@ class AdPages
     }
 
     /**
-     * Splits upload rows into the rows that resolve (each with its page_id set) and the unresolved ones.
-     * @return array{0: list<array>, 1: list<array{day: ?string, ad_id: string, page_name: ?string, page_id: ?string, reason: string}>}
+     * Upload rows with their page id found (file, stored, Meta) and their page name set (name()). Every row is kept.
+     * @return array{0: list<array>, 1: array<string, array{page_id: ?string, page_name: string, rows: int}>} the rows,
+     *         and the pages not in the page list ('' = no page id)
      */
     public function resolve(array $rows, ?string $co = null): array
     {
         $co ??= Company::current();
-        $list = self::pageList($co);
 
         $need = [];
         foreach ($rows as $i => $r) {
@@ -127,24 +141,145 @@ class AdPages
         }
         unset($need['']);
         if ($need) $this->lookUp(array_keys($need), $co);
-
-        $kept = $bad = [];
-        foreach ($rows as $r) {
+        foreach ($rows as $i => $r) {
             $ad = (string) ($r['ad_id'] ?? '');
-            $page = $r['page_id'] ?? null;
-            if ($page === null && ($this->known[$ad] ?? false) !== false) $page = $this->known[$ad];
-            if ($page !== null && isset($list[$page])) {
-                $r['page_id'] = $page;
-                $kept[] = $r;
-                continue;
-            }
-            $bad[] = [
-                'day' => $r['day'] ?? null, 'ad_id' => $ad, 'page_name' => isset($r['page_name']) ? (string) $r['page_name'] : null,
-                'page_id' => $page, 'reason' => $page === null ? self::NO_PAGE_ID : self::NOT_IN_LIST,
-            ];
+            if ($r['page_id'] === null && ($this->known[$ad] ?? false) !== false) $rows[$i]['page_id'] = $this->known[$ad];
         }
 
-        return [$kept, $bad];
+        return self::name($rows, $co);
+    }
+
+    /**
+     * Sets each row's page_name: the page list's name for a page of the company's list; otherwise the name of an earlier
+     * row of the same ad (the company's rows), otherwise the placeholder. Rows keep their page_id (cleaned).
+     * @return array{0: list<array>, 1: array<string, array{page_id: ?string, page_name: string, rows: int}>} the rows,
+     *         and the pages not in the page list, by page id ('' = no page id)
+     */
+    public static function name(array $rows, ?string $co = null): array
+    {
+        $co ??= Company::current();
+        $list = self::pageList($co);
+
+        $borrow = [];
+        foreach ($rows as $i => $r) {
+            $rows[$i]['page_id'] = self::clean($r['page_id'] ?? null);
+            if ($rows[$i]['page_id'] === null || !isset($list[$rows[$i]['page_id']])) $borrow[(string) ($r['ad_id'] ?? '')] = true;
+        }
+        unset($borrow['']);
+        $earlier = $borrow ? self::earlierNames(array_keys($borrow), $co) : [];
+
+        $missing = [];
+        foreach ($rows as $i => $r) {
+            $page = $r['page_id'];
+            if ($page !== null && isset($list[$page])) {
+                $rows[$i]['page_name'] = $list[$page];
+                continue;
+            }
+            $name = $earlier[(string) ($r['ad_id'] ?? '')] ?? ($page === null ? self::NO_PAGE_ID_NAME : sprintf(self::PLACEHOLDER, $page));
+            $rows[$i]['page_name'] = mb_substr($name, 0, 255);
+            $key = $page ?? '';
+            $missing[$key] ??= ['page_id' => $page, 'page_name' => $rows[$i]['page_name'], 'rows' => 0];
+            $missing[$key]['rows']++;
+        }
+
+        return [array_values($rows), $missing];
+    }
+
+    /** Adds one run's missing pages to another's (by page id). */
+    public static function addMissing(array $into, array $more): array
+    {
+        foreach ($more as $key => $m) {
+            $into[$key] ??= ['page_id' => $m['page_id'], 'page_name' => $m['page_name'], 'rows' => 0];
+            $into[$key]['rows'] += $m['rows'];
+        }
+
+        return $into;
+    }
+
+    /** @return list<string> one line per missing page, for a run log ("Page not in your page list: …: page 8, 3 rows"). */
+    public static function lines(array $missing): array
+    {
+        $out = [];
+        foreach ($missing as $m) {
+            $what = $m['page_id'] === null ? 'no page id' : 'page ' . $m['page_id'];
+            $out[] = self::MISSING . ': ' . $what . ' (saved as "' . $m['page_name'] . '"), ' . $m['rows'] . ($m['rows'] === 1 ? ' row' : ' rows');
+        }
+
+        return $out;
+    }
+
+    /**
+     * ad id => page_name of the latest earlier report row of the ad, among the company's rows (by host_scope once the
+     * column is there; before it, by page name as 368b did). Read in chunks of 500 ad ids (ad_id is indexed).
+     */
+    private static function earlierNames(array $adIds, string $co): array
+    {
+        if (!Schema::hasTable('ads_manager_reports')) return [];
+        $out = [];
+        foreach (array_chunk($adIds, 500) as $chunk) {
+            $q = DB::table('ads_manager_reports')->whereIn('ad_id', $chunk)->whereNotNull('page_name')->orderBy('day');
+            if (!Company::single()) {
+                self::has('ads_manager_reports', 'host_scope') ? Company::scopeHost($q, 'host_scope', $co) : Company::scope($q, 'page_name', $co);
+            }
+            $out += $q->pluck('page_name', 'ad_id')->all();
+        }
+
+        return array_filter(array_map('strval', $out), fn ($n) => trim($n) !== '');
+    }
+
+    /**
+     * Amendment 4: after a page is added to the company's page list, the company's rows of its page id from the last 60
+     * days take the list's name (ads_manager_reports, and the ad_catalog / ad_campaign_creatives rows of those ads). Only
+     * the page ids that were not in the list at the last rename (a cache key per company; all of them the first time),
+     * so renaming a page in page settings does not rewrite its rows. Read one day at a time (the day-first unique key)
+     * in batches of 5,000 rows by id; updated_at is not touched (spec 280: it is the time the numbers changed).
+     * @return int report rows renamed
+     */
+    public static function renameListed(?string $co = null, ?int $days = null): int
+    {
+        $co ??= Company::current();
+        if (!self::has('ads_manager_reports', 'page_id')) return 0;
+        $list = self::pageList($co);
+        $key = self::RENAMED_KEY . Company::cacheSuffix($co);
+        $before = \Illuminate\Support\Facades\Cache::get($key);
+        $added = is_array($before) ? array_diff_key($list, array_flip($before)) : $list;
+        $renamed = 0;
+        if ($added) {
+            $ids = array_map('strval', array_keys($added));
+            $host = !Company::single() && self::has('ads_manager_reports', 'host_scope');
+            $today = now('Asia/Manila')->startOfDay();
+            for ($d = $today->copy()->subDays($days ?? self::RENAME_DAYS); $d->lte($today); $d->addDay()) {
+                $last = 0;
+                do {
+                    $q = DB::table('ads_manager_reports')->where('day', $d->toDateString())->whereIn('page_id', $ids)
+                        ->where('id', '>', $last)->orderBy('id')->limit(self::RENAME_BATCH);
+                    if ($host) Company::scopeHost($q, 'host_scope', $co);
+                    $rows = $q->get(['id', 'ad_id', 'page_id', 'page_name']);
+                    $byName = [];
+                    foreach ($rows as $r) {
+                        $last = (int) $r->id;
+                        $name = $added[(string) $r->page_id] ?? null;
+                        if ($name === null || $r->page_name === $name) continue;
+                        $byName[$name]['ids'][] = (int) $r->id;
+                        $byName[$name]['ads'][(string) $r->ad_id] = true;
+                    }
+                    foreach ($byName as $name => $b) {
+                        foreach (array_chunk($b['ids'], 1000) as $chunk) $renamed += DB::table('ads_manager_reports')->whereIn('id', $chunk)->update(['page_name' => $name]);
+                        foreach (['ad_catalog', 'ad_campaign_creatives'] as $t) {
+                            if (!Schema::hasTable($t)) continue;
+                            foreach (array_chunk(array_map('strval', array_keys($b['ads'])), 1000) as $chunk) {
+                                $u = DB::table($t)->whereIn('ad_id', $chunk)->where(fn ($w) => $w->whereNull('page_name')->orWhere('page_name', '<>', $name));
+                                if ($host && self::has($t, 'host_scope')) Company::scopeHost($u, 'host_scope', $co);
+                                $u->update(['page_name' => $name]);
+                            }
+                        }
+                    }
+                } while ($rows->count() === self::RENAME_BATCH);
+            }
+        }
+        \Illuminate\Support\Facades\Cache::forever($key, array_map('strval', array_keys($list)));
+
+        return $renamed;
     }
 
     /** The stored page ids of these ads, then Meta's for the rest (when the company has a Meta connection). */

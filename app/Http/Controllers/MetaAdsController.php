@@ -272,7 +272,7 @@ class MetaAdsController extends Controller
 
         $problems = [];
         // Runs before spec 288 joined their lines with "; ".
-        foreach (preg_split('/\n|; (?=act_\d+:|No page name)/', (string) $log->error_message, -1, PREG_SPLIT_NO_EMPTY) as $line) {
+        foreach (preg_split('/\n|; (?=act_\d+:|No page name|Page not in your page list)/', (string) $log->error_message, -1, PREG_SPLIT_NO_EMPTY) as $line) {
             $line = trim($line);
             if ($line === '') continue;
             if (preg_match('/^act_(\d+): (.*)$/s', $line, $m)) {

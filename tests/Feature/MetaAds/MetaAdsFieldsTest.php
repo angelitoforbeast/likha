@@ -42,7 +42,7 @@ class MetaAdsFieldsTest extends MetaAdsTestCase
         $this->assertStringContainsString('effective_object_story_id', $adsQuery);
     }
 
-    public function test_S_173_4_an_unknown_page_takes_the_earlier_upload_name_else_the_row_is_skipped_and_listed_on_the_run_log(): void
+    public function test_S_173_4_an_unknown_page_takes_the_earlier_upload_name_else_page_and_its_id_and_is_listed_on_the_run_log(): void
     {
         $this->pageSetting('Old Page', '666', false); // naka-replace na: hindi binibilang
         DB::table('ads_manager_reports')->insert(['day' => '2026-10-20', 'ad_id' => 'a3', 'page_name' => 'From Upload', 'created_at' => now(), 'updated_at' => now()]);
@@ -52,10 +52,12 @@ class MetaAdsFieldsTest extends MetaAdsTestCase
             'a4' => ['creative' => ['object_story_spec' => ['page_id' => null], 'actor_id' => '666']],
         ]);
 
+        // Spec 368c amendment 4: no row is skipped; a page with no earlier name is saved as "Page <page id>".
         $this->assertSame('From Upload', DB::table('ads_manager_reports')->where('day', self::DAY)->where('ad_id', 'a3')->value('page_name'));
-        $this->assertFalse(DB::table('ads_manager_reports')->where('ad_id', 'a4')->exists());
-        $this->assertSame(1, (int) $log->skipped);
-        $this->assertStringContainsString('ad a4 (page 666)', (string) $log->error_message);
+        $this->assertSame('Page 666', DB::table('ads_manager_reports')->where('ad_id', 'a4')->value('page_name'));
+        $this->assertSame(0, (int) $log->skipped);
+        $this->assertStringContainsString('Page not in your page list: add it in page settings: page 555 (saved as "From Upload"), 1 row', (string) $log->error_message);
+        $this->assertStringContainsString('Page not in your page list: add it in page settings: page 666 (saved as "Page 666"), 1 row', (string) $log->error_message);
         $this->assertSame('done', $log->status);
     }
 

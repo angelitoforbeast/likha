@@ -64,7 +64,7 @@ class MetaAdsCompanyTest extends MetaAdsTestCase
         $this->assertNotNull(Company::as('likha', fn () => $c->find($ref)));
     }
 
-    public function test_S_368b_3_a_sync_for_one_company_reads_its_accounts_and_writes_only_its_pages(): void
+    public function test_S_368b_3_a_sync_for_one_company_reads_its_accounts_and_writes_every_row_as_its_own(): void
     {
         $this->twoCompanyConnections();
         Company::as('incepxion', function () {
@@ -76,33 +76,37 @@ class MetaAdsCompanyTest extends MetaAdsTestCase
             'created_at' => now(), 'updated_at' => now()]);
         $this->fakeGraph(
             insights: ['111' => [self::insight('111', 'a1', self::DAY, 999)], '222' => [self::insight('222', 'i1', self::DAY, 50), self::insight('222', 'x1', self::DAY, 70)]],
-            // x1 is an ad of Likha's page p1 run from Incepxion's account: skipped, never written as Incepxion's row.
+            // x1 is an ad of Likha's page p1 run from Incepxion's account: saved as Incepxion's row (spec 368c amendment 4:
+            // no ad row is dropped), under "Page p1", never under Likha's page name, and listed as not in the page list.
             ads: ['111' => [self::adDetail('a1')], '222' => [self::adDetail('i1', ['creative' => ['object_story_spec' => ['page_id' => 'p2']]]), self::adDetail('x1')]],
         );
 
         $log = Company::as('incepxion', fn () => app(Sync::class)->run(Sync::startLog(self::DAY, self::DAY, null), self::DAY, self::DAY));
 
-        $this->assertSame(['a1' => 'Page P1', 'i1' => 'Page I1'], DB::table('ads_manager_reports')->orderBy('ad_id')->pluck('page_name', 'ad_id')->all());
+        $this->assertSame(['a1' => 'Page P1', 'i1' => 'Page I1', 'x1' => 'Page p1'], DB::table('ads_manager_reports')->orderBy('ad_id')->pluck('page_name', 'ad_id')->all());
         $this->assertSame(80.0, (float) DB::table('ads_manager_reports')->where('ad_id', 'a1')->value('amount_spent_php'));
         $this->assertSame([self::TOKEN_BEN], array_values(array_unique(array_column(array_filter($this->graphRequests, fn ($r) => str_contains($r['path'], 'insights')), 'token'))),
             'only Incepxion\'s connection is asked');
-        $this->assertSame(1, (int) $log->fresh()->inserted);
-        $this->assertSame(1, (int) $log->fresh()->skipped);
-        $this->assertNull(DB::table('ad_campaign_creatives')->where('ad_id', 'x1')->first());
+        $this->assertSame(2, (int) $log->fresh()->inserted);
+        $this->assertSame(0, (int) $log->fresh()->skipped);
+        $this->assertSame('Page p1', DB::table('ad_campaign_creatives')->where('ad_id', 'x1')->value('page_name'));
+        $this->assertStringContainsString('Page not in your page list: add it in page settings: page p1', (string) $log->fresh()->error_message);
     }
 
-    public function test_S_368b_3_an_upload_writes_only_the_uploaders_company_pages(): void
+    public function test_S_368b_3_a_sync_import_writes_every_row_as_the_runs_company_named_from_its_own_page_list(): void
     {
+        // Spec 368c amendment 4 replaces "only the company's pages": every row is written, as the run's company; a page
+        // of another company keeps no name of that company ("Page p2").
         $this->companyPages(['Page P1' => 'likha', 'Page I1' => 'incepxion']);
         $rows = [
-            ['day' => self::DAY, 'ad_id' => 'a1', 'page_name' => 'Page P1', 'amount_spent_php' => 10],
-            ['day' => self::DAY, 'ad_id' => 'i1', 'page_name' => 'Page I1', 'amount_spent_php' => 20],
+            ['day' => self::DAY, 'ad_id' => 'a1', 'page_id' => 'p1', 'amount_spent_php' => 10],
+            ['day' => self::DAY, 'ad_id' => 'i1', 'page_id' => 'p2', 'amount_spent_php' => 20],
         ];
 
-        $res = Company::as('likha', fn () => (new ProcessAdsManagerReportsUpload(''))->importRows($rows));
+        $res = Company::as('likha', fn () => (new ProcessAdsManagerReportsUpload(''))->importRows(\App\Services\MetaAds\AdPages::name($rows)[0]));
 
-        $this->assertSame([1, 1], [$res['inserted'], $res['skipped']]);
-        $this->assertSame(['a1'], DB::table('ads_manager_reports')->pluck('ad_id')->all());
+        $this->assertSame([2, 0], [$res['inserted'], $res['skipped']]);
+        $this->assertSame(['a1' => 'Page P1', 'i1' => 'Page p2'], DB::table('ads_manager_reports')->orderBy('ad_id')->pluck('page_name', 'ad_id')->all());
     }
 
     public function test_S_368b_3_the_hourly_run_of_one_company_keeps_the_other_companys_hourly_rows(): void

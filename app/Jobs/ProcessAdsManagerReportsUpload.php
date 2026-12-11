@@ -51,11 +51,10 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
     private bool $fromSync = false;
 
     /**
-     * Spec 368c amendment 2: the upload rows that did not resolve to a page id of the company's page list (not saved):
-     * [day, ad_id, page_name, page_id, reason], the first AdPages::LIST_MAX of them, and their count.
+     * Spec 368c amendment 4: the pages of this upload that are not in the company's page list (their rows are saved,
+     * under a borrowed name or "Page <page id>"): page id ('' = none) => [page_id, page_name, rows].
      */
-    private array $unresolved = [];
-    private int $unresolvedCount = 0;
+    private array $missingPages = [];
     private ?\App\Services\MetaAds\AdPages $adPages = null;
 
     /** Spec 352: whether ad_catalog has ad_created_day (read once per job). */
@@ -193,7 +192,6 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     'inserted'          => $this->inserted,
                     'updated'           => $this->updated,
                     'skipped'           => $this->skipped,
-                    'error_rows'        => $this->unresolvedCount, // spec 368c amendment 2: rows not saved (no page id)
                     'protected_details' => $this->details(),
                     'finished_at'       => now(),
                 ]);
@@ -214,7 +212,6 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     'inserted'          => $this->inserted,
                     'updated'           => $this->updated,
                     'skipped'           => $this->skipped,
-                    'error_rows'        => $this->unresolvedCount,
                     'protected_details' => $this->details(),
                     'finished_at'       => now(),
                 ]);
@@ -239,14 +236,14 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
     }
 
     /**
-     * upload_logs.protected_details: column => count of protected updates (as before), plus, under "unresolved" (spec
-     * 368c amendment 2), the rows that were not saved for want of a page id of the company's page list. The screen counts
-     * only the numeric entries as protections.
+     * upload_logs.protected_details: column => count of protected updates (as before), plus, under "missing_pages" (spec
+     * 368c amendment 4), the pages of the file that are not in the company's page list, with their row counts (the rows
+     * are saved). The screen counts only the numeric entries as protections.
      */
     private function details(): ?array
     {
         $out = $this->protectedByField;
-        if ($this->unresolvedCount > 0) $out['unresolved'] = ['count' => $this->unresolvedCount, 'rows' => $this->unresolved];
+        if ($this->missingPages) $out['missing_pages'] = array_values($this->missingPages);
 
         return $out ?: null;
     }
@@ -688,24 +685,18 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
 
     private function upsertChunk(array $rows): void
     {
+        // Spec 368c amendments 2 and 4: every row is saved, as the run's company (the uploader's, or the company the sync
+        // runs for), never by its page. An upload row gets its page id (file, stored, Meta) and its page name (the page
+        // list's, else an earlier row's, else "Page <page id>"); the sync's rows come named (Sync::withPageNames). The
+        // pages not in the company's page list are listed on the log.
         $co = \App\Support\Company::current();
-        if ($this->fromSync) {
-            // Spec 368b: the sync writes only the rows of its company's pages (the company it runs for); another company's
-            // page is skipped. One company on the server: every row is kept.
-            $kept = array_values(array_filter($rows, fn ($r) => \App\Support\Company::ofPage(isset($r['page_name']) ? (string) $r['page_name'] : null) === $co));
-            $this->skipped += count($rows) - count($kept);
-        } else {
-            // Spec 368c amendment 2: every upload row must resolve to a page id of the uploader's company's page list (the
-            // file's Page ID, else the ad's stored page id, else Meta's). The others are not saved; the log lists them.
+        if (!$this->fromSync) {
             $this->adPages ??= new \App\Services\MetaAds\AdPages(app(\App\Services\MetaAds\Graph::class), app(\App\Services\MetaAds\Connections::class));
-            [$kept, $bad] = $this->adPages->resolve($rows, $co);
-            $this->unresolvedCount += count($bad);
-            $this->skipped += count($bad);
-            foreach ($bad as $b) if (count($this->unresolved) < \App\Services\MetaAds\AdPages::LIST_MAX) $this->unresolved[] = $b;
+            [$rows, $missing] = $this->adPages->resolve($rows, $co);
+            $this->missingPages = \App\Services\MetaAds\AdPages::addMissing($this->missingPages, $missing);
         }
         // The reads and writes below are by these rows' (day, ad_id), in this table and in ad_campaign_creatives /
-        // ad_catalog; new rows carry the run's company and the row's page id (amendment 2).
-        $rows = $kept;
+        // ad_catalog; new rows carry the run's company and the row's page id.
         if (!$rows) return;
         $checkHost = !\App\Support\Company::single() && \App\Services\MetaAds\AdPages::has('ads_manager_reports', 'host_scope');
 

@@ -265,7 +265,7 @@ class Sync
         self::progress($log->id, $progress);
         $selected = array_flip($selected);
         $tot      = ['processed' => 0, 'inserted' => 0, 'updated' => 0, 'skipped' => 0, 'protected' => []];
-        $noPage   = []; // ad id => page id ng mga row na nilaktawan dahil walang page_name
+        $missing  = []; // spec 368c amendment 4: the pages not in the page list (their rows are saved): page id => [page_id, page_name, rows]
         $refused  = []; // ang mga row na tinanggihan dahil may numerong bumaba (DataHealth)
         // Spec 352: the ads created in the sync's days, listed once per account (only once ad_catalog can keep the day).
         $withCreated = CreatedDay::enabled();
@@ -286,7 +286,7 @@ class Sync
                 self::progress($log->id, $progress);
 
                 $adCache = [];
-                $missing = [];
+                $noData  = [];
                 $error   = null;
                 $expired = false;
                 $created = $withCreated ? $this->createdAds($accId, $from, $to, $token) : [];
@@ -296,8 +296,8 @@ class Sync
                         $rows = $this->withPageNames($this->insights->dayRows($accId, $day, $token, $adCache));
                         $res  = $importer->importRows($rows['rows']);
                         $tot['processed'] += count($rows['rows']);
-                        $tot['skipped']   += count($rows['skipped']) + $res['skipped'];
-                        $noPage += $rows['skipped'];
+                        $tot['skipped']   += $res['skipped'];
+                        $missing = AdPages::addMissing($missing, $rows['missing']);
                         $tot['inserted']  += $res['inserted'];
                         $tot['updated']   += $res['updated'];
                         foreach ($res['protected'] as $f => $n) $tot['protected'][$f] = ($tot['protected'][$f] ?? 0) + $n;
@@ -315,25 +315,25 @@ class Sync
                         }
                         if ($e->transient()) {
                             // Already tried again and as an async job: this day stays without data, the next day may work.
-                            $missing[] = $day;
+                            $noData[] = $day;
                             $error = $e->getMessage();
                             continue;
                         }
                         // A rate limit (after its waits), a block or a permanent error (400, permission) would answer the
                         // same for the other days, so they are not asked and are named as without data.
-                        $missing = array_merge($missing, array_slice($days, $i));
+                        $noData = array_merge($noData, array_slice($days, $i));
                         $error = $e->rateLimited() ? 'rate limited, skipped' : $e->getMessage();
                         break;
                     } catch (Throwable $e) {
                         Log::error('MetaAds sync: account day failed', ['account' => $accId, 'day' => $day, 'error' => Graph::clean($e->getMessage())]);
-                        $missing[] = $day;
+                        $noData[] = $day;
                         $error = 'failed';
                     }
                 }
                 if ($created) $this->storeCreated($accId, $created);
                 if ($expired) break; // the account may still be read through another connection, as before
 
-                if ($missing) $accLines[$accId] = self::accountLine($accId, $missing, $days, (string) $error);
+                if ($noData) $accLines[$accId] = self::accountLine($accId, $noData, $days, (string) $error);
                 else unset($accLines[$accId]); // read in full through this connection after another one failed
                 $progress['accounts_done'] = min($progress['accounts_total'], $progress['accounts_done'] + 1);
                 self::progress($log->id, $progress);
@@ -350,11 +350,17 @@ class Sync
             'updated'           => $tot['updated'],
             'skipped'           => $tot['skipped'],
             'protected_details' => $tot['protected'] ?: null,
-            // One line per account (or per Facebook page for the skipped ads), so a long run reads as a short list.
-            'error_message'     => ($problems || $noPage) ? mb_substr(implode("\n", array_merge($problems, self::noPageLines($noPage))), 0, 2000) : null,
+            // One line per account (or per Facebook page not in the page list), so a long run reads as a short list.
+            'error_message'     => ($problems || $missing) ? mb_substr(implode("\n", array_merge($problems, AdPages::lines($missing))), 0, 2000) : null,
             'finished_at'       => now(),
         ]);
         DataHealth::recordRefusals($log, 'sync', $refused);
+        // Spec 368c amendment 4: a page added to the page list since the last run gives its rows of the last 60 days its name.
+        try {
+            AdPages::renameListed();
+        } catch (Throwable $e) {
+            Log::warning('MetaAds sync: page rename failed', ['error' => Graph::clean($e->getMessage())]);
+        }
         if ($tot['inserted'] + $tot['updated'] > 0) {
             \App\Http\Controllers\OwnerPrivateController::bumpCacheVersion();
             // Spec 326: the days of this sync are read again by item-summary, the others stay kept.
@@ -422,20 +428,6 @@ class Sync
         return "act_{$accId}: no data for {$when} ({$error})";
     }
 
-    /** @param array<string, string> $noPage ad id => page id @return list<string> one line per Facebook page */
-    private static function noPageLines(array $noPage): array
-    {
-        $byPage = [];
-        foreach ($noPage as $ad => $page) $byPage[$page][] = (string) $ad;
-        $out = [];
-        foreach ($byPage as $page => $ads) {
-            $out[] = 'No page name, skipped: ' . (count($ads) === 1 ? "ad {$ads[0]} (page {$page})"
-                : count($ads) . " ads of page {$page} (" . implode(', ', array_slice($ads, 0, 3)) . (count($ads) > 3 ? ', …' : '') . ')');
-        }
-
-        return $out;
-    }
-
     public const PROGRESS_KEY = 'meta_ads.sync.progress.';
 
     /**
@@ -470,31 +462,16 @@ class Sync
     }
 
     /**
-     * Ang row na walang page_name (walang Likha page na may ganitong Facebook page ID) ay kumukuha ng page_name ng dating
-     * row ng parehong ad; kung wala, laktaw (page_name ay NOT NULL sa ads_manager_reports), at nakalista sa run log para
-     * maayos (hal. idagdag ang botcake.page_id sa /page-settings). @return array{rows: array, skipped: array<string, string>} (skipped: ad id => page id)
+     * Spec 368c amendment 4: every row is kept (spend never disappears). A row of a page in the company's page list has
+     * that page's name (Insights::map); any other row takes the name of an earlier row of the same ad, else "Page <page
+     * id>", and its page is listed on the run log (AdPages::name). @return array{rows: array, missing: array}
      */
     private function withPageNames(array $rows): array
     {
-        $missing = array_values(array_unique(array_map(fn ($r) => $r['ad_id'], array_filter($rows, fn ($r) => empty($r['page_name'])))));
-        $known = [];
-        foreach (array_chunk($missing, 500) as $chunk) {
-            // Spec 368b: only a page of the company the sync runs for (another company's ad keeps no page and is skipped).
-            $known += \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')->whereIn('ad_id', $chunk)->whereNotNull('page_name')
-                ->orderBy('day')->pluck('page_name', 'ad_id')->all();
-        }
+        [$rows, $missing] = AdPages::name($rows);
 
-        $out = $skipped = [];
-        foreach ($rows as $r) {
-            $pageId = $r['page_id'] ?? null; // spec 368c amendment 2: kept on the row (a column now)
-            if (empty($r['page_name'])) $r['page_name'] = $known[$r['ad_id']] ?? null;
-            if (empty($r['page_name'])) { $skipped[(string) $r['ad_id']] = (string) ($pageId ?? 'unknown'); continue; }
-            $out[] = $r;
-        }
-
-        return ['rows' => $out, 'skipped' => $skipped];
+        return ['rows' => $rows, 'missing' => $missing];
     }
-
     private static function setting(string $key): ?string
     {
         try {

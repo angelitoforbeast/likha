@@ -280,8 +280,8 @@ class Insights
 
     /**
      * Spec 352: the ad_catalog rows of created ads (createdAds()): ids, names, the account, the Likha page by the
-     * pageNames() rule and the Manila creation day. An ad whose page is not a Likha page is left out, as the sync leaves
-     * out its report rows. Names are cut to their columns.
+     * pageNames() rule and the Manila creation day. An ad whose page is not in the company's page list is kept, named as
+     * its report rows are (spec 368c amendment 4: AdPages::name). Names are cut to their columns.
      * @param array<string, array> $ads
      * @return list<array<string, ?string>>
      */
@@ -293,7 +293,7 @@ class Insights
         foreach ($ads as $id => $ad) {
             $day  = CreatedDay::day($ad['created_time'] ?? null);
             $page = $pages[(string) self::pageId($ad)] ?? null;
-            if ($day === null || $page === null) continue;
+            if ($day === null) continue; // spec 368c amendment 4: an ad of a page not in the page list is kept (named below)
             $cr  = $ad['creative'] ?? [];
             $oss = $cr['object_story_spec'] ?? [];
             $out[] = [
@@ -302,7 +302,7 @@ class Insights
                 'ad_set_name'    => $cut($ad['adset']['name'] ?? null, 255),
                 'campaign_id'    => $cut($ad['campaign']['id'] ?? null, 191),
                 'campaign_name'  => $cut($ad['campaign']['name'] ?? null, 255),
-                'page_name'      => mb_substr($page, 0, 255),
+                'page_name'      => $page === null ? null : mb_substr($page, 0, 255),
                 'page_id'        => self::pageId($ad), // spec 368c amendment 2
                 // The catalog's ad name is the headline, as the upload writes it.
                 'ad_name'        => $cut($cr['title'] ?? ($oss['link_data']['name'] ?? ($oss['video_data']['title'] ?? null)), 500),
@@ -311,7 +311,8 @@ class Insights
             ];
         }
 
-        return $out;
+        // Spec 368c amendment 4: a page not in the page list takes an earlier row's name or "Page <page id>".
+        return $out ? AdPages::name($out)[0] : $out;
     }
 
     /** ad id => detalye, 50 kada tawag. */
@@ -340,8 +341,8 @@ class Insights
         if (!$ads || !Schema::hasTable('page_settings')) return [];
         $map = BotcakeChat::pageMap();
         $out = [];
-        // Spec 368b: only the pages of the company the work runs for; another company's page counts as not a Likha page
-        // here, so its rows are skipped (never written for this company). One company: every page is its own.
+        // Spec 368b: only the pages of the company the work runs for; another company's page is not in this list (spec 368c
+        // amendment 4: its rows are still saved for the run's company, named by AdPages::name). One company: every page.
         $co = \App\Support\Company::current();
         foreach ($ads as $ad) {
             $id = self::pageId($ad);
