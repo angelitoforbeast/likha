@@ -36,7 +36,8 @@ class NoCompanyScreenTest extends JntCompanyTestCase
     public function test_D9_the_owner_sees_the_rows_with_no_company(): void
     {
         $this->signIn('likha');
-        $r = $this->get('/owner/no-company')->assertOk()->assertSee('Two or more companies are active on this server');
+        $r = $this->get('/owner/no-company')->assertOk()->assertSee('Two or more companies are active on this server')
+            ->assertSee('J&amp;T senders with no page mapping (rows still belong to the uploading company)', false);
 
         $this->assertSame([
             ['page_id' => '111', 'page' => null, 'why' => 'No page mapping', 'rows' => 2, 'last_seen' => '2026-12-05 10:00:00'],

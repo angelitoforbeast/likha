@@ -59,4 +59,23 @@ class MigrationsTest extends TestCase
         $this->assertFalse(Schema::hasColumn('macro_output', 'host_scope'), 'macro_output is not altered');
         $this->assertFalse(Schema::hasColumn('macro_output', 'page_id'), 'macro_output is not altered');
     }
+
+    /** Reviewer's answer 1: 369410 writes nothing into existing rows; they keep NULL (= the server's company). */
+    public function test_369410_leaves_existing_rows_null(): void
+    {
+        config(['company.default' => 'likha', 'company.rows' => true]);
+        $migrator = app('migrator');
+        if (!$migrator->repositoryExists()) $migrator->getRepository()->createRepository();
+        foreach (['2026_02_03_235405_create_sender_addresses_table', '2026_05_04_000001_create_page_item_settings_log_table'] as $name) {
+            $migrator->run([base_path('database/migrations/' . $name . '.php')]);
+        }
+        $id = DB::table('sender_addresses')->insertGetId(['jnt_sender_phone' => '0917', 'created_at' => now(), 'updated_at' => now()]);
+
+        $m = require base_path('database/migrations/2026_12_11_369410_add_host_scope_to_jnt_ads_gpt_tables.php');
+        $m->up();
+        $m->up();
+
+        $this->assertTrue(Schema::hasColumn('sender_addresses', 'host_scope'));
+        $this->assertNull(DB::table('sender_addresses')->where('id', $id)->value('host_scope'));
+    }
 }

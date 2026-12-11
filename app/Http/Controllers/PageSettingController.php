@@ -51,24 +51,35 @@ class PageSettingController extends Controller
 
     /**
      * Spec 368c: a per-page action on another company's page is 404 (Company::ensurePage). The "for all pages" row is the
-     * company's own allPage() only. $adding: a page with no company yet ("+ Page", its first cells) is allowed (with two or
-     * more active companies for the owner only, D9: staff 404); a page of
-     * another company is still 404. One company: every page is the server's; nothing is read.
+     * company's own allPage() only. $adding: a page with no company yet ("+ Page", its first cells) is allowed. With two or
+     * more active companies (D9, reviewer's answer 2) the owner saves on it as it is, and staff tag it with their own
+     * company on the first save, as the chatbot "+ Page" does (#24): the company to tag is returned (tagPage() after the
+     * input checks). A page of another company is still 404. One company: every page is the server's; nothing is read.
      */
-    private function ensurePage(string $page, bool $adding = false): void
+    private function ensurePage(string $page, bool $adding = false): ?string
     {
         $key = mb_strtolower(trim($page));
-        if ($key === '' || Company::single()) return; // the input check answers a blank page
+        if ($key === '' || Company::single()) return null; // the input check answers a blank page
         if (in_array($key, array_map('mb_strtolower', Company::allPages()), true)) {
             if ($key !== mb_strtolower(Company::allPage())) abort(404);
-            return;
+            return null;
         }
         if ($adding && Company::ofPage($page) === null) {
-            // Spec 368c D9 (merge): with two or more active companies a page with no company is the owner's only; staff 404.
-            if (Company::hidesUnowned() && !\App\Support\CompanyNoOwner::isOwner(\Illuminate\Support\Facades\Auth::user())) abort(404);
-            return;
+            if (!Company::hidesUnowned() || \App\Support\CompanyNoOwner::isOwner(Auth::user())) return null;
+            if (Company::tagOf($page) !== null) abort(404); // a row of a company not active here: not staff's to take
+
+            return Company::current();
         }
         Company::ensurePage($page);
+
+        return null;
+    }
+
+    /** Spec 368c (reviewer's answer 2): the company row of a new page, written by its first save in Page Settings. */
+    private function tagPage(string $page, ?string $co): void
+    {
+        if ($co === null) return;
+        $this->settings->set($page, Company::PROVIDER, Company::KEY, $co, false, Auth::id(), true);
     }
 
     /** Ang grid: isang row kada page, isang column kada provider + key. Ang JS ang nag-e-edit at nagpo-poll. */
@@ -210,7 +221,7 @@ class PageSettingController extends Controller
         $provider = strtolower(trim((string) $request->input('provider', '')));
         $key      = strtolower(trim((string) $request->input('key', '')));
         $value    = trim((string) $request->input('value', ''));
-        $this->ensurePage($page, true);
+        $tag = $this->ensurePage($page, true);
 
         $errors = $this->settings->validate($page, $provider, $key, 'x');
         if ($errors && !isset($errors['value'])) {
@@ -265,6 +276,7 @@ class PageSettingController extends Controller
             return response()->json(['error' => \App\Services\ChatbotFields::COPY_ERROR], 422);
         }
 
+        $this->tagPage($page, $tag);
         $res = $this->settings->set($page, $provider, $key, $value, $secret, Auth::id());
         $out = ['status' => $res['status'], 'cell' => $grid->cell($res['setting'])];
 
@@ -398,7 +410,7 @@ class PageSettingController extends Controller
         $provider = (string) $request->input('provider', '');
         $key      = (string) $request->input('key', '');
         $value    = (string) $request->input('value', '');
-        $this->ensurePage($page, true);
+        $tag = $this->ensurePage($page, true);
 
         $errors = $this->settings->validate($page, $provider, $key, $value);
         if ($errors) {
@@ -410,6 +422,7 @@ class PageSettingController extends Controller
             return back()->withErrors(['value' => \App\Services\ChatbotFields::COPY_ERROR])->withInput($request->except('value'));
         }
 
+        $this->tagPage($page, $tag);
         $res = $this->settings->set($page, $provider, $key, $value, $request->boolean('is_secret'), Auth::id());
 
         $label = ['created' => 'Added', 'replaced' => 'Replaced', 'unchanged' => 'No change (same value)'][$res['status']];

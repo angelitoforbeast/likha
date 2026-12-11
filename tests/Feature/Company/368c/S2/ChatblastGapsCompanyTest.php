@@ -206,22 +206,34 @@ class ChatblastGapsCompanyTest extends ChatblastTestCase
         $this->postJson($p . '/cell', ['page_name' => 'Shop N', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5501'])->assertOk();
     }
 
-    public function test_368c_D9_a_page_with_no_company_is_saved_by_the_owner_only(): void
+    public function test_368c_D9_a_new_page_saved_by_staff_gets_their_company(): void
     {
         $this->twoCompanies();
         $p = '/chatblast/page-settings';
+        $tag = fn (string $page) => PageSetting::where('page_name', $page)->where('provider', Company::PROVIDER)->where('key', Company::KEY)->where('active', true)->value('value');
 
-        // Staff (here incepxion's CEO, not the server company's owner): a page with no company is 404 on cell and store.
+        // Staff (here incepxion's CEO, not the server company's owner). A save that fails its input check tags nothing.
         $this->signIn('incepxion', 'i@example.test');
-        $this->postJson($p . '/cell', ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5501'])->assertNotFound();
-        $this->post($p, ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5501'])->assertNotFound();
+        $this->postJson($p . '/cell', ['page_name' => 'Shop M', 'provider' => '', 'key' => 'flow.shipping', 'value' => '5501'])->assertStatus(422);
         $this->assertFalse(PageSetting::where('page_name', 'Shop M')->exists());
-        $this->postJson($p . '/cell', ['page_name' => 'Shop I', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5502'])->assertOk();
 
-        // The owner (a CEO of the server's own company): allowed.
-        $this->signIn('likha', 'l@example.test');
+        // Reviewer's answer 2: the first save of a page with no company tags it with the saving user's company, as "+ Page" does.
         $this->postJson($p . '/cell', ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5501'])->assertOk();
-        $this->assertTrue(PageSetting::where('page_name', 'Shop M')->exists());
+        $this->assertSame('incepxion', $tag('Shop M'));
+        $this->post($p, ['page_name' => 'Shop N', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5503'])->assertRedirect();
+        $this->assertSame('incepxion', $tag('Shop N'));
+        $this->postJson($p . '/cell', ['page_name' => 'Shop I', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5502'])->assertOk();
+        // Another company's page is still 404, and nothing is written.
+        $this->postJson($p . '/cell', ['page_name' => 'Shop L', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5504'])->assertNotFound();
+        $this->assertFalse(PageSetting::where('page_name', 'Shop L')->where('value', '5504')->exists());
+
+        // The owner (a CEO of the server's own company) saves on a page with no company as before: no company row.
+        $this->signIn('likha', 'l@example.test');
+        $this->postJson($p . '/cell', ['page_name' => 'Shop O', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5505'])->assertOk();
+        $this->assertTrue(PageSetting::where('page_name', 'Shop O')->exists());
+        $this->assertNull($tag('Shop O'));
+        // The page staff tagged is now incepxion's: 404 for likha.
+        $this->postJson($p . '/cell', ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5506'])->assertNotFound();
     }
 
     // ---- One company ----

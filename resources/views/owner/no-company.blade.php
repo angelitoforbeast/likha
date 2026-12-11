@@ -5,9 +5,9 @@
   <div class="max-w-6xl mx-auto mt-6 space-y-6">
     <div class="bg-white shadow rounded p-4 text-sm text-gray-700 space-y-1">
       @if ($hides)
-        <p>Two or more companies are active on this server ({{ implode(', ', $active) }}). The rows below belong to no company: no company's staff sees them. Link each page id or sender to a page with a company to give them back.</p>
+        <p>Two or more companies are active on this server ({{ implode(', ', $active) }}). The Pancake rows below belong to no company: no company's staff sees them. Link each page id to a page with a company to give them back. The J&amp;T list is a mapping check only: those rows belong to the company that uploaded them.</p>
       @else
-        <p>One company is active on this server ({{ $server }}). The rows below are counted as {{ $server }}'s for now; they will belong to no company once a second company is active.</p>
+        <p>One company is active on this server ({{ $server }}). The Pancake rows below are counted as {{ $server }}'s for now; they will belong to no company once a second company is active. The J&amp;T list is a mapping check only: those rows belong to the company that uploaded them.</p>
       @endif
       <p class="text-gray-500">Counted over the newest {{ number_format($rowsRead) }} rows of each table; at most {{ $limit }} entries per list.</p>
     </div>
@@ -30,7 +30,7 @@
     </div>
 
     <div class="bg-white shadow rounded p-4">
-      <h2 class="font-semibold mb-2">J&amp;T senders</h2>
+      <h2 class="font-semibold mb-2">J&amp;T senders with no page mapping (rows still belong to the uploading company)</h2>
       @if (count($senders) === 0)
         <p class="text-sm text-gray-500">None.</p>
       @else

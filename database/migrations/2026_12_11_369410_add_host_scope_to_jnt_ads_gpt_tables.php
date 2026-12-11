@@ -15,9 +15,8 @@ use Illuminate\Support\Facades\Schema;
  * 5 s for the table lock; a run that fails or times out part way is finished by the next `php artisan migrate`, since
  * every part checks first what is already there.
  *
- * Then the rows that are already there get the server's company (APP_COMPANY) in batches of 5,000 ids, so a later data
- * move can tell them from another company's. Rows with a value are left alone (rerun-safe). Without APP_COMPANY nothing
- * is written (NULL already means the server's company).
+ * Existing rows are not written: they keep NULL, which means the server's company, as on every other 368c table (spec
+ * 368c merge, reviewer's answer: no writes to live rows, one rule for the server's company).
  */
 return new class extends Migration
 {
@@ -31,8 +30,6 @@ return new class extends Migration
         'gpt_video_analyses' => [['file_sha256'], 'gpt_video_analyses_file_sha256_unique', 'gpt_video_analyses_sha_company_unique'],
     ];
 
-    private const BATCH = 5000;
-
     public function up(): void
     {
         $this->shortLockWait(function () {
@@ -40,11 +37,6 @@ return new class extends Migration
                 if (Schema::hasTable($t)) $this->addTo($t);
             }
         });
-        $co = mb_strtolower(trim((string) config('company.default')));
-        if ($co === '') return;
-        foreach (self::TABLES as $t) {
-            if (Schema::hasTable($t) && Schema::hasColumn($t, 'host_scope')) $this->backfill($t, $co);
-        }
     }
 
     public function down(): void
@@ -115,17 +107,6 @@ return new class extends Migration
         if ($widen !== null && Schema::hasColumn($t, 'host_key')) Schema::table($t, fn (Blueprint $table) => $table->dropColumn('host_key'));
         if ($this->hasIndex($t, $t . '_host_scope_index')) Schema::table($t, fn (Blueprint $table) => $table->dropIndex($t . '_host_scope_index'));
         if (Schema::hasColumn($t, 'host_scope')) Schema::table($t, fn (Blueprint $table) => $table->dropColumn('host_scope'));
-    }
-
-    /** The rows already there get $co, 5,000 ids at a time; a row that has a value keeps it. */
-    private function backfill(string $t, string $co): void
-    {
-        $lo = DB::table($t)->min('id');
-        $hi = DB::table($t)->max('id');
-        if ($lo === null || $hi === null) return;
-        for ($from = (int) $lo; $from <= (int) $hi; $from += self::BATCH) {
-            DB::table($t)->whereBetween('id', [$from, $from + self::BATCH - 1])->whereNull('host_scope')->update(['host_scope' => $co]);
-        }
     }
 
     private function hasIndex(string $t, string $name): bool
