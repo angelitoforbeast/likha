@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ChatConversation;
 use App\Models\ChatMessage;
 use App\Services\Chat\ChatAccess;
 use App\Services\Chat\ChatLive;
@@ -154,7 +153,7 @@ class ChatMessengerController extends Controller
     {
         [$c, $me, $member] = $this->readable($request, $conversation);
         $q = ChatMessage::where('conversation_id', $c->id)->whereKey($message);
-        if ($until = ChatAccess::visibleUntil($me, $member)) {
+        if ($until = ChatAccess::visibleUntil($me, $member, $c)) {
             $q->where('created_at', '<=', $until);
         }
         $f = collect($q->first()?->attachments ?? [])->first(fn ($a) => ($a['kind'] ?? '') === 'audio');
@@ -181,13 +180,11 @@ class ChatMessengerController extends Controller
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    /** Ang conversation (404 kung wala) at ang membership; 403 kapag hindi miyembro at hindi CEO. */
+    /** Ang conversation (404 kung wala) at ang membership; 403 kapag hindi miyembro at hindi CEO (spec 368f: ChatAccess::readable). */
     private function readable(Request $request, int $id): array
     {
-        $c = ChatConversation::findOrFail($id);
         $me = $request->user();
-        $member = ChatAccess::membership($c, $me);
-        abort_unless(ChatAccess::mayRead($me, $member), 403);
+        [$c, $member] = ChatAccess::readable($id, $me);
 
         return [$c, $me, $member];
     }

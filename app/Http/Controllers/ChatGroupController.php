@@ -62,6 +62,9 @@ class ChatGroupController extends Controller
     {
         [$c, $me] = $this->manageable($request, $conversation);
         $ids = $this->activeOthers($request->validate($this->groupRules())['user_ids'], $me);
+        if (! ChatAccess::fitsCompany($c, $me, $ids)) { // spec 368f item 4: the conversation's company (the owner: anyone)
+            throw ValidationException::withMessages(['user_ids' => "Pick people from this conversation's company only."]);
+        }
 
         DB::transaction(function () use ($c, $me, $ids) {
             $ceoIds = $this->ceoIds($ids);
@@ -126,7 +129,7 @@ class ChatGroupController extends Controller
     public function join(Request $request, int $conversation): JsonResponse
     {
         [$c, $me, $member] = $this->readable($request, $conversation);
-        abort_unless(ChatAccess::isCeo($me), 403);
+        abort_unless(ChatAccess::oversees($me, $c), 403); // spec 368f F2: another company's CEO joins their company's groups only
         if (! $c->isGroup()) {
             throw ValidationException::withMessages(['conversation' => 'Only groups can be joined.']);
         }
@@ -154,10 +157,8 @@ class ChatGroupController extends Controller
 
     private function readable(Request $request, int $id): array
     {
-        $c = ChatConversation::findOrFail($id);
         $me = $request->user();
-        $member = ChatAccess::membership($c, $me);
-        abort_unless(ChatAccess::mayRead($me, $member), 403);
+        [$c, $member] = ChatAccess::readable($id, $me);
 
         return [$c, $me, $member];
     }
