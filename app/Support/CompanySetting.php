@@ -28,6 +28,10 @@ final class CompanySetting
         'nexus_stock_unconfirmed_empty', 'nexus_stock_daily_pass', 'nexus_stock_history_done_from', 'hold_snapshot_time',
         'supply_dlo_color_rules', 'ui_supply_table_state', 'jnt_track_sync_auto', 'stock_returned_source',
         'chatblast.paused', // spec 368c #16: each company pauses its own chatblast
+        // Spec 368d item 5: the order-encode settings of /order-encode/final (OrderEncodeFinalController::save) and the
+        // import shadow's daily skip count that goes with the cap.
+        'order_encode_import_shadow', 'order_encode_import_daily_cap', 'order_encode_import_skip_pages', 'order_encode_import_skipped',
+        'order_encode_rules', 'order_encode_duplicate_hold', 'order_encode_spot_astra', 'order_encode_address_sequence',
     ];
 
     /** Keys made of a prefix and a name or id (each such key is per company). */

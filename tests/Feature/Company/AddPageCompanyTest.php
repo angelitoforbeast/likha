@@ -52,11 +52,13 @@ class AddPageCompanyTest extends ChatblastTestCase
         $this->assertSame('likha', $this->tagOf('Shop New L'), 'two companies: the default company\'s new page is tagged too (D9)');
     }
 
-    public function test_24_a_page_of_another_company_is_still_not_found(): void
+    /** Spec 368d item 6 (was 404 in 368c): another company's page name is refused with the reason. */
+    public function test_24_a_page_of_another_company_is_refused(): void
     {
         $this->twoCompanies();
         $this->signInAs('likha');
-        $this->postJson('/chatbot/pages', ['page_name' => 'Shop I', 'page_id' => '4006', 'token' => self::NEW_TOKEN])->assertNotFound();
+        $this->postJson('/chatbot/pages', ['page_name' => 'Shop I', 'page_id' => '4006', 'token' => self::NEW_TOKEN])
+            ->assertStatus(422)->assertJson(['error' => Company::PAGE_NAME_TAKEN]);
     }
 
     public function test_24_one_company_writes_no_company_row(): void

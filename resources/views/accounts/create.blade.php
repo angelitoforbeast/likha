@@ -59,6 +59,23 @@
         @enderror
       </div>
 
+      @if (!empty($companies))
+        {{-- Spec 368d: with two or more active companies the owner picks the new account's company (default: the owner's). --}}
+        <div>
+          <label for="company" class="block text-sm font-medium text-gray-700">Company</label>
+          <select id="company" name="company"
+                  class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+            @foreach ($companies as $slug => $name)
+              <option value="{{ $slug }}" @selected((old('company') ?? $ownCompany) === $slug)>{{ $name }}</option>
+            @endforeach
+          </select>
+          <p class="text-xs text-gray-500 mt-1">The person signs in to this company and sees only its pages and orders.</p>
+          @error('company')
+            <p class="text-sm text-red-600 mt-1">{{ $message }}</p>
+          @enderror
+        </div>
+      @endif
+
       <div>
         <label for="password" class="block text-sm font-medium text-gray-700">Password</label>
         <input id="password" name="password" type="password" minlength="{{ $passwordMin }}" maxlength="255" required autocomplete="new-password"

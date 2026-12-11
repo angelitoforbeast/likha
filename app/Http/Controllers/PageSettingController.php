@@ -221,6 +221,8 @@ class PageSettingController extends Controller
         $provider = strtolower(trim((string) $request->input('provider', '')));
         $key      = strtolower(trim((string) $request->input('key', '')));
         $value    = trim((string) $request->input('value', ''));
+        // Spec 368d item 6: a page name another company uses is refused (page_settings is unique on page, provider, key).
+        if (Company::pageNameTaken($page)) return response()->json(['error' => Company::PAGE_NAME_TAKEN], 422);
         $tag = $this->ensurePage($page, true);
 
         $errors = $this->settings->validate($page, $provider, $key, 'x');
@@ -410,6 +412,8 @@ class PageSettingController extends Controller
         $provider = (string) $request->input('provider', '');
         $key      = (string) $request->input('key', '');
         $value    = (string) $request->input('value', '');
+        // Spec 368d item 6: as saveCell.
+        if (Company::pageNameTaken($page)) return back()->withErrors(['page_name' => Company::PAGE_NAME_TAKEN])->withInput($request->except('value'));
         $tag = $this->ensurePage($page, true);
 
         $errors = $this->settings->validate($page, $provider, $key, $value);
