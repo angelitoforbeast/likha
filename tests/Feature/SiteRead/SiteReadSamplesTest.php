@@ -173,6 +173,9 @@ class SiteReadSamplesTest extends SiteReadTestCase
         });
         $this->keep('error-503-too-large', 'GET', 'results', '', $this->assertCode($this->read('results'), 'too_large'));
 
+        // Spec 368d B7: a read that names a company not active on this site (here: no such company).
+        $this->keep('error-404-company', 'GET', 'nav', 'company=nobody', $this->assertCode($this->read('nav', 'company=nobody'), 'company'));
+
         $this->actors(null);
         $this->keep('error-404-not-enabled', 'GET', 'nav', '', $this->assertCode($this->read('nav'), 'not_enabled'));
         $this->actors('forbeast:42');

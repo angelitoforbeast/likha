@@ -368,7 +368,12 @@ class AdGroups
         // Ads sync ay may lock sa ad_catalog nang matagal, kaya hindi ito isinusulat dito sa daan ng sagot.
         Cache::put(self::PARENTS . $ad, $p, self::PARENTS_TTL);
         try {
-            \App\Jobs\StoreAdCatalogParents::dispatch($ad, $p['adset'], $p['campaign']);
+            // Spec 368d B4: queued as the page's company, so the job stamps the row with it (the payload carries the company).
+            $co = \App\Support\Company::ofPage($page);
+            $queue = function () use ($ad, $p) {
+                \App\Jobs\StoreAdCatalogParents::dispatch($ad, $p['adset'], $p['campaign']);
+            };
+            $co !== null && $co !== \App\Support\Company::current() ? \App\Support\Company::as($co, $queue) : $queue();
         } catch (Throwable $e) {
             report(new \RuntimeException('Ad parents not queued for the catalog: ' . Graph::clean($e->getMessage())));
         }
@@ -379,13 +384,18 @@ class AdGroups
     /**
      * Ang nakita ay isinusulat sa row ng ad sa ad_catalog (isang row kada ad, ID lang): pinupunan ng susunod na upload
      * o sync ang pangalan at mga petsa, at hindi nito pinapalitan ang ID na nandoon na.
+     *
+     * Spec 368d B4: a new row carries the current company (the job runs as the page's company; host_scope, NULL = the
+     * server's own company). One company: today's insert, no column check.
      */
     public static function storeParents(string $ad, ?string $adset, ?string $campaign): void
     {
         [$ad, $adset, $campaign] = [self::digits($ad), self::digits($adset), self::digits($campaign)];
         if ($ad === null || ($adset === null && $campaign === null)) return;
         $now = now();
-        if (DB::table('ad_catalog')->insertOrIgnore(['ad_id' => $ad, 'ad_set_id' => $adset, 'campaign_id' => $campaign, 'created_at' => $now, 'updated_at' => $now])) return;
+        $host = \App\Support\Company::hostColumns();
+        if ($host !== [] && !\App\Services\MetaAds\AdPages::has('ad_catalog', 'host_scope')) $host = [];
+        if (DB::table('ad_catalog')->insertOrIgnore(['ad_id' => $ad, 'ad_set_id' => $adset, 'campaign_id' => $campaign, 'created_at' => $now, 'updated_at' => $now] + $host)) return;
         foreach (['ad_set_id' => $adset, 'campaign_id' => $campaign] as $col => $v) {
             if ($v !== null) DB::table('ad_catalog')->where('ad_id', $ad)->whereNull($col)->update([$col => $v, 'updated_at' => $now]);
         }

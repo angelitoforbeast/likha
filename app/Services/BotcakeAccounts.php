@@ -346,7 +346,9 @@ class BotcakeAccounts
     }
 
     /**
-     * The Likha pages with a Botcake page id: page id => [Likha page name => Likha token ('' = none)].
+     * The Likha pages with a Botcake page id: page id => [Likha page name => Likha token ('' = none)]. Spec 368d B5: only
+     * the current company's pages (an account is its company's: View pages and Update tokens never read or write another
+     * company's page). One company: every page, no query added.
      *
      * @return array<string, array<string, string>>
      */
@@ -354,6 +356,8 @@ class BotcakeAccounts
     {
         $rows = PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)
             ->whereNotIn('page_name', \App\Support\Company::allPages())->orderBy('id')->get(['page_name', 'value']);
+        $co = \App\Support\Company::current();
+        $rows = $rows->filter(fn ($r) => \App\Support\Company::ofPage((string) $r->page_name) === $co)->values();
         $this->settings->preload($rows->pluck('page_name')->all());
         $out = [];
         foreach ($rows as $r) {

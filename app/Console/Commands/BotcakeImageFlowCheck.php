@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\Chatbot\ImageFlow;
+use App\Services\Chatbot\PageCompany;
 use App\Services\PageSettings;
 use Illuminate\Console\Command;
 
@@ -27,8 +28,16 @@ class BotcakeImageFlowCheck extends Command
         $pages = $page !== '' ? [$page] : $settings->pagesWith('botcake', ['page_id', 'token']);
         $rows = [];
         $counts = ['ok' => 0, 'not ok' => 0, 'failed' => 0];
+        // Spec 368d B2: each page is checked as its company; a page with no company (D9) or of an inactive company (D6) is
+        // skipped and counted (PageCompany). One company: every page, as today.
+        $companies = PageCompany::each($pages);
         foreach ($pages as $p) {
-            $r = $flow->run($p);
+            if (! isset($companies[$p])) {
+                $rows[] = [$p, 'skipped: '.PageCompany::skipReason($p)];
+
+                continue;
+            }
+            $r = PageCompany::run($companies[$p], fn () => $flow->run($p));
             if ($r['status'] === 'skipped') {
                 $rows[] = [$p, 'skipped: no page ID or token'];
 

@@ -265,7 +265,6 @@ return [
     'app/Services/Chatbot/AdGroups.php::rollup' => 'by row: rolls up values already read for one page; no table (the scan matches \'ad_id\')',
     'app/Services/Chatbot/AdGroups.php::seen' => 'by row: the ads seen on one page (its page id and name)',
     'app/Services/Chatbot/AdGroups.php::statuses' => 'by row: report status of the given Meta ad ids of one page',
-    'app/Services/Chatbot/AdGroups.php::storeParents' => 'by row: writes one Meta ad\'s catalog row (its ids only)',
     'app/Services/Chatbot/BotHealth.php::pageFailures' => 'by row: one page id from buildProblems\' company-scoped send list',
     'app/Services/Chatbot/BotHealth.php::queue' => 'shared: server queue sizes (Redis/DB queue), no company rows; the scan hit is config(\'queue.chatbot_connection\')',
     'app/Services/Chatbot/BotcakeSendQueue.php::calledSequence' => 'by row: one ticket by id, tied to its own subscription by request_id',

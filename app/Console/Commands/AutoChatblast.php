@@ -46,8 +46,9 @@ class AutoChatblast extends Command
         if (!Schema::hasTable('chatblast_campaigns')) return self::SUCCESS; // hindi pa na-migrate (mano-mano pagkatapos ng deploy)
 
         // Spec 368b: one pass per company on this server, as that company (its own campaigns, refresh slot and pages). One
-        // company (today): one pass, as before.
-        foreach (Company::served() as $co) Company::as($co, fn () => $this->pass($chatblast, $sender, $schedule));
+        // company (today): one pass, as before. Spec 368d B3: through Company::forEachActive, so one company's error is
+        // logged (COMPANY_RUN_FAILED) and the next company still gets its pass.
+        Company::forEachActive(fn () => $this->pass($chatblast, $sender, $schedule));
 
         return self::SUCCESS;
     }

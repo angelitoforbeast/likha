@@ -70,10 +70,15 @@ class Broadcast
         return Schema::hasTable('chatblast_campaigns') && Schema::hasColumn('chatblast_campaigns', 'broadcast');
     }
 
-    /** The pages that can be chosen: every page with all of Chatblast::REQUIRED set. */
+    /**
+     * The pages that can be chosen: every page with all of Chatblast::REQUIRED set, of the current company only (spec
+     * 368d B1; validate() checks against this list). One company: every page is the server's company's, nothing is read.
+     */
     public function pages(): array
     {
-        return $this->settings->pagesWith('botcake', Chatblast::REQUIRED);
+        $co = Company::current();
+
+        return array_values(array_filter($this->settings->pagesWith('botcake', Chatblast::REQUIRED), fn ($p) => Company::ofPage((string) $p) === $co));
     }
 
     // ---- Input ----
