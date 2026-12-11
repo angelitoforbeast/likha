@@ -55,15 +55,22 @@ class ImportCancelDetectorFromGoogleSheet implements ShouldQueue
         $this->runId = $runId;
     }
 
+    /** The Sheets client (read and write). Its own method so a test can give a fake. */
+    protected function sheets(): Google_Service_Sheets
+    {
+        $client = new Google_Client();
+        $client->setAuthConfig(storage_path('app/credentials.json'));
+        $client->addScope(Google_Service_Sheets::SPREADSHEETS);
+
+        return new Google_Service_Sheets($client);
+    }
+
     public function handle()
     {
         $run = CancelDetectorRun::find($this->runId);
         if (!$run) return;
 
-        $client = new Google_Client();
-        $client->setAuthConfig(storage_path('app/credentials.json'));
-        $client->addScope(Google_Service_Sheets::SPREADSHEETS);
-        $service = new Google_Service_Sheets($client);
+        $service = $this->sheets();
 
         // Skip archived settings — they're kept around but no longer
         // need to be polled.
@@ -122,6 +129,12 @@ class ImportCancelDetectorFromGoogleSheet implements ShouldQueue
                     // Skip if col N (index 13, 0-based) already says DONE.
                     $doneFlag = strtolower(preg_replace('/\s+/', '', $row[13] ?? ''));
                     if ($doneFlag === 'done') {
+                        $skipped++;
+                        continue;
+                    }
+
+                    // Spec 368d: a row of another company's page is left alone (not imported, not marked DONE).
+                    if (!CancelDetector::ownsPage((string) ($row[0] ?? ''))) {
                         $skipped++;
                         continue;
                     }

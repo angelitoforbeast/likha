@@ -50,6 +50,8 @@ class Checker2GsheetController extends Controller
 
     public function update(Request $request, $id)
     {
+        $setting = Checker2Setting::findOrFail($id); // spec 368d: 404 for another company's setting, before any sheet call
+
         $request->validate([
             'sheet_url' => 'required|url',
             'sheet_range' => 'required|string',
@@ -58,7 +60,6 @@ class Checker2GsheetController extends Controller
         $spreadsheetId = $this->extractSpreadsheetId($request->sheet_url);
         $sheetName = $this->getGsheetName($spreadsheetId);
 
-        $setting = Checker2Setting::findOrFail($id);
         $setting->sheet_url = $request->sheet_url;
         $setting->sheet_range = $request->sheet_range;
         $setting->gsheet_name = $sheetName;
