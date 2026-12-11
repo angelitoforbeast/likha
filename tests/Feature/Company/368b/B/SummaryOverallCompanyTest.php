@@ -27,6 +27,7 @@ class SummaryOverallCompanyTest extends SummaryOverallTestCase
         config(['company.default' => 'likha', 'company.rows' => true]);
         foreach (['Page Alpha' => 'likha', 'Page Beta' => 'incepxion', ' page beta' => 'incepxion'] as $page => $co) {
             PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
+            \Tests\Feature\Company\ActiveCompanies::activate($co);
         }
         foreach ([['cod_fee_rate', 0.015], ['cod_fee_vat_rate', 0.12], ['shipping_fee_per_order', 33]] as [$key, $value]) {
             DB::table('fee_settings')->insert(['setting_key' => $key, 'setting_value' => $value, 'effective_date' => '2025-01-01', 'host_scope' => 'incepxion', 'created_at' => now(), 'updated_at' => now()]);
@@ -44,6 +45,7 @@ class SummaryOverallCompanyTest extends SummaryOverallTestCase
     {
         $user = $this->user('CEO', $co . '-ceo@example.test');
         if ($co !== 'likha') AppSetting::set(Company::USER_PREFIX . $user->id, $co);
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         Company::flush();
 
         return $user;

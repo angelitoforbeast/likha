@@ -18,7 +18,10 @@ use Illuminate\Support\Facades\Schema;
  *   names a company; the 368 seed migration writes the first two rows.
  * - The server's own company is APP_COMPANY (config company.default); problem() says when it is empty or unknown.
  * - A page's company is its page_settings row (page, provider `site`, key `company`), else the server's default
- *   (config company.default = APP_COMPANY).
+ *   (config company.default = APP_COMPANY). Spec 368c D9: with two or more active companies a page with no row has no
+ *   company (null).
+ * - Spec 368c D6: a company is active on this server when its `company.<slug>.active` row says so (the default company
+ *   always is); active() = served(). runAs() and forEachActive() run background work as an active company.
  * - A user's company is app_settings `company.user.<id>`, else the default.
  * - current(): the company set with as() (jobs, commands, row runs), else the signed-in user's, else the default.
  *   Never the request host, a query string or a form field.
@@ -38,6 +41,11 @@ final class Company
     /** The list fields of a company row: `company.<slug>.<field>`. A company is listed when it has a `name` row. */
     public const FIELDS = ['name', 'url', 'mail_from_address', 'mail_from_name', 'ref_prefix'];
     public const CONFIG_PREFIX = 'config.';
+    /**
+     * Spec 368c D6: `company.<slug>.active` says whether the company is active on this server. Missing: active for the
+     * server's default company, inactive for any other company.
+     */
+    public const ACTIVE = 'active';
     private const CACHE_SECONDS = 600;
     /** A long-running worker reads the map again after this many seconds. */
     private const MEMO_SECONDS = 30;
@@ -176,7 +184,11 @@ final class Company
             } catch (\Throwable) {
             }
         }
-        if ($rows === []) $rows = array_map(fn ($c) => (array) $c, (array) config('company.list', []));
+        // No `name` row (a database before the seed migration): the list of config company.list, with any rows found
+        // (an `active` switch, a config value) kept on top.
+        if (!array_filter($rows, fn ($c) => isset($c['name']))) {
+            $rows = array_replace_recursive(array_map(fn ($c) => (array) $c, (array) config('company.list', [])), $rows);
+        }
         self::$rowsAt = microtime(true);
 
         return self::$rows = $rows;
@@ -193,7 +205,7 @@ final class Company
         $out = [];
         foreach ($found as $r) {
             if (!preg_match('/^company\.([a-z0-9_-]+)\.(.+)$/', (string) $r->key, $m) || $m[1] === 'user') continue;
-            if (in_array($m[2], self::FIELDS, true)) {
+            if (in_array($m[2], self::FIELDS, true) || $m[2] === self::ACTIVE) {
                 $out[$m[1]][$m[2]] = (string) $r->value;
             } elseif (str_starts_with($m[2], self::CONFIG_PREFIX)) {
                 $out[$m[1]]['config'][substr($m[2], strlen(self::CONFIG_PREFIX))] = (string) $r->value;
@@ -268,22 +280,104 @@ final class Company
         }
     }
 
-    /** The companies this server serves: the default, plus any company named by a page or user row. */
+    /** Spec 368c D6: the companies this server serves are its active companies (inactive ones never count). */
     public static function served(): array
     {
+        return self::active();
+    }
+
+    /**
+     * True when the server has one company: only the default company is active and no page or user row names another
+     * company (today's servers). A row naming an inactive company (data moved in before activation) also makes it false,
+     * so those rows stay filtered out and "Delete all" never truncates them.
+     */
+    public static function single(): bool
+    {
+        if (self::active() !== [self::default()]) return false;
         $map = self::map();
-        $out = [self::default()];
-        foreach (array_unique([...array_values($map['names']), ...array_values($map['users'])]) as $co) {
-            if ($co !== self::default()) $out[] = $co;
+        foreach ([...array_values($map['names']), ...array_values($map['users'])] as $co) {
+            if ($co !== self::default()) return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Spec 368c D6: the slugs of the companies active on this server, the default company first, then the others in the
+     * order of the rows. The default company is always active; another company is active when its `company.<slug>.active`
+     * row says so. With APP_COMPANY_ROWS off (one company on the server) no row is read: only the default.
+     *
+     * @return array<int, string>
+     */
+    public static function active(): array
+    {
+        $default = self::default();
+        if (!config('company.rows')) return [$default];
+        $out = [$default];
+        foreach (self::rows() as $slug => $c) {
+            $slug = (string) $slug;
+            if ($slug === $default || !isset($c['name'])) continue;
+            if (self::truthy($c[self::ACTIVE] ?? null)) $out[] = $slug;
         }
 
         return $out;
     }
 
-    /** True when no page or user row names a company other than the default (today's servers): nothing to tell apart. */
-    public static function single(): bool
+    public static function isActive(string $slug): bool
     {
-        return self::served() === [self::default()];
+        return in_array(mb_strtolower(trim($slug)), self::active(), true);
+    }
+
+    /** The app_settings key of a company's active switch. */
+    public static function activeKey(string $slug): string
+    {
+        return 'company.' . $slug . '.' . self::ACTIVE;
+    }
+
+    /**
+     * Spec 368c D9: true when two or more companies are active. Then rows with no owner (an unmapped page or page id, a
+     * J&T sender with no mapping) belong to no company: ofPage()/ofPageId() return null and staff queries leave them out.
+     */
+    public static function hidesUnowned(): bool
+    {
+        return count(self::active()) >= 2;
+    }
+
+    /**
+     * Runs $fn as company $slug (current company and its config), then restores the company and config before, also when
+     * $fn throws. Nestable. For background work: an unknown company is an InvalidArgumentException, an inactive one a
+     * CompanyInactive (D6: no background work for it).
+     */
+    public static function runAs(string $slug, callable $fn): mixed
+    {
+        $slug = mb_strtolower(trim($slug));
+        if (!self::valid($slug)) throw new \InvalidArgumentException("Unknown company: {$slug}");
+        if (!self::isActive($slug)) throw new CompanyInactive($slug);
+
+        return self::as($slug, $fn);
+    }
+
+    /**
+     * Calls $fn($slug) inside runAs() for each active company, in the order of active(). A failure is logged
+     * (COMPANY_RUN_FAILED) and the loop goes on with the next company.
+     */
+    public static function forEachActive(callable $fn): void
+    {
+        foreach (self::active() as $slug) {
+            try {
+                self::runAs($slug, fn () => $fn($slug));
+            } catch (\Throwable $e) {
+                try {
+                    \Illuminate\Support\Facades\Log::error('COMPANY_RUN_FAILED', ['company' => $slug, 'error' => get_class($e) . ': ' . $e->getMessage()]);
+                } catch (\Throwable) {
+                }
+            }
+        }
+    }
+
+    private static function truthy(mixed $v): bool
+    {
+        return in_array(mb_strtolower(trim((string) $v)), ['1', 'true', 'yes', 'on'], true);
     }
 
     public static function ofUser(mixed $user): string
@@ -296,19 +390,27 @@ final class Company
         return self::valid($co) ? $co : self::default();
     }
 
-    public static function ofPage(?string $pageName): string
+    /**
+     * The company of a page: its company row. A page with no row (or a row naming no known company) is the default
+     * company's while one company is active; with two or more active (hidesUnowned(), D9) it has no company: null.
+     */
+    public static function ofPage(?string $pageName): ?string
     {
         $co = self::map()['names'][self::pageKey($pageName)] ?? null;
+        if (self::valid($co)) return $co;
 
-        return self::valid($co) ? $co : self::default();
+        return self::hidesUnowned() ? null : self::default();
     }
 
-    public static function ofPageId(?string $pageId): string
+    /** The company of a page id (through BotcakeChat::pageMap), as ofPage(): an unmapped id is null under D9. */
+    public static function ofPageId(?string $pageId): ?string
     {
-        if (self::map()['names'] === []) return self::default(); // no company rows: no page map read
+        $hides = self::hidesUnowned();
+        if (!$hides && self::map()['names'] === []) return self::default(); // no company rows: no page map read
         $name = BotcakeChat::pageMap()[trim((string) $pageId)] ?? null;
+        if ($name === null) return $hides ? null : self::default();
 
-        return $name === null ? self::default() : self::ofPage($name);
+        return self::ofPage($name);
     }
 
     /** @return array<int, string> the recorded spellings of the pages whose row says $co */

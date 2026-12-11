@@ -27,6 +27,7 @@ class SupplyFinanceCompanyTest extends SupplyFinanceTestCase
             'database/migrations/2026_12_10_368200_add_host_scope_to_item_and_supply_tables.php',
         ]]);
         PageSetting::create(['page_name' => 'Shop I', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'incepxion', 'active' => true]);
+        \Tests\Feature\Company\ActiveCompanies::activate('incepxion');
         Company::flush();
 
         $this->supL = $this->supplier(['name' => 'Likha Supplier']);
@@ -37,6 +38,7 @@ class SupplyFinanceCompanyTest extends SupplyFinanceTestCase
     {
         $u = $this->person($role);
         AppSetting::set(Company::USER_PREFIX . $u->id, 'incepxion');
+        \Tests\Feature\Company\ActiveCompanies::activate('incepxion');
         Company::flush();
 
         return $u;
