@@ -59,6 +59,7 @@ class NavBadgeService
                 $q->select(DB::raw(1))
                   ->from('page_jnt_mappings')
                   ->whereColumn('page_jnt_mappings.page', 'macro_output.PAGE');
+                \App\Support\Company::scopeHost($q, 'page_jnt_mappings.host_scope'); // spec 368d-C1: the company's own mappings (one company: no clause)
             })
             ->count('PAGE');
     }
@@ -74,6 +75,7 @@ class NavBadgeService
                 $q->select(DB::raw(1))
                   ->from('page_sender_mappings')
                   ->whereColumn('page_sender_mappings.PAGE', 'macro_output.PAGE');
+                \App\Support\Company::scopeHost($q, 'page_sender_mappings.host_scope'); // spec 368d-C1: the company's own mappings (one company: no clause)
             })
             ->count('PAGE');
     }

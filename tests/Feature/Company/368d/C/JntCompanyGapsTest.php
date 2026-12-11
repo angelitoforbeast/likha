@@ -87,7 +87,7 @@ class JntCompanyGapsTest extends SliceCTestCase
 
         // Once the order has its company (its stamped row), the next try books it with that company's J&T account.
         $seen = $this->fakeJnt();
-        DB::table('page_sender_mappings')->insert(['PAGE' => 'TELE SALES 1', 'SENDER_NAME' => 'TELE SENDER', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('page_sender_mappings')->insert(['PAGE' => 'TELE SALES 1', 'SENDER_NAME' => 'TELE SENDER', 'host_scope' => 'incepxion', 'created_at' => now(), 'updated_at' => now()]); // incepxion's own mapping (368d-C1)
         $this->stamp($order, 'incepxion');
         (new CreateJntOrder($sid))->handle();
         $this->assertNotNull(DB::table('jnt_shipments')->where('id', $sid)->value('mailno'));
@@ -99,7 +99,7 @@ class JntCompanyGapsTest extends SliceCTestCase
     {
         $seen = $this->fakeJnt();
         foreach (['RID Ana' => 'RID SENDER', 'Shop L' => 'Sender L', 'Shop I' => 'Sender I'] as $page => $sender) {
-            if ($page === 'RID Ana') DB::table('page_sender_mappings')->insert(['PAGE' => $page, 'SENDER_NAME' => $sender, 'created_at' => now(), 'updated_at' => now()]);
+            if ($page === 'RID Ana') DB::table('page_sender_mappings')->insert(['PAGE' => $page, 'SENDER_NAME' => $sender, 'host_scope' => 'incepxion', 'created_at' => now(), 'updated_at' => now()]); // incepxion's own mapping (368d-C1)
         }
         Company::flush();
         $rid = $this->macro('RID Ana');

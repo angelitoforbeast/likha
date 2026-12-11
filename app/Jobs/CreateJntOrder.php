@@ -381,16 +381,16 @@ class CreateJntOrder implements ShouldQueue
 
         if ($page !== '' && Schema::hasTable('page_sender_mappings')) {
             if ($useItemMapping && $itemName !== '') {
-                // Page + Item Name lookup — no fallback
-                $senderName = DB::table('page_sender_mappings')
+                // Page + Item Name lookup — no fallback. Spec 368d-C1: the booking company's own mapping (one company: no clause).
+                $senderName = Company::table('page_sender_mappings')
                     ->where('PAGE', $page)
                     ->where('item_name', $itemName)
                     ->whereNotNull('item_name')
                     ->orderByDesc('id')
                     ->value('SENDER_NAME');
             } else {
-                // Page-only lookup (old behavior) — only pick records with no item_name
-                $senderName = DB::table('page_sender_mappings')
+                // Page-only lookup (old behavior) — only pick records with no item_name. Spec 368d-C1: the company's own.
+                $senderName = Company::table('page_sender_mappings')
                     ->where('PAGE', $page)
                     ->whereNull('item_name')
                     ->orderByDesc('id')

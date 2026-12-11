@@ -147,20 +147,36 @@ final class OrderPages
      */
     public static function ensurePageName(?string $page): void
     {
+        if (!self::isOwnPageName($page)) abort(404);
+    }
+
+    /**
+     * Spec 368d amendment C1: ensurePageName() as a yes/no, for lists that skip a row instead of answering 404 (the
+     * sender-name paste). A page of the current company, or a name of no company that is one of its order channels.
+     */
+    public static function isOwnPageName(?string $page): bool
+    {
         $co = Company::ofPage($page);
-        if ($co === Company::current()) return;
-        if ($co === null && OrderChannels::is($page)) return;
-        abort(404);
+        if ($co === Company::current()) return true;
+
+        return $co === null && OrderChannels::is($page);
     }
 
     /**
      * Spec 368d (slice C): "Delete all" of macro_output for the current company only (scope()). One company: as
-     * Company::deleteAll('macro_output', 'PAGE') (TRUNCATE, returns null). Else the company's orders in batches of 2,000
+     * Company::deleteAll('macro_output', 'PAGE') (TRUNCATE, returns null), then TRUNCATE of the side table. Else the company's orders in batches of 2,000
      * ids, with their macro_output_pages rows; returns the orders deleted.
      */
     public static function deleteAll(?string $co = null): ?int
     {
-        if (Company::single()) return Company::deleteAll('macro_output', 'PAGE', 'name', $co);
+        if (Company::single()) {
+            $out = Company::deleteAll('macro_output', 'PAGE', 'name', $co);
+            // Spec 368d amendment C1 (Q3): every order is gone, so are their company rows: after a TRUNCATE the ids are
+            // used again, and a stale row would give a new order the old order's company (insertOrIgnore keeps it).
+            if (self::hasTable()) DB::table(self::TABLE)->truncate();
+
+            return $out;
+        }
         $co ??= Company::current();
         $side = self::hasTable();
         $deleted = 0;

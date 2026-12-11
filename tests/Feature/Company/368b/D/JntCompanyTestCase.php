@@ -64,8 +64,12 @@ abstract class JntCompanyTestCase extends TestCase
 
     protected function senderOf(string $page, string $sender, ?string $item = null): void
     {
+        // Spec 368d amendment C1: a mapping is its company's row (host_scope, NULL = the server's own), as the sender-name
+        // screen saves it when that company's user adds it.
+        $co = Company::ofPage($page);
+        $host = $co === null ? [] : Company::hostColumns($co);
         DB::table('page_sender_mappings')->insert(['PAGE' => $page, 'SENDER_NAME' => $sender, 'item_name' => $item,
-            'created_at' => now(), 'updated_at' => now()]);
+            'created_at' => now(), 'updated_at' => now()] + $host);
         Company::flush();
     }
 

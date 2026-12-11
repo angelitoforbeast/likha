@@ -151,12 +151,19 @@ class OneCompanySqlTest extends SliceCTestCase
         $this->assertTrue((bool) MacroImportRun::query()->find($import->id)->cancel_requested);
     }
 
-    /** "Delete all" of the macro list: TRUNCATE as today. */
+    /**
+     * "Delete all" of the macro list: TRUNCATE as today, and (amendment 368d-C1, Q3) the one allowed added statement:
+     * TRUNCATE of the order company rows, macro_output_pages.
+     */
     public function test_S_368d_C4_one_company_delete_all_truncates_as_today(): void
     {
         $this->signIn('likha');
         $this->macro('Shop L');
-        $truncate = $this->sqlOf(fn () => DB::table('macro_output')->truncate()); // today's Company::deleteAll on one company
+        OrderPages::hasTable(); // read once per connection
+        $truncate = $this->sqlOf(function () {
+            DB::table('macro_output')->truncate(); // today's Company::deleteAll on one company
+            DB::table(OrderPages::TABLE)->truncate(); // the added statement
+        });
         $this->macro('Shop L');
         $mine = fn (array $sql) => array_values(array_filter($sql, fn ($s) => str_contains($s, 'macro_output') || str_contains($s, 'sqlite_sequence')));
         $this->assertSame($truncate, $mine($this->sqlOf(fn () => $this->assertNull(OrderPages::deleteAll()))));

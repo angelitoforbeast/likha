@@ -66,7 +66,8 @@ class JntOrderUiController extends Controller
     }
 
     // ✅ Sender Preview — respects use_item_sender_mapping toggle per account
-    $senderPreview = Cache::remember('jnt_sender_preview:' . ($page !== '' ? $page : 'default' . \App\Support\Company::cacheSuffix()), 60, function () use ($page) {
+    // Spec 368d-C1: per company for every page (a channel name may be mapped by two companies); the server's own: today's key.
+    $senderPreview = Cache::remember('jnt_sender_preview:' . ($page !== '' ? $page : 'default') . \App\Support\Company::cacheSuffix(), 60, function () use ($page) {
 
         // Check if this page's JNT account has item-level mapping enabled
         $useItemMapping = false;
@@ -86,7 +87,7 @@ class JntOrderUiController extends Controller
             if ($useItemMapping) {
                 // Toggle ON: list all distinct sender names for this page
                 $variesPerItem = true;
-                $senderNames = DB::table('page_sender_mappings')
+                $senderNames = \App\Support\Company::table('page_sender_mappings') // spec 368d-C1: the company's own rows
                     ->where('PAGE', $page)
                     ->whereNotNull('item_name')
                     ->distinct()
@@ -95,7 +96,7 @@ class JntOrderUiController extends Controller
                     ->toArray();
             } else {
                 // Toggle OFF: page-level lookup only (item_name IS NULL)
-                $mappedSenderName = DB::table('page_sender_mappings')
+                $mappedSenderName = \App\Support\Company::table('page_sender_mappings') // spec 368d-C1: the company's own rows
                     ->where('PAGE', $page)
                     ->whereNull('item_name')
                     ->orderByDesc('id')
@@ -357,7 +358,7 @@ class JntOrderUiController extends Controller
     $senderNameMap = []; // item_name => sender_name (only when toggle ON)
 
     if ($useItemMappingForPage && $page !== '' && Schema::hasTable('page_sender_mappings')) {
-        DB::table('page_sender_mappings')
+        \App\Support\Company::table('page_sender_mappings') // spec 368d-C1: the company's own rows
             ->where('PAGE', $page)
             ->whereNotNull('item_name')
             ->orderByDesc('id')

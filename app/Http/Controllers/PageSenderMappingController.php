@@ -20,8 +20,8 @@ class PageSenderMappingController extends Controller
         $search = $request->input('search');
         $defaultColumns = $this->getDefaultColumns();
 
-        // Spec 368b: the mappings of the user's company's pages (one company: no clause).
-        $query = \App\Support\Company::scope(DB::table('page_sender_mappings'), 'PAGE')->orderBy('created_at', 'desc');
+        // Spec 368d-C1: the user's company's own mappings (host_scope; one company: no clause).
+        $query = \App\Support\Company::table('page_sender_mappings')->orderBy('created_at', 'desc');
 
         $likeOperator = DB::getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
 
@@ -37,7 +37,7 @@ class PageSenderMappingController extends Controller
 
         // Build shop name → page map for conflict detection in live preview
         // If a shop name appears on multiple pages (existing violations), first occurrence wins
-        $shopPageMap = \App\Support\Company::scope(DB::table('page_sender_mappings'), 'PAGE')
+        $shopPageMap = \App\Support\Company::table('page_sender_mappings')
             ->select('SENDER_NAME', 'PAGE')
             ->orderBy('created_at', 'asc')
             ->get()
@@ -78,8 +78,8 @@ class PageSenderMappingController extends Controller
 
         // Load existing shop→page map for conflict detection.
         // Spec 368c (D10): only the user's company's mappings are checked; another company's are neither checked nor
-        // shown (one company: no clause, today's query).
-        $shopPageMap = \App\Support\Company::scope(DB::table('page_sender_mappings'), 'PAGE')
+        // shown (one company: no clause, today's query). Spec 368d-C1: the company's own mapping rows.
+        $shopPageMap = \App\Support\Company::table('page_sender_mappings')
             ->select('SENDER_NAME', 'PAGE')
             ->orderBy('created_at', 'asc')
             ->get()
@@ -113,8 +113,8 @@ class PageSenderMappingController extends Controller
             if (!$page || !$senderName) continue;
 
             // Spec 368b: only the user's company's pages. Spec 368c (D10): the shop-name check below looks only within
-            // the user's company.
-            if (\App\Support\Company::ofPage($page) !== $co) {
+            // the user's company. Spec 368d-C1: one of its own order channels is accepted too (one company: as before).
+            if (\App\Support\Company::single() ? \App\Support\Company::ofPage($page) !== $co : !\App\Services\OrderEncode\OrderPages::isOwnPageName($page)) {
                 $otherCompanyCount++;
                 continue;
             }
@@ -131,8 +131,8 @@ class PageSenderMappingController extends Controller
                 continue;
             }
 
-            // Check for existing exact duplicate
-            $exists = DB::table('page_sender_mappings')
+            // Check for existing exact duplicate (spec 368d-C1: among the company's own rows)
+            $exists = \App\Support\Company::table('page_sender_mappings')
                 ->where('PAGE', $page)
                 ->where('SENDER_NAME', $senderName)
                 ->when($itemName !== null,
@@ -148,7 +148,7 @@ class PageSenderMappingController extends Controller
                     'SENDER_NAME' => $senderName,
                     'created_at'  => now(),
                     'updated_at'  => now(),
-                ];
+                ] + \App\Support\Company::hostColumns(); // spec 368d-C1: the company's row (the server's own: no column, as today)
                 $batchShopPageMap[$senderName] = $page;
                 // Update local map so subsequent rows in same batch reflect this
                 $shopPageMap[$senderName] = $page;
@@ -175,10 +175,11 @@ class PageSenderMappingController extends Controller
 
     public function delete($id)
     {
-        // Spec 368b: another company's mapping is 404 (one company: nothing extra is read).
-        if (!\App\Support\Company::single()) {
-            $page = DB::table('page_sender_mappings')->where('id', $id)->value('PAGE');
-            if ($page !== null) \App\Support\Company::ensurePage((string) $page);
+        // Spec 368b/368d-C1: another company's mapping is 404 (one company: nothing extra is read).
+        if (!\App\Support\Company::single()
+            && DB::table('page_sender_mappings')->where('id', $id)->exists()
+            && !\App\Support\Company::table('page_sender_mappings')->where('id', $id)->exists()) {
+            abort(404);
         }
         DB::table('page_sender_mappings')->where('id', $id)->delete();
         return back()->with('success', 'Deleted successfully.');
