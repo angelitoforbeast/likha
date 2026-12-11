@@ -74,6 +74,12 @@ class PageSettingsGrid
 
         // Ang page na may order pero walang settings: walang lamang cells, gaya ng row mula sa "+ Page".
         $orders = $this->orderCounts();
+        // Spec 368e merge (E1 open question 4): a name whose only setting is its company row (a channel or sheet-only name
+        // that company:tag-own tagged) is not a row of its own; it shows when it has orders, as before. It stays tagged.
+        $companyCell = \App\Support\Company::PROVIDER . '.' . \App\Support\Company::KEY;
+        foreach ($rows as $pk => $row) {
+            if (array_keys($row['cells']) === [$companyCell] && !isset($orders[$pk])) unset($rows[$pk]);
+        }
         foreach ($orders as $pk => $o) {
             $rows[$pk] ??= ['key' => $pk, 'name' => $o['name'], 'cells' => []];
         }

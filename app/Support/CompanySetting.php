@@ -32,6 +32,10 @@ final class CompanySetting
         // import shadow's daily skip count that goes with the cap.
         'order_encode_import_shadow', 'order_encode_import_daily_cap', 'order_encode_import_skip_pages', 'order_encode_import_skipped',
         'order_encode_rules', 'order_encode_duplicate_hold', 'order_encode_spot_astra', 'order_encode_address_sequence',
+        // Spec 368e merge (E2 open question 1): the Marketing head's AI follow-ups, each company its own switch,
+        // auto-approve, monthly budget and prices (AiFollowups::DEFAULTS).
+        'ai_followups.enabled', 'ai_followups.auto_approve', 'ai_followups.monthly_cap_php', 'ai_followups.php_per_usd',
+        'ai_followups.input_usd_per_1m', 'ai_followups.output_usd_per_1m',
     ];
 
     /** Keys made of a prefix and a name or id (each such key is per company). */

@@ -27,7 +27,18 @@ final class ViewerRows
      */
     public static function scope($query, array $columns, mixed $viewer, ?string $relation = null)
     {
-        $co = self::companyOf($viewer);
+        return self::scopeCompany($query, $columns, self::companyOf($viewer), $relation);
+    }
+
+    /**
+     * Spec 368e merge: scope() for a company rather than a viewer (background work with no signed-in person, such as the
+     * AI follow-up run): the rows of $co's people. Null $co: $query as it is. self::forCurrent() gives the current company,
+     * or null with one company.
+     *
+     * @param array<int, string> $columns columns holding a user id
+     */
+    public static function scopeCompany($query, array $columns, ?string $co, ?string $relation = null)
+    {
         if ($co === null) return $query;
         $key = fn ($r) => $r->getModel()->getQualifiedKeyName();
         if (Company::isDefault($co)) {
@@ -51,6 +62,12 @@ final class ViewerRows
             foreach ($columns as $c) $w->orWhereIn($c, $own);
             if ($relation !== null) $w->orWhereHas($relation, fn ($r) => $r->whereIn($key($r), $own));
         });
+    }
+
+    /** The current company for scopeCompany(), or null with one company on the server (nothing read, no clause). */
+    public static function forCurrent(): ?string
+    {
+        return Company::single() ? null : Company::current();
     }
 
     /**

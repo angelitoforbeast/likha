@@ -7,7 +7,11 @@ use App\Models\ChecklistAiFollowup;
 use App\Models\ChecklistTask;
 use App\Models\User;
 use App\Services\Chat\AiPost;
+use App\Support\Company;
+use App\Support\CompanySetting;
 use App\Support\StaffEvents;
+use App\Support\UserCompanies;
+use App\Support\ViewerRows;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -64,9 +68,18 @@ class AiFollowups
     /** @return array{enabled:bool, auto_approve:bool, monthly_cap_php:float, php_per_usd:float, input_usd_per_1m:float, output_usd_per_1m:float, model:string} */
     public static function settings(): array
     {
+        // Spec 368e merge: each company's own values (CompanySetting::KEYS; the server's company keeps today's key names
+        // and today's single read).
         $stored = Schema::hasTable('app_settings')
-            ? AppSetting::whereIn('key', array_map(fn ($k) => "ai_followups.$k", array_keys(self::DEFAULTS)))->pluck('value', 'key')->all()
+            ? CompanySetting::many(array_map(fn ($k) => "ai_followups.$k", array_keys(self::DEFAULTS)))
             : [];
+        // Another company starts with the switch and auto-approve off until its CEO turns them on: the server's values
+        // are not taken over for drafts and chat messages to that company's staff.
+        if ($stored !== [] && !Company::single() && !Company::isDefault(Company::current())) {
+            foreach (['enabled', 'auto_approve'] as $k) {
+                if (CompanySetting::readKey("ai_followups.$k") !== CompanySetting::companyKey("ai_followups.$k")) $stored["ai_followups.$k"] = '0';
+            }
+        }
         $get = fn (string $k) => $stored["ai_followups.$k"] ?? self::DEFAULTS[$k];
 
         return [
@@ -93,9 +106,16 @@ class AiFollowups
     {
         $start = $now->copy()->setTimezone(self::TZ)->startOfMonth();
 
-        return (float) ChecklistAiFollowup::where('created_at', '>=', $start->format('Y-m-d H:i:s'))
-            ->where('created_at', '<', $start->copy()->addMonth()->format('Y-m-d H:i:s'))
+        // Spec 368e merge: the current company's follow-ups only (its staff's), against its own budget. One company: no clause.
+        return (float) self::ofCompany(ChecklistAiFollowup::where('created_at', '>=', $start->format('Y-m-d H:i:s'))
+            ->where('created_at', '<', $start->copy()->addMonth()->format('Y-m-d H:i:s')))
             ->sum('ai_cost_usd');
+    }
+
+    /** Spec 368e merge: the follow-ups of the current company's staff (assignee, or creator), as the review screen scopes them. */
+    private static function ofCompany($query)
+    {
+        return ViewerRows::scopeCompany($query, [$query->qualifyColumn('created_by')], ViewerRows::forCurrent(), 'assignedUsers');
     }
 
     /** @return array{spend:float, cap:float, pct:float, tone:string, reached:bool} sa piso */
@@ -131,6 +151,8 @@ class AiFollowups
                 $q->whereNull('ep.status')
                     ->orWhereRaw('LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)', self::INACTIVE_STATUSES);
             })
+            // Spec 368e merge: the current company's staff (the run goes company by company). One company: no clause.
+            ->tap(fn ($q) => UserCompanies::scope($q, 'ep.user_id'))
             ->orderBy('ep.user_id')
             ->get(['ep.user_id', 'ep.role'])
             ->filter(fn ($p) => self::isMarketingRole($p->role))
@@ -235,8 +257,11 @@ class AiFollowups
     {
         $now = $now->copy()->setTimezone(self::TZ);
         $stats = ['enabled' => false, 'candidates' => 0, 'drafted' => 0, 'skipped' => 0, 'failed' => 0, 'budget_reached' => false];
-        self::expireStale($now);
-        self::syncDone($now);
+        // Server-wide upkeep (every company's rows): once per run, in the server company's pass (spec 368e merge).
+        if (Company::isDefault(Company::current())) {
+            self::expireStale($now);
+            self::syncDone($now);
+        }
 
         $settings = self::settings();
         if (!$settings['enabled'] || self::window($now) === null) {
@@ -412,7 +437,8 @@ class AiFollowups
     private static function examples(): array
     {
         // Ang auto-approved (walang reviewed_by) ay hindi desisyon ng CEO, kaya hindi halimbawa.
-        return ChecklistAiFollowup::whereIn('review_status', ['approved', 'rejected'])
+        // Spec 368e merge: the company's own CEO's decisions only (another company's notes never reach these drafts).
+        return self::ofCompany(ChecklistAiFollowup::whereIn('review_status', ['approved', 'rejected']))
             ->whereNotNull('reviewed_at')
             ->whereNotNull('reviewed_by')
             ->orderByDesc('reviewed_at')

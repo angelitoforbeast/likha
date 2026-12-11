@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Spec 368c D9: the rows with no owner, for the owner's "No company" screen. A Pancake conversation whose page id has no
- * page mapping (or whose page has no company row), and a J&T row whose sender has no sender mapping (or whose page has
- * no company row). With two or more active companies these rows are hidden from every company's staff (Company::scope);
+ * page mapping (or whose page has no company row), and a J&T row whose sender has no sender mapping (spec 368e: a
+ * mapping always has a company, its host_scope or the server's). With two or more active companies these rows are hidden from every company's staff (Company::scope);
  * the owner links each page id or sender to a page so they belong to a company again.
  *
  * Bounded: each list reads only the newest ROWS rows of its table (an id range, from MAX(id)), with a 15-second statement
@@ -61,22 +61,21 @@ final class CompanyNoOwner
         $min = self::lowestId('from_jnts');
         $rows = self::select("select LOWER(TRIM(COALESCE(sender,''))) as k, MIN(sender) as sender, COUNT(*) as n, MAX(created_at) as last_seen"
             . " from from_jnts where id >= ? group by LOWER(TRIM(COALESCE(sender,'')))", [$min]);
-        $pageOf = [];
+        // Spec 368e merge (E1 open question 2): a mapped sender has a company (its mapping's host_scope; no stamp = the
+        // server's own, spec 368e item 4), so only the senders with no mapping are listed.
+        $mapped = [];
         if (Schema::hasTable('page_sender_mappings')) {
             foreach (DB::table('page_sender_mappings')->get(['PAGE', 'SENDER_NAME']) as $m) {
                 $k = Company::sqlKey($m->SENDER_NAME);
-                if ($k === '') continue;
-                // A sender of several pages is owned when one of them has a company row.
-                if (!isset($pageOf[$k]) || Company::tagOf($pageOf[$k]) === null) $pageOf[$k] = (string) $m->PAGE;
+                if ($k !== '') $mapped[$k] = true;
             }
         }
         $out = [];
         foreach ($rows as $r) {
             $k = (string) $r->k;
             if ($k === '') continue; // no sender: the default company's (spec 368c #1)
-            $page = $pageOf[$k] ?? null;
-            if ($page !== null && Company::tagOf($page) !== null) continue;
-            $out[] = ['sender' => trim((string) $r->sender), 'page' => $page, 'why' => $page === null ? 'No sender mapping' : 'The page has no company',
+            if (isset($mapped[$k])) continue;
+            $out[] = ['sender' => trim((string) $r->sender), 'page' => null, 'why' => 'No sender mapping',
                 'rows' => (int) $r->n, 'last_seen' => $r->last_seen !== null ? (string) $r->last_seen : null];
         }
 
