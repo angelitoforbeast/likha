@@ -44,6 +44,7 @@ class CppCompanyTest extends ChatblastTestCase
         Schema::create('upload_logs', function (Blueprint $t) {
             $t->id();
             $t->string('type');
+            $t->string('host_scope', 20)->nullable(); // spec 368c (#7)
             $t->timestamps();
         });
         Schema::create('ads_managers', function (Blueprint $t) {

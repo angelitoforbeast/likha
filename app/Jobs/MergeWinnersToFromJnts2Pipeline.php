@@ -3,7 +3,7 @@
 namespace App\Jobs;
 
 use Carbon\Carbon;
-use App\Services\Jnt\SenderOwner;
+use App\Services\Jnt\JntRows;
 use App\Services\Jnt\V2PipelineRuns;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -20,10 +20,10 @@ use Illuminate\Support\Facades\Log;
  * Batched UPSERT (5000 waybills per batch) with progress tracking sa Cache.
  * Counterpart of MaterializeWinnersV2Pipeline.
  *
- * Spec 368c (#19): the job runs as the company of the user who pressed the button: it merges that company's winners only
- * (V2PipelineRuns) and, as the FromJnt upload does, writes no parcel whose sender is another company's and overwrites no
- * from_jnts_2 row whose stored sender is another company's (counted as skipped). With one company on the server the SQL
- * and the cache key are today's.
+ * Spec 368c (#19, amendment 1): the job runs as the company of the user who pressed the button: it merges that company's
+ * winners only (V2PipelineRuns), its rows carry the company (host_scope, copied from the winners), and it overwrites no
+ * from_jnts_2 row of another company (counted as skipped). With one company on the server the SQL and the cache key are
+ * today's.
  */
 class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
 {
@@ -44,7 +44,9 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
         $startTs       = microtime(true);
         $state         = V2PipelineRuns::stateKey();
         $runs          = V2PipelineRuns::runIds(); // null: one company, every run
-        $mine          = SenderOwner::filter();    // null: one company, every sender
+        $co            = \App\Support\Company::current();
+        $hostCol       = $runs === null ? '' : ', host_scope';
+        $hostVal       = $runs === null ? '' : ', w.host_scope';
         $totalWinners  = (int) V2PipelineRuns::scope(DB::table('from_jnts_2_winners'), $runs)->count();
 
         if ($totalWinners === 0) {
@@ -86,18 +88,17 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
                 $batch = V2PipelineRuns::scope(DB::table('from_jnts_2_winners'), $runs)
                     ->orderBy('id')
                     ->limit(self::BATCH_SIZE)
-                    ->get($mine === null ? ['id', 'waybill_number'] : ['id', 'waybill_number', 'sender']);
+                    ->get(['id', 'waybill_number']);
 
                 if ($batch->isEmpty()) break;
 
                 $batchNum++;
                 $waybills = $batch->pluck('waybill_number')->filter()->all();
                 $foreignSkipped = 0;
-                if ($mine !== null && !empty($waybills)) {
-                    // Spec 368c (#19): another company's parcel (by its sender, or by the sender already stored) is left alone.
-                    $kept = $batch->filter(fn ($w) => (string) $w->waybill_number !== '' && $mine($w->sender))->pluck('waybill_number')->all();
-                    $stored = empty($kept) ? [] : DB::table('from_jnts_2')->whereIn('waybill_number', $kept)->pluck('sender', 'waybill_number')->all();
-                    $kept = array_values(array_filter($kept, fn ($wb) => !array_key_exists($wb, $stored) || $mine($stored[$wb])));
+                if ($runs !== null && !empty($waybills)) {
+                    // Spec 368c (#19, amendment 1): a from_jnts_2 row of another company is left alone.
+                    $stored = DB::table('from_jnts_2')->whereIn('waybill_number', $waybills)->pluck('host_scope', 'waybill_number')->all();
+                    $kept = array_values(array_filter($waybills, fn ($wb) => !array_key_exists($wb, $stored) || JntRows::owns($stored[$wb], $co)));
                     $foreignSkipped = count($waybills) - count($kept);
                     $waybills = $kept;
                 }
@@ -141,7 +142,7 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
                         waybill_number, status, signingtime, sender, cod, item_name,
                         submission_time, receiver, receiver_cellphone, remarks,
                         province, city, barangay, total_shipping_cost, rts_reason,
-                        status_logs, created_at, updated_at
+                        status_logs, created_at, updated_at{$hostCol}
                     )
                     SELECT
                         w.waybill_number, w.status, w.signingtime, w.sender, w.cod, w.item_name,
@@ -153,7 +154,7 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
                             'from', NULL,
                             'to', w.status
                         )),
-                        NOW(), NOW()
+                        NOW(), NOW(){$hostVal}
                     FROM from_jnts_2_winners w
                     WHERE w.waybill_number IN ({$placeholders})" . V2PipelineRuns::sql($runs, 'w.bulk_run_id') . "
                     ON DUPLICATE KEY UPDATE

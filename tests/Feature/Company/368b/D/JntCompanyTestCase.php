@@ -113,6 +113,21 @@ abstract class JntCompanyTestCase extends TestCase
             'waybill_number' => 'WB' . $wb, 'sender' => $sender, 'item_name' => 'Item ' . $sender, 'status' => 'In Transit',
             'cod' => '100', 'submission_time' => '2026-12-01 10:00:00', 'receiver' => 'Buyer ' . $sender,
             'created_at' => now(), 'updated_at' => now(),
-        ], $attrs));
+        ], $this->hostOf($sender), $attrs));
+    }
+
+    /**
+     * Spec 368c amendment 1: a J&T row carries its company (host_scope), stamped when it was written. The fixture rows get
+     * the company of their sender's page (NULL for the server's default company, as an upload of that company writes).
+     */
+    protected function hostOf(string $sender): array
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasColumn('from_jnts', 'host_scope')) return [];
+        $key = mb_strtolower(trim($sender));
+        $page = DB::table('page_sender_mappings')->get(['PAGE', 'SENDER_NAME'])
+            ->first(fn ($m) => mb_strtolower(trim((string) $m->SENDER_NAME)) === $key)?->PAGE;
+        $co = $page === null ? null : Company::ofPage((string) $page);
+
+        return ['host_scope' => $co === null || Company::isDefault($co) ? null : $co];
     }
 }

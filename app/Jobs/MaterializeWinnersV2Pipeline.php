@@ -79,6 +79,9 @@ class MaterializeWinnersV2Pipeline implements ShouldQueue
             }
             $priorityRuns = V2PipelineRuns::sql($runs, 'bulk_run_id');
             $innerRuns    = $runs === null ? '' : ' WHERE 1 = 1' . V2PipelineRuns::sql($runs, 'inner_s.bulk_run_id');
+            // Spec 368c amendment 1: with two companies the winners keep the staging rows' company.
+            $hostCol      = $runs === null ? '' : ', host_scope';
+            $hostVal      = $runs === null ? '' : ', s.host_scope';
 
             // Winner-pick SQL — same priority logic as ConsolidateAndMergeJntV2Run
             // Phase 1, but WITHOUT the bulk_run_id filter (process whole table).
@@ -90,7 +93,7 @@ class MaterializeWinnersV2Pipeline implements ShouldQueue
                 INSERT INTO from_jnts_2_winners (
                     bulk_run_id, submission_time, waybill_number, receiver, receiver_cellphone,
                     sender, item_name, cod, remarks, status, signingtime,
-                    province, city, barangay, total_shipping_cost, rts_reason
+                    province, city, barangay, total_shipping_cost, rts_reason{$hostCol}
                 )
                 SELECT
                     s.bulk_run_id,
@@ -98,7 +101,7 @@ class MaterializeWinnersV2Pipeline implements ShouldQueue
                     s.waybill_number, s.receiver, s.receiver_cellphone,
                     s.sender, s.item_name, s.cod, s.remarks, s.status,
                     IF(YEAR(s.signingtime) = 0, NULL, s.signingtime) AS signingtime,
-                    s.province, s.city, s.barangay, s.total_shipping_cost, s.rts_reason
+                    s.province, s.city, s.barangay, s.total_shipping_cost, s.rts_reason{$hostVal}
                 FROM from_jnts_2_staging s
                 INNER JOIN (
                     SELECT inner_s.waybill_number, MAX(inner_s.id) AS winner_id

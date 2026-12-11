@@ -183,6 +183,10 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
             // Defensive cleanup of partial state for this run
             DB::table('from_jnts_2_winners')->where('bulk_run_id', $runId)->delete();
 
+            // Spec 368c amendment 1: with two companies the winners keep the staging rows' company.
+            $hostCol = \App\Support\Company::single() ? '' : ', host_scope';
+            $hostVal = \App\Support\Company::single() ? '' : ', s.host_scope';
+
             // The winner-picking SQL — runs once, materializes ~1M rows.
             // NULLIF on date columns: JNT data sometimes contains '0000-00-00 00:00:00'
             // which is invalid under MySQL strict mode (NO_ZERO_DATE). Staging accepts
@@ -192,7 +196,7 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
                 INSERT INTO from_jnts_2_winners (
                     bulk_run_id, submission_time, waybill_number, receiver, receiver_cellphone,
                     sender, item_name, cod, remarks, status, signingtime,
-                    province, city, barangay, total_shipping_cost, rts_reason
+                    province, city, barangay, total_shipping_cost, rts_reason{$hostCol}
                 )
                 SELECT
                     s.bulk_run_id,
@@ -200,7 +204,7 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
                     s.waybill_number, s.receiver, s.receiver_cellphone,
                     s.sender, s.item_name, s.cod, s.remarks, s.status,
                     IF(YEAR(s.signingtime) = 0, NULL, s.signingtime) AS signingtime,
-                    s.province, s.city, s.barangay, s.total_shipping_cost, s.rts_reason
+                    s.province, s.city, s.barangay, s.total_shipping_cost, s.rts_reason{$hostVal}
                 FROM from_jnts_2_staging s
                 INNER JOIN (
                     SELECT inner_s.waybill_number, MAX(inner_s.id) AS winner_id
@@ -325,16 +329,18 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
         }
         $batchWaybills = $waybills; // every winner of the batch is removed from the winners table below
 
-        // Spec 368c (#19): the run belongs to its uploader's company. As the FromJnt upload does, a parcel whose sender is
-        // another company's is not written, and a from_jnts_2 row whose stored sender is another company's is not
-        // overwritten. One company on the server: no filter, nothing read.
-        $mine = \App\Services\Jnt\SenderOwner::filter($run->user_id ? \App\Support\Company::ofUser((int) $run->user_id) : \App\Support\Company::default());
-        if ($mine !== null) {
-            $kept = $winners->filter(fn ($w) => $mine($w->sender ?? ''))->pluck('waybill_number')->all();
-            $stored = empty($kept) ? [] : DB::table('from_jnts_2')->whereIn('waybill_number', $kept)->pluck('sender', 'waybill_number')->all();
-            $waybills = array_values(array_filter($kept, fn ($wb) => !array_key_exists($wb, $stored) || $mine($stored[$wb])));
+        // Spec 368c (#19, amendment 1): the run belongs to its uploader's company; its rows carry it (host_scope, copied
+        // from the winners). A from_jnts_2 row of another company is not overwritten. One company on the server: no
+        // check, nothing read, today's SQL.
+        $check = !\App\Support\Company::single();
+        if ($check) {
+            $co = $run->user_id ? \App\Support\Company::ofUser((int) $run->user_id) : \App\Support\Company::default();
+            $stored = DB::table('from_jnts_2')->whereIn('waybill_number', $waybills)->pluck('host_scope', 'waybill_number')->all();
+            $waybills = array_values(array_filter($waybills, fn ($wb) => !array_key_exists($wb, $stored) || \App\Services\Jnt\JntRows::owns($stored[$wb], $co)));
             $count = count($waybills);
         }
+        $hostCol = $check ? ', host_scope' : '';
+        $hostVal = $check ? ', w.host_scope' : '';
 
         // Pre-count existing for accurate inserted/updated tracking
         $existingCount = $count === 0 ? 0 : (int) DB::table('from_jnts_2')
@@ -368,7 +374,7 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
                 waybill_number, status, signingtime, sender, cod, item_name,
                 submission_time, receiver, receiver_cellphone, remarks,
                 province, city, barangay, total_shipping_cost, rts_reason,
-                status_logs, created_at, updated_at
+                status_logs, created_at, updated_at{$hostCol}
             )
             SELECT
                 w.waybill_number, w.status, w.signingtime, w.sender, w.cod, w.item_name,
@@ -380,7 +386,7 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
                     'from', NULL,
                     'to', w.status
                 )),
-                NOW(), NOW()
+                NOW(), NOW(){$hostVal}
             FROM from_jnts_2_winners w
             WHERE w.bulk_run_id = ?
               AND w.waybill_number IN ({$placeholders})

@@ -427,13 +427,15 @@ class ProcessJntUpload implements ShouldQueue
 
         $waybills = array_column($rows, 'waybill_number');
 
-        // Spec 368c (#19): the upload runs as its uploader's company. A parcel whose sender is another company's is not
-        // written, and a stored row whose sender is another company's is not overwritten (both counted as skipped), as
-        // the FromJnt upload does. One company on the server: no filter and today's query.
-        $mine = \App\Services\Jnt\SenderOwner::filter(\App\Support\Company::current());
+        // Spec 368c (#19, amendment 1): the upload runs as its uploader's company. Its new rows carry that company
+        // (host_scope; the default company writes NULL as today), and a stored row of another company is not
+        // overwritten (counted as skipped). One company on the server: no check and today's query.
+        $co    = \App\Support\Company::current();
+        $check = !\App\Support\Company::single();
+        $stamp = \App\Services\Jnt\JntRows::stamp($co);
 
         $existing = FromJnt::query()
-            ->select($mine === null ? ['waybill_number','status','status_logs','rts_reason'] : ['waybill_number','status','status_logs','rts_reason','sender'])
+            ->select($check ? ['waybill_number','status','status_logs','rts_reason','host_scope'] : ['waybill_number','status','status_logs','rts_reason'])
             ->whereIn('waybill_number', $waybills)
             ->get()
             ->keyBy('waybill_number');
@@ -448,7 +450,7 @@ class ProcessJntUpload implements ShouldQueue
         foreach ($rows as $r) {
             $wb = $r['waybill_number'];
 
-            if ($mine !== null && !$mine(isset($existing[$wb]) ? $existing[$wb]->sender : ($r['sender'] ?? ''))) {
+            if ($check && isset($existing[$wb]) && !\App\Services\Jnt\JntRows::owns($existing[$wb]->host_scope, $co)) {
                 $this->skipped++;
                 continue;
             }
@@ -513,11 +515,16 @@ class ProcessJntUpload implements ShouldQueue
                     'status_logs'        => json_encode($initialLogs),
                     'created_at'         => $r['created_at'],
                     'updated_at'         => $r['updated_at'],
-                ];
+                ] + $stamp;
             }
         }
 
-        DB::transaction(function () use ($toInsert, $toUpdate, $statusInfo, $batchAtCarbon) {
+        // Spec 368c amendment 1: with two companies the updates touch only the company's rows of these waybills.
+        $ownSql = !$check ? '' : (\App\Support\Company::isDefault($co)
+            ? " AND (host_scope = '" . str_replace("'", "''", $co) . "' OR host_scope IS NULL)"
+            : " AND host_scope = '" . str_replace("'", "''", $co) . "'");
+
+        DB::transaction(function () use ($toInsert, $toUpdate, $statusInfo, $batchAtCarbon, $ownSql, $check, $co) {
             if (!empty($toInsert)) {
                 FromJnt::insert($toInsert);
                 $this->inserted += count($toInsert);
@@ -571,7 +578,7 @@ class ProcessJntUpload implements ShouldQueue
                         UPDATE " . DB::getTablePrefix() . (new FromJnt)->getTable() . "
                         SET " . implode(",\n                            ", $setParts) . "
                         WHERE waybill_number IN ({$inList})
-                          AND LOWER(status) NOT IN ('delivered','returned')
+                          AND LOWER(status) NOT IN ('delivered','returned'){$ownSql}
                     ";
 
                     DB::statement($sql);
@@ -582,6 +589,7 @@ class ProcessJntUpload implements ShouldQueue
                     $wbKeys = array_keys($statusInfo);
 
                     $rowsForLogs = FromJnt::whereIn('waybill_number', $wbKeys)
+                        ->when($check, fn ($q) => \App\Support\Company::scopeHost($q, 'host_scope', $co))
                         ->select(['id', 'waybill_number', 'status_logs'])
                         ->get();
 

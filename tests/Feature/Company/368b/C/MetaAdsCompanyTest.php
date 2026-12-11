@@ -31,6 +31,10 @@ class MetaAdsCompanyTest extends MetaAdsTestCase
     {
         parent::setUp();
         Artisan::call('migrate', ['--path' => ['database/migrations/2026_05_13_120000_create_cpp_snapshots_table.php']]);
+        // Spec 368c (#7): an upload log carries its company.
+        if (!\Illuminate\Support\Facades\Schema::hasColumn('upload_logs', 'host_scope')) {
+            \Illuminate\Support\Facades\Schema::table('upload_logs', fn (\Illuminate\Database\Schema\Blueprint $t) => $t->string('host_scope', 20)->nullable());
+        }
         $this->pageSetting('Page I1', 'p2');
     }
 

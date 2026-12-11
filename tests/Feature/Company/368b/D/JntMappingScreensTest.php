@@ -44,9 +44,10 @@ class JntMappingScreensTest extends JntCompanyTestCase
         $this->post('/jnt/sender-name', ['bulk_data' => "Shop L\tNew L\nShop I\tNew I"])->assertRedirect();
         $this->assertFalse(DB::table('page_sender_mappings')->where('SENDER_NAME', 'New L')->exists());
         $this->assertTrue(DB::table('page_sender_mappings')->where('SENDER_NAME', 'New I')->exists());
-        // A shop name of another company's page is still refused (one sender, one company).
+        // Spec 368c D10: the shop-name check compares within the saving user's company only, so another company may map the
+        // same shop name to its own page (whose waybill it is comes from its host_scope, amendment 1).
         $this->post('/jnt/sender-name', ['bulk_data' => "Shop I2\tSender L"])->assertRedirect();
-        $this->assertSame(1, DB::table('page_sender_mappings')->where('SENDER_NAME', 'Sender L')->count());
+        $this->assertSame(['Shop I2', 'Shop L'], DB::table('page_sender_mappings')->where('SENDER_NAME', 'Sender L')->orderBy('PAGE')->pluck('PAGE')->all());
 
         $this->post('/jnt/sender-name/delete/' . $this->idOf('Sender L'))->assertNotFound();
         $this->assertTrue(DB::table('page_sender_mappings')->where('SENDER_NAME', 'Sender L')->exists());

@@ -176,8 +176,8 @@ class JntV2PipelineController extends Controller
             'message'=> 'No active phase.',
         ]);
 
-        // Add live row counts (cheap). Spec 368b: the user's company's rows (by sender; one company: no clause).
-        $own = fn (string $t) => (int) \App\Support\Company::scope(DB::table($t), 'sender', null, 'sender')->count();
+        // Add live row counts (cheap). Spec 368b, 368c amendment 1: the user's company's rows (by host_scope; one company: no clause).
+        $own = fn (string $t) => (int) \App\Support\Company::scopeHost(DB::table($t))->count();
         $state['stagingCount'] = $own('from_jnts_2_staging');
         $state['winnersCount'] = $own('from_jnts_2_winners');
         $state['finalCount']   = $own('from_jnts_2');
@@ -189,8 +189,8 @@ class JntV2PipelineController extends Controller
     /** Helper: count + top 5 sample rows for a table. */
     private function buildTableStats(string $co, string $table, array $columns): array
     {
-        // Spec 368b: the rows of $co (by sender; one company: no clause).
-        $own = fn () => \App\Support\Company::scope(DB::table($table), 'sender', $co, 'sender');
+        // Spec 368b, 368c amendment 1: the rows of $co (by host_scope; one company: no clause).
+        $own = fn () => \App\Services\Jnt\JntRows::scope(DB::table($table), '', $co);
         $count = (int) $own()->count();
 
         $rows = $own()

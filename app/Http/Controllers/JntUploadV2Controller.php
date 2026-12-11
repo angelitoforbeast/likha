@@ -710,8 +710,8 @@ class JntUploadV2Controller extends Controller
         }
 
         // Get all distinct DATE(submission_time) sa range na may data
-        // Spec 368b: the J&T rows of the user's company (by sender; one company: no clause).
-        $datesWithData = \App\Support\Company::scope(DB::table('from_jnts_2'), 'sender', null, 'sender')
+        // Spec 368b, 368c amendment 1: the J&T rows of the user's company (by host_scope; one company: no clause).
+        $datesWithData = \App\Support\Company::scopeHost(DB::table('from_jnts_2'))
             ->whereNotNull('submission_time')
             ->where('submission_time', '>=', $startDate->format('Y-m-d H:i:s'))
             ->where('submission_time', '<=', $endDate->format('Y-m-d H:i:s'))
@@ -760,11 +760,11 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
 
-        // Spec 368b: the user's company's values (by sender), cached per company (the default company keeps today's key).
+        // Spec 368b, 368c amendment 1: the user's company's values (by host_scope), cached per company (the default company keeps today's key).
         $co = \App\Support\Company::current();
         $distinct = Cache::remember('from_jnts_2.distinct.v1' . \App\Support\Company::cacheSuffix($co), 600, function () use ($co) {
             $distinctOf = function (string $col) use ($co) {
-                return \App\Support\Company::scope(DB::table('from_jnts_2'), 'sender', $co, 'sender')
+                return \App\Services\Jnt\JntRows::scope(DB::table('from_jnts_2'), '', $co)
                     ->whereNotNull($col)->where($col, '!=', '')
                     ->distinct()->orderBy($col)
                     ->pluck($col)
@@ -794,7 +794,7 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
 
-        $q = \App\Support\Company::scope(DB::table('from_jnts_2'), 'sender', null, 'sender'); // spec 368b: the user's company's rows
+        $q = \App\Support\Company::scopeHost(DB::table('from_jnts_2')); // spec 368b: the user's company's rows
 
         // Global search across waybill + receiver + phone + item_name
         $search = trim((string) $request->input('search', ''));

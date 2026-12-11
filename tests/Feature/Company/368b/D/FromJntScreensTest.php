@@ -77,20 +77,21 @@ class FromJntScreensTest extends JntCompanyTestCase
         $rows = [
             ['Waybill Number' => 'WBL1', 'Sender' => 'Sender L', 'Status' => 'Returned'],  // likha's row: untouched
             ['Waybill Number' => 'WBI2', 'Sender' => 'Sender I', 'Status' => 'Delivering'], // own row: updated
-            ['Waybill Number' => 'WBL9', 'Sender' => 'Sender L', 'Status' => 'In Transit'], // likha's new row: skipped
+            ['Waybill Number' => 'WBL9', 'Sender' => 'Sender L', 'Status' => 'In Transit'], // new row: the uploader's (368c amendment 1)
             ['Waybill Number' => 'WBI9', 'Sender' => 'Sender I', 'Status' => 'In Transit'], // own new row: inserted
         ];
         $this->post('/jnt_update', ['jsonData' => json_encode($rows)])->assertRedirect();
         $this->assertSame('Delivered', DB::table('from_jnts')->where('waybill_number', 'WBL1')->value('status'));
         $this->assertSame('Delivering', DB::table('from_jnts')->where('waybill_number', 'WBI2')->value('status'));
-        $this->assertFalse(DB::table('from_jnts')->where('waybill_number', 'WBL9')->exists());
-        $this->assertTrue(DB::table('from_jnts')->where('waybill_number', 'WBI9')->exists());
+        // Spec 368c amendment 1: a new row is the uploader's company's, whatever its shop name.
+        $this->assertSame('incepxion', DB::table('from_jnts')->where('waybill_number', 'WBL9')->value('host_scope'));
+        $this->assertSame('incepxion', DB::table('from_jnts')->where('waybill_number', 'WBI9')->value('host_scope'));
 
         $this->post('/from_jnt', ['jsonData' => json_encode([
             ['Waybill Number' => 'WBL8', 'Sender' => 'Sender L'], ['Waybill Number' => 'WBI8', 'Sender' => 'Sender I'],
         ])])->assertRedirect();
-        $this->assertFalse(DB::table('from_jnts')->where('waybill_number', 'WBL8')->exists());
-        $this->assertTrue(DB::table('from_jnts')->where('waybill_number', 'WBI8')->exists());
+        $this->assertSame('incepxion', DB::table('from_jnts')->where('waybill_number', 'WBL8')->value('host_scope'));
+        $this->assertSame('incepxion', DB::table('from_jnts')->where('waybill_number', 'WBI8')->value('host_scope'));
     }
 
     public function test_S_368b_4_one_company_adds_no_sql(): void

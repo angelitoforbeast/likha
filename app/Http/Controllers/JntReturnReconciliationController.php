@@ -52,8 +52,8 @@ class JntReturnReconciliationController extends Controller
             : "LOWER(status) LIKE 'returned%'";
 
         // Unique returned waybills in range (earliest signingtime per waybill)
-        // Spec 368b: only the J&T rows of the user's company (by sender; one company: no clause).
-        $returnedBase = \App\Support\Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
+        // Spec 368b, 368c amendment 1: only the J&T rows of the user's company (by host_scope; one company: no clause).
+        $returnedBase = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereNotNull('signingtime')
             ->whereBetween('signingtime', [$startTs, $endTs])
             ->whereRaw($statusReturned)
