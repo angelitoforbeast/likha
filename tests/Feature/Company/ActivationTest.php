@@ -65,7 +65,8 @@ class ActivationTest extends CompanyTestCase
 
     public function test_D6_a_signed_in_user_of_a_company_made_inactive_is_signed_out(): void
     {
-        $this->artisan('company:activate', ['company' => 'incepxion']);
+        $this->artisan('company:tag-own'); // spec 368d/368e: the activation waits for the server's own rows to be tagged
+        $this->artisan('company:activate', ['company' => 'incepxion'])->assertExitCode(0);
         $u = $this->user('i2@example.test');
         $this->userOf($u->id, 'incepxion');
         $this->artisan('company:deactivate', ['company' => 'incepxion']);
@@ -102,7 +103,8 @@ class ActivationTest extends CompanyTestCase
 
         PageSetting::create(['page_name' => 'Shop L', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'likha', 'active' => true]);
         PageSetting::create(['page_name' => 'Old', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'incepxion', 'active' => false]);
-        $this->artisan('company:activate', ['company' => 'incepxion']);
+        $this->artisan('company:tag-own'); // spec 368e item 1: 'Old' (only an inactive row) is the server's, so tag it first
+        $this->artisan('company:activate', ['company' => 'incepxion'])->assertExitCode(0);
         PageSetting::create(['page_name' => 'Shop I', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'incepxion', 'active' => true]);
         AppSetting::set(Company::USER_PREFIX . '7', 'incepxion');
         $this->assertSame('incepxion', Company::ofPage('Shop I'));
