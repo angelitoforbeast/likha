@@ -55,7 +55,9 @@ class ChatbotSpeedWarm extends Command
         // Bawat bahagi ay may sariling segundo, para makita ang mabagal. Ang too_large ay hindi pumalya, pero nakikita sa linya.
         $parts = fn (array $labels) => implode(', ', array_map(fn ($l) => isset($r['secs'][$l]) ? sprintf('%s (%.1f s)', $l, $r['secs'][$l]) : $l, $labels));
         $line = sprintf('chatbot:speed-warm warmed %s%s%s in %.1f s', $r['warmed'] ? $parts($r['warmed']) : 'nothing',
-            $r['too_large'] ? '; too large ' . $parts($r['too_large']) : '', $r['failed'] ? '; failed ' . $parts($r['failed']) : '', microtime(true) - $t);
+            $r['too_large'] ? '; too large ' . $parts($r['too_large']) : '', ($r['failed'] ? '; failed ' . $parts($r['failed']) : '')
+            // Spec 368c: with two or more companies, the parts left for the next run (the shared run time was used).
+            . (!empty($r['pending']) ? '; next run ' . implode(', ', $r['pending']) : ''), microtime(true) - $t);
         $r['failed'] || $r['too_large'] ? Log::warning($line) : Log::info($line);
         $this->line($line);
 

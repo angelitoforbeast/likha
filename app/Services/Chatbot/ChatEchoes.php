@@ -50,6 +50,13 @@ class ChatEchoes
      */
     public const HEALTH_STORE_SECONDS = 900;
     /**
+     * Spec 368c: with two or more companies, one warm() shares this many seconds across them (chatbot:problems-warm runs
+     * every minute). The first company in turn always builds; a later one waits for the next run once the time is used
+     * (its stored measure stays, HEALTH_STORE_SECONDS) and goes first then (WarmTurns). One company: no limit.
+     */
+    public const WARM_RUN_SECONDS = 40;
+    public const WARM_TURN_KEY = 'bot-health:echoes:warm-turn';
+    /**
      * Spec 317 (amendment 317-1): ang "lumang echo ng CBB" (hindi bago ang customer) ay hinahanap lang sa huling 7 araw bago
      * ang window, hindi sa buong kasaysayan: ang lahat ng araw sa ~53M na row ay ilang minuto sa MySQL, ang 7 araw ng iilang
      * customer ay ilang row lang sa index (page_id, psid, created_at). Ang customer na huling sinagot ng CBB nang lampas
@@ -250,16 +257,30 @@ class ChatEchoes
      * HEALTH_STORE_SECONDS, may oras ng pagbuo (at). Ang pumalyang build ay hindi nagsusulat: ang huling mabuti ay nananatili.
      * @return array{pages: array<int, array<string, mixed>>, measured: int, at: int}
      */
-    public function warm(): array
+    public function warm(?float $budget = null): array
     {
+        $budget ??= self::WARM_RUN_SECONDS;
         // Spec 368b: built once per company over its own pages and stored under its key (one pass and today's key with one
         // company); the current company's measure is returned.
+        // Spec 368c: two or more companies share WARM_RUN_SECONDS, the one cut short last run first (WarmTurns).
         $mine = null;
-        foreach (Company::served() as $co) {
+        $t0 = microtime(true);
+        $cut = [];
+        $order = WarmTurns::order(self::WARM_TURN_KEY);
+        foreach ($order as $i => $co) {
+            if ($i > 0 && microtime(true) - $t0 >= $budget) {
+                $cut[] = $co;
+                continue;
+            }
             $out = Company::as($co, fn () => (Schema::hasTable('chatbot_events') && Schema::hasTable('botcake_chats') ? $this->build() : ['pages' => [], 'measured' => 0])
                 + ['at' => now()->getTimestamp()]);
             Cache::put(self::HEALTH_CACHE . Company::cacheSuffix($co), $out, self::HEALTH_STORE_SECONDS);
             if ($co === Company::current()) $mine = $out;
+        }
+        WarmTurns::next(self::WARM_TURN_KEY, $order, $cut);
+        if ($mine === null) {
+            $stored = Cache::get(self::HEALTH_CACHE . Company::cacheSuffix());
+            if (is_array($stored) && isset($stored['pages'])) $mine = $stored;
         }
 
         return $mine ?? ['pages' => [], 'measured' => 0, 'at' => now()->getTimestamp()];
