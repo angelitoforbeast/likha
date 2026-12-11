@@ -231,11 +231,12 @@ class ChatblastGapsCompanyTest extends ChatblastTestCase
             ->assertStatus(422)->assertJson(['error' => Company::PAGE_NAME_TAKEN]);
         $this->assertFalse(PageSetting::where('page_name', 'Shop L')->where('value', '5504')->exists());
 
-        // The owner (a CEO of the server's own company) saves on a page with no company as before: no company row.
+        // The owner (a CEO of the server's own company): since 368d (reviewer's ruling on slice A's open point 1) the
+        // first save on a page with no company tags it with the owner's company, as a staff save does (368c: no row).
         $this->signIn('likha', 'l@example.test');
         $this->postJson($p . '/cell', ['page_name' => 'Shop O', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5505'])->assertOk();
         $this->assertTrue(PageSetting::where('page_name', 'Shop O')->exists());
-        $this->assertNull($tag('Shop O'));
+        $this->assertSame('likha', $tag('Shop O'));
         // The page staff tagged is now incepxion's: refused for likha (spec 368d item 6; 404 in 368c).
         $this->postJson($p . '/cell', ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5506'])
             ->assertStatus(422)->assertJson(['error' => Company::PAGE_NAME_TAKEN]);
