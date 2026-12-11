@@ -27,7 +27,7 @@ class ChecklistAiFollowups extends Command
         if (!Schema::hasTable('checklist_tasks') || !Schema::hasColumn('checklist_tasks', 'origin')) {
             return self::SUCCESS;
         }
-        Company::forEachActive(function (string $co) {
+        $failed = Company::forEachActive(function (string $co) {
             $s = AiFollowups::run(Carbon::now(AiFollowups::TZ));
             $line = $s['enabled']
                 ? "ai-followups: {$s['candidates']} candidate(s), {$s['drafted']} drafted, {$s['skipped']} over the daily cap, {$s['failed']} failed"
@@ -35,6 +35,12 @@ class ChecklistAiFollowups extends Command
                 : 'ai-followups: off (or no deadline left today), nothing drafted';
             $this->info(Company::isDefault($co) ? $line : "[{$co}] {$line}");
         });
+        if ($failed !== []) {
+            // Review 2 of 368e: every company had its turn; a failed pass still fails the run (the scheduler sees it).
+            $this->error('ai-followups failed for: ' . implode(', ', $failed) . ' (COMPANY_RUN_FAILED in the log)');
+
+            return self::FAILURE;
+        }
 
         return self::SUCCESS;
     }

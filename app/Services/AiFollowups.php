@@ -70,15 +70,19 @@ class AiFollowups
     {
         // Spec 368e merge: each company's own values (CompanySetting::KEYS; the server's company keeps today's key names
         // and today's single read).
-        $stored = Schema::hasTable('app_settings')
-            ? CompanySetting::many(array_map(fn ($k) => "ai_followups.$k", array_keys(self::DEFAULTS)))
-            : [];
-        // Another company starts with the switch and auto-approve off until its CEO turns them on: the server's values
-        // are not taken over for drafts and chat messages to that company's staff.
-        if ($stored !== [] && !Company::single() && !Company::isDefault(Company::current())) {
-            foreach (['enabled', 'auto_approve'] as $k) {
-                if (CompanySetting::readKey("ai_followups.$k") !== CompanySetting::companyKey("ai_followups.$k")) $stored["ai_followups.$k"] = '0';
+        $keys = array_map(fn ($k) => "ai_followups.$k", array_keys(self::DEFAULTS));
+        if (!Schema::hasTable('app_settings')) {
+            $stored = [];
+        } elseif (!Company::single() && !Company::isDefault($co = Company::current())) {
+            // Review 2 of 368e: another company reads only its own rows (one read); a key it has not saved is the built-in
+            // default (switch and auto-approve off), never the server company's saved value.
+            $stored = [];
+            $prefix = CompanySetting::companyKey('', $co);
+            foreach (DB::table('app_settings')->whereIn('key', array_map(fn ($k) => CompanySetting::companyKey($k, $co), $keys))->pluck('value', 'key') as $rowKey => $value) {
+                $stored[substr((string) $rowKey, strlen($prefix))] = $value;
             }
+        } else {
+            $stored = CompanySetting::many($keys);
         }
         $get = fn (string $k) => $stored["ai_followups.$k"] ?? self::DEFAULTS[$k];
 

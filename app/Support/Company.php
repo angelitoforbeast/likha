@@ -407,14 +407,19 @@ final class Company
 
     /**
      * Calls $fn($slug) inside runAs() for each active company, in the order of active(). A failure is logged
-     * (COMPANY_RUN_FAILED) and the loop goes on with the next company.
+     * (COMPANY_RUN_FAILED) and the loop goes on with the next company. Returns the slugs whose pass failed (review 2 of
+     * 368e: a command can exit with a failure after every company had its turn).
+     *
+     * @return list<string>
      */
-    public static function forEachActive(callable $fn): void
+    public static function forEachActive(callable $fn): array
     {
+        $failed = [];
         foreach (self::active() as $slug) {
             try {
                 self::runAs($slug, fn () => $fn($slug));
             } catch (\Throwable $e) {
+                $failed[] = $slug;
                 try {
                     \Illuminate\Support\Facades\Log::error('COMPANY_RUN_FAILED', ['company' => $slug, 'error' => get_class($e) . ': ' . $e->getMessage()]);
                     report($e); // the stack trace (spec 368d release review); the loop still goes on
@@ -422,6 +427,8 @@ final class Company
                 }
             }
         }
+
+        return $failed;
     }
 
     private static function truthy(mixed $v): bool
@@ -484,18 +491,14 @@ final class Company
      * of any spelling in any state (active or not), or an order of that name that is not $co's (an order with no
      * macro_output_pages row is the server's own company's, E1; else its row's company). Bounded: page_settings by its
      * page_name index, macro_output by its (PAGE, fb_name) index, one EXISTS each, the side table by its primary key.
-     * Order names are matched as written and trimmed (the MySQL collation ignores case and trailing spaces).
+     * Order names are matched trimmed: a stored name with trailing spaces counts too (review 2 of 368e: a NO PAD
+     * collation does not ignore them), still by the index (pageOrdersQuery()).
      */
     public static function pageNameUsed(string $pageName, string $co): bool
     {
         if (app(\App\Services\PageSettings::class)->pageQuery($pageName)->exists()) return true;
         if (!Schema::hasTable('macro_output')) return false;
-        $names = array_values(array_unique(array_filter([trim($pageName), preg_replace('/\s+/u', ' ', trim($pageName))], fn ($n) => $n !== '')));
-        // MySQL: the column as it is, so the (PAGE, fb_name) index serves it (its collation ignores case). Other databases
-        // (tests) have no such collation: the lower-case key.
-        $orders = in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)
-            ? DB::table('macro_output as mo')->whereIn('mo.PAGE', $names)
-            : DB::table('macro_output as mo')->whereRaw('LOWER(TRIM(mo.PAGE)) = ?', [self::sqlKey(preg_replace('/\s+/u', ' ', trim($pageName)))]);
+        $orders = self::pageOrdersQuery($pageName, in_array(DB::getDriverName(), ['mysql', 'mariadb'], true));
         $side = \App\Services\OrderEncode\OrderPages::TABLE;
         if (!\App\Services\OrderEncode\OrderPages::hasTable()) {
             // Before the side table: every order is one with no row, the server's own company's.
@@ -509,6 +512,27 @@ final class Company
 
         // Another company: an order with no row (the server's), or with a row that is not $co's.
         return $orders->whereNotExists(fn ($s) => $row($s)->where('mop.host_scope', $co))->exists();
+    }
+
+    /**
+     * The orders named $pageName (`macro_output as mo`), for pageNameUsed(). MySQL: each spelling (trimmed; inner spaces
+     * as written and single) as an index range `PAGE LIKE '<name>%'` on the (PAGE, fb_name) index plus `TRIM(PAGE) = <name>`,
+     * so a stored "FF " matches "FF" whatever the collation's PAD attribute; the collation ignores case. Other databases
+     * (tests) have no such collation: the lower-case trimmed key. Public for its test.
+     */
+    public static function pageOrdersQuery(string $pageName, bool $mysql): \Illuminate\Database\Query\Builder
+    {
+        $names = array_values(array_unique(array_filter([trim($pageName), preg_replace('/\s+/u', ' ', trim($pageName))], fn ($n) => $n !== '')));
+        if (!$mysql) {
+            return DB::table('macro_output as mo')->whereRaw('LOWER(TRIM(mo.PAGE)) = ?', [self::sqlKey(preg_replace('/\s+/u', ' ', trim($pageName)))]);
+        }
+
+        return DB::table('macro_output as mo')->where(function ($w) use ($names) {
+            foreach ($names as $n) {
+                $w->orWhere(fn ($x) => $x->where('mo.PAGE', 'like', addcslashes($n, '\\%_') . '%')->whereRaw('TRIM(mo.PAGE) = ?', [$n]));
+            }
+            if ($names === []) $w->whereRaw('1 = 0');
+        });
     }
 
     /**

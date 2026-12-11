@@ -14,7 +14,8 @@ use Illuminate\Console\Command;
  * Spec 368e item 1 (E1): also the page names of page settings in every state and of the cancel detector and conversation
  * tracker rows, and a macro_output_pages row (the server's company) for every order of the server's company that has
  * none, ORDER_BATCH per INSERT IGNORE with a short pause between batches (kind=orders in the log). A stopped run resumes
- * when run again (orders with a row are skipped), or from an order id with --from-id.
+ * when run again (orders with a row are skipped), or from an order id with --from-id. Review 2 of 368e: also every order page
+ * name with no company row (channels, retired pages) that no other company's order uses, found on the same order walk.
  */
 class CompanyTagOwn extends Command
 {
@@ -35,13 +36,13 @@ class CompanyTagOwn extends Command
         $from = max(0, (int) $this->option('from-id'));
         $co = Company::default();
         $done = CompanyOwnTags::tag($dry, fn (string $line) => $this->line($line), $from);
-        if ($done['pages'] === 0 && $done['users'] === 0 && $done['orders'] === 0) {
+        if ($done['pages'] === 0 && $done['users'] === 0 && $done['orders'] === 0 && $done['order_pages'] === 0) {
             $this->info("Every page, user and order has a company row; nothing to tag.");
 
             return self::SUCCESS;
         }
         $this->info(($dry ? 'Dry run: would tag ' : 'Tagged ') . "{$done['pages']} page(s) and {$done['users']} user(s) as {$co}."
-            . " Orders: {$done['orders']}." . ($dry ? ' Run without --dry-run to write them.' : ''));
+            . " Orders: {$done['orders']}." . ($done['order_pages'] > 0 ? " Order page names: {$done['order_pages']}." : '') . ($dry ? ' Run without --dry-run to write them.' : ''));
 
         return self::SUCCESS;
     }

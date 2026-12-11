@@ -111,21 +111,41 @@ class ChatAccess
 
     /**
      * F1: the company of a conversation is its creator's. An AI conversation (spec 299, no creator) is its one person's;
-     * a conversation with neither is the server's own company's.
+     * a conversation with neither is the server's own company's. Review 2 of 368e (F1 applied): a conversation whose
+     * members (present or past) are of more than one company is the owner's, the server's own company's: another company's
+     * CEO then reads it only as a member. One company: no members read.
      */
     public static function companyOf(ChatConversation $c): string
     {
         $uid = (int) $c->created_by;
         if ($uid <= 0 && AiPost::isAiConversation($c)) {
-            $uid = (int) (explode(':', (string) $c->direct_key)[2] ?? 0);
+            return Company::ofUser((int) (explode(':', (string) $c->direct_key)[2] ?? 0)); // one person: it cannot span
+        }
+        if (! Company::single() && self::spans($c)) {
+            return Company::default();
         }
 
         return Company::ofUser($uid);
     }
 
+    /** True when $c's members (any membership row, a past one too) are of more than one company. One indexed read. */
+    public static function spans(ChatConversation $c): bool
+    {
+        $cos = [];
+        foreach (ChatMember::where('conversation_id', $c->id)->pluck('user_id') as $uid) {
+            $cos[Company::ofUser((int) $uid)] = true;
+            if (count($cos) > 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * Item 2: the "All conversations" list of a CEO who is not the owner keeps their own conversations (`me`, the viewer's
-     * membership join) plus their company's (by creator; an AI conversation by its person). One company or the owner:
+     * membership join) plus their company's (by creator; an AI conversation by its person). Review 2 (F1): not a
+     * conversation with a member of another company (the owner's), unless the viewer is in it. One company or the owner:
      * no clause.
      */
     public static function scopeAll($query, User $viewer)
@@ -136,13 +156,28 @@ class ChatAccess
         $co = Company::ofUser($viewer);
 
         return $query->where(fn ($w) => $w->whereNotNull('me.id')
-            ->orWhere(fn ($x) => UserCompanies::scope($x->whereNotNull('chat_conversations.created_by'), 'chat_conversations.created_by', $co))
+            ->orWhere(fn ($x) => UserCompanies::scope($x->whereNotNull('chat_conversations.created_by'), 'chat_conversations.created_by', $co)
+                ->whereNotExists(fn ($e) => self::outside(
+                    $e->from('chat_members as sp')->selectRaw('1')->whereColumn('sp.conversation_id', 'chat_conversations.id'), 'sp.user_id', $co,
+                )))
             ->orWhere(fn ($x) => $x->whereNull('chat_conversations.created_by')
                 ->where('chat_conversations.direct_key', 'like', AiPost::KEY_PREFIX . '%')
                 ->whereExists(fn ($e) => UserCompanies::scope(
                     $e->from('chat_members as ai')->selectRaw('1')->whereColumn('ai.conversation_id', 'chat_conversations.id'),
                     'ai.user_id', $co,
                 ))));
+    }
+
+    /** Keeps the rows of $query whose $column (a user id) is a user of another company than $co. */
+    private static function outside($query, string $column, string $co)
+    {
+        if (Company::isDefault($co)) {
+            $foreign = UserCompanies::foreignIds($co);
+
+            return $foreign === [] ? $query->whereRaw('1 = 0') : $query->whereIn($column, $foreign);
+        }
+
+        return $query->whereNotIn($column, UserCompanies::idsOf($co));
     }
 
     /**

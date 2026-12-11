@@ -42,6 +42,8 @@ final class CompanyOwnTags
     private const CHUNK = 5000;
     /** The sheet import tables whose page names are tagged too (spec 368e item 1). */
     public const SHEET_TABLES = ['cancel_detectors', 'conversation_trackers'];
+    /** At most this many distinct order page names are collected in one walk (review 2; a warning is logged past it; tests: less). */
+    public static int $nameCap = 50000;
 
     /** The pause between two order batches, in milliseconds (tests: 0). */
     public static int $pauseMs = 200;
@@ -100,57 +102,121 @@ final class CompanyOwnTags
     }
 
     /**
-     * Walks the server company's orders with no macro_output_pages row, ORDER_BATCH order ids per read, after id $fromId.
-     * $each gets each read's orders without a row (id => PAGE), possibly none. Nothing when either table is missing.
+     * Walks every order, ORDER_BATCH order ids per read, after id $fromId (the order id primary key, then the side table by
+     * primary key for those ids). $each gets each read's server-company orders without a macro_output_pages row
+     * (id => PAGE), possibly none. Nothing when either table is missing.
+     *
+     * Review 2 (blocker 2): on the same reads it also returns the distinct order page names with no company row (channel
+     * names such as FF, TELE or RID, and retired pages with no page settings left): page key => the first spelling seen.
+     * A name that another company's order row (macro_output_pages.host_scope) uses is left out: it is not only ours. At
+     * most $nameCap names are kept in memory; past that a warning is logged and the rest are not collected (a later run
+     * collects them, and company:activate still refuses while any is left).
+     *
+     * @return array<string, string>
      */
-    private static function walkOrders(int $fromId, callable $each): void
+    private static function walkOrders(int $fromId, callable $each): array
     {
-        if (!Schema::hasTable('macro_output') || !OrderPages::hasTable()) return;
+        if (!Schema::hasTable('macro_output') || !OrderPages::hasTable()) return [];
         $own = Company::default();
         $last = max(0, $fromId);
+        $names = $foreign = $tagged = [];
+        $capped = false;
         do {
             $rows = DB::table('macro_output')->where('id', '>', $last)->orderBy('id')->limit(self::ORDER_BATCH)->get(['id', 'PAGE']);
-            if ($rows->isEmpty()) return;
+            if ($rows->isEmpty()) break;
             $last = (int) $rows->last()->id;
             $ids = $rows->map(fn ($r) => (int) $r->id)->all();
-            $have = array_flip(array_map('intval', DB::table(OrderPages::TABLE)->whereIn('macro_output_id', $ids)->pluck('macro_output_id')->all()));
+            $have = []; // order id => its row's company ('' = the server's, NULL host_scope)
+            foreach (DB::table(OrderPages::TABLE)->whereIn('macro_output_id', $ids)->get(['macro_output_id', 'host_scope']) as $s) {
+                $have[(int) $s->macro_output_id] = mb_strtolower(trim((string) ($s->host_scope ?? '')));
+            }
             $missing = [];
             foreach ($rows as $r) {
-                if (isset($have[(int) $r->id])) continue;
+                $id = (int) $r->id;
+                $k = Company::pageKey($r->PAGE);
+                if ($k !== '' && !isset($tagged[$k]) && !self::reserved($k)) {
+                    $rowCo = $have[$id] ?? '';
+                    if ($rowCo !== '' && $rowCo !== $own) {
+                        $foreign[$k] = true; // another company's order uses the name
+                    } elseif (!isset($names[$k]) && !isset($foreign[$k])) {
+                        if (Company::tagOf($r->PAGE) !== null) {
+                            $tagged[$k] = true;
+                        } elseif (count($names) < self::$nameCap) {
+                            $names[$k] = (string) $r->PAGE;
+                        } elseif (!$capped) {
+                            $capped = true;
+                            self::warnCap($id);
+                        }
+                    }
+                }
+                if (array_key_exists($id, $have)) continue;
                 $tag = Company::tagOf($r->PAGE);
                 if ($tag !== null && $tag !== $own) continue; // another company's page (moved in with its rows): not ours
-                $missing[(int) $r->id] = (string) $r->PAGE;
+                $missing[$id] = (string) $r->PAGE;
             }
             $each($missing);
         } while ($rows->count() === self::ORDER_BATCH);
+
+        return array_diff_key($names, $foreign);
+    }
+
+    /**
+     * How many of the server company's orders have no macro_output_pages row, and the order page names with no company
+     * row (bounded reads, see walkOrders()).
+     *
+     * @return array{orders: int, names: array<string, string>}
+     */
+    private static function scanOrders(int $fromId = 0): array
+    {
+        $n = 0;
+        $names = self::walkOrders($fromId, function (array $missing) use (&$n) {
+            $n += count($missing);
+        });
+
+        return ['orders' => $n, 'names' => $names];
     }
 
     /** How many of the server company's orders have no macro_output_pages row (bounded reads, see walkOrders()). */
     public static function orderCount(int $fromId = 0): int
     {
-        $n = 0;
-        self::walkOrders($fromId, function (array $missing) use (&$n) {
-            $n += count($missing);
-        });
-
-        return $n;
+        return self::scanOrders($fromId)['orders'];
     }
 
     /**
-     * Why company:activate must wait, or null: the untagged pages and users, at most SHOW of each, with the counts, and
-     * the count of the server company's orders with no macro_output_pages row (spec 368e item 1).
+     * Why company:activate must wait, or null: the untagged pages and users, at most SHOW of each, with the counts, the
+     * count of the server company's orders with no macro_output_pages row (spec 368e item 1), and the order page names
+     * with no company row (review 2), at most SHOW, with their count.
      *
-     * @return array{pages: list<string>, users: array<int, string>, page_count: int, user_count: int, order_count: int}|null
+     * @return array{pages: list<string>, users: array<int, string>, page_count: int, user_count: int, order_count: int, order_pages: list<string>, order_page_count: int}|null
      */
     public static function missing(): ?array
     {
         $pages = self::pages();
         $users = self::users();
-        $orders = self::orderCount();
-        if ($pages === [] && $users === [] && $orders === 0) return null;
+        $scan = self::scanOrders();
+        $names = array_values(self::withoutPages($scan['names'], $pages));
+        if ($pages === [] && $users === [] && $scan['orders'] === 0 && $names === []) return null;
 
         return ['pages' => array_slice($pages, 0, self::SHOW), 'users' => array_slice($users, 0, self::SHOW, true),
-            'page_count' => count($pages), 'user_count' => count($users), 'order_count' => $orders];
+            'page_count' => count($pages), 'user_count' => count($users), 'order_count' => $scan['orders'],
+            'order_pages' => array_slice($names, 0, self::SHOW), 'order_page_count' => count($names)];
+    }
+
+    /** $names (page key => name) without the ones in $pages (they are tagged as pages). */
+    private static function withoutPages(array $names, array $pages): array
+    {
+        foreach ($pages as $p) unset($names[Company::pageKey($p)]);
+
+        return $names;
+    }
+
+    private static function warnCap(int $atId): void
+    {
+        try {
+            Log::warning(self::LOG . '_NAME_CAP', ['cap' => self::$nameCap, 'at_order_id' => $atId,
+                'note' => 'more order page names with no company row than the cap; run company:tag-own again for the rest']);
+        } catch (\Throwable) {
+        }
     }
 
     /**
@@ -158,7 +224,10 @@ final class CompanyOwnTags
      * of every order of the server's company that has none, ORDER_BATCH at a time; each batch logged. With $dryRun
      * nothing is written (the orders are counted). $line gets one line per batch. Returns the counts.
      *
-     * @return array{pages: int, users: int, orders: int}
+     * Review 2 (blocker 2): then the order page names with no company row that the order walk collected (no second scan),
+     * BATCH at a time, each batch logged (kind=order_pages), so the reports that read orders by page name keep them.
+     *
+     * @return array{pages: int, users: int, orders: int, order_pages: int}
      */
     public static function tag(bool $dryRun, ?callable $line = null, int $fromId = 0): array
     {
@@ -194,18 +263,36 @@ final class CompanyOwnTags
         }
         if (!$dryRun && ($pages !== [] || $users !== [])) Company::flush(); // the orders below read the new page rows
 
-        return ['pages' => count($pages), 'users' => count($users), 'orders' => self::tagOrders($dryRun, $line, $fromId)];
+        [$orders, $names] = self::tagOrders($dryRun, $line, $fromId);
+        $names = array_values(self::withoutPages($names, $pages)); // dry run: a page listed above is not counted twice
+        foreach (array_chunk($names, self::BATCH) as $batch) {
+            if (!$dryRun) {
+                $settings = app(PageSettings::class);
+                foreach ($batch as $page) $settings->set($page, Company::PROVIDER, Company::KEY, $co, false, null, true, self::SOURCE);
+                self::log('order_pages', $co, count($batch), $batch[0], $batch[count($batch) - 1]);
+            }
+            $line("{$verb} " . count($batch) . " order page name(s) as {$co}: " . implode(', ', $batch));
+        }
+        if (!$dryRun && $names !== []) Company::flush();
+
+        return ['pages' => count($pages), 'users' => count($users), 'orders' => $orders, 'order_pages' => count($names)];
     }
 
-    /** The order part of tag(): returns how many orders got (or, dry run, would get) their row. */
-    private static function tagOrders(bool $dryRun, callable $line, int $fromId): int
+    /**
+     * The order part of tag(): how many orders got (or, dry run, would get) their row, and the order page names with no
+     * company row found on the same walk.
+     *
+     * @return array{0: int, 1: array<string, string>}
+     */
+    private static function tagOrders(bool $dryRun, callable $line, int $fromId): array
     {
         $co = Company::default();
         if ($dryRun) {
-            $n = self::orderCount($fromId);
+            $scan = self::scanOrders($fromId);
+            $n = $scan['orders'];
             if ($n > 0) $line("Would tag {$n} order(s) as {$co} (orders with no macro_output_pages row).");
 
-            return $n;
+            return [$n, $scan['names']];
         }
         $ids = self::pageIds();
         $buffer = [];
@@ -221,7 +308,7 @@ final class CompanyOwnTags
             $line('Tagged ' . count($buffer) . " order(s) as {$co}: ids {$first} to {$last}.");
             $buffer = [];
         };
-        self::walkOrders($fromId, function (array $missing) use (&$buffer, $ids, $flush) {
+        $names = self::walkOrders($fromId, function (array $missing) use (&$buffer, $ids, $flush) {
             foreach ($missing as $id => $page) {
                 $buffer[] = ['macro_output_id' => $id, 'page_id' => $ids[Company::pageKey($page)] ?? null, 'host_scope' => null, 'created_at' => null];
                 if (count($buffer) >= self::ORDER_BATCH) $flush();
@@ -229,7 +316,7 @@ final class CompanyOwnTags
         });
         $flush();
 
-        return $done;
+        return [$done, $names];
     }
 
     /** @return array<string, string> page key => botcake page id from page settings: active rows, else the newest inactive one */
