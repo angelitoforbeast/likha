@@ -9,6 +9,7 @@ use App\Services\SiteRead\SiteIdentity;
 use App\Services\SiteRead\SiteReadActors;
 use App\Services\SiteRead\SiteReadResponse;
 use App\Services\SiteRead\SiteReadSigning;
+use App\Support\Company;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -101,7 +102,10 @@ class SiteReadGuard
         }
 
         $request->attributes->add(['site_read' => ['site' => $site, 'gateway' => $gateway, 'actor' => $actor, 'key' => $k, 'params' => $params, 'scope' => $scope]]);
-        $response = $next($request);
+        // Spec 368c (#26): a signed read has no user, so it reads as the site's company (its pages, keys and settings), not
+        // as whatever company the process holds. With one company on the server (single()) nothing changes: the read runs
+        // as the server's own company, as before.
+        $response = !Company::single() && Company::valid($site) ? Company::as($site, fn () => $next($request)) : $next($request);
         Log::info('site read', ['site' => $site, 'gateway' => $gateway, 'actor' => $actor, 'route' => $route, 'status' => $response->getStatusCode(),
             'ms' => (int) round((hrtime(true) - $started) / 1e6), 'pages' => $pageCount]);
 
