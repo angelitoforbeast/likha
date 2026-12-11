@@ -187,7 +187,7 @@ class AstraReplayAddressRules extends Command
 
                 if ($d['proceed']) {
                     // Impormasyon lang: ang kaparehong phone sa parehong petsa ay hindi na hold sa bagong rules; ang Validate ang huhuli.
-                    $this->checker->setHost(\App\Support\Company::ofPage($order->PAGE ?? null));
+                    $this->checker->setHost(\App\Services\OrderEncode\OrderPages::companyOf((int) ($order->id ?? 0), $order->PAGE ?? null)); // spec 368c-5
                     $withDup = $this->checker->validateRow($order, $d['final'], $this->maps, true);
                     if (count($withDup['hard']) > count($d['gate']['hard'])) $ids['dup_phone'][] = $oid;
                 }

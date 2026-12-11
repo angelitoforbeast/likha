@@ -51,7 +51,8 @@ class LiveOrder
         $v = $this->values($o);
         // Ang ad ng customer (ang {{ad_id}} ng takbo), gaya ng Upload to macro; walang ad = walang isinusulat.
         $adId = $o->psid ? Upload::adId(app(BotcakeCustomerMatcher::class)->adOf((string) $v['_page'], (string) $o->psid, (string) ($o->input['page_id'] ?? ''))) : null;
-        $row = MacroOutput::create(array_filter($v, fn ($k) => $k[0] !== '_', ARRAY_FILTER_USE_KEY) + ($adId !== null ? ['botcake_ad_id' => $adId] : []) + [
+        // Spec 368c-5: the order and its macro_output_pages row (the chat's page id, the page's company), in one transaction.
+        $row = OrderPages::create(array_filter($v, fn ($k) => $k[0] !== '_', ARRAY_FILTER_USE_KEY) + ($adId !== null ? ['botcake_ad_id' => $adId] : []) + [
             'TIMESTAMP' => $v['_timestamp'],
             'ts_date' => self::day($v['_timestamp']),
             'PAGE' => $v['_page'],
@@ -62,13 +63,13 @@ class LiveOrder
             'SHOP DETAILS' => $v['_shop'],
             'STATUS' => $v['_proceed'] ? 'PROCEED' : null,
             'botcake_psid' => $o->psid ? (string) $o->psid : null,
-        ]);
+        ], self::chatPageId($o));
         $o->update(['macro_output_id' => $row->id]);
         $this->toForbeast($o, $row, ForbeastOrders::ENCODED);
         // Bagong order: ang confirmation call (spec 314), pagkatapos ng commit, at ipapadala lang kapag final ang resulta ng encode
         // (spec 319): sinusulat pa ng encode at ni Astra ang address pagkatapos nito.
         app(TelesmsOrders::class)->queueAfterEncode($row);
-        $this->afterImport($v['_timestamp'], (string) $v['_page']);
+        $this->afterImport($v['_timestamp'], (string) $v['_page'], (int) $row->id);
 
         return $row;
     }
@@ -342,7 +343,8 @@ class LiveOrder
         $phone = trim($in->get('phone'));
         $price = trim(str_replace([',', '₱'], '', $in->get('price')));
         $ip = Parse::itemPrice($shop);
-        $row = MacroOutput::create([
+        // Spec 368c-5: the order and its macro_output_pages row (the chat's page id, the page's company), in one transaction.
+        $row = OrderPages::create([
             'TIMESTAMP' => $timestamp, 'ts_date' => self::day($timestamp), 'PAGE' => $in->get('page'), 'fb_name' => $in->get('name'),
             'FULL NAME' => $in->get('name'),
             'PHONE NUMBER' => OrderPhone::website($phone) ?: ($phone !== '' ? mb_substr($phone, 0, 50) : null),
@@ -353,13 +355,13 @@ class LiveOrder
             'extracted_details' => $in->get('cxd'), 'CXD' => $in->get('cxd'),
             'STATUS' => null,
             'botcake_psid' => $o->psid ? (string) $o->psid : null,
-        ] + ($adId !== null ? ['botcake_ad_id' => $adId] : []));
+        ] + ($adId !== null ? ['botcake_ad_id' => $adId] : []), self::chatPageId($o));
         $o->update(['macro_output_id' => $row->id]);
         $this->toForbeast($o, $row, ForbeastOrders::UPLOADED);
         // Bagong order: ang confirmation call (spec 314), pagkatapos ng commit, at ipapadala lang kapag final ang resulta ng encode
         // (spec 319): sinusulat pa ng encode at ni Astra ang address pagkatapos nito.
         app(TelesmsOrders::class)->queueAfterEncode($row);
-        DB::afterCommit(fn () => $this->afterImport($timestamp, (string) $in->get('page')));
+        DB::afterCommit(fn () => $this->afterImport($timestamp, (string) $in->get('page'), (int) $row->id));
 
         return $row;
     }
@@ -517,7 +519,7 @@ class LiveOrder
      * Spec 368c (#25): it runs without a user, so it recomputes as the order's page company (Company::runAs). One company
      * on the server: exactly as before. A page with no company (D9) or of an inactive company (D6): nothing to recompute.
      */
-    private function afterImport(string $timestamp, ?string $page): void
+    private function afterImport(string $timestamp, ?string $page, int $rowId = 0): void
     {
         if (\App\Support\Company::single()) {
             $this->recompute($timestamp);
@@ -525,13 +527,21 @@ class LiveOrder
             return;
         }
         try {
-            $co = \App\Support\Company::ofPage($page);
+            $co = OrderPages::companyOf($rowId, $page); // spec 368c-5: the order's row in macro_output_pages, else its page name
             if ($co !== null) \App\Support\Company::runAs($co, fn () => $this->recompute($timestamp));
         } catch (\App\Support\CompanyInactive) {
             // D6: no background work for an inactive company.
         } catch (Throwable $e) {
             report($e);
         }
+    }
+
+    /** Spec 368c-5: the page id of the chat or ticket the order comes from (the run's page id), or null. */
+    private static function chatPageId(OrderEncode $o): ?string
+    {
+        $id = trim((string) ($o->input['page_id'] ?? ''));
+
+        return $id !== '' && $id !== '0' ? $id : null;
     }
 
     private function recompute(string $timestamp): void

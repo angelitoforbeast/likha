@@ -76,10 +76,38 @@ class ScheduleAndMigrationTest extends SliceS3TestCase
     public function test_S_368c_13_the_other_loop_commands_accept_the_company(): void
     {
         $this->twoCompanies();
-        foreach (['order-encode:compare', 'order-encode:forbeast-resume', 'night:astra-tick'] as $command) {
+        foreach (['order-encode:compare', 'order-encode:forbeast-resume', 'night:astra-tick', 'telesms:orders-resume'] as $command) {
             $this->assertSame(0, Artisan::call($command, ['--company' => 'incepxion']), $command);
         }
         $this->assertSame(0, Artisan::call('night:import', ['kind' => 'macro', 'slot' => '1', '--company' => 'incepxion']));
+    }
+
+    public function test_S_368c_5_q3_company_refuses_an_inactive_company(): void
+    {
+        $this->twoCompanies();
+        $this->inactiveThird();
+
+        $this->assertSame(1, Artisan::call('telesms:orders-recheck-skipped', ['--company' => 'third']));
+        $this->assertStringContainsString('Company not active on this server: third.', Artisan::output());
+        $this->assertSame(1, Artisan::call('order-encode:notes-build', ['--days' => 3, '--company' => 'third']));
+        $this->assertSame([], DB::table('address_notes')->pluck('id')->all());
+        $this->assertSame(0, Artisan::call('telesms:orders-recheck-skipped', ['--company' => 'incepxion']));
+        $this->assertSame('likha', Company::current());
+    }
+
+    public function test_S_368c_5_the_macro_output_pages_migration_is_a_plain_create_and_rerun_safe(): void
+    {
+        $m = require base_path('database/migrations/2026_12_11_368320_create_macro_output_pages_table.php');
+        $m->up(); // already made by the test database: nothing happens
+        $this->assertSame(['macro_output_id', 'page_id', 'host_scope', 'created_at'], Schema::getColumnListing('macro_output_pages'));
+        $this->assertContains('macro_output_pages_page_id_index', array_column(Schema::getIndexes('macro_output_pages'), 'name'));
+        $this->assertFalse(Schema::hasColumn('macro_output', 'page_id')); // macro_output itself is not altered
+
+        $m->down();
+        $this->assertFalse(Schema::hasTable('macro_output_pages'));
+        $m->up();
+        $m->up();
+        $this->assertTrue(Schema::hasTable('macro_output_pages'));
     }
 
     public function test_migrations_are_rerun_safe_and_widen_with_one_statement(): void

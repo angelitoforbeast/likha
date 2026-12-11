@@ -65,6 +65,8 @@ class TelesmsOrders
     public const PAUSE_KEY = 'telesms-orders:paused';
     /** May mga naka-pause pa: ang bawat tinanggap ay nagpapadala ulit ng isang batch nila, hanggang maubos. */
     public const PAUSED_ROWS_KEY = 'telesms-orders:has-paused';
+    // Spec 368c-5 (question 2): both flags are per company (pauseKey(), pausedRowsKey()): each company sends with its own TeleSMS
+    // key, so one company's refused key pauses only its own orders. The server's company keeps these names.
     private const READY_KEY = 'telesms-orders:ready';
 
     private const STATE_LENGTH = 191;
@@ -297,7 +299,7 @@ class TelesmsOrders
         // Spec 368: the order goes out with the TeleSMS address and key of its page's company.
         if (\App\Support\Company::single()) return $this->sendNow($rowId, $probe);
 
-        $co = \App\Support\Company::ofPage((string) MacroOutput::whereKey($rowId)->value('PAGE'));
+        $co = OrderPages::companyOf($rowId, (string) MacroOutput::whereKey($rowId)->value('PAGE')); // spec 368c-5: its macro_output_pages row first
         // Spec 368c D9: a page with no company (two or more active) uses no company's key; Resend works once it is linked.
         if ($co === null) return self::state($rowId) === self::QUEUED ? $this->finish($rowId, self::NO_COMPANY) : ['result' => self::SKIPPED, 'reason' => 'not queued (' . self::state($rowId) . ')'];
 
@@ -320,7 +322,7 @@ class TelesmsOrders
         if ($body['customer_phone'] === '') return $this->finish($rowId, self::INVALID_PHONE);
         if ($body['customer_name'] === '') return $this->finish($rowId, self::NO_NAME);
 
-        if (!$probe && Cache::has(self::PAUSE_KEY)) return $this->pause($rowId, 'paused');
+        if (!$probe && Cache::has(self::pauseKey())) return $this->pause($rowId, 'paused');
 
         try {
             $res = Http::withToken((string) \App\Support\CompanyConfig::get('services.telesms.order_feed_key'))->acceptJson()->asJson()
@@ -346,13 +348,13 @@ class TelesmsOrders
             // ipinagpapalagay na natawagan ang customer: failed na makikita at maipapadala ulit, walang retry.
             if (!in_array($json['status'] ?? null, ['accepted', 'duplicate'], true)) return ['code' => $status] + $this->finish($rowId, self::FAILED . ':' . $status . '_unexpected');
             $done = ['code' => $status] + $this->finish($rowId, self::SENT, ['sent_at' => now()]);
-            Cache::forget(self::PAUSE_KEY);
-            if (Cache::has(self::PAUSED_ROWS_KEY)) $this->resume();
+            Cache::forget(self::pauseKey());
+            if (Cache::has(self::pausedRowsKey())) $this->resume();
 
             return $done;
         }
         if ($status === 401 || $status === 403) {
-            Cache::put(self::PAUSE_KEY, true, now()->addMinutes(self::pauseMinutes()));
+            Cache::put(self::pauseKey(), true, now()->addMinutes(self::pauseMinutes()));
 
             return ['code' => $status] + $this->pause($rowId, 'HTTP ' . $status);
         }
@@ -458,7 +460,7 @@ class TelesmsOrders
             ->orderBy('macro_output_id')->pluck('macro_output_id');
         foreach ($ids->chunk(500) as $chunk) {
             // Spec 368b: only the orders of the company it runs for.
-            foreach (\App\Support\Company::scope(MacroOutput::query(), 'PAGE')->whereKey($chunk->values()->all())->orderBy('id')->get(self::COLUMNS) as $row) {
+            foreach (OrderPages::scope(MacroOutput::query(), 'PAGE')->whereKey($chunk->values()->all())->orderBy('id')->get(self::COLUMNS) as $row) {
                 $out['found']++;
                 if (!self::fresh($row) || !$this->on((string) $row->PAGE)) {
                     $out['stale']++;
@@ -499,11 +501,11 @@ class TelesmsOrders
         $out = ['probes' => 0, 'gave_up' => 0, 'released' => 0];
         if (!self::ready()) return $out;
         // Spec 319: ang waiting na lampas na sa backstop (nawala o hindi naipush ang backstop job, crash): ipinapadala na.
-        $late = DB::table(self::TABLE)->where('state', self::WAITING)->where('updated_at', '<', now()->subSeconds(self::backstopSeconds() + self::SWEEP_GRACE_SECONDS))
+        $late = self::ofCompany(DB::table(self::TABLE)->where('state', self::WAITING)->where('updated_at', '<', now()->subSeconds(self::backstopSeconds() + self::SWEEP_GRACE_SECONDS)))
             ->orderBy('macro_output_id')->limit(self::resumeBatch())->pluck('macro_output_id');
         foreach ($late as $id) $out['released'] += $this->release((int) $id) ? 1 : 0;
         $out['gave_up'] = self::paused()->where('created_at', '<', now()->subHours(self::retryHours()))->update(['state' => self::GAVE_UP, 'updated_at' => now()]);
-        if (!self::configured() || Cache::has(self::PAUSE_KEY)) return $out;
+        if (!self::configured() || Cache::has(self::pauseKey())) return $out;
         $first = self::paused()->orderBy('macro_output_id')->first(['macro_output_id', 'created_at']);
         if ($first && $this->requeue((int) $first->macro_output_id, $first->created_at, true)) $out['probes']++;
 
@@ -519,7 +521,7 @@ class TelesmsOrders
 
         $body = [
             'external_id' => ForbeastOrders::ref((int) $row->id, (string) $row->PAGE),
-            'source' => self::source(\App\Support\Company::ofPage((string) $row->PAGE)),
+            'source' => self::source(OrderPages::companyOf((int) $row->id, (string) $row->PAGE)),
             'shop_name' => self::cut(trim((string) $row->PAGE), 120),
             'customer_name' => trim($name),
             'customer_phone' => OrderPhone::website((string) $row->{'PHONE NUMBER'}),
@@ -592,7 +594,7 @@ class TelesmsOrders
     {
         $rows = DB::table(self::TABLE)->where('ts_date', '>=', now()->subDays(max(1, $days) - 1)->toDateString())
             // Spec 368c (#18): the sends of the user's company's orders, as problems() (one company on the server: no extra SQL).
-            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('macro_output_id', \App\Support\Company::scope(DB::table('macro_output')->select('id'), 'PAGE')))
+            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('macro_output_id', OrderPages::scope(DB::table('macro_output')->select('id'), 'PAGE')))
             ->groupBy('ts_date', 'state')->orderByDesc('ts_date')->get(['ts_date', 'state', DB::raw('COUNT(*) as n')]);
         $out = [];
         foreach ($rows as $r) {
@@ -613,7 +615,7 @@ class TelesmsOrders
             ->where(fn ($q) => $q->where('state', 'like', self::FAILED . ':%')->orWhere('state', self::GAVE_UP)
                 ->orWhere(fn ($s) => $s->whereIn('state', [self::QUEUED, self::WAITING])->where('updated_at', '<', self::stuckBefore())))
             // Spec 368b: the sends of the user's company's orders (one company on the server: no extra SQL).
-            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('macro_output_id', \App\Support\Company::scope(DB::table('macro_output')->select('id'), 'PAGE')))
+            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('macro_output_id', OrderPages::scope(DB::table('macro_output')->select('id'), 'PAGE')))
             ->orderByDesc('macro_output_id')->limit($limit)->get(['macro_output_id', 'state']);
         $orders = MacroOutput::query()->whereKey($rows->pluck('macro_output_id')->all())->get(['id', 'PAGE', 'FULL NAME', 'fb_name', 'TIMESTAMP'])->keyBy('id');
 
@@ -633,9 +635,28 @@ class TelesmsOrders
         return ($from ? $from->copy() : now())->addHours(self::retryHours())->getTimestamp();
     }
 
+    /** The paused sends of the current company's orders (spec 368c-5; one company: every paused send, as before). */
     private static function paused(): Builder
     {
-        return DB::table(self::TABLE)->where('state', self::PAUSED);
+        return self::ofCompany(DB::table(self::TABLE)->where('state', self::PAUSED));
+    }
+
+    /** Keeps rows of this table to the current company's orders when two or more companies are active; one company: no SQL. */
+    private static function ofCompany(Builder $q): Builder
+    {
+        return $q->when(!\App\Support\Company::single(), fn ($s) => $s->whereIn('macro_output_id', OrderPages::scope(DB::table('macro_output')->select('id'), 'PAGE')));
+    }
+
+    /** The pause flag of the current company (the TeleSMS key that was refused is that company's). */
+    public static function pauseKey(): string
+    {
+        return self::PAUSE_KEY . \App\Support\Company::cacheSuffix();
+    }
+
+    /** "Some sends of the current company are paused." */
+    public static function pausedRowsKey(): string
+    {
+        return self::PAUSED_ROWS_KEY . \App\Support\Company::cacheSuffix();
     }
 
     /**
@@ -646,7 +667,7 @@ class TelesmsOrders
     {
         $batch = self::paused()->orderBy('macro_output_id')->limit(self::resumeBatch())->get(['macro_output_id', 'created_at']);
         foreach ($batch as $r) $this->requeue((int) $r->macro_output_id, $r->created_at, false);
-        if (!self::paused()->exists()) Cache::forget(self::PAUSED_ROWS_KEY);
+        if (!self::paused()->exists()) Cache::forget(self::pausedRowsKey());
     }
 
     private function requeue(int $rowId, $createdAt, bool $probe): bool
@@ -670,7 +691,7 @@ class TelesmsOrders
     private function pause(int $rowId, string $why): array
     {
         $this->write($rowId, ['state' => self::PAUSED], self::QUEUED);
-        Cache::forever(self::PAUSED_ROWS_KEY, true);
+        Cache::forever(self::pausedRowsKey(), true);
 
         return ['result' => self::PAUSED, 'reason' => $why];
     }

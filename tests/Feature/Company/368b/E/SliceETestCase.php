@@ -31,6 +31,7 @@ abstract class SliceETestCase extends ItemTestCase
             'database/migrations/2026_05_04_000001_create_page_item_settings_log_table.php',
             'database/migrations/2026_05_15_140000_add_cogs_ceo_columns_to_page_item_settings_log.php',
             'database/migrations/2026_11_01_100000_add_source_to_page_item_settings_log.php',
+            'database/migrations/2026_12_11_368320_create_macro_output_pages_table.php', // spec 368c-5: the orders' company rows
         ], $this->moreMigrations())]);
         // cogs_ceo: its migration copies rows with MySQL SQL; the same columns here.
         Schema::create('cogs_ceo', function (\Illuminate\Database\Schema\Blueprint $t) {

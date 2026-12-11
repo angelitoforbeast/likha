@@ -61,7 +61,7 @@ class OrderEncodeNotesController extends Controller
         $ids = $notes->getCollection()->flatMap(fn (AddressNote $n) => (array) $n->order_ids)->unique()->values()->all();
         $dates = $ids && Schema::hasTable('macro_output') && Schema::hasColumn('macro_output', 'ts_date')
             // Spec 368b/368c: the notes are the user's company's (AddressNote); only that company's orders get a link.
-            ? \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')->whereIn('id', $ids)->pluck('ts_date', 'id')->map(fn ($d) => substr((string) $d, 0, 10))->all() : [];
+            ? \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->whereIn('id', $ids)->pluck('ts_date', 'id')->map(fn ($d) => substr((string) $d, 0, 10))->all() : [];
 
         return view('order-encode.notes', [
             'notes' => $notes, 'filters' => $filters, 'dates' => $dates, 'filterCount' => NoteFilter::query($filters)->where('status', 'pending')->where('conflict', false)->count(),

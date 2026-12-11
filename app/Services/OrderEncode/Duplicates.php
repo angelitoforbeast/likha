@@ -31,7 +31,7 @@ class Duplicates
             $date = $day ?? self::date($in->get('date'));
             $phone = self::tenDigits((string) ($outputs['phone'] ?? ''));
             $name = self::name((string) ($outputs['name'] ?? ''));
-            $co = Company::ofPage($o->page);
+            $co = self::companyOf($o);
             if ($co === null) return []; // spec 368c D9: a page with no company (two or more active) has no orders to be a duplicate of
             if ($phone !== '' && $this->whitelisted($phone, $co)) $phone = '';
             if ($phone === '' && $name === '') return [];
@@ -56,6 +56,12 @@ class Duplicates
         }
     }
 
+    /** Spec 368c-5: the order's company: its macro_output_pages row when it is linked to a row, else its page name. */
+    private static function companyOf(OrderEncode $o): ?string
+    {
+        return $o->macro_output_id ? OrderPages::companyOf((int) $o->macro_output_id, $o->page) : Company::ofPage($o->page);
+    }
+
     /** @return iterable<int, object> */
     private function macroRows(OrderEncode $o, string $date, string $phone, string $name, string $page): iterable
     {
@@ -64,7 +70,7 @@ class Duplicates
         $wrap = fn (string $col) => DB::getQueryGrammar()->wrap($col);
         $q = MacroOutput::query()->where(function ($s) { $s->whereNull('STATUS')->orWhere('STATUS', '<>', 'CANNOT PROCEED'); });
         if ($o->macro_output_id) $q->where('id', '<>', $o->macro_output_id);
-        Company::scope($q, 'PAGE', Company::ofPage($o->page));   // spec 368: duplicates within the order's company only
+        OrderPages::scope($q, 'PAGE', self::companyOf($o));   // spec 368: duplicates within the order's company only (368c-5: by its macro_output_pages row)
         if ($o->psid) $q->where(fn ($s) => $s->whereNull('botcake_psid')->orWhere('botcake_psid', '<>', (string) $o->psid)->orWhere('PAGE', '<>', $page));
         if (Schema::getColumnType('macro_output', 'ts_date') === 'date') $q->where('ts_date', '=', $date);
         else $q->whereBetween('ts_date', [$date . ' 00:00:00', $date . ' 23:59:59']);

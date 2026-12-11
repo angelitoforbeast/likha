@@ -1,0 +1,160 @@
+<?php
+
+namespace App\Services\OrderEncode;
+
+use App\Models\BotcakeChat;
+use App\Models\MacroOutput;
+use App\Support\Company;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Spec 368c, amendment 368c-5: the Facebook page id and the company of an order, in the side table macro_output_pages
+ * (one row per order, written in the same transaction as the order). macro_output itself is not altered (its FULLTEXT
+ * index allows no instant ALTER), as with macro_output_telesms (spec 314-1).
+ *
+ * host_scope follows 368a: NULL = the server's own company. An order with no row (every order made before this) is the
+ * server's company too, and reads fall back to today's rule on the PAGE name for it. With one company on the server
+ * every read here is exactly today's SQL: scope() is Company::scope() and companyOf() is Company::ofPage().
+ */
+final class OrderPages
+{
+    public const TABLE = 'macro_output_pages';
+
+    /** The order's page name has no page id in the page settings (import screens and the owner's No company list). */
+    public const NOT_LISTED = 'Page not in your page list';
+
+    /**
+     * MacroOutput::create($attributes) and its macro_output_pages row, in one transaction. $pageId: the page id of the
+     * chat or ticket the order comes from (null: the page settings' botcake page_id of its PAGE).
+     */
+    public static function create(array $attributes, ?string $pageId = null): MacroOutput
+    {
+        return DB::transaction(function () use ($attributes, $pageId) {
+            $row = MacroOutput::create($attributes);
+            self::record($row, $pageId);
+
+            return $row;
+        });
+    }
+
+    /**
+     * Writes the row of order $row (once: a second call for the same order changes nothing). The page id: $pageId when
+     * it is a page id, else the botcake page_id of the page named PAGE (BotcakeChat::pageMap), else NULL. The company:
+     * that page id's company now; with no page id (or one of no company), the current company: the importing user's,
+     * or the job's. Returns the company.
+     */
+    public static function record(MacroOutput $row, ?string $pageId = null): string
+    {
+        $page = (string) $row->PAGE;
+        $id = self::cleanId($pageId) ?? self::idOfName($page);
+        $co = ($id !== null ? Company::ofPageId($id) : null) ?? Company::current();
+        DB::table(self::TABLE)->insertOrIgnore([
+            'macro_output_id' => (int) $row->id,
+            'page_id' => $id,
+            'host_scope' => Company::hostValue($co),
+            'created_at' => now(),
+        ]);
+
+        return $co;
+    }
+
+    /**
+     * Keeps the orders of $co (default: the current company). One company: Company::scope() on the page name, today's
+     * SQL. More: the orders whose row says $co, and the orders with no row by today's page-name rule. $pageColumn is the
+     * PAGE column as the query names it ("PAGE", "mo.PAGE"); the order id is "id" of the same table.
+     */
+    public static function scope($query, string $pageColumn = 'PAGE', ?string $co = null)
+    {
+        if (Company::single()) return Company::scope($query, $pageColumn, $co);
+        $co ??= Company::current();
+        $idColumn = self::idColumn($query, $pageColumn);
+        $row = fn ($s) => $s->selectRaw('1')->from(self::TABLE . ' as mop')->whereColumn('mop.macro_output_id', $idColumn);
+
+        return $query->where(fn ($w) => $w
+            ->whereExists(fn ($s) => Company::scopeHost($row($s), 'mop.host_scope', $co))
+            ->orWhere(fn ($n) => Company::scope($n->whereNotExists($row), $pageColumn, $co)));
+    }
+
+    /**
+     * The company of order $id: its row when it has one, else the company of its page name (Company::ofPage, null for a
+     * page with no company under D9). One company: Company::ofPage($page) with no read, as today.
+     */
+    public static function companyOf(int $id, ?string $page): ?string
+    {
+        if (Company::single() || $id <= 0) return Company::ofPage($page);
+        $row = DB::table(self::TABLE)->where('macro_output_id', $id)->first(['host_scope']);
+        if ($row === null) return Company::ofPage($page);
+
+        return $row->host_scope !== null && Company::valid($row->host_scope) ? $row->host_scope : Company::default();
+    }
+
+    /**
+     * The import screens' line for the orders saved without a page id: "2 orders saved with no page id (Page not in your
+     * page list): Page A 1, Page B 1. Add the page to the page settings." $pages: page name => count. '' when none.
+     * @param array<string, int> $pages
+     */
+    public static function unlistedText(array $pages): string
+    {
+        $total = array_sum($pages);
+        if ($total === 0) return '';
+        $parts = [];
+        foreach ($pages as $page => $n) $parts[] = (trim((string) $page) === '' ? '(blank page)' : $page) . ' ' . $n;
+
+        return $total . ' ' . ($total === 1 ? 'order' : 'orders') . ' saved with no page id (' . self::NOT_LISTED . '): '
+            . implode(', ', $parts) . '. Add the page to the page settings.';
+    }
+
+    /**
+     * For the owner's No company list: the page names of orders saved with no page id, with the count and the last time.
+     * Every company's orders (the list is the owner's). Newest first, at most $limit pages.
+     * @return array<int, array{page: string, orders: int, last_seen: ?string, reason: string}>
+     */
+    public static function unlisted(int $limit = 200): array
+    {
+        return DB::table(self::TABLE . ' as mop')->join('macro_output as mo', 'mo.id', '=', 'mop.macro_output_id')
+            ->whereNull('mop.page_id')->groupBy('mo.PAGE')
+            ->selectRaw('mo.PAGE as page, COUNT(*) as orders, MAX(mop.created_at) as last_seen')
+            ->orderByDesc('last_seen')->limit($limit)->get()
+            ->map(fn ($r) => ['page' => (string) $r->page, 'orders' => (int) $r->orders, 'last_seen' => $r->last_seen, 'reason' => self::NOT_LISTED])
+            ->all();
+    }
+
+    /** Whether the page named $page has a page id in the page settings (the sheet imports' check). */
+    public static function listed(?string $page): bool
+    {
+        return self::idOfName($page) !== null;
+    }
+
+    /** "id" of the table whose PAGE column is $pageColumn ("mo.PAGE" → "mo.id"; "PAGE" → the query's table). */
+    private static function idColumn($query, string $pageColumn): string
+    {
+        $dot = strrpos($pageColumn, '.');
+        if ($dot !== false) return substr($pageColumn, 0, $dot + 1) . 'id';
+        $base = $query instanceof EloquentBuilder ? $query->getQuery() : $query;
+        $from = $base->from ?? null;
+        if (!is_string($from) || $from === '') return 'id';
+
+        return (preg_match('/\s+as\s+(\w+)$/i', $from, $m) ? $m[1] : $from) . '.id';
+    }
+
+    /** A page id (digits, not 0), or null. */
+    private static function cleanId(?string $value): ?string
+    {
+        $value = trim((string) $value);
+
+        return preg_match('/^\d{1,30}$/', $value) && ltrim($value, '0') !== '' ? $value : null;
+    }
+
+    /** The botcake page_id of the page named $page (the active page_id rows, BotcakeChat::pageMap), or null. */
+    private static function idOfName(?string $page): ?string
+    {
+        $key = Company::pageKey($page);
+        if ($key === '') return null;
+        foreach (BotcakeChat::pageMap() as $id => $name) {
+            if (Company::pageKey($name) === $key) return (string) $id;
+        }
+
+        return null;
+    }
+}

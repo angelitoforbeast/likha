@@ -12,6 +12,7 @@ use App\Services\NightRunSummary;
 use App\Services\OrderEncode\ForbeastOrders;
 use App\Services\OrderEncode\LiveOrder;
 use App\Services\OrderEncode\Notes;
+use App\Services\OrderEncode\OrderPages;
 use App\Services\OrderEncode\TelesmsOrders;
 use App\Support\Company;
 use Illuminate\Support\Facades\Artisan;
@@ -67,5 +68,45 @@ class OneCompanySqlTest extends SliceS3TestCase
         $sql = $this->sqlOf(fn () => $after('10:15 10-12-2026', 'Shop L'));
         $this->assertStringNotContainsString('host_scope', implode("\n", $sql));
         $this->assertStringNotContainsStringIgnoringCase(' not in ', implode("\n", $sql));
+    }
+
+    /**
+     * Amendment 368c-5 with one company: the order reads are Company::scope's SQL to the letter, the order's company is
+     * read with no SQL, the TeleSMS flags keep their names, and the only new SQL is the one insert of the order's
+     * macro_output_pages row (page id from the chat or the page settings, host_scope NULL). The import screen is as today.
+     */
+    public function test_S_368c_5_one_company_reads_are_todays_and_the_new_row_is_the_only_new_sql(): void
+    {
+        $this->assertTrue(Company::single());
+        $this->pageId('Shop L', '1001');
+        $id = $this->order('Shop L');
+
+        $same = fn ($q) => [$q->toSql(), $q->getBindings()];
+        $this->assertSame($same(Company::scope(DB::table('macro_output'), 'PAGE')), $same(OrderPages::scope(DB::table('macro_output'), 'PAGE')));
+        $this->assertSame($same(Company::scope(DB::table('macro_output as mo'), 'mo.PAGE')), $same(OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE')));
+        $this->assertSame([], $this->sqlOf(fn () => $this->assertSame('likha', OrderPages::companyOf($id, 'Shop L'))));
+        $this->assertSame('telesms-orders:paused', TelesmsOrders::pauseKey());
+        $this->assertSame('telesms-orders:has-paused', TelesmsOrders::pausedRowsKey());
+        foreach (['notes build' => fn () => Artisan::call('order-encode:notes-build', ['--days' => 3]), 'telesms watch' => fn () => Artisan::call('telesms:orders-resume'),
+            'telesms stats' => fn () => TelesmsOrders::stats()] as $family => $work) {
+            $this->assertStringNotContainsString('macro_output_pages', implode("\n", $this->sqlOf($work)), $family);
+        }
+
+        // The live encode: one more statement, the row's insert.
+        $o = \App\Models\OrderEncode::create([
+            'page' => 'Shop L', 'psid' => 0, 'spreadsheet_id' => 'S', 'tab' => 'T', 'mode' => 'live', 'status' => 'done',
+            'input' => ['page_id' => '1001', 'fields' => ['date' => '2026-12-10 09:05:00', 'page' => 'Shop L', 'name' => 'Ben Cruz', 'phone' => '09171112222',
+                'input' => 'order po', 'shop' => '', 'cxd' => '', 'price' => '']],
+            'outputs' => ['name' => 'Ben Cruz', 'phone' => '09171112222', 'address_line' => 'Street 1', 'province' => 'CEBU', 'city' => 'CEBU CITY',
+                'barangay' => 'LAHUG', 'item' => '', 'cod' => '', 'remark' => '', 'final' => '', 'proceed' => false],
+        ]);
+        $sql = $this->sqlOf(fn () => app(LiveOrder::class)->create($o));
+        $side = array_values(array_filter($sql, fn ($s) => str_contains($s, 'macro_output_pages')));
+        $this->assertCount(1, $side);
+        $this->assertStringStartsWith('insert or ignore into "macro_output_pages"', $side[0]);
+        $this->assertSame([['1001', null]], DB::table(OrderPages::TABLE)->where('macro_output_id', $o->fresh()->macro_output_id)->get(['page_id', 'host_scope'])->map(fn ($r) => [$r->page_id, $r->host_scope])->all());
+        $rest = implode("\n", array_diff($sql, $side));
+        $this->assertStringNotContainsString('host_scope', $rest);
+        $this->assertStringNotContainsStringIgnoringCase(' not in ', $rest);
     }
 }

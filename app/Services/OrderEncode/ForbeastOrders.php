@@ -98,12 +98,14 @@ class ForbeastOrders
      */
     public static function companyOfRow(int $rowId, ?string $page = null): string
     {
-        if ($page !== null) return \App\Support\Company::ofPage($page) ?? \App\Support\Company::default();
-        if (\App\Support\Company::single()) return \App\Support\Company::default();
+        if (\App\Support\Company::single()) return $page !== null ? (\App\Support\Company::ofPage($page) ?? \App\Support\Company::default()) : \App\Support\Company::default();
         try {
-            return \App\Support\Company::ofPage((string) \App\Models\MacroOutput::whereKey($rowId)->value('PAGE')) ?? \App\Support\Company::default();
+            // Spec 368c-5: the order's macro_output_pages row first, else its page name.
+            $page ??= (string) \App\Models\MacroOutput::whereKey($rowId)->value('PAGE');
+
+            return OrderPages::companyOf($rowId, $page) ?? \App\Support\Company::default();
         } catch (\Throwable) {
-            return \App\Support\Company::default();
+            return ($page !== null ? \App\Support\Company::ofPage($page) : null) ?? \App\Support\Company::default();
         }
     }
 
@@ -153,10 +155,10 @@ class ForbeastOrders
     public function send(int $id, int $version, bool $probe = false): array
     {
         // Spec 368: the order goes out with the site key of its page's company.
-        $page = \App\Support\Company::single() ? null : (string) MacroOutput::whereKey((int) (((array) OrderEncode::find($id)?->forbeast)['row'] ?? 0))->value('PAGE');
-
-        if ($page === null) return $this->sendNow($id, $version, $probe);
-        $co = \App\Support\Company::ofPage($page);
+        if (\App\Support\Company::single()) return $this->sendNow($id, $version, $probe);
+        $rowId = (int) (((array) OrderEncode::find($id)?->forbeast)['row'] ?? 0);
+        // Spec 368c-5: the order's macro_output_pages row first, else its page name.
+        $co = OrderPages::companyOf($rowId, (string) MacroOutput::whereKey($rowId)->value('PAGE'));
         if ($co === null) return $this->noCompany($id, $version);
 
         return \App\Support\Company::as($co, fn () => $this->sendNow($id, $version, $probe));

@@ -52,7 +52,7 @@ class NotesBuilder
         $byKey = [];
         foreach (array_chunk(array_keys($flags), self::CHUNK) as $ids) {
             // Spec 368c (D4): only the orders of the company the notes are built for (--company).
-            foreach (Company::scope(DB::table('macro_output'), 'PAGE')->whereIn('id', $ids)->get(['id', 'PROVINCE', 'CITY', 'BARANGAY', 'extracted_details', 'CXD']) as $row) {
+            foreach (OrderPages::scope(DB::table('macro_output'), 'PAGE')->whereIn('id', $ids)->get(['id', 'PROVINCE', 'CITY', 'BARANGAY', 'extracted_details', 'CXD']) as $row) {
                 $parts = $this->written($row);
                 $key = Written::key($parts);
                 if (Written::isEmptyKey($key)) {
@@ -89,7 +89,7 @@ class NotesBuilder
         $found = [];
         $grammar = DB::getQueryGrammar();
         $col = $grammar->wrap('HISTORICAL LOGS');
-        $q = Company::scope(DB::table('macro_output'), 'PAGE')->whereNotNull('HISTORICAL LOGS'); // spec 368c: the company's orders
+        $q = OrderPages::scope(DB::table('macro_output'), 'PAGE')->whereNotNull('HISTORICAL LOGS'); // spec 368c: the company's orders
         if (Schema::hasColumn('macro_output', 'ts_date')) $q->where('ts_date', '>=', $since->copy()->subDays(self::PAD_DAYS)->toDateString());
         $q->where(function ($w) use ($col) {
             foreach (self::FIELDS as $f) $w->orWhereRaw($col . ' LIKE ?', ['%|' . $f . '|%']);
@@ -122,7 +122,7 @@ class NotesBuilder
 
         return DB::table('ai_checker_logs')->where('outcome', 'fixed')->where('created_at', '>=', $since)->whereNotNull('macro_output_id')
             // Spec 368c: with two or more companies, only the fixes of this company's orders (one company: the SQL of before).
-            ->when(!Company::single(), fn ($q) => $q->whereIn('macro_output_id', Company::scope(DB::table('macro_output')->select('id'), 'PAGE')))
+            ->when(!Company::single(), fn ($q) => $q->whereIn('macro_output_id', OrderPages::scope(DB::table('macro_output')->select('id'), 'PAGE')))
             ->distinct()->pluck('macro_output_id')->mapWithKeys(fn ($id) => [(int) $id => true])->all();
     }
 
@@ -131,7 +131,7 @@ class NotesBuilder
     {
         if (!Schema::hasTable('from_jnts')) return [];
 
-        $q = Company::scope(DB::table('macro_output'), 'PAGE')->whereNotNull('waybill')->whereExists(function ($e) use ($since) {
+        $q = OrderPages::scope(DB::table('macro_output'), 'PAGE')->whereNotNull('waybill')->whereExists(function ($e) use ($since) {
             $e->select(DB::raw(1))->from('from_jnts')->whereColumn('from_jnts.waybill_number', 'macro_output.waybill')->where('from_jnts.status', 'Delivered');
             if (Schema::hasColumn('from_jnts', 'updated_at')) $e->where('from_jnts.updated_at', '>=', $since);
         });

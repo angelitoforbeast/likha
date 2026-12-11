@@ -125,8 +125,8 @@ class EncoderTimetableController extends Controller
             return [];
         }
 
-        // Spec 368b: the orders of the user's company's pages.
-        $base = fn () => Company::scope(DB::table('staff_events as se'), 'mo.PAGE')
+        // Spec 368b: the orders of the user's company's pages. Spec 368c-5: an order with a macro_output_pages row by its company.
+        $base = fn () => \App\Services\OrderEncode\OrderPages::scope(DB::table('staff_events as se'), 'mo.PAGE')
             ->join('macro_output as mo', 'mo.id', '=', DB::raw('CAST(se.ref AS '.$this->intType().')'))
             ->whereIn('se.kind', self::CHECKER_KINDS)
             ->where('se.source', 'checker_1')
