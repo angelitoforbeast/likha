@@ -16,7 +16,7 @@ class JntWaybillController extends Controller
         $page = trim((string) $request->input('page', ''));
 
         // Spec 368b: the user's company's pages and orders only.
-        if ($page !== '') Company::ensurePage($page);
+        if ($page !== '') \App\Services\OrderEncode\OrderPages::ensurePageName($page); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
         $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->whereNotNull('PAGE')
             ->where('PAGE', '!=', '')

@@ -21,7 +21,7 @@ class PageItemSenderMappingController extends Controller
 
         // Query 1: all unique Page+Item combos from macro_output (within date range)
         // Spec 368b: the user's company's pages only (one company: no clause).
-        $combosQuery = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
+        $combosQuery = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
             ->select('PAGE as page', 'ITEM_NAME as item_name')
             ->whereBetween('ts_date', [$dateFrom, $dateTo])
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')

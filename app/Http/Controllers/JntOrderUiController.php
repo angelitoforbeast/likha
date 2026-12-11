@@ -45,7 +45,7 @@ class JntOrderUiController extends Controller
     }
 
     // ✅ Date range (index-friendly for DATETIME ts_date)
-    if ($page !== '') Company::ensurePage($page); // spec 368b: another company's page is 404
+    if ($page !== '') \App\Services\OrderEncode\OrderPages::ensurePageName($page); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
 
     $dayStart = Carbon::parse($date, 'Asia/Manila')->startOfDay();
     $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();
@@ -468,7 +468,7 @@ class JntOrderUiController extends Controller
      */
     private function batchPage(string $date, string $page): array
     {
-    Company::ensurePage($page); // spec 368b: another company's page is 404
+    \App\Services\OrderEncode\OrderPages::ensurePageName($page); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
     // ✅ JNT Account mapping check — hard block if no account mapped
     $mapping = PageJntMapping::with('account')->where('page', $page)->first();
     if (!$mapping || !$mapping->account) {
@@ -616,7 +616,7 @@ class JntOrderUiController extends Controller
         if ($page === '') {
             return redirect()->back()->with('error', 'Page is required.');
         }
-        Company::ensurePage($page); // spec 368b
+        \App\Services\OrderEncode\OrderPages::ensurePageName($page); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
 
         $dayStart = Carbon::parse($date, 'Asia/Manila')->startOfDay();
         $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();

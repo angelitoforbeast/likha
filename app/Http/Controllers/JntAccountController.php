@@ -73,7 +73,7 @@ class JntAccountController extends Controller
         $accounts = JntAccount::orderBy('label')->get();
 
         // Spec 368b: the user's company's pages and their mappings (one company: no clause).
-        $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
+        $pages = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
             ->whereNotNull('PAGE')
             ->where('PAGE', '!=', '')
             ->select('PAGE')

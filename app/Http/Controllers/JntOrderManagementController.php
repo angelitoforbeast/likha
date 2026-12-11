@@ -17,7 +17,7 @@ class JntOrderManagementController extends Controller
         $page = trim((string) $request->input('page', ''));
 
         // Spec 368b: the user's company's pages and shipments only.
-        if ($page !== '') Company::ensurePage($page);
+        if ($page !== '') \App\Services\OrderEncode\OrderPages::ensurePageName($page); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
         $pages = Company::scope(DB::table('jnt_shipments as s')
             ->join('macro_output as m', 'm.id', '=', 's.macro_output_id'), 'm.PAGE')
             ->whereNotNull('m.PAGE')

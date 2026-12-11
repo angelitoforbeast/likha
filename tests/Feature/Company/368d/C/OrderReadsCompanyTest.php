@@ -90,8 +90,17 @@ class OrderReadsCompanyTest extends SliceCTestCase
         $this->assertSame(['Shop I', 'TELE Ana'], collect($this->get('/jnt/waybills/print?date=2026-12-01')->assertOk()->viewData('pages'))->sort()->values()->all());
         $this->assertSame(['MI', 'MT'], collect($this->get('/jnt/shipments')->assertOk()->viewData('shipments')->items())->pluck('mailno')->sort()->values()->all());
 
+        // The page filters take the company's own channel names (they are in its page lists now), never another's page.
+        \App\Services\OrderEncode\OrderChannels::set('tele,rid', 'incepxion');
+        $this->get('/jnt/waybills/print?date=2026-12-01&filter_by=page&filter_value=TELE%20Ana')->assertOk();
+        $this->assertSame(['TELE Ana'], collect($this->get('/jnt/orders?date=2026-12-01&page=TELE%20Ana')->assertOk()->viewData('rows')->items())->pluck('page')->all());
+        $this->get('/jnt/orders?date=2026-12-01&page=Shop%20L')->assertNotFound();
+
         $this->signIn('likha');
         $this->assertSame(['Shop L'], collect($this->get('/jnt/orders?date=2026-12-01')->assertOk()->viewData('rows')->items())->pluck('page')->all());
+        $this->get('/jnt/waybills/print?date=2026-12-01&filter_by=page&filter_value=Shop%20I')->assertNotFound();
+        // "tele" is likha's channel too (its seeded list): the filter opens, and shows none of incepxion's TELE Ana orders.
+        $this->assertSame([], collect($this->get('/jnt/orders?date=2026-12-01&page=TELE%20Ana')->assertOk()->viewData('rows')->items())->all());
         $this->assertSame(['ML'], collect($this->get('/jnt/shipments')->assertOk()->viewData('shipments')->items())->pluck('mailno')->all());
     }
 

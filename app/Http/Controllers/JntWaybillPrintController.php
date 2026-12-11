@@ -31,7 +31,7 @@ class JntWaybillPrintController extends Controller
     $filterValue = trim((string) $request->input('filter_value',''));
 
     // Spec 368b: the user's company's pages and orders only (one company: no clause).
-    if ($filterBy === 'page' && $filterValue !== '') Company::ensurePage($filterValue);
+    if ($filterBy === 'page' && $filterValue !== '') \App\Services\OrderEncode\OrderPages::ensurePageName($filterValue); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
     $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
         ->where('ts_date', '>=', $start)->where('ts_date', '<', $end)
         ->whereNotNull('PAGE')->where('PAGE','!=','')
@@ -124,7 +124,7 @@ class JntWaybillPrintController extends Controller
     if (!in_array($filterBy, ['page','item','item_type'], true)) $filterBy = 'page';
 
     $filterValue = trim((string) $request->input('filter_value', ''));
-    if ($filterBy === 'page' && $filterValue !== '') Company::ensurePage($filterValue); // spec 368b
+    if ($filterBy === 'page' && $filterValue !== '') \App\Services\OrderEncode\OrderPages::ensurePageName($filterValue); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
 
     $run = JntWaybillPrintRun::query()->create([
         'created_by'   => auth()->id(),
