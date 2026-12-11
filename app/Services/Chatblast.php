@@ -670,7 +670,8 @@ class Chatblast
     private function recheck(string $kind, array $missing): int
     {
         $changed = 0;
-        BotcakeMessage::where('kind', $kind)->where('is_test', false)->whereIn('status', ['no_psid', 'no_config'])
+        // Spec 368c (#4): a kind is unique per company only: the current company's pages (one company: today's SQL).
+        Company::scope(BotcakeMessage::where('kind', $kind), 'page_name')->where('is_test', false)->whereIn('status', ['no_psid', 'no_config'])
             ->chunkById(500, function ($rows) use (&$changed, $missing) {
                 $psids = DB::table('macro_output')->whereIn('id', $rows->pluck('macro_output_id')->filter()->all())->pluck('botcake_psid', 'id');
                 foreach ($rows as $row) {
@@ -689,7 +690,7 @@ class Chatblast
         // sa unang pagkuha pagkatapos ng test.
         $untested = array_keys(array_filter($missing, fn ($keys) => $keys === [self::UNTESTED]));
         if ($untested) {
-            BotcakeMessage::where('kind', $kind)->where('is_test', false)->where('status', 'ready')->select('id', 'page_name')
+            Company::scope(BotcakeMessage::where('kind', $kind), 'page_name')->where('is_test', false)->where('status', 'ready')->select('id', 'page_name')
                 ->chunkById(500, function ($rows) use (&$changed, $untested) {
                     $ids = $rows->filter(fn ($r) => in_array($this->settings->pageKey($r->page_name), $untested, true))->pluck('id')->all();
                     if ($ids) $changed += BotcakeMessage::whereIn('id', $ids)->where('status', 'ready')->update(['status' => 'no_config', 'reason' => ChatblastReady::NOT_TESTED]);
@@ -712,7 +713,8 @@ class Chatblast
         // Ang window ng campaign ayon sa petsa ng order (ts_date), gaya ng candidates(): ang lumang order ay hindi na
         // pinapadalhan, kahit In Transit pa sa J&T (ang lumang row ay may pinakamatagal nang hindi na-track na status).
         $since = now('Asia/Manila')->subDays($c->window_days)->toDateString();
-        BotcakeMessage::where('kind', $c->kind)->where('is_test', false)->whereIn('status', array_diff(self::UNSENT, ['skipped']))
+        // Spec 368c (#4): the current company's pages only (another company may have a sequence of the same kind).
+        Company::scope(BotcakeMessage::where('kind', $c->kind), 'page_name')->where('is_test', false)->whereIn('status', array_diff(self::UNSENT, ['skipped']))
             ->select('id', 'waybill', 'page_name', 'status', 'macro_output_id', 'created_at')->chunkById(500, function ($rows) use (&$skipped, $c, $since) {
                 $now = $this->currentStatuses($rows->pluck('waybill')->unique()->values()->all());
                 $orderDates = DB::table('macro_output')->whereIn('id', $rows->pluck('macro_output_id')->filter()->unique()->values()->all())->pluck('ts_date', 'id');
@@ -901,7 +903,7 @@ class Chatblast
     {
         $missing = $this->missingByPage();
         $changed = 0;
-        BotcakeMessage::where('kind', $kind)->where('is_test', false)->whereIn('status', self::UNSENT)
+        Company::scope(BotcakeMessage::where('kind', $kind), 'page_name')->where('is_test', false)->whereIn('status', self::UNSENT) // spec 368c (#4)
             ->chunkById(500, function ($rows) use ($days, $missing, &$changed) {
                 foreach ($rows as $row) {
                     if ($row->day > count($days)) {
