@@ -57,8 +57,8 @@ abstract class SliceBTestCase extends TestCase
 
     protected function pageOf(string $page, string $co): void
     {
-        PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
         \Tests\Feature\Company\ActiveCompanies::activate($co);
+        PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
         Company::flush();
     }
 
@@ -74,8 +74,8 @@ abstract class SliceBTestCase extends TestCase
         $n = User::count() + 1;
         $user = User::create(['name' => "User {$n}", 'email' => "u{$n}@example.test", 'password' => 'secret-password']);
         $user->employeeProfile()->update(['role' => $role]);
-        if ($co !== Company::default()) AppSetting::set(Company::USER_PREFIX . $user->id, $co);
         \Tests\Feature\Company\ActiveCompanies::activate($co);
+        if ($co !== Company::default()) AppSetting::set(Company::USER_PREFIX . $user->id, $co);
         Company::flush();
 
         return $user->fresh();

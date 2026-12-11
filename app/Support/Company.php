@@ -46,6 +46,8 @@ final class Company
      * server's default company, inactive for any other company.
      */
     public const ACTIVE = 'active';
+    /** Spec 368c D6: the sign-in error of a user of an inactive company. */
+    public const INACTIVE_SIGN_IN = 'Your company is not active on this site yet.';
     private const CACHE_SECONDS = 600;
     /** A long-running worker reads the map again after this many seconds. */
     private const MEMO_SECONDS = 30;
@@ -332,6 +334,52 @@ final class Company
     public static function activeKey(string $slug): string
     {
         return 'company.' . $slug . '.' . self::ACTIVE;
+    }
+
+    /**
+     * Spec 368c D6: turns a listed company on or off on this server (company:activate / company:deactivate). Returns
+     * null when done, else why it was refused: an unknown company, or the server's own company (always active). Every
+     * change is logged (COMPANY_ACTIVE_SET: company, before, after, OS user, time).
+     */
+    public static function setActive(string $slug, bool $on): ?string
+    {
+        $slug = mb_strtolower(trim($slug));
+        if (!isset(self::rows()[$slug]['name'])) {
+            return "Unknown company: {$slug} (companies: " . implode(', ', array_keys(self::companies())) . ').';
+        }
+        if ($slug === self::default()) {
+            return $on ? null : "{$slug} is this server's own company (APP_COMPANY); it is always active.";
+        }
+        $before = self::isActive($slug);
+        DB::table('app_settings')->updateOrInsert(['key' => self::activeKey($slug)], ['value' => $on ? '1' : '0']);
+        self::flush();
+        try {
+            \Illuminate\Support\Facades\Log::notice('COMPANY_ACTIVE_SET', [
+                'company' => $slug, 'before' => $before, 'after' => $on, 'by' => get_current_user(), 'at' => now()->toDateTimeString(),
+            ]);
+        } catch (\Throwable) {
+        }
+
+        return null;
+    }
+
+    /**
+     * Spec 368c (review): a page or user is tagged only with a company active on this server, so single() and the
+     * served companies never change by accident. Throws CompanyInactive for any other value (an unknown or inactive
+     * company); an empty value (no company) passes. PageSetting and AppSetting call it before they save a tag.
+     */
+    public static function guardTag(?string $value): void
+    {
+        $co = mb_strtolower(trim((string) $value));
+        if ($co === '' || $co === self::default() || self::isActive($co)) return;
+
+        throw new CompanyInactive($co);
+    }
+
+    /** Spec 368c D6: may this user sign in? False for a user of a company that is not active on this server. */
+    public static function canSignIn(mixed $user): bool
+    {
+        return self::isActive(self::ofUser($user));
     }
 
     /**

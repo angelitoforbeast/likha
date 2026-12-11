@@ -18,16 +18,16 @@ trait TwoCompanies
     {
         config(['company.default' => 'likha', 'company.rows' => true]);
         foreach ($pages as $page => $co) {
-            PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
             \Tests\Feature\Company\ActiveCompanies::activate($co);
+            PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
         }
         Company::flush();
     }
 
     protected function userCompany(int $userId, string $co): void
     {
-        AppSetting::set(Company::USER_PREFIX . $userId, $co);
         \Tests\Feature\Company\ActiveCompanies::activate($co);
+        AppSetting::set(Company::USER_PREFIX . $userId, $co);
         Company::flush();
     }
 

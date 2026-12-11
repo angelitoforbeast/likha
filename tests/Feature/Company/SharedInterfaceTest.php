@@ -110,7 +110,7 @@ class SharedInterfaceTest extends CompanyTestCase
         $this->setActive('incepxion', '0');
         $this->assertTrue(Company::single());
         // A page row of an inactive company (data moved in before activation): its rows stay filtered.
-        \App\Models\PageSetting::create(['page_name' => 'Moved', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'incepxion', 'active' => true]);
+        DB::table('page_settings')->insert(['page_name' => 'Moved', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'incepxion', 'active' => true]);
         Company::flush();
         $this->assertFalse(Company::single());
         $this->assertSame(['likha'], Company::served(), 'still not served');

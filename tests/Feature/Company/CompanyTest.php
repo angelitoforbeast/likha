@@ -52,7 +52,9 @@ class CompanyTest extends CompanyTestCase
 
     public function test_S_368_A_an_unknown_row_value_is_the_default_company(): void
     {
-        $this->pageOf('Odd', 'acme');
+        // A row written before spec 368c's tag guard (the guard refuses it now): read as the default company.
+        \Illuminate\Support\Facades\DB::table('page_settings')->insert(['page_name' => 'Odd', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'acme', 'active' => true]);
+        Company::flush();
         $this->assertSame('likha', Company::ofPage('Odd'));
     }
 

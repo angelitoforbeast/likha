@@ -47,6 +47,12 @@ class PageSetting extends Model
         };
         static::saved($company);
         static::deleted($company);
+        // Spec 368c: a page is tagged only with a company active on this server (Company::guardTag).
+        static::saving(function (self $s) {
+            if ($s->provider === \App\Support\Company::PROVIDER && $s->key === \App\Support\Company::KEY && $s->active) {
+                \App\Support\Company::guardTag($s->plainValue());
+            }
+        });
     }
 
     public function plainValue(): ?string
