@@ -61,7 +61,8 @@ class ScopeRulesTest extends CompanyTestCase
     public function test_2_a_sender_spelled_differently_is_still_its_company_s(): void
     {
         $this->twoCompanies();
-        DB::table('page_sender_mappings')->insert([['PAGE' => 'Shop L', 'SENDER_NAME' => 'Sender L'], ['PAGE' => 'Shop I', 'SENDER_NAME' => 'Sender I']]);
+        // Spec 368e item 4: a mapping is the company that saved it (an unstamped row is the server's).
+        DB::table('page_sender_mappings')->insert([['PAGE' => 'Shop L', 'SENDER_NAME' => 'Sender L', 'host_scope' => null], ['PAGE' => 'Shop I', 'SENDER_NAME' => 'Sender I', 'host_scope' => 'incepxion']]);
         Company::flush();
         $this->rows(['Sender I', ' SENDER i ', 'Sender L'], 'sender');
 
@@ -104,7 +105,8 @@ class ScopeRulesTest extends CompanyTestCase
     public function test_D9_a_sender_with_no_mapping_belongs_to_no_company(): void
     {
         $this->twoCompanies();
-        DB::table('page_sender_mappings')->insert([['PAGE' => 'Shop L', 'SENDER_NAME' => 'Sender L'], ['PAGE' => 'Shop I', 'SENDER_NAME' => 'Sender I']]);
+        // Spec 368e item 4: a mapping is the company that saved it (an unstamped row is the server's).
+        DB::table('page_sender_mappings')->insert([['PAGE' => 'Shop L', 'SENDER_NAME' => 'Sender L', 'host_scope' => null], ['PAGE' => 'Shop I', 'SENDER_NAME' => 'Sender I', 'host_scope' => 'incepxion']]);
         Company::flush();
         $this->rows(['Sender L', 'Sender I', 'Nobody', null], 'sender');
 

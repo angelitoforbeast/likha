@@ -127,7 +127,8 @@ class CompanyTest extends CompanyTestCase
     {
         $this->twoCompanies();
         DB::table('page_sender_mappings')->insert([
-            ['PAGE' => 'Shop L', 'SENDER_NAME' => 'L Sender'], ['PAGE' => 'Shop I', 'SENDER_NAME' => ' I Sender '],
+            // Spec 368e item 4: a mapping is the company that saved it (an unstamped row is the server's).
+            ['PAGE' => 'Shop L', 'SENDER_NAME' => 'L Sender', 'host_scope' => null], ['PAGE' => 'Shop I', 'SENDER_NAME' => ' I Sender ', 'host_scope' => 'incepxion'],
         ]);
         $names = fn (?string $co) => Company::scope(DB::table('page_settings'), 'page_name', $co)->orderBy('page_name')->distinct()->pluck('page_name')->all();
 

@@ -458,12 +458,57 @@ final class Company
      * Spec 368d item 6: true when $pageName (any case or spacing) has a company row of a company other than $co (default:
      * the current one). page_settings is unique on (page, provider, key), so two companies can't share a page name. One
      * company (no rows read): false.
+     *
+     * Spec 368e item 2 (E2): with two or more active companies, a name with no company row that already exists on the
+     * server (pageNameUsed: page settings in any state, or orders that are not $co's) is taken too, except for the owner:
+     * unowned rows are owner-only (D9), and the name's old orders would follow the page-name rule to whoever tags it.
      */
     public static function pageNameTaken(?string $pageName, ?string $co = null): bool
     {
+        $co ??= self::current();
         $tag = self::tagOf($pageName);
+        if ($tag !== null) return $tag !== $co;
+        if (!self::hidesUnowned() || self::pageKey($pageName) === '') return false; // one active company: no read, as before
+        try {
+            $user = Auth::user();
+        } catch (\Throwable) {
+            $user = null;
+        }
+        if (CompanyNoOwner::isOwner($user)) return false;
 
-        return $tag !== null && $tag !== ($co ?? self::current());
+        return self::pageNameUsed((string) $pageName, $co);
+    }
+
+    /**
+     * Spec 368e item 2: whether page name $pageName is already used on this server by anyone but $co: a page_settings row
+     * of any spelling in any state (active or not), or an order of that name that is not $co's (an order with no
+     * macro_output_pages row is the server's own company's, E1; else its row's company). Bounded: page_settings by its
+     * page_name index, macro_output by its (PAGE, fb_name) index, one EXISTS each, the side table by its primary key.
+     * Order names are matched as written and trimmed (the MySQL collation ignores case and trailing spaces).
+     */
+    public static function pageNameUsed(string $pageName, string $co): bool
+    {
+        if (app(\App\Services\PageSettings::class)->pageQuery($pageName)->exists()) return true;
+        if (!Schema::hasTable('macro_output')) return false;
+        $names = array_values(array_unique(array_filter([trim($pageName), preg_replace('/\s+/u', ' ', trim($pageName))], fn ($n) => $n !== '')));
+        // MySQL: the column as it is, so the (PAGE, fb_name) index serves it (its collation ignores case). Other databases
+        // (tests) have no such collation: the lower-case key.
+        $orders = in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)
+            ? DB::table('macro_output as mo')->whereIn('mo.PAGE', $names)
+            : DB::table('macro_output as mo')->whereRaw('LOWER(TRIM(mo.PAGE)) = ?', [self::sqlKey(preg_replace('/\s+/u', ' ', trim($pageName)))]);
+        $side = \App\Services\OrderEncode\OrderPages::TABLE;
+        if (!\App\Services\OrderEncode\OrderPages::hasTable()) {
+            // Before the side table: every order is one with no row, the server's own company's.
+            return $co !== self::default() && $orders->exists();
+        }
+        $row = fn ($s) => $s->selectRaw('1')->from($side . ' as mop')->whereColumn('mop.macro_output_id', 'mo.id');
+        if ($co === self::default()) {
+            // The server's company: only an order whose row names another company.
+            return $orders->whereExists(fn ($s) => $row($s)->whereNotNull('mop.host_scope')->where('mop.host_scope', '<>', $co))->exists();
+        }
+
+        // Another company: an order with no row (the server's), or with a row that is not $co's.
+        return $orders->whereNotExists(fn ($s) => $row($s)->where('mop.host_scope', $co))->exists();
     }
 
     /**
@@ -865,9 +910,8 @@ final class Company
      * The normalised senders of the J&T sender-name mappings whose company $match accepts.
      * - One company (single()): today's rule and SQL: a mapping is the company's of its page.
      * - Otherwise (spec 368d amendment C1, at the merge): a mapping is its own company's, the `host_scope` it was saved
-     *   with; NULL is the server's own company, except a row whose page has a company row, which keeps that page's
-     *   company (rows written before the column, such as a moved-in company's). Channel names (TELE, RID, …) have no
-     *   company row, so their mappings follow the company that saved them.
+     *   with. Spec 368e item 4: a row with no stamp (NULL) is the server's own company's, whatever its page, as a J&T row
+     *   with no stamp is (scopeHost). A moved-in company's mappings must be stamped by the data move (spec 372).
      */
     private static function sendersWhere(callable $match): array
     {
@@ -890,14 +934,10 @@ final class Company
     {
         if (!Schema::hasTable('page_sender_mappings')) return [];
         $host = Schema::hasColumn('page_sender_mappings', 'host_scope'); // before `migrate`: every row is NULL
-        $pages = self::map()['names'];
         $out = [];
-        foreach (DB::table('page_sender_mappings')->get($host ? ['PAGE', 'SENDER_NAME', 'host_scope'] : ['PAGE', 'SENDER_NAME']) as $r) {
+        foreach (DB::table('page_sender_mappings')->get($host ? ['SENDER_NAME', 'host_scope'] : ['SENDER_NAME']) as $r) {
             $co = $host ? mb_strtolower(trim((string) ($r->host_scope ?? ''))) : '';
-            if (!self::valid($co)) {
-                $page = $pages[self::pageKey($r->PAGE)] ?? null;
-                $co = self::valid($page) ? $page : self::default();
-            }
+            if (!self::valid($co)) $co = self::default(); // spec 368e item 4: no stamp = the server's own company
             if ($match($co)) $out[] = self::sqlKey($r->SENDER_NAME);
         }
 

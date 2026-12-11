@@ -105,7 +105,8 @@ class NightAstraRun
      */
     public function importCondition(): array
     {
-        if (MacroImportRun::whereIn('status', ['queued', 'running'])->exists()) {
+        // Spec 368e item 3: this company's macro runs only (the run's stamp; one company: no clause, today's query).
+        if (\App\Services\Imports\MacroImportStarter::ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->exists()) {
             return ['ok' => false, 'reason' => 'an import was still running (macro)'];
         }
         if (LikhaImportRun::where('status', 'running')->exists()) {
@@ -113,7 +114,7 @@ class NightAstraRun
         }
 
         $midnight = $this->toStored(now(self::TZ)->startOfDay());
-        $finished = MacroImportRun::whereIn('status', ['done', 'failed'])
+        $finished = \App\Services\Imports\MacroImportStarter::ownRuns(MacroImportRun::whereIn('status', ['done', 'failed']))
             ->where('started_at', '>=', $midnight)
             ->whereHas('items', fn ($items) => $items->where('status', 'done'))
             ->exists();

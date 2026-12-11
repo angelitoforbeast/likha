@@ -21,6 +21,7 @@ class MacroImportRun extends Model
         'total_updated',
         'total_skipped',
         'message',
+        'host_scope', // spec 368e item 3: the run's company (NULL = the server's own)
     ];
 
     protected $casts = [

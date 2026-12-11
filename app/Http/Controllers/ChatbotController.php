@@ -776,7 +776,9 @@ class ChatbotController extends Controller
         // company row, except on a server with one company (no row, as today).
         $tagged = Company::tagOf($page);
         // Spec 368d item 6: page_settings is unique on (page, provider, key), so another company's page name is refused.
-        if ($tagged !== null && Company::pageNameTaken($page)) return response()->json(['error' => Company::PAGE_NAME_TAKEN], 422);
+        // Spec 368e item 2: also a name with no company row that already exists on the server (page settings in any state,
+        // or orders that are not the company's): only the owner may tag it. One active company: no read, as before.
+        if (Company::pageNameTaken($page)) return response()->json(['error' => Company::PAGE_NAME_TAKEN], 422);
         if ($tagged !== null) Company::ensurePage($page); // spec 368b: never another company's page
         $tag = $tagged === null && !(Company::single() && Company::isDefault()) ? Company::current() : null;
         if ($this->listedPage($page) !== null) return response()->json(['error' => 'This page is already on the list.'], 422);
