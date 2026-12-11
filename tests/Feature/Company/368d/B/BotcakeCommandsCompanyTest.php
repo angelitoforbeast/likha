@@ -173,6 +173,21 @@ class BotcakeCommandsCompanyTest extends JntCompanyTestCase
         $this->assertEqualsCanonicalizing([['Shop I', 'incepxion'], ['Shop I2', 'incepxion'], ['Shop L', 'likha']], self::$ran);
     }
 
+    public function test_368d_b2_setup_delivered_checks_each_page_as_its_company(): void
+    {
+        $s = app(PageSettings::class);
+        foreach (array_keys(self::PAGES) as $page) $s->set($page, 'botcake', \App\Services\ChatblastSetupCheck::DELIVERY_KEY, json_encode(['status' => 'pending']), false, null, true);
+        $this->mock(\App\Services\ChatblastSetupCheck::class, fn ($m) => $m->shouldReceive('deliveryCheck')->andReturnUsing(function (string $page) {
+            self::record($page);
+
+            return 'delivered';
+        }));
+        $this->artisan('botcake:setup-delivered')->expectsOutput('Delivered check: delivered 3')->assertSuccessful();
+
+        $this->assertEqualsCanonicalizing([['Shop I', 'incepxion'], ['Shop I2', 'incepxion'], ['Shop L', 'likha']], self::$ran);
+        $this->assertSame(1, PageCompany::counts()[PageCompany::NO_COMPANY]);
+    }
+
     // ---- "Check all" of /chatblast/page-settings (RunChatblastSetupCheck) ----
 
     public function test_368d_b2_check_all_checks_only_the_pressing_company_s_pages_with_its_own_progress(): void
