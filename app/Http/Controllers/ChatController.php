@@ -144,7 +144,7 @@ class ChatController extends Controller
             'conversation' => ChatMessenger::conversation($this->conversationInfo($c, $me, $member), $me, $member),
             'messages' => ChatPresenter::messages($rows, $me),
             'has_more' => $hasMore,
-            'reads' => $this->departed($me, $member) ? [] : ChatPresenter::reads($c, $me),
+            'reads' => $this->departed($c, $me, $member) ? [] : ChatPresenter::reads($c, $me),
             'now' => now()->toIso8601String(),
         ]);
     }
@@ -184,9 +184,9 @@ class ChatController extends Controller
             $thread = [
                 'messages' => ChatPresenter::messages($new, $me),
                 'removed' => $removed,
-                'reads' => $this->departed($me, $member) ? [] : ChatPresenter::reads($c, $me),
+                'reads' => $this->departed($c, $me, $member) ? [] : ChatPresenter::reads($c, $me),
                 'changed' => ChatPresenter::messages($changed, $me),
-                'typing' => $this->departed($me, $member) ? [] : ChatMessenger::typing($c, $me),
+                'typing' => $this->departed($c, $me, $member) ? [] : ChatMessenger::typing($c, $me),
             ];
         }
         ChatLive::touch($me->id);
@@ -316,13 +316,11 @@ class ChatController extends Controller
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    /** Ang conversation (404 kung wala) at ang membership; 403 kapag hindi miyembro at hindi CEO. */
+    /** Ang conversation (404 kung wala) at ang membership; 403 kapag hindi miyembro at hindi CEO (spec 368f: ChatAccess::readable). */
     private function readable(Request $request, int $id): array
     {
-        $c = ChatConversation::findOrFail($id);
         $me = $request->user();
-        $member = ChatAccess::membership($c, $me);
-        abort_unless(ChatAccess::mayRead($me, $member), 403);
+        [$c, $member] = ChatAccess::readable($id, $me);
 
         return [$c, $me, $member];
     }
@@ -330,7 +328,7 @@ class ChatController extends Controller
     private function visibleMessages(ChatConversation $c, User $me, ?ChatMember $member)
     {
         $q = ChatMessage::withTrashed()->where('conversation_id', $c->id);
-        if ($until = ChatAccess::visibleUntil($me, $member)) {
+        if ($until = ChatAccess::visibleUntil($me, $member, $c)) {
             $q->where('created_at', '<=', $until);
         }
 
@@ -349,9 +347,9 @@ class ChatController extends Controller
     }
 
     /** Umalis o tinanggal na (at hindi CEO): ang luma lang ang nakikita niya. */
-    private function departed(User $me, ?ChatMember $member): bool
+    private function departed(ChatConversation $c, User $me, ?ChatMember $member): bool
     {
-        return ChatAccess::visibleUntil($me, $member) !== null;
+        return ChatAccess::visibleUntil($me, $member, $c) !== null;
     }
 
     private function wantsAll(Request $request, User $me): bool
@@ -362,7 +360,7 @@ class ChatController extends Controller
     private function conversationInfo(ChatConversation $c, User $me, ?ChatMember $member): array
     {
         // Ang umalis na ay walang bagong nakikita: walang listahan ng kasalukuyang miyembro.
-        $members = $this->departed($me, $member) ? collect()
+        $members = $this->departed($c, $me, $member) ? collect()
             : ChatMember::where('conversation_id', $c->id)->whereNull('left_at')->orderBy('id')->get();
         $all = ChatMember::where('conversation_id', $c->id)->pluck('user_id')->all();
         $people = ChatPeople::lookup($all);
@@ -387,7 +385,7 @@ class ChatController extends Controller
                 'admin' => $active && $member->role === ChatMember::ADMIN,
                 'can_post' => ChatAccess::mayPost($member),
                 'can_manage' => ChatAccess::mayManage($c, $me, $member),
-                'can_join' => $c->isGroup() && ! $active && ChatAccess::isCeo($me),
+                'can_join' => $c->isGroup() && ! $active && ChatAccess::oversees($me, $c),
                 'can_leave' => $c->isGroup() && $active,
             ],
         ];
