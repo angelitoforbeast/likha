@@ -11,6 +11,9 @@ class RoleController extends Controller
     /** Spec 294: only the CEO may see, add or rename roles (same rule as ChecklistController::isCeo()). */
     private function abortUnlessCeo(): void
     {
+        // Spec 368e E2.4: the roles are shared by every company on the server: with two or more active companies only the
+        // owner may list, add or rename them (404 for anyone else). One active company: as before.
+        \App\Support\ViewerRows::ownerOnlyWhenShared(Auth::user());
         $role = strtoupper(trim((string) (Auth::user()?->employeeProfile?->role ?? '')));
         if ($role !== 'CEO') abort(403);
     }
