@@ -115,6 +115,13 @@ class PrimaryItemFreshTest extends MacroOutputTestCase
         DB::unprepared("CREATE TRIGGER mo_ts_date AFTER INSERT ON macro_output BEGIN
             UPDATE macro_output SET ts_date = substr(NEW.TIMESTAMP, -4) || '-' || substr(NEW.TIMESTAMP, -7, 2) || '-' || substr(NEW.TIMESTAMP, -10, 2)
             WHERE id = NEW.id; END");
+        // Spec 368c-5: a new order writes its page id (through the page settings) and company in macro_output_pages.
+        \Illuminate\Support\Facades\Artisan::call('migrate', ['--path' => [
+            'database/migrations/2026_10_17_100000_create_page_settings_table.php',
+            'database/migrations/2026_11_03_100000_add_replaced_by_to_page_settings.php',
+            'database/migrations/2026_11_12_100000_add_source_to_page_settings.php',
+            'database/migrations/2026_12_11_368320_create_macro_output_pages_table.php',
+        ]]);
         $job = new ImportLikhaFromGoogleSheet(1);
         $import = new ReflectionMethod($job, 'importRow');
         foreach (['Ana', 'Ben'] as $fb) {

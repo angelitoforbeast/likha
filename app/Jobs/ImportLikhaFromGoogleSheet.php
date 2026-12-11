@@ -40,6 +40,12 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
 
     private ?\App\Services\OrderEncode\ImportShadow $shadow = null;
 
+    /** Spec 368c-5: the sheet's orders saved with no page id (page name => count), for the sheet's message. */
+    private array $unlisted = [];
+
+    /** Spec 368c-6: page name => no page id and not a channel of the importing company (memo of OrderPages::missing). */
+    private array $missing = [];
+
     /** @var array<string,bool> ts_date (Y-m-d) ng mga row na ginawa o binago ng import na ito */
     private array $touchedDates = [];
 
@@ -122,6 +128,7 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
                 $runSheet->update(['status' => 'processing']);
 
                 $counters = ['processed' => 0, 'inserted' => 0, 'updated' => 0, 'skipped' => 0];
+                $this->unlisted = [];
 
                 if ($startRow > 2) {
                     // ════ RESUME: may na-import na → chunk LANG ang natitira ════
@@ -158,7 +165,7 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
 
                 $runSheet->update([
                     'status'          => 'done',
-                    'message'         => $counters['processed'] > 0 ? null : 'No new rows',
+                    'message'         => trim(($counters['processed'] > 0 ? '' : 'No new rows') . ' ' . \App\Services\OrderEncode\OrderPages::unlistedText($this->unlisted)) ?: null,
                     'processed_count' => $counters['processed'],
                     'inserted_count'  => $counters['inserted'],
                     'updated_count'   => $counters['updated'],
@@ -446,7 +453,9 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
             return 'updated';
         }
 
-        $made = MacroOutput::create([
+        // Spec 368c-5: the order and its macro_output_pages row (page id through the page settings, the page's company or
+        // the importer's), in one transaction. Never refused: a page with no page id is listed on the import screen.
+        $made = \App\Services\OrderEncode\OrderPages::create([
             'TIMESTAMP'          => $timestamp,
             'PAGE'               => $page,
             'FULL NAME'          => $row[2] ?? null,
@@ -462,6 +471,7 @@ class ImportLikhaFromGoogleSheet implements ShouldQueue
             // Nakikita ng staff sa AI ANALYZE: walang pangalan at walang phone, kaya hindi ito maiuugnay sa customer.
             // Isinusulat lang kapag may flag, para hindi magalaw ang column sa ibang order.
             + (PlaceholderName::is($fbName) && $namePhone === '' ? ['AI ANALYZE' => OrderIdentity::NO_NAME_NO_PHONE] : []));
+        if ($this->missing[(string) $page] ??= \App\Services\OrderEncode\OrderPages::missing((string) $page)) $this->unlisted[(string) $page] = ($this->unlisted[(string) $page] ?? 0) + 1; // 368c-6: not a channel
 
         // Bagong order lang (hindi ang update sa itaas): ang confirmation call ng TeleSMS (spec 314), pagkatapos ng commit.
         // Spec 320: naghihintay muna ilang segundo, at ang phone ay hinuhusgahan sa padala (napupunan o naaayos ito pagkatapos

@@ -5,11 +5,14 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Isang hakbang ng night run (import o Astra) sa isang gabi. Unique (night_date, kind).
+ * Isang hakbang ng night run (import o Astra) sa isang gabi. Unique (night_date, kind, company): an insert outside Eloquent's
+ * create (insertOrIgnore) adds Company::hostColumns() itself.
  * night_date = 'Y-m-d' string (walang cast) para pareho ang laman sa mysql, pgsql at sqlite.
  */
 class NightRunStep extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368c (#6): one step per company, night and kind; host_scope NULL = the server's company
+
     protected $table = 'night_run_steps';
 
     protected $fillable = [

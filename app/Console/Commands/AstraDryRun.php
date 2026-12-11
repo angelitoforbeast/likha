@@ -29,6 +29,8 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  */
 class AstraDryRun extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368c: --company; a night step of that company
+
     protected $signature = 'astra:dry-run {--night= : Night date, YYYY-MM-DD} {--step= : Night step id}
         {--rows=held : held (finished without PROCEED that night), proceeded, or all}
         {--limit=200 : Most rows to run}
@@ -112,6 +114,7 @@ class AstraDryRun extends Command
 
             return self::FAILURE;
         }
+        // Spec 368c: any company's running night step (the model load is the server's), so this guard stays server-wide.
         if (DB::table('night_run_steps')->where('kind', 'astra')->where('state', 'running')->exists()) {
             $this->line('Not started: a night Astra step is running; wait until it has finished.');
 
@@ -215,7 +218,8 @@ class AstraDryRun extends Command
         $id    = $this->option('step');
         if (($night === null) === ($id === null)) return null;
 
-        $q = DB::table('night_run_steps')->where('kind', 'astra');
+        // Spec 368c: a step of the company it runs for (--company); one company on the server: the same SQL as before.
+        $q = \App\Support\Company::table('night_run_steps')->where('kind', 'astra');
         if ($night !== null) {
             if (!is_string($night) || preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $night, $m) !== 1 || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) return null;
             $q->whereDate('night_date', $night);
@@ -266,9 +270,10 @@ class AstraDryRun extends Command
         $order->setAttribute('STATUS', null);
 
         // Spec 368b: the row runs as its page's company (its own keys and lists); one company on the server: as before.
+        // Spec 368c D9: a page with no company (read-only dry run of this company's step): as the company it runs for.
         $res = \App\Support\Company::single()
             ? $encoder->dryRunRow($order, $maps, $host, 'new', $this->webFirst)
-            : \App\Support\Company::as(\App\Support\Company::ofPage($order->PAGE), fn () => $encoder->dryRunRow($order, $maps, $host, 'new', $this->webFirst));
+            : \App\Support\Company::as(\App\Services\OrderEncode\OrderPages::companyOf((int) $order->id, $order->PAGE) ?? \App\Support\Company::current(), fn () => $encoder->dryRunRow($order, $maps, $host, 'new', $this->webFirst));
         $rowSearches = 0;
         foreach ($res['usage'] as $u) {
             $report['model_calls']++;

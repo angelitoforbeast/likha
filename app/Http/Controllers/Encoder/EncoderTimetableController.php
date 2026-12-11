@@ -125,8 +125,8 @@ class EncoderTimetableController extends Controller
             return [];
         }
 
-        // Spec 368b: the orders of the user's company's pages.
-        $base = fn () => Company::scope(DB::table('staff_events as se'), 'mo.PAGE')
+        // Spec 368b: the orders of the user's company's pages. Spec 368c-5: an order with a macro_output_pages row by its company.
+        $base = fn () => \App\Services\OrderEncode\OrderPages::scope(DB::table('staff_events as se'), 'mo.PAGE')
             ->join('macro_output as mo', 'mo.id', '=', DB::raw('CAST(se.ref AS '.$this->intType().')'))
             ->whereIn('se.kind', self::CHECKER_KINDS)
             ->where('se.source', 'checker_1')
@@ -278,7 +278,8 @@ class EncoderTimetableController extends Controller
         }
 
         $out = [];
-        $logs = DB::table('downloaded_macro_output_logs')->whereIn('timestamp', $dates)
+        // Spec 368c (#28): the downloads of the user's company (the log stores it; one company on the server: the SQL of before).
+        $logs = \App\Support\Company::table('downloaded_macro_output_logs')->whereIn('timestamp', $dates)
             ->orderBy('downloaded_at')->get(['timestamp', 'page', 'downloaded_by', 'downloaded_at']);
         foreach ($logs as $l) {
             $out[(string) $l->timestamp] = ['at' => $l->downloaded_at, 'by' => $l->downloaded_by, 'page' => $l->page];

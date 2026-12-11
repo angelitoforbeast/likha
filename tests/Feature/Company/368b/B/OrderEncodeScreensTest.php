@@ -56,7 +56,8 @@ class OrderEncodeScreensTest extends SliceBTestCase
     {
         $l = $this->order(self::L);
         $i = $this->order(self::I);
-        DB::table('address_notes')->insert(['written_key' => 'k', 'province' => 'CEBU', 'city' => 'CEBU CITY', 'barangay' => 'LAHUG', 'source' => 'staff', 'status' => 'pending', 'order_ids' => json_encode([$l, $i]), 'created_at' => now(), 'updated_at' => now()]);
+        // Spec 368c (D4): the note is incepxion's own; an order id of another company in it still gets no link.
+        DB::table('address_notes')->insert(['written_key' => 'k', 'province' => 'CEBU', 'city' => 'CEBU CITY', 'barangay' => 'LAHUG', 'source' => 'staff', 'status' => 'pending', 'order_ids' => json_encode([$l, $i]), 'host_scope' => 'incepxion', 'created_at' => now(), 'updated_at' => now()]);
 
         $dates = $this->actingAs($this->userOf('incepxion'))->get('/order-encode/notes')->assertOk()->viewData('dates');
         $this->assertSame([$i => '2026-12-10'], $dates);

@@ -3,6 +3,8 @@
 namespace App\Services\OrderEncode;
 
 use App\Models\AddressNote;
+use App\Support\Company;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
 
@@ -15,7 +17,27 @@ class Notes
     public const EXAMPLES = 5;
     private const POOL = 40;
 
+    /** Spec 368c D9: the company of an order whose page belongs to no company: no notes at all. */
+    public const NO_COMPANY = '';
+
     private ?bool $ready = null;
+
+    /**
+     * Spec 368c (D4): the notes of $company (the order's page company); null = the current company's; NO_COMPANY = none.
+     * Each company learns and reads its own notes.
+     */
+    public function __construct(private ?string $company = null)
+    {
+    }
+
+    /** The company's notes: the model's own scope when it is the current company or the server has one (the SQL of before). */
+    private function notes(): Builder
+    {
+        if ($this->company === self::NO_COMPANY) return AddressNote::query()->whereRaw('1 = 0');
+        if ($this->company === null || $this->company === Company::current() || Company::single()) return AddressNote::query();
+
+        return Company::scopeHost(AddressNote::withoutGlobalScope('company'), (new AddressNote())->qualifyColumn('host_scope'), $this->company);
+    }
 
     public function available(): bool
     {
@@ -31,7 +53,7 @@ class Notes
     {
         if (!$this->available() || Written::isEmptyKey($key)) return null;
 
-        return AddressNote::where('written_key', $key)->where('status', 'approved')->first();
+        return $this->notes()->where('written_key', $key)->where('status', 'approved')->first();
     }
 
     /**
@@ -44,8 +66,8 @@ class Notes
         [$brgy, $city, $prov] = Written::split($key);
 
         $pool = collect();
-        if ($city !== '') $pool = $pool->merge(AddressNote::where('status', 'approved')->where('written_city', $city)->orderByDesc('delivered')->limit(self::POOL)->get());
-        if ($prov !== '') $pool = $pool->merge(AddressNote::where('status', 'approved')->where('written_province', $prov)->orderByDesc('delivered')->limit(self::POOL)->get());
+        if ($city !== '') $pool = $pool->merge($this->notes()->where('status', 'approved')->where('written_city', $city)->orderByDesc('delivered')->limit(self::POOL)->get());
+        if ($prov !== '') $pool = $pool->merge($this->notes()->where('status', 'approved')->where('written_province', $prov)->orderByDesc('delivered')->limit(self::POOL)->get());
 
         $mine = self::tokens($key);
 

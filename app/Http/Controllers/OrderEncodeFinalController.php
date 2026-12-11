@@ -135,7 +135,7 @@ class OrderEncodeFinalController extends Controller
                 'on' => $shadow->on(), 'cap' => $shadow->cap(), 'skip_pages' => $shadow->skipPagesText(), 'encoded_today' => $shadow->encodedToday(),
                 'skipped_cap' => $shadow->skippedToday()['cap'], 'skipped_pages' => $shadow->skippedToday()['pages'], 'cost' => $t['cost'],
                 'can_edit' => $this->getNormalizedRole() === 'CEO', 'rules' => app(Settings::class)->rules(), 'duplicate_hold' => app(Settings::class)->duplicateHold(),
-                'spot_astra' => app(Settings::class)->spotAstra(), 'address_sequence' => app(Settings::class)->addressSequence(),
+                'spot_astra' => app(Settings::class)->spotAstra(), 'address_sequence' => app(Settings::class)->addressSequence(), 'order_channels' => \App\Services\OrderEncode\OrderChannels::text(),
                 'sequences' => \Illuminate\Support\Facades\Schema::hasTable('chatbot_sequences') ? \App\Models\ChatbotSequence::orderBy('name')->get(['id', 'name', 'active']) : collect(),
             ],
             'ruleHolds' => $ruleHolds,
@@ -152,6 +152,7 @@ class OrderEncodeFinalController extends Controller
             'switch' => ['required', 'in:on,off'],
             'cap' => ['required', 'integer', 'min:0', 'max:100000'],
             'skip_pages' => ['nullable', 'string', 'max:2000'],
+            'order_channels' => ['nullable', 'string', 'max:2000'], // spec 368c-6: OrderChannels, the company's channel prefixes
             'rules' => ['nullable', 'in:' . implode(',', Settings::RULE_SETS)],
             'spot_astra' => ['nullable', 'in:on,off'],
             'duplicate_hold' => ['nullable', 'in:on,off'],
@@ -165,6 +166,7 @@ class OrderEncodeFinalController extends Controller
         if (!empty($data['duplicate_hold'])) \App\Models\AppSetting::set(Settings::DUPLICATE_HOLD, $data['duplicate_hold']);
         if (!empty($data['spot_astra'])) \App\Models\AppSetting::set(Settings::SPOT_ASTRA, $data['spot_astra']);
         if ($request->has('address_sequence')) \App\Models\AppSetting::set(Settings::ADDRESS_SEQUENCE, (string) ($data['address_sequence'] ?? ''));
+        if ($request->has('order_channels')) \App\Services\OrderEncode\OrderChannels::set((string) ($data['order_channels'] ?? ''));
 
         return redirect()->route('order-encode.final')->with('status', 'Saved.');
     }

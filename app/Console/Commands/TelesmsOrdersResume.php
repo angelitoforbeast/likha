@@ -12,6 +12,9 @@ use Illuminate\Console\Command;
  */
 class TelesmsOrdersResume extends Command
 {
+    // Spec 368c-5 (question 2): run once per active company (--company), each probing its own paused sends with its own key.
+    use \App\Console\Concerns\RunsForCompany;
+
     protected $signature = 'telesms:orders-resume';
     protected $description = 'Probe TeleSMS when order sends are paused (401/403), resume them when the key works again, and give up paused sends past the retry window (spec 314)';
 

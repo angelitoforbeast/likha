@@ -31,6 +31,14 @@ trait RunsForCompany
             return self::FAILURE;
         }
 
-        return (int) Company::as($co, fn () => parent::execute($input, $output));
+        // Spec 368c-5 (question 3, D6): an inactive company gets no run (Company::runAs throws CompanyInactive).
+        try {
+            return (int) Company::runAs($co, fn () => parent::execute($input, $output));
+        } catch (\App\Support\CompanyInactive $e) {
+            if ($e->company !== $co) throw $e; // the command's own work met another inactive company: not this check
+            $output->writeln('<error>Company not active on this server: ' . $co . '.</error>');
+
+            return self::FAILURE;
+        }
     }
 }
