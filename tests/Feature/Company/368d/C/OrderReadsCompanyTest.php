@@ -143,6 +143,19 @@ class OrderReadsCompanyTest extends SliceCTestCase
         $this->assertSame(0, DB::table(OrderPages::TABLE)->count());
     }
 
+    /** Before the side table exists (code live before `migrate`), the reads keep today's page-name rule, never an error. */
+    public function test_S_368d_C4_without_the_side_table_the_reads_use_the_page_name_rule(): void
+    {
+        \Illuminate\Support\Facades\Schema::drop(OrderPages::TABLE);
+        OrderPages::flush();
+        $a = OrderPages::scope(DB::table('macro_output'), 'PAGE', 'incepxion');
+        $b = Company::scope(DB::table('macro_output'), 'PAGE', 'incepxion');
+        $this->assertSame([$b->toSql(), $b->getBindings()], [$a->toSql(), $a->getBindings()]);
+        $this->assertSame('incepxion', OrderPages::companyOf(5, 'Shop I'));
+        $this->signIn('incepxion');
+        $this->get('/encoder/pending-rate?start_date=2026-12-01&end_date=2026-12-01')->assertOk();
+    }
+
     private function notFound(callable $fn): array
     {
         try {

@@ -107,6 +107,9 @@ final class OrderPages
     public static function scope($query, string $pageColumn = 'PAGE', ?string $co = null)
     {
         if (Company::single()) return Company::scope($query, $pageColumn, $co);
+        // Spec 368d: before the side table exists (code live before `migrate`, or a database without it) every order is
+        // an order with no row: today's page-name rule.
+        if (!self::hasTable()) return Company::scope($query, $pageColumn, $co);
         $co ??= Company::current();
         $idColumn = self::idColumn($query, $pageColumn);
         $row = fn ($s) => $s->selectRaw('1')->from(self::TABLE . ' as mop')->whereColumn('mop.macro_output_id', $idColumn);
@@ -122,7 +125,7 @@ final class OrderPages
      */
     public static function companyOf(int $id, ?string $page): ?string
     {
-        if (Company::single() || $id <= 0) return Company::ofPage($page);
+        if (Company::single() || $id <= 0 || !self::hasTable()) return Company::ofPage($page);
         $row = DB::table(self::TABLE)->where('macro_output_id', $id)->first(['host_scope']);
         if ($row === null) return Company::ofPage($page);
 
