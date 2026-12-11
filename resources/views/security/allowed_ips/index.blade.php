@@ -44,6 +44,18 @@
                            placeholder="e.g. Angelito / Office / Backup">
                 </div>
 
+                @if (!empty($companies))
+                    {{-- Spec 368e amendment 1: with two or more active companies the owner picks the IP's company (default: the owner's). --}}
+                    <div>
+                        <label for="company" class="text-sm text-gray-600">Company</label>
+                        <select id="company" name="company" class="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring">
+                            @foreach ($companies as $slug => $name)
+                                <option value="{{ $slug }}" @selected((old('company') ?? $ownCompany) === $slug)>{{ $name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+
                 <div class="flex items-end">
                     <button class="px-4 py-2 rounded-lg bg-black text-white hover:opacity-90">
                         Add
@@ -86,6 +98,15 @@
                                             <input name="label" value="{{ $ip->label }}"
                                                    class="flex-1 min-w-[220px] border rounded-lg px-3 py-2 focus:outline-none focus:ring"
                                                    placeholder="Label">
+
+                                            @if (!empty($companies))
+                                                @php $rowCo = \App\Support\Company::valid($ip->host_scope) ? $ip->host_scope : \App\Support\Company::default(); @endphp
+                                                <select name="company" aria-label="Company" class="border rounded-lg px-3 py-2 focus:outline-none focus:ring">
+                                                    @foreach ($companies as $slug => $name)
+                                                        <option value="{{ $slug }}" @selected($rowCo === $slug)>{{ $name }}</option>
+                                                    @endforeach
+                                                </select>
+                                            @endif
 
                                             <button class="px-3 py-2 rounded-lg bg-blue-600 text-white hover:opacity-90">
                                                 Save

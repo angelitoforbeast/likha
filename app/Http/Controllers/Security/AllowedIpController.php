@@ -5,13 +5,18 @@ namespace App\Http\Controllers\Security;
 use App\Http\Controllers\Controller;
 use App\Models\AllowedIp;
 use App\Support\Company;
+use App\Support\CompanyNoOwner;
 use App\Support\ViewerRows;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * The allowed IPs (the login gate's list). Spec 368e amendment 1: each company has its own list (`host_scope`, NULL = the
  * server's company). A company's CEO and OICs work on their own company's IPs only (another company's IP is 404); the
- * owner sees and edits all of them. Who may add, edit and delete is today's rule (routes/web.php). One company: as before.
+ * owner sees and edits all of them, and with two or more active companies picks the company of an IP on add and edit
+ * (default: the owner's on add, the IP's own on edit; anyone else's company field is ignored, as the account picker of
+ * 368d). An IP is listed once per company (UNIQUE(ip_address, host_key), migration 368630), so two companies may share
+ * an office IP. Who may add, edit and delete is today's rule (routes/web.php). One company: as before, same SQL.
  */
 class AllowedIpController extends Controller
 {
@@ -30,21 +35,27 @@ class AllowedIpController extends Controller
                 ->get();
         }
 
-        return view('security.allowed_ips.index', compact('ips'));
+        $companies = self::companyChoices();
+        $ownCompany = $companies === [] ? null : Company::current();
+
+        return view('security.allowed_ips.index', compact('ips', 'companies', 'ownCompany'));
     }
 
     public function store(Request $request)
     {
+        $choices = self::companyChoices();
+        $co = self::chosen($request, $choices, Company::current());
         $data = $request->validate([
-            'ip_address' => ['required', 'ip', 'unique:allowed_ips,ip_address'],
+            'ip_address' => ['required', 'ip', self::uniqueIp($co)],
             'label'      => ['nullable', 'string', 'max:100'],
-        ]);
+        ] + self::companyRule($choices));
+        unset($data['company']);
 
         // record who created the IP
         $data['created_by'] = auth()->id();
 
-        // Spec 368e amendment 1: the adder's company (nothing for the server's company: today's insert).
-        AllowedIp::create($data + Company::hostColumns());
+        // Spec 368e amendment 1: the IP's company (nothing for the server's company: today's insert).
+        AllowedIp::create($data + Company::hostColumns($co));
 
         return back()->with('success', 'IP added.');
     }
@@ -52,12 +63,16 @@ class AllowedIpController extends Controller
     public function update(Request $request, AllowedIp $allowedIp)
     {
         if (!self::sees($allowedIp)) abort(404); // spec 368e amendment 1
+        $choices = self::companyChoices();
+        $co = self::chosen($request, $choices, self::companyOfRow($allowedIp));
         $data = $request->validate([
-            'ip_address' => ['required', 'ip', 'unique:allowed_ips,ip_address,' . $allowedIp->id],
+            'ip_address' => ['required', 'ip', self::uniqueIp($co, $allowedIp->id)],
             'label'      => ['nullable', 'string', 'max:100'],
-        ]);
+        ] + self::companyRule($choices));
+        unset($data['company']);
+        if ($choices !== []) $data['host_scope'] = Company::hostValue($co); // the owner's picker (two or more companies)
 
-        $allowedIp->update($data);
+        $allowedIp->forceFill($data)->save();
 
         return back()->with('success', 'IP updated.');
     }
@@ -80,9 +95,55 @@ class AllowedIpController extends Controller
     private static function sees(AllowedIp $ip): bool
     {
         $co = ViewerRows::companyOf(auth()->user());
-        if ($co === null) return true;
+
+        return $co === null || self::companyOfRow($ip) === $co;
+    }
+
+    private static function companyOfRow(AllowedIp $ip): string
+    {
         $own = mb_strtolower(trim((string) ($ip->host_scope ?? '')));
 
-        return (Company::valid($own) ? $own : Company::default()) === $co;
+        return Company::valid($own) ? $own : Company::default();
+    }
+
+    /**
+     * The companies the owner may file an IP under (slug => name), when two or more companies are active; [] otherwise
+     * (no picker, nothing more read than today), as AccountController::companyChoices (spec 368d).
+     *
+     * @return array<string, string>
+     */
+    private static function companyChoices(): array
+    {
+        if (!Company::hidesUnowned() || !CompanyNoOwner::isOwner(auth()->user())) return [];
+        $out = [];
+        foreach (Company::active() as $co) $out[$co] = Company::name($co);
+
+        return $out;
+    }
+
+    /** The picked company when the owner's picker offers it, else $default (anyone else's field is ignored). */
+    private static function chosen(Request $request, array $choices, string $default): string
+    {
+        $picked = (string) $request->input('company', '');
+
+        return $choices !== [] && array_key_exists($picked, $choices) ? $picked : $default;
+    }
+
+    private static function companyRule(array $choices): array
+    {
+        return $choices === [] ? [] : ['company' => ['nullable', 'string', function (string $attribute, mixed $value, \Closure $fail) use ($choices) {
+            if ($value !== null && $value !== '' && !array_key_exists((string) $value, $choices)) $fail('Choose one of the companies in the list.');
+        }]];
+    }
+
+    /**
+     * An IP once per company: with two or more companies the check reads $co's rows by the (ip_address, host_key) key;
+     * with one company it is today's check (`unique:allowed_ips,ip_address[,id]`).
+     */
+    private static function uniqueIp(string $co, ?int $ignore = null)
+    {
+        if (Company::single()) return 'unique:allowed_ips,ip_address' . ($ignore !== null ? ',' . $ignore : '');
+
+        return Rule::unique('allowed_ips', 'ip_address')->ignore($ignore)->where(fn ($q) => $q->whereIn('host_key', AllowedIp::hostKeys($co)));
     }
 }

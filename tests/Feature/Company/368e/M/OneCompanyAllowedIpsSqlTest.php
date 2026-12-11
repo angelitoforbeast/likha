@@ -41,6 +41,16 @@ class OneCompanyAllowedIpsSqlTest extends SliceE2TestCase
         $this->assertSame(json_decode((string) file_get_contents(self::FIXTURE), true), $out);
     }
 
+    public function test_368e_a1_one_company_the_page_has_no_company_picker(): void
+    {
+        foreach ([false, true] as $rows) {
+            config(['company.default' => 'likha', 'company.rows' => $rows]);
+            Company::flush();
+            $this->signIn('likha');
+            $this->get('/allowed-ips')->assertOk()->assertDontSee('name="company"', false);
+        }
+    }
+
     /** @return array<string, mixed> step => SQL (and the gate's answers) */
     private function measured(string $n): array
     {

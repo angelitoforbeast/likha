@@ -101,6 +101,8 @@ class AllowedIpsCompanyTest extends SliceE2TestCase
     public function test_368e_a1_the_migration_is_one_instant_nullable_column_and_reruns(): void
     {
         $m = require database_path('migrations/2026_12_12_368620_add_host_scope_to_allowed_ips.php');
+        $unique = require database_path('migrations/2026_12_12_368630_allowed_ips_unique_per_company.php');
+        $unique->down(); // host_key (368630) reads host_scope: roll it back first
         $this->assertSame('ALTER TABLE `' . \Illuminate\Support\Facades\DB::getTablePrefix() . 'allowed_ips` ADD COLUMN `host_scope` VARCHAR(20) NULL, ALGORITHM=INSTANT', $m->addSql());
         $m->up(); // the column is there: nothing happens
         $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('allowed_ips', 'host_scope'));
@@ -108,5 +110,107 @@ class AllowedIpsCompanyTest extends SliceE2TestCase
         $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('allowed_ips', 'host_scope'));
         $m->up();
         $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('allowed_ips', 'host_scope'));
+    }
+
+    // ---- choice 3 (confirmed): the unique key is per company (migration 368630) ----
+
+    public function test_368e_a1_two_companies_list_the_same_ip_and_each_one_s_staff_pass_the_gate(): void
+    {
+        $owner = $this->signIn('likha');
+        $this->post('/allowed-ips', ['ip_address' => '203.0.113.60', 'label' => 'Shared office'])->assertRedirect()->assertSessionHasNoErrors();
+        $ceoI = $this->signIn('incepxion');
+        $this->post('/allowed-ips', ['ip_address' => '203.0.113.60', 'label' => 'Shared office'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertEqualsCanonicalizing([null, 'incepxion'], AllowedIp::where('ip_address', '203.0.113.60')->pluck('host_scope')->all());
+
+        // Within one company an IP is still listed once (the form and the key).
+        $this->post('/allowed-ips', ['ip_address' => '203.0.113.60'])->assertSessionHasErrors('ip_address');
+        $this->actingAs($owner->fresh());
+        $this->post('/allowed-ips', ['ip_address' => '203.0.113.60'])->assertSessionHasErrors('ip_address');
+        $this->assertSame(2, AllowedIp::where('ip_address', '203.0.113.60')->count());
+        try {
+            AllowedIp::create(['ip_address' => '203.0.113.60', 'host_scope' => 'incepxion']);
+            $this->fail('the unique key (ip_address, host_key) refuses a second row of one company');
+        } catch (\Illuminate\Database\QueryException) {
+        }
+
+        // Editing an IP checks the row's own company: the owner moves incepxion's row onto an IP likha has.
+        $this->post('/allowed-ips', ['ip_address' => '203.0.113.61'])->assertSessionHasNoErrors();
+        $rowI = AllowedIp::where('ip_address', '203.0.113.60')->where('host_scope', 'incepxion')->firstOrFail();
+        $this->put('/allowed-ips/' . $rowI->id, ['ip_address' => '203.0.113.61'])->assertSessionHasNoErrors();
+        $this->assertSame('203.0.113.61', $rowI->fresh()->ip_address);
+
+        $a = $this->person('likha', 'Marketing');
+        $b = $this->person('incepxion', 'Marketing');
+        $this->assertSame(200, $this->gate($a, '203.0.113.60'));
+        $this->assertSame(403, $this->gate($b, '203.0.113.60'), 'incepxion moved its row off this IP');
+        $this->assertSame(200, $this->gate($a, '203.0.113.61'));
+        $this->assertSame(200, $this->gate($b, '203.0.113.61'));
+    }
+
+    public function test_368e_a1_the_unique_migration_swaps_the_key_in_one_online_alter_and_reruns(): void
+    {
+        $m = require database_path('migrations/2026_12_12_368630_allowed_ips_unique_per_company.php');
+        $p = \Illuminate\Support\Facades\DB::getTablePrefix();
+        $this->assertSame("ALTER TABLE `{$p}allowed_ips` ADD COLUMN `host_key` VARCHAR(20) AS (COALESCE(`host_scope`, '')) VIRTUAL, ALGORITHM=INSTANT", $m->addHostKeySql());
+        $this->assertSame("ALTER TABLE `{$p}allowed_ips` DROP INDEX `allowed_ips_ip_address_unique`, ADD UNIQUE `allowed_ips_ip_company_unique` (`ip_address`, `host_key`), ALGORITHM=INPLACE, LOCK=NONE", $m->swapUniqueSql());
+        $this->assertSame([
+            "ALTER TABLE `{$p}allowed_ips` DROP INDEX `allowed_ips_ip_company_unique`, ADD UNIQUE `allowed_ips_ip_address_unique` (`ip_address`), ALGORITHM=INPLACE, LOCK=NONE",
+            "ALTER TABLE `{$p}allowed_ips` DROP COLUMN `host_key`, ALGORITHM=INPLACE, LOCK=NONE",
+        ], $m->downSql());
+
+        $names = fn () => collect(\Illuminate\Support\Facades\Schema::getIndexes('allowed_ips'))->pluck('name')->map(fn ($n) => strtolower($n))->all();
+        $m->up(); // done already: nothing happens
+        $this->assertContains('allowed_ips_ip_company_unique', $names());
+        $this->assertNotContains('allowed_ips_ip_address_unique', $names());
+        $m->down();
+        $this->assertContains('allowed_ips_ip_address_unique', $names());
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('allowed_ips', 'host_key'));
+        $this->assertSame([], $m->downSql());
+        $m->up();
+        $this->assertContains('allowed_ips_ip_company_unique', $names());
+        $this->assertNotContains('allowed_ips_ip_address_unique', $names());
+    }
+
+    // ---- the owner's Company picker on add and edit (two or more companies) ----
+
+    public function test_368e_a1_the_owner_picks_the_company_of_an_ip_and_others_cannot(): void
+    {
+        $owner = $this->signIn('likha');
+        $this->get('/allowed-ips')->assertOk()->assertSee('name="company"', false)->assertSee('<option value="incepxion"', false);
+
+        $this->post('/allowed-ips', ['ip_address' => '198.51.100.70', 'company' => 'incepxion'])->assertSessionHasNoErrors();
+        $this->post('/allowed-ips', ['ip_address' => '198.51.100.71'])->assertSessionHasNoErrors(); // default: the owner's
+        $this->post('/allowed-ips', ['ip_address' => '198.51.100.72', 'company' => 'nowhere'])->assertSessionHasErrors('company');
+        $this->assertSame('incepxion', AllowedIp::where('ip_address', '198.51.100.70')->value('host_scope'));
+        $this->assertNull(AllowedIp::where('ip_address', '198.51.100.71')->value('host_scope'));
+        $this->assertFalse(AllowedIp::where('ip_address', '198.51.100.72')->exists());
+
+        $a = $this->person('likha', 'Marketing');
+        $b = $this->person('incepxion', 'Marketing');
+        $this->assertSame(200, $this->gate($b, '198.51.100.70'));
+        $this->assertSame(403, $this->gate($a, '198.51.100.70'));
+
+        // Edit: the picker moves an IP; with no company sent it keeps its own.
+        $this->actingAs($owner->fresh());
+        $row = AllowedIp::where('ip_address', '198.51.100.70')->firstOrFail();
+        $this->put('/allowed-ips/' . $row->id, ['ip_address' => '198.51.100.70', 'label' => 'Kept'])->assertSessionHasNoErrors();
+        $this->assertSame('incepxion', $row->fresh()->host_scope);
+        $this->put('/allowed-ips/' . $row->id, ['ip_address' => '198.51.100.70', 'company' => 'likha'])->assertSessionHasNoErrors();
+        $this->assertNull($row->fresh()->host_scope);
+        $this->assertSame(200, $this->gate($a, '198.51.100.70'));
+        $this->assertSame(403, $this->gate($b, '198.51.100.70'));
+
+        // Anyone else: no picker, and the company field is ignored (their own company).
+        $this->signIn('incepxion');
+        $this->get('/allowed-ips')->assertOk()->assertDontSee('name="company"', false);
+        $this->post('/allowed-ips', ['ip_address' => '198.51.100.73', 'company' => 'likha'])->assertSessionHasNoErrors();
+        $this->assertSame('incepxion', AllowedIp::where('ip_address', '198.51.100.73')->value('host_scope'));
+        $own = AllowedIp::where('ip_address', '198.51.100.73')->firstOrFail();
+        $this->put('/allowed-ips/' . $own->id, ['ip_address' => '198.51.100.73', 'company' => 'likha'])->assertSessionHasNoErrors();
+        $this->assertSame('incepxion', $own->fresh()->host_scope);
+        $this->signIn('likha', 'Data Encoder - OIC');
+        $this->get('/allowed-ips')->assertOk()->assertDontSee('name="company"', false);
+        $this->post('/allowed-ips', ['ip_address' => '198.51.100.74', 'company' => 'incepxion'])->assertSessionHasNoErrors();
+        $this->assertNull(AllowedIp::where('ip_address', '198.51.100.74')->value('host_scope'));
     }
 }
