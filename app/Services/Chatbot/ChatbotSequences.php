@@ -266,10 +266,14 @@ class ChatbotSequences
         return false;
     }
 
-    /** Ang mga naka-pause dahil Off ang page, na On na ulit: active ulit (ang oras ng padala ay hindi binabago). */
-    public function resumePaused(): int
+    /**
+     * Ang mga naka-pause dahil Off ang page, na On na ulit: active ulit (ang oras ng padala ay hindi binabago). Spec 368c
+     * (#15): $co keeps it to that company's pages (chatbot:sequence-tick --company); null = every page, as before.
+     */
+    public function resumePaused(?string $co = null): int
     {
         $pages = DB::table('chatbot_sequence_subscriptions')->where('status', 'paused')->where('exit_reason', 'page off')
+            ->when($co !== null, fn ($q) => Company::scope($q, 'page_id', $co, 'id'))
             ->distinct()->limit(self::BATCH)->pluck('page_id');
         $names = BotcakeChat::pageMap();
         $resumed = 0;
@@ -286,15 +290,16 @@ class ChatbotSequences
 
     /**
      * Isang tick: ibalik ang mga page na On na, tapusin ang mga naiwang padala (settleInFlight), saka isang job kada due na
-     * customer (500 kada batch, hanggang 50 s).
+     * customer (500 kada batch, hanggang 50 s). Spec 368c (#15): $co (chatbot:sequence-tick --company) keeps the whole tick,
+     * upkeep included, to that company's pages; null = every page of every company, as before.
      */
-    public function tick(): int
+    public function tick(?string $co = null): int
     {
-        $this->resumePaused();
+        $this->resumePaused($co);
         $inFlight = self::hasInFlight();
         if ($inFlight) {
             try {
-                $this->settleInFlight();
+                $this->settleInFlight($co);
             } catch (Throwable $e) {
                 report($e); // hindi kailanman humaharang sa mga due na step
             }
@@ -312,6 +317,7 @@ class ChatbotSequences
                 ->join('chatbot_sequences as q', 'q.id', '=', 's.sequence_id')
                 ->where('s.status', 'active')->where('q.active', true)->where('s.next_send_at', '<=', now())
                 ->where(fn ($w) => $w->whereNull('s.dispatched_at')->orWhere('s.dispatched_at', '<', $stale))
+                ->when($co !== null, fn ($q) => Company::scope($q, 's.page_id', $co, 'id'))
                 ->when($after, fn ($q) => $q->where(fn ($w) => $w->where('s.next_send_at', '>', $after->next_send_at)
                     ->orWhere(fn ($x) => $x->where('s.next_send_at', $after->next_send_at)->where('s.id', '>', $after->id))))
                 ->orderBy('s.next_send_at')->orderBy('s.id')->limit(self::BATCH)
@@ -1091,11 +1097,14 @@ class ChatbotSequences
      *   nang pool, kaya naghihintay ang padala), o tinatapos kapag may epekto na; ang natawag na ay failed, walang ulit;
      * - ang tali na lampas sa deadline ng ticket + BACKSTOP_MINUTES, anuman ang status: tinatapos, walang ulit kapag natawag.
      * Kapag ilang proseso ang pool (spec 301): kada bahagi, at ang patay na bahagi ay sa mga page lang nito.
+     * Spec 368c (#15): $co keeps the tickets and ties settled here to that company's pages; the pool-wide sweep and the
+     * recovery of a dead pool's claims (every company's tickets) run only without it (null = as before).
      */
-    public function settleInFlight(): void
+    public function settleInFlight(?string $co = null): void
     {
         if (!BotcakeSendQueue::hasTable()) return;
-        BotcakeSendQueue::sweepSequence(); // deadline wala; ang done/failed na hindi naituloy → resume; ang luma → bura
+        $mine = fn ($q, string $column = 'page_id') => $co === null ? $q : Company::scope($q, $column, $co, 'id');
+        if ($co === null) BotcakeSendQueue::sweepSequence(); // deadline wala; ang done/failed na hindi naituloy → resume; ang luma → bura
         $pools = SequenceSendPool::pools();
         $live = [];
         $dead = [];
@@ -1119,22 +1128,23 @@ class ChatbotSequences
             $rows = DB::table(BotcakeSendQueue::TABLE)->whereIn('status', ['pending', 'sending'])->where('priority', BotcakeSendQueue::SEQUENCE_PRIORITY)->whereNull('called_at')
                 ->where('updated_at', '<=', now()->subSeconds(BotcakeSendQueue::DEAD_POOL_SECONDS))
                 ->when($pools > 1, fn ($q) => $q->whereRaw('page_id % ' . $pools . ' in (' . implode(',', array_map('intval', $dead)) . ')'))
-                ->orderBy('id')->limit(self::BATCH)->get();
+                ->tap(fn ($q) => $mine($q))->orderBy('id')->limit(self::BATCH)->get();
             foreach ($rows as $t) $this->cancel($t, 'The sequence send pool was not running; nothing sent');
             // Ang hawak ng buhay na proseso ay hindi binabawi, kahit nasa bahagi ng patay (hal. ang lumang iisang pool habang pinapalitan ang bilang).
-            foreach ($dead as $k) BotcakeSendQueue::recoverSequence($live ?: null, SequenceSendPool::part($k, $pools));
+            if ($co === null) foreach ($dead as $k) BotcakeSendQueue::recoverSequence($live ?: null, SequenceSendPool::part($k, $pools));
         }
         // Ang tawag na hawak ng hindi buhay na pool, lampas sa oras ng tawag at mga ulit (ayon sa sariling called_at ng ticket, hindi sa
         // tali): walang sagot, saka ang resume. Ang hawak ng buhay na pool ay hindi ginagalaw (ang sagot nito ang itinatala).
         $rows = DB::table(BotcakeSendQueue::TABLE)->where('status', 'sending')->where('priority', BotcakeSendQueue::SEQUENCE_PRIORITY)
             ->whereNotNull('called_at')->where('called_at', '<', now()->subSeconds(self::CALL_SECONDS))
-            ->when($live, fn ($q) => $q->where(fn ($w) => $w->whereNull('claimed_by')->orWhereNotIn('claimed_by', $live)))->orderBy('id')->limit(self::BATCH)->get();
+            ->when($live, fn ($q) => $q->where(fn ($w) => $w->whereNull('claimed_by')->orWhereNotIn('claimed_by', $live)))->tap(fn ($q) => $mine($q))->orderBy('id')->limit(self::BATCH)->get();
         foreach ($rows as $t) {
             BotcakeSendQueue::finishSequence($t, $t->claimed_by, ['status' => 'failed', 'error' => BotcakeSendQueue::noAnswer(json_decode((string) $t->result, true)['via'] ?? null), 'http' => null]);
         }
         // Ang tali na ang ticket ay tapos na (resumed) o nawala, at walang galaw nang BACKSTOP_MINUTES (hal. namatay ang resume):
         // tinatapos, walang ulit. Ang ticket na buhay pa (pending, sending, done, failed) ay may sariling daan sa itaas at sa sweep.
         $subs = DB::table('chatbot_sequence_subscriptions as s')->whereNotNull('s.send_request_id')->where('s.dispatched_at', '<', now()->subMinutes(self::BACKSTOP_MINUTES))
+            ->tap(fn ($q) => $mine($q, 's.page_id'))
             ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from(BotcakeSendQueue::TABLE . ' as t')->whereColumn('t.request_id', 's.send_request_id')
                 ->whereIn('t.status', ['pending', 'sending', 'done', 'failed']))
             ->orderBy('s.send_request_id')->limit(self::BATCH)->get(['s.*']);

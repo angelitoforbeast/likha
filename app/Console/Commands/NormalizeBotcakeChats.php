@@ -2,7 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Console\CompanyOption;
 use App\Services\Chatbot\ChatMessageCleaner;
+use App\Support\Company;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -12,26 +14,38 @@ use Illuminate\Support\Facades\Schema;
  * (ChatMessageCleaner): Like = "👍", ibang larawan = "[Photo]" na ang link ay nasa payload.image_url. Dry run bilang
  * default (bilang lang); ang --apply ay kailangan ng --expect na tugma sa bilang ng babaguhin. Isang beses lang ang
  * epekto: ang naayos na ay hindi na link.
+ *
+ * Spec 368c (#15): --company (default: the server's own company) counts and changes only that company's pages' chats. With
+ * one company on the server every chat is its own: the same reads as before.
  */
 class NormalizeBotcakeChats extends Command
 {
     protected $signature = 'botcake:chats-normalize
         {--apply : Change the rows (default: dry run, counts only)}
-        {--expect= : With --apply: the number of rows to change, as the dry run printed}';
+        {--expect= : With --apply: the number of rows to change, as the dry run printed}
+        {--company= : The company whose chats are changed (default: the server\'s own company)}';
 
     protected $description = 'Turn old Like and Facebook photo links in botcake_chats into 👍 and [Photo]';
 
     public function handle(): int
+    {
+        $co = CompanyOption::orDefault($this);
+        if ($co === false) return self::FAILURE;
+
+        return Company::as($co, fn () => $this->normalize($co));
+    }
+
+    private function normalize(string $co): int
     {
         if (!Schema::hasTable('botcake_chats')) {
             $this->error('botcake_chats does not exist.');
             return self::FAILURE;
         }
 
-        $plan = $this->plan();
+        $plan = $this->plan($co);
         $like = count(array_filter($plan, fn ($p) => $p['kind'] === 'like'));
         $photo = count($plan) - $like;
-        $untouched = DB::table('botcake_chats')->count() - count($plan);
+        $untouched = Company::scope(DB::table('botcake_chats'), 'page_id', $co, 'id')->count() - count($plan);
         $this->line("like: {$like}, photo: {$photo}, untouched: {$untouched}");
 
         if (!$this->option('apply')) {
@@ -58,10 +72,10 @@ class NormalizeBotcakeChats extends Command
     }
 
     /** @return array<int, array{kind: string, message: string, image_url: ?string}> id => ang babaguhin */
-    private function plan(): array
+    private function plan(string $co): array
     {
         $plan = [];
-        DB::table('botcake_chats')->where('message', 'like', '%fbcdn.net%')->orderBy('id')->select(['id', 'message'])
+        Company::scope(DB::table('botcake_chats'), 'page_id', $co, 'id')->where('message', 'like', '%fbcdn.net%')->orderBy('id')->select(['id', 'message'])
             ->chunkById(1000, function ($rows) use (&$plan) {
                 foreach ($rows as $r) {
                     $clean = ChatMessageCleaner::clean((string) $r->message);
