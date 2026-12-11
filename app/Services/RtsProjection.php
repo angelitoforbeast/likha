@@ -83,7 +83,7 @@ class RtsProjection
         $seen = [];
 
         // Spec 368b: learned from the company's own orders (its rates are its own setting).
-        Company::scope(DB::table('from_jnts as j'), 'mo.PAGE')
+        \App\Services\OrderEncode\OrderPages::scope(DB::table('from_jnts as j'), 'mo.PAGE')
             ->join('macro_output as mo', 'mo.waybill', '=', 'j.waybill_number')
             ->where('j.submission_time', '>=', $since)
             ->when($asOf, fn ($q) => $q->where('j.submission_time', '<=', $at))
@@ -148,7 +148,7 @@ class RtsProjection
         $lastAt = [];    // itemKey => [presyo => [ts_date, id]] ng pinakabagong order sa presyong iyon
         $seen = [];
 
-        $q = Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
+        $q = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->leftJoin('from_jnts as j', 'j.waybill_number', '=', 'mo.waybill')
             ->whereBetween('mo.ts_date', [$from, $to])
             ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')
@@ -264,14 +264,14 @@ class RtsProjection
         $aliases = new ItemAliasResolver();
 
         // Spec 368b: the company's pages (the day parts are kept per company by SummaryDays).
-        $cross = Company::scope(DB::table('macro_output as mo'), 'mo.PAGE')
+        $cross = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE')
             ->join('macro_output as m2', 'm2.waybill', '=', 'mo.waybill')
             ->whereBetween('mo.ts_date', [$day, $day])
             ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')
             ->where('m2.ts_date', '!=', $day)
             ->distinct()->pluck('mo.waybill')->flip()->all();
 
-        $q = Company::scope(DB::table('macro_output as mo'), 'mo.PAGE')
+        $q = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE')
             ->leftJoin('from_jnts as j', 'j.waybill_number', '=', 'mo.waybill')
             ->whereBetween('mo.ts_date', [$day, $day])
             ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')

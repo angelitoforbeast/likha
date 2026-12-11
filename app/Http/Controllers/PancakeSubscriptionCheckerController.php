@@ -55,7 +55,7 @@ class PancakeSubscriptionCheckerController extends Controller
          * TIMESTAMP format: "H:i d-m-Y"
          * OR-like per day sa period
          */
-        $ordersRows = \App\Support\Company::scope(MacroOutput::query(), 'PAGE')
+        $ordersRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
             ->select(['TIMESTAMP', 'PAGE'])
             ->when(count($datesDMY) > 0, function ($q) use ($datesDMY) {
                 $q->where(function ($qq) use ($datesDMY) {

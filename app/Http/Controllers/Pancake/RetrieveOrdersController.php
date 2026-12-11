@@ -37,7 +37,7 @@ class RetrieveOrdersController extends Controller
         //  - walang schema prefix dito, assume na config mo sa DB ang bahala (search_path / db name)
         //  - "SHOP DETAILS" diretsong string, si Laravel na mag-quote per driver (MySQL/Postgres)
         // Spec 368b: the orders of the signed-in user's company only.
-        $rows = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
+        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->select('fb_name', 'PAGE', 'SHOP DETAILS')
             ->whereIn('fb_name', $senders)
             ->get();
@@ -52,7 +52,7 @@ class RetrieveOrdersController extends Controller
             ? array_values(array_unique(array_filter(array_map('trim', $senders), fn ($s) => preg_match('/^\d{10,25}$/', $s) === 1)))
             : [];
         $psidRows = $psids
-            ? \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')->select('botcake_psid as fb_name', 'PAGE', 'SHOP DETAILS')->whereIn('botcake_psid', $psids)->get()
+            ? \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->select('botcake_psid as fb_name', 'PAGE', 'SHOP DETAILS')->whereIn('botcake_psid', $psids)->get()
             : collect();
 
         foreach ($rows->map(fn ($r) => [$r, 'name'])->concat($psidRows->map(fn ($r) => [$r, 'psid'])) as [$row, $how]) {

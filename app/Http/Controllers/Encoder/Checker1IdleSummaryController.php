@@ -50,7 +50,7 @@ class Checker1IdleSummaryController extends Controller
         // LIKE filter avoids parsing every row in the table; still parse to be safe.
         $dateLikePatterns = array_map(fn($d) => "%{$d}%", $dates);
 
-        $base = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
+        $base = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
             ->select(['id', 'status_logs'])
             ->whereNotNull('status_logs')
             ->whereRaw("COALESCE(status_logs, '') <> ''")

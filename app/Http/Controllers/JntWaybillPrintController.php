@@ -32,12 +32,12 @@ class JntWaybillPrintController extends Controller
 
     // Spec 368b: the user's company's pages and orders only (one company: no clause).
     if ($filterBy === 'page' && $filterValue !== '') Company::ensurePage($filterValue);
-    $pages = Company::scope(DB::table('macro_output'), 'PAGE')
+    $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
         ->where('ts_date', '>=', $start)->where('ts_date', '<', $end)
         ->whereNotNull('PAGE')->where('PAGE','!=','')
         ->distinct()->orderBy('PAGE')->pluck('PAGE')->values()->all();
 
-    $items = Company::scope(DB::table('macro_output'), 'PAGE')
+    $items = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
         ->where('ts_date', '>=', $start)->where('ts_date', '<', $end)
         ->whereNotNull('ITEM_NAME')->where('ITEM_NAME','!=','')
         ->distinct()->orderBy('ITEM_NAME')->pluck('ITEM_NAME')->values()->all();
@@ -45,13 +45,13 @@ class JntWaybillPrintController extends Controller
     $itemTypes = \App\Support\Company::table('item_type_mappings')
         ->select('item_type')->distinct()->orderBy('item_type')
         ->whereIn('item_name', function ($q) use ($start, $end) {
-            Company::scope($q->select('ITEM_NAME')->from('macro_output'), 'PAGE')
+            \App\Services\OrderEncode\OrderPages::scope($q->select('ITEM_NAME')->from('macro_output'), 'PAGE')
               ->where('ts_date', '>=', $start)->where('ts_date', '<', $end)
               ->whereNotNull('ITEM_NAME')->where('ITEM_NAME', '!=', '');
         })
         ->pluck('item_type')->values()->all();
 
-    $macroBase = Company::scope(DB::table('macro_output'), 'PAGE')
+    $macroBase = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
         ->where('ts_date', '>=', $start)->where('ts_date', '<', $end);
 
     if ($filterValue !== '') {
@@ -72,7 +72,7 @@ class JntWaybillPrintController extends Controller
         ->whereNotNull('mailno')->where('mailno','!=','')
         ->groupBy('macro_output_id');
 
-    $q = Company::scope(DB::table('macro_output as m'), 'm.PAGE')
+    $q = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as m'), 'm.PAGE')
         ->leftJoinSub($latestShipments, 'ls', fn($join) => $join->on('ls.macro_output_id','=','m.id'))
         ->leftJoin('jnt_shipments as s', 's.id','=','ls.shipment_id')
         ->where('m.ts_date','>=',$start)->where('m.ts_date','<',$end)
@@ -153,7 +153,7 @@ class JntWaybillPrintController extends Controller
         if (!Company::single()) {
             $own = [];
             foreach (array_chunk($mailnos, 1000) as $chunk) {
-                array_push($own, ...Company::scope(DB::table('jnt_shipments as s')->join('macro_output as m', 'm.id', '=', 's.macro_output_id'), 'm.PAGE')
+                array_push($own, ...\App\Services\OrderEncode\OrderPages::scope(DB::table('jnt_shipments as s')->join('macro_output as m', 'm.id', '=', 's.macro_output_id'), 'm.PAGE')
                     ->whereIn('s.mailno', $chunk)->pluck('s.mailno')->all());
             }
             $mailnos = array_values(array_intersect($mailnos, $own));

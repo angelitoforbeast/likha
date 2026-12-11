@@ -397,7 +397,7 @@ class BuildJntWaybillBulkPrint implements ShouldQueue
         $filterValue = (string)($run->filter_value ?? '');
 
         // Spec 368b: the orders of the company that started the run (the job runs as that company).
-        $macroBase = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
+        $macroBase = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->where('ts_date', '>=', $start)
             ->where('ts_date', '<', $end);
 
@@ -426,7 +426,7 @@ class BuildJntWaybillBulkPrint implements ShouldQueue
         // Pull (macro_id, mailno) in chunks
         $seq = 1;
 
-        \App\Support\Company::scope(DB::table('macro_output as m'), 'm.PAGE')
+        \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as m'), 'm.PAGE')
             ->leftJoinSub($latestShipments, 'ls', fn($join) => $join->on('ls.macro_output_id', '=', 'm.id'))
             ->leftJoin('jnt_shipments as s', 's.id', '=', 'ls.shipment_id')
             ->where('m.ts_date', '>=', $start)

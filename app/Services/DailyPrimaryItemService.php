@@ -74,7 +74,7 @@ class DailyPrimaryItemService
         $itemKey = "LOWER(REPLACE(REPLACE(REPLACE($trimFn(COALESCE(" . $quote($itemCol) . ",'')),' ',''),'-',''),'_',''))";
 
         $from  = now('Asia/Manila')->subDays(max(1, $days) - 1)->toDateString();
-        $dates = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's pages
+        $dates = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's pages
             ->where('ts_date', '>=', $from)
             ->whereIn(DB::raw($itemKey), $keys)
             ->distinct()

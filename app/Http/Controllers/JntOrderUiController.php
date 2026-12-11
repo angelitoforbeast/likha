@@ -197,7 +197,7 @@ class JntOrderUiController extends Controller
 
     // ✅ Pages dropdown (broad)
     $pages = Cache::remember("jnt_orders_pages_" . $date . Company::cacheSuffix($co), 60, function () use ($dayStart, $dayEnd, $co) {
-        return Company::scope(DB::table('macro_output'), 'PAGE', $co)
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE', $co)
             ->whereBetween('ts_date', [$dayStart, $dayEnd])
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->select('PAGE')->distinct()
@@ -228,7 +228,7 @@ class JntOrderUiController extends Controller
      * - validate_1/validate_2/item_checker = 1
      * - required fields
      */
-    $eligibilityBase = Company::scope(DB::table('macro_output'), 'PAGE', $co)
+    $eligibilityBase = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE', $co)
         ->whereBetween('ts_date', [$dayStart, $dayEnd])
         ->whereNotNull('PAGE')->where('PAGE', '!=', '')
         ->where('STATUS', 'PROCEED')
@@ -424,7 +424,7 @@ class JntOrderUiController extends Controller
         $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();
 
         // Spec 368b: the pages of the user's company only.
-        $pages = Company::scope(DB::table('macro_output'), 'PAGE')
+        $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->whereBetween('ts_date', [$dayStart, $dayEnd])
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->select('PAGE')->distinct()
@@ -837,11 +837,16 @@ class JntOrderUiController extends Controller
         if (Company::single()) return;
         $filters = is_array($run->filters) ? $run->filters : (json_decode((string) $run->filters, true) ?: []);
         $page = trim((string) ($filters['page'] ?? ''));
-        if ($page === '') {
-            $page = (string) DB::table('jnt_shipments as s')->join('macro_output as m', 'm.id', '=', 's.macro_output_id')
-                ->where('s.jnt_batch_run_id', $run->id)->orderBy('s.id')->value('m.PAGE');
+        if ($page !== '') {
+            // Spec 368d: a run filtered by a page name: one of $co's pages, or one of its order channels (no page of a company).
+            $owner = Company::ofPage($page);
+            if ($owner === $co || ($owner === null && \App\Services\OrderEncode\OrderChannels::is($page, $co))) return;
+            abort(404);
         }
-        if (Company::ofPage($page) !== $co) abort(404);
+        // Spec 368d: else the company of the run's first order (its stamped company, else its page's).
+        $first = DB::table('jnt_shipments as s')->join('macro_output as m', 'm.id', '=', 's.macro_output_id')
+            ->where('s.jnt_batch_run_id', $run->id)->orderBy('s.id')->first(['m.id', 'm.PAGE']);
+        if (\App\Services\OrderEncode\OrderPages::companyOf((int) ($first->id ?? 0), (string) ($first->PAGE ?? '')) !== $co) abort(404);
     }
 
     /** Spec 368b: 404 unless the shipment's order (macro_output row) is a page of $co. With one company nothing is read. */
@@ -849,7 +854,7 @@ class JntOrderUiController extends Controller
     {
         if (Company::single()) return;
         $page = (string) DB::table('macro_output')->where('id', (int) $s->macro_output_id)->value('PAGE');
-        if (Company::ofPage($page) !== $co) abort(404);
+        if (\App\Services\OrderEncode\OrderPages::companyOf((int) $s->macro_output_id, $page) !== $co) abort(404); // spec 368d
     }
 
     // ✅ ZIP print for whole run

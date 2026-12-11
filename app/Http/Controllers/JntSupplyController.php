@@ -1446,7 +1446,7 @@ class JntSupplyController extends Controller
 
         // Distinct pages from macro_output for the picker (recent 120 days)
         $since = Carbon::now('Asia/Manila')->subDays(120)->toDateString();
-        $pages = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE', $co)
+        $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE', $co)
             ->where('ts_date', '>=', $since)
             ->selectRaw(($driver === 'pgsql'
                 ? "BTRIM(COALESCE({$pageCol}::text,'')) as page_name"

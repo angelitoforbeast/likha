@@ -7,6 +7,8 @@ use App\Models\JntShipment;
 use App\Models\JntBatchRun;
 use App\Services\Jnt\JntClient;
 use App\Services\Jnt\JntPayloadBuilder;
+use App\Services\OrderEncode\OrderPages;
+use App\Support\Company;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -32,6 +34,9 @@ class CreateJntOrder implements ShouldQueue
      */
     public const LOCK_SECONDS = 180;
 
+    /** Spec 368d: the shipment's reason when its order has no company (two or more companies active, D9). */
+    public const NO_COMPANY_REASON = 'The page has no company: link it on the No company list first.';
+
     public function __construct(public int $shipmentId)
     {
         // Every dispatch and every retry of a booking runs on the J&T booking queue (spec 267).
@@ -51,13 +56,45 @@ class CreateJntOrder implements ShouldQueue
         }
 
         try {
-            // Spec 368: the booking goes out with the J&T account of the order's page company.
-            $page = \App\Support\Company::single() ? null
-                : (string) \Illuminate\Support\Facades\DB::table('macro_output')->where('id', (int) \Illuminate\Support\Facades\DB::table('jnt_shipments')->where('id', $this->shipmentId)->value('macro_output_id'))->value('PAGE');
-            $page === null ? $this->book() : \App\Support\Company::as(\App\Support\Company::ofPage($page), fn () => $this->book());
+            // Spec 368: the booking goes out with the J&T account of the order's company. One company: no read, as today.
+            if (Company::single()) {
+                $this->book();
+            } else {
+                $this->bookAsOrderCompany();
+            }
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Spec 368d (slice C, item 1): the company of the order is its macro_output_pages row (stamped when the order was
+     * saved, so a channel order such as "TELE …" or "RID …" books with the company that took it), else its page's
+     * (OrderPages::companyOf). An order of no company (D9: a page with no company row, two or more companies active) or
+     * of a company not active on this server uses no company's J&T account: it is logged, the shipment shows the reason
+     * and counts once as failed in its run, and it books on a later Retry once the page is linked. The same rule as
+     * TelesmsOrders::send.
+     */
+    private function bookAsOrderCompany(): void
+    {
+        $moId = (int) DB::table('jnt_shipments')->where('id', $this->shipmentId)->value('macro_output_id');
+        $page = (string) DB::table('macro_output')->where('id', $moId)->value('PAGE');
+        $co = OrderPages::companyOf($moId, $page);
+        if ($co === null || !Company::isActive($co)) {
+            $this->waitForCompany($moId, $page, $co);
+            return;
+        }
+
+        Company::as($co, fn () => $this->book());
+    }
+
+    private function waitForCompany(int $moId, string $page, ?string $co): void
+    {
+        $shipment = JntShipment::query()->find($this->shipmentId);
+        if (!$shipment || !empty($shipment->mailno)) return;
+        Log::warning('JNT_BOOK_NO_COMPANY', ['shipment_id' => $this->shipmentId, 'order_id' => $moId, 'page' => $page, 'company' => $co]);
+        $reason = $co === null ? self::NO_COMPANY_REASON : "The order's company is not active on this server: {$co}.";
+        $this->markFail($shipment, $reason, ['reason' => 'no_company', 'company' => $co]);
     }
 
     /** The try that ends the job (the last of $tries, a timeout, or fail()): the shipment counts once in its run. */
@@ -331,7 +368,8 @@ class CreateJntOrder implements ShouldQueue
     $page     = trim($page);
     $itemName = trim($itemName);
 
-    $cacheKey = 'jnt_sender_opts:' . ($page !== '' ? $page : 'default');
+    // Spec 368d: per company (a channel name such as "TELE 1" may be used by two companies); the server's own: today's key.
+    $cacheKey = 'jnt_sender_opts:' . ($page !== '' ? $page : 'default') . Company::cacheSuffix();
     if ($useItemMapping && $itemName !== '') {
         $cacheKey .= ':item:' . md5($itemName);
     }
@@ -367,7 +405,8 @@ class CreateJntOrder implements ShouldQueue
 
         // 2) sender address fields - latest (from sender_addresses) — no config fallback.
         // Spec 368c (#10): the latest row of the page's company; one company: the latest row, as before.
-        $addr = \App\Models\SenderAddress::latestForPage($page);
+        // Spec 368d: the booking runs as the order's company (handle()), so its sender address is that company's latest row.
+        $addr = Company::single() ? \App\Models\SenderAddress::latestForPage($page) : \App\Models\SenderAddress::latestFor(Company::current());
 
         $opts = [
             'sender_name'    => $senderName,

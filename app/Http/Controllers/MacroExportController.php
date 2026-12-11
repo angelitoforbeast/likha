@@ -213,7 +213,7 @@ class MacroExportController extends Controller
     /** Original macro_output filter logic (unchanged). */
     private function buildMacroQuery(Request $request)
     {
-        $q = Company::scope(DB::table('macro_output'), 'PAGE'); // spec 368b: the user's company's pages
+        $q = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE'); // spec 368b: the user's company's pages
 
         $start = trim((string) $request->input('start_date', ''));
         $end   = trim((string) $request->input('end_date',   ''));
@@ -372,7 +372,7 @@ class MacroExportController extends Controller
         // Spec 368b: per company (the default company keeps today's key).
         return cache()->remember('macro_export.distinct.macro_output.v2' . Company::cacheSuffix(), 900, function () {
             $distinctOf = function (string $col) {
-                return Company::scope(DB::table('macro_output'), 'PAGE')
+                return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
                     ->whereNotNull($col)->where($col, '!=', '')
                     ->distinct()->orderBy($col)
                     ->pluck($col)->all();
@@ -392,7 +392,7 @@ class MacroExportController extends Controller
     {
         // Spec 368b: per company (the default company keeps today's key).
         return cache()->remember('macro_export.addr_triples.macro_output.v1' . Company::cacheSuffix(), 900, function () {
-            return Company::scope(DB::table('macro_output'), 'PAGE')
+            return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
                 ->select('PROVINCE', 'CITY', 'BARANGAY')
                 ->whereNotNull('PROVINCE')->where('PROVINCE', '!=', '')
                 ->whereNotNull('CITY')    ->where('CITY',     '!=', '')

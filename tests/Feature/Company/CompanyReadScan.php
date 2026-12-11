@@ -26,7 +26,12 @@ final class CompanyReadScan
     private const MODELS = '/\b(?:MacroOutput|LikhaOrder|OrderEncode|Cogs|CogsCeo|Item[A-Z]\w*|Supply[A-Z]\w*|Supplier|AdAccount|JntAccount|JntShipment|ChatblastCampaign|FromJnt\w*|OfflineAd|PaymentActivity\w*'
         . '|BotcakeMessage|ChatblastBroadcast)::/';
 
-    private const HELPER = '/\b(?:Company|CompanySetting|CompanyConfig)::/';
+    /**
+     * Spec 368d (slice C): OrderPages (app/Services/OrderEncode) is the order helper over Company: scope() is
+     * Company::scope with one company and adds the order's macro_output_pages row with more; companyOf() / ensure() /
+     * ensurePageName() / deleteAll() likewise. A read through it counts as filtered.
+     */
+    private const HELPER = '/\b(?:Company|CompanySetting|CompanyConfig|OrderPages)::/';
 
     /** @return list<string> "app/…/File.php::method" of every method that reads a company table without a Company helper */
     public static function unfiltered(string $root): array

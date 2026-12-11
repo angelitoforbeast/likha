@@ -207,24 +207,24 @@ class CPPController extends Controller
 
         if ($tsCol) {
             $q = $driver === 'pgsql' ? '"' : '`';
-            $orderRows = Company::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("{$q}ts_date{$q} AS ts_date, {$q}PAGE{$q}, {$q}ITEM_NAME{$q}, {$q}COD{$q}, {$q}STATUS{$q}" . ($orderAdCol ? ", {$q}botcake_ad_id{$q}" : '') . ($withFreshness ? ", {$q}TIMESTAMP{$q}" : ''))
                 ->whereBetween('ts_date', [$start, $end])
                 ->get()
                 ->each(function ($row) { $row->ts_date = substr((string) $row->ts_date, 0, 10); });
         } elseif ($driver === 'mysql') {
-            $orderRows = Company::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) AS ts_date, `PAGE`, `ITEM_NAME`, `COD`, `STATUS`" . ($orderAdCol ? ', `botcake_ad_id`' : '') . ($withFreshness ? ', `TIMESTAMP`' : ''))
                 ->whereRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) BETWEEN ? AND ?", [$start, $end])
                 ->get();
         } elseif ($driver === 'pgsql') {
-            $orderRows = Company::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date AS ts_date, \"PAGE\", \"ITEM_NAME\", \"COD\", \"STATUS\"" . ($orderAdCol ? ', "botcake_ad_id"' : '') . ($withFreshness ? ', "TIMESTAMP"' : ''))
                 ->whereRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date BETWEEN ? AND ?", [$start, $end])
                 ->get();
         } else {
             // Fallback: parse in PHP then filter
-            $orderRows = Company::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->select(array_merge(['TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD', 'STATUS'], $orderAdCol ? ['botcake_ad_id'] : []))
                 ->get()
                 ->transform(function ($row) {
@@ -770,7 +770,7 @@ class CPPController extends Controller
 
             // The range on the indexed ts_date (the same date as the TIMESTAMP's); the minute still comes from TIMESTAMP.
             $byTs = Schema::hasColumn('macro_output', 'ts_date');
-            $orderRows = Company::scope(DB::table('macro_output'), $moPageCol ?? 'PAGE')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), $moPageCol ?? 'PAGE')
                 ->selectRaw("$tsDate AS ts_date, $moPageExpr AS pk, $tsMins AS ts_min, COUNT(*) AS n")
                 ->when($byTs, fn ($q) => $q->whereBetween('ts_date', [$start, $end]), fn ($q) => $q->whereRaw("$tsDate BETWEEN ? AND ?", [$start, $end]))
                 ->groupByRaw("$tsDate, $moPageExpr, $tsMins")
@@ -781,7 +781,7 @@ class CPPController extends Controller
             $tsMins = "(EXTRACT(HOUR FROM $tsExpr) * 60 + EXTRACT(MINUTE FROM $tsExpr))";
 
             $byTs = Schema::hasColumn('macro_output', 'ts_date');
-            $orderRows = Company::scope(DB::table('macro_output'), $moPageCol ?? 'PAGE')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), $moPageCol ?? 'PAGE')
                 ->selectRaw("$tsDate AS ts_date, $moPageExpr AS pk, $tsMins AS ts_min, COUNT(*) AS n")
                 ->when($byTs, fn ($q) => $q->whereBetween('ts_date', [$start, $end]), fn ($q) => $q->whereRaw("$tsDate BETWEEN ? AND ?", [$start, $end]))
                 ->groupByRaw("$tsDate, $moPageExpr, $tsMins")

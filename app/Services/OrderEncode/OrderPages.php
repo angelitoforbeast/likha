@@ -130,6 +130,49 @@ final class OrderPages
     }
 
     /**
+     * Spec 368d (slice C): 404 unless order $id (page name $page) is the current company's (companyOf). One company: as
+     * Company::ensurePage($page), with no SQL.
+     */
+    public static function ensure(int $id, ?string $page): void
+    {
+        if (self::companyOf($id, $page) !== Company::current()) abort(404);
+    }
+
+    /**
+     * Spec 368d (slice C): 404 unless the current company may set an order's page name to $page: one of its pages, or,
+     * for a name of no company (D9), one of its order channels (368c-6, D11). One company: as Company::ensurePage($page).
+     */
+    public static function ensurePageName(?string $page): void
+    {
+        $co = Company::ofPage($page);
+        if ($co === Company::current()) return;
+        if ($co === null && OrderChannels::is($page)) return;
+        abort(404);
+    }
+
+    /**
+     * Spec 368d (slice C): "Delete all" of macro_output for the current company only (scope()). One company: as
+     * Company::deleteAll('macro_output', 'PAGE') (TRUNCATE, returns null). Else the company's orders in batches of 2,000
+     * ids, with their macro_output_pages rows; returns the orders deleted.
+     */
+    public static function deleteAll(?string $co = null): ?int
+    {
+        if (Company::single()) return Company::deleteAll('macro_output', 'PAGE', 'name', $co);
+        $co ??= Company::current();
+        $side = self::hasTable();
+        $deleted = 0;
+        do {
+            $ids = self::scope(DB::table('macro_output'), 'PAGE', $co)->orderBy('id')->limit(2000)->pluck('id')->all();
+            if ($ids) {
+                $deleted += DB::table('macro_output')->whereIn('id', $ids)->delete();
+                if ($side) DB::table(self::TABLE)->whereIn('macro_output_id', $ids)->delete();
+            }
+        } while (count($ids) === 2000);
+
+        return $deleted;
+    }
+
+    /**
      * The import screens' line for the orders saved without a page id: "2 orders saved with no page id (Page not in your
      * page list): Page A 1, Page B 1. Add the page to the page settings." $pages: page name => count. '' when none.
      * @param array<string, int> $pages

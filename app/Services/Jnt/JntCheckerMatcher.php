@@ -174,7 +174,7 @@ class JntCheckerMatcher
         // =========================
         // Step B: Filter MacroOutput by date if provided
         // =========================
-        $query = \App\Support\Company::scope(MacroOutput::select('id', 'PAGE', 'PHONE NUMBER', 'ITEM_NAME', 'COD', 'TIMESTAMP', 'FULL NAME'), 'PAGE', $co)
+        $query = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::select('id', 'PAGE', 'PHONE NUMBER', 'ITEM_NAME', 'COD', 'TIMESTAMP', 'FULL NAME'), 'PAGE', $co)
             ->where('STATUS', 'PROCEED');
 
         $driver = DB::getDriverName();

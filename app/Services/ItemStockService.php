@@ -756,7 +756,7 @@ class ItemStockService
     {
         $endC  = Carbon::parse($end, 'Asia/Manila');
         $item  = $this->col('ITEM_NAME');
-        $rows  = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
+        $rows  = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->whereBetween('mo.ts_date', [$endC->copy()->subDays(2 * self::DEMAND_DAYS - 1)->toDateString(), $end])
             ->selectRaw(
                 "$item as item_name,
@@ -789,7 +789,7 @@ class ItemStockService
 
         return Cache::remember($key, self::FIRST_DATES_TTL, function () use ($end) {
             $item = $this->col('ITEM_NAME');
-            $rows = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
+            $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
                 ->where('mo.ts_date', '<=', $end)
                 ->selectRaw("$item as item_name, MIN(mo.ts_date) as first_date")
                 ->groupByRaw($item)
@@ -889,7 +889,7 @@ class ItemStockService
         $from  = Carbon::parse($end, 'Asia/Manila')->subDays(self::DEMAND_DAYS - 1)->toDateString();
         $from7 = Carbon::parse($end, 'Asia/Manila')->subDays(self::SCALING_DAYS - 1)->toDateString();
         $item  = $this->col('ITEM_NAME');
-        $rows = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
+        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->whereBetween('mo.ts_date', [$from, $end])
             ->whereRaw($this->notCancelledSql(), HoldService::CANCELLED_STATUSES)
             ->selectRaw(
@@ -1078,7 +1078,7 @@ class ItemStockService
     private function values(string $start, string $end, bool $withCeoValue): array
     {
         $item  = $this->col('ITEM_NAME');
-        $names = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
+        $names = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->whereBetween('mo.ts_date', [$start, $end])
             ->whereRaw("NULLIF(TRIM($item), '') IS NOT NULL")
             ->distinct()

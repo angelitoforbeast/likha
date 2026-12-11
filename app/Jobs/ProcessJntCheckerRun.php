@@ -268,7 +268,7 @@ class ProcessJntCheckerRun implements ShouldQueue
         $end   = $run->filter_date_end   ? Carbon::parse($run->filter_date_end)   : null;
 
         // Spec 368b: the orders of the company that started the run (the job runs as that company).
-        $q = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')->select(['id', $col]);
+        $q = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->select(['id', $col]);
 
         // date filter (ts_date typical)
         if ($start && $end) {

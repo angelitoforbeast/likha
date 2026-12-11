@@ -49,7 +49,7 @@ class OrdersPhoneTenDigits extends Command
 
         try {
             // LIKE '09' + 9 na kahit-ano = 11 characters na nagsisimula sa 09 (mysql, pgsql, sqlite); ang regex sa PHP ang huling sala.
-            \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')->where(self::COL, 'like', '09_________')->select(['id', self::COL, 'ts_date'])
+            \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->where(self::COL, 'like', '09_________')->select(['id', self::COL, 'ts_date'])
                 ->chunkById($chunk, function ($rows) use ($apply, $log, &$perDay, &$samples, &$changed) {
                     foreach ($rows as $r) {
                         $before = (string) $r->{self::COL};

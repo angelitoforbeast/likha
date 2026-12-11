@@ -17,7 +17,7 @@ class JntWaybillController extends Controller
 
         // Spec 368b: the user's company's pages and orders only.
         if ($page !== '') Company::ensurePage($page);
-        $pages = Company::scope(DB::table('macro_output'), 'PAGE')
+        $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->whereNotNull('PAGE')
             ->where('PAGE', '!=', '')
             ->distinct()
@@ -34,7 +34,7 @@ class JntWaybillController extends Controller
             ->whereNotNull('s.txlogisticid')
             ->where('s.txlogisticid', '!=', '')
             ->when($page !== '', fn ($q) => $q->where('m.PAGE', $page))
-            ->tap(fn ($q) => Company::scope($q, 'm.PAGE'))
+            ->tap(fn ($q) => \App\Services\OrderEncode\OrderPages::scope($q, 'm.PAGE'))
             ->select([
                 's.id',
                 's.mailno',

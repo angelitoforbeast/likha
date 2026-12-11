@@ -62,7 +62,7 @@ class SupplyFinanceController extends Controller
     {
         if (!\Illuminate\Support\Facades\Schema::hasTable('macro_output')) return [];
         try {
-            $raw = Company::scope(DB::table('macro_output'), 'PAGE')->distinct()->pluck('ITEM_NAME'); // spec 368b: the company's pages
+            $raw = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->distinct()->pluck('ITEM_NAME'); // spec 368b: the company's pages
         } catch (\Throwable $e) {
             return [];
         }

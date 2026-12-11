@@ -31,7 +31,7 @@ class CogsSyncFromMacro extends Command
         $this->info("Syncing COGS for {$month->format('F Y')} ({$start->toDateString()} to {$end->toDateString()}) using ".self::COL_ITEM." / ".self::COL_DATE);
 
         // (item, date) pairs present in macro_output this month (spec 368b: the company's pages; its own cogs rows)
-        $pairs = \App\Support\Company::scope(DB::table(self::MACRO_TABLE), 'PAGE')
+        $pairs = \App\Services\OrderEncode\OrderPages::scope(DB::table(self::MACRO_TABLE), 'PAGE')
             ->select([ self::COL_ITEM.' as item_name', DB::raw($dateExpr.' as d') ])
             ->whereRaw($dateExpr.' BETWEEN ? AND ?', [$start->toDateString(), $end->toDateString()])
             ->orderBy(self::COL_ITEM)

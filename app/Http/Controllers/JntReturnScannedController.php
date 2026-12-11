@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\JntReturnScanned;
+use App\Support\Company;
 use Carbon\Carbon;
 
 class JntReturnScannedController extends Controller
@@ -36,10 +37,18 @@ class JntReturnScannedController extends Controller
 
         $waybills = preg_split('/\r\n|\r|\n/', trim($request->waybills));
         $date     = Carbon::parse($request->input('scanned_at'));
+        // Spec 368d (slice C, item 3): a waybill another company scanned stays that company's row (one company: no read).
+        $check    = !Company::single();
+        $skipped  = 0;
 
         foreach ($waybills as $wb) {
             $wb = trim($wb);
             if ($wb === '') continue;
+            if ($check && JntReturnScanned::withoutGlobalScope('company')->where('waybill_number', $wb)->exists()
+                && !JntReturnScanned::query()->where('waybill_number', $wb)->exists()) {
+                $skipped++;
+                continue;
+            }
 
             JntReturnScanned::updateOrCreate(
                 ['waybill_number' => $wb],
@@ -47,9 +56,11 @@ class JntReturnScannedController extends Controller
             );
         }
 
-        return redirect()->route('jnt.return.scanned')->with('success', 'Waybills uploaded successfully!');
+        return redirect()->route('jnt.return.scanned')->with('success', 'Waybills uploaded successfully!'
+            . ($skipped > 0 ? " {$skipped} skipped: already scanned by another company." : ''));
     }
 
+    /** Spec 368d: the model's company scope makes another company's row a 404. */
     public function destroy($id)
     {
         JntReturnScanned::findOrFail($id)->delete();

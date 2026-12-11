@@ -93,7 +93,7 @@ class NightRunController extends Controller
         $time = fn ($ts) => $ts ? Carbon::parse($ts)->timezone(self::TZ)->format('Y-m-d H:i') : null;
 
         // Spec 368b: the rows of the user's company's orders.
-        $rows = Company::scope(DB::table('night_astra_rows as r'), 'm.PAGE')
+        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('night_astra_rows as r'), 'm.PAGE')
             ->leftJoin('macro_output as m', 'm.id', '=', 'r.macro_output_id')
             ->leftJoin('ai_checker_logs as l', 'l.id', '=', 'r.log_id')
             ->where('r.step_id', $step->id)

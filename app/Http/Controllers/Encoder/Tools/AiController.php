@@ -177,7 +177,7 @@ class AiController extends Controller
         if ($q === '') return [];
 
         // Base select; spec 368b: examples come from the user's company's orders only
-        $base = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
+        $base = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->select(['all_user_input', 'PROVINCE', 'CITY', 'BARANGAY'])
             ->where('STATUS', 'PROCEED')
             ->whereNotNull('all_user_input')

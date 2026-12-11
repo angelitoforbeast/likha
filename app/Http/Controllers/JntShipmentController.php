@@ -24,7 +24,7 @@ class JntShipmentController extends Controller
             $q->select('jnt_shipments.*')
                 ->join('macro_output as mo', 'mo.id', '=', 'jnt_shipments.macro_output_id')
                 ->reorder('jnt_shipments.id', 'desc');
-            Company::scope($q, 'mo.PAGE');
+            \App\Services\OrderEncode\OrderPages::scope($q, 'mo.PAGE');
             if (!$req->filled('mailno') && !$req->filled('macro_output_id')) {
                 $q->where('jnt_shipments.id', '>', (int) JntShipment::query()->max('id') - self::SHIPMENT_WINDOW);
             }
@@ -54,7 +54,7 @@ class JntShipmentController extends Controller
         $date = $req->input('date'); // YYYY-MM-DD
         $page = $req->input('page'); // page name or id
 
-        $query = Company::scope(DB::table('macro_output')->select('id'), 'PAGE'); // spec 368b: the user's company's orders
+        $query = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output')->select('id'), 'PAGE'); // spec 368b: the user's company's orders
 
         // Adjust column names based on your macro_output schema
         if ($date) {
@@ -83,7 +83,9 @@ class JntShipmentController extends Controller
     private function ownOrder(int $macroOutputId, string $co): void
     {
         if (Company::single()) return;
-        if (Company::ofPage((string) DB::table('macro_output')->where('id', $macroOutputId)->value('PAGE')) !== $co) abort(404);
+        // Spec 368d: the order's stamped company, else its page's.
+        $page = (string) DB::table('macro_output')->where('id', $macroOutputId)->value('PAGE');
+        if (\App\Services\OrderEncode\OrderPages::companyOf($macroOutputId, $page) !== $co) abort(404);
     }
 
     public function track(int $shipmentId)

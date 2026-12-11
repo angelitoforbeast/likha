@@ -77,7 +77,7 @@ class OrdersPlaceholderMixups extends Command
      */
     private function checkDay(string $day, string $page): array
     {
-        $q = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
+        $q = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->where('ts_date', '>=', $day)->where('ts_date', '<=', $day . ' 23:59:59')
             ->orderBy('id');
         if ($page !== '') $q->where('PAGE', $page);
