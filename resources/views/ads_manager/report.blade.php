@@ -206,6 +206,10 @@
                   @if (!empty($refused[$log->id]))
                     @include('ads_manager._refused', ['ref' => $refused[$log->id]])
                   @endif
+                  @php $un = is_array($log->protected_details) ? ($log->protected_details['unresolved'] ?? null) : null; @endphp
+                  @if (is_array($un) && (int) ($un['count'] ?? 0) > 0)
+                    @include('ads_manager._unresolved', ['un' => ['count' => (int) $un['count'], 'rows' => (array) ($un['rows'] ?? [])]])
+                  @endif
                 </td>
 
                 <td class="p-2 text-xs text-red-700 max-w-xs whitespace-pre-line break-words" data-col="error_message">{{ $log->error_message }}</td>
@@ -270,6 +274,8 @@
 
           const row = document.querySelector('tr[data-log-id="'+l.id+'"]');
           if (!row) continue;
+          // Spec 368c amendment 2: a finished upload with rows not saved: reload to list them.
+          if (l.status === 'done' && (l.unresolved || 0) > 0 && !row.querySelector('[data-unresolved]')) { hasNew = true; break; }
 
           const badge = row.querySelector('[data-col="status_badge"]');
           if (badge) setBadge(badge, l.status);

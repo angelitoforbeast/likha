@@ -178,6 +178,8 @@ class AdsManagerReportController extends Controller
                 'file_created_at'    => $l->type === Sync::LOG_TYPE ? null : $l->file_created_at?->setTimezone('Asia/Manila')->format('M j, Y g:i A'),
                 'file_modified_at'   => $l->type === Sync::LOG_TYPE ? null : $l->file_modified_at?->setTimezone('Asia/Manila')->format('M j, Y g:i A'),
                 'protected_details'  => $l->protected_details ?? null, // array of {column: count}
+                // Spec 368c amendment 2: rows not saved for want of a page id of the company's page list.
+                'unresolved'         => (int) ($l->protected_details['unresolved']['count'] ?? 0),
             ]),
         ]);
     }

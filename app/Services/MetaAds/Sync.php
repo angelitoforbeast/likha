@@ -486,8 +486,7 @@ class Sync
 
         $out = $skipped = [];
         foreach ($rows as $r) {
-            $pageId = $r['page_id'] ?? null;
-            unset($r['page_id']);
+            $pageId = $r['page_id'] ?? null; // spec 368c amendment 2: kept on the row (a column now)
             if (empty($r['page_name'])) $r['page_name'] = $known[$r['ad_id']] ?? null;
             if (empty($r['page_name'])) { $skipped[(string) $r['ad_id']] = (string) ($pageId ?? 'unknown'); continue; }
             $out[] = $r;

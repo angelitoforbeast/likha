@@ -13,9 +13,9 @@ use Illuminate\Support\Facades\Storage;
  */
 class AdsReportPageVideoColumnsTest extends MetaAdsTestCase
 {
-    private const BASE = ['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Campaign name', 'Ad set name',
+    private const BASE = ['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Page ID', 'Campaign name', 'Ad set name',
         'Amount spent (PHP)', 'Impressions', 'Results', 'Result type', 'Link clicks'];
-    private const ROW  = ['2026-10-20', 'a1', '111', 'c1', 'as1', 'Page P1', 'Camp', 'Adset', '100.50', '1500', '12', 'Messaging conversations started', '33'];
+    private const ROW  = ['2026-10-20', 'a1', '111', 'c1', 'as1', 'Page P1', 'p1', 'Camp', 'Adset', '100.50', '1500', '12', 'Messaging conversations started', '33'];
 
     /** An Ads Manager export (XLSX, as Ads Manager exports it) posted through the page's upload form. */
     private function uploadThroughThePage(array $headers, array $row): \Illuminate\Testing\TestResponse

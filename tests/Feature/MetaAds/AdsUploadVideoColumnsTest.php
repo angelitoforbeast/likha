@@ -15,7 +15,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 class AdsUploadVideoColumnsTest extends MetaAdsTestCase
 {
     private const DAY = '2026-10-20';
-    private const BASE = ['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Campaign name', 'Ad set name',
+    private const BASE = ['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Page ID', 'Campaign name', 'Ad set name',
         'Amount spent (PHP)', 'Impressions', 'Results', 'Result type', 'Link clicks'];
     private const VIDEO_HEADERS = ['3-second video plays', 'ThruPlays', 'Video plays at 50%'];
 
@@ -29,7 +29,7 @@ class AdsUploadVideoColumnsTest extends MetaAdsTestCase
         $writer->openToFile(Storage::disk('local')->path($path));
         $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues($headers));
         foreach ($rows as [$ad, $video]) {
-            $base = [self::DAY, $ad, '111', 'c1', 'as1', 'Page P1', 'Camp', 'Adset', '100.50', '1500', '12', 'Messaging conversations started', '33'];
+            $base = [self::DAY, $ad, '111', 'c1', 'as1', 'Page P1', 'p1', 'Camp', 'Adset', '100.50', '1500', '12', 'Messaging conversations started', '33'];
             $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(array_slice(array_merge($base, $video), 0, count($headers))));
         }
         $writer->close();

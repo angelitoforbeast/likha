@@ -41,13 +41,7 @@ class AutoChatblast extends Command
         // Ang kusang J&T track-sync: may server (Incepxion) na chatblast:auto lang ang nasa cron. Sinisimulan sa background
         // (hanggang 40 minuto ito, hindi dapat maantala ang padala); ang command ang kumukuha ng oras, kaya ang kasabay na
         // simula ng scheduler (Likha) ay walang ginagawa.
-        // Spec 368c (#13): one start per active company, as that company (its own switch, hour claim and lock); the default
-        // company's command line is today's, another company's has --company. One company on the server: as before.
-        if (Company::single()) {
-            $this->startTrackSync(null);
-        } else {
-            Company::forEachActive(fn (string $co) => $this->startTrackSync(Company::isDefault($co) ? null : $co));
-        }
+        $this->startTrackSyncs();
 
         if (!Schema::hasTable('chatblast_campaigns')) return self::SUCCESS; // hindi pa na-migrate (mano-mano pagkatapos ng deploy)
 
@@ -58,6 +52,20 @@ class AutoChatblast extends Command
         return self::SUCCESS;
     }
 
+    /**
+     * Spec 368c (#13): one jnt:track-sync-auto start per active company, as that company (its own switch, hour claim and
+     * lock); the default company's command line is today's, another company's has --company. One company on the server:
+     * one start, as before.
+     */
+    public function startTrackSyncs(): void
+    {
+        if (Company::single()) {
+            $this->startTrackSync(null);
+
+            return;
+        }
+        Company::forEachActive(fn (string $co) => $this->startTrackSync(Company::isDefault($co) ? null : $co));
+    }
     /** Starts jnt:track-sync-auto in the background when the current company's run is due ($co: its --company, null = none). */
     private function startTrackSync(?string $co): void
     {

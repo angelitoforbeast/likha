@@ -303,6 +303,7 @@ class Insights
                 'campaign_id'    => $cut($ad['campaign']['id'] ?? null, 191),
                 'campaign_name'  => $cut($ad['campaign']['name'] ?? null, 255),
                 'page_name'      => mb_substr($page, 0, 255),
+                'page_id'        => self::pageId($ad), // spec 368c amendment 2
                 // The catalog's ad name is the headline, as the upload writes it.
                 'ad_name'        => $cut($cr['title'] ?? ($oss['link_data']['name'] ?? ($oss['video_data']['title'] ?? null)), 500),
                 'account_id'     => $accountId,
@@ -421,7 +422,7 @@ class Insights
             $oss = $cr['object_story_spec'] ?? [];
             $goal = strtoupper((string) ($set['optimization_goal'] ?? ''));
 
-            $row['page_id']            = self::pageId($ad); // hindi column: para sa talaan ng nilaktawan (Sync)
+            $row['page_id']            = self::pageId($ad); // spec 368c amendment 2: stored with the row (and the Sync's skipped list)
             // Spec 352: not a report column; the upsert keeps it on the ad's ad_catalog row (never replaces a stored day).
             $row['ad_created_day']     = CreatedDay::day($ad['created_time'] ?? null);
             $row['page_name']          = $pages[(string) $row['page_id']] ?? null;
