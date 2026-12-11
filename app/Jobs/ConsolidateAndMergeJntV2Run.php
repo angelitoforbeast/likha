@@ -323,9 +323,21 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
         if ($count === 0) {
             return;
         }
+        $batchWaybills = $waybills; // every winner of the batch is removed from the winners table below
+
+        // Spec 368c (#19): the run belongs to its uploader's company. As the FromJnt upload does, a parcel whose sender is
+        // another company's is not written, and a from_jnts_2 row whose stored sender is another company's is not
+        // overwritten. One company on the server: no filter, nothing read.
+        $mine = \App\Services\Jnt\SenderOwner::filter($run->user_id ? \App\Support\Company::ofUser((int) $run->user_id) : \App\Support\Company::default());
+        if ($mine !== null) {
+            $kept = $winners->filter(fn ($w) => $mine($w->sender ?? ''))->pluck('waybill_number')->all();
+            $stored = empty($kept) ? [] : DB::table('from_jnts_2')->whereIn('waybill_number', $kept)->pluck('sender', 'waybill_number')->all();
+            $waybills = array_values(array_filter($kept, fn ($wb) => !array_key_exists($wb, $stored) || $mine($stored[$wb])));
+            $count = count($waybills);
+        }
 
         // Pre-count existing for accurate inserted/updated tracking
-        $existingCount = (int) DB::table('from_jnts_2')
+        $existingCount = $count === 0 ? 0 : (int) DB::table('from_jnts_2')
             ->whereIn('waybill_number', $waybills)
             ->count();
         $newCount = $count - $existingCount;
@@ -395,12 +407,12 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
                 updated_at = NOW()
         ";
 
-        DB::statement($sql, $bindings);
+        if ($count > 0) DB::statement($sql, $bindings);
 
         // DELETE these waybills from winners table (processed) — small + fast
         DB::table('from_jnts_2_winners')
             ->where('bulk_run_id', $runId)
-            ->whereIn('waybill_number', $waybills)
+            ->whereIn('waybill_number', $batchWaybills)
             ->delete();
 
         // NOTE: Staging DELETE per-batch removed. Cumulative B-tree fragmentation
@@ -412,7 +424,7 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
         $batchDurationMs = (int) round((microtime(true) - $batchStart) * 1000);
 
         // Update progress + batch tracking
-        $newTotal = ($run->consolidate_processed ?? 0) + $count;
+        $newTotal = ($run->consolidate_processed ?? 0) + count($batchWaybills);
         DB::table('bulk_upload_runs')
             ->where('id', $runId)
             ->update([

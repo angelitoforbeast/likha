@@ -427,8 +427,13 @@ class ProcessJntUpload implements ShouldQueue
 
         $waybills = array_column($rows, 'waybill_number');
 
+        // Spec 368c (#19): the upload runs as its uploader's company. A parcel whose sender is another company's is not
+        // written, and a stored row whose sender is another company's is not overwritten (both counted as skipped), as
+        // the FromJnt upload does. One company on the server: no filter and today's query.
+        $mine = \App\Services\Jnt\SenderOwner::filter(\App\Support\Company::current());
+
         $existing = FromJnt::query()
-            ->select(['waybill_number','status','status_logs','rts_reason'])
+            ->select($mine === null ? ['waybill_number','status','status_logs','rts_reason'] : ['waybill_number','status','status_logs','rts_reason','sender'])
             ->whereIn('waybill_number', $waybills)
             ->get()
             ->keyBy('waybill_number');
@@ -442,6 +447,11 @@ class ProcessJntUpload implements ShouldQueue
 
         foreach ($rows as $r) {
             $wb = $r['waybill_number'];
+
+            if ($mine !== null && !$mine(isset($existing[$wb]) ? $existing[$wb]->sender : ($r['sender'] ?? ''))) {
+                $this->skipped++;
+                continue;
+            }
 
             if (isset($existing[$wb])) {
                 $oldStatusRaw = (string) ($existing[$wb]->status ?: '');

@@ -66,7 +66,7 @@ class JntOrderUiController extends Controller
     }
 
     // ✅ Sender Preview — respects use_item_sender_mapping toggle per account
-    $senderPreview = Cache::remember('jnt_sender_preview:' . ($page !== '' ? $page : 'default'), 60, function () use ($page) {
+    $senderPreview = Cache::remember('jnt_sender_preview:' . ($page !== '' ? $page : 'default' . \App\Support\Company::cacheSuffix()), 60, function () use ($page) {
 
         // Check if this page's JNT account has item-level mapping enabled
         $useItemMapping = false;
@@ -103,12 +103,8 @@ class JntOrderUiController extends Controller
             }
         }
 
-        $addrRow = null;
-        if (Schema::hasTable('sender_addresses')) {
-            $addrRow = DB::table('sender_addresses')
-                ->orderByDesc('id')
-                ->first();
-        }
+        // Spec 368c (#10): the latest sender address of the page's company (one company: the latest row, as before).
+        $addrRow = \App\Models\SenderAddress::latestForPage($page);
 
         return (object) [
             'sender_name'      => $mappedSenderName ?? '',

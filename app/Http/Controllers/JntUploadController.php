@@ -128,21 +128,6 @@ $path = $file->storeAs($folder, $filename, $disk);
         }
     }
 
-    /**
-     * Spec 368b: keeps the rows made by users of $co ($col = their user id; a row without a user is the server's default
-     * company's). An upload's company is its uploader's. With one company no clause is added.
-     */
-    private function madeByCompany($q, string $co, string $col = 'user_id')
-    {
-        if (\App\Support\Company::single()) return $q;
-        $ids = \App\Models\User::query()->pluck('id')
-            ->filter(fn ($id) => \App\Support\Company::ofUser((int) $id) === $co)->values()->all();
-
-        return \App\Support\Company::isDefault($co)
-            ? $q->where(fn ($w) => $w->whereIn($col, $ids)->orWhereNull($col))
-            : $q->whereIn($col, $ids);
-    }
-
     public function index()
     {
         $this->checkViewAccess();
@@ -150,8 +135,9 @@ $path = $file->storeAs($folder, $filename, $disk);
         // Latest 50 JNT uploads — visible sa lahat. Always renders sa bottom ng page,
         // hindi nawawala kahit may ongoing upload. Updates after own upload via
         // /jnt_upload/history JSON endpoint.
-        // Spec 368b: the uploads of the user's company (by uploader; one company: no clause).
-        $recentUploads = $this->madeByCompany(UploadLog::query(), \App\Support\Company::current())
+        // Spec 368c (#7): the uploads of the user's company (UploadLog keeps the company's rows by host_scope; one company:
+        // no clause).
+        $recentUploads = UploadLog::query()
             ->where('type', 'jnt')
             ->orderByDesc('created_at')
             ->limit(50)
@@ -175,7 +161,7 @@ $path = $file->storeAs($folder, $filename, $disk);
     {
         $this->checkViewAccess();
 
-        $rows = $this->madeByCompany(UploadLog::query(), \App\Support\Company::current())
+        $rows = UploadLog::query() // spec 368c (#7): the company's rows (host_scope)
             ->where('type', 'jnt')
             ->orderByDesc('created_at')
             ->limit(50)
@@ -192,8 +178,7 @@ $path = $file->storeAs($folder, $filename, $disk);
     public function status(UploadLog $uploadLog)
     {
         $this->checkViewAccess();
-        // Spec 368b: another company's upload is 404 (one company: nothing is checked).
-        if (!\App\Support\Company::single() && \App\Support\Company::ofUser((int) $uploadLog->user_id) !== \App\Support\Company::current()) abort(404);
+        // Spec 368c (#7): another company's upload is 404 (the route binding reads through UploadLog's company scope).
 
         // Simple JSON status (front-end can poll every 2–5s)
         return response()->json([

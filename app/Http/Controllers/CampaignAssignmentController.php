@@ -71,7 +71,8 @@ class CampaignAssignmentController extends Controller
         }
 
         // Single query: get assignments + JOIN employee_profiles + JOIN users
-        $rows = DB::table('campaign_assignments as ca')
+        // Spec 368c (#9): the company's assignments (host_scope; one company: no clause).
+        $rows = \App\Support\Company::table('campaign_assignments as ca')
             ->leftJoin('employee_profiles as ep', 'ep.id', '=', 'ca.assigned_employee_id')
             ->leftJoin('users as u', 'u.id', '=', 'ca.assigned_by_user_id')
             ->leftJoin('employee_profiles as ebp', 'ebp.user_id', '=', 'u.id')
@@ -132,7 +133,8 @@ class CampaignAssignmentController extends Controller
 
         // Verify employee exists (kung not-null) + belongs sa allowed roles
         if ($newEmployeeId !== null) {
-            $ep = DB::table('employee_profiles')->where('id', $newEmployeeId)->first(['id', 'role']);
+            // Spec 368c (#9): an employee of another company is not found (one company: no clause).
+            $ep = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')->where('id', $newEmployeeId)->first(['id', 'role']);
             if (!$ep) {
                 return response()->json(['ok' => false, 'message' => 'Employee not found'], 422);
             }
@@ -148,7 +150,9 @@ class CampaignAssignmentController extends Controller
         $now = now();
 
         // Read current state (for audit log)
-        $current = DB::table('campaign_assignments')->where('campaign_id', $campaignId)->first(['assigned_employee_id']);
+        // Spec 368c (#9): the company's row. A campaign another company has assigned is not this company's: 404.
+        $current = \App\Support\Company::table('campaign_assignments')->where('campaign_id', $campaignId)->first(['assigned_employee_id']);
+        if (!$current && !\App\Support\Company::single() && DB::table('campaign_assignments')->where('campaign_id', $campaignId)->exists()) abort(404);
         $oldEmployeeId = $current ? (int) $current->assigned_employee_id : null;
 
         try {
@@ -161,7 +165,7 @@ class CampaignAssignmentController extends Controller
                     'assigned_at'          => $now,
                     'updated_at'           => $now,
                     'created_at'           => $current ? null : $now,
-                ]
+                ] + ($current ? [] : \App\Support\Company::hostColumns())
             );
 
             // Audit log — best effort, doesn't block save kung mag-fail
@@ -173,7 +177,7 @@ class CampaignAssignmentController extends Controller
                     'changed_by_user_id' => $userId,
                     'note'               => $note,
                     'created_at'         => $now,
-                ]);
+                ] + \App\Support\Company::hostColumns()); // spec 368c (#9)
             } catch (\Throwable $e) {
                 \Log::warning('campaign_assignments_log insert failed: ' . $e->getMessage());
             }
@@ -182,7 +186,7 @@ class CampaignAssignmentController extends Controller
         }
 
         // Return updated state — frontend can refresh row without re-fetch
-        $refreshed = DB::table('campaign_assignments as ca')
+        $refreshed = \App\Support\Company::table('campaign_assignments as ca')
             ->leftJoin('employee_profiles as ep', 'ep.id', '=', 'ca.assigned_employee_id')
             ->where('ca.campaign_id', $campaignId)
             ->select(['ca.campaign_id', 'ca.assigned_employee_id', 'ca.note', 'ca.updated_at',
@@ -218,7 +222,8 @@ class CampaignAssignmentController extends Controller
             return response()->json(['ok' => true, 'history' => []]);
         }
 
-        $rows = DB::table('campaign_assignments_log as l')
+        // Spec 368c (#9): the company's log rows (host_scope; one company: no clause).
+        $rows = \App\Support\Company::table('campaign_assignments_log as l')
             ->leftJoin('employee_profiles as oep', 'oep.id', '=', 'l.old_employee_id')
             ->leftJoin('employee_profiles as nep', 'nep.id', '=', 'l.new_employee_id')
             ->leftJoin('users as u', 'u.id', '=', 'l.changed_by_user_id')
@@ -264,7 +269,8 @@ class CampaignAssignmentController extends Controller
         $total = 0;
 
         if (Schema::hasTable('campaign_assignments_log')) {
-            $query = DB::table('campaign_assignments_log as l')
+            // Spec 368c (#9): the company's log rows (host_scope; one company: no clause).
+            $query = \App\Support\Company::table('campaign_assignments_log as l')
                 ->leftJoin('employee_profiles as oep', 'oep.id', '=', 'l.old_employee_id')
                 ->leftJoin('employee_profiles as nep', 'nep.id', '=', 'l.new_employee_id')
                 ->leftJoin('users as u', 'u.id', '=', 'l.changed_by_user_id')
@@ -287,12 +293,6 @@ class CampaignAssignmentController extends Controller
                     'u.email as changed_by_email',
                     'cn.name as campaign_name',
                 ]);
-
-            // Spec 368b: the campaigns of the signed-in company's pages only. With one company on the server every
-            // campaign is its own, so no clause is added (the SQL stays as before).
-            if (!\App\Support\Company::single()) {
-                $query->whereIn('l.campaign_id', \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')->select('campaign_id'));
-            }
 
             if ($campaignFilter !== '') {
                 $like = '%' . $campaignFilter . '%';
@@ -325,14 +325,13 @@ class CampaignAssignmentController extends Controller
 
             // Dropdown options
             if (Schema::hasTable('employee_profiles')) {
-                $allEmployees = DB::table('employee_profiles')
+                // Spec 368c (#9): the company's employees (one company: no clause).
+                $allEmployees = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')
                     ->whereRaw("LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP '^(ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing)$'")
                     ->orderBy('name')
                     ->get(['id', 'name', 'role']);
             }
-            $allChangers = DB::table('campaign_assignments_log as l')
-                ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('l.campaign_id',
-                    \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')->select('campaign_id')))
+            $allChangers = \App\Support\Company::table('campaign_assignments_log as l')
                 ->leftJoin('users as u', 'u.id', '=', 'l.changed_by_user_id')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->whereNotNull('l.changed_by_user_id')
@@ -371,7 +370,8 @@ class CampaignAssignmentController extends Controller
         }
 
         // Fuzzy role match — handles variations sa spacing/dashes ng "Marketing - OIC"
-        $rows = DB::table('employee_profiles')
+        // Spec 368c (#9): the company's employees (one company: no clause).
+        $rows = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')
             ->whereRaw("
                 LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP
                 '^(ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing)$'

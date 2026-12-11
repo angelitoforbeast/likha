@@ -894,13 +894,8 @@ class JntUploadV2Controller extends Controller
      */
     private function madeByCompany($q, string $co, string $col = 'user_id')
     {
-        if (\App\Support\Company::single()) return $q;
-        $ids = \App\Models\User::query()->pluck('id')
-            ->filter(fn ($id) => \App\Support\Company::ofUser((int) $id) === $co)->values()->all();
-
-        return \App\Support\Company::isDefault($co)
-            ? $q->where(fn ($w) => $w->whereIn($col, $ids)->orWhereNull($col))
-            : $q->whereIn($col, $ids);
+        // Spec 368c: the other companies' tagged users are left out (whereNotIn), not every user id listed.
+        return \App\Support\UserCompanies::scope($q, $col, $co);
     }
 
     /** Spec 368b: 404 when the run with this id (if any) was made by another company's user. One company: nothing read. */

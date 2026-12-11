@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\MaterializeWinnersV2Pipeline;
 use App\Jobs\MergeWinnersToFromJnts2Pipeline;
+use App\Services\Jnt\V2PipelineRuns;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -71,7 +72,7 @@ class JntV2PipelineController extends Controller
         $this->checkAccess();
 
         // Guard: don't dispatch if another phase is currently running.
-        $state = Cache::get('jnt_v2_pipeline_state');
+        $state = Cache::get(V2PipelineRuns::stateKey());
         if ($state && ($state['status'] ?? null) === 'running') {
             return response()->json([
                 'ok'      => false,
@@ -79,8 +80,9 @@ class JntV2PipelineController extends Controller
             ], 422);
         }
 
-        // Clear orphaned consolidate jobs (be defensive).
-        DB::table('jobs')->where('queue', 'jnt_v2_consolidate')->delete();
+        // Clear orphaned consolidate jobs (be defensive). Spec 368c (#19): only with one company on the server; the queue
+        // also holds the other companies' runs.
+        if (\App\Support\Company::single()) DB::table('jobs')->where('queue', 'jnt_v2_consolidate')->delete();
 
         MaterializeWinnersV2Pipeline::dispatch();
 
@@ -97,7 +99,7 @@ class JntV2PipelineController extends Controller
     {
         $this->checkAccess();
 
-        $state = Cache::get('jnt_v2_pipeline_state');
+        $state = Cache::get(V2PipelineRuns::stateKey());
         if ($state && ($state['status'] ?? null) === 'running') {
             return response()->json([
                 'ok'      => false,
@@ -105,8 +107,8 @@ class JntV2PipelineController extends Controller
             ], 422);
         }
 
-        // Sanity check: winners must have data
-        $winnersCount = (int) DB::table('from_jnts_2_winners')->count();
+        // Sanity check: winners must have data. Spec 368c (#19): the user's company's winners (one company: every row).
+        $winnersCount = (int) V2PipelineRuns::scope(DB::table('from_jnts_2_winners'), V2PipelineRuns::runIds(\App\Support\Company::current()))->count();
         if ($winnersCount === 0) {
             return response()->json([
                 'ok'      => false,
@@ -114,7 +116,7 @@ class JntV2PipelineController extends Controller
             ], 422);
         }
 
-        DB::table('jobs')->where('queue', 'jnt_v2_consolidate')->delete();
+        if (\App\Support\Company::single()) DB::table('jobs')->where('queue', 'jnt_v2_consolidate')->delete(); // spec 368c (#19)
 
         MergeWinnersToFromJnts2Pipeline::dispatch();
 
@@ -137,7 +139,7 @@ class JntV2PipelineController extends Controller
         }
 
         // Don't allow clearing while a phase is running
-        $state = Cache::get('jnt_v2_pipeline_state');
+        $state = Cache::get(V2PipelineRuns::stateKey());
         if ($state && ($state['status'] ?? null) === 'running') {
             return response()->json([
                 'ok'      => false,
@@ -168,7 +170,7 @@ class JntV2PipelineController extends Controller
     {
         $this->checkAccess();
 
-        $state = Cache::get('jnt_v2_pipeline_state', [
+        $state = Cache::get(V2PipelineRuns::stateKey(), [
             'phase'  => null,
             'status' => 'idle',
             'message'=> 'No active phase.',
