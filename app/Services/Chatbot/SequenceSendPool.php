@@ -388,7 +388,7 @@ class SequenceSendPool extends TicketPool
         $this->asTicket($id, fn () => $this->takeNow($row));
     }
 
-    /** Spec 368c D9: the ticket's page has no company on this site, or its company is not active: nothing is sent. */
+    /** Spec 368c D9/D6: the ticket's page has no company on this site, or its company is not active: nothing is sent. */
     private function noCompany(object $row): void
     {
         $this->forget((string) $row->request_id);

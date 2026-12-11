@@ -85,4 +85,14 @@ class ChatbotAiLoadCompanyTest extends AiKeyPoolTestCase
         $this->assertSame([['3001,2001', 'Bearer fbs_test_site_key_not_real']], $this->loadCalls());
         $this->assertSame(['forbeast' => ['3001', '2001']], Cache::get('chatbot-ai-load:pages'));
     }
+
+    public function test_368c_D6_the_load_of_an_inactive_company_page_is_not_asked(): void
+    {
+        $this->incepxion();
+        $this->deactivate();
+
+        $this->assertNull(app(ChatbotAiLoad::class)->stopped('Shop I', '2001'));
+        $this->assertSame([], $this->loadCalls());
+        $this->assertSame(1, $this->inactiveSkips());
+    }
 }

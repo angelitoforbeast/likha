@@ -53,4 +53,14 @@ class AdGroupsCompanyTest extends ChatblastTestCase
 
         $this->assertSame(['likha'], $this->seen);
     }
+
+    public function test_368c_D6_no_meta_token_for_an_inactive_company_page(): void
+    {
+        $this->twoCompanies();
+        $this->deactivate();
+
+        $this->assertSame([null, false], $this->metaToken('Shop I'));
+        $this->assertSame([], $this->seen);
+        $this->assertSame(1, $this->inactiveSkips());
+    }
 }

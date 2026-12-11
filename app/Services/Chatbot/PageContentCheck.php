@@ -70,8 +70,8 @@ TXT;
     public function run(string $page, bool $ask): array
     {
         // Spec 368b: a page is checked as its own company (its OpenAI key), whoever started the check; nothing changes with one company.
-        $co = Company::ofPage($page);
-        if ($co === null) return ['expected' => $this->expected->for($page), 'findings' => [], 'unchecked' => 0]; // spec 368c D9: nothing asked
+        $co = PageCompany::of($page);
+        if ($co === null) return ['expected' => $this->expected->for($page), 'findings' => [], 'unchecked' => 0]; // spec 368c D9/D6 (PageCompany): nothing asked
         if ($co !== Company::current()) return Company::as($co, fn () => $this->run($page, $ask));
         $out = ['expected' => $this->expected->for($page), 'findings' => [], 'unchecked' => 0];
         $exp = $out['expected'];

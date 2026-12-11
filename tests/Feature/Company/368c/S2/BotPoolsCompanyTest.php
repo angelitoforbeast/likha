@@ -286,6 +286,65 @@ class BotPoolsCompanyTest extends ChatbotAiProviderTestCase
         $this->assertNull(Cache::get(BotHealth::PROBLEM_CACHE . ':incepxion'));
     }
 
+    private function deactivateIncepxion(): void
+    {
+        DB::table('app_settings')->updateOrInsert(['key' => Company::activeKey('incepxion')], ['value' => '0']);
+        Company::flush();
+        BotcakeChat::forgetPageMap();
+        $this->assertFalse(Company::isActive('incepxion'));
+    }
+
+    public function test_d6_an_event_of_an_inactive_company_page_is_only_counted(): void
+    {
+        $this->twoCompanies();
+        $this->onGateway(self::TECH);
+        $this->deactivateIncepxion();
+
+        $this->handle($this->gatewayEvent('1002', '7002', 'm.4'));
+
+        $this->assertSame(0, BotcakeChat::count());
+        $this->assertSame(1, (int) Cache::get('gateway-events:2026-12-11:inactive_company'));
+    }
+
+    public function test_d6_a_ticket_of_an_inactive_company_page_is_never_sent(): void
+    {
+        $this->twoCompanies();
+        $this->live(self::TECH);
+        $pool = new ChatbotAiPool($this->capture());
+        $this->assertTrue($pool->start());
+        $this->says('hello', self::TECH, '7002');
+        $this->assertSame(1, DB::table(ChatbotAiQueue::TABLE)->where('status', 'pending')->count());
+        $this->deactivateIncepxion();
+
+        $pool->tick();
+
+        $this->assertSame([], $this->calls, 'no AI call for an inactive company');
+        $this->assertSame(TicketPool::NO_COMPANY, DB::table(ChatbotAiQueue::TABLE)->value('error'));
+        $this->assertSame(2, \App\Services\Chatbot\PageCompany::counts()[\App\Services\Chatbot\PageCompany::INACTIVE], 'the pool, then the resume of the failed ticket');
+    }
+
+    /** One company (with and without company rows): the page check reads nothing and counts nothing. */
+    public function test_one_company_the_page_check_runs_no_query(): void
+    {
+        foreach ([false, true] as $rows) {
+            config(['company.default' => 'likha', 'company.rows' => $rows]);
+            if ($rows) {
+                Artisan::call('migrate', ['--path' => ['database/migrations/2026_12_10_368000_seed_company_rows.php']]);
+                $this->companyOf('Page Uno', 'likha');
+            }
+            Company::flush();
+            BotcakeChat::forgetPageMap();
+            [Company::ofPage('Page Uno'), Company::ofPageId('1001'), Company::isActive('likha')]; // the caches a running server has
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $out = [\App\Services\Chatbot\PageCompany::of('Page Uno'), \App\Services\Chatbot\PageCompany::ofId('1001'), \App\Services\Chatbot\PageCompany::of('Shop Z')];
+            $sql = DB::getQueryLog();
+            DB::disableQueryLog();
+            $this->assertSame(['likha', 'likha', 'likha'], $out, $rows ? 'rows on' : 'rows off');
+            $this->assertSame([], $sql);
+        }
+        $this->assertSame(['no_company' => 0, 'inactive_company' => 0], \App\Services\Chatbot\PageCompany::counts());
+    }
     /**
      * One company: a gateway event, a bot reply through botcake:send-pool and an AI ticket through chatbot:ai-pool run
      * the same SQL as before spec 368c (fixtures recorded at the commit before #21), without company rows and with the

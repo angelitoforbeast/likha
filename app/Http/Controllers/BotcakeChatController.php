@@ -176,8 +176,8 @@ class BotcakeChatController extends Controller
             $chat = BotcakeChat::create($f + ['page_name' => $pageName, 'payload' => $payload, 'received_at' => now()]);
             // Ang sequence, Results at takbo ng flow: iisang daan kasama ng Forbeast Gateway. Spec 368b: the chat carries no
             // user, so this work (and every job it queues) runs as the page's company.
-            // Spec 368c D9: a page with no company (two or more companies active) is stored but never run.
-            $co = \App\Support\Company::ofPage($pageName);
+            // Spec 368c D9/D6 (PageCompany): a page with no company, or of an inactive company, is stored but never run.
+            $co = \App\Services\Chatbot\PageCompany::of($pageName);
             if (!$standby && $co !== null) \App\Support\Company::as($co, fn () => ChatbotInbound::afterStore($chat, $pageName));
         }
 

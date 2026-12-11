@@ -66,4 +66,14 @@ class CommentRepliesCompanyTest extends ChatblastTestCase
         app(PageSettings::class)->set('Shop L', 'chatbot', 'comment_reply_2', 'Thank you po');
         $this->assertContains('Comment Reply 1: names another page (Shop I)', array_column(app(CommentCheck::class)->rules('Shop L'), 'reason'));
     }
+
+    public function test_368c_D6_a_comment_of_an_inactive_company_page_is_not_handled(): void
+    {
+        $this->twoCompanies();
+        $this->deactivate();
+
+        $this->assertSame('unknown_page', $this->comment('2001', 'Shop I'));
+        $this->assertSame([], $this->seen);
+        $this->assertSame(1, $this->inactiveSkips());
+    }
 }

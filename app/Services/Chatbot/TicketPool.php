@@ -21,8 +21,8 @@ abstract class TicketPool
 {
     public const BEAT = '';
     public const BEAT_FRESH_SECONDS = 10;
-    /** Spec 368c D9: the result of a ticket whose page has no company on this site. */
-    public const NO_COMPANY = 'The page has no company on this site; nothing sent';
+    /** Spec 368c D9/D6: the result of a ticket whose page has no company, or an inactive one, on this site. */
+    public const NO_COMPANY = 'The page has no active company on this site; nothing sent';
 
     public readonly string $owner;
     protected Client $http;
@@ -117,8 +117,8 @@ abstract class TicketPool
      */
     protected function takeCompany(string $id, ?string $page): ?string
     {
-        $co = Company::ofPage($page);
-        if ($co === null || !Company::isActive($co)) return null;
+        $co = PageCompany::of($page); // null (counted): no company, or an inactive one
+        if ($co === null) return null;
 
         return $this->companies[$id] = $co;
     }

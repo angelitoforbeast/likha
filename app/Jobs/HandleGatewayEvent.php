@@ -190,7 +190,7 @@ class HandleGatewayEvent implements ShouldQueue
         // companies are active (D9), or whose company is not active here, is only counted.
         $co = Company::ofPageId((string) ($e['page_id'] ?? ''));
         if ($co === null || !Company::isActive($co)) {
-            self::count((BotcakeChat::pageMap()[(string) ($e['page_id'] ?? '')] ?? null) === null ? 'unknown_page' : 'no_company');
+            self::count($co !== null ? 'inactive_company' : ((BotcakeChat::pageMap()[(string) ($e['page_id'] ?? '')] ?? null) === null ? 'unknown_page' : 'no_company'));
             return;
         }
         if ($co !== Company::current()) {

@@ -36,8 +36,8 @@ class SendStatus
         $s = $e['send'];
         if (!ChatbotReply::hasConfirm() || !ctype_digit((string) $e['page_id'])) return 'send_status_unknown';
         // After the guard, as at the base: an event without a page id is unknown before any company is looked up.
-        $co = Company::ofPageId((string) $e['page_id']);
-        if ($co === null) return 'send_status_unknown'; // spec 368c D9
+        $co = PageCompany::ofId((string) $e['page_id']);
+        if ($co === null) return 'send_status_unknown'; // spec 368c D9/D6 (PageCompany)
         if ($co !== Company::current()) return Company::as($co, fn () => $this->receive($e));
         if (!in_array($s['status'], self::STATUSES, true)) return 'send_status_bad';
 

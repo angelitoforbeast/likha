@@ -91,4 +91,14 @@ class SendStatusCompanyTest extends ChatblastTestCase
         $this->assertSame(['2001:likha'], $this->seen);
         $this->assertSame('sent', DB::table('chatbot_replies')->where('page_id', 2001)->value('confirmed_status'));
     }
+
+    public function test_368c_D6_a_status_of_an_inactive_company_page_is_not_handled(): void
+    {
+        $this->twoCompanies();
+        $this->deactivate();
+
+        $this->assertSame('send_status_unknown', $this->sendStatus('2001'));
+        $this->assertSame([], $this->seen);
+        $this->assertSame(1, $this->inactiveSkips());
+    }
 }

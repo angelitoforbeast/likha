@@ -339,10 +339,10 @@ class ChatbotSequences
                 };
                 if ($single) {
                     $dispatch();
-                } elseif (($co = Company::ofPageId($pageOf[$id] ?? null)) !== null) {
+                } elseif (($co = PageCompany::ofId($pageOf[$id] ?? null)) !== null) {
                     Company::as($co, $dispatch);
                 } else {
-                    continue; // spec 368c D9: a page with no company: no step (the claim goes back with the lost jobs)
+                    continue; // spec 368c D9/D6 (PageCompany): a page with no company: no step (the claim goes back with the lost jobs)
                 }
                 $queued++;
             }
@@ -375,8 +375,8 @@ class ChatbotSequences
         $sub = ChatbotSequenceSubscription::find($subscriptionId);
         if (!$sub || $sub->status !== 'active') return 'gone';
         // Spec 368b: the step is its page's company's work (its keys and settings), also outside its job; one company: no change.
-        $co = Company::ofPageId((string) $sub->page_id);
-        if ($co === null) return 'gone'; // spec 368c D9
+        $co = PageCompany::ofId((string) $sub->page_id);
+        if ($co === null) return 'gone'; // spec 368c D9/D6 (PageCompany)
         if ($co !== Company::current()) return Company::as($co, fn () => $this->earlier($earlier, $timeout)->runStep($subscriptionId, $claim));
         $inFlight = self::hasInFlight();
         // Habang active lang at walang padalang nasa himpapawid: ang sabay na unsubscribe (sagot, inbox) ay hindi binabalik.
@@ -836,8 +836,8 @@ class ChatbotSequences
     private function continueStep(object $row): string
     {
         // Spec 368b: the rest of the step runs as its page's company (its keys and settings); one company: no change.
-        $co = Company::ofPageId((string) $row->page_id);
-        if ($co === null) return 'gone'; // spec 368c D9
+        $co = PageCompany::ofId((string) $row->page_id);
+        if ($co === null) return 'gone'; // spec 368c D9/D6 (PageCompany)
         if ($co !== Company::current()) return Company::as($co, fn () => $this->continueStep($row));
         $ctx = (array) json_decode((string) $row->context, true);
         $s = (array) ($ctx['sequence'] ?? []);
@@ -962,8 +962,8 @@ class ChatbotSequences
         $row = DB::table(ChatbotAiQueue::TABLE)->where('request_id', (string) ($ticket['request_id'] ?? ''))->first();
         if (!$row || !in_array($row->status, ['answered', 'failed'], true)) return 'gone';
         // Spec 368b: the step goes on as its page's company (its keys and settings); one company: no change.
-        $co = Company::ofPageId((string) $row->page_id);
-        if ($co === null) return 'gone'; // spec 368c D9
+        $co = PageCompany::ofId((string) $row->page_id);
+        if ($co === null) return 'gone'; // spec 368c D9/D6 (PageCompany)
         if ($co !== Company::current()) return Company::as($co, fn () => $this->resumeEncode($ticket));
 
         $lock = Cache::lock('chatbot-run:' . $row->page_id . ':' . $row->psid, ChatbotRunner::LOCK_SECONDS);

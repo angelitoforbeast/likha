@@ -66,4 +66,16 @@ class ChatbotConnectionsCheckCompanyTest extends ChatblastTestCase
 
         return $s;
     }
+
+    public function test_368c_D6_an_inactive_company_page_is_not_checked(): void
+    {
+        $this->twoCompanies();
+        $this->deactivate();
+
+        $this->artisan('chatbot:connections-check')->assertSuccessful();
+
+        $this->assertSame(['Shop L' => 'likha'], $this->sorted('botcake'));
+        $this->assertSame(['Shop L' => 'likha'], $this->sorted('facebook'));
+        $this->assertSame(1, $this->inactiveSkips());
+    }
 }
