@@ -450,6 +450,14 @@ final class Company
         return self::hidesUnowned() ? null : self::default();
     }
 
+    /** Spec 368c #24: the company named by the page's own company row, or null when the page has none (whatever D9). */
+    public static function tagOf(?string $pageName): ?string
+    {
+        $co = self::map()['names'][self::pageKey($pageName)] ?? null;
+
+        return self::valid($co) ? $co : null;
+    }
+
     /** The company of a page id (through BotcakeChat::pageMap), as ofPage(): an unmapped id is null under D9. */
     public static function ofPageId(?string $pageId): ?string
     {

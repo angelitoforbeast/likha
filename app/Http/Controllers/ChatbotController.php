@@ -772,7 +772,11 @@ class ChatbotController extends Controller
         $pageId = $this->str($request, 'page_id', 100);
         $token = $this->str($request, 'token', 1000);
         if ($page === '') return response()->json(['error' => 'The page name is required.'], 422);
-        Company::ensurePage($page); // spec 368b: never another company's page
+        // Spec 368c #24: a page with a company row must be the user's company's (368b); a new page gets the adding user's
+        // company row, except on a server with one company (no row, as today).
+        $tagged = Company::tagOf($page);
+        if ($tagged !== null) Company::ensurePage($page); // spec 368b: never another company's page
+        $tag = $tagged === null && !(Company::single() && Company::isDefault()) ? Company::current() : null;
         if ($this->listedPage($page) !== null) return response()->json(['error' => 'This page is already on the list.'], 422);
 
         $idGiven = $pageId !== '';
@@ -801,6 +805,7 @@ class ChatbotController extends Controller
         // Spec 271: ang hindi naidagdag ay ibinabalik sa dati (undoAdd), kaya tinatandaan muna ang huling id at ang active na row ng page.
         $lastId = (int) PageSetting::max('id');
         $activeBefore = $this->settings->pageQuery($page)->where('active', true)->pluck('id')->all();
+        if ($tag !== null) $this->settings->set($page, Company::PROVIDER, Company::KEY, $tag, false, Auth::id(), true); // undone with the rest (undoAdd)
         $this->settings->set($page, 'botcake', 'page_id', $pageId, false, Auth::id());
         if ($token !== '') $this->settings->set($page, 'botcake', 'token', $token, true, Auth::id());
         BotcakeChat::forgetPageMap();
