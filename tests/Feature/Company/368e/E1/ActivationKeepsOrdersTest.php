@@ -34,7 +34,7 @@ class ActivationKeepsOrdersTest extends SliceCTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CompanyOwnTags::$pauseMs = 0;
+        if (property_exists(CompanyOwnTags::class, 'pauseMs')) CompanyOwnTags::$pauseMs = 0; // (absent before 368e: the proof runs on the base too)
         $now = ['created_at' => now(), 'updated_at' => now()];
         // The server today: an active page with no company row; an old page with only an inactive row.
         DB::table('page_settings')->insert(['page_name' => 'Shop L', 'provider' => 'botcake', 'key' => 'page_id', 'value' => '1001', 'active' => true] + $now);
@@ -77,7 +77,7 @@ class ActivationKeepsOrdersTest extends SliceCTestCase
 
     protected function tearDown(): void
     {
-        CompanyOwnTags::$pauseMs = 200;
+        if (property_exists(CompanyOwnTags::class, 'pauseMs')) CompanyOwnTags::$pauseMs = 200;
         parent::tearDown();
     }
 
