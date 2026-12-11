@@ -8,6 +8,7 @@ use App\Models\BotcakeMessage;
 use App\Models\BotcakePsid;
 use App\Models\ChatblastBroadcast;
 use App\Support\BotcakeClock;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -404,7 +405,7 @@ class Broadcast
     public function mutate(int $id, callable $change): ?array
     {
         return DB::transaction(function () use ($id, $change) {
-            $b = ChatblastBroadcast::whereKey($id)->lockForUpdate()->first();
+            $b = ChatblastBroadcast::withoutGlobalScope('company')->whereKey($id)->lockForUpdate()->first(); // by id (spec 368c: the owner pages check the company first)
             if (!$b) return null;
             $d = $change((array) $b->broadcast);
             $b->forceFill(['broadcast' => $d])->save();
@@ -494,18 +495,37 @@ class Broadcast
         if (!$lock->get()) return 0;
         $n = 0;
         try {
-            foreach (ChatblastBroadcast::orderBy('id')->get(['id', 'broadcast']) as $b) {
+            // Spec 368c: every company's broadcasts, each fed as its company (host_scope; NULL = the server's default
+            // company), so its jobs carry that company; a broadcast of an inactive company waits (D6). One company: today's
+            // query and no switch.
+            $one = Company::single();
+            $list = ChatblastBroadcast::withoutGlobalScope('company')->orderBy('id')->get($one ? ['id', 'broadcast'] : ['id', 'broadcast', 'host_scope']);
+            foreach ($list as $b) {
                 if ($b->state() !== self::SENDING) continue;
-                $d = (array) $b->broadcast;
-                foreach ((array) ($d['pages'] ?? []) as $page => $p) {
-                    if ($p['error'] !== null || ($p['paused'] ?? null) !== null) continue;
-                    $n += $this->feedPage($b->id, (string) $page, (int) ($d['cap'] ?? self::DEFAULT_CAP), $d['started_by'] ?? null);
+                $co = $one ? Company::current() : ($b->host_scope ?: Company::default());
+                if ($co === Company::current()) {
+                    $n += $this->feedOne($b);
+                } elseif (Company::isActive($co)) {
+                    $n += Company::runAs($co, fn () => $this->feedOne($b));
                 }
-                $this->finishIfDone($b->id);
             }
         } finally {
             $lock->release();
         }
+
+        return $n;
+    }
+
+    /** One sending broadcast: each page that is not paused, then done when nothing is left. @return int rows handed out */
+    private function feedOne(ChatblastBroadcast $b): int
+    {
+        $n = 0;
+        $d = (array) $b->broadcast;
+        foreach ((array) ($d['pages'] ?? []) as $page => $p) {
+            if ($p['error'] !== null || ($p['paused'] ?? null) !== null) continue;
+            $n += $this->feedPage($b->id, (string) $page, (int) ($d['cap'] ?? self::DEFAULT_CAP), $d['started_by'] ?? null);
+        }
+        $this->finishIfDone($b->id);
 
         return $n;
     }
@@ -678,7 +698,7 @@ class Broadcast
     public function hold(BotcakeMessage $m): ?array
     {
         if ($m->is_test) return null;
-        $b = ChatblastBroadcast::find($m->campaign_id);
+        $b = ChatblastBroadcast::withoutGlobalScope('company')->find($m->campaign_id); // by the row's id (spec 368c)
         if (!$b) return ['skipped', 'The broadcast no longer exists'];
         if (in_array($b->state(), [self::STOPPED, self::DONE], true)) return [self::CANCELLED, 'Stopped'];
         if ($b->state() !== self::SENDING) return ['wait', 'Paused'];
@@ -751,7 +771,8 @@ class Broadcast
     public function pausePageEverywhere(string $page, string $reason): void
     {
         if (!self::migrated()) return;
-        foreach (ChatblastBroadcast::orderBy('id')->get(['id', 'broadcast']) as $b) {
+        // Spec 368c: by the page (one company's page), in every broadcast that lists it, as before.
+        foreach (ChatblastBroadcast::withoutGlobalScope('company')->orderBy('id')->get(['id', 'broadcast']) as $b) {
             if (in_array($b->state(), [self::SENDING, self::PAUSED], true) && $this->pageOf($b, $page) !== null) $this->pausePage((int) $b->id, $page, $reason);
         }
     }

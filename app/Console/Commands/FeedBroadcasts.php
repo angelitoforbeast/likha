@@ -35,7 +35,7 @@ class FeedBroadcasts extends Command
                 if ($next - $start > self::WINDOW) break;
                 if (($wait = $next - microtime(true)) > 0) usleep((int) ($wait * 1_000_000));
             }
-            if (!ChatblastBroadcast::exists()) break;
+            if (!ChatblastBroadcast::withoutGlobalScope('company')->exists()) break; // spec 368c: any company's (feed() runs each as its company)
             $total += $broadcast->feed();
         }
         $this->line($total . ' handed out');

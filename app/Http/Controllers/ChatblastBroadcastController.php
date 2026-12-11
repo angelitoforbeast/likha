@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ChatblastBroadcast;
 use App\Services\Broadcast;
+use App\Support\Company;
 use App\Support\NavAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,12 @@ class ChatblastBroadcastController extends Controller
     {
         $role = preg_replace('/\s+/u', ' ', trim((string) (Auth::user()?->employeeProfile?->role ?? Auth::user()?->role ?? '')));
         if (!NavAccess::allows($role, '/chatblast')) abort(404);
+    }
+
+    /** Spec 368c: another company's broadcast is not found (404). One company: no read added. */
+    private function own(int $id): void
+    {
+        if (!Company::single() && !ChatblastBroadcast::whereKey($id)->exists()) abort(404);
     }
 
     private function result(array|string|null $r): JsonResponse
@@ -47,7 +54,8 @@ class ChatblastBroadcastController extends Controller
     public function data()
     {
         $this->checkAccess();
-        $list = ChatblastBroadcast::orderByDesc('id')->limit(50)->get()->map(fn ($b) => $this->broadcast->summary($b))->all();
+        $list = ChatblastBroadcast::orderByDesc('id') // spec 368c: the company's own (BelongsToCompany)
+            ->limit(50)->get()->map(fn ($b) => $this->broadcast->summary($b))->all();
 
         return response()->json(['broadcasts' => $list]);
     }
@@ -66,6 +74,7 @@ class ChatblastBroadcastController extends Controller
     {
         $this->checkAccess();
         $id = $request->filled('id') ? (int) $request->input('id') : null;
+        if ($id !== null) $this->own($id);
 
         return $this->result($this->broadcast->preview($id, $request->only(['pages', 'orders', 'phone', 'text', 'flow', 'cap', 'name', ...Broadcast::DATES]), Auth::id()));
     }
@@ -74,6 +83,7 @@ class ChatblastBroadcastController extends Controller
     public function count(Request $request, int $id)
     {
         $this->checkAccess();
+        $this->own($id);
         $page = $request->input('page');
 
         return $this->result($this->broadcast->countPage($id, is_string($page) ? $page : '', $request->boolean('fresh')));
@@ -82,6 +92,7 @@ class ChatblastBroadcastController extends Controller
     public function start(Request $request, int $id)
     {
         $this->checkAccess();
+        $this->own($id);
         $total = $request->input('total');
 
         return $this->result($this->broadcast->start($id, is_numeric($total) ? (int) $total : null, Auth::id()));
@@ -90,6 +101,7 @@ class ChatblastBroadcastController extends Controller
     public function test(Request $request, int $id)
     {
         $this->checkAccess();
+        $this->own($id);
         $page = $request->input('page');
         $r = $this->broadcast->test($id, is_string($page) ? $page : '', Auth::id());
         if (is_string($r)) return response()->json(['error' => $r], 422);
@@ -100,6 +112,7 @@ class ChatblastBroadcastController extends Controller
     public function progress(int $id)
     {
         $this->checkAccess();
+        $this->own($id);
 
         return $this->result($this->broadcast->progress($id));
     }
@@ -107,6 +120,7 @@ class ChatblastBroadcastController extends Controller
     public function pause(int $id)
     {
         $this->checkAccess();
+        $this->own($id);
 
         return $this->result($this->broadcast->pause($id));
     }
@@ -114,6 +128,7 @@ class ChatblastBroadcastController extends Controller
     public function resume(int $id)
     {
         $this->checkAccess();
+        $this->own($id);
 
         return $this->result($this->broadcast->resume($id));
     }
@@ -121,6 +136,7 @@ class ChatblastBroadcastController extends Controller
     public function stop(int $id)
     {
         $this->checkAccess();
+        $this->own($id);
 
         return $this->result($this->broadcast->stop($id));
     }
@@ -128,6 +144,7 @@ class ChatblastBroadcastController extends Controller
     public function cap(Request $request, int $id)
     {
         $this->checkAccess();
+        $this->own($id);
 
         return $this->result($this->broadcast->setCap($id, (int) $request->input('cap')));
     }
