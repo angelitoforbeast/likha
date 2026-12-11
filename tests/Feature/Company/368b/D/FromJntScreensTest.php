@@ -17,7 +17,7 @@ class FromJntScreensTest extends JntCompanyTestCase
         $this->jnt('Sender L', ['waybill_number' => 'WBL1', 'status' => 'Delivered', 'signingtime' => '2026-12-01 15:00:00', 'status_logs' => $logs]);
         $this->jnt('Sender I', ['waybill_number' => 'WBI1', 'status' => 'Delivered', 'signingtime' => '2026-12-01 15:00:00', 'status_logs' => $logs]);
         $this->jnt('sender i ', ['waybill_number' => 'WBI2', 'status' => 'In Transit']); // spelling differs: still Shop I's
-        $this->jnt('Nobody', ['waybill_number' => 'WBN1']);                              // unmapped sender: the default company's
+        $this->jnt('Nobody', ['waybill_number' => 'WBN1']);                              // unmapped sender: no company (spec 368c D9)
     }
 
     private function senders($rows): array
@@ -36,7 +36,8 @@ class FromJntScreensTest extends JntCompanyTestCase
 
         $this->signIn('likha');
         $r = $this->get('/jnt/dashboard')->assertOk();
-        $this->assertSame(['Nobody', 'Sender L'], $this->senders($r->viewData('data')->items()));
+        // Spec 368c D9: two active companies; a sender with no mapping belongs to no company (the owner's No company list).
+        $this->assertSame(['Sender L'], $this->senders($r->viewData('data')->items()));
     }
 
     public function test_S_368b_1_status_summary_and_its_details_count_only_the_users_company(): void

@@ -43,6 +43,7 @@ trait TwoCompanies
 
     protected function pageOf(string $page, string $co): void
     {
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
         Company::flush();
     }
@@ -58,6 +59,7 @@ trait TwoCompanies
 
     protected function userOf(int $id, string $co): void
     {
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         AppSetting::set(Company::USER_PREFIX . $id, $co);
         Company::flush();
     }

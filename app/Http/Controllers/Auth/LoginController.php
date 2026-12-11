@@ -19,6 +19,12 @@ class LoginController extends Controller
     {
         $credentials = $request->only('email', 'password');
 
+        // Spec 368c D6: a user of a company that is not active on this server does not sign in. Checked before the
+        // login (no Login event, no session) and only after the password is accepted.
+        if (config('company.rows') && Auth::validate($credentials) && !\App\Support\Company::canSignIn(Auth::getLastAttempted())) {
+            return back()->withErrors(['email' => \App\Support\Company::INACTIVE_SIGN_IN]);
+        }
+
         if (Auth::attempt($credentials)) {
             // CEO lang ang may "remembered" login na 30 araw. Ang role ay binabasa lang
             // PAGKATAPOS tanggapin ang password (kaya pareho ang bigong login may account man o wala), at

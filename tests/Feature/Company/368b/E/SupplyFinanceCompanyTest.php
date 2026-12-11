@@ -26,6 +26,7 @@ class SupplyFinanceCompanyTest extends SupplyFinanceTestCase
             'database/migrations/2026_12_10_368000_seed_company_rows.php',
             'database/migrations/2026_12_10_368200_add_host_scope_to_item_and_supply_tables.php',
         ]]);
+        \Tests\Feature\Company\ActiveCompanies::activate('incepxion');
         PageSetting::create(['page_name' => 'Shop I', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'incepxion', 'active' => true]);
         Company::flush();
 
@@ -36,6 +37,7 @@ class SupplyFinanceCompanyTest extends SupplyFinanceTestCase
     private function incepxionUser(string $role = 'CEO')
     {
         $u = $this->person($role);
+        \Tests\Feature\Company\ActiveCompanies::activate('incepxion');
         AppSetting::set(Company::USER_PREFIX . $u->id, 'incepxion');
         Company::flush();
 

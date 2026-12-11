@@ -385,48 +385,64 @@ Schedule::command('stock:warm --closed-days=7')
     ->withoutOverlapping(30)
     ->runInBackground();
 
-// Spec 368 (S-368.G): the background work whose result belongs to one company runs once more for every other company on
-// this server, as that company (--company: its own settings, credentials, item rows and stock keys). With one company on
-// the server (today) nothing is added and `schedule:list` is unchanged. The chatbot/owner warmers stay shared until the
-// lists filter by company (368b): their numbers are the same for both companies until then.
-foreach (\App\Support\Company::served() as $company) {
-    if ($company === \App\Support\Company::default()) continue;
-    \App\Support\Company::as($company, function () use ($company) {
-        $co = ' --company=' . $company;
-        $as = fn (callable $check) => fn () => \App\Support\Company::as($company, $check);
+// Spec 368 (S-368.G), spec 368c D7: the background work whose result belongs to one company runs once more for every
+// other ACTIVE company on this server, as that company (--company: its own settings, credentials, item rows and stock
+// keys). One loop over Company::forEachActive(): an inactive company (D6) gets no entry, and a company whose entries fail
+// to build is logged (COMPANY_RUN_FAILED) without stopping the others. With one active company (today) nothing is added
+// and `schedule:list` is unchanged. Every command here must accept --company (RunsForCompany); BackgroundPerCompanyTest
+// checks it.
+//
+// ============================================================================================================
+// PER-COMPANY COMMANDS (spec 368c D7). Slices 3 and 4 list here the commands they make per company; each line is the
+// command (with its options) and the same schedule as its entry above.
+//   #13 (slice 3): order-encode:compare, order-encode:compare-final, order-encode:forbeast-resume,
+//                  order-encode:notes-build (needs --company: address notes per company, D4/#17)
+//   #13 (slice 4): jnt:track-sync-auto
+// ============================================================================================================
+\App\Support\Company::forEachActive(function (string $company) {
+    if ($company === \App\Support\Company::default()) return;
+    $co = ' --company=' . $company;
+    $as = fn (callable $check) => fn () => \App\Support\Company::as($company, $check);
+    $each = fn (string $command, callable $tune) => $tune(Schedule::command($command . $co));
 
-        $time = '06:00';
-        try {
-            $t = AppSetting::get('hold_snapshot_time', '06:00');
-            if (is_string($t) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t)) $time = $t;
-        } catch (\Throwable $e) {
-        }
-        Schedule::command('holds:snapshot' . $co)->timezone('Asia/Manila')->dailyAt($time)->withoutOverlapping()
-            ->appendOutputTo(storage_path('logs/holds-snapshot.log'));
+    $time = '06:00';
+    try {
+        $t = AppSetting::get('hold_snapshot_time', '06:00');
+        if (is_string($t) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t)) $time = $t;
+    } catch (\Throwable $e) {
+    }
+    $each('holds:snapshot', fn ($e) => $e->timezone('Asia/Manila')->dailyAt($time)->withoutOverlapping()
+        ->appendOutputTo(storage_path('logs/holds-snapshot.log')));
 
-        $night = NightRunSettings::read();
-        foreach ([1 => $night['night_import_time_1'], 2 => $night['night_import_time_2']] as $slot => $at) {
-            foreach (['macro', 'likha'] as $kind) {
-                if ($night["night_{$kind}_import_enabled"]) {
-                    Schedule::command("night:import {$kind} {$slot}" . $co)->timezone('Asia/Manila')->dailyAt($at)->withoutOverlapping(30);
-                }
+    $night = NightRunSettings::read();
+    foreach ([1 => $night['night_import_time_1'], 2 => $night['night_import_time_2']] as $slot => $at) {
+        foreach (['macro', 'likha'] as $kind) {
+            if ($night["night_{$kind}_import_enabled"]) {
+                $each("night:import {$kind} {$slot}", fn ($e) => $e->timezone('Asia/Manila')->dailyAt($at)->withoutOverlapping(30));
             }
         }
-        if ($night['night_astra_enabled']) Schedule::command('night:astra-tick' . $co)->timezone('Asia/Manila')->everyMinute()->withoutOverlapping(5);
+    }
+    if ($night['night_astra_enabled']) $each('night:astra-tick', fn ($e) => $e->timezone('Asia/Manila')->everyMinute()->withoutOverlapping(5));
 
-        Schedule::command('supply:refresh-primary-items --last=14' . $co)->timezone('Asia/Manila')->dailyAt('03:50')->withoutOverlapping();
-        Schedule::command('chatbot:ai-load' . $co)->everyMinute()->withoutOverlapping(5)->runInBackground();
-        Schedule::command('jnt:track-sync-auto' . $co)->timezone('Asia/Manila')->cron('20 2,4-23 * * *')->withoutOverlapping(60)->runInBackground();
-        Schedule::command('rts:learn' . $co)->timezone('Asia/Manila')->dailyAt('04:40')->withoutOverlapping();
-        Schedule::command('meta-ads:sync --scheduled' . $co)->everyMinute()->when($as(fn () => \App\Services\MetaAds\Sync::writeMode()))
-            ->withoutOverlapping(\App\Services\MetaAds\Sync::OVERLAP_MINUTES)->runInBackground();
-        Schedule::command('meta-ads:hourly --scheduled' . $co)->timezone('Asia/Manila')->hourlyAt(10)->when($as(fn () => \App\Services\MetaAds\Sync::writeMode()))
-            ->withoutOverlapping(50)->runInBackground();
-        Schedule::command('meta-ads:account-health' . $co)->hourly()->withoutOverlapping(10)->runInBackground();
-        Schedule::command('ads:data-health --record' . $co)->timezone('Asia/Manila')->dailyAt((string) config('services.meta_ads.data_health_at', '12:00'))->withoutOverlapping(30);
-        Schedule::command('nexus:sync-stock' . $co)->timezone('Asia/Manila')->hourlyAt(10)->withoutOverlapping(30);
-        Schedule::command('nexus:sync-stock --days=7' . $co)->timezone('Asia/Manila')->dailyAt('02:40')->withoutOverlapping(60);
-        Schedule::command('stock:warm' . $co)->timezone('Asia/Manila')->cron('5-59/10 * * * *')->withoutOverlapping(10)->runInBackground();
-        Schedule::command('stock:warm --closed-days=7' . $co)->timezone('Asia/Manila')->dailyAt('02:55')->withoutOverlapping(30)->runInBackground();
-    });
-}
+    $each('supply:refresh-primary-items --last=14', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('03:50')->withoutOverlapping());
+    $each('chatbot:ai-load', fn ($e) => $e->everyMinute()->withoutOverlapping(5)->runInBackground());
+    $each('rts:learn', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('04:40')->withoutOverlapping());
+    $each('meta-ads:sync --scheduled', fn ($e) => $e->everyMinute()->when($as(fn () => \App\Services\MetaAds\Sync::writeMode()))
+        ->withoutOverlapping(\App\Services\MetaAds\Sync::OVERLAP_MINUTES)->runInBackground());
+    $each('meta-ads:hourly --scheduled', fn ($e) => $e->timezone('Asia/Manila')->hourlyAt(10)->when($as(fn () => \App\Services\MetaAds\Sync::writeMode()))
+        ->withoutOverlapping(50)->runInBackground());
+    $each('meta-ads:account-health', fn ($e) => $e->hourly()->withoutOverlapping(10)->runInBackground());
+    $each('ads:data-health --record', fn ($e) => $e->timezone('Asia/Manila')->dailyAt((string) config('services.meta_ads.data_health_at', '12:00'))->withoutOverlapping(30));
+    $each('nexus:sync-stock', fn ($e) => $e->timezone('Asia/Manila')->hourlyAt(10)->withoutOverlapping(30));
+    $each('nexus:sync-stock --days=7', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('02:40')->withoutOverlapping(60));
+    $each('stock:warm', fn ($e) => $e->timezone('Asia/Manila')->cron('5-59/10 * * * *')->withoutOverlapping(10)->runInBackground());
+    $each('stock:warm --closed-days=7', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('02:55')->withoutOverlapping(30)->runInBackground());
+
+    // ---- PER-COMPANY COMMANDS: #13 and the ones slices 3 and 4 list (keep each on its base entry's schedule) ----
+    $each('jnt:track-sync-auto', fn ($e) => $e->timezone('Asia/Manila')->cron('20 2,4-23 * * *')->withoutOverlapping(60)->runInBackground());
+    $each('order-encode:compare', fn ($e) => $e->everyTenMinutes()->withoutOverlapping(30));
+    $each('order-encode:compare-final', fn ($e) => $e->everyFifteenMinutes()->withoutOverlapping(30));
+    $each('order-encode:forbeast-resume', fn ($e) => $e->everyFiveMinutes()->withoutOverlapping(10));
+    $each('order-encode:notes-build --days=3', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('05:30')->withoutOverlapping(60));
+    // ---- end of the per-company commands ----
+});

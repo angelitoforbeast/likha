@@ -18,6 +18,7 @@ trait TwoCompanies
     {
         config(['company.default' => 'likha', 'company.rows' => true]);
         foreach ($pages as $page => $co) {
+            \Tests\Feature\Company\ActiveCompanies::activate($co);
             PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
         }
         Company::flush();
@@ -25,6 +26,7 @@ trait TwoCompanies
 
     protected function userCompany(int $userId, string $co): void
     {
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         AppSetting::set(Company::USER_PREFIX . $userId, $co);
         Company::flush();
     }

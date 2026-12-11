@@ -61,6 +61,7 @@ abstract class SliceETestCase extends ItemTestCase
     protected function twoCompanies(): void
     {
         foreach (['Shop L' => 'likha', 'Shop I' => 'incepxion', 'Shop I2' => 'incepxion'] as $page => $co) {
+            \Tests\Feature\Company\ActiveCompanies::activate($co);
             PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
         }
         Company::flush();
@@ -70,6 +71,7 @@ abstract class SliceETestCase extends ItemTestCase
     protected function userOf(string $co, string $role = 'CEO'): User
     {
         $u = $this->user($role, $role . '.' . $co . '.' . uniqid() . '@example.test');
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         if ($co !== Company::default()) AppSetting::set(Company::USER_PREFIX . $u->id, $co);
         Company::flush();
 

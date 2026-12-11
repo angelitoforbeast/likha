@@ -52,7 +52,9 @@ class CompanyTest extends CompanyTestCase
 
     public function test_S_368_A_an_unknown_row_value_is_the_default_company(): void
     {
-        $this->pageOf('Odd', 'acme');
+        // A row written before spec 368c's tag guard (the guard refuses it now): read as the default company.
+        \Illuminate\Support\Facades\DB::table('page_settings')->insert(['page_name' => 'Odd', 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'acme', 'active' => true]);
+        Company::flush();
         $this->assertSame('likha', Company::ofPage('Odd'));
     }
 
@@ -68,10 +70,15 @@ class CompanyTest extends CompanyTestCase
         $this->pageId('Shop L', '222');
 
         $this->assertSame('incepxion', Company::ofPageId('111'));
-        $this->assertSame('likha', Company::ofPageId('222'));
-        $this->assertSame('likha', Company::ofPageId('999'), 'an unmapped id is the default company');
+        $this->assertNull(Company::ofPageId('999'), 'spec 368c D9: two active companies, an unmapped id has no company');
+        $this->assertNull(Company::ofPageId('222'), 'D9: a page id whose page has no company row has no company');
         $this->assertSame(['111'], Company::pageIds('incepxion'));
         $this->assertSame(['111'], Company::foreignPageIds('likha'));
+
+        \Illuminate\Support\Facades\DB::table('app_settings')->where('key', Company::activeKey('incepxion'))->delete();
+        Company::flush();
+        $this->assertSame('likha', Company::ofPageId('999'), 'one active company: an unmapped id is the default company, as before');
+        $this->assertSame('likha', Company::ofPageId('222'));
     }
 
     public function test_S_368_B_a_user_row_decides_the_user_company_and_no_row_is_the_default(): void

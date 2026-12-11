@@ -80,8 +80,10 @@ class PageContentCheckCompanyTest extends ChatblastTestCase
 
         $orders = array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn ($q) => str_contains($q, 'from "macro_output"')));
         $this->assertCount(2, $orders, 'one read per company');
-        $this->assertStringContainsString('"PAGE" not in', $orders[0]);
-        $this->assertMatchesRegularExpression('/"PAGE" in \(/', $orders[1]);
+        // Spec 368c: page names match whatever their case and spaces; with two active companies (D9) each, the default
+        // too, reads its own pages only.
+        $this->assertStringContainsString("LOWER(TRIM(COALESCE(PAGE,''))) in (", $orders[0]);
+        $this->assertStringContainsString("LOWER(TRIM(COALESCE(PAGE,''))) in (", $orders[1]);
     }
 
     public function test_S_368b_4_one_company_checks_with_todays_key(): void

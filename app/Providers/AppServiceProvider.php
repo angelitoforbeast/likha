@@ -52,6 +52,8 @@ class AppServiceProvider extends ServiceProvider
         // Spec 368-1: the server's own company's rows over today's env values (only with APP_COMPANY_ROWS on).
         if (config('company.rows')) \App\Support\CompanyConfig::apply(null);
         \Illuminate\Support\Facades\Queue::createPayloadUsing(fn () => ['company' => \App\Support\Company::current()]);
+        // Spec 368c: a job that meets an inactive company is dropped once with a log line, not retried or failed.
+        \Illuminate\Support\Facades\Bus::pipeThrough([\App\Support\CompanyJobGuard::class]);
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Queue\Events\JobProcessing::class,
             fn ($e) => \App\Support\Company::enterJob((string) ($e->job->uuid() ?? $e->job->getJobId()), $e->job->payload()['company'] ?? null));
         foreach ([\Illuminate\Queue\Events\JobProcessed::class, \Illuminate\Queue\Events\JobFailed::class, \Illuminate\Queue\Events\JobExceptionOccurred::class] as $done) {

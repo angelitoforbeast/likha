@@ -76,4 +76,63 @@ class BackgroundPerCompanyTest extends CompanyTestCase
         $this->assertSame('{"by":"incepxion"}', Company::as('incepxion', fn () => AppSetting::get(RtsProjection::KEY)), 'each company has its own rates');
         $this->assertSame(1, Artisan::call('test:company-seen', ['--company' => 'nope']));
     }
+    /** @return array<string, string> "command line without artisan" => cron expression, of the entries with --company=$co */
+    private function entriesOf(string $co): array
+    {
+        $out = [];
+        foreach ($this->events() as $e) {
+            if (!str_contains((string) $e->command, '--company=' . $co)) continue;
+            $name = preg_replace('/^.*artisan["\']? /', '', (string) $e->command);
+            $this->assertArrayNotHasKey($name, $out, 'one entry per command and company: ' . $name);
+            $out[$name] = $e->expression;
+        }
+
+        return $out;
+    }
+
+    public function test_D7_an_inactive_company_gets_no_schedule_entry(): void
+    {
+        $this->twoCompanies();
+        ActiveCompanies::onlyDefault(); // its pages are on the server, but it is not active
+        $this->assertSame([], array_values(array_filter($this->commands(), fn ($c) => str_contains($c, '--company'))));
+    }
+
+    public function test_D7_13_each_per_company_command_runs_once_per_other_active_company_on_its_base_schedule(): void
+    {
+        $this->twoCompanies();
+        $this->companyRow('acme', 'name', 'Acme');
+        ActiveCompanies::activate('acme');
+
+        $base = [];
+        foreach ($this->events() as $e) {
+            if (!str_contains((string) $e->command, '--company')) $base[preg_replace('/^.*artisan["\']? /', '', (string) $e->command)] = $e->expression;
+        }
+        foreach (['incepxion', 'acme'] as $co) {
+            $mine = $this->entriesOf($co);
+            foreach (['order-encode:compare', 'order-encode:compare-final', 'order-encode:forbeast-resume', 'order-encode:notes-build --days=3', 'jnt:track-sync-auto'] as $cmd) {
+                $this->assertArrayHasKey($cmd . ' --company=' . $co, $mine, $co . ': ' . $cmd);
+                $this->assertSame($base[$cmd], $mine[$cmd . ' --company=' . $co], $co . ': ' . $cmd . ' runs on its base schedule');
+            }
+        }
+        $this->assertSame([], $this->entriesOf('likha'), 'the server\'s own company keeps its plain entries');
+    }
+
+    /** Commands listed in the loop that do not take --company yet: added by the slice that owns them (spec 368c). */
+    private const WAITING_FOR_COMPANY_OPTION = [
+        'order-encode:notes-build' => 'slice 3 (address notes per company, D4/#17)',
+    ];
+
+    public function test_D7_every_per_company_command_takes_the_company_option(): void
+    {
+        $this->twoCompanies();
+        $all = \Illuminate\Support\Facades\Artisan::all();
+        $missing = [];
+        foreach (array_keys($this->entriesOf('incepxion')) as $line) {
+            $name = strtok($line, ' ');
+            $this->assertArrayHasKey($name, $all, $name);
+            if (!$all[$name]->getDefinition()->hasOption('company')) $missing[] = $name;
+        }
+        $this->assertSame(array_keys(self::WAITING_FOR_COMPANY_OPTION), array_values(array_unique($missing)),
+            'a per-company command must accept --company (RunsForCompany); remove it from WAITING_FOR_COMPANY_OPTION once it does');
+    }
 }

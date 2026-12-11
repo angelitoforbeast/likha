@@ -48,7 +48,8 @@ class ChatbotEventsCompanyTest extends ChatblastTestCase
 
         $selects = array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn ($q) => str_starts_with($q, 'select') && str_contains($q, 'from "chatbot_events"')));
         $this->assertCount(2, $selects, 'one pass per company');
-        $this->assertStringContainsString('"page_id" not in', $selects[0], 'likha (the default): every page but the other company\'s');
+        // Spec 368c D9: two active companies, so the default company keeps its own pages and the rows with no page id.
+        $this->assertStringContainsString('("page_id" in (?) or "page_id" is null', $selects[0], 'likha (the default): its own pages and rows with no page');
         $this->assertMatchesRegularExpression('/"page_id" in \(/', $selects[1], 'incepxion: its own pages only');
         $this->assertSame([1001, 1001, 2001, 2001], DB::table('chatbot_events')->orderBy('page_id')->pluck('page_id')->map(fn ($v) => (int) $v)->all());
     }

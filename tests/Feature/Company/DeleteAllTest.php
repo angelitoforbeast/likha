@@ -41,8 +41,9 @@ class DeleteAllTest extends CompanyTestCase
         $this->userOf(5, 'likha');
         $this->actingAs((new \App\Models\User())->forceFill(['id' => 5]));
 
-        $this->assertSame(3, Company::deleteAll('macro_output', 'PAGE'));
-        $this->assertSame(['Shop I', 'Shop I2'], DB::table('macro_output')->orderBy('PAGE')->pluck('PAGE')->all());
+        // Spec 368c D9: two active companies; a page with no company row belongs to no company and is not deleted.
+        $this->assertSame(2, Company::deleteAll('macro_output', 'PAGE'));
+        $this->assertSame(['No Row Page', 'Shop I', 'Shop I2'], DB::table('macro_output')->orderBy('PAGE')->pluck('PAGE')->all());
     }
 
     public function test_S_368_H_incepxion_deletes_all_and_the_likha_rows_remain(): void

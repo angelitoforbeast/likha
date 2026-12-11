@@ -102,6 +102,7 @@ class MacroOutputScreensTest extends SliceBTestCase
     public function test_S_368b_4_one_company_lists_every_row_with_the_same_sql(): void
     {
         DB::table('page_settings')->where('provider', 'site')->delete();
+        \Tests\Feature\Company\ActiveCompanies::onlyDefault(); // spec 368c D6: one active company
         \App\Support\Company::flush();
         $res = $this->actingAs($this->userOf('likha'))->get('/encoder/checker_1?date=2026-12-10');
         $this->assertEqualsCanonicalizing([$this->l, $this->i], collect($res->viewData('records')->items())->pluck('id')->all());

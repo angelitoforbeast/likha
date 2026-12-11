@@ -57,6 +57,7 @@ abstract class JntCompanyTestCase extends TestCase
 
     protected function pageOf(string $page, string $co): void
     {
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
         Company::flush();
     }
@@ -85,6 +86,7 @@ abstract class JntCompanyTestCase extends TestCase
         $n++;
         $user = User::create(['name' => "User {$co} {$n}", 'email' => "u{$n}.{$co}@example.test", 'password' => 'secret-password']);
         $user->employeeProfile()->update(['role' => $role]);
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         AppSetting::set(Company::USER_PREFIX . $user->id, $co);
         Company::flush();
         $this->actingAs($user->fresh());

@@ -814,6 +814,8 @@ Route::post('/item/cogs/delete', [ItemCogsController::class, 'delete'])->name('i
 Route::post('/item/cogs/clean-redundant', [ItemCogsController::class, 'cleanRedundant'])->name('item.cogs.clean-redundant'); // bulk-delete redundant anchors (same value as prior inheritance) sa visible month
 
 Route::get('/owner/private', [OwnerPrivateController::class, 'index'])->name('owner.private');
+// Spec 368c D9: the owner's list of rows that belong to no company (unmapped Pancake page ids and J&T senders).
+Route::get('/owner/no-company', [\App\Http\Controllers\OwnerNoCompanyController::class, 'index'])->middleware(['auth', 'allowed_ip'])->name('owner.no-company');
 
 // Order encode (spec 130): ang encode ng Likha laban sa DATABASE row ng Google Sheet. Parehong access ng /owner/private; read-only.
 Route::middleware(['web', 'auth'])->get('/order-encode', [\App\Http\Controllers\OrderEncodeController::class, 'index'])->name('order-encode.index');
