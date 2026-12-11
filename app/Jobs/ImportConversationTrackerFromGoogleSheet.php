@@ -29,15 +29,22 @@ class ImportConversationTrackerFromGoogleSheet implements ShouldQueue
         $this->runId = $runId;
     }
 
+    /** The Sheets client (read and write). Its own method so a test can give a fake. */
+    protected function sheets(): Google_Service_Sheets
+    {
+        $client = new Google_Client();
+        $client->setAuthConfig(storage_path('app/credentials.json'));
+        $client->addScope(Google_Service_Sheets::SPREADSHEETS);
+
+        return new Google_Service_Sheets($client);
+    }
+
     public function handle()
     {
         $run = ConversationTrackerRun::find($this->runId);
         if (!$run) return;
 
-        $client = new Google_Client();
-        $client->setAuthConfig(storage_path('app/credentials.json'));
-        $client->addScope(Google_Service_Sheets::SPREADSHEETS);
-        $service = new Google_Service_Sheets($client);
+        $service = $this->sheets();
 
         $settings = ConversationTrackerSetting::orderBy('id')->get();
 
@@ -93,6 +100,12 @@ class ImportConversationTrackerFromGoogleSheet implements ShouldQueue
                     // Skip if col J already says DONE.
                     $doneFlag = strtolower(preg_replace('/\s+/', '', $row[9] ?? ''));
                     if ($doneFlag === 'done') {
+                        $skipped++;
+                        continue;
+                    }
+
+                    // Spec 368d: a row of another company's page is left alone (not imported, not marked DONE).
+                    if (!ConversationTracker::ownsPage((string) ($row[2] ?? ''))) {
                         $skipped++;
                         continue;
                     }

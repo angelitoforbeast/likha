@@ -468,7 +468,7 @@ class ConversationTrackerImportController extends Controller
      */
     private function getAllFlowNames(string $pageName, string $fromDate, string $toDate, string $replyFlag, string $orderFlag): array
     {
-        $cacheKey = 'ct_compare_flow_names:' . md5("{$pageName}|{$fromDate}|{$toDate}|{$replyFlag}|{$orderFlag}");
+        $cacheKey = 'ct_compare_flow_names:' . md5("{$pageName}|{$fromDate}|{$toDate}|{$replyFlag}|{$orderFlag}") . \App\Support\Company::cacheSuffix(); // spec 368d: per company
         return \Illuminate\Support\Facades\Cache::remember($cacheKey, 60, function () use ($pageName, $fromDate, $toDate, $replyFlag, $orderFlag) {
             $q = ConversationTracker::query()
                 ->whereNotNull('response_tracker')
@@ -505,7 +505,7 @@ class ConversationTrackerImportController extends Controller
      */
     private function getFlowsByPage(string $fromDate, string $toDate, string $replyFlag, string $orderFlag): array
     {
-        $cacheKey = 'ct_compare_flows_by_page:' . md5("{$fromDate}|{$toDate}|{$replyFlag}|{$orderFlag}");
+        $cacheKey = 'ct_compare_flows_by_page:' . md5("{$fromDate}|{$toDate}|{$replyFlag}|{$orderFlag}") . \App\Support\Company::cacheSuffix(); // spec 368d: per company
         return \Illuminate\Support\Facades\Cache::remember($cacheKey, 60, function () use ($fromDate, $toDate, $replyFlag, $orderFlag) {
             $q = ConversationTracker::query()
                 ->whereNotNull('response_tracker')
@@ -687,6 +687,8 @@ class ConversationTrackerImportController extends Controller
             'bubbles.*.url'  => 'nullable|string',
             'bubbles.*.caption' => 'nullable|string',
         ]);
+        // Spec 368d: only the flows of the user's company's pages (404 for another company's page).
+        if (!ConversationFlowContent::ownsPage((string) $request->input('page_name'))) abort(404);
 
         $row = ConversationFlowContent::updateOrCreate(
             [

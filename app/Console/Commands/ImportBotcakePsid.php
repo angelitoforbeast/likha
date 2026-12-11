@@ -12,6 +12,8 @@ use Illuminate\Console\Command;
  */
 class ImportBotcakePsid extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368d: --company; the job runs as that company (its settings, pages, lock)
+
     protected $signature   = 'botcake:psid-import {--clean-sheet : Burahin muna sa sheet ang mga row na naitala na}';
     protected $description = 'Queue the Botcake PSID import (optionally delete already recorded sheet rows first)';
 
@@ -22,7 +24,7 @@ class ImportBotcakePsid extends Command
         $run = BotcakePsidImportRun::create([
             'status'       => 'running',
             'last_message' => $clean ? 'Queued by scheduler (clean sheet, then import)...' : 'Queued by scheduler...',
-        ]);
+        ] + ImportBotcakePsidFromGoogleSheet::runCompany()); // spec 368d: the run's company
 
         dispatch(
             (new ImportBotcakePsidFromGoogleSheet(null, $run->id, $clean))

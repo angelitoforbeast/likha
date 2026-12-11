@@ -254,7 +254,8 @@ class BotcakePsidMatcher
         $counts = ['matched' => 0, 'expired' => 0, 'conflicts' => 0];
         $expireBefore = now()->subDays(self::WAIT_DAYS);
 
-        BotcakePsid::where('status', self::WAITING)->orderBy('id')->chunkById(200, function ($recs) use (&$counts, $expireBefore) {
+        // Spec 368d: the waiting PSIDs of the company the run is for (its pages; one company: every row, the SQL as today).
+        \App\Support\Company::scope(BotcakePsid::where('status', self::WAITING), 'page')->orderBy('id')->chunkById(200, function ($recs) use (&$counts, $expireBefore) {
             foreach ($recs as $rec) {
                 $rec->refresh(); // baka naging conflict na dahil sa naunang record ng parehong customer
                 if ($rec->status !== self::WAITING) continue;

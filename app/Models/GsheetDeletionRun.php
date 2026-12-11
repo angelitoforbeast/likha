@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class GsheetDeletionRun extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368d slice D: one company's rows; host_scope NULL = the server's company
+
     protected $fillable = [
         'group_id',
         'group_name',
