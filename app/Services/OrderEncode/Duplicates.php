@@ -31,7 +31,9 @@ class Duplicates
             $date = $day ?? self::date($in->get('date'));
             $phone = self::tenDigits((string) ($outputs['phone'] ?? ''));
             $name = self::name((string) ($outputs['name'] ?? ''));
-            if ($phone !== '' && $this->whitelisted($phone, Company::ofPage($o->page))) $phone = '';
+            $co = Company::ofPage($o->page);
+            if ($co === null) return []; // spec 368c D9: a page with no company (two or more active) has no orders to be a duplicate of
+            if ($phone !== '' && $this->whitelisted($phone, $co)) $phone = '';
             if ($phone === '' && $name === '') return [];
 
             $found = [];

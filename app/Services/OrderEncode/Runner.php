@@ -147,8 +147,8 @@ class Runner
         $gpt = new Gpt($key, $this->settings->modelExtract(), $this->settings->modelChecker(), $steps, (int) config('services.openai.timeout', 60));
 
         $steps->add('input', 'OK', ['blank' => array_values(array_filter(Input::FIELDS, fn ($f) => trim($in->get($f)) === ''))]);
-        // Spec 368c (D4): the address notes of the order's page company.
-        $rules = $improved ? new Rules($locations, new Notes(\App\Support\Company::ofPage($o->page))) : null;
+        // Spec 368c (D4): the address notes of the order's page company; a page with no company (D9) reads none.
+        $rules = $improved ? new Rules($locations, new Notes(\App\Support\Company::ofPage($o->page) ?? Notes::NO_COMPANY)) : null;
         // Spec 322: ang malakas na model ng Address Line 1 (shadow o live); ang ADDRESS na inayos ng staff ay hindi tinatawagan.
         $lineMode = $this->settings->addressLineModel();
         $encoder = new Encoder($macro, $locations, $gpt, $steps, $rules, $lineMode !== 'off' ? app(AddressLineWriter::class) : null, $lineMode);

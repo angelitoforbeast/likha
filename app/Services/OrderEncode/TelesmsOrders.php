@@ -57,6 +57,8 @@ class TelesmsOrders
     public const PAGE_OFF = 'skipped:page_off';
     public const NO_NAME = 'skipped:no_name';
     public const FAILED = 'failed';
+    /** Spec 368c D9: the order's page belongs to no company (two or more companies active); resendable once linked. */
+    public const NO_COMPANY = 'failed:no_company';
     public const SKIPPED = 'skipped';
 
     public const PATH = '/api/v1/voice-notices/orders';
@@ -295,7 +297,11 @@ class TelesmsOrders
         // Spec 368: the order goes out with the TeleSMS address and key of its page's company.
         if (\App\Support\Company::single()) return $this->sendNow($rowId, $probe);
 
-        return \App\Support\Company::as(\App\Support\Company::ofPage((string) MacroOutput::whereKey($rowId)->value('PAGE')), fn () => $this->sendNow($rowId, $probe));
+        $co = \App\Support\Company::ofPage((string) MacroOutput::whereKey($rowId)->value('PAGE'));
+        // Spec 368c D9: a page with no company (two or more active) uses no company's key; Resend works once it is linked.
+        if ($co === null) return self::state($rowId) === self::QUEUED ? $this->finish($rowId, self::NO_COMPANY) : ['result' => self::SKIPPED, 'reason' => 'not queued (' . self::state($rowId) . ')'];
+
+        return \App\Support\Company::as($co, fn () => $this->sendNow($rowId, $probe));
     }
 
     private function sendNow(int $rowId, bool $probe): array

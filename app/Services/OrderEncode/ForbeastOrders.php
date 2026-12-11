@@ -33,6 +33,8 @@ class ForbeastOrders
     public const PAUSED = 'paused';
     /** Ang mas bagong padala ng parehong row ang naipadala na: ang lumang ito ay hindi na kailangan. */
     public const SUPERSEDED = 'superseded';
+    /** Spec 368c D9: the reason of a send whose page belongs to no company (two or more companies active). */
+    public const NO_COMPANY = 'The page has no company: link it on the No company list, then resend.';
 
     /** Ang status ng order kapag wala pang STATUS ang row: ang hilaw na upload, o ang encode. */
     public const UPLOADED = 'uploaded';
@@ -90,13 +92,16 @@ class ForbeastOrders
         return self::site(self::companyOfRow($rowId, $page)) . '-mo-' . $rowId;
     }
 
-    /** Spec 368: the company of an order row; no read when this server has no company rows. */
+    /**
+     * Spec 368: the company of an order row; no read when this server has no company rows. Spec 368c D9: a page with no
+     * company (two or more active) names the ref after the server's company, as before; send() never sends such an order.
+     */
     public static function companyOfRow(int $rowId, ?string $page = null): string
     {
-        if ($page !== null) return \App\Support\Company::ofPage($page);
+        if ($page !== null) return \App\Support\Company::ofPage($page) ?? \App\Support\Company::default();
         if (\App\Support\Company::single()) return \App\Support\Company::default();
         try {
-            return \App\Support\Company::ofPage((string) \App\Models\MacroOutput::whereKey($rowId)->value('PAGE'));
+            return \App\Support\Company::ofPage((string) \App\Models\MacroOutput::whereKey($rowId)->value('PAGE')) ?? \App\Support\Company::default();
         } catch (\Throwable) {
             return \App\Support\Company::default();
         }
@@ -150,8 +155,24 @@ class ForbeastOrders
         // Spec 368: the order goes out with the site key of its page's company.
         $page = \App\Support\Company::single() ? null : (string) MacroOutput::whereKey((int) (((array) OrderEncode::find($id)?->forbeast)['row'] ?? 0))->value('PAGE');
 
-        return $page === null ? $this->sendNow($id, $version, $probe)
-            : \App\Support\Company::as(\App\Support\Company::ofPage($page), fn () => $this->sendNow($id, $version, $probe));
+        if ($page === null) return $this->sendNow($id, $version, $probe);
+        $co = \App\Support\Company::ofPage($page);
+        if ($co === null) return $this->noCompany($id, $version);
+
+        return \App\Support\Company::as($co, fn () => $this->sendNow($id, $version, $probe));
+    }
+
+    /**
+     * Spec 368c D9: the order's page belongs to no company (two or more active), so no company's site key is used: the
+     * send fails with a reason the staff can act on (link the page on the "No company" list, then Resend).
+     */
+    private function noCompany(int $id, int $version): array
+    {
+        $o = OrderEncode::find($id);
+        if (!$o || (int) $o->forbeast_version !== $version) return ['result' => 'skipped', 'reason' => 'superseded'];
+        if ($o->forbeast_state !== self::QUEUED) return ['result' => 'skipped', 'reason' => 'not queued (' . $o->forbeast_state . ')'];
+
+        return $this->finish($o, $version, self::FAILED, self::NO_COMPANY);
     }
 
     private function sendNow(int $id, int $version, bool $probe): array

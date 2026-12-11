@@ -68,7 +68,7 @@ class LiveOrder
         // Bagong order: ang confirmation call (spec 314), pagkatapos ng commit, at ipapadala lang kapag final ang resulta ng encode
         // (spec 319): sinusulat pa ng encode at ni Astra ang address pagkatapos nito.
         app(TelesmsOrders::class)->queueAfterEncode($row);
-        $this->afterImport($v['_timestamp']);
+        $this->afterImport($v['_timestamp'], (string) $v['_page']);
 
         return $row;
     }
@@ -359,7 +359,7 @@ class LiveOrder
         // Bagong order: ang confirmation call (spec 314), pagkatapos ng commit, at ipapadala lang kapag final ang resulta ng encode
         // (spec 319): sinusulat pa ng encode at ni Astra ang address pagkatapos nito.
         app(TelesmsOrders::class)->queueAfterEncode($row);
-        DB::afterCommit(fn () => $this->afterImport($timestamp));
+        DB::afterCommit(fn () => $this->afterImport($timestamp, (string) $in->get('page')));
 
         return $row;
     }
@@ -512,8 +512,29 @@ class LiveOrder
         }
     }
 
-    /** Gaya ng imports: ang main item ng petsa at ang cache ng /owner/private; hindi nagpapabagsak ng order. */
-    private function afterImport(string $timestamp): void
+    /**
+     * Gaya ng imports: ang main item ng petsa at ang cache ng /owner/private; hindi nagpapabagsak ng order.
+     * Spec 368c (#25): it runs without a user, so it recomputes as the order's page company (Company::runAs). One company
+     * on the server: exactly as before. A page with no company (D9) or of an inactive company (D6): nothing to recompute.
+     */
+    private function afterImport(string $timestamp, ?string $page): void
+    {
+        if (\App\Support\Company::single()) {
+            $this->recompute($timestamp);
+
+            return;
+        }
+        try {
+            $co = \App\Support\Company::ofPage($page);
+            if ($co !== null) \App\Support\Company::runAs($co, fn () => $this->recompute($timestamp));
+        } catch (\App\Support\CompanyInactive) {
+            // D6: no background work for an inactive company.
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function recompute(string $timestamp): void
     {
         try {
             if (preg_match('/(\d{2})-(\d{2})-(\d{4})$/', $timestamp, $dm)) {

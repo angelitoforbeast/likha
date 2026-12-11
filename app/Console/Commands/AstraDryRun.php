@@ -270,9 +270,10 @@ class AstraDryRun extends Command
         $order->setAttribute('STATUS', null);
 
         // Spec 368b: the row runs as its page's company (its own keys and lists); one company on the server: as before.
+        // Spec 368c D9: a page with no company (read-only dry run of this company's step): as the company it runs for.
         $res = \App\Support\Company::single()
             ? $encoder->dryRunRow($order, $maps, $host, 'new', $this->webFirst)
-            : \App\Support\Company::as(\App\Support\Company::ofPage($order->PAGE), fn () => $encoder->dryRunRow($order, $maps, $host, 'new', $this->webFirst));
+            : \App\Support\Company::as(\App\Support\Company::ofPage($order->PAGE) ?? \App\Support\Company::current(), fn () => $encoder->dryRunRow($order, $maps, $host, 'new', $this->webFirst));
         $rowSearches = 0;
         foreach ($res['usage'] as $u) {
             $report['model_calls']++;

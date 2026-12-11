@@ -472,6 +472,7 @@ return [
     'app/Services/OrderEncode/ForbeastOrders.php::again' => 'by row: the order\'s macro_output row by id (the screen checks the page with Company::ensurePage)',
     'app/Services/OrderEncode/ForbeastOrders.php::gaveUp' => 'by row: one order encode by id (the job of that order)',
     'app/Services/OrderEncode/ForbeastOrders.php::newer' => 'by row: the other sends of the same macro_output row',
+    'app/Services/OrderEncode/ForbeastOrders.php::noCompany' => 'by row: one order encode by id, whose page has no company (spec 368c D9); nothing is read for any company',
     'app/Services/OrderEncode/ForbeastOrders.php::sendNow' => 'by row: one order encode and its row by id; send() runs it as the row\'s page company (Company::as)',
     'app/Services/OrderEncode/ForbeastOrders.php::store' => 'by row: writes one order encode by id',
     'app/Services/OrderEncode/ForbeastOrders.php::supersede' => 'by row: the older sends of the same macro_output row',
