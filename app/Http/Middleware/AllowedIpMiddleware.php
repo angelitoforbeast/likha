@@ -63,7 +63,9 @@ class AllowedIpMiddleware
         }
 
         // ✅ Check against DB allowed list
-        $allowed = AllowedIp::where('ip_address', $ip)->exists();
+        // Spec 368e amendment 1: the user's own company's list (NULL = the server's company). One company: today's query.
+        // Still one read by the ip_address unique index.
+        $allowed = \App\Support\Company::scopeHost(AllowedIp::where('ip_address', $ip))->exists();
 
         if (!$allowed) {
             abort(403, "Access denied. Your IP is not allowed: {$ip}");

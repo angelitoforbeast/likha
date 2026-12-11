@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
  * Spec 368e E2.4 (review proofs AllowedIpCrossCompanyTest and PlaybookRolesCrossCompanyTest, roles part): the allowed
  * IPs (the server's login gate) and the roles are shared by every company on the server. With two or more active
  * companies only the owner may list, add, edit or delete them; anyone else gets 404. With one company: as before.
+ * Amendment 368e-1 replaced this for the allowed IPs (each company has its own list); the roles stay owner-only.
  */
 class SecurityCompanyTest extends SliceE2TestCase
 {
@@ -28,41 +29,8 @@ class SecurityCompanyTest extends SliceE2TestCase
         return (int) DB::table('roles')->insertGetId(['name' => $name, 'guard_name' => 'web', 'created_at' => now(), 'updated_at' => now()]);
     }
 
-    public function test_second_company_staff_cannot_touch_the_allowed_ips(): void
-    {
-        $this->twoCompanies();
-        $l = $this->signIn('likha');
-        $ip = AllowedIp::create(['ip_address' => '203.0.113.7', 'label' => 'Likha office', 'created_by' => $l->id]);
-
-        $this->signIn('incepxion');
-        $this->get('/allowed-ips')->assertNotFound();
-        $this->post('/allowed-ips', ['ip_address' => '198.51.100.9', 'label' => 'Incepxion'])->assertNotFound();
-        $this->put('/allowed-ips/' . $ip->id, ['ip_address' => '203.0.113.8', 'label' => 'Changed'])->assertNotFound();
-        $this->delete('/allowed-ips/' . $ip->id)->assertNotFound();
-
-        $this->signIn('incepxion', 'Data Encoder - OIC');
-        $this->get('/allowed-ips')->assertNotFound();
-        $this->post('/allowed-ips', ['ip_address' => '198.51.100.10'])->assertNotFound();
-
-        $this->assertSame(['203.0.113.7'], AllowedIp::pluck('ip_address')->all());
-        $this->assertSame('Likha office', $ip->fresh()->label);
-    }
-
-    public function test_with_two_companies_only_the_owner_manages_the_allowed_ips(): void
-    {
-        $this->twoCompanies();
-        $this->signIn('likha', 'Data Encoder - OIC');
-        $this->post('/allowed-ips', ['ip_address' => '198.51.100.11'])->assertNotFound();
-        $this->get('/allowed-ips')->assertNotFound();
-
-        $this->signIn('likha');
-        $this->get('/allowed-ips')->assertOk();
-        $this->post('/allowed-ips', ['ip_address' => '198.51.100.12', 'label' => 'Owner'])->assertRedirect();
-        $ip = AllowedIp::where('ip_address', '198.51.100.12')->firstOrFail();
-        $this->put('/allowed-ips/' . $ip->id, ['ip_address' => '198.51.100.13', 'label' => 'Owner 2'])->assertRedirect();
-        $this->delete('/allowed-ips/' . $ip->id)->assertRedirect();
-        $this->assertSame(0, AllowedIp::count());
-    }
+    // The two allowed-IP owner-only tests were replaced by amendment 368e-1 (allowed IPs per company):
+    // see tests/Feature/Company/368e/M/AllowedIpsCompanyTest.
 
     public function test_second_company_ceo_cannot_list_add_or_rename_roles(): void
     {
