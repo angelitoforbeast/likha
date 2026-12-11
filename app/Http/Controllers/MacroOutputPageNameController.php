@@ -29,7 +29,7 @@ class MacroOutputPageNameController extends Controller
         }
 
         // ✅ Filter by date (fast path: ts_date, fallback: TIMESTAMP like %d-m-Y%)
-        $query = Company::scope(MacroOutput::query(), 'PAGE') // spec 368b: the user's company's pages
+        $query = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE') // spec 368b: the user's company's pages
             ->where(function ($q) use ($date, $formattedDMY, $tsType, $tz) {
 
                 // A) Preferred: ts_date not null

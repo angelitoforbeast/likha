@@ -18,10 +18,11 @@ class MacroGsheetController extends Controller
         $settings = MacroGsheetSetting::all();
 
         // Optional: show latest run
-        $latestRun = MacroImportRun::latest('id')->first();
+        // Spec 368d (slice C, item 3): the runs started by the user's company (UserCompanies; one company: no clause).
+        $latestRun = $this->ownRuns(MacroImportRun::latest('id'))->first();
 
         // running/queued run (para sa Force-stop button)
-        $running = MacroImportRun::whereIn('status', ['queued', 'running'])->latest('id')->first();
+        $running = $this->ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->latest('id')->first();
 
         return view('macro.gsheet.import', compact('settings', 'latestRun', 'running'));
     }
@@ -33,7 +34,8 @@ class MacroGsheetController extends Controller
     //    mag-o-overwrite, kaya diretsong maaalis ang harang.
     public function cancelImport(Request $request)
     {
-        $run = MacroImportRun::whereIn('status', ['queued', 'running'])->latest('id')->first();
+        // Spec 368d (slice C, item 3): only a run started by the user's company (one company: no clause, as today).
+        $run = $this->ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->latest('id')->first();
         if (!$run) {
             return back()->with('success', 'Walang running/queued run na na-stop.');
         }
@@ -91,7 +93,7 @@ class MacroGsheetController extends Controller
             return response()->json(['ok' => false, 'message' => 'Missing run_id'], 400);
         }
 
-        $run = MacroImportRun::find($runId);
+        $run = $this->ownRuns(MacroImportRun::query())->find($runId); // spec 368d: another company's run is not found
         if (!$run) {
             return response()->json(['ok' => false, 'message' => 'Run not found'], 404);
         }
@@ -136,6 +138,15 @@ class MacroGsheetController extends Controller
     // =======================
     // Existing methods (kept)
     // =======================
+
+    /**
+     * Spec 368d (slice C, item 3): the import runs started by users of the current company (started_by; a run with no
+     * user, the scheduler's, is the server's own company's). One company: the query as it is.
+     */
+    private function ownRuns($query)
+    {
+        return \App\Support\UserCompanies::scope($query, 'started_by');
+    }
 
     private function extractSpreadsheetId($url)
     {
@@ -253,14 +264,14 @@ class MacroGsheetController extends Controller
     public function index()
     {
         // Spec 368b: the user's company's pages.
-        $records = \App\Support\Company::scope(MacroOutput::latest(), 'PAGE')->paginate(500);
-        $totalCount = \App\Support\Company::scope(MacroOutput::query(), 'PAGE')->count();
+        $records = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::latest(), 'PAGE')->paginate(500);
+        $totalCount = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')->count();
         return view('macro.gsheet.index', compact('records', 'totalCount'));
     }
 
     public function deleteAll()
     {
-        \App\Support\Company::deleteAll('macro_output', 'PAGE'); // spec 368: only the signed-in company's rows
+        \App\Services\OrderEncode\OrderPages::deleteAll(); // spec 368/368d: only the signed-in company's orders (one company: TRUNCATE, as today)
         return back()->with('success', 'All records deleted successfully.');
     }
 }

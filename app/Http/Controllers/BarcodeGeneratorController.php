@@ -65,7 +65,7 @@ class BarcodeGeneratorController extends Controller
         $date = Carbon::parse($request->query('date'))->toDateString();
 
         // macro_output rows na may waybill, para sa piniling date (TIMESTAMP string parse).
-        $rows = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
+        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
             ->selectRaw("ITEM_NAME as item_name, waybill")
             ->whereRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) = ?", [$date])
             ->whereNotNull('waybill')

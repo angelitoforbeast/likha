@@ -45,7 +45,7 @@ class JntOrderUiController extends Controller
     }
 
     // ✅ Date range (index-friendly for DATETIME ts_date)
-    if ($page !== '') Company::ensurePage($page); // spec 368b: another company's page is 404
+    if ($page !== '') \App\Services\OrderEncode\OrderPages::ensurePageName($page); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
 
     $dayStart = Carbon::parse($date, 'Asia/Manila')->startOfDay();
     $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();
@@ -66,7 +66,8 @@ class JntOrderUiController extends Controller
     }
 
     // ✅ Sender Preview — respects use_item_sender_mapping toggle per account
-    $senderPreview = Cache::remember('jnt_sender_preview:' . ($page !== '' ? $page : 'default' . \App\Support\Company::cacheSuffix()), 60, function () use ($page) {
+    // Spec 368d-C1: per company for every page (a channel name may be mapped by two companies); the server's own: today's key.
+    $senderPreview = Cache::remember('jnt_sender_preview:' . ($page !== '' ? $page : 'default') . \App\Support\Company::cacheSuffix(), 60, function () use ($page) {
 
         // Check if this page's JNT account has item-level mapping enabled
         $useItemMapping = false;
@@ -86,7 +87,7 @@ class JntOrderUiController extends Controller
             if ($useItemMapping) {
                 // Toggle ON: list all distinct sender names for this page
                 $variesPerItem = true;
-                $senderNames = DB::table('page_sender_mappings')
+                $senderNames = \App\Support\Company::table('page_sender_mappings') // spec 368d-C1: the company's own rows
                     ->where('PAGE', $page)
                     ->whereNotNull('item_name')
                     ->distinct()
@@ -95,7 +96,7 @@ class JntOrderUiController extends Controller
                     ->toArray();
             } else {
                 // Toggle OFF: page-level lookup only (item_name IS NULL)
-                $mappedSenderName = DB::table('page_sender_mappings')
+                $mappedSenderName = \App\Support\Company::table('page_sender_mappings') // spec 368d-C1: the company's own rows
                     ->where('PAGE', $page)
                     ->whereNull('item_name')
                     ->orderByDesc('id')
@@ -197,7 +198,7 @@ class JntOrderUiController extends Controller
 
     // ✅ Pages dropdown (broad)
     $pages = Cache::remember("jnt_orders_pages_" . $date . Company::cacheSuffix($co), 60, function () use ($dayStart, $dayEnd, $co) {
-        return Company::scope(DB::table('macro_output'), 'PAGE', $co)
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE', $co)
             ->whereBetween('ts_date', [$dayStart, $dayEnd])
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->select('PAGE')->distinct()
@@ -228,7 +229,7 @@ class JntOrderUiController extends Controller
      * - validate_1/validate_2/item_checker = 1
      * - required fields
      */
-    $eligibilityBase = Company::scope(DB::table('macro_output'), 'PAGE', $co)
+    $eligibilityBase = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE', $co)
         ->whereBetween('ts_date', [$dayStart, $dayEnd])
         ->whereNotNull('PAGE')->where('PAGE', '!=', '')
         ->where('STATUS', 'PROCEED')
@@ -357,7 +358,7 @@ class JntOrderUiController extends Controller
     $senderNameMap = []; // item_name => sender_name (only when toggle ON)
 
     if ($useItemMappingForPage && $page !== '' && Schema::hasTable('page_sender_mappings')) {
-        DB::table('page_sender_mappings')
+        \App\Support\Company::table('page_sender_mappings') // spec 368d-C1: the company's own rows
             ->where('PAGE', $page)
             ->whereNotNull('item_name')
             ->orderByDesc('id')
@@ -424,7 +425,7 @@ class JntOrderUiController extends Controller
         $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();
 
         // Spec 368b: the pages of the user's company only.
-        $pages = Company::scope(DB::table('macro_output'), 'PAGE')
+        $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->whereBetween('ts_date', [$dayStart, $dayEnd])
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->select('PAGE')->distinct()
@@ -468,7 +469,7 @@ class JntOrderUiController extends Controller
      */
     private function batchPage(string $date, string $page): array
     {
-    Company::ensurePage($page); // spec 368b: another company's page is 404
+    \App\Services\OrderEncode\OrderPages::ensurePageName($page); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
     // ✅ JNT Account mapping check — hard block if no account mapped
     $mapping = PageJntMapping::with('account')->where('page', $page)->first();
     if (!$mapping || !$mapping->account) {
@@ -616,7 +617,7 @@ class JntOrderUiController extends Controller
         if ($page === '') {
             return redirect()->back()->with('error', 'Page is required.');
         }
-        Company::ensurePage($page); // spec 368b
+        \App\Services\OrderEncode\OrderPages::ensurePageName($page); // spec 368b/368d: another company's page is 404; one of its own order channels is allowed
 
         $dayStart = Carbon::parse($date, 'Asia/Manila')->startOfDay();
         $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();
@@ -837,11 +838,16 @@ class JntOrderUiController extends Controller
         if (Company::single()) return;
         $filters = is_array($run->filters) ? $run->filters : (json_decode((string) $run->filters, true) ?: []);
         $page = trim((string) ($filters['page'] ?? ''));
-        if ($page === '') {
-            $page = (string) DB::table('jnt_shipments as s')->join('macro_output as m', 'm.id', '=', 's.macro_output_id')
-                ->where('s.jnt_batch_run_id', $run->id)->orderBy('s.id')->value('m.PAGE');
+        if ($page !== '') {
+            // Spec 368d: a run filtered by a page name: one of $co's pages, or one of its order channels (no page of a company).
+            $owner = Company::ofPage($page);
+            if ($owner === $co || ($owner === null && \App\Services\OrderEncode\OrderChannels::is($page, $co))) return;
+            abort(404);
         }
-        if (Company::ofPage($page) !== $co) abort(404);
+        // Spec 368d: else the company of the run's first order (its stamped company, else its page's).
+        $first = DB::table('jnt_shipments as s')->join('macro_output as m', 'm.id', '=', 's.macro_output_id')
+            ->where('s.jnt_batch_run_id', $run->id)->orderBy('s.id')->first(['m.id', 'm.PAGE']);
+        if (\App\Services\OrderEncode\OrderPages::companyOf((int) ($first->id ?? 0), (string) ($first->PAGE ?? '')) !== $co) abort(404);
     }
 
     /** Spec 368b: 404 unless the shipment's order (macro_output row) is a page of $co. With one company nothing is read. */
@@ -849,7 +855,7 @@ class JntOrderUiController extends Controller
     {
         if (Company::single()) return;
         $page = (string) DB::table('macro_output')->where('id', (int) $s->macro_output_id)->value('PAGE');
-        if (Company::ofPage($page) !== $co) abort(404);
+        if (\App\Services\OrderEncode\OrderPages::companyOf((int) $s->macro_output_id, $page) !== $co) abort(404); // spec 368d
     }
 
     // ✅ ZIP print for whole run

@@ -107,6 +107,9 @@ final class OrderPages
     public static function scope($query, string $pageColumn = 'PAGE', ?string $co = null)
     {
         if (Company::single()) return Company::scope($query, $pageColumn, $co);
+        // Spec 368d: before the side table exists (code live before `migrate`, or a database without it) every order is
+        // an order with no row: today's page-name rule.
+        if (!self::hasTable()) return Company::scope($query, $pageColumn, $co);
         $co ??= Company::current();
         $idColumn = self::idColumn($query, $pageColumn);
         $row = fn ($s) => $s->selectRaw('1')->from(self::TABLE . ' as mop')->whereColumn('mop.macro_output_id', $idColumn);
@@ -122,11 +125,70 @@ final class OrderPages
      */
     public static function companyOf(int $id, ?string $page): ?string
     {
-        if (Company::single() || $id <= 0) return Company::ofPage($page);
+        if (Company::single() || $id <= 0 || !self::hasTable()) return Company::ofPage($page);
         $row = DB::table(self::TABLE)->where('macro_output_id', $id)->first(['host_scope']);
         if ($row === null) return Company::ofPage($page);
 
         return $row->host_scope !== null && Company::valid($row->host_scope) ? $row->host_scope : Company::default();
+    }
+
+    /**
+     * Spec 368d (slice C): 404 unless order $id (page name $page) is the current company's (companyOf). One company: as
+     * Company::ensurePage($page), with no SQL.
+     */
+    public static function ensure(int $id, ?string $page): void
+    {
+        if (self::companyOf($id, $page) !== Company::current()) abort(404);
+    }
+
+    /**
+     * Spec 368d (slice C): 404 unless the current company may set an order's page name to $page: one of its pages, or,
+     * for a name of no company (D9), one of its order channels (368c-6, D11). One company: as Company::ensurePage($page).
+     */
+    public static function ensurePageName(?string $page): void
+    {
+        if (!self::isOwnPageName($page)) abort(404);
+    }
+
+    /**
+     * Spec 368d amendment C1: ensurePageName() as a yes/no, for lists that skip a row instead of answering 404 (the
+     * sender-name paste). A page of the current company, or a name of no company that is one of its order channels.
+     */
+    public static function isOwnPageName(?string $page): bool
+    {
+        $co = Company::ofPage($page);
+        if ($co === Company::current()) return true;
+
+        return $co === null && OrderChannels::is($page);
+    }
+
+    /**
+     * Spec 368d (slice C): "Delete all" of macro_output for the current company only (scope()). One company: as
+     * Company::deleteAll('macro_output', 'PAGE') (TRUNCATE, returns null), then TRUNCATE of the side table. Else the company's orders in batches of 2,000
+     * ids, with their macro_output_pages rows; returns the orders deleted.
+     */
+    public static function deleteAll(?string $co = null): ?int
+    {
+        if (Company::single()) {
+            $out = Company::deleteAll('macro_output', 'PAGE', 'name', $co);
+            // Spec 368d amendment C1 (Q3): every order is gone, so are their company rows: after a TRUNCATE the ids are
+            // used again, and a stale row would give a new order the old order's company (insertOrIgnore keeps it).
+            if (self::hasTable()) DB::table(self::TABLE)->truncate();
+
+            return $out;
+        }
+        $co ??= Company::current();
+        $side = self::hasTable();
+        $deleted = 0;
+        do {
+            $ids = self::scope(DB::table('macro_output'), 'PAGE', $co)->orderBy('id')->limit(2000)->pluck('id')->all();
+            if ($ids) {
+                $deleted += DB::table('macro_output')->whereIn('id', $ids)->delete();
+                if ($side) DB::table(self::TABLE)->whereIn('macro_output_id', $ids)->delete();
+            }
+        } while (count($ids) === 2000);
+
+        return $deleted;
     }
 
     /**

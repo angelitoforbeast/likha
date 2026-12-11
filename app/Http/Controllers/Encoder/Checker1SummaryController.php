@@ -49,7 +49,7 @@ class Checker1SummaryController extends Controller
         $allUsersHist = [];
 
         // ---------- Query candidates + chunk for speed ----------
-        $base = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
+        $base = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
             ->select(['id', 'status_logs'])
             ->selectRaw($histIdent . ' as historical_logs')
             ->where(function ($q) use ($histIdent, $likeOp, $dateLikePatterns) {

@@ -10,6 +10,8 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use App\Support\Company;
+use App\Support\UserCompanies;
 
 /**
  * Iisang simula ng macro import — gamit ng button, ng API at ng scheduler.
@@ -31,7 +33,8 @@ class MacroImportStarter
     public function start(?int $userId, ?string $message): array
     {
         try {
-            return Cache::lock('import-start:macro', 30)->block(
+            // Spec 368d amendment C1 (Q5): one start at a time per company; the server's own company keeps today's lock name.
+            return Cache::lock('import-start:macro' . Company::cacheSuffix(), 30)->block(
                 $this->lockWait,
                 fn () => $this->startLocked($userId, $message)
             );
@@ -50,7 +53,8 @@ class MacroImportStarter
     {
         $cutoff = now()->subMinutes(self::STALE_MINUTES);
 
-        foreach (MacroImportRun::whereIn('status', ['queued', 'running'])->get() as $run) {
+        // Spec 368d-C1: only this company's runs (another company's import is its own; one company: no clause).
+        foreach ($this->ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->get() as $run) {
             $itemProgress = MacroImportRunItem::where('run_id', $run->id)->max('updated_at');
             $progress = collect([$run->updated_at, $itemProgress ? Carbon::parse($itemProgress) : null])->filter()->max();
 
@@ -80,7 +84,17 @@ class MacroImportStarter
 
     private function activeRun(): ?MacroImportRun
     {
-        return MacroImportRun::whereIn('status', ['queued', 'running'])->latest('id')->first();
+        // Spec 368d-C1: another company's running import does not block this company's start.
+        return $this->ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->latest('id')->first();
+    }
+
+    /**
+     * Spec 368d-C1: the runs of the current company: started by its users; a run with no user (scheduler, API) is the
+     * server's own company's. One company: no clause (today's query).
+     */
+    private function ownRuns($query)
+    {
+        return UserCompanies::scope($query, 'started_by');
     }
 
     private function startLocked(?int $userId, ?string $message): array

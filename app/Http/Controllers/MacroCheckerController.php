@@ -70,7 +70,7 @@ class MacroCheckerController extends Controller
         $tsType = null;
         try { $tsType = Schema::getColumnType('macro_output', 'ts_date'); } catch (\Throwable $e) {}
 
-        $q = Company::scope(MacroOutput::query(), 'PAGE') // spec 368b: the user's company's pages
+        $q = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE') // spec 368b: the user's company's pages
             ->where(function ($qq) use ($date, $formattedDMY, $tsType, $tz) {
                 $qq->where(function ($a) use ($date, $tsType, $tz) {
                     $a->whereNotNull('ts_date');
@@ -150,7 +150,7 @@ class MacroCheckerController extends Controller
         if (is_array($explicitIds) && !empty($explicitIds)) {
             $ids = array_values(array_unique(array_filter(array_map('intval', $explicitIds), fn ($v) => $v > 0)));
             // Spec 368b: another company's ids are left out (no query added with one company on the server).
-            if (!Company::single() && $ids) $ids = Company::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->orderBy('id')->pluck('id')->map(fn ($v) => (int) $v)->all();
+            if (!Company::single() && $ids) $ids = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->orderBy('id')->pluck('id')->map(fn ($v) => (int) $v)->all();
         } else {
             $ids = $this->blankRowsQuery($request)
                 ->limit(500) // safety cap per run
@@ -185,7 +185,7 @@ class MacroCheckerController extends Controller
         if ($r = $this->checkRole()) return $r;
         @set_time_limit(300);   // Astra engine na may tools ay pwedeng umabot ng 1–2 minuto kada row
         // Spec 368b: another company's row is not found (no query added with one company on the server).
-        if (!Company::single() && !Company::scope(MacroOutput::whereKey((int) $id), 'PAGE')->exists()) {
+        if (!Company::single() && !\App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereKey((int) $id), 'PAGE')->exists()) {
             return response()->json(['ok' => false, 'error' => 'Row not found'], 404);
         }
 
@@ -275,7 +275,7 @@ class MacroCheckerController extends Controller
         if ($r = $this->checkRole()) return $r;
         $row = MacroOutput::find((int) $id);
         // Spec 368b: another company's row is not found.
-        if (!$row || Company::ofPage($row->PAGE) !== Company::current()) return response()->json(['ok' => false, 'error' => 'Row not found'], 404);
+        if (!$row || \App\Services\OrderEncode\OrderPages::companyOf((int) $row->id, $row->PAGE) !== Company::current()) return response()->json(['ok' => false, 'error' => 'Row not found'], 404); // 368d: its stamped company
         $fields = ['FULL NAME', 'PHONE NUMBER', 'ADDRESS', 'PROVINCE', 'CITY', 'BARANGAY'];
         $out = [];
         foreach (array_merge($fields, ['APP SCRIPT CHECKER', 'STATUS']) as $f) $out[$f] = $row->{$f};

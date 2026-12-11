@@ -33,6 +33,7 @@ class MiscCompanyTest extends SliceETestCase
             $t->string('PAGE')->nullable();
             $t->string('SENDER_NAME')->nullable();
             $t->string('item_name')->nullable();
+            $t->string('host_scope', 20)->nullable();   // spec 368d amendment C1 (migration 368550)
         });
     }
 

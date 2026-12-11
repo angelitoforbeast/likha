@@ -41,6 +41,7 @@ abstract class CompanyTestCase extends TestCase
                 $t->string('PAGE');
                 $t->string('SENDER_NAME');
                 $t->string('item_name')->nullable();
+                $t->string('host_scope', 20)->nullable(); // spec 368d amendment C1 (migration 368550)
                 $t->timestamps();
             });
         }

@@ -378,7 +378,7 @@ if (!$forReturnCounted && $isForReturnStatus($toRaw)) {
 
         if ($macroWaybillCol && $macroProvinceCol && !empty($wbList)) {
             foreach (array_chunk($wbList, 1000) as $chunk) {
-                $rows = Company::scope(DB::table($macroTable), 'PAGE')
+                $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table($macroTable), 'PAGE')
                     ->whereIn($macroWaybillCol, $chunk)
                     ->select($macroWaybillCol, $macroProvinceCol)
                     ->get();

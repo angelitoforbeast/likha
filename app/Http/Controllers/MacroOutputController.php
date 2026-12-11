@@ -57,7 +57,7 @@ class MacroOutputController extends Controller
         if ($request->filled('id')) {
             $order = MacroOutput::query()->find((int) $request->input('id'));
             // Spec 368b: another company's order is "not found" here.
-            if (!$order || Company::ofPage($order->PAGE) !== Company::current()) {
+            if (!$order || \App\Services\OrderEncode\OrderPages::companyOf((int) $order->id, $order->PAGE) !== Company::current()) { // 368d: its stamped company
                 return response()->json(['status' => 'success', 'found' => false, 'text' => '']);
             }
             $pageName = (string) $order->PAGE;
@@ -117,7 +117,7 @@ class MacroOutputController extends Controller
             'downloaded_at' => Carbon::now(),
         ]);
 
-        $query = Company::scope(DB::table('macro_output'), 'PAGE'); // spec 368b: the user's company's pages
+        $query = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE'); // spec 368b: the user's company's pages
 
         // Step 1: Apply filters
         if ($request->has('date') && $request->date) {
@@ -257,7 +257,7 @@ class MacroOutputController extends Controller
     public function edit($id)
     {
         $record = MacroOutput::findOrFail($id);
-        Company::ensurePage($record->PAGE);
+        \App\Services\OrderEncode\OrderPages::ensure((int) $record->id, $record->PAGE); // 368d: its stamped company, else its page's
         return view('macro_output.edit', compact('record'));
     }
 
@@ -267,7 +267,7 @@ class MacroOutputController extends Controller
     if (!is_array($ids)) $ids = [];
 
     // Spec 368b: another company's ids are left out (not validated, not written).
-    $records = Company::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->get([
+    $records = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->get([
         'id', 'ITEM_NAME', 'COD', 'all_user_input'
     ]);
 
@@ -355,7 +355,7 @@ class MacroOutputController extends Controller
     {
         if (empty($ids)) return [];
 
-        return Company::scope(MacroOutput::whereIn('id', $ids), 'PAGE')
+        return \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')
             ->where(fn ($q) => $q->whereNull($flag)->orWhere($flag, '<>', $value))
             ->pluck('id')->all();
     }
@@ -417,7 +417,7 @@ class MacroOutputController extends Controller
         }
 
         // Spec 368b: another company's ids are left out (not validated, not written).
-        $records = Company::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->get([
+        $records = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->get([
             'id', 'FULL NAME', 'PROVINCE', 'CITY', 'BARANGAY', 'PHONE NUMBER',
             'ADDRESS', 'fb_name', 'all_user_input', 'PAGE'
         ]);
@@ -578,7 +578,7 @@ class MacroOutputController extends Controller
     }
 
     // base scope = date + page (like index), NO checker filter (we’ll filter ✅ only later); spec 368b: the user's company
-    $base = Company::scope(MacroOutput::query(), 'PAGE')
+    $base = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
         ->where(function ($q) use ($date, $formattedDMY, $tsType, $tz) {
             $q->where(function ($qq) use ($date, $tsType, $tz) {
                 $qq->whereNotNull('ts_date');
@@ -943,7 +943,7 @@ class MacroOutputController extends Controller
 
         // ✅ Query: MacroOutput rows lang na may PAGE at sakop ng piniling dates. Sa ts_date (may index; pinupunan ng
         // trigger mula sa petsa ng TIMESTAMP), hindi sa TIMESTAMP LIKE "%d-m-Y" na binabasa ang buong table bawat bukas.
-        $query = Company::scope(MacroOutput::query(), 'PAGE') // spec 368b: the user's company's pages
+        $query = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE') // spec 368b: the user's company's pages
             ->whereNotNull('PAGE')
             ->whereBetween('ts_date', [$startDate->toDateString(), $endDate->toDateString()]);
 
@@ -1086,7 +1086,7 @@ class MacroOutputController extends Controller
         ]);
 
         $record = MacroOutput::findOrFail($id);
-        Company::ensurePage($record->PAGE);
+        \App\Services\OrderEncode\OrderPages::ensure((int) $record->id, $record->PAGE); // 368d: its stamped company, else its page's
         $record->update($validated);
 
         return redirect()->back()->with('success', 'Record updated successfully.');
@@ -1128,7 +1128,7 @@ class MacroOutputController extends Controller
         }
 
         // ✅ Build base query (NO whereDate() para di mabagal); spec 368b: the user's company's pages
-        $baseQuery = Company::scope(MacroOutput::query(), 'PAGE')
+        $baseQuery = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
             ->where(function ($q) use ($date, $formattedDMY, $tsType, $tz) {
 
                 // A) ✅ Preferred: ts_date not null
@@ -1382,7 +1382,7 @@ class MacroOutputController extends Controller
         }
 
         // Scope = DATE + PAGE only (NOT affected by checker/status_filter); spec 368b: the user's company's pages
-        $q = Company::scope(MacroOutput::query(), 'PAGE')
+        $q = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
             ->where(function ($qq) use ($date, $formattedDMY, $tsType, $tz) {
 
                 $qq->where(function ($q1) use ($date, $tsType, $tz) {
@@ -1533,11 +1533,11 @@ class MacroOutputController extends Controller
         ]);
 
         $record = MacroOutput::findOrFail($request->id);
-        Company::ensurePage($record->PAGE); // spec 368b: another company's row is not found
+        \App\Services\OrderEncode\OrderPages::ensure((int) $record->id, $record->PAGE); // spec 368b/368d: another company's row is not found
 
         $field = $request->field;
         $newValue = (string)($request->value ?? '');
-        if ($field === 'PAGE') Company::ensurePage($newValue); // nor can a row move to another company's page
+        if ($field === 'PAGE') \App\Services\OrderEncode\OrderPages::ensurePageName($newValue); // nor can a row move to another company's page (368d: a channel of its own is allowed)
         $oldValue = (string)($record->{$field} ?? '');
 
         $safe = function ($v) {
@@ -1671,7 +1671,7 @@ class MacroOutputController extends Controller
     {
         if (!is_array($fields) || !$fields) return null;
         // By id: bulkUpdate() has already refused another company's ids (spec 368b).
-        $before = Company::scope(MacroOutput::where('id', $id), 'PAGE')->first();
+        $before = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::where('id', $id), 'PAGE')->first();
         if (!$before) return null;
 
         $kind = null;
@@ -1693,11 +1693,11 @@ class MacroOutputController extends Controller
         // one company on the server there is nothing to tell apart, so no query is added.
         if (!Company::single()) {
             $ids = array_map('intval', array_keys($records));
-            $own = Company::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->pluck('id')->map(fn ($v) => (int) $v)->all();
+            $own = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->pluck('id')->map(fn ($v) => (int) $v)->all();
             if (array_diff($ids, $own) !== []) abort(404);
         }
         foreach ($records as $fields) {
-            if (is_array($fields) && array_key_exists('PAGE', $fields)) Company::ensurePage((string) $fields['PAGE']);
+            if (is_array($fields) && array_key_exists('PAGE', $fields)) \App\Services\OrderEncode\OrderPages::ensurePageName((string) $fields['PAGE']); // 368d
         }
         foreach ($records as $id => $fields) {
             $touchesCounts = is_array($fields) && array_intersect(array_keys($fields), self::ORDER_COUNT_FIELDS);

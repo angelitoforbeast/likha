@@ -471,12 +471,7 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
 
         // Smart staging cleanup — use TRUNCATE kung safe, else DELETE WHERE
         $stagingCleanupStart = microtime(true);
-        $distinctRunsRow = DB::selectOne(
-            "SELECT COUNT(DISTINCT bulk_run_id) as cnt FROM from_jnts_2_staging"
-        );
-        $distinctRuns = (int) ($distinctRunsRow->cnt ?? 0);
-
-        if ($distinctRuns <= 1) {
+        if ($this->onlyRunIn('from_jnts_2_staging', $runId)) {
             // Only this run's data (or empty) — TRUNCATE = instant + resets fragmentation
             DB::statement('TRUNCATE TABLE from_jnts_2_staging');
             $stagingMethod = 'TRUNCATE';
@@ -492,12 +487,7 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
 
         // Same approach sa winners table
         $winnersCleanupStart = microtime(true);
-        $distinctWinnersRunsRow = DB::selectOne(
-            "SELECT COUNT(DISTINCT bulk_run_id) as cnt FROM from_jnts_2_winners"
-        );
-        $distinctWinnersRuns = (int) ($distinctWinnersRunsRow->cnt ?? 0);
-
-        if ($distinctWinnersRuns <= 1) {
+        if ($this->onlyRunIn('from_jnts_2_winners', $runId)) {
             DB::statement('TRUNCATE TABLE from_jnts_2_winners');
             $winnersMethod = 'TRUNCATE';
             $winnersDeleted = 0;
@@ -519,6 +509,25 @@ class ConsolidateAndMergeJntV2Run implements ShouldQueue
         ]);
 
         $this->finalizeAsDone($run);
+    }
+
+    /**
+     * Whether $table (staging or winners) may be emptied with TRUNCATE after run $runId: it holds no other run's rows.
+     * Spec 368d (slice C, item 2): with two or more companies, two companies' runs can be in the pipeline at once, so the
+     * table is truncated only when it is empty or the single bulk_run_id left in it is this run's (one scan, as before);
+     * else this run's rows are deleted. One company: today's rule and SQL (at most one distinct bulk_run_id).
+     */
+    private function onlyRunIn(string $table, int $runId): bool
+    {
+        if (\App\Support\Company::single()) {
+            $row = DB::selectOne("SELECT COUNT(DISTINCT bulk_run_id) as cnt FROM {$table}");
+
+            return (int) ($row->cnt ?? 0) <= 1;
+        }
+        $row = DB::selectOne("SELECT COUNT(DISTINCT bulk_run_id) as cnt, MIN(bulk_run_id) as only_run FROM {$table}");
+        $count = (int) ($row->cnt ?? 0);
+
+        return $count === 0 || ($count === 1 && (int) $row->only_run === $runId);
     }
 
     /**

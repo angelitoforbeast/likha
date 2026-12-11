@@ -69,8 +69,8 @@ class JntMappingScreensTest extends JntCompanyTestCase
         $this->signIn('incepxion');
         $i = JntAccount::create(['label' => 'Acct I', 'eccompanyid' => 'E', 'customerid' => 'C']);
         DB::table('page_jnt_mappings')->insert([
-            ['page' => 'Shop L', 'jnt_account_id' => $l->id, 'created_at' => now(), 'updated_at' => now()],
-            ['page' => 'Shop I', 'jnt_account_id' => $i->id, 'created_at' => now(), 'updated_at' => now()],
+            ['page' => 'Shop L', 'jnt_account_id' => $l->id, 'host_scope' => null, 'created_at' => now(), 'updated_at' => now()],
+            ['page' => 'Shop I', 'jnt_account_id' => $i->id, 'host_scope' => 'incepxion', 'created_at' => now(), 'updated_at' => now()], // incepxion's own row (368d-C1)
         ]);
 
         $r = $this->get('/jnt/accounts')->assertOk();

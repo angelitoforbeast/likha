@@ -39,7 +39,7 @@ class EncoderPendingRateController extends Controller
         }
 
         // Spec 368b: the orders of the signed-in user's company.
-        $rows = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
+        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->selectRaw("
                 ts_date,
                 SUM(CASE WHEN STATUS = 'Proceed' THEN 1 ELSE 0 END) AS proceed_count,

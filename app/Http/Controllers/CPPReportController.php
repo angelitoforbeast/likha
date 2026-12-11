@@ -20,7 +20,7 @@ class CPPReportController extends Controller
         });
 
         // Group Likha Orders by date + normalized page
-        $orderData = Company::scope(MacroOutput::query(), 'PAGE')->select('TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD')
+        $orderData = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')->select('TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD')
 
     ->get()
     ->groupBy(function ($item) use ($normalize) {

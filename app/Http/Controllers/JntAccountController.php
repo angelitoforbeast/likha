@@ -72,8 +72,9 @@ class JntAccountController extends Controller
     {
         $accounts = JntAccount::orderBy('label')->get();
 
-        // Spec 368b: the user's company's pages and their mappings (one company: no clause).
-        $pages = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
+        // Spec 368b/368d-C1: the user's company's pages and order channels, and its own mappings (PageJntMapping is a
+        // company model; one company: no clause).
+        $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->whereNotNull('PAGE')
             ->where('PAGE', '!=', '')
             ->select('PAGE')
@@ -81,7 +82,7 @@ class JntAccountController extends Controller
             ->orderBy('PAGE')
             ->pluck('PAGE');
 
-        $mappings = \App\Support\Company::scope(PageJntMapping::with('account'), 'page')
+        $mappings = PageJntMapping::with('account')
             ->get()
             ->keyBy('page');
 
@@ -96,8 +97,9 @@ class JntAccountController extends Controller
         ]);
 
         foreach ($data['mappings'] ?? [] as $page => $accountId) {
-            // Spec 368b: the page and the account must be the user's company's (another company's: 404).
-            \App\Support\Company::ensurePage((string) $page);
+            // Spec 368b/368d-C1: the page (or one of the company's order channels) and the account must be the user's
+            // company's (another company's: 404). The mapping row is the company's own (saved with its host_scope).
+            \App\Services\OrderEncode\OrderPages::ensurePageName((string) $page);
             if ($accountId && !\App\Support\Company::single() && !JntAccount::whereKey((int) $accountId)->exists()) abort(404);
             if ($accountId) {
                 PageJntMapping::updateOrCreate(

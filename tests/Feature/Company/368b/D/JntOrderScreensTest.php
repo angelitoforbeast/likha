@@ -109,7 +109,8 @@ class JntOrderScreensTest extends JntCompanyTestCase
     {
         $this->signIn('incepxion');
         $acct = \App\Models\JntAccount::create(['label' => 'I', 'eccompanyid' => 'E', 'customerid' => 'C']);
-        foreach (['Shop I', 'Shop L'] as $p) DB::table('page_jnt_mappings')->insert(['page' => $p, 'jnt_account_id' => $acct->id, 'created_at' => now(), 'updated_at' => now()]);
+        // incepxion's own mapping rows (368d amendment C1: a mapping is its company's)
+        foreach (['Shop I', 'Shop L'] as $p) DB::table('page_jnt_mappings')->insert(['page' => $p, 'jnt_account_id' => $acct->id, 'host_scope' => 'incepxion', 'created_at' => now(), 'updated_at' => now()]);
         $i2 = $this->macro('Shop I', ['ts_date' => '2026-12-02 10:00:00']);
         $this->macro('Shop L', ['ts_date' => '2026-12-02 10:00:00']);
         $this->post('/jnt/orders/batch', ['date' => '2026-12-02', 'page' => '__all_ready__'])->assertRedirect();

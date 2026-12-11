@@ -26,13 +26,13 @@ class SenderNameController extends Controller
         $displayDate = $selectedDateObj->format('F d, Y');
 
         // distinct pages from macro_output for selected date
-        $pagesSub = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
+        $pagesSub = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b/368d: the user's company's pages and order channels
             ->where('ts_date', $selectedDate)
             ->select('PAGE')
             ->distinct();
 
-        // latest mapping per PAGE (latest insert by MAX(id))
-        $latestMapSub = DB::table('page_sender_mappings')
+        // latest mapping per PAGE (latest insert by MAX(id)); spec 368d-C1: the company's own mappings (one company: no clause)
+        $latestMapSub = \App\Support\Company::table('page_sender_mappings')
             ->selectRaw('PAGE, MAX(id) as max_id')
             ->groupBy('PAGE');
 

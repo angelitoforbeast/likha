@@ -206,7 +206,7 @@ class SalesDeclarationController extends Controller
         $waybills = $allOrders->pluck('waybill_number')->filter()->unique()->values()->all();
         $addrByWaybill = [];
         if (!empty($waybills)) {
-            $addrByWaybill = Company::scope(DB::table('macro_output'), 'PAGE')
+            $addrByWaybill = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
                 ->whereIn('waybill', $waybills)
                 ->whereNotNull('ADDRESS')
                 ->pluck('ADDRESS', 'waybill')
@@ -396,7 +396,7 @@ class SalesDeclarationController extends Controller
         $addrByWaybill = [];
         $waybills = $allOrders->pluck('waybill_number')->filter()->unique()->values()->all();
         if (!empty($waybills)) {
-            $addrByWaybill = Company::scope(DB::table('macro_output'), 'PAGE')
+            $addrByWaybill = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
                 ->whereIn('waybill', $waybills)
                 ->whereNotNull('ADDRESS')
                 ->pluck('ADDRESS', 'waybill')

@@ -41,7 +41,7 @@ class FillOrderAdIds extends Command
         $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
         $pageCol = DB::getQueryGrammar()->wrap('PAGE');
         // Spec 368b: the orders of the company's pages only; --page of another company is refused.
-        $day = fn () => \App\Support\Company::scope(MacroOutput::query(), 'PAGE')->where('ts_date', '>=', $date)->where('ts_date', '<=', $date . ' 23:59:59')
+        $day = fn () => \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')->where('ts_date', '>=', $date)->where('ts_date', '<=', $date . ' 23:59:59')
             ->whereNotNull('botcake_psid')->where('botcake_psid', '<>', '')->whereRaw(BotcakeCustomerMatcher::EMPTY_AD);
 
         $only = trim((string) $this->option('page'));

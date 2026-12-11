@@ -85,7 +85,7 @@ class SuggestItemCategories extends Command
 
         // Spec 368b: the current company's orders, supply orders and quotes only (one company: the same SQL as before).
         if (Schema::hasTable('macro_output')) {
-            $names = array_merge($names, \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')->where('ts_date', '>=', $since)
+            $names = array_merge($names, \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->where('ts_date', '>=', $since)
                 ->whereNotNull('ITEM_NAME')->distinct()->orderBy('ITEM_NAME')->pluck('ITEM_NAME')->all());
         }
         if (Schema::hasTable('supply_order_items')) {

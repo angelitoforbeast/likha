@@ -33,7 +33,7 @@ class OrderEncodeAddressLineBacktest extends Command
         }
         $limit = max(1, min(1000, (int) $this->option('limit')));
 
-        $rows = \App\Support\Company::scope(MacroOutput::query(), 'PAGE')->where('ts_date', '>=', $from)->where('ts_date', '<=', $to . ' 23:59:59')
+        $rows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')->where('ts_date', '>=', $from)->where('ts_date', '<=', $to . ' 23:59:59')
             ->whereNotNull('all_user_input')->where('all_user_input', '<>', '')->orderBy('id')->limit($limit)->get();
         $this->info(sprintf('model %s, orders %s to %s, limit %d', $writer->model(), $from, $to, $limit));
 

@@ -117,7 +117,7 @@ class OrderEncodeController extends Controller
     private function rows(\Illuminate\Support\Collection $orders): array
     {
         $ids = $orders->pluck('macro_output_id')->filter()->all();
-        $stamps = $ids ? \App\Support\Company::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->pluck('TIMESTAMP', 'id')->all() : [];
+        $stamps = $ids ? \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->pluck('TIMESTAMP', 'id')->all() : [];
 
         return $orders->map(fn (OrderEncode $o) => $this->row($o, $stamps[$o->macro_output_id] ?? null))->all();
     }

@@ -23,7 +23,7 @@ class OrderTallyController extends Controller
 
         $likhaOrders = $likhaQuery->get();
 
-        $macroRaw = Company::scope(DB::table('macro_output'), 'PAGE')->select('TIMESTAMP', 'PAGE')->get();
+        $macroRaw = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->select('TIMESTAMP', 'PAGE')->get();
 
         $macroGrouped = [];
 
@@ -113,7 +113,7 @@ class OrderTallyController extends Controller
 
         $totals = [
             'likha_orders' => Company::scope(DB::table('likha_orders'), 'page_name')->count(),
-            'macro_output' => Company::scope(DB::table('macro_output'), 'PAGE')->count(),
+            'macro_output' => \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->count(),
         ];
 
         $dailyTotal = [
@@ -140,7 +140,7 @@ class OrderTallyController extends Controller
             ->select('date', 'page_name', 'name')
             ->get();
 
-        $rawMacro = Company::scope(DB::table('macro_output'), 'PAGE')
+        $rawMacro = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->select('TIMESTAMP', 'PAGE', 'all_user_input')
             ->get();
 

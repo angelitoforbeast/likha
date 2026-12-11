@@ -39,7 +39,7 @@ class JntStickerController extends Controller
 
         $filterDate = (string)$request->input('filter_date');
 
-        $waybills = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
+        $waybills = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
             ->select('waybill')
             ->whereNotNull('waybill')
             ->whereRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) = ?", [$filterDate])
