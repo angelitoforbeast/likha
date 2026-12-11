@@ -46,14 +46,23 @@ final class PageCompany
     private static function check(?string $co): ?string
     {
         if ($co !== null && Company::isActive($co)) return $co;
-        $key = self::KEY . now('Asia/Manila')->toDateString() . ':' . ($co === null ? self::NO_COMPANY : self::INACTIVE);
+        self::count($co === null ? self::NO_COMPANY : self::INACTIVE);
+
+        return null;
+    }
+
+    /**
+     * Counts one skip of today (NO_COMPANY or INACTIVE). Also used by work that is not a page's, such as a sending broadcast
+     * of an inactive company that waits in the feed (spec 368c merge).
+     */
+    public static function count(string $why): void
+    {
+        $key = self::KEY . now('Asia/Manila')->toDateString() . ':' . $why;
         try {
             Cache::add($key, 0, now()->addDays(3));
             Cache::increment($key);
         } catch (\Throwable $e) {
             report($e); // a count never stops the skip
         }
-
-        return null;
     }
 }

@@ -396,8 +396,10 @@ Schedule::command('stock:warm --closed-days=7')
 // PER-COMPANY COMMANDS (spec 368c D7). Slices 3 and 4 list here the commands they make per company; each line is the
 // command (with its options) and the same schedule as its entry above.
 //   #13 (slice 3): order-encode:compare, order-encode:compare-final, order-encode:forbeast-resume,
-//                  order-encode:notes-build (needs --company: address notes per company, D4/#17)
+//                  order-encode:notes-build (address notes per company, D4/#17)
+//   368c-5 (slice 3): telesms:orders-resume (its pause and probe are per company)
 //   #13 (slice 4): jnt:track-sync-auto
+//   night:astra-tick: also scheduled while the company has a waiting or running Astra step (as the base entry)
 // ============================================================================================================
 \App\Support\Company::forEachActive(function (string $company) {
     if ($company === \App\Support\Company::default()) return;
@@ -422,7 +424,16 @@ Schedule::command('stock:warm --closed-days=7')
             }
         }
     }
-    if ($night['night_astra_enabled']) $each('night:astra-tick', fn ($e) => $e->timezone('Asia/Manila')->everyMinute()->withoutOverlapping(5));
+    // Spec 368c #6: like the base entry, a waiting or running Astra step keeps the tick on with the switch off. The loop
+    // runs inside Company::runAs, so NightRunStep (a company model) reads this company's steps.
+    $astraActive = false;
+    try {
+        if (!$night['night_astra_enabled'] && Schema::hasTable('night_run_steps')) {
+            $astraActive = NightRunStep::where('kind', 'astra')->whereIn('state', ['waiting', 'running'])->exists();
+        }
+    } catch (\Throwable $e) {
+    }
+    if ($night['night_astra_enabled'] || $astraActive) $each('night:astra-tick', fn ($e) => $e->timezone('Asia/Manila')->everyMinute()->withoutOverlapping(5));
 
     $each('supply:refresh-primary-items --last=14', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('03:50')->withoutOverlapping());
     $each('chatbot:ai-load', fn ($e) => $e->everyMinute()->withoutOverlapping(5)->runInBackground());
@@ -444,5 +455,6 @@ Schedule::command('stock:warm --closed-days=7')
     $each('order-encode:compare-final', fn ($e) => $e->everyFifteenMinutes()->withoutOverlapping(30));
     $each('order-encode:forbeast-resume', fn ($e) => $e->everyFiveMinutes()->withoutOverlapping(10));
     $each('order-encode:notes-build --days=3', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('05:30')->withoutOverlapping(60));
+    $each('telesms:orders-resume', fn ($e) => $e->everyFiveMinutes()->withoutOverlapping(10));
     // ---- end of the per-company commands ----
 });

@@ -51,7 +51,8 @@ class PageSettingController extends Controller
 
     /**
      * Spec 368c: a per-page action on another company's page is 404 (Company::ensurePage). The "for all pages" row is the
-     * company's own allPage() only. $adding: a page with no company yet ("+ Page", its first cells) is allowed; a page of
+     * company's own allPage() only. $adding: a page with no company yet ("+ Page", its first cells) is allowed (with two or
+     * more active companies for the owner only, D9: staff 404); a page of
      * another company is still 404. One company: every page is the server's; nothing is read.
      */
     private function ensurePage(string $page, bool $adding = false): void
@@ -62,7 +63,11 @@ class PageSettingController extends Controller
             if ($key !== mb_strtolower(Company::allPage())) abort(404);
             return;
         }
-        if ($adding && Company::ofPage($page) === null) return;
+        if ($adding && Company::ofPage($page) === null) {
+            // Spec 368c D9 (merge): with two or more active companies a page with no company is the owner's only; staff 404.
+            if (Company::hidesUnowned() && !\App\Support\CompanyNoOwner::isOwner(\Illuminate\Support\Facades\Auth::user())) abort(404);
+            return;
+        }
         Company::ensurePage($page);
     }
 

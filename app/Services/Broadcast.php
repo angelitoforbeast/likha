@@ -507,6 +507,9 @@ class Broadcast
                     $n += $this->feedOne($b);
                 } elseif (Company::isActive($co)) {
                     $n += Company::runAs($co, fn () => $this->feedOne($b));
+                } else {
+                    // Spec 368c merge (D6): it waits, counted as the page skips are (chatbot-company-skips:<date>:inactive_company).
+                    \App\Services\Chatbot\PageCompany::count(\App\Services\Chatbot\PageCompany::INACTIVE);
                 }
             }
         } finally {

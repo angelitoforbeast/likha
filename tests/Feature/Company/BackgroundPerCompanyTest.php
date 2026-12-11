@@ -109,7 +109,8 @@ class BackgroundPerCompanyTest extends CompanyTestCase
         }
         foreach (['incepxion', 'acme'] as $co) {
             $mine = $this->entriesOf($co);
-            foreach (['order-encode:compare', 'order-encode:compare-final', 'order-encode:forbeast-resume', 'order-encode:notes-build --days=3', 'jnt:track-sync-auto'] as $cmd) {
+            foreach (['order-encode:compare', 'order-encode:compare-final', 'order-encode:forbeast-resume', 'order-encode:notes-build --days=3',
+                'jnt:track-sync-auto', 'telesms:orders-resume'] as $cmd) {
                 $this->assertArrayHasKey($cmd . ' --company=' . $co, $mine, $co . ': ' . $cmd);
                 $this->assertSame($base[$cmd], $mine[$cmd . ' --company=' . $co], $co . ': ' . $cmd . ' runs on its base schedule');
             }
@@ -118,9 +119,7 @@ class BackgroundPerCompanyTest extends CompanyTestCase
     }
 
     /** Commands listed in the loop that do not take --company yet: added by the slice that owns them (spec 368c). */
-    private const WAITING_FOR_COMPANY_OPTION = [
-        'order-encode:notes-build' => 'slice 3 (address notes per company, D4/#17)',
-    ];
+    private const WAITING_FOR_COMPANY_OPTION = [];
 
     public function test_D7_every_per_company_command_takes_the_company_option(): void
     {
@@ -132,7 +131,47 @@ class BackgroundPerCompanyTest extends CompanyTestCase
             $this->assertArrayHasKey($name, $all, $name);
             if (!$all[$name]->getDefinition()->hasOption('company')) $missing[] = $name;
         }
-        $this->assertSame(array_keys(self::WAITING_FOR_COMPANY_OPTION), array_values(array_unique($missing)),
+        $this->assertSame(self::WAITING_FOR_COMPANY_OPTION, array_values(array_unique($missing)),
             'a per-company command must accept --company (RunsForCompany); remove it from WAITING_FOR_COMPANY_OPTION once it does');
+    }
+
+    /**
+     * Spec 368c rule "one company changes nothing": with one active company, `schedule:list` and every entry's settings
+     * (expression, time zone, mutex name, overlap, background) equal the base. The fixture was recorded from the
+     * routes/console.php of 6eeed074 (the commit live on both servers) in this same database and at this same time.
+     */
+    public function test_368c_one_company_schedule_list_equals_the_base(): void
+    {
+        $this->assertSame(json_decode((string) file_get_contents(self::SCHEDULE_FIXTURE), true), self::scheduleDump(base_path('routes/console.php')));
+    }
+
+    public function test_368c_one_company_schedule_list_equals_the_base_with_an_inactive_second_company(): void
+    {
+        $this->twoCompanies();
+        ActiveCompanies::onlyDefault();
+        $this->assertSame(json_decode((string) file_get_contents(self::SCHEDULE_FIXTURE), true), self::scheduleDump(base_path('routes/console.php')));
+    }
+
+    public const SCHEDULE_FIXTURE = __DIR__ . '/fixtures/schedule-one-company.json';
+
+    /** @return array{list: list<string>, entries: list<array>} the `schedule:list` lines and each entry's settings, from $file */
+    public static function scheduleDump(string $file): array
+    {
+        \Illuminate\Support\Facades\Date::setTestNow(\Carbon\Carbon::parse('2026-12-11 01:00:00', 'UTC'));
+        \Illuminate\Support\Facades\Schedule::swap($schedule = new Schedule(config('app.schedule_timezone', config('app.timezone'))));
+        require $file;
+        $entries = [];
+        foreach ($schedule->events() as $e) {
+            $entries[] = ['command' => preg_replace('/^.*artisan["\']? /', '', (string) $e->command), 'expression' => $e->expression,
+                'timezone' => (string) ($e->timezone instanceof \DateTimeZone ? $e->timezone->getName() : $e->timezone),
+                'mutex' => $e->mutexName(), 'overlap' => $e->withoutOverlapping, 'expires' => $e->expiresAt,
+                'background' => $e->runInBackground, 'one_server' => $e->onOneServer];
+        }
+        putenv('COLUMNS=220');
+        Artisan::call('schedule:list', ['--timezone' => 'Asia/Manila']);
+        $list = array_values(array_filter(array_map('rtrim', preg_split('/\R/', Artisan::output())), fn ($l) => trim($l) !== ''));
+        putenv('COLUMNS');
+
+        return ['list' => $list, 'entries' => $entries];
     }
 }

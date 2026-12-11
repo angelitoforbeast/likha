@@ -77,7 +77,9 @@ class MacroScreensTest extends SliceBTestCase
         ]);
         \App\Support\Company::flush();
         foreach (['Sender L' => 'WB-L', 'Sender I' => 'WB-I'] as $sender => $wb) {
-            DB::table('from_jnts')->insert(['waybill_number' => $wb, 'sender' => $sender, 'status' => 'Delivered', 'item_name' => 'GLOW', 'province' => 'CEBU', 'city' => 'CEBU CITY', 'barangay' => 'LAHUG']);
+            // Spec 368c amendment 1: a J&T row carries the company that wrote it (host_scope; NULL = the server's own).
+            DB::table('from_jnts')->insert(['waybill_number' => $wb, 'sender' => $sender, 'status' => 'Delivered', 'item_name' => 'GLOW', 'province' => 'CEBU', 'city' => 'CEBU CITY', 'barangay' => 'LAHUG',
+                'host_scope' => $sender === 'Sender I' ? 'incepxion' : null]);
         }
 
         $user = $this->userOf('likha');

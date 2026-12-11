@@ -34,7 +34,8 @@ class ScheduleAndMigrationTest extends SliceS3TestCase
     private function inactiveThird(): void
     {
         DB::table('app_settings')->updateOrInsert(['key' => 'company.third.name'], ['value' => 'Third']);
-        PageSetting::create(['page_name' => self::T, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'third', 'active' => true]);
+        // Written raw: slice 1's tag guard refuses an inactive company's tag on save (data moved in before activation).
+        PageSetting::withoutEvents(fn () => PageSetting::create(['page_name' => self::T, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => 'third', 'active' => true]));
         Company::flush();
     }
 

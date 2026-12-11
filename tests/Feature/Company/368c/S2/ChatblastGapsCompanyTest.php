@@ -11,6 +11,7 @@ use App\Models\ChatblastMessage;
 use App\Models\PageSetting;
 use App\Services\Broadcast;
 use App\Services\Chatblast;
+use App\Services\Chatbot\PageCompany;
 use App\Support\Company;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Artisan;
@@ -167,6 +168,8 @@ class ChatblastGapsCompanyTest extends ChatblastTestCase
         $this->artisan('chatblast:broadcast-feed', ['--loops' => 1])->assertSuccessful();
 
         $this->assertSame([0, 1], [$this->waiting($l), $this->waiting($i)]);
+        // Spec 368c merge: the waiting broadcast is counted as the page skips are.
+        $this->assertSame([PageCompany::NO_COMPANY => 0, PageCompany::INACTIVE => 1], PageCompany::counts());
         $this->assertSame(['likha'], $this->jobs);
     }
 
@@ -201,6 +204,24 @@ class ChatblastGapsCompanyTest extends ChatblastTestCase
         // Its own page, and a new page with no company yet ("+ Page"), are not 404.
         $this->postJson($p . '/send-test', ['page_name' => 'Shop L'])->assertStatus(422); // no Test PSID yet
         $this->postJson($p . '/cell', ['page_name' => 'Shop N', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5501'])->assertOk();
+    }
+
+    public function test_368c_D9_a_page_with_no_company_is_saved_by_the_owner_only(): void
+    {
+        $this->twoCompanies();
+        $p = '/chatblast/page-settings';
+
+        // Staff (here incepxion's CEO, not the server company's owner): a page with no company is 404 on cell and store.
+        $this->signIn('incepxion', 'i@example.test');
+        $this->postJson($p . '/cell', ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5501'])->assertNotFound();
+        $this->post($p, ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5501'])->assertNotFound();
+        $this->assertFalse(PageSetting::where('page_name', 'Shop M')->exists());
+        $this->postJson($p . '/cell', ['page_name' => 'Shop I', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5502'])->assertOk();
+
+        // The owner (a CEO of the server's own company): allowed.
+        $this->signIn('likha', 'l@example.test');
+        $this->postJson($p . '/cell', ['page_name' => 'Shop M', 'provider' => 'botcake', 'key' => 'flow.shipping', 'value' => '5501'])->assertOk();
+        $this->assertTrue(PageSetting::where('page_name', 'Shop M')->exists());
     }
 
     // ---- One company ----
