@@ -101,6 +101,21 @@ class SharedInterfaceTest extends CompanyTestCase
         $this->assertNull(Company::ofPageId('9999'), 'an id not in the page map');
     }
 
+    /** Amendment 368c-1 (slice 4): a J&T table's nullable `company` column works with the 368a host helpers. */
+    public function test_368c_1_a_company_column_reads_and_writes_through_the_host_helpers(): void
+    {
+        $sql = fn ($q) => $q->toSql();
+        $base = DB::table('from_jnts as j');
+        $this->assertSame($sql(DB::table('from_jnts as j')), $sql(Company::scopeHost(clone $base, 'j.company')), 'one company: the SQL as today');
+        $this->assertSame([], Company::hostColumns(null, 'company'), 'one company: inserts as today');
+
+        $this->setActive('incepxion', '1');
+        $this->assertSame(['company' => 'incepxion'], Company::hostColumns('incepxion', 'company'));
+        $this->assertSame([], Company::hostColumns('likha', 'company'), 'the server\'s own company writes NULL');
+        $this->assertStringContainsString('"j"."company" = ?', $sql(Company::scopeHost(clone $base, 'j.company', 'incepxion')));
+        $this->assertStringContainsString('"j"."company" is null', $sql(Company::scopeHost(clone $base, 'j.company', 'likha')));
+    }
+
     public function test_single_is_false_with_two_active_or_with_rows_of_an_inactive_company(): void
     {
         $this->assertTrue(Company::single());

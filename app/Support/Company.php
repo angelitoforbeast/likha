@@ -573,6 +573,12 @@ final class Company
         return array_values(array_unique(array_filter($out, fn ($s) => $s !== '')));
     }
 
+    // ---- Slot for spec 368c amendment 368c-1 (slice 4, J&T waybill tables with a nullable company column) ----
+    // The 368a helpers below already fit it: read with scopeHost($q, 'j.company'), write with hostColumns($co, 'company')
+    // (NULL = the server's own company, so one company writes and reads exactly as today). A J&T-specific method that
+    // slice 4 asks for goes here, after the coordinator forwards it.
+    // ---- end of the slot ----
+
     /** Keeps the rows of $co in a table with a nullable host_scope column (NULL = the server's default company). */
     public static function scopeHost($query, string $column = 'host_scope', ?string $co = null)
     {
