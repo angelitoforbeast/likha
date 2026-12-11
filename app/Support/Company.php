@@ -417,6 +417,7 @@ final class Company
             } catch (\Throwable $e) {
                 try {
                     \Illuminate\Support\Facades\Log::error('COMPANY_RUN_FAILED', ['company' => $slug, 'error' => get_class($e) . ': ' . $e->getMessage()]);
+                    report($e); // the stack trace (spec 368d release review); the loop still goes on
                 } catch (\Throwable) {
                 }
             }

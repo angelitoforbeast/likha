@@ -33,7 +33,7 @@ return new class extends Migration
         if (!Schema::hasTable(self::TABLE) || !Schema::hasColumn(self::TABLE, 'host_scope')) return;
         $this->shortLockWait(function () {
             if (DB::getDriverName() === 'mysql') {
-                DB::statement('ALTER TABLE `' . self::TABLE . '` DROP COLUMN `host_scope`, ALGORITHM=INSTANT');
+                DB::statement('ALTER TABLE `' . DB::getTablePrefix() . self::TABLE . '` DROP COLUMN `host_scope`, ALGORITHM=INSTANT');
             } else {
                 Schema::table(self::TABLE, fn (Blueprint $t) => $t->dropColumn('host_scope'));
             }
@@ -43,7 +43,7 @@ return new class extends Migration
     /** The MySQL statement. Public for its test. */
     public function addSql(): string
     {
-        return 'ALTER TABLE `' . self::TABLE . '` ADD COLUMN `host_scope` VARCHAR(20) NULL, ALGORITHM=INSTANT';
+        return 'ALTER TABLE `' . DB::getTablePrefix() . self::TABLE . '` ADD COLUMN `host_scope` VARCHAR(20) NULL, ALGORITHM=INSTANT';
     }
 
     private function shortLockWait(callable $work): void

@@ -173,6 +173,14 @@ class AmendmentC1Test extends SliceCTestCase
         $this->assertSame("ALTER TABLE `page_jnt_mappings` ADD COLUMN `host_key` VARCHAR(20) AS (COALESCE(`host_scope`, '')) VIRTUAL, ALGORITHM=INSTANT", $m->addHostKeySql());
         $this->assertSame('ALTER TABLE `page_jnt_mappings` DROP INDEX `page_jnt_mappings_page_unique`, ADD UNIQUE `page_jnt_mappings_page_company_unique` (`page`, `host_key`), ALGORITHM=INPLACE, LOCK=NONE', $m->swapUniqueSql());
 
+        // Spec 368d release review: on MySQL down() is explicit online statements (never a table copy), in this order.
+        $this->assertSame([
+            'ALTER TABLE `page_jnt_mappings` DROP INDEX `page_jnt_mappings_page_company_unique`, ADD UNIQUE `page_jnt_mappings_page_unique` (`page`), ALGORITHM=INPLACE, LOCK=NONE',
+            'ALTER TABLE `page_jnt_mappings` DROP COLUMN `host_key`, ALGORITHM=INPLACE, LOCK=NONE',
+            'ALTER TABLE `page_sender_mappings` DROP COLUMN `host_scope`, ALGORITHM=INPLACE, LOCK=NONE',
+            'ALTER TABLE `page_jnt_mappings` DROP COLUMN `host_scope`, ALGORITHM=INPLACE, LOCK=NONE',
+        ], $m->downSql());
+
         $m->up(); // done already: nothing
         $m->down();
         $this->assertFalse(Schema::hasColumn('page_jnt_mappings', 'host_scope'));

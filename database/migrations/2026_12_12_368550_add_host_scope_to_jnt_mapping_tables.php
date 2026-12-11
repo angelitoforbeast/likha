@@ -57,6 +57,15 @@ return new class extends Migration
 
     public function down(): void
     {
+        // MySQL: explicit online statements, so a rollback never copies the table (one statement per change, as up()).
+        // Restoring UNIQUE(page) fails if two companies already map the same page name: rows to sort out by hand first.
+        if ($this->mysql()) {
+            $this->shortLockWait(function () {
+                foreach ($this->downSql() as $sql) DB::statement($sql);
+            });
+
+            return;
+        }
         $this->shortLockWait(function () {
             if (Schema::hasTable(self::ACCOUNT)) {
                 if ($this->hasIndex(self::ACCOUNT, self::NEW_UNIQUE)) {
@@ -73,20 +82,48 @@ return new class extends Migration
         });
     }
 
+    /**
+     * The MySQL statements of down(), each only when its object is there: the new unique back to UNIQUE(page), then the
+     * virtual host_key, then host_scope on both tables. Every one ALGORITHM=INPLACE, LOCK=NONE. Public for its test.
+     *
+     * @return list<string>
+     */
+    public function downSql(): array
+    {
+        $p = DB::getTablePrefix();
+        $out = [];
+        if (Schema::hasTable(self::ACCOUNT)) {
+            if ($this->hasIndex(self::ACCOUNT, self::NEW_UNIQUE)) {
+                $out[] = 'ALTER TABLE `' . $p . self::ACCOUNT . '` DROP INDEX `' . self::NEW_UNIQUE . '`, ADD UNIQUE `' . self::OLD_UNIQUE
+                    . '` (`page`), ALGORITHM=INPLACE, LOCK=NONE';
+            }
+            if (Schema::hasColumn(self::ACCOUNT, 'host_key')) {
+                $out[] = 'ALTER TABLE `' . $p . self::ACCOUNT . '` DROP COLUMN `host_key`, ALGORITHM=INPLACE, LOCK=NONE';
+            }
+        }
+        foreach ([self::SENDER, self::ACCOUNT] as $t) {
+            if (Schema::hasTable($t) && Schema::hasColumn($t, 'host_scope')) {
+                $out[] = 'ALTER TABLE `' . $p . $t . '` DROP COLUMN `host_scope`, ALGORITHM=INPLACE, LOCK=NONE';
+            }
+        }
+
+        return $out;
+    }
+
     /** The MySQL statements. Public for their test. */
     public function addHostScopeSql(string $table): string
     {
-        return 'ALTER TABLE `' . $table . '` ADD COLUMN `host_scope` VARCHAR(20) NULL, ALGORITHM=INSTANT';
+        return 'ALTER TABLE `' . DB::getTablePrefix() . $table . '` ADD COLUMN `host_scope` VARCHAR(20) NULL, ALGORITHM=INSTANT';
     }
 
     public function addHostKeySql(): string
     {
-        return 'ALTER TABLE `' . self::ACCOUNT . "` ADD COLUMN `host_key` VARCHAR(20) AS (COALESCE(`host_scope`, '')) VIRTUAL, ALGORITHM=INSTANT";
+        return 'ALTER TABLE `' . DB::getTablePrefix() . self::ACCOUNT . "` ADD COLUMN `host_key` VARCHAR(20) AS (COALESCE(`host_scope`, '')) VIRTUAL, ALGORITHM=INSTANT";
     }
 
     public function swapUniqueSql(?string $drop = self::OLD_UNIQUE): string
     {
-        return 'ALTER TABLE `' . self::ACCOUNT . '` ' . ($drop !== null ? 'DROP INDEX `' . $drop . '`, ' : '')
+        return 'ALTER TABLE `' . DB::getTablePrefix() . self::ACCOUNT . '` ' . ($drop !== null ? 'DROP INDEX `' . $drop . '`, ' : '')
             . 'ADD UNIQUE `' . self::NEW_UNIQUE . '` (`page`, `host_key`), ALGORITHM=INPLACE, LOCK=NONE';
     }
 
