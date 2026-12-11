@@ -48,12 +48,14 @@ class ReportScreensTest extends SliceBTestCase
 
     public function test_S_368b_1_night_rows_show_only_the_users_company(): void
     {
-        $step = DB::table('night_run_steps')->insertGetId(['night_date' => '2026-12-11', 'kind' => 'astra', 'state' => 'finished', 'trigger' => 'schedule']);
+        // Spec 368c (#6): a night step belongs to one company (host_scope); its rows are still filtered by page.
+        $step = DB::table('night_run_steps')->insertGetId(['night_date' => '2026-12-11', 'kind' => 'astra', 'state' => 'finished', 'trigger' => 'schedule', 'host_scope' => 'incepxion']);
         foreach ([$this->order(self::L), $this->order(self::I)] as $id) {
             DB::table('night_astra_rows')->insert(['step_id' => $step, 'macro_output_id' => $id, 'state' => 'done']);
         }
         $rows = $this->actingAs($this->userOf('incepxion'))->getJson("/encoder/checker_1/ai-checker/night/{$step}/rows")->assertOk()->json('rows');
         $this->assertSame([self::I], array_column($rows, 'page'));
+        $this->actingAs($this->userOf('likha'))->getJson("/encoder/checker_1/ai-checker/night/{$step}/rows")->assertNotFound();
     }
 
     public function test_S_368b_3_night_settings_are_saved_for_the_users_company(): void

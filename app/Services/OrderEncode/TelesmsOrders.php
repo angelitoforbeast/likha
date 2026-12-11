@@ -585,6 +585,8 @@ class TelesmsOrders
     public static function stats(int $days = 14): array
     {
         $rows = DB::table(self::TABLE)->where('ts_date', '>=', now()->subDays(max(1, $days) - 1)->toDateString())
+            // Spec 368c (#18): the sends of the user's company's orders, as problems() (one company on the server: no extra SQL).
+            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('macro_output_id', \App\Support\Company::scope(DB::table('macro_output')->select('id'), 'PAGE')))
             ->groupBy('ts_date', 'state')->orderByDesc('ts_date')->get(['ts_date', 'state', DB::raw('COUNT(*) as n')]);
         $out = [];
         foreach ($rows as $r) {

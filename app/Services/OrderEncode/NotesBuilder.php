@@ -4,6 +4,7 @@ namespace App\Services\OrderEncode;
 
 use App\Models\AddressNote;
 use App\Models\OrderEncode;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -16,6 +17,9 @@ use Illuminate\Support\Facades\Schema;
  *
  * Ligtas ulitin: bawat order ay isang beses lang nabibilang sa note (ang ledger ng note), kaya ang --days=3 araw-araw at ang
  * --days=60 ay hindi nagdodoble. Ang note na may reviewed_at ay hindi ginagalaw ang status at ang sagot.
+ *
+ * Spec 368c (D4): the notes are per company. A build reads only the current company's orders (order-encode:notes-build
+ * --company) and writes that company's notes (AddressNote keeps to the current company).
  */
 class NotesBuilder
 {
@@ -47,7 +51,8 @@ class NotesBuilder
 
         $byKey = [];
         foreach (array_chunk(array_keys($flags), self::CHUNK) as $ids) {
-            foreach (DB::table('macro_output')->whereIn('id', $ids)->get(['id', 'PROVINCE', 'CITY', 'BARANGAY', 'extracted_details', 'CXD']) as $row) {
+            // Spec 368c (D4): only the orders of the company the notes are built for (--company).
+            foreach (Company::scope(DB::table('macro_output'), 'PAGE')->whereIn('id', $ids)->get(['id', 'PROVINCE', 'CITY', 'BARANGAY', 'extracted_details', 'CXD']) as $row) {
                 $parts = $this->written($row);
                 $key = Written::key($parts);
                 if (Written::isEmptyKey($key)) {
@@ -84,7 +89,7 @@ class NotesBuilder
         $found = [];
         $grammar = DB::getQueryGrammar();
         $col = $grammar->wrap('HISTORICAL LOGS');
-        $q = DB::table('macro_output')->whereNotNull('HISTORICAL LOGS');
+        $q = Company::scope(DB::table('macro_output'), 'PAGE')->whereNotNull('HISTORICAL LOGS'); // spec 368c: the company's orders
         if (Schema::hasColumn('macro_output', 'ts_date')) $q->where('ts_date', '>=', $since->copy()->subDays(self::PAD_DAYS)->toDateString());
         $q->where(function ($w) use ($col) {
             foreach (self::FIELDS as $f) $w->orWhereRaw($col . ' LIKE ?', ['%|' . $f . '|%']);
@@ -116,6 +121,8 @@ class NotesBuilder
         if (!Schema::hasTable('ai_checker_logs')) return [];
 
         return DB::table('ai_checker_logs')->where('outcome', 'fixed')->where('created_at', '>=', $since)->whereNotNull('macro_output_id')
+            // Spec 368c: with two or more companies, only the fixes of this company's orders (one company: the SQL of before).
+            ->when(!Company::single(), fn ($q) => $q->whereIn('macro_output_id', Company::scope(DB::table('macro_output')->select('id'), 'PAGE')))
             ->distinct()->pluck('macro_output_id')->mapWithKeys(fn ($id) => [(int) $id => true])->all();
     }
 
@@ -124,7 +131,7 @@ class NotesBuilder
     {
         if (!Schema::hasTable('from_jnts')) return [];
 
-        $q = DB::table('macro_output')->whereNotNull('waybill')->whereExists(function ($e) use ($since) {
+        $q = Company::scope(DB::table('macro_output'), 'PAGE')->whereNotNull('waybill')->whereExists(function ($e) use ($since) {
             $e->select(DB::raw(1))->from('from_jnts')->whereColumn('from_jnts.waybill_number', 'macro_output.waybill')->where('from_jnts.status', 'Delivered');
             if (Schema::hasColumn('from_jnts', 'updated_at')) $e->where('from_jnts.updated_at', '>=', $since);
         });

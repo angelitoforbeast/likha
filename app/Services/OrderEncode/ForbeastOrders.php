@@ -65,10 +65,15 @@ class ForbeastOrders
         return max(1, (int) config('order_encode.forbeast.pause_minutes', 15));
     }
 
-    /** Ang tanda na tinanggihan ng gateway ang site key (401/403): habang naroon, walang tawag sa gateway na iyon. */
+    /**
+     * Ang tanda na tinanggihan ng gateway ang site key (401/403): habang naroon, walang tawag sa gateway na iyon.
+     * Spec 368c (#13): per company, since each company sends with its own site key: a refused key pauses only that
+     * company's sends (sent as the order's page company; probed by forbeast-resume --company). The server's company keeps
+     * today's key name.
+     */
     public static function pauseKey(string $gateway): string
     {
-        return 'forbeast-orders:paused:' . $gateway;
+        return 'forbeast-orders:paused:' . $gateway . \App\Support\Company::cacheSuffix();
     }
 
     /** Ang pangalan ng site sa ref: ang config, o ang company (spec 368: $co, ang company ng page ng order). */

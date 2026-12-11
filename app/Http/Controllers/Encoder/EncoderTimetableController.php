@@ -278,7 +278,8 @@ class EncoderTimetableController extends Controller
         }
 
         $out = [];
-        $logs = DB::table('downloaded_macro_output_logs')->whereIn('timestamp', $dates)
+        // Spec 368c (#28): the downloads of the user's company (the log stores it; one company on the server: the SQL of before).
+        $logs = \App\Support\Company::table('downloaded_macro_output_logs')->whereIn('timestamp', $dates)
             ->orderBy('downloaded_at')->get(['timestamp', 'page', 'downloaded_by', 'downloaded_at']);
         foreach ($logs as $l) {
             $out[(string) $l->timestamp] = ['at' => $l->downloaded_at, 'by' => $l->downloaded_by, 'page' => $l->page];

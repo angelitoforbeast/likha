@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Schema;
  */
 class OrderEncodeNotesBuild extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368c: --company; that company's orders and address notes
+
     protected $signature = 'order-encode:notes-build {--days=60 : how many days back to read}';
     protected $description = 'Build the address notes (what staff, Astra and J&T delivery taught us) from macro_output';
 

@@ -554,7 +554,8 @@ class NightAstraRun
                     'updated_at' => now(),
                 ] + ($waitOver
                     ? ['state' => 'did_not_run', 'reason' => 'Did not run: ' . $condition['reason'], 'finished_at' => now()]
-                    : ['state' => 'waiting', 'reason' => 'Waiting: ' . $condition['reason'], 'finished_at' => null]));
+                    : ['state' => 'waiting', 'reason' => 'Waiting: ' . $condition['reason'], 'finished_at' => null])
+                    + \App\Support\Company::hostColumns()); // spec 368c: the step of the company this tick runs for
             }
         }
     }
@@ -567,7 +568,8 @@ class NightAstraRun
     {
         $values = ['state' => $state, 'reason' => $reason, 'trigger' => $trigger, 'updated_at' => now()] + $extra;
 
-        $won = NightRunStep::insertOrIgnore(['night_date' => $nightDate, 'kind' => self::KIND, 'created_at' => now()] + $values)
+        // Spec 368c: the step of the current company (insertOrIgnore skips the model's creating hook).
+        $won = NightRunStep::insertOrIgnore(['night_date' => $nightDate, 'kind' => self::KIND, 'created_at' => now()] + $values + \App\Support\Company::hostColumns())
             ?: NightRunStep::where('night_date', $nightDate)->where('kind', self::KIND)->where('state', 'waiting')->update($values);
 
         return $won ? (int) NightRunStep::where('night_date', $nightDate)->where('kind', self::KIND)->value('id') : null;

@@ -22,6 +22,8 @@ use Illuminate\Support\Str;
  */
 class AstraReplayAddressRules extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368c: --company; a night step of that company
+
     protected $signature   = 'astra:replay-address-rules {--night= : Night date, YYYY-MM-DD} {--step= : Night step id}';
     protected $description = 'Read-only: replay a night\'s stored Astra answers through the new address rules';
 
@@ -73,7 +75,8 @@ class AstraReplayAddressRules extends Command
         $id    = $this->option('step');
         if (($night === null) === ($id === null)) return null;
 
-        $q = DB::table('night_run_steps')->where('kind', 'astra');
+        // Spec 368c: a step of the company it runs for (--company); one company on the server: the same SQL as before.
+        $q = \App\Support\Company::table('night_run_steps')->where('kind', 'astra');
         if ($night !== null) {
             if (!is_string($night) || preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $night, $m) !== 1 || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) return null;
             $q->whereDate('night_date', $night);
