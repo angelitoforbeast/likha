@@ -232,7 +232,8 @@ class AdPages
      * the last $days days that are not in its page list, with their rows and spend, most spend first. Rows saved before
      * page ids were stored (NULL page id, a real name) are not counted; a row saved without any page id is. Read one day
      * at a time (the day-first unique key of ads_manager_reports).
-     * @return list<array{page_id: ?string, page_name: string, rows: int, spend: float}>
+     * @return list<array{page_id: ?string, page_name: string, rows: int, spend: float, last_day: string}> (last_day: the newest
+     *   day with a row, for the Pages without a page ID screen)
      */
     public static function missingPages(?string $co = null, int $days = self::RENAME_DAYS): array
     {
@@ -252,9 +253,10 @@ class AdPages
                 $page = $r->page_id === null ? null : (string) $r->page_id;
                 if ($page !== null && isset($list[$page])) continue;
                 $key = $page ?? '';
-                $out[$key] ??= ['page_id' => $page, 'page_name' => (string) $r->page_name, 'rows' => 0, 'spend' => 0.0];
+                $out[$key] ??= ['page_id' => $page, 'page_name' => (string) $r->page_name, 'rows' => 0, 'spend' => 0.0, 'last_day' => ''];
                 $out[$key]['rows'] += (int) $r->n;
                 $out[$key]['spend'] = round($out[$key]['spend'] + (float) $r->spend, 2);
+                $out[$key]['last_day'] = $d->toDateString(); // days are read oldest first
             }
         }
         usort($out, fn ($a, $b) => $b['spend'] <=> $a['spend']);

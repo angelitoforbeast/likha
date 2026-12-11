@@ -283,8 +283,8 @@ class AdPagesUploadTest extends MetaAdsTestCase
             'page_name' => 'Before page ids', 'amount_spent_php' => 7, 'created_at' => now(), 'updated_at' => now()]); // NULL page id, a real name
 
         $this->assertSame([
-            ['page_id' => 'p9', 'page_name' => 'Page p9', 'rows' => 2, 'spend' => 200.0],
-            ['page_id' => null, 'page_name' => AdPages::NO_PAGE_ID_NAME, 'rows' => 1, 'spend' => 100.0],
+            ['page_id' => 'p9', 'page_name' => 'Page p9', 'rows' => 2, 'spend' => 200.0, 'last_day' => '2026-10-20'],
+            ['page_id' => null, 'page_name' => AdPages::NO_PAGE_ID_NAME, 'rows' => 1, 'spend' => 100.0, 'last_day' => '2026-10-20'],
         ], AdPages::missingPages());
 
         $this->pageSetting('Page Nine', 'p9');
