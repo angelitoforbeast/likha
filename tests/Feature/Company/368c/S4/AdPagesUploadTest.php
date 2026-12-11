@@ -275,10 +275,27 @@ class AdPagesUploadTest extends MetaAdsTestCase
         $this->assertSame(['a1' => 'Page Nine', 'a2' => 'Page p9'], DB::table('ads_manager_reports')->orderBy('ad_id')->pluck('page_name', 'ad_id')->all());
     }
 
-    public function test_S4_one_company_the_rename_adds_no_company_sql(): void
+    public function test_S3_the_missing_pages_of_the_last_60_days_for_the_owner_page(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-10-25 10:00', 'Asia/Manila'));
+        $this->upload([['a1', 'Page P1', 'p1'], ['a2', 'Juan Dela Cruz', ''], ['a3', 'Other Page', 'p9'], ['a4', 'Other Page', 'p9']]);
+        DB::table('ads_manager_reports')->insert(['day' => '2026-10-19', 'ad_id' => 'old', 'campaign_id' => 'c', 'ad_set_id' => 'as',
+            'page_name' => 'Before page ids', 'amount_spent_php' => 7, 'created_at' => now(), 'updated_at' => now()]); // NULL page id, a real name
+
+        $this->assertSame([
+            ['page_id' => 'p9', 'page_name' => 'Page p9', 'rows' => 2, 'spend' => 200.0],
+            ['page_id' => null, 'page_name' => AdPages::NO_PAGE_ID_NAME, 'rows' => 1, 'spend' => 100.0],
+        ], AdPages::missingPages());
+
+        $this->pageSetting('Page Nine', 'p9');
+        BotcakeChat::forgetPageMap();
+        AdPages::renameListed();
+        $this->assertSame([null], array_column(AdPages::missingPages(), 'page_id'), 'listed until the page is added');
+    }
+    public function test_S4_one_company_the_rename_and_the_missing_pages_add_no_company_sql(): void
     {
         $this->pageSetting('Page Nine', 'p9');
-        $sql = $this->sqlOf(fn () => AdPages::renameListed());
+        $sql = $this->sqlOf(fn () => [AdPages::renameListed(), AdPages::missingPages()]);
         $this->assertNoCompanySql($sql);
     }
 

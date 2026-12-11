@@ -228,6 +228,40 @@ class AdPages
     }
 
     /**
+     * Amendment 4, for the owner's "No company" page (slice 1) and the ads screens: the pages of the company's ad rows of
+     * the last $days days that are not in its page list, with their rows and spend, most spend first. Rows saved before
+     * page ids were stored (NULL page id, a real name) are not counted; a row saved without any page id is. Read one day
+     * at a time (the day-first unique key of ads_manager_reports).
+     * @return list<array{page_id: ?string, page_name: string, rows: int, spend: float}>
+     */
+    public static function missingPages(?string $co = null, int $days = self::RENAME_DAYS): array
+    {
+        $co ??= Company::current();
+        if (!self::has('ads_manager_reports', 'page_id')) return [];
+        $list = self::pageList($co);
+        $host = !Company::single() && self::has('ads_manager_reports', 'host_scope');
+        $out = [];
+        $today = now('Asia/Manila')->startOfDay();
+        for ($d = $today->copy()->subDays($days); $d->lte($today); $d->addDay()) {
+            $q = DB::table('ads_manager_reports')->where('day', $d->toDateString())
+                ->where(fn ($w) => $w->whereNotNull('page_id')->orWhere('page_name', self::NO_PAGE_ID_NAME))
+                ->groupBy('page_id', 'page_name')
+                ->selectRaw('page_id, page_name, COUNT(*) AS n, COALESCE(SUM(amount_spent_php), 0) AS spend');
+            if ($host) Company::scopeHost($q, 'host_scope', $co);
+            foreach ($q->get() as $r) {
+                $page = $r->page_id === null ? null : (string) $r->page_id;
+                if ($page !== null && isset($list[$page])) continue;
+                $key = $page ?? '';
+                $out[$key] ??= ['page_id' => $page, 'page_name' => (string) $r->page_name, 'rows' => 0, 'spend' => 0.0];
+                $out[$key]['rows'] += (int) $r->n;
+                $out[$key]['spend'] = round($out[$key]['spend'] + (float) $r->spend, 2);
+            }
+        }
+        usort($out, fn ($a, $b) => $b['spend'] <=> $a['spend']);
+
+        return $out;
+    }
+    /**
      * Amendment 4: after a page is added to the company's page list, the company's rows of its page id from the last 60
      * days take the list's name (ads_manager_reports, and the ad_catalog / ad_campaign_creatives rows of those ads). Only
      * the page ids that were not in the list at the last rename (a cache key per company; all of them the first time),
