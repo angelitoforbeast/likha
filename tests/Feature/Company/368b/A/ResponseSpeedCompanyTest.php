@@ -84,6 +84,22 @@ class ResponseSpeedCompanyTest extends ChatblastTestCase
         $this->assertTrue(Company::as('incepxion', fn () => app(ResponseSpeed::class)->stored(ResponseSpeed::filters([]))) === null);
     }
 
+    /** Spec 368c merge of 370 (c1b8a67e): with one company the stored days are under 370's keys, unchanged. */
+    public function test_368c_one_company_the_speed_keys_are_370s(): void
+    {
+        config(['company.rows' => false]);
+        Company::flush();
+        $this->assertTrue(Company::single());
+        $this->assertSame(['response-speed:v7:', 'response-speed-day:v2:', 'response-speed-not-sent:v3:', 'response-speed-seq:v3:'],
+            [ResponseSpeed::PAGE_KEY, ResponseSpeed::DAY_KEY, ResponseSpeed::NOT_SENT_KEY, ResponseSpeed::SEQUENCES_KEY]);
+        Cache::flush();
+        app(ResponseSpeed::class)->buildDay('2026-10-20');
+
+        $this->assertTrue(Cache::has('response-speed-day:v2:2026-10-20'));
+        $this->assertTrue(Cache::has('response-speed:v7:2026-10-20:'));
+        $this->assertTrue(Cache::has('response-speed-not-sent:v3:2026-10-20:'));
+    }
+
     public function test_S_368b_4_one_company_builds_every_page_with_todays_sql_and_keys(): void
     {
         DB::enableQueryLog();
