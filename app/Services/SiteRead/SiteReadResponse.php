@@ -13,7 +13,7 @@ final class SiteReadResponse
     public const MAX_BYTES = 1048576;
     public const FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR;
     public const STATUS = [
-        'refused' => 401, 'actor' => 403, 'not_enabled' => 404, 'method' => 405, 'body' => 413, 'filters' => 422,
+        'refused' => 401, 'actor' => 403, 'not_enabled' => 404, 'company' => 404, 'method' => 405, 'body' => 413, 'filters' => 422,
         'slow_down' => 429, 'unavailable' => 503, 'too_slow' => 503, 'too_large' => 503,
     ];
 

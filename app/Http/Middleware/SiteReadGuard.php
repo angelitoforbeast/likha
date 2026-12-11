@@ -101,15 +101,50 @@ class SiteReadGuard
             return SiteReadResponse::error('unavailable');
         }
 
+        // Spec 368d B7 (#26): a read names its company: the signed `company` parameter, else the company of its Page list,
+        // else the site's company (SiteIdentity). It runs as that company when the company is active on this site, else
+        // 404 `company`. With one company on the server (single()) and no `company` parameter nothing changes: the read
+        // runs as the server's own company, as before.
+        [$co, $params] = self::companyOf($site, $params);
+        if ($co === null) return $this->refuse('company', $route, $ipHits <= self::LOG_REFUSALS_PER_IP, $pageCount);
+        $one = Company::single();
+        if (!$one) $site = $co;
         $request->attributes->add(['site_read' => ['site' => $site, 'gateway' => $gateway, 'actor' => $actor, 'key' => $k, 'params' => $params, 'scope' => $scope]]);
-        // Spec 368c (#26): a signed read has no user, so it reads as the site's company (its pages, keys and settings), not
-        // as whatever company the process holds. With one company on the server (single()) nothing changes: the read runs
-        // as the server's own company, as before.
-        $response = !Company::single() && Company::valid($site) ? Company::as($site, fn () => $next($request)) : $next($request);
+        $response = !$one ? Company::runAs($co, fn () => $next($request)) : $next($request);
         Log::info('site read', ['site' => $site, 'gateway' => $gateway, 'actor' => $actor, 'route' => $route, 'status' => $response->getStatusCode(),
             'ms' => (int) round((hrtime(true) - $started) / 1e6), 'pages' => $pageCount]);
 
         return $response;
+    }
+
+    /**
+     * Spec 368d B7: the company a signed read runs as, and the parameters without `company` (the reads never see it).
+     * - `company` (signed): that company, when it is active on this site; else null (404).
+     * - One company on the server: the site's company, as before (no query).
+     * - A Page list: the one active company of every page id of the list; ids of two companies, or of no company (D9), null.
+     * - Neither: the site's company when it is active, else null.
+     *
+     * @param array<string, string> $params
+     * @return array{0: ?string, 1: array<string, string>}
+     */
+    public static function companyOf(string $site, array $params): array
+    {
+        if (array_key_exists('company', $params)) {
+            $named = mb_strtolower(trim((string) $params['company']));
+            unset($params['company']);
+
+            return [$named !== '' && Company::valid($named) && Company::isActive($named) ? $named : null, $params];
+        }
+        if (Company::single()) return [$site, $params];
+        if (array_key_exists('pages', $params)) {
+            $ids = PageList::parse($params['pages']);
+            if ($ids === null) return [$site, $params]; // malformed: the read answers 422 before anything is read
+            $cos = array_values(array_unique(array_map(fn (string $id) => (string) Company::ofPageId($id), $ids)));
+
+            return [count($cos) === 1 && $cos[0] !== '' && Company::isActive($cos[0]) ? $cos[0] : null, $params];
+        }
+
+        return [Company::valid($site) && Company::isActive($site) ? $site : null, $params];
     }
 
     /**

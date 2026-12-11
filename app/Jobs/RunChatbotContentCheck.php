@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Jobs\Concerns\RestoresMissingDefaults;
+use App\Services\Chatbot\PageCompany;
 use App\Services\Chatbot\PageContentCheck;
 use App\Services\PageSettings;
 use Illuminate\Bus\Queueable;
@@ -41,10 +42,12 @@ class RunChatbotContentCheck implements ShouldQueue, ShouldBeUnique
     {
         $started = microtime(true);
         $pages = $this->page !== null ? [$this->page] : $settings->pagesWith('botcake', ['page_id', 'token']);
-        foreach ($pages as $page) {
+        // Spec 368d B2: each page is checked as its company; a page with no company (D9) or of an inactive company (D6) is
+        // skipped and counted (PageCompany). One company: every page, as today.
+        foreach (PageCompany::each($pages) as $page => $co) {
             if (microtime(true) - $started > self::BUDGET_SECONDS) break;
             try {
-                $check->run($page, true);
+                PageCompany::run($co, fn () => $check->run((string) $page, true));
             } catch (Throwable $e) {
                 report($e);
             }

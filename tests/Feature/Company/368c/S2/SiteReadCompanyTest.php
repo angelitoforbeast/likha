@@ -18,6 +18,8 @@ class SiteReadCompanyTest extends SiteReadTestCase
     {
         config(['company.default' => 'likha', 'company.rows' => true]);
         Artisan::call('migrate', ['--path' => ['database/migrations/2026_12_10_368000_seed_company_rows.php']]);
+        Company::flush();
+        \Tests\Feature\Company\ActiveCompanies::activate('incepxion'); // spec 368d B7: a read runs only as an active company
         foreach (['Shop L' => 'likha', 'Shop I' => 'incepxion'] as $page => $co) {
             DB::table('page_settings')->insert(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co,
                 'is_secret' => false, 'active' => true, 'created_at' => now(), 'updated_at' => now()]);

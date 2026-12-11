@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\BotcakeCustomerSync;
+use App\Services\Chatbot\PageCompany;
 use App\Services\PageSettings;
 use Illuminate\Console\Command;
 
@@ -65,6 +66,14 @@ class SyncBotcakeCustomers extends Command
             }
         }
 
+        // Spec 368d B2: each page runs as its company; a page with no company (D9) or of an inactive company (D6) is
+        // skipped and counted (PageCompany). One company: every page, as today.
+        $companies = PageCompany::each($pages);
+        foreach ($pages as $p) {
+            if (!isset($companies[$p])) $this->line('Skipped ' . $p . ': ' . PageCompany::skipReason($p));
+        }
+        $pages = array_values(array_filter($pages, fn ($p) => isset($companies[$p])));
+
         // Kapag pinatay ang run (SIGTERM / SIGINT) habang hawak nito ang lock ng page, bitawan ito para hindi ma-"Skipped"
         // ang susunod na run. Hindi ginagalaw ang lock ng ibang proseso. Walang pcntl (hal. Windows): ang TTL ang sasalo.
         $holding = null;
@@ -75,11 +84,11 @@ class SyncBotcakeCustomers extends Command
             });
         }
 
-        $hold = function (string $page, callable $fn) use ($sync, &$holding) {
-            return $sync->withLock($page, function () use ($page, $fn, &$holding) {
+        $hold = function (string $page, callable $fn) use ($sync, &$holding, $companies) {
+            return $sync->withLock($page, function () use ($page, $fn, &$holding, $companies) {
                 $holding = $page;
                 try {
-                    return $fn();
+                    return PageCompany::run($companies[$page], $fn);
                 } finally {
                     $holding = null;
                 }

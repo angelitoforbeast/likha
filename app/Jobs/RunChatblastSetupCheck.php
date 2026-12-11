@@ -31,26 +31,34 @@ class RunChatblastSetupCheck implements ShouldQueue
         $this->onQueue('default');
     }
 
+    /** Spec 368d B2: each company's run has its own progress (the server's company keeps today's key). */
+    public static function progressKey(): string
+    {
+        return self::PROGRESS . \App\Support\Company::cacheSuffix();
+    }
+
     /** Itala na naka-queue (bago pa tumakbo), para makita agad sa page. */
     public static function queued(?int $by): void
     {
-        Cache::put(self::PROGRESS, ['status' => 'queued', 'total' => null, 'done' => 0, 'x' => 0, 'failed' => 0, 'by' => $by,
+        Cache::put(self::progressKey(), ['status' => 'queued', 'total' => null, 'done' => 0, 'x' => 0, 'failed' => 0, 'by' => $by,
             'queued_at' => now()->toIso8601String(), 'finished_at' => null], now()->addDay());
     }
 
     public static function progress(): ?array
     {
-        $p = Cache::get(self::PROGRESS);
+        $p = Cache::get(self::progressKey());
 
         return is_array($p) ? $p : null;
     }
 
     public function handle(PageSettings $settings, BotcakePageSetup $setup): void
     {
-        $pages = $settings->pagesWith('botcake', ['page_id', 'token']);
+        // Spec 368d B2: the pages of the company that pressed "Check all" (the job runs as it), with its setup names.
+        $co = \App\Support\Company::current();
+        $pages = array_values(array_filter($settings->pagesWith('botcake', ['page_id', 'token']), fn ($p) => \App\Support\Company::ofPage((string) $p) === $co));
         $p = ['status' => 'running', 'total' => count($pages), 'done' => 0, 'x' => 0, 'failed' => 0, 'by' => $this->by,
             'started_at' => now()->toIso8601String(), 'finished_at' => null];
-        Cache::put(self::PROGRESS, $p, now()->addDay());
+        Cache::put(self::progressKey(), $p, now()->addDay());
         foreach ($pages as $page) {
             try {
                 $res = $setup->check($page);
@@ -62,9 +70,9 @@ class RunChatblastSetupCheck implements ShouldQueue
                 $p['failed']++;
             }
             $p['done']++;
-            Cache::put(self::PROGRESS, $p, now()->addDay());
+            Cache::put(self::progressKey(), $p, now()->addDay());
         }
-        Cache::put(self::PROGRESS, ['status' => 'done', 'finished_at' => now()->toIso8601String()] + $p, now()->addDays(7));
+        Cache::put(self::progressKey(), ['status' => 'done', 'finished_at' => now()->toIso8601String()] + $p, now()->addDays(7));
         // Nagbago ang mga pangalan habang tumatakbo: ang mga naunang page ay sinuri sa lumang pangalan, kaya isa pang takbo.
         if (Cache::pull(self::AGAIN)) {
             self::queued($this->by);
@@ -75,6 +83,6 @@ class RunChatblastSetupCheck implements ShouldQueue
     public function failed(Throwable $e): void
     {
         $p = self::progress() ?? [];
-        Cache::put(self::PROGRESS, ['status' => 'failed', 'finished_at' => now()->toIso8601String()] + $p, now()->addDays(7));
+        Cache::put(self::progressKey(), ['status' => 'failed', 'finished_at' => now()->toIso8601String()] + $p, now()->addDays(7));
     }
 }

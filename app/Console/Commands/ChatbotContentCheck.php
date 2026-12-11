@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Jobs\RunChatbotContentCheck;
+use App\Services\Chatbot\PageCompany;
 use App\Services\Chatbot\PageContentCheck;
 use App\Services\PageSettings;
 use Illuminate\Console\Command;
@@ -31,7 +32,8 @@ class ChatbotContentCheck extends Command
         $pages = $page !== null ? [$page] : $settings->pagesWith('botcake', ['page_id', 'token']);
         usort($pages, 'strcasecmp');
         $out = [];
-        foreach ($pages as $p) $out[] = ['page' => $p] + $check->run($p, false);
+        // Spec 368d B2: each page as its company; a page with no company or of an inactive company is left out.
+        foreach (PageCompany::each($pages) as $p => $co) $out[] = ['page' => (string) $p] + PageCompany::run($co, fn () => $check->run((string) $p, false));
         $this->line(json_encode(['pages' => $out], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
 
         return self::SUCCESS;

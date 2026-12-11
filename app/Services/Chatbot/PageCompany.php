@@ -27,6 +27,40 @@ final class PageCompany
         return self::check(Company::ofPageId($pageId));
     }
 
+    /**
+     * Spec 368d B2: the pages of $pages that background work runs for, each with the company it runs as (page => company),
+     * in the order given. A page with no company (D9) or of an inactive company (D6) is left out and counted, as of()
+     * does. One company: every page, as the server's own company (no query).
+     *
+     * @param iterable<string> $pages
+     * @return array<string, string>
+     */
+    public static function each(iterable $pages): array
+    {
+        $out = [];
+        foreach ($pages as $p) {
+            $co = self::of((string) $p);
+            if ($co !== null) $out[(string) $p] = $co;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Runs $fn as company $co: as it is when $co is already the current company (one company: no switch, nothing changes),
+     * else inside Company::runAs (its config and keys; an inactive company throws CompanyInactive).
+     */
+    public static function run(string $co, callable $fn): mixed
+    {
+        return $co === Company::current() ? $fn() : Company::runAs($co, $fn);
+    }
+
+    /** The words for a skipped page in a command's output. Not counted. */
+    public static function skipReason(?string $page): string
+    {
+        return self::why($page) === self::INACTIVE ? 'its company is not active on this site.' : 'the page has no company.';
+    }
+
     /** Why a page is skipped: NO_COMPANY, INACTIVE, or null when it runs. Not counted. */
     public static function why(?string $page): ?string
     {
