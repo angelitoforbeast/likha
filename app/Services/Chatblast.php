@@ -49,7 +49,7 @@ class Chatblast
 
     public const PLACEHOLDERS = ['name', 'item', 'cod', 'waybill', 'page', 'rider', 'rider_phone'];
     public const RIDER_REASON = 'no rider info';
-    public const BUILD_LOCK = 'chatblast-build';
+    public const BUILD_LOCK = 'chatblast-build';            // + Company::cacheSuffix() (spec 368c #16): buildLock()
     public const BUILD_LOCK_SECONDS = 1800;                 // ang build lock: higit sa pinakamatagal na pagkuha
     public const STALE_SCAN = 'J&T data is stale; waiting for the next track-sync';
     public const NOT_TODAY = 'The latest J&T On Delivery scan is not from today';
@@ -475,6 +475,12 @@ class Chatblast
      * ang hindi pa naipapadala na wala na sa mga status ng campaign. Ang naka-off na campaign ay walang binubuo.
      * @return array{added:int, ready:int, no_psid:int, no_config:int, updated:int, skipped:int}
      */
+    /** Spec 368c #16: the build lock of $co (default: the current company); today's name for the server's own company. */
+    public static function buildLock(?string $co = null): string
+    {
+        return self::BUILD_LOCK . Company::cacheSuffix($co);
+    }
+
     public function build(?string $kind = null, ?int $userId = null, ?array $steps = null, ?string $lockOwner = null, bool $refresh = false): array
     {
         // Isang pagkuha lang sabay (button o command): ang pangalawa ay sinasabihang may tumatakbo. $lockOwner: para
@@ -482,7 +488,7 @@ class Chatblast
         // Mas mahaba sa pinakamatagal na pagkuha (ang pagbuo sa lahat ng page), at laging binibitawan sa
         // finally: walang pangalawang pagkuha na tatakbo kasabay nito, gaano man katagal. Ang pinatay na proseso ay
         // nag-iiwan ng lock hanggang sa oras na ito (ang job ay bumibitaw sa sarili nitong lock sa failed()).
-        $lock = Cache::lock(self::BUILD_LOCK, self::BUILD_LOCK_SECONDS, $lockOwner);
+        $lock = Cache::lock(self::buildLock(), self::BUILD_LOCK_SECONDS, $lockOwner);
         if (!$lock->get()) return ['busy' => true];
 
         try {

@@ -238,7 +238,7 @@ class ChatblastController extends Controller
         // Sa queue (ChatblastBuildJob): ang pagbuo sa lahat ng page ay lumalampas sa oras ng web request. Ang lagay at
         // ang resulta ay nasa state.build ng list. May tumatakbo nang build (button o chatblast:auto): 409.
         $busy = response()->json(['error' => 'A fetch is already running; try again after it.'], 409);
-        $probe = Cache::lock(Chatblast::BUILD_LOCK, 5);
+        $probe = Cache::lock(Chatblast::buildLock(), 5); // spec 368c #16: the company's own lock
         if (!$probe->get()) return $busy;
         $probe->release();
         $run = ChatblastBuildJob::start($kind ?: null, Auth::id());

@@ -27,6 +27,7 @@ final class CompanySetting
         'nexus_stock_last_synced_at', 'nexus_stock_synced_through', 'nexus_stock_last_error', 'nexus_stock_pending_days',
         'nexus_stock_unconfirmed_empty', 'nexus_stock_daily_pass', 'nexus_stock_history_done_from', 'hold_snapshot_time',
         'supply_dlo_color_rules', 'ui_supply_table_state', 'jnt_track_sync_auto', 'stock_returned_source',
+        'chatblast.paused', // spec 368c #16: each company pauses its own chatblast
     ];
 
     /** Keys made of a prefix and a name or id (each such key is per company). */

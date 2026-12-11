@@ -144,7 +144,8 @@ class ChatblastSender
         AppSetting::set(self::PAUSED, '0');
 
         $n = 0;
-        BotcakeMessage::where('status', 'queued')->select('id')->chunkById(500, function ($rows) use (&$n) {
+        // Spec 368c #16: the pause is per company (CompanySetting), so Resume sends the company's own queued rows.
+        Company::scope(BotcakeMessage::where('status', 'queued'), 'page_name')->select('id')->chunkById(500, function ($rows) use (&$n) {
             foreach ($rows as $row) {
                 SendChatblastMessage::dispatch($row->id);
                 $n++;
