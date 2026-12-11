@@ -50,6 +50,7 @@ abstract class CompanyTestCase extends TestCase
     protected function pageOf(string $page, string $co): void
     {
         PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
     }
 
     protected function pageId(string $page, string $id): void
@@ -60,6 +61,7 @@ abstract class CompanyTestCase extends TestCase
     protected function userOf(int $id, string $co): void
     {
         AppSetting::set(Company::USER_PREFIX . $id, $co);
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
     }
 
     /** A company row (spec 368-1): company.<slug>.<field>, e.g. a third company by rows only. */

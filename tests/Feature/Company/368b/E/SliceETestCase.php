@@ -62,6 +62,7 @@ abstract class SliceETestCase extends ItemTestCase
     {
         foreach (['Shop L' => 'likha', 'Shop I' => 'incepxion', 'Shop I2' => 'incepxion'] as $page => $co) {
             PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
+            \Tests\Feature\Company\ActiveCompanies::activate($co);
         }
         Company::flush();
     }
@@ -71,6 +72,7 @@ abstract class SliceETestCase extends ItemTestCase
     {
         $u = $this->user($role, $role . '.' . $co . '.' . uniqid() . '@example.test');
         if ($co !== Company::default()) AppSetting::set(Company::USER_PREFIX . $u->id, $co);
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         Company::flush();
 
         return $u;
