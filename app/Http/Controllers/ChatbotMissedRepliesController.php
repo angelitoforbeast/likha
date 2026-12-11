@@ -27,8 +27,7 @@ class ChatbotMissedRepliesController extends Controller
     public function index(Request $request)
     {
         $this->authorizeSpeed();
-        $pages = array_flip(BotcakeChat::pageMap());
-        ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
+        $pages = BotcakeChat::pickerPages(); // spec 368c (#22): the company's pages only, sorted
         $q = $request->query();
         $form = ['from' => (string) ($q['from'] ?? now()->subHours(6)->format('Y-m-d\TH:i')), 'to' => (string) ($q['to'] ?? now()->format('Y-m-d\TH:i')),
             'pages' => array_map('strval', (array) ($q['pages'] ?? []))];

@@ -34,8 +34,7 @@ class ChatbotHealthController extends Controller
         if (!NavAccess::allows($this->role(), '/chatblast')) abort(403);
 
         $out = $this->health->output($request->query());
-        $pages = array_flip(BotcakeChat::pageMap());
-        ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
+        $pages = BotcakeChat::pickerPages(); // spec 368c (#22): the company's pages only, sorted
         $fb = app(\App\Services\Chatbot\ForbeastSendHealth::class);
 
         return view('chatbot.health', $out + ['forbeast' => $fb->panel(), 'sendLagAlarm' => $fb->activeAlarm(), 'pages' => $pages, 'isCeo' => $this->role() === 'CEO', 'metaLights' => BotHealth::LIGHTS, 'pageLights' => BotHealth::PAGE_LIGHTS, 'problems' => $this->health->problems(), 'echoes' => app(\App\Services\Chatbot\ChatEchoes::class)->health(), 'bots' => \App\Services\Chatbot\ChatbotConnections::bots(),

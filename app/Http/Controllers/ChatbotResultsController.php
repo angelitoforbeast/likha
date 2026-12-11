@@ -36,8 +36,7 @@ class ChatbotResultsController extends Controller
         $this->checkAccess();
         $request->query->remove('page_ids'); // spec 360: the Page list is the site read API's only; staff see what they saw before
         $copy = $this->results->stored($request->query());
-        $pages = array_flip(BotcakeChat::pageMap());
-        ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
+        $pages = BotcakeChat::pickerPages(); // spec 368c (#22): the company's pages only, sorted
         $form = ['pages' => $pages, 'flows' => ChatbotFlow::orderBy('name')->pluck('name', 'id')->all(), 'pick' => ChatbotResults::compareFrom($request->query())];
 
         if (!$copy) {

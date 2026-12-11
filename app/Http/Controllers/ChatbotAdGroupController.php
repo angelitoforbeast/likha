@@ -38,6 +38,7 @@ class ChatbotAdGroupController extends Controller
         $page = $this->settings->normPage(mb_substr((string) $request->input('page', ''), 0, 255));
         $exists = $page !== '' && $this->settings->pageQuery($page)->where('active', true)->where('provider', '!=', AdGroups::PROVIDER)->exists();
         if (!$exists) abort(404);
+        \App\Support\Company::ensurePage($page); // spec 368c (#22): another company's page is not found either
 
         return $page;
     }
