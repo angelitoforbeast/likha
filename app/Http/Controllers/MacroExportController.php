@@ -290,7 +290,7 @@ class MacroExportController extends Controller
     /** JNT filter logic for from_jnts and from_jnts_2. */
     private function buildJntQuery(Request $request, string $table)
     {
-        $q = Company::scope(DB::table($table), 'sender', null, 'sender'); // spec 368b: the senders of the user's company's pages
+        $q = Company::scopeHost(DB::table($table)); // spec 368c amendment 1: the company's rows by host_scope (NULL = the server's own)
 
         // Date range — signingtime
         $sStart = trim((string) $request->input('signing_start', ''));
@@ -414,7 +414,7 @@ class MacroExportController extends Controller
         $key = 'macro_export.distinct.' . $table . '.v1' . Company::cacheSuffix(); // spec 368b: per company
         return cache()->remember($key, 900, function () use ($table) {
             $distinctOf = function (string $col) use ($table) {
-                return Company::scope(DB::table($table), 'sender', null, 'sender')
+                return Company::scopeHost(DB::table($table)) // spec 368c amendment 1: by host_scope
                     ->whereNotNull($col)->where($col, '!=', '')
                     ->distinct()->orderBy($col)
                     ->pluck($col)->all();
@@ -434,7 +434,7 @@ class MacroExportController extends Controller
     {
         $key = 'macro_export.addr_triples.' . $table . '.v1' . Company::cacheSuffix(); // spec 368b: per company
         return cache()->remember($key, 900, function () use ($table) {
-            return Company::scope(DB::table($table), 'sender', null, 'sender')
+            return Company::scopeHost(DB::table($table)) // spec 368c amendment 1: by host_scope
                 ->select('province', 'city', 'barangay')
                 ->whereNotNull('province')->where('province', '!=', '')
                 ->whereNotNull('city')    ->where('city',     '!=', '')

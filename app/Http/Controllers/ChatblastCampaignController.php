@@ -498,12 +498,12 @@ class ChatblastCampaignController extends Controller
     }
 
     /**
-     * Ang mga J&T status na nasa from_jnts (ang mapagpipilian ng trigger), naka-cache nang 10 minuto. Spec 368b: the J&T
-     * rows of the company's senders, cached per company (today's key and query with one company).
+     * Ang mga J&T status na nasa from_jnts (ang mapagpipilian ng trigger), naka-cache nang 10 minuto. Spec 368c amendment 1: the J&T
+     * rows of the company (host_scope, NULL = the server's own), cached per company (today's key and query with one company).
      */
     private function jntStatuses(): array
     {
-        return Cache::remember('chatblast.jnt-statuses' . Company::cacheSuffix(), 600, fn () => Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')->whereNotNull('status')->where('status', '<>', '')
+        return Cache::remember('chatblast.jnt-statuses' . Company::cacheSuffix(), 600, fn () => Company::scopeHost(DB::table('from_jnts'))->whereNotNull('status')->where('status', '<>', '')
             ->distinct()->orderBy('status')->pluck('status')->map(fn ($s) => (string) $s)->all());
     }
 

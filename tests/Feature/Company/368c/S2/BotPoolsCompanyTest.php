@@ -83,8 +83,8 @@ class BotPoolsCompanyTest extends ChatbotAiProviderTestCase
 
     private function companyOf(string $page, string $co): void
     {
+        \Tests\Feature\Company\ActiveCompanies::activate($co); // spec 368c D6: activated before the tag (the tag guard)
         PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
-        \Tests\Feature\Company\ActiveCompanies::activate($co);
         Company::flush();
     }
 
