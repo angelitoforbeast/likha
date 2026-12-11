@@ -18,7 +18,7 @@ class MacroGsheetController extends Controller
         $settings = MacroGsheetSetting::all();
 
         // Optional: show latest run
-        // Spec 368d (slice C, item 3): the runs started by the user's company (UserCompanies; one company: no clause).
+        // Spec 368d (slice C, item 3), 368e item 3: the runs of the user's company (the run's stamp; one company: no clause).
         $latestRun = $this->ownRuns(MacroImportRun::latest('id'))->first();
 
         // running/queued run (para sa Force-stop button)
@@ -34,7 +34,7 @@ class MacroGsheetController extends Controller
     //    mag-o-overwrite, kaya diretsong maaalis ang harang.
     public function cancelImport(Request $request)
     {
-        // Spec 368d (slice C, item 3): only a run started by the user's company (one company: no clause, as today).
+        // Spec 368d (slice C, item 3), 368e item 3: only a run of the user's company (one company: no clause, as today).
         $run = $this->ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->latest('id')->first();
         if (!$run) {
             return back()->with('success', 'Walang running/queued run na na-stop.');
@@ -140,12 +140,13 @@ class MacroGsheetController extends Controller
     // =======================
 
     /**
-     * Spec 368d (slice C, item 3): the import runs started by users of the current company (started_by; a run with no
-     * user, the scheduler's, is the server's own company's). One company: the query as it is.
+     * Spec 368d (slice C, item 3), 368e item 3: the import runs of the current company, by the company stamped on the run
+     * at its start (MacroImportStarter::ownRuns; a night or n8n run is the company it ran as). One company: the query as
+     * it is.
      */
     private function ownRuns($query)
     {
-        return \App\Support\UserCompanies::scope($query, 'started_by');
+        return MacroImportStarter::ownRuns($query);
     }
 
     private function extractSpreadsheetId($url)

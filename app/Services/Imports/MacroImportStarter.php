@@ -11,7 +11,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use App\Support\Company;
-use App\Support\UserCompanies;
+
 
 /**
  * Iisang simula ng macro import — gamit ng button, ng API at ng scheduler.
@@ -53,8 +53,8 @@ class MacroImportStarter
     {
         $cutoff = now()->subMinutes(self::STALE_MINUTES);
 
-        // Spec 368d-C1: only this company's runs (another company's import is its own; one company: no clause).
-        foreach ($this->ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->get() as $run) {
+        // Spec 368d-C1, 368e item 3: only this company's runs, by the run's stamp (one company: no clause).
+        foreach (self::ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->get() as $run) {
             $itemProgress = MacroImportRunItem::where('run_id', $run->id)->max('updated_at');
             $progress = collect([$run->updated_at, $itemProgress ? Carbon::parse($itemProgress) : null])->filter()->max();
 
@@ -85,16 +85,17 @@ class MacroImportStarter
     private function activeRun(): ?MacroImportRun
     {
         // Spec 368d-C1: another company's running import does not block this company's start.
-        return $this->ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->latest('id')->first();
+        return self::ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->latest('id')->first();
     }
 
     /**
-     * Spec 368d-C1: the runs of the current company: started by its users; a run with no user (scheduler, API) is the
-     * server's own company's. One company: no clause (today's query).
+     * Spec 368e item 3: the runs of the current company, by the company stamped on the run at its start (host_scope; NULL
+     * = the server's own company, as every run before the column). A night or n8n run has no user: its company is the one
+     * it ran as, so the user who started a run no longer decides. One company: no clause (today's query).
      */
-    private function ownRuns($query)
+    public static function ownRuns($query)
     {
-        return UserCompanies::scope($query, 'started_by');
+        return Company::scopeHost($query);
     }
 
     private function startLocked(?int $userId, ?string $message): array
@@ -120,7 +121,7 @@ class MacroImportStarter
                 'total_updated'      => 0,
                 'total_skipped'      => 0,
                 'message'            => $message,
-            ]);
+            ] + Company::hostColumns()); // spec 368e item 3: the company it runs as (nothing for the server's own: today's insert)
 
             // Per-setting items snapshot
             foreach ($settings as $s) {

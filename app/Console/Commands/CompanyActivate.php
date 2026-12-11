@@ -12,7 +12,8 @@ use Illuminate\Console\Command;
  *
  * Spec 368d item 3: once a second company is active, a page with no company row belongs to no company (D9). So a company
  * is not activated while any page or user of the server's own company has no company row: the command lists them
- * (CompanyOwnTags::SHOW of each, with the counts) and says to run `company:tag-own` first.
+ * (CompanyOwnTags::SHOW of each, with the counts) and says to run `company:tag-own` first. Spec 368e item 1: also while
+ * any order of the server's company has no macro_output_pages row (the count is shown).
  */
 class CompanyActivate extends Command
 {
@@ -43,11 +44,12 @@ class CompanyActivate extends Command
         return self::SUCCESS;
     }
 
-    /** @param array{pages: list<string>, users: array<int, string>, page_count: int, user_count: int} $missing */
+    /** @param array{pages: list<string>, users: array<int, string>, page_count: int, user_count: int, order_count: int} $missing */
     private function refuse(string $co, array $missing): void
     {
         $own = Company::default();
         $this->error("{$co} was not activated: {$missing['page_count']} page(s) and {$missing['user_count']} user(s) of {$own} have no company row."
+            . ($missing['order_count'] > 0 ? " {$missing['order_count']} order(s) of {$own} have no company row (macro_output_pages)." : '')
             . " With a second company active they would belong to no company.");
         if ($missing['pages'] !== []) {
             $this->line('Pages' . ($missing['page_count'] > count($missing['pages']) ? ' (first ' . count($missing['pages']) . ')' : '') . ':');
