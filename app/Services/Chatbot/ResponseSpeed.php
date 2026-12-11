@@ -411,9 +411,14 @@ class ResponseSpeed
      * (a key that is only there when something was left, so with one company the result is as before).
      * @return array{warmed: string[], failed: string[], too_large: string[], secs: array<string, float>, pending?: string[]}
      */
-    public function warmDefault(?float $budget = null): array
+    public function warmDefault(): array
     {
-        $budget ??= self::WARM_RUN_SECONDS;
+        return $this->warmWithin(self::WARM_RUN_SECONDS);
+    }
+
+    /** warmDefault() with another shared run time in seconds (tests). Same signature of warmDefault() as before 368c. */
+    public function warmWithin(float $budget): array
+    {
         $out = ['warmed' => [], 'failed' => [], 'too_large' => [], 'secs' => []];
         $order = WarmTurns::order(self::WARM_TURN_KEY);
         $t0 = microtime(true);

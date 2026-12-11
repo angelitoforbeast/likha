@@ -47,7 +47,7 @@ class ResponseSpeedWarmLimitTest extends ChatblastTestCase
     {
         $this->twoCompanies();
 
-        $r = app(ResponseSpeed::class)->warmDefault(0.0);
+        $r = app(ResponseSpeed::class)->warmWithin(0.0);
 
         $this->assertContains('2026-10-21', $r['warmed'], 'today is always built');
         $this->assertContains('incepxion 2026-10-21', $r['warmed']);
@@ -60,10 +60,10 @@ class ResponseSpeedWarmLimitTest extends ChatblastTestCase
         $this->assertSame('incepxion', Cache::get(ResponseSpeed::WARM_TURN_KEY), 'the other company goes first next run');
         $this->assertSame('likha', Company::current());
 
-        app(ResponseSpeed::class)->warmDefault(0.0);
+        app(ResponseSpeed::class)->warmWithin(0.0);
         $this->assertSame('likha', Cache::get(ResponseSpeed::WARM_TURN_KEY), 'and back');
 
-        $r = app(ResponseSpeed::class)->warmDefault(600.0);
+        $r = app(ResponseSpeed::class)->warmWithin(600.0);
         $this->assertSame([], $r['pending'] ?? [], 'enough time: everything built');
         $this->assertContains('2026-10-19', $r['warmed']);
         $this->assertContains('incepxion 2026-10-19', $r['warmed']);
@@ -72,7 +72,7 @@ class ResponseSpeedWarmLimitTest extends ChatblastTestCase
 
     public function test_one_company_has_no_limit_no_pending_and_no_turn_key(): void
     {
-        $r = app(ResponseSpeed::class)->warmDefault(0.0);
+        $r = app(ResponseSpeed::class)->warmWithin(0.0);
 
         $this->assertArrayNotHasKey('pending', $r);
         $this->assertContains('2026-10-19', $r['warmed'], 'everything built as before, whatever the budget');
