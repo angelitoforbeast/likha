@@ -56,4 +56,19 @@ class BotcakeChatReceiveCompanyTest extends ChatblastTestCase
         $this->assertSame(['likha'], array_values(array_unique($this->companies)));
         $this->assertSame(2, BotcakeChat::count());
     }
+
+    public function test_368c_D6_a_chat_of_an_inactive_company_page_is_stored_but_not_run(): void
+    {
+        $this->twoCompanies();
+        $this->page('Shop L', '1001');
+        $this->page('Shop I', '2001');
+        BotcakePsid::create(['page' => 'Shop I', 'fb_name' => 'Ana Cruz', 'psid' => '7002', 'status' => 'available', 'source' => 'api']);
+        $this->deactivate();
+
+        $this->chat('2001', '7002')->assertOk();
+
+        $this->assertSame([], $this->companies, 'no work queued');
+        $this->assertSame(1, BotcakeChat::count());
+        $this->assertSame(1, $this->inactiveSkips());
+    }
 }

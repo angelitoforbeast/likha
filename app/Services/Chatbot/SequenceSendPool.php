@@ -380,6 +380,28 @@ class SequenceSendPool extends TicketPool
     {
         $id = (string) $row->request_id;
         $this->inflight[$id] = true;
+        // Spec 368c #21: as the page's company (TicketPool::takeCompany); a page with no company here is never sent from.
+        if ($this->takeCompany($id, (string) $row->page_name) === null) {
+            $this->noCompany($row);
+            return;
+        }
+        $this->asTicket($id, fn () => $this->takeNow($row));
+    }
+
+    /** Spec 368c D9/D6: the ticket's page has no company on this site, or its company is not active: nothing is sent. */
+    private function noCompany(object $row): void
+    {
+        $this->forget((string) $row->request_id);
+        try {
+            BotcakeSendQueue::finishSequence($row, $this->owner, ['status' => 'skipped', 'error' => self::NO_COMPANY, 'http' => null]);
+        } catch (Throwable $e) {
+            report($e); // sending pa: ang sweep ang magtatapos
+        }
+    }
+
+    private function takeNow(object $row): void
+    {
+        $id = (string) $row->request_id;
         try {
             $page = (string) $row->page_name;
             $ref = ChatbotProvider::ref();
@@ -549,14 +571,20 @@ class SequenceSendPool extends TicketPool
             $job = $this->jobs[$id] ?? null;
             if ($job === null || $job['notBefore'] > $lane['next']) continue;
             if ($job['attempt'] === 0 && empty($job['steps']) && !$this->checkedFresh($job) && ($job['req']['step'] ?? '') !== 'image_write') {
-                if (!$this->firstChecks($id)) $this->lanes[$key]['queue'] = array_values(array_diff($this->lanes[$key]['queue'], [$id]));
+                if (!$this->asTicket($id, fn () => $this->firstChecks($id))) $this->lanes[$key]['queue'] = array_values(array_diff($this->lanes[$key]['queue'], [$id]));
             }
             return; // ang una lang na handa: iyon ang susunod na tawag ng lane
         }
     }
 
-    /** @return float|null ang oras na lumabas ang tawag, o null kapag walang tawag */
+    /** Spec 368c #21: the call goes out as the ticket's company (TicketPool::asTicket). */
     private function issue(string $id): ?float
+    {
+        return $this->asTicket($id, fn () => $this->issueNow($id));
+    }
+
+    /** @return float|null ang oras na lumabas ang tawag, o null kapag walang tawag */
+    private function issueNow(string $id): ?float
     {
         $job = $this->jobs[$id] ?? null;
         if ($job === null) return null;
@@ -631,8 +659,14 @@ class SequenceSendPool extends TicketPool
         }
     }
 
-    /** Ang sagot: ulit (Botcake 429 lang), o ang resulta at ang resume. */
+    /** Spec 368c #21: the answer is handled as the ticket's company (TicketPool::asTicket). */
     private function respond(string $id, int $status, mixed $body, ?string $retryAfter, ?Throwable $error = null): void
+    {
+        $this->asTicket($id, fn () => $this->respondNow($id, $status, $body, $retryAfter, $error));
+    }
+
+    /** Ang sagot: ulit (Botcake 429 lang), o ang resulta at ang resume. */
+    private function respondNow(string $id, int $status, mixed $body, ?string $retryAfter, ?Throwable $error = null): void
     {
         $job = $this->jobs[$id] ?? null;
         if ($job === null) return;
@@ -714,6 +748,7 @@ class SequenceSendPool extends TicketPool
     {
         $this->unlock($id);
         unset($this->jobs[$id], $this->inflight[$id]);
+        $this->dropCompany($id);
     }
 
     /** Let go of the ImageFlow page+PSID lock the job holds, if any. */

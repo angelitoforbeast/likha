@@ -92,4 +92,14 @@ class PageContentCheckCompanyTest extends ChatblastTestCase
 
         $this->assertSame(['Bearer sk-likha-not-real'], $this->keys());
     }
+
+    public function test_368c_D6_an_inactive_company_page_is_not_checked(): void
+    {
+        $this->twoCompanies();
+        $this->deactivate();
+
+        $this->assertSame([], app(\App\Services\Chatbot\PageContentCheck::class)->run('Shop I', true)['findings']);
+        $this->assertSame([], $this->keys(), 'no AI asked');
+        $this->assertSame(1, $this->inactiveSkips());
+    }
 }

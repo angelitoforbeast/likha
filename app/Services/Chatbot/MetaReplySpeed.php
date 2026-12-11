@@ -85,7 +85,8 @@ class MetaReplySpeed
     /** @return array{ok: true, hours: array, total: array}|array{ok: false, error: string, at: string} */
     private function day(string $date, ?string $page, string $today, int $timeout): array
     {
-        $key = 'meta-reply-speed:v1:' . md5(json_encode([$date, $page]));
+        // Spec 368c #21: per company (its own Forbeast site); the default company keeps today's key.
+        $key = 'meta-reply-speed:v1:' . md5(json_encode([$date, $page])) . \App\Support\Company::cacheSuffix();
         $hit = Cache::get($key);
         if (is_array($hit) && isset($hit['ok'])) return $hit;
 

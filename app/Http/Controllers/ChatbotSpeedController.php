@@ -28,8 +28,7 @@ class ChatbotSpeedController extends Controller
         $bots = \App\Services\Chatbot\ChatbotConnections::bots();
         try {
             [$pages, $out] = ResponseSpeed::withBudget(ResponseSpeed::PAGE_SECONDS, function () use ($request) {
-                $pages = array_flip(BotcakeChat::pageMap());
-                ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
+                $pages = BotcakeChat::pickerPages(); // spec 368c (#22): the company's pages only, sorted
 
                 return [$pages, $this->speed->output($request->query())];
             });

@@ -225,4 +225,30 @@ class ChatblastCompanyTest extends ChatblastTestCase
         app(ChatblastNeedsSetup::class)->list();
         $this->assertNotNull(Cache::get('chatblast:problems'));
     }
+
+    public function test_368c_D6_a_row_of_an_inactive_company_page_is_not_sent(): void
+    {
+        $this->twoCompanies();
+        $this->campaign('incepxion', 'ci');
+        $row = $this->message('Shop I', 'WB-I', 'ci', 'queued');
+        $this->deactivate();
+
+        app(ChatblastSender::class)->process($row->id);
+
+        $this->assertSame(ChatblastSender::NO_COMPANY, $row->fresh()->reason);
+        $this->assertSame([], Http::recorded()->all(), 'nothing called');
+        $this->assertSame(1, $this->inactiveSkips());
+    }
+
+    public function test_368c_D6_an_inactive_company_page_is_not_a_sending_page(): void
+    {
+        $this->twoCompanies();
+        ChatblastCampaign::withoutGlobalScopes()->update(['active' => false]);
+        $this->campaign('likha', 'cl');
+        $this->campaign('incepxion', 'ci');
+        $this->deactivate();
+
+        $this->assertSame(['Shop L'], app(Chatblast::class)->sendingPages());
+        $this->assertSame(1, $this->inactiveSkips());
+    }
 }

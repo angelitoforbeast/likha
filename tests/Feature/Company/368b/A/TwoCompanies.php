@@ -41,6 +41,24 @@ trait TwoCompanies
         Company::flush();
     }
 
+    /**
+     * Spec 368c D6: $co (default incepxion) is no longer active on this server; its page rows stay. Then only the default
+     * company is served: its pages are not hidden (D9 is off), and a page of $co gets no background work.
+     */
+    protected function deactivate(string $co = 'incepxion'): void
+    {
+        DB::table('app_settings')->updateOrInsert(['key' => Company::activeKey($co)], ['value' => '0']);
+        Company::flush();
+        \App\Models\BotcakeChat::forgetPageMap();
+        $this->assertFalse(Company::isActive($co));
+    }
+
+    /** Spec 368c D6: today's skips of pages of an inactive company (PageCompany), 0 when none. */
+    protected function inactiveSkips(): int
+    {
+        return \App\Services\Chatbot\PageCompany::counts()[\App\Services\Chatbot\PageCompany::INACTIVE];
+    }
+
     protected function pageOf(string $page, string $co): void
     {
         \Tests\Feature\Company\ActiveCompanies::activate($co);

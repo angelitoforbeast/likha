@@ -1,0 +1,139 @@
+{
+    "no_rows": {
+        "rerender": [
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"chatblast_campaigns\".\"mode\" <> ? limit 1",
+            "select \"id\", \"versions\" from \"chatblast_messages\" where \"id\" in (?)",
+            "update \"chatblast_campaigns\" set \"days\" = ?, \"log\" = ?, \"step_messages\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select \"page_name\", \"key\" from \"page_settings\" where \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?)",
+            "select \"page_name\", \"key\", \"value\", \"created_at\", \"created_by\" from \"page_settings\" where \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?, ?, ?, ?) and \"page_name\" not in (?) order by \"id\" asc",
+            "select * from \"botcake_messages\" where \"kind\" = ? and \"is_test\" = ? and \"status\" in (?, ?, ?, ?, ?, ?) and \"id\" is not null order by \"id\" asc limit 500",
+            "update \"botcake_messages\" set \"version\" = ?, \"text\" = ?, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ? and \"status\" in (?, ?, ?, ?, ?, ?)"
+        ],
+        "list": [
+            "select * from \"chatblast_campaigns\" where \"mode\" = ? order by \"id\" desc limit 50"
+        ],
+        "cap": [
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "update \"chatblast_campaigns\" set \"broadcast\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\""
+        ],
+        "feed": [
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('chatblast_campaigns', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'chatblast_campaigns'",
+            "select exists(select * from \"chatblast_campaigns\" where \"mode\" = ?) as \"exists\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'chatblast_campaigns' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('chatblast_campaigns', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'chatblast_campaigns'",
+            "select * from \"app_settings\" where \"key\" = ? limit 1",
+            "select \"id\", \"broadcast\" from \"chatblast_campaigns\" where \"mode\" = ? order by \"id\" asc",
+            "select count(*) as aggregate from \"botcake_messages\" where \"campaign_id\" = ? and \"kind\" = ? and \"is_test\" = ? and \"page_name\" = ? and \"status\" in (?, ?)",
+            "select count(*) as aggregate from \"botcake_messages\" where \"campaign_id\" = ? and \"kind\" = ? and \"is_test\" = ? and \"page_name\" = ? and \"status\" in (?, ?, ?, ?, ?, ?, ?, ?, ?) and \"queued_at\" >= ?",
+            "select \"id\" from \"botcake_messages\" where \"campaign_id\" = ? and \"kind\" = ? and \"is_test\" = ? and \"page_name\" = ? and \"status\" = ? limit 60",
+            "update \"botcake_messages\" set \"status\" = ?, \"queued_at\" = ?, \"sent_by\" = ?, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ? and \"status\" = ?",
+            "select \"kind\" from \"botcake_messages\" where \"botcake_messages\".\"id\" = ? limit 1",
+            "select * from \"app_settings\" where \"key\" = ? limit 1",
+            "update \"botcake_messages\" set \"status\" = ?, \"attempts\" = attempts + 1, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ? and \"status\" = ?",
+            "select * from \"botcake_messages\" where \"botcake_messages\".\"id\" = ? limit 1",
+            "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select \"key\", \"value\", \"created_at\", \"created_by\" from \"page_settings\" where \"page_name\" in (?) and \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?, ?, ?, ?) order by \"id\" asc",
+            "update \"botcake_messages\" set \"steps\" = ?, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ?",
+            "update \"botcake_messages\" set \"steps\" = ?, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ?",
+            "update \"botcake_messages\" set \"status\" = ?, \"reason\" = ?, \"last_http\" = ?, \"steps\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "select exists(select * from \"botcake_messages\" where \"campaign_id\" = ? and \"kind\" = ? and \"is_test\" = ? and \"status\" in (?, ?, ?)) as \"exists\"",
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "update \"chatblast_campaigns\" set \"broadcast\" = ?, \"updated_at\" = ? where \"id\" = ?"
+        ],
+        "history": [
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc limit 50",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_settings', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_settings'"
+        ],
+        "send_test": [
+            "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")"
+        ],
+        "mark_tested": [
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "update \"page_settings\" set \"active\" = ?, \"replaced_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+            "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select \"name\", \"id\" from \"users\" where \"id\" in (?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\""
+        ]
+    },
+    "rows": {
+        "rerender": [
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"chatblast_campaigns\".\"mode\" <> ? limit 1",
+            "select \"id\", \"versions\" from \"chatblast_messages\" where \"id\" in (?)",
+            "update \"chatblast_campaigns\" set \"days\" = ?, \"log\" = ?, \"step_messages\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select \"page_name\", \"key\" from \"page_settings\" where \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?)",
+            "select \"page_name\", \"key\", \"value\", \"created_at\", \"created_by\" from \"page_settings\" where \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?, ?, ?, ?) and \"page_name\" not in (?) order by \"id\" asc",
+            "select * from \"botcake_messages\" where \"kind\" = ? and \"is_test\" = ? and \"status\" in (?, ?, ?, ?, ?, ?) and \"id\" is not null order by \"id\" asc limit 500",
+            "update \"botcake_messages\" set \"text\" = ?, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ? and \"status\" in (?, ?, ?, ?, ?, ?)",
+            "update \"botcake_messages\" set \"version\" = ?, \"text\" = ?, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ? and \"status\" in (?, ?, ?, ?, ?, ?)"
+        ],
+        "list": [
+            "select * from \"chatblast_campaigns\" where \"mode\" = ? order by \"id\" desc limit 50"
+        ],
+        "cap": [
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "update \"chatblast_campaigns\" set \"broadcast\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\""
+        ],
+        "feed": [
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('chatblast_campaigns', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'chatblast_campaigns'",
+            "select exists(select * from \"chatblast_campaigns\" where \"mode\" = ?) as \"exists\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'chatblast_campaigns' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('chatblast_campaigns', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'chatblast_campaigns'",
+            "select * from \"app_settings\" where \"key\" = ? limit 1",
+            "select \"id\", \"broadcast\" from \"chatblast_campaigns\" where \"mode\" = ? order by \"id\" asc",
+            "select count(*) as aggregate from \"botcake_messages\" where \"campaign_id\" = ? and \"kind\" = ? and \"is_test\" = ? and \"page_name\" = ? and \"status\" in (?, ?)",
+            "select count(*) as aggregate from \"botcake_messages\" where \"campaign_id\" = ? and \"kind\" = ? and \"is_test\" = ? and \"page_name\" = ? and \"status\" in (?, ?, ?, ?, ?, ?, ?, ?, ?) and \"queued_at\" >= ?",
+            "select \"id\" from \"botcake_messages\" where \"campaign_id\" = ? and \"kind\" = ? and \"is_test\" = ? and \"page_name\" = ? and \"status\" = ? limit 60",
+            "update \"botcake_messages\" set \"status\" = ?, \"queued_at\" = ?, \"sent_by\" = ?, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ? and \"status\" = ?",
+            "select \"kind\" from \"botcake_messages\" where \"botcake_messages\".\"id\" = ? limit 1",
+            "select * from \"app_settings\" where \"key\" = ? limit 1",
+            "update \"botcake_messages\" set \"status\" = ?, \"attempts\" = attempts + 1, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ? and \"status\" = ?",
+            "select * from \"botcake_messages\" where \"botcake_messages\".\"id\" = ? limit 1",
+            "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select \"key\", \"value\", \"created_at\", \"created_by\" from \"page_settings\" where \"page_name\" in (?) and \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?, ?, ?, ?) order by \"id\" asc",
+            "update \"botcake_messages\" set \"steps\" = ?, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ?",
+            "update \"botcake_messages\" set \"steps\" = ?, \"updated_at\" = ? where \"botcake_messages\".\"id\" = ?",
+            "update \"botcake_messages\" set \"status\" = ?, \"reason\" = ?, \"last_http\" = ?, \"steps\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "select exists(select * from \"botcake_messages\" where \"campaign_id\" = ? and \"kind\" = ? and \"is_test\" = ? and \"status\" in (?, ?, ?)) as \"exists\"",
+            "select * from \"chatblast_campaigns\" where \"chatblast_campaigns\".\"id\" = ? and \"mode\" = ? limit 1",
+            "update \"chatblast_campaigns\" set \"broadcast\" = ?, \"updated_at\" = ? where \"id\" = ?"
+        ],
+        "history": [
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc limit 50",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_settings', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_settings'"
+        ],
+        "send_test": [
+            "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")"
+        ],
+        "mark_tested": [
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "update \"page_settings\" set \"active\" = ?, \"replaced_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+            "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select \"name\", \"id\" from \"users\" where \"id\" in (?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\""
+        ]
+    }
+}

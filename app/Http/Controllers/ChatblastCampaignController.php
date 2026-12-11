@@ -239,7 +239,8 @@ class ChatblastCampaignController extends Controller
                 $c->active = $active;
                 if (!$active) {
                     // Binibitawan ang key: ang pag-on ulit ay gagawa ng bagong row para sa mga waybill na ito.
-                    BotcakeMessage::where('kind', $c->kind)->where('status', 'queued')
+                    // Spec 368c (#4): a kind is unique per company only: the company's own pages (one company: today's SQL).
+                    Company::scope(BotcakeMessage::where('kind', $c->kind), 'page_name')->where('status', 'queued')
                         ->update(['status' => 'skipped', 'reason' => ChatblastSender::OFF, 'dedupe_key' => null]);
                 } elseif ($c->mode === 'auto') {
                     $c->auto_ran_at = now(); // gaya ng paglipat sa auto: ang lumipas na oras habang naka-off ay hindi hinahabol
@@ -254,7 +255,7 @@ class ChatblastCampaignController extends Controller
     {
         $this->checkAccess();
         $c = ChatblastCampaign::findOrFail($id);
-        if (BotcakeMessage::where('kind', $c->kind)->exists()) {
+        if (Company::scope(BotcakeMessage::where('kind', $c->kind), 'page_name')->exists()) { // spec 368c (#4): the company's pages
             return response()->json(['error' => 'This sequence already has messages; turn it off instead.'], 422);
         }
         $c->delete();

@@ -34,8 +34,7 @@ class ChatbotHealthController extends Controller
         if (!NavAccess::allows($this->role(), '/chatblast')) abort(403);
 
         $out = $this->health->output($request->query());
-        $pages = array_flip(BotcakeChat::pageMap());
-        ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
+        $pages = BotcakeChat::pickerPages(); // spec 368c (#22): the company's pages only, sorted
         $fb = app(\App\Services\Chatbot\ForbeastSendHealth::class);
 
         return view('chatbot.health', $out + ['forbeast' => $fb->panel(), 'sendLagAlarm' => $fb->activeAlarm(), 'pages' => $pages, 'isCeo' => $this->role() === 'CEO', 'metaLights' => BotHealth::LIGHTS, 'pageLights' => BotHealth::PAGE_LIGHTS, 'problems' => $this->health->problems(), 'echoes' => app(\App\Services\Chatbot\ChatEchoes::class)->health(), 'bots' => \App\Services\Chatbot\ChatbotConnections::bots(),
@@ -73,7 +72,8 @@ class ChatbotHealthController extends Controller
             $new[$key] = ['amber' => $t['amber'] + 0, 'red' => ($t['red'] ?? '') === '' ? null : $t['red'] + 0];
         }
         AppSetting::set(BotHealth::SETTING, json_encode($new));
-        \Illuminate\Support\Facades\Cache::forget(BotHealth::PROBLEM_CACHE); // ang banner ay sumusunod agad
+        // Ang banner ay sumusunod agad. Spec 368c #21: the thresholds are one setting, so every company's banner cache goes.
+        foreach (\App\Support\Company::served() as $co) \Illuminate\Support\Facades\Cache::forget(BotHealth::PROBLEM_CACHE . \App\Support\Company::cacheSuffix($co));
 
         return redirect()->route('chatbot.health', Arr::only($request->query(), ['page_id', 'bot', 'from', 'to']))->with('status', 'Thresholds saved.');
     }

@@ -35,7 +35,8 @@ class ChatbotRunner
         $chat = BotcakeChat::find($chatId);
         if (!$chat || !ctype_digit((string) $chat->page_id) || !ctype_digit((string) $chat->psid) || $chat->page_name === null) return 'skipped';
         // Spec 368b: the run is its page's company's work (its AI, gateway and Meta keys); one company: no change.
-        $co = Company::ofPage((string) $chat->page_name);
+        $co = PageCompany::of((string) $chat->page_name);
+        if ($co === null) return 'skipped'; // spec 368c D9/D6: a page with no company, or of an inactive company, is never run
         if ($co !== Company::current()) return Company::as($co, fn () => $this->handle($chatId));
 
         $lock = Cache::lock('chatbot-run:' . $chat->page_id . ':' . $chat->psid, self::LOCK_SECONDS);
@@ -125,7 +126,8 @@ class ChatbotRunner
         $wait = DB::table('chatbot_waits')->where('id', $waitId)->first();
         if (!$wait) return 'gone';
         // Spec 368b: the skip runs as its page's company; one company: no change.
-        $co = Company::ofPageId((string) $wait->page_id);
+        $co = PageCompany::ofId((string) $wait->page_id);
+        if ($co === null) return 'gone'; // spec 368c D9/D6 (PageCompany)
         if ($co !== Company::current()) return Company::as($co, fn () => $this->skip($waitId));
 
         $lock = Cache::lock('chatbot-run:' . $wait->page_id . ':' . $wait->psid, self::LOCK_SECONDS);
@@ -240,7 +242,8 @@ class ChatbotRunner
         $row = DB::table($table)->where('request_id', (string) ($ticket['request_id'] ?? ''))->first();
         if (!$row || !in_array($row->status, $finished, true)) return 'gone';
         // Spec 368b: the run goes on as its page's company; one company: no change.
-        $co = Company::ofPageId((string) $row->page_id);
+        $co = PageCompany::ofId((string) $row->page_id);
+        if ($co === null) return 'gone'; // spec 368c D9/D6 (PageCompany)
         if ($co !== Company::current()) return Company::as($co, fn () => $this->resume($table, $finished, $mark, $nodeTypes, $dropEvent, $ticket, $apply));
 
         $lock = Cache::lock('chatbot-run:' . $row->page_id . ':' . $row->psid, self::LOCK_SECONDS);

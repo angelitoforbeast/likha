@@ -159,4 +159,106 @@ class ChatbotSequencesCompanyTest extends ChatblastTestCase
         $this->assertStringNotContainsString("'site'", $sql);
         $this->assertStringNotContainsString('company.', $sql);
     }
+
+    // Spec 368c D6: a page of a company that is not active on this server gets no background work (PageCompany).
+
+    private function linkMainFlow(): void
+    {
+        $flow = $this->flowSending('Hello');
+        foreach (['Shop I', 'Shop L'] as $page) {
+            DB::table('page_settings')->insert(['page_name' => $page, 'provider' => 'chatbot', 'key' => 'flow_id', 'value' => (string) $flow->id, 'active' => true]);
+            PageSettings::forget($page);
+        }
+    }
+
+    private function aiRow(string $requestId): void
+    {
+        Artisan::call('migrate', ['--path' => ['database/migrations/2026_10_28_100000_create_chatbot_ai_requests_table.php']]);
+        DB::table('chatbot_ai_requests')->insert(['request_id' => $requestId, 'page_id' => 2001, 'psid' => 7001, 'flow_id' => 1, 'node_id' => 'n2', 'page_name' => 'Shop I',
+            'model' => 'gpt-4o-mini', 'messages' => '[]', 'max_tokens' => 10, 'context' => '{}', 'status' => 'answered', 'deadline_at' => now()->addMinute()]);
+    }
+
+    public function test_368c_D6_the_tick_queues_no_step_for_an_inactive_company_page(): void
+    {
+        $this->twoCompanies();
+        $this->subscribeBoth();
+        $this->deactivate();
+
+        $this->travelTo('2026-10-21 10:01:00');
+        Artisan::call('chatbot:sequence-tick');
+
+        $this->assertSame([['1001', 'likha']], $this->sends);
+        $this->assertSame(1, $this->inactiveSkips());
+    }
+
+    public function test_368c_D6_a_step_of_an_inactive_company_page_is_not_run(): void
+    {
+        $this->twoCompanies();
+        $this->subscribeBoth();
+        $this->deactivate();
+        $this->travelTo('2026-10-21 10:01:00');
+        $sub = DB::table('chatbot_sequence_subscriptions')->where('page_id', 2001)->value('id');
+
+        $this->assertSame('gone', app(ChatbotSequences::class)->runStep((int) $sub));
+        $this->assertSame([], $this->sends);
+        $this->assertSame(1, $this->inactiveSkips());
+    }
+
+    public function test_368c_D6_a_chat_of_an_inactive_company_page_is_not_run(): void
+    {
+        $this->twoCompanies();
+        $this->linkMainFlow();
+        $this->deactivate();
+
+        $this->assertSame('skipped', app(ChatbotRunner::class)->handle($this->chatOn('2001', 'Shop I')->id));
+        $this->assertSame('done', app(ChatbotRunner::class)->handle($this->chatOn('1001', 'Shop L')->id));
+        $this->assertSame([['1001', 'likha']], $this->sends);
+        $this->assertSame(1, $this->inactiveSkips());
+    }
+
+    public function test_368c_D6_a_wait_of_an_inactive_company_page_is_not_skipped_on(): void
+    {
+        $this->twoCompanies();
+        $id = DB::table('chatbot_waits')->insertGetId(['page_id' => 2001, 'psid' => 7001, 'flow_id' => 1, 'node_id' => 'n2', 'due_at' => now(), 'created_at' => now()]);
+        $this->deactivate();
+
+        $this->assertSame('gone', app(ChatbotRunner::class)->skip($id));
+        $this->assertTrue(DB::table('chatbot_waits')->where('id', $id)->exists(), 'the wait row is left as it was');
+        $this->assertSame(1, $this->inactiveSkips());
+    }
+
+    public function test_368c_D6_an_ai_answer_of_an_inactive_company_page_is_not_resumed(): void
+    {
+        $this->twoCompanies();
+        $this->aiRow('r-ai');
+        $this->deactivate();
+
+        $this->assertSame('gone', app(ChatbotRunner::class)->resumeAi(['request_id' => 'r-ai']));
+        $this->assertSame('answered', DB::table('chatbot_ai_requests')->value('status'));
+        $this->assertSame(1, $this->inactiveSkips());
+    }
+
+    public function test_368c_D6_an_encode_answer_of_an_inactive_company_step_is_not_resumed(): void
+    {
+        $this->twoCompanies();
+        $this->aiRow('r-enc');
+        $this->deactivate();
+
+        $this->assertSame('gone', app(ChatbotSequences::class)->resumeEncode(['request_id' => 'r-enc']));
+        $this->assertSame('answered', DB::table('chatbot_ai_requests')->value('status'));
+        $this->assertSame(1, $this->inactiveSkips());
+    }
+
+    public function test_368c_D6_a_sent_step_of_an_inactive_company_page_is_not_continued(): void
+    {
+        $this->twoCompanies();
+        Artisan::call('migrate', ['--path' => ['database/migrations/2026_10_29_100000_create_botcake_send_requests_table.php']]);
+        DB::table('botcake_send_requests')->insert(['request_id' => 's-1', 'kind' => \App\Services\Chatbot\BotcakeSendQueue::SEQUENCE, 'customer' => '2001:7001',
+            'page_id' => 2001, 'page_name' => 'Shop I', 'psid' => '7001', 'payload' => '{}', 'status' => 'done', 'deadline_at' => now()->addHour()]);
+        $this->deactivate();
+
+        $this->assertSame('gone', app(ChatbotSequences::class)->resumeSend(['request_id' => 's-1']));
+        $this->assertSame([], $this->sends);
+        $this->assertSame(1, $this->inactiveSkips());
+    }
 }

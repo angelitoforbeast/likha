@@ -6,6 +6,7 @@ use App\Jobs\SyncBotcakeCustomersJob;
 use App\Support\ChatblastNav;
 use App\Models\MacroOutput;
 use App\Models\PageSetting;
+use App\Support\Company;
 use App\Services\BotcakeCustomerSync;
 use App\Services\BotcakeFlowNames;
 use App\Services\BotcakePageSetup;
@@ -46,6 +47,23 @@ class PageSettingController extends Controller
     {
         // CEO, o ang role na naka-check sa /owner/nav-settings para sa Page Settings (404 sa iba).
         if (!ChatblastNav::allowsPageSettings($this->getNormalizedRole())) abort(404);
+    }
+
+    /**
+     * Spec 368c: a per-page action on another company's page is 404 (Company::ensurePage). The "for all pages" row is the
+     * company's own allPage() only. $adding: a page with no company yet ("+ Page", its first cells) is allowed; a page of
+     * another company is still 404. One company: every page is the server's; nothing is read.
+     */
+    private function ensurePage(string $page, bool $adding = false): void
+    {
+        $key = mb_strtolower(trim($page));
+        if ($key === '' || Company::single()) return; // the input check answers a blank page
+        if (in_array($key, array_map('mb_strtolower', Company::allPages()), true)) {
+            if ($key !== mb_strtolower(Company::allPage())) abort(404);
+            return;
+        }
+        if ($adding && Company::ofPage($page) === null) return;
+        Company::ensurePage($page);
     }
 
     /** Ang grid: isang row kada page, isang column kada provider + key. Ang JS ang nag-e-edit at nagpo-poll. */
@@ -168,6 +186,7 @@ class PageSettingController extends Controller
 
         $page = $request->query('page_name');
         if (!is_string($page) || !mb_check_encoding($page, 'UTF-8') || $this->settings->normPage($page) === '') return response()->json(['error' => 'The page is required.'], 422);
+        $this->ensurePage($page);
         $values = $grid->values($page);
 
         return $values === null ? response()->json(['error' => 'This page isn\'t in the grid. Reload the page.'], 404)
@@ -186,6 +205,7 @@ class PageSettingController extends Controller
         $provider = strtolower(trim((string) $request->input('provider', '')));
         $key      = strtolower(trim((string) $request->input('key', '')));
         $value    = trim((string) $request->input('value', ''));
+        $this->ensurePage($page, true);
 
         $errors = $this->settings->validate($page, $provider, $key, 'x');
         if ($errors && !isset($errors['value'])) {
@@ -296,6 +316,8 @@ class PageSettingController extends Controller
     {
         $this->checkAccess();
 
+        $this->ensurePage((string) $request->input('page_name', ''));
+
         return response()->json($this->forbeast((string) $request->input('page_name', ''), $grid));
     }
 
@@ -318,6 +340,7 @@ class PageSettingController extends Controller
 
         $page = $this->settings->normPage((string) $request->input('page_name', ''));
         if ($page === '') return response()->json(['status' => 'skipped', 'error' => 'No page', 'cell' => null], 422);
+        $this->ensurePage($page);
         $r = app(ImageFlow::class)->run($page);
 
         return response()->json(['status' => $r['status'], 'error' => $r['error'] ?? null, 'cell' => isset($r['row']) ? $grid->cell($r['row']) : null]);
@@ -333,6 +356,7 @@ class PageSettingController extends Controller
     public function history(Request $request, PageSettingsGrid $grid)
     {
         $this->checkAccess();
+        $this->ensurePage((string) $request->query('page_name', ''));
 
         return response()->json(['history' => $grid->history(
             (string) $request->query('page_name', ''),
@@ -369,6 +393,7 @@ class PageSettingController extends Controller
         $provider = (string) $request->input('provider', '');
         $key      = (string) $request->input('key', '');
         $value    = (string) $request->input('value', '');
+        $this->ensurePage($page, true);
 
         $errors = $this->settings->validate($page, $provider, $key, $value);
         if ($errors) {
@@ -395,6 +420,7 @@ class PageSettingController extends Controller
         $this->checkAccess();
 
         $page = (string) $request->input('page_name', '');
+        $this->ensurePage($page);
         $res  = app(BotcakePageSetup::class)->check($page);
         if ($res['status'] === 'skipped') {
             return redirect()->route('page-settings.index')->with('error', 'The page needs botcake.page_id and botcake.token first.');
@@ -419,6 +445,7 @@ class PageSettingController extends Controller
         $this->checkAccess();
 
         $page = (string) $request->input('page_name', '');
+        $this->ensurePage($page);
         $res  = app(BotcakePageSetup::class)->check($page);
         if ($res['status'] === 'skipped') return response()->json(['status' => 'skipped', 'cell' => null]);
         if ($res['status'] === 'error') {
@@ -444,6 +471,7 @@ class PageSettingController extends Controller
         $this->checkAccess();
 
         $page = $this->settings->normPage((string) $request->input('page_name', ''));
+        $this->ensurePage($page);
         foreach (Chatblast::REQUIRED as $key) {
             if (trim((string) $this->settings->get($page, 'botcake', $key)) === '') {
                 return response()->json(['error' => 'Complete the setup first (Botcake ID, token, Chatblast flow and message field).'], 422);
@@ -473,6 +501,7 @@ class PageSettingController extends Controller
         if ($this->getNormalizedRole() !== 'CEO') abort(403);
 
         $page = $this->settings->normPage((string) $request->input('page_name', ''));
+        $this->ensurePage($page);
         foreach (Chatblast::REQUIRED as $key) {
             if (trim((string) $this->settings->get($page, 'botcake', $key)) === '') {
                 return response()->json(['error' => 'Complete the setup first (Botcake ID, token, Chatblast flow and message field).'], 422);
@@ -489,6 +518,7 @@ class PageSettingController extends Controller
     {
         $this->checkAccess();
 
+        $this->ensurePage((string) $request->input('page_name', ''));
         $key  = $this->settings->pageKey((string) $request->input('page_name', ''));
         $page = collect($sync->pages())->first(fn ($p) => $this->settings->pageKey($p) === $key);
         // Ang row button ay fetch (JSON, walang reload); ang form post ay redirect gaya ng dati.
@@ -529,6 +559,7 @@ class PageSettingController extends Controller
         $this->checkAccess();
 
         $setting = PageSetting::findOrFail($id);
+        $this->ensurePage((string) $setting->page_name);
         // Ang ACTIVE ng chatbot ay sa On/Off ng /chatbot lang (CEO), hindi dito.
         if ($setting->fullKey() === 'chatbot.active') {
             return redirect()->route('page-settings.index')->withErrors(['value' => 'chatbot.active is changed with the On/Off switch on /chatbot.']);

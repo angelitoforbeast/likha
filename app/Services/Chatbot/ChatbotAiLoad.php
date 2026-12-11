@@ -52,7 +52,8 @@ class ChatbotAiLoad
     public function state(string $pageName, string $pageId): ?array
     {
         // Spec 368b: a page's load is asked as the page's company (its site key, its pages); nothing changes with one company.
-        $co = Company::ofPage($pageName);
+        $co = PageCompany::of($pageName);
+        if ($co === null) return null; // spec 368c D9/D6 (PageCompany): a page with no company is not asked
         if ($co !== Company::current()) return Company::as($co, fn () => $this->state($pageName, $pageId));
         $gw = ChatbotAiUsage::gatewayOf($pageName);
         if ($gw === null || !ctype_digit($pageId)) return null;

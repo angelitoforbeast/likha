@@ -113,6 +113,13 @@ class ResponseSpeed
     public const SEQUENCES_WARM_SECONDS = 1800;
     public const SEQUENCES_WARM_STAMP_KEY = 'response-speed:seq-warmed:';
     /**
+     * Spec 368c: with two or more companies on the server, one run of chatbot:speed-warm shares this many seconds across
+     * them (it runs every 2 minutes). Each company always builds its today (and its yesterday when due); its other parts
+     * wait for the next run once the time is used, and that company goes first then (WarmTurns). One company: no limit.
+     */
+    public const WARM_RUN_SECONDS = 90;
+    public const WARM_TURN_KEY = 'response-speed:warm-turn';
+    /**
      * Ang tapos nang araw (lampas na ang palugit ng sagot, o ng huling step para sa Sequences): hindi na nagbabago ang
      * numero, kaya ang default na view nito ay isang beses kinukuwenta at itinatago nang 7 araw.
      */
@@ -400,24 +407,42 @@ class ResponseSpeed
      * Hindi binabasa ang cache ng page. Bawat bahagi ay sariling try: ang pumalya ay ini-report at hindi isinusulat. Ang
      * kahapon muna: ito ang reference ng mga chart ng ngayon. Pagkalipas ng hatinggabi ay walang tala ang bagong kahapon,
      * kaya agad itong kinukuwenta ulit bilang buong araw.
-     * @return array{warmed: string[], failed: string[], too_large: string[], secs: array<string, float>}
+     * Spec 368c: two or more companies share WARM_RUN_SECONDS (see there); the parts left for the next run are `pending`
+     * (a key that is only there when something was left, so with one company the result is as before).
+     * @return array{warmed: string[], failed: string[], too_large: string[], secs: array<string, float>, pending?: string[]}
      */
     public function warmDefault(): array
     {
+        return $this->warmWithin(self::WARM_RUN_SECONDS);
+    }
+
+    /** warmDefault() with another shared run time in seconds (tests). Same signature of warmDefault() as before 368c. */
+    public function warmWithin(float $budget): array
+    {
         $out = ['warmed' => [], 'failed' => [], 'too_large' => [], 'secs' => []];
-        foreach (Company::served() as $co) {
-            $r = Company::as($co, fn () => $this->warmCompany());
+        $order = WarmTurns::order(self::WARM_TURN_KEY);
+        $t0 = microtime(true);
+        // One company: no limit (null). Two or more: the shared run time.
+        $within = count($order) < 2 ? null : fn () => microtime(true) - $t0 < $budget;
+        $cut = [];
+        foreach ($order as $co) {
+            $r = Company::as($co, fn () => $this->warmCompany($within));
             // Spec 368b: the default company's labels are today's; another company's carry its slug.
             $tag = Company::isDefault($co) ? '' : $co . ' ';
-            foreach (['warmed', 'failed', 'too_large'] as $k) foreach ($r[$k] as $v) $out[$k][] = $tag . $v;
+            foreach (['warmed', 'failed', 'too_large', 'pending'] as $k) foreach ($r[$k] ?? [] as $v) $out[$k][] = $tag . $v;
             foreach ($r['secs'] as $k => $v) $out['secs'][$tag . $k] = $v;
+            if (!empty($r['pending'])) $cut[] = $co;
         }
+        WarmTurns::next(self::WARM_TURN_KEY, $order, $cut);
 
         return $out;
     }
 
-    /** One company's warm (warmDefault runs it as each company on this server). */
-    private function warmCompany(): array
+    /**
+     * One company's warm (warmDefault runs it as each company on this server). $within (two or more companies): false once
+     * the shared run time is used; then the parts after the today (and the due yesterday) are left `pending`.
+     */
+    private function warmCompany(?\Closure $within = null): array
     {
         $today = now()->toDateString();
         $yesterday = CarbonImmutable::parse($today)->subDay()->toDateString();
@@ -429,14 +454,21 @@ class ResponseSpeed
             if ($this->warmPage($yesterday, $ttl, $out)) Cache::put(self::key(self::WARM_STAMP_KEY) . $yesterday, now()->getTimestamp(), self::YESTERDAY_WARM_SECONDS + self::WARM_GRACE_SECONDS);
         }
         $this->warmPage($today, self::TODAY_WARM_SECONDS, $out);
+        // Spec 368c: the rest only while the shared run time lasts (always with one company).
+        $more = function (string $part) use ($within, &$out): bool {
+            if ($within === null || $within()) return true;
+            $out['pending'][] = $part;
+
+            return false;
+        };
         // Ang reference ng mga chart ng kahapon: tapos na ito, kaya isang beses (pati pagkalipas ng hatinggabi, kapag ang
         // tala nito ay mula pa noong kahapon pa ito at hindi pa tapos).
         $before = CarbonImmutable::parse($yesterday)->subDay()->toDateString();
         $day = Cache::get(self::key(self::DAY_KEY) . $before);
-        if (!is_array($day) || empty($day['final'])) $this->warmPage($before, null, $out);
-        $this->warmWanted($out);
-        $this->warmSequences(self::filters(['date' => $yesterday]), $today, $out);
-        $this->warmSequences(self::filters(['date' => $today]), $today, $out);
+        if ((!is_array($day) || empty($day['final'])) && $more($before)) $this->warmPage($before, null, $out);
+        if ($more('wanted days')) $this->warmWanted($out);
+        if ($more($yesterday . ' sequences')) $this->warmSequences(self::filters(['date' => $yesterday]), $today, $out);
+        if ($more($today . ' sequences')) $this->warmSequences(self::filters(['date' => $today]), $today, $out);
 
         return $out;
     }
@@ -602,7 +634,8 @@ class ResponseSpeed
      */
     private function refusedOff(string $date): ?int
     {
-        $n = (app(BotcakeChatGuard::class)->counts($date)['bot_off'] ?? 0) + (int) Cache::get('gateway-events:' . $date . ':bot_off', 0);
+        // Spec 368c #21: the current company's counts (HandleGatewayEvent and BotcakeChatGuard count per company).
+        $n = (app(BotcakeChatGuard::class)->counts($date)['bot_off'] ?? 0) + (int) Cache::get('gateway-events:' . $date . ':bot_off' . Company::cacheSuffix(), 0);
 
         return $n > 0 ? $n : null;
     }
