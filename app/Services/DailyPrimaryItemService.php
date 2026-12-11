@@ -91,13 +91,8 @@ class DailyPrimaryItemService
      */
     public static function scopeKeys($query, string $column, ?string $co = null)
     {
-        $co ??= \App\Support\Company::current();
-        $own = $co !== \App\Support\Company::default();
-        $names = $own ? \App\Support\Company::pages($co) : \App\Support\Company::foreignPages($co);
-        $keys = array_values(array_unique(array_map(fn ($p) => mb_strtolower(trim((string) $p), 'UTF-8'), $names)));
-        if ($keys === []) return $own ? $query->whereRaw('1 = 0') : $query;
-
-        return $own ? $query->whereIn($column, $keys) : $query->whereNotIn($column, $keys);
+        // Spec 368c: the same keys as Company::scope (Company::sqlKey, the PHP twin of LOWER(TRIM(page)) written here).
+        return \App\Support\Company::scope($query, $column, $co, 'key');
     }
 
     // ------------------------------------------------------------------

@@ -98,6 +98,7 @@ class MacroScreensTest extends SliceBTestCase
     public function test_S_368b_4_one_company_counts_every_row(): void
     {
         DB::table('page_settings')->where('provider', 'site')->delete();
+        \Tests\Feature\Company\ActiveCompanies::onlyDefault(); // spec 368c D6: one active company
         \App\Support\Company::flush();
         $this->actingAs($this->userOf('likha'))->getJson('/encoder/checker_1/ai-checker/count?date=2026-12-10')->assertOk()->assertJson(['count' => 2]);
         $this->actingAs($this->userOf('likha'))->postJson('/macro/export/count', ['table' => 'macro_output'])->assertOk()->assertJson(['count' => 2]);

@@ -20,4 +20,11 @@ final class ActiveCompanies
         }
         Company::flush();
     }
+
+    /** Back to one active company (the server's default): every other company's active row removed. */
+    public static function onlyDefault(): void
+    {
+        DB::table('app_settings')->where('key', 'like', 'company.%.' . Company::ACTIVE)->delete();
+        Company::flush();
+    }
 }

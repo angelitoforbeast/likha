@@ -11,7 +11,8 @@ use Tests\Feature\SummaryOverall\SummaryOverallTestCase;
 
 /**
  * Spec 368b slice B: /summary/overall (page list and numbers) counts only the user's company. The fixture of the
- * existing summary tests: Page Alpha (and Page Gamma, no row) are likha's, Page Beta incepxion's.
+ * existing summary tests: Page Alpha and Page Gamma are likha's, Page Beta incepxion's (spec 368c D9: with two active
+ * companies every page has its company row).
  */
 class SummaryOverallCompanyTest extends SummaryOverallTestCase
 {
@@ -25,7 +26,7 @@ class SummaryOverallCompanyTest extends SummaryOverallTestCase
             'database/migrations/2026_12_10_368000_seed_company_rows.php',
         ]]);
         config(['company.default' => 'likha', 'company.rows' => true]);
-        foreach (['Page Alpha' => 'likha', 'Page Beta' => 'incepxion', ' page beta' => 'incepxion'] as $page => $co) {
+        foreach (['Page Alpha' => 'likha', 'Page Gamma' => 'likha', 'Page Beta' => 'incepxion', ' page beta' => 'incepxion'] as $page => $co) {
             PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
             \Tests\Feature\Company\ActiveCompanies::activate($co);
         }

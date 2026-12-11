@@ -454,20 +454,67 @@ final class Company
 
     /**
      * Keeps the rows of $co's pages (default: the current company). $kind: `name` (a page name column), `id` (a page id
-     * column), `sender` (a J&T sender column, matched lower-trimmed).
+     * column), `sender` (a J&T sender column), `key` (a column holding LOWER(TRIM(page)), e.g. page_key).
+     *
+     * - One company (no row names another company): the query is returned as it is (no SQL added).
+     * - Page names and senders match whatever their case and surrounding spaces (spec 368c #2): the column is compared as
+     *   LOWER(TRIM(COALESCE(col,''))) with sqlKey() of every recorded spelling.
+     * - The default company keeps the rows with a NULL or empty page column (#1).
+     * - One active company: the default company has every row but the other companies' pages (as before). Two or more
+     *   active (hidesUnowned(), D9): every company, the default too, has only its own pages; a row of an unmapped page
+     *   or sender belongs to no company and only the owner's "No company" screen lists it.
      */
     public static function scope($query, string $column, ?string $co = null, string $kind = 'name')
     {
         $co ??= self::current();
-        $col = $kind === 'sender' ? DB::raw("LOWER(TRIM(COALESCE({$column},'')))") : $column;
-        if ($co === self::default()) {
-            $foreign = match ($kind) { 'id' => self::foreignPageIds($co), 'sender' => self::foreignSenders($co), default => self::foreignPages($co) };
+        $default = $co === self::default();
+        $plain = $kind === 'id' || $kind === 'key';
+        $col = $plain ? $column : DB::raw("LOWER(TRIM(COALESCE({$column},'')))");
+        if ($default && !self::hidesUnowned()) {
+            $foreign = self::matchList($kind, fn (string $c) => $c !== $co);
+            if ($foreign === []) return $query;
+            if (!$plain) return $query->whereNotIn($col, $foreign); // NULL is '' here: kept
 
-            return $foreign === [] ? $query : $query->whereNotIn($col, $foreign);
+            return $query->where(fn ($q) => $q->whereNotIn($column, $foreign)->orWhereNull($column));
         }
-        $own = match ($kind) { 'id' => self::pageIds($co), 'sender' => self::senders($co), default => self::pages($co) };
+        $own = self::matchList($kind, fn (string $c) => $c === $co, $co);
+        if (!$default) return $own === [] ? $query->whereRaw('1 = 0') : $query->whereIn($col, $own);
+        if (!$plain) return $query->whereIn($col, [...$own, '']);
 
-        return $own === [] ? $query->whereRaw('1 = 0') : $query->whereIn($col, $own);
+        return $query->where(function ($q) use ($column, $own) {
+            if ($own !== []) $q->whereIn($column, $own);
+            $q->orWhereNull($column)->orWhere($column, '');
+        });
+    }
+
+    /**
+     * The key SQL makes of a page name or sender with LOWER(TRIM(…)): spaces trimmed (only spaces, as SQL TRIM), lower
+     * case. Written keys (page_key) and scope() compare with it, so PHP and SQL agree.
+     */
+    public static function sqlKey(?string $value): string
+    {
+        return mb_strtolower(trim((string) $value, ' '), 'UTF-8');
+    }
+
+    /**
+     * @return array<int, string> the values scope() compares for the companies matching $match; for page names, each
+     * company's reserved "all pages" page too ($own: the company asked for, listed even before it has a page row)
+     */
+    private static function matchList(string $kind, callable $match, ?string $own = null): array
+    {
+        if ($kind === 'id') return self::idsWhere($match);
+        if ($kind === 'sender') return self::sendersWhere($match);
+        $out = $own !== null ? [self::sqlKey(self::allPage($own))] : [];
+        foreach (self::map()['spell'] as $c => $names) {
+            if (!$match((string) $c)) continue;
+            $out[] = self::sqlKey(self::allPage((string) $c));
+            foreach ($names as $n) {
+                $out[] = self::sqlKey($n);
+                $out[] = self::pageKey($n);
+            }
+        }
+
+        return array_values(array_unique(array_filter($out, fn ($s) => $s !== '')));
     }
 
     /** Keeps the rows of $co in a table with a nullable host_scope column (NULL = the server's default company). */
@@ -700,7 +747,7 @@ final class Company
         if ($names === [] || !Schema::hasTable('page_sender_mappings')) return [];
         $out = [];
         foreach (DB::table('page_sender_mappings')->get(['PAGE', 'SENDER_NAME']) as $r) {
-            if (isset($names[self::pageKey($r->PAGE)])) $out[] = mb_strtolower(trim((string) $r->SENDER_NAME));
+            if (isset($names[self::pageKey($r->PAGE)])) $out[] = self::sqlKey($r->SENDER_NAME);
         }
 
         return array_values(array_unique(array_filter($out, fn ($s) => $s !== '')));

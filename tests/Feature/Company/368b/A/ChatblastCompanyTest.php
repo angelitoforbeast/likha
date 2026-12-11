@@ -36,6 +36,8 @@ class ChatblastCompanyTest extends ChatblastTestCase
             'database/migrations/2026_10_20_100000_create_botcake_chats_table.php',
             'database/migrations/2026_12_10_368200_add_host_scope_to_item_and_supply_tables.php',
         ]]);
+        // Spec 368c D9: with two active companies the J&T status list is read by sender for the default company too.
+        if (!Schema::hasColumn('from_jnts', 'sender')) Schema::table('from_jnts', fn (Blueprint $t) => $t->string('sender')->nullable());
         $this->travelTo('2026-10-18 09:00:00');
         $this->page('Shop L', '1001');
         $this->page('Shop I', '2001');
