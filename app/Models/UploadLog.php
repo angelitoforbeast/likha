@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class UploadLog extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368c (#7): host_scope = the company (NULL = the default company)
+
     protected $table = 'upload_logs';
 
     // kung dati naka-$guarded = [], puwede mo nang iwan;

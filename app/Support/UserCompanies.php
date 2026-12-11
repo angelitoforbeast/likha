@@ -1,0 +1,61 @@
+<?php
+
+namespace App\Support;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Spec 368c (slice 4): rows kept by the company of the user who made them (an upload run, an employee profile), without
+ * reading every user id. Only the users with a company row (app_settings `company.user.<id>`) are read; a user without
+ * one belongs to the server's default company, so:
+ * - the default company keeps every row except those of the other companies' users (whereNotIn, plus the rows without
+ *   a user);
+ * - another company keeps the rows of its own users (whereIn of its tagged users only).
+ * With one company on the server (Company::single()) nothing is read and no clause is added.
+ */
+final class UserCompanies
+{
+    /** @return array<int, int> the ids of the users of $co that have a company row */
+    public static function idsOf(string $co): array
+    {
+        return array_keys(array_filter(self::tagged(), fn (string $c) => $c === $co));
+    }
+
+    /** @return array<int, int> the ids of the users of every other company than $co */
+    public static function foreignIds(string $co): array
+    {
+        return array_keys(array_filter(self::tagged(), fn (string $c) => $c !== $co));
+    }
+
+    /**
+     * Keeps the rows of $query made by users of $co (default: the current company); $column holds the user id. A row
+     * without a user is the default company's.
+     */
+    public static function scope($query, string $column, ?string $co = null)
+    {
+        if (Company::single()) return $query;
+        $co ??= Company::current();
+        if (Company::isDefault($co)) {
+            $foreign = self::foreignIds($co);
+
+            return $foreign === [] ? $query : $query->where(fn ($w) => $w->whereNotIn($column, $foreign)->orWhereNull($column));
+        }
+        $own = self::idsOf($co);
+
+        return $own === [] ? $query->whereRaw('1 = 0') : $query->whereIn($column, $own);
+    }
+
+    /** @return array<int, string> user id => company, of the users with a company row (Company::ofUser decides) */
+    private static function tagged(): array
+    {
+        if (!Schema::hasTable('app_settings')) return [];
+        $out = [];
+        foreach (DB::table('app_settings')->where('key', 'like', Company::USER_PREFIX . '%')->pluck('key') as $key) {
+            $id = (int) substr((string) $key, strlen(Company::USER_PREFIX));
+            if ($id > 0) $out[$id] = Company::ofUser($id);
+        }
+
+        return $out;
+    }
+}

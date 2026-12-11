@@ -76,8 +76,10 @@ class PageSenderMappingController extends Controller
         $otherCompanyCount = 0;
         $co = \App\Support\Company::current();
 
-        // Load existing shop→page map for conflict detection
-        $shopPageMap = DB::table('page_sender_mappings')
+        // Load existing shop→page map for conflict detection.
+        // Spec 368c (D10): only the user's company's mappings are checked; another company's are neither checked nor
+        // shown (one company: no clause, today's query).
+        $shopPageMap = \App\Support\Company::scope(DB::table('page_sender_mappings'), 'PAGE')
             ->select('SENDER_NAME', 'PAGE')
             ->orderBy('created_at', 'asc')
             ->get()
@@ -110,8 +112,8 @@ class PageSenderMappingController extends Controller
 
             if (!$page || !$senderName) continue;
 
-            // Spec 368b: only the user's company's pages. The shop-name check below stays across every company, so one
-            // sender never maps to two companies' pages (the J&T rows get their company through it).
+            // Spec 368b: only the user's company's pages. Spec 368c (D10): the shop-name check below looks only within
+            // the user's company.
             if (\App\Support\Company::ofPage($page) !== $co) {
                 $otherCompanyCount++;
                 continue;

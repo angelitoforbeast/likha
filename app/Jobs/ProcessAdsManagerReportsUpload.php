@@ -50,6 +50,13 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
     /** True while importRows runs (the Meta sync): its creative text then updates the ad's own row (spec 254). */
     private bool $fromSync = false;
 
+    /**
+     * Spec 368c amendment 4: the pages of this upload that are not in the company's page list (their rows are saved,
+     * under a borrowed name or "Page <page id>"): page id ('' = none) => [page_id, page_name, rows].
+     */
+    private array $missingPages = [];
+    private ?\App\Services\MetaAds\AdPages $adPages = null;
+
     /** Spec 352: whether ad_catalog has ad_created_day (read once per job). */
     private ?bool $catalogCreatedDay = null;
 
@@ -185,7 +192,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     'inserted'          => $this->inserted,
                     'updated'           => $this->updated,
                     'skipped'           => $this->skipped,
-                    'protected_details' => !empty($this->protectedByField) ? $this->protectedByField : null,
+                    'protected_details' => $this->details(),
                     'finished_at'       => now(),
                 ]);
                 \App\Services\MetaAds\DataHealth::recordRefusals($log, 'upload', $this->refused);
@@ -205,7 +212,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     'inserted'          => $this->inserted,
                     'updated'           => $this->updated,
                     'skipped'           => $this->skipped,
-                    'protected_details' => !empty($this->protectedByField) ? $this->protectedByField : null,
+                    'protected_details' => $this->details(),
                     'finished_at'       => now(),
                 ]);
                 \App\Services\MetaAds\DataHealth::recordRefusals($log, 'upload', $this->refused);
@@ -226,6 +233,19 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                 }
             }
         }
+    }
+
+    /**
+     * upload_logs.protected_details: column => count of protected updates (as before), plus, under "missing_pages" (spec
+     * 368c amendment 4), the pages of the file that are not in the company's page list, with their row counts (the rows
+     * are saved). The screen counts only the numeric entries as protections.
+     */
+    private function details(): ?array
+    {
+        $out = $this->protectedByField;
+        if ($this->missingPages) $out['missing_pages'] = array_values($this->missingPages);
+
+        return $out ?: null;
     }
 
     /**
@@ -387,6 +407,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
             'campaign name'                   => 'campaign_name',
             'ad set name'                     => 'ad_set_name',
             'ad id'                           => 'ad_id',
+            'page id'                         => 'page_id', // spec 368c amendment 2: optional; else found by ad id
             'delivery status'                 => 'campaign_delivery',
             'amount spent (php)'              => 'amount_spent_php',
             'purchases'                       => 'purchases',
@@ -664,14 +685,20 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
 
     private function upsertChunk(array $rows): void
     {
-        // Spec 368b: an upload or sync writes only the rows of its company's pages (the uploader's company, or the company
-        // the sync runs for); another company's page is skipped. The reads and writes below are by these rows' (day, ad_id),
-        // in this table and in ad_campaign_creatives / ad_catalog. One company on the server: every row is kept.
+        // Spec 368c amendments 2 and 4: every row is saved, as the run's company (the uploader's, or the company the sync
+        // runs for), never by its page. An upload row gets its page id (file, stored, Meta) and its page name (the page
+        // list's, else an earlier row's, else "Page <page id>"); the sync's rows come named (Sync::withPageNames). The
+        // pages not in the company's page list are listed on the log.
         $co = \App\Support\Company::current();
-        $kept = array_values(array_filter($rows, fn ($r) => \App\Support\Company::ofPage(isset($r['page_name']) ? (string) $r['page_name'] : null) === $co));
-        $this->skipped += count($rows) - count($kept);
-        $rows = $kept;
+        if (!$this->fromSync) {
+            $this->adPages ??= new \App\Services\MetaAds\AdPages(app(\App\Services\MetaAds\Graph::class), app(\App\Services\MetaAds\Connections::class));
+            [$rows, $missing] = $this->adPages->resolve($rows, $co);
+            $this->missingPages = \App\Services\MetaAds\AdPages::addMissing($this->missingPages, $missing);
+        }
+        // The reads and writes below are by these rows' (day, ad_id), in this table and in ad_campaign_creatives /
+        // ad_catalog; new rows carry the run's company and the row's page id.
         if (!$rows) return;
+        $checkHost = !\App\Support\Company::single() && \App\Services\MetaAds\AdPages::has('ads_manager_reports', 'host_scope');
 
         // A headline longer than the column is cut (mb-safe), for the upload and the sync alike (spec 264).
         foreach ($rows as &$r) {
@@ -763,6 +790,8 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                 $this->putIfExists($updateData, $r, 'ad_set_delivery');
                 $this->putIfExists($updateData, $r, 'messaging_conversations_started');
                 $this->putIfExists($updateData, $r, 'campaign_id');
+                // Spec 368c amendment 2: the ad's Facebook page (fills an old row's NULL too).
+                if (\App\Services\MetaAds\AdPages::has('ads_manager_reports', 'page_id')) $this->putIfExists($updateData, $r, 'page_id');
                 // NOTE: account_id is intentionally NOT written to ads_manager_reports.
                 // It is a campaign-level attribute and lives sa ad_campaign_creatives now
                 // (see upsertCreativesForChunk below).
@@ -789,6 +818,11 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                 // dumating) at binibilang pa rin kada column sa protectedByField. Ang 0 sa row na wala pang numero
                 // ay hindi isinusulat (gaya ng dati). Pantay o mas mataas = update gaya ng dati, kahit lumang araw.
                 $existingRow = $existingByKey["{$day}|{$adId}"] ?? null;
+                // Spec 368c amendment 2: a stored row of another company is left alone (an ad has one page, so this is rare).
+                if ($checkHost && $existingRow !== null && !\App\Services\Jnt\JntRows::owns($existingRow['host_scope'] ?? null, $co)) {
+                    $this->skipped++;
+                    continue;
+                }
                 if ($existingRow !== null) {
                     $lower = [];
                     foreach (self::MONOTONIC_FIELDS as $field) {
@@ -836,7 +870,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                         'day'        => $day,
                         'ad_id'      => $adId,
                         'created_at' => $now,
-                    ], $updateData);
+                    ], $updateData, \App\Services\MetaAds\AdPages::host('ads_manager_reports', $co)); // amendment 2: the company
 
                     DB::table('ads_manager_reports')->insert($insertData);
                     $this->inserted++;
@@ -891,7 +925,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                 'quick_reply_3'    => $r['quick_reply_3'] ?? null,
                 'created_at'       => $now,
                 'updated_at'       => $now,
-            ];
+            ] + \App\Services\MetaAds\AdPages::stamp('ad_campaign_creatives', \App\Services\MetaAds\AdPages::clean($r['page_id'] ?? null)); // amendment 2
 
             if ($adId) {
                 $payloads["ad:{$adId}"] = $p;
@@ -908,6 +942,9 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
         // Existing rows (also fetch account_id so we can backfill NULLs)
         $hasAccountIdCol = \Illuminate\Support\Facades\Schema::hasColumn('ad_campaign_creatives', 'account_id');
         $cols = $hasAccountIdCol ? ['id','ad_id','campaign_id','account_id'] : ['id','ad_id','campaign_id'];
+        $hasPageIdCol = \App\Services\MetaAds\AdPages::has('ad_campaign_creatives', 'page_id');
+        if ($hasPageIdCol) $cols[] = 'page_id';
+        $toUpdatePageId = []; // [id => page_id] spec 368c amendment 2: fill only if current is NULL
 
         $existingByAdId = [];
         if (!empty($adIds)) {
@@ -946,6 +983,9 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                 if ($hasAccountIdCol && $accountId && empty($row->account_id ?? null)) {
                     $toUpdateAccountId[(int)$row->id] = $accountId;
                 }
+                if ($hasPageIdCol && !empty($p['page_id']) && empty($row->page_id ?? null)) {
+                    $toUpdatePageId[(int) $row->id] = $p['page_id'];
+                }
                 // Meta (the sync) is the source of truth for the ad's content; an empty value never blanks a field.
                 // The upload keeps its old behaviour: it never overwrites the text of an existing row.
                 if ($this->fromSync) {
@@ -974,6 +1014,10 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
 
         if (!empty($toInsert)) {
             DB::table('ad_campaign_creatives')->insertOrIgnore($toInsert);
+        }
+
+        foreach ($toUpdatePageId as $id => $pageId) {
+            DB::table('ad_campaign_creatives')->where('id', $id)->whereNull('page_id')->update(['page_id' => $pageId, 'updated_at' => $now]);
         }
 
         foreach ($toUpdateContent as $id => $values) {
@@ -1106,6 +1150,8 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     'first_spend_day' => $spend > 0 ? $day : null,
                     // Spec 352: the Manila day the ad was created (Meta sync only; the export has none).
                     'ad_created_day'  => self::createdDay($r),
+                    // Spec 368c amendment 2: the ad's Facebook page.
+                    'page_id'         => \App\Services\MetaAds\AdPages::clean($r['page_id'] ?? null),
                 ];
             } else {
                 $b = &$byAdId[$adId];
@@ -1122,6 +1168,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     if (empty($b[$f]) && !empty($src)) $b[$f] = $src;
                 }
                 $b['ad_created_day'] ??= self::createdDay($r);
+                $b['page_id'] ??= \App\Services\MetaAds\AdPages::clean($r['page_id'] ?? null);
                 unset($b);
             }
         }
@@ -1130,9 +1177,13 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
 
         // Spec 352: the creation day is kept only once ad_catalog has its column; a stored day is never replaced.
         $this->catalogCreatedDay ??= \App\Services\MetaAds\CreatedDay::enabled();
+        // Spec 368c amendment 2: the page id (kept once the column is there) and, on a new row, the run's company.
+        $pageCol = \App\Services\MetaAds\AdPages::has('ad_catalog', 'page_id');
+        $host = \App\Services\MetaAds\AdPages::host('ad_catalog');
         foreach ($byAdId as &$b) {
             if (is_string($b['ad_name'])) $b['ad_name'] = mb_substr($b['ad_name'], 0, self::AD_NAME_MAX);
             if (!$this->catalogCreatedDay) unset($b['ad_created_day']);
+            if (!$pageCol) unset($b['page_id']);
         }
         unset($b);
 
@@ -1143,9 +1194,12 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
             $valuesSql = [];
             $bindings  = [];
             $created = $this->catalogCreatedDay;
+            $extra = ($pageCol ? 1 : 0) + count($host);
             foreach ($byAdId as $b) {
-                $valuesSql[] = $created ? '(?,?,?,?,?,?,?,?,?,?,?,?)' : '(?,?,?,?,?,?,?,?,?,?,?)';
+                $valuesSql[] = '(' . implode(',', array_fill(0, 11 + ($created ? 1 : 0) + $extra, '?')) . ')';
                 if ($created) $bindings[] = $b['ad_created_day'];
+                if ($pageCol) $bindings[] = $b['page_id'];
+                foreach ($host as $v) $bindings[] = $v;
                 $bindings    = array_merge($bindings, [
                     $b['ad_id'],
                     $b['ad_set_id'],
@@ -1161,7 +1215,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
             }
             $sql = "
                 INSERT INTO ad_catalog (
-                    " . ($created ? 'ad_created_day, ' : '') . "ad_id, ad_set_id, ad_set_name, campaign_id, campaign_name,
+                    " . ($created ? 'ad_created_day, ' : '') . ($pageCol ? 'page_id, ' : '') . ($host ? 'host_scope, ' : '') . "ad_id, ad_set_id, ad_set_name, campaign_id, campaign_name,
                     page_name, ad_name, first_started, first_spend_day,
                     created_at, updated_at
                 ) VALUES " . implode(',', $valuesSql) . "
@@ -1178,6 +1232,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                                         COALESCE(VALUES(first_spend_day),    ad_catalog.first_spend_day, '9999-12-31')
                                       ),
                     " . ($created ? 'ad_created_day  = COALESCE(ad_catalog.ad_created_day, VALUES(ad_created_day)),' : '') . "
+                    " . ($pageCol ? 'page_id         = COALESCE(ad_catalog.page_id, VALUES(page_id)),' : '') . "
                     updated_at      = VALUES(updated_at)
             ";
             DB::statement($sql, $bindings);
@@ -1186,7 +1241,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
             foreach ($byAdId as $b) {
                 $existing = DB::table('ad_catalog')->where('ad_id', $b['ad_id'])->first();
                 if (!$existing) {
-                    DB::table('ad_catalog')->insert(array_merge($b, [
+                    DB::table('ad_catalog')->insert(array_merge($b, $host, [
                         'created_at' => $now, 'updated_at' => $now,
                     ]));
                 } else {
@@ -1205,6 +1260,10 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
                     // Spec 352: only fills a missing creation day.
                     if (!empty($b['ad_created_day']) && empty($existing->ad_created_day)) {
                         $updates['ad_created_day'] = $b['ad_created_day'];
+                    }
+                    // Spec 368c amendment 2: only fills a missing page id.
+                    if (!empty($b['page_id']) && empty($existing->page_id)) {
+                        $updates['page_id'] = $b['page_id'];
                     }
                     DB::table('ad_catalog')->where('ad_id', $b['ad_id'])->update($updates);
                 }

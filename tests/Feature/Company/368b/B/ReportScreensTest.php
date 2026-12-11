@@ -36,7 +36,8 @@ class ReportScreensTest extends SliceBTestCase
         DB::table('page_sender_mappings')->insert([['PAGE' => self::L, 'SENDER_NAME' => 'Sender L'], ['PAGE' => self::I, 'SENDER_NAME' => 'Sender I']]);
         Company::flush();
         foreach (['Sender L' => [100, 'WB-L'], 'Sender I' => [250, 'WB-I']] as $sender => [$cod, $wb]) {
-            DB::table('from_jnts')->insert(['waybill_number' => $wb, 'sender' => $sender, 'status' => 'Delivered', 'item_name' => 'GLOW', 'cod' => $cod, 'submission_time' => '2026-12-05 10:00:00']);
+            DB::table('from_jnts')->insert(['waybill_number' => $wb, 'sender' => $sender, 'status' => 'Delivered', 'item_name' => 'GLOW', 'cod' => $cod, 'submission_time' => '2026-12-05 10:00:00',
+                'host_scope' => $sender === 'Sender I' ? 'incepxion' : null]); // spec 368c amendment 1: the row's company
         }
         $res = $this->actingAs($this->userOf('incepxion'))->get('/jnt/sales-declaration?month=2026-12')->assertOk();
         $this->assertEquals(250, $res->viewData('monthTotal'));

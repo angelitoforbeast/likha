@@ -3,6 +3,8 @@
 namespace App\Jobs;
 
 use Carbon\Carbon;
+use App\Services\Jnt\JntRows;
+use App\Services\Jnt\V2PipelineRuns;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -17,6 +19,11 @@ use Illuminate\Support\Facades\Log;
  *
  * Batched UPSERT (5000 waybills per batch) with progress tracking sa Cache.
  * Counterpart of MaterializeWinnersV2Pipeline.
+ *
+ * Spec 368c (#19, amendment 1): the job runs as the company of the user who pressed the button: it merges that company's
+ * winners only (V2PipelineRuns), its rows carry the company (host_scope, copied from the winners), and it overwrites no
+ * from_jnts_2 row of another company (counted as skipped). With one company on the server the SQL and the cache key are
+ * today's.
  */
 class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
 {
@@ -35,10 +42,15 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
     public function handle(): void
     {
         $startTs       = microtime(true);
-        $totalWinners  = (int) DB::table('from_jnts_2_winners')->count();
+        $state         = V2PipelineRuns::stateKey();
+        $runs          = V2PipelineRuns::runIds(); // null: one company, every run
+        $co            = \App\Support\Company::current();
+        $hostCol       = $runs === null ? '' : ', host_scope';
+        $hostVal       = $runs === null ? '' : ', w.host_scope';
+        $totalWinners  = (int) V2PipelineRuns::scope(DB::table('from_jnts_2_winners'), $runs)->count();
 
         if ($totalWinners === 0) {
-            Cache::put('jnt_v2_pipeline_state', [
+            Cache::put($state, [
                 'phase'      => 'phase2',
                 'status'     => 'done',
                 'processed'  => 0,
@@ -50,7 +62,7 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
             return;
         }
 
-        Cache::put('jnt_v2_pipeline_state', [
+        Cache::put($state, [
             'phase'         => 'phase2',
             'status'        => 'running',
             'processed'     => 0,
@@ -73,7 +85,7 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
             $batchNum  = 0;
 
             while (true) {
-                $batch = DB::table('from_jnts_2_winners')
+                $batch = V2PipelineRuns::scope(DB::table('from_jnts_2_winners'), $runs)
                     ->orderBy('id')
                     ->limit(self::BATCH_SIZE)
                     ->get(['id', 'waybill_number']);
@@ -82,6 +94,14 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
 
                 $batchNum++;
                 $waybills = $batch->pluck('waybill_number')->filter()->all();
+                $foreignSkipped = 0;
+                if ($runs !== null && !empty($waybills)) {
+                    // Spec 368c (#19, amendment 1): a from_jnts_2 row of another company is left alone.
+                    $stored = DB::table('from_jnts_2')->whereIn('waybill_number', $waybills)->pluck('host_scope', 'waybill_number')->all();
+                    $kept = array_values(array_filter($waybills, fn ($wb) => !array_key_exists($wb, $stored) || JntRows::owns($stored[$wb], $co)));
+                    $foreignSkipped = count($waybills) - count($kept);
+                    $waybills = $kept;
+                }
 
                 if (empty($waybills)) {
                     // Skip batch with no valid waybills, but delete the rows to make progress
@@ -89,6 +109,7 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
                         ->whereIn('id', $batch->pluck('id')->all())
                         ->delete();
                     $processed += $batch->count();
+                    $skippedTotal += $foreignSkipped;
                     continue;
                 }
 
@@ -103,9 +124,9 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
                     ")
                     ->first();
 
-                $batchSkipped  = (int) ($existingBreakdown->skipped_count ?? 0);
+                $batchSkipped  = (int) ($existingBreakdown->skipped_count ?? 0) + $foreignSkipped;
                 $batchUpdated  = (int) ($existingBreakdown->updated_count ?? 0);
-                $batchInserted = count($waybills) - $batchSkipped - $batchUpdated; // remainder = new rows
+                $batchInserted = count($waybills) - ($batchSkipped - $foreignSkipped) - $batchUpdated; // remainder = new rows
 
                 // UPSERT this batch's waybills to from_jnts_2.
                 // Same skip-rule logic as ConsolidateAndMergeJntV2Run Phase 2:
@@ -121,7 +142,7 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
                         waybill_number, status, signingtime, sender, cod, item_name,
                         submission_time, receiver, receiver_cellphone, remarks,
                         province, city, barangay, total_shipping_cost, rts_reason,
-                        status_logs, created_at, updated_at
+                        status_logs, created_at, updated_at{$hostCol}
                     )
                     SELECT
                         w.waybill_number, w.status, w.signingtime, w.sender, w.cod, w.item_name,
@@ -133,9 +154,9 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
                             'from', NULL,
                             'to', w.status
                         )),
-                        NOW(), NOW()
+                        NOW(), NOW(){$hostVal}
                     FROM from_jnts_2_winners w
-                    WHERE w.waybill_number IN ({$placeholders})
+                    WHERE w.waybill_number IN ({$placeholders})" . V2PipelineRuns::sql($runs, 'w.bulk_run_id') . "
                     ON DUPLICATE KEY UPDATE
                         status = CASE
                             WHEN LOWER(from_jnts_2.status) IN ('delivered', 'returned')
@@ -159,10 +180,14 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
 
                 DB::statement($sql, $bindings);
 
-                // Delete processed winners
-                DB::table('from_jnts_2_winners')
-                    ->whereIn('waybill_number', $waybills)
-                    ->delete();
+                // Delete processed winners (two companies: this batch's rows by id, so another company's winners stay)
+                if ($runs === null) {
+                    DB::table('from_jnts_2_winners')
+                        ->whereIn('waybill_number', $waybills)
+                        ->delete();
+                } else {
+                    DB::table('from_jnts_2_winners')->whereIn('id', $batch->pluck('id')->all())->delete();
+                }
 
                 $processed     += $batch->count();
                 $insertedTotal += $batchInserted;
@@ -171,10 +196,10 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
                 $pct = $totalWinners > 0 ? round($processed / $totalWinners * 100, 1) : 0;
 
                 // Update progress every batch — keep started_at preserved across ticks
-                $prev      = Cache::get('jnt_v2_pipeline_state', []);
+                $prev      = Cache::get($state, []);
                 $startedAt = $prev['started_at'] ?? Carbon::now('Asia/Manila')->toDateTimeString();
 
-                Cache::put('jnt_v2_pipeline_state', [
+                Cache::put($state, [
                     'phase'          => 'phase2',
                     'status'         => 'running',
                     'processed'      => $processed,
@@ -196,7 +221,7 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
             $elapsed = round(microtime(true) - $startTs, 1);
             Log::info("Pipeline Phase 2 DONE — processed {$processed} waybills in {$elapsed}s (ins={$insertedTotal}, upd={$updatedTotal}, skip={$skippedTotal})");
 
-            Cache::put('jnt_v2_pipeline_state', [
+            Cache::put($state, [
                 'phase'          => 'phase2',
                 'status'         => 'done',
                 'processed'      => $processed,
@@ -211,7 +236,7 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
             ], 86400);
         } catch (\Throwable $e) {
             Log::error('Pipeline Phase 2 FAILED: ' . $e->getMessage());
-            Cache::put('jnt_v2_pipeline_state', [
+            Cache::put($state, [
                 'phase'      => 'phase2',
                 'status'     => 'failed',
                 'message'    => 'Phase 2 failed: ' . mb_substr($e->getMessage(), 0, 400),
@@ -223,7 +248,7 @@ class MergeWinnersToFromJnts2Pipeline implements ShouldQueue
 
     public function failed(\Throwable $exception): void
     {
-        Cache::put('jnt_v2_pipeline_state', [
+        Cache::put(V2PipelineRuns::stateKey(), [
             'phase'      => 'phase2',
             'status'     => 'failed',
             'message'    => 'Phase 2 job failed: ' . mb_substr($exception->getMessage(), 0, 400),

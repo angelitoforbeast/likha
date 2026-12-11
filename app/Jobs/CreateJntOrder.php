@@ -365,11 +365,9 @@ class CreateJntOrder implements ShouldQueue
             throw new \RuntimeException("SENDER_NAME_NOT_FOUND: no page_sender_mappings entry for page='{$page}' item='{$itemName}'");
         }
 
-        // 2) sender address fields - GLOBAL latest (from sender_addresses) — no config fallback
-        $addr = null;
-        if (Schema::hasTable('sender_addresses')) {
-            $addr = DB::table('sender_addresses')->orderByDesc('id')->first();
-        }
+        // 2) sender address fields - latest (from sender_addresses) — no config fallback.
+        // Spec 368c (#10): the latest row of the page's company; one company: the latest row, as before.
+        $addr = \App\Models\SenderAddress::latestForPage($page);
 
         $opts = [
             'sender_name'    => $senderName,

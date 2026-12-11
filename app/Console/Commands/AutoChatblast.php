@@ -41,13 +41,7 @@ class AutoChatblast extends Command
         // Ang kusang J&T track-sync: may server (Incepxion) na chatblast:auto lang ang nasa cron. Sinisimulan sa background
         // (hanggang 40 minuto ito, hindi dapat maantala ang padala); ang command ang kumukuha ng oras, kaya ang kasabay na
         // simula ng scheduler (Likha) ay walang ginagawa.
-        try {
-            if (JntAutoTrackSync::wanted()) {
-                Process::path(base_path())->run(escapeshellarg(PHP_BINARY) . ' artisan jnt:track-sync-auto > /dev/null 2>&1 &');
-            }
-        } catch (\Throwable $e) {
-            report($e);
-        }
+        $this->startTrackSyncs();
 
         if (!Schema::hasTable('chatblast_campaigns')) return self::SUCCESS; // hindi pa na-migrate (mano-mano pagkatapos ng deploy)
 
@@ -56,6 +50,33 @@ class AutoChatblast extends Command
         foreach (Company::served() as $co) Company::as($co, fn () => $this->pass($chatblast, $sender, $schedule));
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Spec 368c (#13): one jnt:track-sync-auto start per active company, as that company (its own switch, hour claim and
+     * lock); the default company's command line is today's, another company's has --company. One company on the server:
+     * one start, as before.
+     */
+    public function startTrackSyncs(): void
+    {
+        if (Company::single()) {
+            $this->startTrackSync(null);
+
+            return;
+        }
+        Company::forEachActive(fn (string $co) => $this->startTrackSync(Company::isDefault($co) ? null : $co));
+    }
+    /** Starts jnt:track-sync-auto in the background when the current company's run is due ($co: its --company, null = none). */
+    private function startTrackSync(?string $co): void
+    {
+        try {
+            if (JntAutoTrackSync::wanted()) {
+                $company = $co === null ? '' : ' --company=' . escapeshellarg($co);
+                Process::path(base_path())->run(escapeshellarg(PHP_BINARY) . ' artisan jnt:track-sync-auto' . $company . ' > /dev/null 2>&1 &');
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /** One company's pass: the hourly refresh, then its auto campaigns whose time has come. */

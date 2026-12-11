@@ -11,17 +11,29 @@ use Illuminate\Support\Facades\DB;
 
 class JntShipmentController extends Controller
 {
+    /** Spec 368c: with two companies the list reads the latest this many shipment ids (unless a waybill or order is searched). */
+    public const SHIPMENT_WINDOW = 100000;
+
     public function index(Request $req)
     {
         $q = JntShipment::query()->orderByDesc('id');
-        // Spec 368b: the shipments of the user's company's pages (through their order). One company: no clause.
+        // Spec 368b/368c: the shipments of the user's company's pages, joined to their order (macro_output by its primary
+        // key) and bounded to the latest SHIPMENT_WINDOW shipment ids, so neither table is scanned. A search by waybill or
+        // order (both indexed) is not bounded. One company: no join and no clause (today's SQL).
         if (!Company::single()) {
-            $q->whereIn('macro_output_id', fn ($s) => Company::scope($s->from('macro_output')->select('id'), 'PAGE'));
+            $q->select('jnt_shipments.*')
+                ->join('macro_output as mo', 'mo.id', '=', 'jnt_shipments.macro_output_id')
+                ->reorder('jnt_shipments.id', 'desc');
+            Company::scope($q, 'mo.PAGE');
+            if (!$req->filled('mailno') && !$req->filled('macro_output_id')) {
+                $q->where('jnt_shipments.id', '>', (int) JntShipment::query()->max('id') - self::SHIPMENT_WINDOW);
+            }
         }
 
-        if ($req->filled('status')) $q->where('status', $req->status);
-        if ($req->filled('mailno')) $q->where('mailno', $req->mailno);
-        if ($req->filled('macro_output_id')) $q->where('macro_output_id', $req->macro_output_id);
+        $col = fn (string $c) => Company::single() ? $c : 'jnt_shipments.' . $c; // joined: macro_output has a STATUS too
+        if ($req->filled('status')) $q->where($col('status'), $req->status);
+        if ($req->filled('mailno')) $q->where($col('mailno'), $req->mailno);
+        if ($req->filled('macro_output_id')) $q->where($col('macro_output_id'), $req->macro_output_id);
 
         $shipments = $q->paginate(50)->withQueryString();
 

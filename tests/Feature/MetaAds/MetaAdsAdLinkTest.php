@@ -204,10 +204,10 @@ class MetaAdsAdLinkTest extends MetaAdsTestCase
         Storage::disk('local')->makeDirectory('uploads/ads_manager_reports');
         $writer = new \OpenSpout\Writer\XLSX\Writer();
         $writer->openToFile(Storage::disk('local')->path($path));
-        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Campaign name',
+        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Page ID', 'Campaign name',
             'Ad set name', 'Amount spent (PHP)', 'Impressions', 'Results', 'Result type', 'Link clicks', '3-second video plays', 'ThruPlays', 'Video plays at 50%']));
         foreach (['a1', 'a2'] as $ad) {
-            $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([self::DAY, $ad, '111', $ad === 'a1' ? 'c1' : 'c2', 'as1', 'Page P1', 'Camp',
+            $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([self::DAY, $ad, '111', $ad === 'a1' ? 'c1' : 'c2', 'as1', 'Page P1', 'p1', 'Camp',
                 'Adset', '100', '1500', '12', 'Messaging conversations started', '33', '', '', '']));
         }
         $writer->close();

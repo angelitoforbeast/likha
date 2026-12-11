@@ -27,11 +27,12 @@ class JntUploadScreensTest extends JntCompanyTestCase
             $this->{'run' . $k} = (int) DB::table('bulk_upload_runs')->insertGetId(['type' => 'jnt_v2', 'user_id' => $uid,
                 'status' => 'done', 'created_at' => '2026-12-01 10:00:00', 'updated_at' => '2026-12-01 10:00:00']);
             $this->{'log' . $k} = (int) DB::table('upload_logs')->insertGetId(['type' => 'jnt', 'path' => "p$k", 'original_name' => "f$k.csv",
-                'user_id' => $uid, 'status' => 'done', 'created_at' => '2026-12-01 10:00:00', 'updated_at' => '2026-12-01 10:00:00']);
+                'user_id' => $uid, 'status' => 'done', 'created_at' => '2026-12-01 10:00:00', 'updated_at' => '2026-12-01 10:00:00']
+                + ($k === 'I' ? ['host_scope' => 'incepxion'] : [])); // spec 368c (#7): an upload log carries its company
         }
         foreach (['from_jnts_2', 'from_jnts_2_staging', 'from_jnts_2_winners'] as $t) {
             foreach (['Sender L' => 'V2L', 'Sender I' => 'V2I'] as $sender => $wb) {
-                $row = ['bulk_run_id' => $this->runL, 'upload_log_id' => 1, 'waybill_number' => $wb, 'sender' => $sender, 'status' => 'Delivered', 'submission_time' => '2026-12-01 10:00:00'];
+                $row = ['bulk_run_id' => $this->runL, 'upload_log_id' => 1, 'waybill_number' => $wb, 'sender' => $sender, 'status' => 'Delivered', 'submission_time' => '2026-12-01 10:00:00'] + $this->hostOf($sender);
                 DB::table($t)->insert(array_intersect_key($row, array_flip(\Illuminate\Support\Facades\Schema::getColumnListing($t))));
             }
         }

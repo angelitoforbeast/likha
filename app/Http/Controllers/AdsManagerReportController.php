@@ -178,6 +178,8 @@ class AdsManagerReportController extends Controller
                 'file_created_at'    => $l->type === Sync::LOG_TYPE ? null : $l->file_created_at?->setTimezone('Asia/Manila')->format('M j, Y g:i A'),
                 'file_modified_at'   => $l->type === Sync::LOG_TYPE ? null : $l->file_modified_at?->setTimezone('Asia/Manila')->format('M j, Y g:i A'),
                 'protected_details'  => $l->protected_details ?? null, // array of {column: count}
+                // Spec 368c amendment 4: the pages of the upload not in the company's page list (their rows are saved).
+                'missing_pages'      => count((array) ($l->protected_details['missing_pages'] ?? [])),
             ]),
         ]);
     }

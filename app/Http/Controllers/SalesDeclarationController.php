@@ -20,18 +20,18 @@ class SalesDeclarationController extends Controller
         $endDate   = $startDate->copy()->endOfMonth();
 
         // Month summary (Delivered only)
-        $monthTotal = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
+        $monthTotal = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->where('status', 'Delivered')
             ->sum('cod');
 
-        $monthCount = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
+        $monthCount = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->where('status', 'Delivered')
             ->count();
 
         // Available statuses
-        $statuses = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
+        $statuses = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->whereNotNull('status')
             ->distinct()
@@ -63,7 +63,7 @@ class SalesDeclarationController extends Controller
         };
 
         // --- Senders: filtered by selected items ---
-        $senderQuery = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')->where($baseWhere);
+        $senderQuery = \App\Support\Company::scopeHost(DB::table('from_jnts'))->where($baseWhere);
         if (!empty($selectedItems)) {
             // Extract raw item names (strip the price parenthesis)
             $rawItems = array_map(function ($item) {
@@ -80,7 +80,7 @@ class SalesDeclarationController extends Controller
             ->values();
 
         // --- Items with prices: filtered by selected senders ---
-        $itemQuery = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')->where($baseWhere);
+        $itemQuery = \App\Support\Company::scopeHost(DB::table('from_jnts'))->where($baseWhere);
         if (!empty($selectedSenders)) {
             $itemQuery->whereIn('sender', $selectedSenders);
         }
@@ -120,7 +120,7 @@ class SalesDeclarationController extends Controller
         usort($items, fn ($a, $b) => strcmp($a['value'], $b['value']));
 
         // --- COD values: filtered by selected senders + items ---
-        $codQuery = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')->where($baseWhere);
+        $codQuery = \App\Support\Company::scopeHost(DB::table('from_jnts'))->where($baseWhere);
         if (!empty($selectedSenders)) {
             $codQuery->whereIn('sender', $selectedSenders);
         }
@@ -172,7 +172,7 @@ class SalesDeclarationController extends Controller
         $endDate   = $startDate->copy()->endOfMonth();
 
         // Build query
-        $query = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
+        $query = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->where('status', $status)
             ->where('cod', '>', 0);
@@ -364,7 +364,7 @@ class SalesDeclarationController extends Controller
         $startDate = Carbon::createFromFormat('Y-m', $month)->startOfMonth();
         $endDate   = $startDate->copy()->endOfMonth();
 
-        $query = Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')
+        $query = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereBetween('submission_time', [$startDate, $endDate])
             ->where('status', $status)
             ->where('cod', '>', 0);

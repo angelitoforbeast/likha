@@ -3340,7 +3340,7 @@ class OwnerPrivateController extends Controller
             if (($validated['source'] ?? null) === 'mira_rts' && Schema::hasColumn('page_item_settings_log', 'source')) {
                 $logRow['source'] = 'mira_rts';
             }
-            DB::table('page_item_settings_log')->insert($logRow);
+            DB::table('page_item_settings_log')->insert($logRow + \App\Services\ItemSettingsLog::hostColumns()); // spec 368c (#12)
         } catch (\Throwable $e) {
             \Log::error('saveItemSetting audit log failed: ' . $e->getMessage());
         }

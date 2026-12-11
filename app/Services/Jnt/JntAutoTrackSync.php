@@ -193,8 +193,8 @@ class JntAutoTrackSync
     {
         $since = Carbon::now('Asia/Manila')->subDays(self::DAYS)->startOfDay()->format('Y-m-d H:i:s');
         $pos = $group = [];
-        // Spec 368b: the J&T rows of $co only (by sender; one company: no clause).
-        foreach (\App\Support\Company::scope(DB::table('from_jnts'), 'sender', $co, 'sender')
+        // Spec 368b, 368c amendment 1: the J&T rows of $co only (by host_scope; one company: no clause).
+        foreach (\App\Services\Jnt\JntRows::scope(DB::table('from_jnts'), '', $co)
             ->where(fn ($w) => $w->whereNull('status')->orWhereNotIn('status', self::FINAL))
             ->whereNotNull('waybill_number')->where('waybill_number', '<>', '')
             ->where('submission_time', '>=', $since)

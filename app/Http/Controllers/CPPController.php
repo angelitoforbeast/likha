@@ -417,7 +417,7 @@ class CPPController extends Controller
 
         // A run covering a date in the view started on or after that date, so the runs since the view's first day.
         $runs = [];
-        $logs = DB::table('upload_logs')->where('type', \App\Services\MetaAds\Sync::LOG_TYPE)
+        $logs = \App\Support\Company::table('upload_logs')->where('type', \App\Services\MetaAds\Sync::LOG_TYPE) // spec 368c (#7): the company's runs
             ->whereIn('status', ['done', 'partial', 'failed'])->whereNotNull('finished_at')
             ->where('created_at', '>=', $start . ' 00:00:00')
             ->orderByDesc('created_at')->orderByDesc('id')->limit(self::SYNC_RUNS_READ)
@@ -702,7 +702,7 @@ class CPPController extends Controller
 
         // ── 2) Pull ads_manager_reports upload times within range. Used to
         //      compute per (date, bucket) upload-time cutoffs sa 'upload' mode.
-        $uploadRows = DB::table('upload_logs')
+        $uploadRows = \App\Support\Company::table('upload_logs') // spec 368c (#7): the company's uploads
             ->where('type', 'ads_manager_reports')
             ->whereBetween(DB::raw('DATE(created_at)'), [$start, $end])
             ->selectRaw("

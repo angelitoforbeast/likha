@@ -73,7 +73,7 @@ class CreatedDay
      * Writes the ads of the created-ads list: a new ad_catalog row for an ad it doesn't know (first_started stays null
      * until its first report row), and only the creation day, when missing, for a row that exists.
      *
-     * @param  list<array{ad_id: string, ad_set_id: ?string, ad_set_name: ?string, campaign_id: ?string, campaign_name: ?string, page_name: ?string, ad_name: ?string, account_id: string, ad_created_day: string}>  $rows
+     * @param  list<array{ad_id: string, ad_set_id: ?string, ad_set_name: ?string, campaign_id: ?string, campaign_name: ?string, page_name: ?string, page_id?: ?string, ad_name: ?string, account_id: string, ad_created_day: string}>  $rows
      * @return array{inserted: int, dated: int}
      */
     public static function store(array $rows): array
@@ -83,6 +83,14 @@ class CreatedDay
             return $out;
         }
         $now = now()->toDateTimeString();
+        // Spec 368c amendment 2: a new row carries the ad's page id and the sync's company (only once the columns are there).
+        $pageCol = AdPages::has('ad_catalog', 'page_id');
+        $host = AdPages::host('ad_catalog');
+        $rows = array_map(function ($r) use ($pageCol, $host) {
+            if (!$pageCol) unset($r['page_id']);
+
+            return $r + $host;
+        }, $rows);
         foreach (array_chunk($rows, 200) as $chunk) {
             $out['inserted'] += DB::table('ad_catalog')->insertOrIgnore(array_map(fn ($r) => $r + [
                 'first_started' => null, 'first_spend_day' => null, 'created_at' => $now, 'updated_at' => $now,
