@@ -252,14 +252,15 @@ class MacroGsheetController extends Controller
 
     public function index()
     {
-        $records = MacroOutput::latest()->paginate(500);
-        $totalCount = MacroOutput::count();
+        // Spec 368b: the user's company's pages.
+        $records = \App\Support\Company::scope(MacroOutput::latest(), 'PAGE')->paginate(500);
+        $totalCount = \App\Support\Company::scope(MacroOutput::query(), 'PAGE')->count();
         return view('macro.gsheet.index', compact('records', 'totalCount'));
     }
 
     public function deleteAll()
     {
-        MacroOutput::truncate();
+        \App\Support\Company::deleteAll('macro_output', 'PAGE'); // spec 368: only the signed-in company's rows
         return back()->with('success', 'All records deleted successfully.');
     }
 }

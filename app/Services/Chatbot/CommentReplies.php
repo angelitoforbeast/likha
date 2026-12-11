@@ -4,6 +4,7 @@ namespace App\Services\Chatbot;
 
 use App\Jobs\HandleComment;
 use App\Models\ChatbotCommentEvent;
+use App\Support\Company;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
@@ -54,9 +55,12 @@ class CommentReplies
     /**
      * Itinatabi ang comment (isang row kada comment_id) at ipinapasa sa queue. Ang text ng comment ay hindi itinatabi.
      * @return string ang bilang sa gateway-events: comment | duplicate | no_id
+     * Spec 368b: recorded and queued as the company of the page (HandleComment then runs as that company).
      */
     public function receive(array $e, string $pageName): string
     {
+        $co = Company::ofPage($pageName);
+        if ($co !== Company::current()) return Company::as($co, fn () => $this->receive($e, $pageName));
         if ((string) $e['comment_id'] === '' || !Schema::hasTable('chatbot_comment_events')) return 'no_id';
         try {
             $event = ChatbotCommentEvent::create([

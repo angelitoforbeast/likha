@@ -11,6 +11,8 @@ use Illuminate\Console\Command;
  */
 class ChatbotAiLoadRefresh extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature = 'chatbot:ai-load';
 
     protected $description = 'Refresh the Forbeast AI load state of every chatbot page (batches of 100).';

@@ -52,7 +52,10 @@ class AdDeliveryStatus
     public function forPages(array $pageNames, string $start, string $end): array
     {
         $byKey = [];
+        $co = \App\Support\Company::current();
         foreach ($pageNames as $name) {
+            // Spec 368b: another company's page is left out (as a page with no orders).
+            if (\App\Support\Company::ofPage((string) $name) !== $co) continue;
             // espasyo lang ang tinatanggal, gaya ng TRIM ng SQL, para tugma ang susi sa page_key ng query
             $key = mb_strtolower(trim((string) $name, ' '));
             if ($key !== '') $byKey[$key] ??= (string) $name;

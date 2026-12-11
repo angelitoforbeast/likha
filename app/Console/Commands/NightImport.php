@@ -16,6 +16,8 @@ use Illuminate\Console\Command;
  */
 class NightImport extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     private const STALE_MESSAGE = 'Stale: closed by the night run';
 
     protected $signature   = 'night:import {kind : macro|likha} {slot : 1|2}';

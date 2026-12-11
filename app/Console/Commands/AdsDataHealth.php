@@ -12,6 +12,8 @@ use Illuminate\Console\Command;
  */
 class AdsDataHealth extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature = 'ads:data-health {--record : suriin ang kahapon at itabi (ang 12:00 na check)} {--json : ang huling check bilang JSON, walang isinusulat}';
 
     protected $description = 'Check that every ad account has Ads Manager data for yesterday';

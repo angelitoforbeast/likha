@@ -11,6 +11,8 @@ use Illuminate\Console\Command;
  */
 class MetaAdsAccountHealth extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature = 'meta-ads:account-health {--force : read even when the stored read is under 10 minutes old}';
 
     protected $description = 'Read the balance, spend cap and status of every Meta ad account (read-only)';

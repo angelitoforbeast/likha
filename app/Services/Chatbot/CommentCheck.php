@@ -4,6 +4,7 @@ namespace App\Services\Chatbot;
 
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -136,13 +137,17 @@ class CommentCheck
             })->exists();
     }
 
-    /** Ang ibang page ng chatbot (may Botcake ID), maliban sa page na ito at sa pangalang bahagi ng pangalan nito. */
+    /**
+     * Ang ibang page ng chatbot (may Botcake ID), maliban sa page na ito at sa pangalang bahagi ng pangalan nito. Spec 368b:
+     * the pages of the same company only (another company's page names are not shown).
+     */
     private function otherPages(string $page): array
     {
         $own = $this->settings->pageKey($page);
+        $co = Company::ofPage($page);
 
         return array_values(array_filter($this->settings->pagesWith('botcake', ['page_id']),
-            fn ($p) => ($k = $this->settings->pageKey($p)) !== $own && mb_strlen($k) >= 3 && !str_contains($own, $k)));
+            fn ($p) => ($k = $this->settings->pageKey($p)) !== $own && mb_strlen($k) >= 3 && !str_contains($own, $k) && Company::ofPage($p) === $co));
     }
 
     /** Ang unang ibang page na binabanggit ng text (buong salita, kahit anong laki ng titik o dami ng espasyo), o null. */

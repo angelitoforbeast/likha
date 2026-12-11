@@ -27,9 +27,16 @@ class FinanceCategory extends Model
         return $this->hasMany(FinanceTransaction::class, 'category_id');
     }
 
+    /** Spec 368: the categories of a company (a slug of the company list). */
+    public static function forCompany(string $company)
+    {
+        $scope = FeeSetting::scopeOf($company);
+        return static::where('host_scope', $scope)->orderBy('type')->orderBy('name')->get();
+    }
+
+    /** @deprecated Spec 368: use forCompany(); kept for one release. */
     public static function forHost(string $host)
     {
-        $scope = str_contains(strtolower($host), 'incepxion') ? 'incepxion' : 'likha';
-        return static::where('host_scope', $scope)->orderBy('type')->orderBy('name')->get();
+        return self::forCompany($host);
     }
 }

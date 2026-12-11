@@ -24,11 +24,11 @@ class PhoneWhitelist extends Model
     }
 
     /**
-     * Get all whitelisted phone numbers for a given host as a flat array.
+     * All whitelisted phone numbers of a company (a slug of the company list) as a flat array (spec 368).
      */
-    public static function phonesForHost(string $host): array
+    public static function phonesFor(string $company): array
     {
-        $scope = str_contains(strtolower($host), 'incepxion') ? 'incepxion' : 'likha';
+        $scope = FeeSetting::scopeOf($company);
 
         return static::where('host_scope', $scope)
             ->pluck('phone_number')
@@ -36,5 +36,11 @@ class PhoneWhitelist extends Model
             ->filter(fn($p) => $p !== '')
             ->values()
             ->all();
+    }
+
+    /** @deprecated Spec 368: use phonesFor(); kept for one release. */
+    public static function phonesForHost(string $host): array
+    {
+        return self::phonesFor($host);
     }
 }

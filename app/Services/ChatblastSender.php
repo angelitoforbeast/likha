@@ -8,6 +8,7 @@ use App\Services\Chatbot\CustomerReach;
 use App\Models\AppSetting;
 use App\Models\BotcakeMessage;
 use App\Models\ChatblastCampaign;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -48,13 +49,16 @@ class ChatblastSender
     {
     }
 
-    /** Ilagay sa queue ang mga row na maaaring ipadala (hindi ang sa naka-off na campaign). @return int bilang na naka-queue */
+    /**
+     * Ilagay sa queue ang mga row na maaaring ipadala (hindi ang sa naka-off na campaign). Spec 368b: only rows of the
+     * current company's pages (another company's id is left alone; no clause with one company). @return int bilang na naka-queue
+     */
     public function queue(array $ids, ?int $userId): int
     {
         $queued = 0;
         $off = ChatblastCampaign::where('active', false)->pluck('kind')->all();
         foreach (array_unique(array_map('intval', $ids)) as $id) {
-            $ok = BotcakeMessage::whereKey($id)->whereIn('status', self::SENDABLE)->whereNotNull('psid')->whereNotIn('kind', $off)
+            $ok = Company::scope(BotcakeMessage::whereKey($id), 'page_name')->whereIn('status', self::SENDABLE)->whereNotNull('psid')->whereNotIn('kind', $off)
                 ->update(['status' => 'queued', 'queued_at' => now(), 'sent_by' => $userId, 'reason' => null]);
             if ($ok) {
                 SendChatblastMessage::dispatch($id);
@@ -72,6 +76,7 @@ class ChatblastSender
     public function sendTest(int $id, ?int $userId): ?BotcakeMessage
     {
         $row  = BotcakeMessage::findOrFail($id);
+        Company::ensurePage($row->page_name); // spec 368b: another company's row is not found
         $psid = trim((string) $this->settings->get($row->page_name, 'botcake', 'test_psid'));
         if ($psid === '') return null;
 
@@ -107,7 +112,7 @@ class ChatblastSender
     /** The send_flow calls per run on the pages_utility_messaging refusal: the _all row, or 3 when it is missing or not 1 to 5. */
     public function utilityTries(): int
     {
-        $v = trim((string) $this->settings->get(ChatblastSetupCheck::ALL_PAGE, 'botcake', self::UTILITY_TRIES_KEY));
+        $v = trim((string) $this->settings->get(\App\Support\Company::allPage(), 'botcake', self::UTILITY_TRIES_KEY));
 
         return self::validTries($v) ?? self::UTILITY_TRIES_DEFAULT;
     }
@@ -213,6 +218,14 @@ class ChatblastSender
 
     private function deliver(BotcakeMessage $m): void
     {
+        // Spec 368b: a row is sent as its page's company (its campaign, settings and keys), whoever queued it. One company:
+        // always the same company, nothing changes.
+        $co = Company::ofPage($m->page_name);
+        if ($co !== Company::current()) {
+            Company::as($co, fn () => $this->deliver($m));
+
+            return;
+        }
         $cfg = [];
         foreach (Chatblast::REQUIRED as $key) $cfg[$key] = trim((string) $this->settings->get($m->page_name, 'botcake', $key));
         $missing = array_keys(array_filter($cfg, fn ($v) => $v === ''));

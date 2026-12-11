@@ -179,7 +179,8 @@ class PageDayClaudeActionService
             return true;
         }
 
-        return DB::table('daily_page_primary_item')
+        // Spec 368b: only a page of the current company is known.
+        return \App\Services\DailyPrimaryItemService::scopeKeys(DB::table('daily_page_primary_item'), 'page_key', \App\Support\Company::current())
             ->where('page_key', $pageKey)
             ->pluck('page_key')
             ->contains(fn ($k) => (string) $k === $pageKey);

@@ -345,7 +345,7 @@ nohup sudo -u www-data php -d memory_limit=512M artisan queue:work --sleep=3 --t
     });
 
     document.getElementById('btnClearPending').addEventListener('click', async (e) => {
-      if (!confirm('Clear ALL pending jobs?\n\nThis truncates the jobs table system-wide. Affects ALL features (V2 upload, conversation tracker, etc.). Irreversible.')) return;
+      if (!confirm('Clear ALL pending jobs?\n\n{{ \App\Models\QueueManagerLog::WARNING }}\n\nThis truncates the jobs table system-wide. Affects ALL features (V2 upload, conversation tracker, etc.). Irreversible.')) return;
       const typed = prompt('Type YES to confirm:');
       if (typed !== 'YES') { alert('Cancelled.'); return; }
       const btn = e.currentTarget;
@@ -357,7 +357,7 @@ nohup sudo -u www-data php -d memory_limit=512M artisan queue:work --sleep=3 --t
     });
 
     document.getElementById('btnClearFailed').addEventListener('click', async (e) => {
-      if (!confirm('Clear ALL failed jobs records?')) return;
+      if (!confirm('Clear ALL failed jobs records?\n\n{{ \App\Models\QueueManagerLog::WARNING }}')) return;
       const btn = e.currentTarget;
       const json = await postAction('/queue-manager/clear-failed', { confirm: 'YES_CLEAR_FAILED' }, 'Clear', btn, '🗑 Clear Failed');
       if (json) {
@@ -369,6 +369,8 @@ nohup sudo -u www-data php -d memory_limit=512M artisan queue:work --sleep=3 --t
     @if($isCEO)
     document.getElementById('btnNuclear').addEventListener('click', async (e) => {
       const msg = `☢ NUCLEAR RESET — confirm?
+
+{{ \App\Models\QueueManagerLog::WARNING }}
 
 This will:
   • Send restart signal to all workers

@@ -3,6 +3,7 @@
 namespace App\Services\Chatbot;
 
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -17,8 +18,11 @@ class PageExpectedItem
 {
     public const DAYS = 3;
 
-    /** @var array<string, array<string, array{item: string, price: ?int, count: int, last: string}>>|null page key => pares => bilang (isang basa kada instance) */
-    private ?array $orders = null;
+    /**
+     * @var array<string, array<string, array<string, array{item: string, price: ?int, count: int, last: string}>>> company => page key => pares =>
+     *   bilang (isang basa kada instance at company; spec 368b)
+     */
+    private array $orders = [];
 
     public function __construct(private PageSettings $settings)
     {
@@ -58,13 +62,15 @@ class PageExpectedItem
      */
     private function orders(): array
     {
-        if ($this->orders !== null) return $this->orders;
-        $this->orders = [];
-        if (!Schema::hasTable('macro_output') || !Schema::hasColumn('macro_output', 'ITEM_NAME') || !Schema::hasColumn('macro_output', 'COD')) return $this->orders;
+        // Spec 368b: the orders of the current company's pages (the check runs as the page's company); no clause with one company.
+        $co = Company::current();
+        if (isset($this->orders[$co])) return $this->orders[$co];
+        $out = [];
+        if (!Schema::hasTable('macro_output') || !Schema::hasColumn('macro_output', 'ITEM_NAME') || !Schema::hasColumn('macro_output', 'COD')) return $this->orders[$co] = $out;
 
         $g = DB::getQueryGrammar();
         [$page, $item, $cod] = [$g->wrap('PAGE'), $g->wrap('ITEM_NAME'), $g->wrap('COD')];
-        $rows = DB::table('macro_output')
+        $rows = Company::scope(DB::table('macro_output'), 'PAGE', $co)
             ->where('ts_date', '>=', now('Asia/Manila')->subDays(self::DAYS - 1)->toDateString())
             ->whereNotNull('PAGE')->whereNotNull('ITEM_NAME')
             ->selectRaw("$page AS page, $item AS item, $cod AS cod, COUNT(*) AS c, MAX(ts_date) AS last")
@@ -76,13 +82,13 @@ class PageExpectedItem
             $price = is_numeric($digits) && (float) $digits > 0 ? (int) round((float) $digits) : null; // 0 = walang COD (hal. bayad na)
             $pk = $this->settings->pageKey((string) $r->page);
             $key = $name . '|' . $price;
-            $cur = $this->orders[$pk][$key] ?? ['item' => $name, 'price' => $price, 'count' => 0, 'last' => ''];
+            $cur = $out[$pk][$key] ?? ['item' => $name, 'price' => $price, 'count' => 0, 'last' => ''];
             $cur['count'] += (int) $r->c;
             $cur['last'] = max($cur['last'], (string) $r->last);
-            $this->orders[$pk][$key] = $cur;
+            $out[$pk][$key] = $cur;
         }
 
-        return $this->orders;
+        return $this->orders[$co] = $out;
     }
 
     public static function norm(string $item): string

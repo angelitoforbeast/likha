@@ -22,15 +22,15 @@ class JntPayloadBuilder
         $now = Carbon::now('Asia/Manila');
 
         // Use per-page credentials from opts if provided, fallback to config
-        $ec   = (string) ($opts['eccompanyid'] ?? config('jnt.credentials.eccompanyid'));
-        $cust = (string) ($opts['customerid']  ?? config('jnt.credentials.customerid'));
+        $ec   = (string) ($opts['eccompanyid'] ?? \App\Support\CompanyConfig::get('jnt.credentials.eccompanyid'));
+        $cust = (string) ($opts['customerid']  ?? \App\Support\CompanyConfig::get('jnt.credentials.customerid'));
 
         // Environment: doc says staging=yes, production=no(default)
         $envYesNo = (string)($opts['environment'] ?? (config('jnt.env') === 'sandbox' ? 'yes' : 'no'));
 
         // txlogisticid: must be your internal unique order number
         $tx = (string)($opts['txlogisticid']
-            ?? ('LIKHA-' . ($row['id'] ?? Str::uuid()->toString()) . '-' . $now->format('YmdHis')));
+            ?? (\App\Support\Company::refPrefix() . '-' . ($row['id'] ?? Str::uuid()->toString()) . '-' . $now->format('YmdHis')));
 
         // Receiver RAW fields (DO NOT NORMALIZE prov/city/area/address)
         $receiverNameRaw  = (string)($row['full_name'] ?? $row['FULL_NAME'] ?? $row['consignee'] ?? '');
@@ -127,7 +127,7 @@ class JntPayloadBuilder
             'weight'          => $weight,
             'itemsvalue'      => (string)$cod,
             'totalquantity'   => (string) $qty,
-            'remark'          => (string)($opts['remark'] ?? 'LIKHA'),
+            'remark'          => (string)($opts['remark'] ?? \App\Support\Company::refPrefix()),
             'isInsured'       => '0',
 
             'items' => [[

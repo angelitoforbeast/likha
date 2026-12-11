@@ -26,7 +26,7 @@ class SenderNameController extends Controller
         $displayDate = $selectedDateObj->format('F d, Y');
 
         // distinct pages from macro_output for selected date
-        $pagesSub = DB::table('macro_output')
+        $pagesSub = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the user's company's pages
             ->where('ts_date', $selectedDate)
             ->select('PAGE')
             ->distinct();

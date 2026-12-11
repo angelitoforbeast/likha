@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\MetaAds\CreatedDay;
 use App\Services\PageSettings;
+use App\Support\Company;
 use App\Support\NavAccess;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -219,7 +220,9 @@ class AdsDailyOutputController extends Controller
      */
     private function adsOfDay(string $d, string $prev): array
     {
-        $rows = DB::table('ads_manager_reports')
+        // Spec 368b: the signed-in company's pages only (here, in the moves and in the catalog read; the reads by ad,
+        // ad set or page after them start from these rows).
+        $rows = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->selectRaw('ad_id,
                 MAX(page_name) AS page_name, MAX(campaign_id) AS campaign_id, MAX(campaign_name) AS campaign_name,
                 MAX(ad_set_id) AS ad_set_id, MAX(ad_set_name) AS ad_set_name,
@@ -285,11 +288,11 @@ class AdsDailyOutputController extends Controller
         $prevFrom = Carbon::createFromFormat('!Y-m-d', $from)->subDay()->toDateString();
         $prevTo = Carbon::createFromFormat('!Y-m-d', $d)->subDay()->toDateString();
 
-        $today = DB::table('ads_manager_reports')
+        $today = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->selectRaw('CAST(day AS CHAR) AS pd, ad_id, COALESCE(amount_spent_php, 0) AS today, 0 AS prev')
             ->whereBetween('day', [$from, $d])
             ->where('ad_id', '<>', '');
-        $yesterday = DB::table('ads_manager_reports')
+        $yesterday = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->selectRaw($case.' AS pd, ad_id, 0 AS today, COALESCE(amount_spent_php, 0) AS prev', $caseBindings)
             ->whereBetween('day', [$prevFrom, $prevTo])
             ->where('ad_id', '<>', '');
@@ -316,12 +319,12 @@ class AdsDailyOutputController extends Controller
         $prevFrom = Carbon::createFromFormat('!Y-m-d', $from)->subDay()->toDateString();
         $prevTo = Carbon::createFromFormat('!Y-m-d', $d)->subDay()->toDateString();
 
-        $today = DB::table('ads_manager_reports')
+        $today = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->selectRaw('CAST(day AS CHAR) AS pd, ad_set_id, ad_set_budget AS bt, NULL AS bp')
             ->whereBetween('day', [$from, $d])
             ->where('ad_id', '<>', '')
             ->where('ad_set_id', '<>', '');
-        $yesterday = DB::table('ads_manager_reports')
+        $yesterday = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->selectRaw($case.' AS pd, ad_set_id, NULL AS bt, ad_set_budget AS bp', $caseBindings)
             ->whereBetween('day', [$prevFrom, $prevTo])
             ->where('ad_id', '<>', '')
@@ -350,7 +353,7 @@ class AdsDailyOutputController extends Controller
     private function catalog(string $from, string $d, array $adIds): array
     {
         $created = CreatedDay::enabled();
-        $rows = DB::table('ad_catalog')
+        $rows = Company::scope(DB::table('ad_catalog'), 'page_name')
             ->select(array_merge(['ad_id', 'first_started', 'page_name', 'campaign_id', 'campaign_name', 'ad_set_id', 'ad_set_name'], $created ? [CreatedDay::COLUMN] : []))
             ->where(function ($w) use ($from, $d, $adIds, $created) {
                 if ($created) {

@@ -71,17 +71,30 @@ class ForbeastOrders
         return 'forbeast-orders:paused:' . $gateway;
     }
 
-    /** Ang pangalan ng site sa ref: ang config, o ang site na ito ayon sa app.url (likha / incepxion). */
-    public static function site(): string
+    /** Ang pangalan ng site sa ref: ang config, o ang company (spec 368: $co, ang company ng page ng order). */
+    public static function site(?string $co = null): string
     {
-        $site = strtolower((string) preg_replace('/[^A-Za-z0-9_.-]/', '', (string) config('order_encode.forbeast.site')));
+        $site = strtolower((string) preg_replace('/[^A-Za-z0-9_.-]/', '', (string) \App\Support\CompanyConfig::get('order_encode.forbeast.site', null, $co)));
 
-        return $site !== '' ? $site : ForbeastSite::self();
+        return $site !== '' ? $site : ForbeastSite::self($co);
     }
 
-    public static function ref(int $rowId): string
+    /** <site>-mo-<id>; the site is the company of the row's page ($page, else read from the row when companies differ). */
+    public static function ref(int $rowId, ?string $page = null): string
     {
-        return self::site() . '-mo-' . $rowId;
+        return self::site(self::companyOfRow($rowId, $page)) . '-mo-' . $rowId;
+    }
+
+    /** Spec 368: the company of an order row; no read when this server has no company rows. */
+    public static function companyOfRow(int $rowId, ?string $page = null): string
+    {
+        if ($page !== null) return \App\Support\Company::ofPage($page);
+        if (\App\Support\Company::single()) return \App\Support\Company::default();
+        try {
+            return \App\Support\Company::ofPage((string) \App\Models\MacroOutput::whereKey($rowId)->value('PAGE'));
+        } catch (\Throwable) {
+            return \App\Support\Company::default();
+        }
     }
 
     /**
@@ -110,7 +123,7 @@ class ForbeastOrders
 
             // Ang oras ng sulat sa ms; laging lampas sa huling padala ng row na ito, para hindi ito "duplicate" sa Forbeast.
             $version = max(now()->getTimestampMs(), (int) $o->forbeast_version + 1);
-            $state = ['ref' => self::ref((int) $row->id), 'row' => (int) $row->id, 'gateway' => $gateway, 'stage' => $stage === self::ENCODED ? self::ENCODED : self::UPLOADED,
+            $state = ['ref' => self::ref((int) $row->id, (string) $row->PAGE), 'row' => (int) $row->id, 'gateway' => $gateway, 'stage' => $stage === self::ENCODED ? self::ENCODED : self::UPLOADED,
                 'tries' => 0, 'reason' => null, 'queued_at' => now()->toIso8601String()];
             $this->store($o, ['forbeast_state' => self::QUEUED, 'forbeast_version' => $version, 'forbeast' => $state]);
             self::dispatch((int) $o->id, $version);
@@ -128,6 +141,15 @@ class ForbeastOrders
      * @return array{result: string, reason: ?string} result: sent | failed | paused | retry | skipped
      */
     public function send(int $id, int $version, bool $probe = false): array
+    {
+        // Spec 368: the order goes out with the site key of its page's company.
+        $page = \App\Support\Company::single() ? null : (string) MacroOutput::whereKey((int) (((array) OrderEncode::find($id)?->forbeast)['row'] ?? 0))->value('PAGE');
+
+        return $page === null ? $this->sendNow($id, $version, $probe)
+            : \App\Support\Company::as(\App\Support\Company::ofPage($page), fn () => $this->sendNow($id, $version, $probe));
+    }
+
+    private function sendNow(int $id, int $version, bool $probe): array
     {
         $o = OrderEncode::find($id);
         if (!$o || (int) $o->forbeast_version !== $version) return ['result' => 'skipped', 'reason' => 'superseded'];
@@ -354,7 +376,8 @@ class ForbeastOrders
     /** Ang mga naka-pause ng isang gateway, pinakaluma muna (ang filter ay sa SQL, kaya ang ibang gateway ay hindi nakakaharang). */
     private static function paused(string $gateway)
     {
-        return OrderEncode::where('forbeast_state', self::PAUSED)->where('forbeast->gateway', $gateway)->orderBy('id');
+        // Spec 368b: the paused sends of the company it runs for (send() runs as the row's company; the probe as --company).
+        return \App\Support\Company::scope(OrderEncode::where('forbeast_state', self::PAUSED), 'page')->where('forbeast->gateway', $gateway)->orderBy('id');
     }
 
     /**

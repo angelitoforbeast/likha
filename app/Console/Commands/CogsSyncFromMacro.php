@@ -10,6 +10,7 @@ use Carbon\Carbon;
 
 class CogsSyncFromMacro extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company=<slug> syncs that company's COGS
     protected $signature = 'cogs:sync-from-macro {--month=}';
     protected $description = 'Insert COGS rows only when item/date exists in macro_output; carry-forward price unless explicitly edited';
 
@@ -29,8 +30,8 @@ class CogsSyncFromMacro extends Command
 
         $this->info("Syncing COGS for {$month->format('F Y')} ({$start->toDateString()} to {$end->toDateString()}) using ".self::COL_ITEM." / ".self::COL_DATE);
 
-        // (item, date) pairs present in macro_output this month
-        $pairs = DB::table(self::MACRO_TABLE)
+        // (item, date) pairs present in macro_output this month (spec 368b: the company's pages; its own cogs rows)
+        $pairs = \App\Support\Company::scope(DB::table(self::MACRO_TABLE), 'PAGE')
             ->select([ self::COL_ITEM.' as item_name', DB::raw($dateExpr.' as d') ])
             ->whereRaw($dateExpr.' BETWEEN ? AND ?', [$start->toDateString(), $end->toDateString()])
             ->orderBy(self::COL_ITEM)

@@ -39,7 +39,7 @@ class ItemHoldSnapshotController extends Controller
         // Run history (logs) — kelan tumakbo ang snapshot (cron/manual), success/error.
         $logs = collect();
         if (Schema::hasTable('hold_snapshot_logs')) {
-            $logs = DB::table('hold_snapshot_logs')->orderByDesc('id')->limit(50)->get();
+            $logs = \App\Support\Company::table('hold_snapshot_logs')->orderByDesc('id')->limit(50)->get();
         }
 
         $scheduleTime = $this->currentScheduleTime();

@@ -7,6 +7,7 @@ use App\Models\ChatblastCampaign;
 use App\Models\ChatblastMessage;
 use App\Models\PageSetting;
 use App\Services\Jnt\JntAutoTrackSync;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -177,10 +178,15 @@ class Chatblast
         return $this->resync([$messageId]);
     }
 
-    /** Ang mga sequence na gumagamit ng alinman sa mga mensaheng ito (maliit ang table: sinasala dito). */
+    /**
+     * Ang mga sequence na gumagamit ng alinman sa mga mensaheng ito (maliit ang table: sinasala dito). Spec 368b: the
+     * messages are shared, so the sequences of every company (with host_scope, to run each as its company; one company:
+     * today's query).
+     */
     public function usersOf(array $messageIds): \Illuminate\Support\Collection
     {
-        return ChatblastCampaign::whereNotNull('step_messages')->orderBy('id')->get(ChatblastCampaign::COLUMNS)
+        return ChatblastCampaign::withoutGlobalScope('company')->whereNotNull('step_messages')->orderBy('id')
+            ->get(Company::single() ? ChatblastCampaign::COLUMNS : [...ChatblastCampaign::COLUMNS, 'host_scope'])
             ->filter(fn ($c) => array_intersect(array_map('intval', (array) $c->step_messages), array_map('intval', $messageIds)))->values();
     }
 
@@ -206,7 +212,9 @@ class Chatblast
         $changed = 0;
         foreach ($this->usersOf($messageIds) as $c) {
             if ($c->id === $exceptCampaign) continue;
-            $changed += $this->editSteps($c->id, fn (array $ids, array $times) => [$ids, $times], null, ['what' => 'message_changed', 'messages' => array_values($messageIds)], false);
+            // Spec 368b: another company's sequence is changed as that company (its own rows and scope).
+            $co = Company::single() ? Company::current() : ($c->host_scope ?: Company::default());
+            $changed += Company::as($co, fn () => $this->editSteps($c->id, fn (array $ids, array $times) => [$ids, $times], null, ['what' => 'message_changed', 'messages' => array_values($messageIds)], false));
         }
 
         return $changed;
@@ -479,7 +487,7 @@ class Chatblast
 
         try {
             $out = $this->buildLocked($kind, $userId, $steps, $refresh);
-            if ($kind === null) Cache::forever(self::BUILT_AT, now()->timestamp); // buong pagkuha: "Updated HH:MM" ng To send
+            if ($kind === null) Cache::forever(self::BUILT_AT . Company::cacheSuffix(), now()->timestamp); // buong pagkuha: "Updated HH:MM" ng To send
             return $out;
         } finally {
             $lock->release();
@@ -498,7 +506,7 @@ class Chatblast
         // Kinukuha ang oras BAGO magsimula (atomic): ang susunod na chatblast:auto sa parehong oras, habang tumatakbo pa ang
         // mahabang refresh (at sa Incepxion, cron na walang overlap guard), ay hindi nagsisimula ng pangalawa. Binibitawan
         // lang kapag may ibang pagkuha (busy) o pumalya, para subukan ulit sa susunod na takbo.
-        $claim = self::REFRESH_SLOT . ':' . $now->format('Y-m-d H');
+        $claim = self::REFRESH_SLOT . Company::cacheSuffix() . ':' . $now->format('Y-m-d H');
         if (!Cache::add($claim, true, 7200)) return null;
 
         try {
@@ -521,7 +529,7 @@ class Chatblast
         if ($next->hour < self::REFRESH_FIRST_HOUR || !$next->isSameDay($now)) {
             $next = ($next->isSameDay($now) ? $next : $next->startOfDay())->setTime(self::REFRESH_FIRST_HOUR, self::REFRESH_MINUTE);
         }
-        $at = Cache::get(self::BUILT_AT);
+        $at = Cache::get(self::BUILT_AT . Company::cacheSuffix());
 
         // Hindi ngayong araw (hal. patay ang scheduler): may petsa, para hindi magmukhang bago.
         $at = $at ? Carbon::createFromTimestamp($at, 'Asia/Manila') : null;
@@ -545,7 +553,7 @@ class Chatblast
         $this->strictScan = JntAutoTrackSync::active();
         $onDelivery = $all->where('requires_on_delivery', true)->pluck('kind')->all();
         if ($onDelivery) {
-            BotcakeMessage::whereIn('kind', $onDelivery)->where('is_test', false)->whereIn('status', array_diff(self::UNSENT, ['skipped']))
+            Company::scope(BotcakeMessage::whereIn('kind', $onDelivery), 'page_name')->where('is_test', false)->whereIn('status', array_diff(self::UNSENT, ['skipped']))
                 ->select('id', 'waybill')->chunkById(500, function ($rows) use (&$out) {
                     $scans = $this->scans($rows->pluck('waybill')->all());
                     foreach ($rows as $row) {
@@ -800,20 +808,32 @@ class Chatblast
      * Ang mga page na pinapadalhan ng chatblast: kumpleto ang REQUIRED na Botcake settings at kasama sa kahit isang
      * naka-on na campaign (gaya ng sinusuri ng sender bago magpadala). Ang Ready ay hindi kasama sa tanong: ang page na may X
      * ay sinusuri pa rin para mawala ito.
+     *
+     * Spec 368b: read by botcake:setup-check --chatblast, which runs once per server, so the pages of every company on it:
+     * a page counts only for its own company's sequences (host_scope; NULL = the default company). One company: today's
+     * query (the company scope adds no clause) and result.
      * @return array<int, string>
      */
     public function sendingPages(): array
     {
         if (!Schema::hasTable('chatblast_campaigns')) return [];
-        $campaigns = ChatblastCampaign::where('active', true)->get(['id', 'pages']);
+        $single = Company::single();
+        $campaigns = ChatblastCampaign::withoutGlobalScope('company')->where('active', true)->get($single ? ['id', 'pages'] : ['id', 'pages', 'host_scope']);
 
-        return array_values(array_filter($this->settings->pagesWith('botcake', self::REQUIRED),
-            fn ($page) => $campaigns->contains(fn ($c) => $this->onPage($c, $page))));
+        return array_values(array_filter($this->settings->pagesWith('botcake', self::REQUIRED), function ($page) use ($campaigns, $single) {
+            $co = Company::ofPage($page);
+
+            return Company::as($co, fn () => $campaigns->contains(fn ($c) => ($single || ($c->host_scope ?: Company::default()) === $co) && $this->onPage($c, $page)));
+        }));
     }
 
-    /** Kasama ba ang page sa campaign (walang listahan = lahat ng page). */
+    /**
+     * Kasama ba ang page sa campaign (walang listahan = lahat ng page). Spec 368b: only a page of the current company (the
+     * campaign's own: campaigns are read through BelongsToCompany); always true with one company.
+     */
     public function onPage(ChatblastCampaign $c, string $page): bool
     {
+        if (Company::ofPage($page) !== Company::current()) return false;
         if (!$c->pages) return true;
         $key = $this->settings->pageKey($page);
         foreach ($c->pages as $p) {
@@ -937,7 +957,8 @@ class Chatblast
         // Pinakamababang id ng window (index ng ts_date), para hindi magsimula sa id 1 ang paglakad ng chunk.
         $fromId = (int) DB::table('macro_output')->where('ts_date', '>=', $since)->min('id');
 
-        return DB::table('macro_output as mo')
+        // Spec 368b: the orders of the current company's pages (no clause with one company).
+        return Company::scope(DB::table('macro_output as mo'), 'mo.PAGE')
             ->where('mo.id', '>=', $fromId)
             ->where('mo.ts_date', '>=', $since)
             ->whereNotNull('mo.waybill')->where('mo.waybill', '<>', '')

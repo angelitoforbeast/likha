@@ -48,7 +48,7 @@ class ChatblastSetupCheck
     /** @return array{flow: string, field: string, template: string} ang mga pangalan ng Setup box (o ang default), isang query */
     public function names(): array
     {
-        return self::namesFrom($this->settings->pageQuery(self::ALL_PAGE)->where('provider', 'botcake')->where('active', true)
+        return self::namesFrom($this->settings->pageQuery(\App\Support\Company::allPage())->where('provider', 'botcake')->where('active', true)
             ->whereIn('key', array_values(self::NAME_KEYS))->orderBy('id')->get(['provider', 'key', 'value']));
     }
 
@@ -244,7 +244,7 @@ class ChatblastSetupCheck
     {
         $pages = [];
         PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', [self::CHECK_KEY, self::DELIVERY_KEY, 'flow.shipping'])
-            ->where('page_name', '!=', self::ALL_PAGE)->orderBy('id')->get(['page_name', 'key', 'value'])
+            ->whereNotIn('page_name', \App\Support\Company::allPages())->orderBy('id')->get(['page_name', 'key', 'value'])
             ->each(function ($s) use (&$pages) {
                 $pk = $this->settings->pageKey($s->page_name);
                 $pages[$pk]['name'] ??= $s->page_name;

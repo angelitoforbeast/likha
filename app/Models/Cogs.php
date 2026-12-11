@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Cogs extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368: host_scope = the company (NULL = the default company)
     protected $table = 'cogs';
 
     // Payagan ang mass assignment para sa lahat ng ginagamit natin

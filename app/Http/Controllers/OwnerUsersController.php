@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\PasswordCopy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -13,11 +14,12 @@ use Illuminate\Support\Facades\Schema;
  *
  * View at /owner/users:
  *   - Lists every user with: name (from employee_profiles), role, email,
- *     password (plaintext from `password_plain` if set), date created.
+ *     password (decrypted from `password_plain` if set; "—" if it cannot be
+ *     decrypted), date created.
  *   - Read-only listing — walang Create/Delete actions.
  *   - Inline "Edit Password" action lang ang sole mutation: CEO can set a
  *     new password, na sini-store sa BOTH `password` (bcrypt hash) at
- *     `password_plain` (plaintext, para makita ulit later).
+ *     `password_plain` (encrypted with the app key, spec 369, para makita ulit later).
  *
  * Security: route guarded by CEO role check. Plaintext exposure is intentional
  * per CEO request. Walang password_plain sa response kung non-CEO accesses
@@ -72,6 +74,14 @@ class OwnerUsersController extends Controller
             ->orderBy('u.email')
             ->get();
 
+        // Spec 369: the stored copy is encrypted. The page gets the readable value; one that cannot be decrypted
+        // (another server's key, a damaged value) is shown as "—" and never breaks the page.
+        foreach ($rows as $row) {
+            $stored = $row->password_plain;
+            $row->password_plain = PasswordCopy::open($stored);
+            $row->password_unreadable = $stored !== null && $stored !== '' && $row->password_plain === null;
+        }
+
         return view('owner.users', [
             'users' => $rows,
         ]);
@@ -93,7 +103,7 @@ class OwnerUsersController extends Controller
 
         $updates = ['password' => Hash::make($newPlain)];
         if (Schema::hasColumn('users', 'password_plain')) {
-            $updates['password_plain'] = $newPlain;
+            $updates['password_plain'] = PasswordCopy::seal($newPlain);
         }
         // Bagong remember token sa parehong update, para patay na ang
         // lahat ng remember cookie na inilabas bago ang palit ng password (60 chars, gaya ng framework).

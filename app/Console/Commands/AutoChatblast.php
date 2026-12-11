@@ -10,6 +10,7 @@ use App\Services\ChatblastSchedule;
 use App\Services\ChatblastSender;
 use App\Services\Jnt\JntAutoTrackSync;
 use Carbon\Carbon;
+use App\Support\Company;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -50,6 +51,17 @@ class AutoChatblast extends Command
 
         if (!Schema::hasTable('chatblast_campaigns')) return self::SUCCESS; // hindi pa na-migrate (mano-mano pagkatapos ng deploy)
 
+        // Spec 368b: one pass per company on this server, as that company (its own campaigns, refresh slot and pages). One
+        // company (today): one pass, as before.
+        foreach (Company::served() as $co) Company::as($co, fn () => $this->pass($chatblast, $sender, $schedule));
+
+        return self::SUCCESS;
+    }
+
+    /** One company's pass: the hourly refresh, then its auto campaigns whose time has come. */
+    private function pass(Chatblast $chatblast, ChatblastSender $sender, ChatblastSchedule $schedule): void
+    {
+
         // Ang kusang refresh ng To send (kada oras sa :15): pagkuha lang, walang padala, kaya tumatakbo kahit naka-pause.
         // Ang pumalyang refresh ay hindi humaharang sa padala ng auto sa takbong ito.
         try {
@@ -64,7 +76,7 @@ class AutoChatblast extends Command
 
         if ($sender->paused()) {
             $this->line('Naka-pause ang chatblast; walang auto.');
-            return self::SUCCESS;
+            return;
         }
 
         $now = Carbon::now('Asia/Manila');
@@ -110,7 +122,7 @@ class AutoChatblast extends Command
             // hindi ipinapadala ng auto. Ang page na wala na sa campaign ay hindi rin (nilalaktawan din ito ng build at ng
             // sender). Ang step na may ibang oras ay sa oras nito.
             $from = ($c->mode_changed_at ?? $now->copy()->startOfDay())->copy()->timezone(config('app.timezone'));
-            $ids = BotcakeMessage::where('kind', $c->kind)->where('is_test', false)->where('status', 'ready')->whereIn('day', $steps)
+            $ids = Company::scope(BotcakeMessage::where('kind', $c->kind), 'page_name')->where('is_test', false)->where('status', 'ready')->whereIn('day', $steps)
                 ->where(fn ($w) => $w->where('created_at', '>=', $from)->orWhere('updated_at', '>=', $from))->get(['id', 'page_name'])
                 ->filter(fn ($m) => $chatblast->onPage($c, (string) $m->page_name))->pluck('id')->all();
             $queued = $sender->queue($ids, null);
@@ -119,7 +131,5 @@ class AutoChatblast extends Command
             Log::info('chatblast: auto', ['campaign' => $c->id, 'times' => $at, 'steps' => $steps, 'added' => $r['added'], 'queued' => $queued]);
             $this->line(sprintf('%s (%s): %d bago, %d naka-queue', $c->name, $at, $r['added'], $queued));
         }
-
-        return self::SUCCESS;
     }
 }

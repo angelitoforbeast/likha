@@ -10,6 +10,7 @@ use App\Services\ChatblastSchedule;
 use App\Services\ChatblastSender;
 use App\Services\PageSettings;
 use App\Support\NavAccess;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -61,7 +62,7 @@ class ChatblastCampaignController extends Controller
         $this->checkAccess();
 
         $start = Carbon::now('Asia/Manila')->startOfDay()->timezone(config('app.timezone'));
-        $real  = fn () => BotcakeMessage::where('is_test', false);
+        $real  = fn () => Company::scope(BotcakeMessage::where('is_test', false), 'page_name'); // spec 368b: the company's pages
         $built  = $real()->where('created_at', '>=', $start)->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind');
         $sent   = $real()->where('status', 'sent')->where('sent_at', '>=', $start)->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind');
         $ready  = $real()->where('status', 'ready')->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind'); // para sa kumpirmasyon ng auto
@@ -107,8 +108,14 @@ class ChatblastCampaignController extends Controller
             'messages' => $messages->map(fn ($m) => ['id' => $m->id, 'name' => $m->name, 'versions' => $m->versions])->values()->all(),
             'overlaps' => $this->overlaps($campaigns->where('active', true)->values()->all()),
             'statuses' => $this->jntStatuses(),
-            'pages'    => $this->settings->pagesWith('botcake', Chatblast::REQUIRED),
+            'pages'    => $this->ownPages(),
         ]);
+    }
+
+    /** Spec 368b: the pages with chatblast settings of the current company (all of them with one company). */
+    private function ownPages(): array
+    {
+        return array_values(array_filter($this->settings->pagesWith('botcake', Chatblast::REQUIRED), fn ($p) => Company::ofPage($p) === Company::current()));
     }
 
     /**
@@ -122,6 +129,7 @@ class ChatblastCampaignController extends Controller
         $pages = $this->settings->pagesWith('botcake', Chatblast::REQUIRED);
         $match = is_string($page) ? collect($pages)->first(fn ($p) => $this->settings->pageKey($p) === $this->settings->pageKey($page)) : null;
         if ($match === null) return response()->json(['error' => 'This page has no chatblast settings.'], 422);
+        Company::ensurePage($match); // spec 368b
         @set_time_limit(55); // tatlong tawag sa Botcake, tig-10 s
 
         return response()->json($info->forPage($match, $request->boolean('refresh')));
@@ -410,6 +418,7 @@ class ChatblastCampaignController extends Controller
             if (!is_array($pages) || count($pages) > self::MAX_PAGES) return [[], 'Pages: a list (empty = all).'];
             foreach ($pages as $p) {
                 if (!is_string($p) || trim($p) === '' || mb_strlen($p) > 255) return [[], 'Pages: page names only.'];
+                if (Company::ofPage($p) !== Company::current()) return [[], 'Pages: unknown page "' . trim($p) . '".']; // spec 368b
             }
             $data['pages'] = $pages ? array_values(array_unique(array_map('trim', $pages))) : null;
         }
@@ -487,10 +496,13 @@ class ChatblastCampaignController extends Controller
         return $out;
     }
 
-    /** Ang mga J&T status na nasa from_jnts (ang mapagpipilian ng trigger), naka-cache nang 10 minuto. */
+    /**
+     * Ang mga J&T status na nasa from_jnts (ang mapagpipilian ng trigger), naka-cache nang 10 minuto. Spec 368b: the J&T
+     * rows of the company's senders, cached per company (today's key and query with one company).
+     */
     private function jntStatuses(): array
     {
-        return Cache::remember('chatblast.jnt-statuses', 600, fn () => DB::table('from_jnts')->whereNotNull('status')->where('status', '<>', '')
+        return Cache::remember('chatblast.jnt-statuses' . Company::cacheSuffix(), 600, fn () => Company::scope(DB::table('from_jnts'), 'sender', null, 'sender')->whereNotNull('status')->where('status', '<>', '')
             ->distinct()->orderBy('status')->pluck('status')->map(fn ($s) => (string) $s)->all());
     }
 

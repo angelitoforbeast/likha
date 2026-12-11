@@ -4,7 +4,7 @@
 
 @php
     $c = $feed['counts'];
-    // Ang pangalan ng site (Likha o Incepxion), ayon sa APP_URL.
+    // Ang pangalan ng site (Likha o Incepxion): ang company ng user (spec 368).
     $site = \App\Services\Chatbot\ForbeastSite::label(\App\Services\Chatbot\ForbeastSite::self());
     $linked = $c['linked'] + ['botcake' => true];
     // Ang mga bot: [maikling pangalan, buong pangalan, estado kapag naka-link].

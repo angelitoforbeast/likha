@@ -38,6 +38,36 @@ class JntAutoTrackSync
     {
     }
 
+    /**
+     * Spec 368b: the kind of a track-sync run of $co. The server's default company keeps today's values ('auto' for the
+     * hourly run, null for a manual one); another company's runs carry '@<co>' ('auto@<co>', 'manual@<co>').
+     */
+    public static function kindOf(bool $auto, ?string $co = null): ?string
+    {
+        $co ??= \App\Support\Company::current();
+        if (\App\Support\Company::isDefault($co)) return $auto ? self::KIND : null;
+
+        return ($auto ? self::KIND : 'manual') . '@' . $co;
+    }
+
+    /** Spec 368b: the company of a run, from its kind (no '@': the server's default company). */
+    public static function companyOfKind(?string $kind): string
+    {
+        $at = strrpos((string) $kind, '@');
+
+        return $at === false ? \App\Support\Company::default() : substr((string) $kind, $at + 1);
+    }
+
+    /** Spec 368b: keeps the track-sync runs of $co. With one company no clause is added. */
+    public static function ownRuns($query, ?string $co = null)
+    {
+        if (\App\Support\Company::single()) return $query;
+        $co ??= \App\Support\Company::current();
+
+        return \App\Support\Company::isDefault($co)
+            ? $query->where(fn ($w) => $w->whereNull('kind')->orWhere('kind', 'not like', '%@%'))
+            : $query->where('kind', 'like', '%@' . $co);
+    }
     /** Naka-on ba: ang toggle ng CEO (app_settings) kapag naitakda na, kung hindi ang JNT_TRACK_SYNC_AUTO. */
     public static function enabled(): bool
     {
@@ -56,7 +86,7 @@ class JntAutoTrackSync
         $now ??= Carbon::now('Asia/Manila');
         if ($now->minute < self::MINUTE || !in_array($now->hour, self::HOURS, true)) return null;
 
-        return self::SLOT . ':' . $now->format('Y-m-d H');
+        return self::SLOT . \App\Support\Company::cacheSuffix() . ':' . $now->format('Y-m-d H'); // spec 368b: per company
     }
 
     /**
@@ -104,7 +134,8 @@ class JntAutoTrackSync
         if (!Schema::hasTable('jnt_latest_scans') || !Schema::hasColumn('jnt_track_sync_runs', 'kind')) return null;
         if (!Cache::add($slot, true, 7200)) return null;
 
-        $lock = Cache::lock(self::LOCK, self::LOCK_SECONDS);
+        // Spec 368b: each company has its own hour claim (dueSlot) and lock; the server's default company keeps today's keys.
+        $lock = Cache::lock(self::LOCK . \App\Support\Company::cacheSuffix(), self::LOCK_SECONDS);
         if (!$lock->get()) {
             Cache::forget($slot); // tumatakbo pa ang nauna: ang susunod na chatblast:auto sa oras na ito ay susubok ulit
             return ['busy' => true];
@@ -119,10 +150,11 @@ class JntAutoTrackSync
 
     private function run(): array
     {
-        [$list, $pos, $rest] = $this->waybills();
+        $co = \App\Support\Company::current(); // spec 368b: the company this run is for (the command's --company)
+        [$list, $pos, $rest] = $this->waybills($co);
         $now = now('Asia/Manila');
         $runId = DB::table('jnt_track_sync_runs')->insertGetId([
-            'kind' => self::KIND, 'date_from' => null, 'date_to' => null, 'dry_run' => false, 'status' => 'running',
+            'kind' => self::kindOf(true, $co), 'date_from' => null, 'date_to' => null, 'dry_run' => false, 'status' => 'running',
             'total' => count($list), 'started_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
 
@@ -157,11 +189,12 @@ class JntAutoTrackSync
      *     sa unang hindi naabot (ang mga sumunod pa) at saka ang pinakabago hanggang doon.
      * @return array{0: array<int,string>, 1: array<string, array{0:string, 1:int}>, 2: array<string,bool>} [waybills, waybill => [submission_time, id], ang nasa grupo 3]
      */
-    private function waybills(): array
+    private function waybills(string $co): array
     {
         $since = Carbon::now('Asia/Manila')->subDays(self::DAYS)->startOfDay()->format('Y-m-d H:i:s');
         $pos = $group = [];
-        foreach (DB::table('from_jnts')
+        // Spec 368b: the J&T rows of $co only (by sender; one company: no clause).
+        foreach (\App\Support\Company::scope(DB::table('from_jnts'), 'sender', $co, 'sender')
             ->where(fn ($w) => $w->whereNull('status')->orWhereNotIn('status', self::FINAL))
             ->whereNotNull('waybill_number')->where('waybill_number', '<>', '')
             ->where('submission_time', '>=', $since)
@@ -184,7 +217,7 @@ class JntAutoTrackSync
         $lists = [1 => [], 2 => [], 3 => []];
         foreach ($pos as $wb => $_) $lists[$group[$wb]][] = $wb; // $pos ay nasa ayos na pinakabago muna
 
-        $last = DB::table('jnt_track_sync_runs')->where('kind', self::KIND)->orderByDesc('id')->value('result_sample');
+        $last = DB::table('jnt_track_sync_runs')->where('kind', self::kindOf(true, $co))->orderByDesc('id')->value('result_sample');
         $resume = $last ? (json_decode($last, true)['resume'] ?? null) : null;
         if (is_array($resume) && count($resume) === 2) {
             [$t, $id] = $resume;

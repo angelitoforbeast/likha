@@ -81,7 +81,7 @@ class ItemAliasResolver
 
         if (!Schema::hasTable('item_type_mappings')) return;
 
-        $rows = DB::table('item_type_mappings')
+        $rows = \App\Support\Company::table('item_type_mappings')
             ->select('item_name', 'item_type')
             ->get();
 

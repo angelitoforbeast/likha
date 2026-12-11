@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\BotcakeMessage;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -117,9 +118,10 @@ final class ChatblastHistory
         return $this->ordered(BotcakeMessage::query()->fromSub($union, 'botcake_messages')->select($columns), $orderBy)->offset($offset)->limit($limit);
     }
 
-    /** Page, sequence and search, as the History filter always had them. */
+    /** Page, sequence and search, as the History filter always had them; spec 368b: the current company's pages only. */
     private function narrowed(Builder $q): Builder
     {
+        Company::scope($q, 'page_name');
         if ($this->page !== '') $q->where('page_name', $this->page);
         if ($this->kind !== '') $q->where('kind', $this->kind);
         if ($this->search !== '') {

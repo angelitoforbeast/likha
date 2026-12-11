@@ -56,6 +56,7 @@ abstract class AccountsTestCase extends TestCase
             'database/migrations/0001_01_01_000000_create_users_table.php',
             'database/migrations/2026_05_20_160000_add_password_plain_to_users.php',
             'database/migrations/2026_11_29_298000_add_created_by_to_users.php',
+            'database/migrations/2026_12_11_369000_encrypt_password_plain_on_users.php',
         ];
         foreach (glob(base_path('database/migrations/*nav*')) as $file) {
             $paths[] = 'database/migrations/' . basename($file);

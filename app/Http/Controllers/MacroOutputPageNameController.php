@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\MacroOutput;
+use App\Support\Company;
 use Illuminate\Support\Facades\Schema;
 
 class MacroOutputPageNameController extends Controller
@@ -28,7 +29,7 @@ class MacroOutputPageNameController extends Controller
         }
 
         // ✅ Filter by date (fast path: ts_date, fallback: TIMESTAMP like %d-m-Y%)
-        $query = MacroOutput::query()
+        $query = Company::scope(MacroOutput::query(), 'PAGE') // spec 368b: the user's company's pages
             ->where(function ($q) use ($date, $formattedDMY, $tsType, $tz) {
 
                 // A) Preferred: ts_date not null

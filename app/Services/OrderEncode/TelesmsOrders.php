@@ -89,7 +89,7 @@ class TelesmsOrders
 
     public static function configured(): bool
     {
-        return trim((string) config('services.telesms.url')) !== '' && trim((string) config('services.telesms.order_feed_key')) !== '';
+        return trim((string) \App\Support\CompanyConfig::get('services.telesms.url')) !== '' && trim((string) \App\Support\CompanyConfig::get('services.telesms.order_feed_key')) !== '';
     }
 
     /** Ang go-live: ang mga row na nagawa mula noon lang. null = nakapatay. */
@@ -292,6 +292,14 @@ class TelesmsOrders
      */
     public function send(int $rowId, bool $probe = false): array
     {
+        // Spec 368: the order goes out with the TeleSMS address and key of its page's company.
+        if (\App\Support\Company::single()) return $this->sendNow($rowId, $probe);
+
+        return \App\Support\Company::as(\App\Support\Company::ofPage((string) MacroOutput::whereKey($rowId)->value('PAGE')), fn () => $this->sendNow($rowId, $probe));
+    }
+
+    private function sendNow(int $rowId, bool $probe): array
+    {
         $state = self::state($rowId);
         if ($state !== self::QUEUED) return ['result' => self::SKIPPED, 'reason' => 'not queued (' . $state . ')'];
         $row = MacroOutput::query()->whereKey($rowId)->first(self::COLUMNS);
@@ -309,9 +317,9 @@ class TelesmsOrders
         if (!$probe && Cache::has(self::PAUSE_KEY)) return $this->pause($rowId, 'paused');
 
         try {
-            $res = Http::withToken((string) config('services.telesms.order_feed_key'))->acceptJson()->asJson()
+            $res = Http::withToken((string) \App\Support\CompanyConfig::get('services.telesms.order_feed_key'))->acceptJson()->asJson()
                 ->connectTimeout(5)->timeout(max(1, (int) config('telesms.order_feed.timeout', 10)))
-                ->post(rtrim(trim((string) config('services.telesms.url')), '/') . self::PATH, $body);
+                ->post(rtrim(trim((string) \App\Support\CompanyConfig::get('services.telesms.url')), '/') . self::PATH, $body);
         } catch (ConnectionException) {
             return ['result' => 'retry', 'reason' => 'TeleSMS did not answer'];
         } catch (Throwable $e) {
@@ -443,7 +451,8 @@ class TelesmsOrders
         $ids = DB::table(self::TABLE)->where('state', self::INVALID_PHONE)->where('created_at', '>=', now()->subHours(max(1, $hours)))
             ->orderBy('macro_output_id')->pluck('macro_output_id');
         foreach ($ids->chunk(500) as $chunk) {
-            foreach (MacroOutput::query()->whereKey($chunk->values()->all())->orderBy('id')->get(self::COLUMNS) as $row) {
+            // Spec 368b: only the orders of the company it runs for.
+            foreach (\App\Support\Company::scope(MacroOutput::query(), 'PAGE')->whereKey($chunk->values()->all())->orderBy('id')->get(self::COLUMNS) as $row) {
                 $out['found']++;
                 if (!self::fresh($row) || !$this->on((string) $row->PAGE)) {
                     $out['stale']++;
@@ -503,8 +512,8 @@ class TelesmsOrders
         $at = self::orderedAt($row->TIMESTAMP) ?? ($row->created_at ? $row->created_at->copy() : now());
 
         $body = [
-            'external_id' => ForbeastOrders::ref((int) $row->id),
-            'source' => self::source(),
+            'external_id' => ForbeastOrders::ref((int) $row->id, (string) $row->PAGE),
+            'source' => self::source(\App\Support\Company::ofPage((string) $row->PAGE)),
             'shop_name' => self::cut(trim((string) $row->PAGE), 120),
             'customer_name' => trim($name),
             'customer_phone' => OrderPhone::website((string) $row->{'PHONE NUMBER'}),
@@ -564,12 +573,12 @@ class TelesmsOrders
         return trim(self::cut(trim($value), $length));
     }
 
-    /** Ang source ng kontrata (likha o incepxion): ang site ng ref kapag isa sa dalawa, kung hindi ay ayon sa app.url. */
-    public static function source(): string
+    /** Ang source ng kontrata (likha o incepxion): ang site ng ref kapag isa sa dalawa, kung hindi ay ang company ($co). */
+    public static function source(?string $co = null): string
     {
-        $site = ForbeastOrders::site();
+        $site = ForbeastOrders::site($co);
 
-        return in_array($site, ['likha', 'incepxion'], true) ? $site : ForbeastSite::self();
+        return ForbeastSite::known($site) ? $site : ForbeastSite::self($co);
     }
 
     /** Ang mga bilang kada araw ng order (ts_date) at estado, sa huling $days na araw. @return array<string, array<string, int>> */
@@ -595,6 +604,8 @@ class TelesmsOrders
         $rows = DB::table(self::TABLE)->where('ts_date', '>=', now()->subDays(max(1, $days) - 1)->toDateString())
             ->where(fn ($q) => $q->where('state', 'like', self::FAILED . ':%')->orWhere('state', self::GAVE_UP)
                 ->orWhere(fn ($s) => $s->whereIn('state', [self::QUEUED, self::WAITING])->where('updated_at', '<', self::stuckBefore())))
+            // Spec 368b: the sends of the user's company's orders (one company on the server: no extra SQL).
+            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('macro_output_id', \App\Support\Company::scope(DB::table('macro_output')->select('id'), 'PAGE')))
             ->orderByDesc('macro_output_id')->limit($limit)->get(['macro_output_id', 'state']);
         $orders = MacroOutput::query()->whereKey($rows->pluck('macro_output_id')->all())->get(['id', 'PAGE', 'FULL NAME', 'fb_name', 'TIMESTAMP'])->keyBy('id');
 

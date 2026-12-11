@@ -41,15 +41,15 @@ class Connections
         return AppConfig::configId();
     }
 
-    /** Ang host ng APP_URL: ang App Domain na ilalagay sa Meta app. */
+    /** Ang host ng site ng company (APP_URL ng default na company, spec 368): ang App Domain na ilalagay sa Meta app. */
     public function appDomain(): string
     {
-        return (string) parse_url((string) config('app.url'), PHP_URL_HOST);
+        return (string) parse_url(\App\Support\Company::url(), PHP_URL_HOST);
     }
 
     public function redirectUri(): string
     {
-        return rtrim((string) config('app.url'), '/') . '/ads_manager/meta/callback';
+        return \App\Support\Company::url() . '/ads_manager/meta/callback';
     }
 
     public function dialogUrl(string $state): string
@@ -159,6 +159,8 @@ class Connections
     {
         $ref  = (string) $ref;
         $user = self::userOf($ref);
+        // Spec 368b: another company's connection is not found.
+        if ($user !== null && \App\Support\Company::ofUser($user) !== \App\Support\Company::current()) $user = null;
         $raw  = $user === null ? null : $this->raw($ref);
 
         return $raw === null ? null : $raw + ['user_id' => $user, 'ref' => $ref];
@@ -186,11 +188,14 @@ class Connections
     public function all(): array
     {
         $out = [];
+        // Spec 368b: the connections of the current company's users only (a user belongs to one company). With one
+        // company on the server every user is the default company's, so nothing is left out and no row is read.
+        $co = \App\Support\Company::current();
         foreach (DB::table('app_settings')->where('key', 'like', self::PREFIX . '%')->orderBy('id')->get(['key', 'value']) as $r) {
             $ref  = substr($r->key, strlen(self::PREFIX));
             $id   = self::userOf($ref);
             $data = json_decode((string) $r->value, true);
-            if ($id !== null && is_array($data)) $out[$ref] = $data + ['user_id' => $id, 'ref' => $ref];
+            if ($id !== null && is_array($data) && \App\Support\Company::ofUser($id) === $co) $out[$ref] = $data + ['user_id' => $id, 'ref' => $ref];
         }
         uasort($out, fn ($a, $b) => $a['user_id'] <=> $b['user_id']);
 
@@ -239,7 +244,7 @@ class Connections
         $page = [];
         if (Schema::hasTable('ad_accounts')) {
             $ids = array_map('strval', array_keys($missing));
-            foreach (DB::table('ad_accounts')->where('active', true)->whereIn('ad_account_id', array_merge($ids, array_map(fn ($i) => 'act_' . $i, $ids)))
+            foreach (\App\Support\Company::table('ad_accounts')->where('active', true)->whereIn('ad_account_id', array_merge($ids, array_map(fn ($i) => 'act_' . $i, $ids)))
                 ->orderBy('id')->get(['ad_account_id', 'name']) as $r) {
                 $page[$bare($r->ad_account_id)] ??= trim((string) $r->name);
             }

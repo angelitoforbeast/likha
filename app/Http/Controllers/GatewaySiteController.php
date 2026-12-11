@@ -40,7 +40,7 @@ class GatewaySiteController extends Controller
         $mode = is_array($data) ? ($data['mode'] ?? null) : null;
         $actor = is_array($data) && is_string($data['actor'] ?? null) && trim($data['actor']) !== '' ? mb_substr(ForbeastSite::squash($data['actor']), 0, 150) : null;
         $errors = array_filter([
-            'name' => $name === '' || mb_strlen($name) > 255 || mb_strtolower($name) === \App\Services\ChatblastSetupCheck::ALL_PAGE ? 'The page name is required (at most 255 characters, not "' . \App\Services\ChatblastSetupCheck::ALL_PAGE . '").' : null,
+            'name' => $name === '' || mb_strlen($name) > 255 || in_array(mb_strtolower($name), \App\Support\Company::allPages(), true) ? 'The page name is required (at most 255 characters, not "' . \App\Support\Company::allPage() . '").' : null,
             'token' => $token === '' || strlen($token) > 500 ? 'The page token is required.' : null,
             'mode' => !in_array($mode, PageTransfers::ADOPT_MODES, true) ? 'The mode is take, transfer or token.' : null,
         ]);
@@ -107,7 +107,7 @@ class GatewaySiteController extends Controller
         if ($page === null) return self::json(PageTransfers::error(404, 'unknown_page', 'This page is not on this site.'));
         $data = json_decode($raw, true);
         $to = is_array($data) ? ($data['to'] ?? null) : null;
-        if (!is_string($to) || !isset(ForbeastSite::SITES[$to])) return self::json(PageTransfers::invalid(['to' => 'The site is ' . implode(' or ', array_keys(ForbeastSite::SITES)) . '.']));
+        if (!ForbeastSite::known($to)) return self::json(PageTransfers::invalid(['to' => 'The site is ' . implode(' or ', array_keys(ForbeastSite::sites())) . '.']));
 
         return self::json($this->transfers->release($page, $metaPageId, $to));
     }

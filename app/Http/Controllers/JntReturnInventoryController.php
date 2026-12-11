@@ -48,7 +48,8 @@ class JntReturnInventoryController extends Controller
         }
 
         // Subquery: one item_name per waybill_number (avoid dup rows)
-        $fj = DB::table('from_jnts as f')
+        // Spec 368b: only the J&T rows of the user's company (by sender), so another company's returns drop out of the join.
+        $fj = \App\Support\Company::scope(DB::table('from_jnts as f'), 'f.sender', null, 'sender')
             ->selectRaw('f.waybill_number, MIN(f.item_name) AS item_name')
             ->groupBy('f.waybill_number');
 

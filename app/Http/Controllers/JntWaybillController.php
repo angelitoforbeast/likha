@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\Jnt\JntWaybillClient;
+use App\Support\Company;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -14,7 +15,9 @@ class JntWaybillController extends Controller
         $date = $request->input('date') ?: now('Asia/Manila')->toDateString();
         $page = trim((string) $request->input('page', ''));
 
-        $pages = DB::table('macro_output')
+        // Spec 368b: the user's company's pages and orders only.
+        if ($page !== '') Company::ensurePage($page);
+        $pages = Company::scope(DB::table('macro_output'), 'PAGE')
             ->whereNotNull('PAGE')
             ->where('PAGE', '!=', '')
             ->distinct()
@@ -31,6 +34,7 @@ class JntWaybillController extends Controller
             ->whereNotNull('s.txlogisticid')
             ->where('s.txlogisticid', '!=', '')
             ->when($page !== '', fn ($q) => $q->where('m.PAGE', $page))
+            ->tap(fn ($q) => Company::scope($q, 'm.PAGE'))
             ->select([
                 's.id',
                 's.mailno',

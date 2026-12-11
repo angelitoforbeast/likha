@@ -495,7 +495,8 @@ class GPTAdGeneratorController extends Controller
         // Get raw page names, normalize in PHP (avoid SQL REPLACE/UNHEX).
         // DISTINCT sa SQL — kung hindi, lahat ng rows (milyon) papasok sa PHP
         // memory bago mag-unique → nag-o-OOM ang pluck+sort sa malaking table.
-        $rawPages = DB::table('ads_manager_reports')
+        // Spec 368b: the signed-in company's pages and their items only.
+        $rawPages = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->whereNotNull('page_name')
             ->distinct()
             ->pluck('page_name');
@@ -505,7 +506,7 @@ class GPTAdGeneratorController extends Controller
 
         // Distinct items from ads_manager_reports.item_name (for the new
         // item filter dropdown). Normalized + de-duped same as pages.
-        $rawItems = DB::table('ads_manager_reports')
+        $rawItems = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->whereNotNull('item_name')
             ->where('item_name', '<>', '')
             ->distinct()
@@ -631,7 +632,8 @@ class GPTAdGeneratorController extends Controller
             // Resolve raw page_name strings that normalize to any of the $pageNorms
             $rawMatches = null;
             if ($applyPage) {
-                $rawPages = DB::table('ads_manager_reports')
+                // Spec 368b: the signed-in company's pages only (here and in the report rows below).
+                $rawPages = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
                     ->whereNotNull('page_name')
                     ->select('page_name')->distinct()->pluck('page_name');
                 $rawMatches = [];
@@ -663,7 +665,7 @@ class GPTAdGeneratorController extends Controller
             }
 
             // 1) Aggregate reports — NOW WITH DATE FILTER + link_clicks
-            $reports = DB::table('ads_manager_reports as r')
+            $reports = \App\Support\Company::scope(DB::table('ads_manager_reports as r'), 'r.page_name')
                 ->when($applyPage, fn ($q) => $q->whereIn('r.page_name', $rawMatches))
                 ->when($applyItem, fn ($q) => $q->whereRaw(
                     'LOWER(COALESCE(r.item_name, \'\')) LIKE ?',

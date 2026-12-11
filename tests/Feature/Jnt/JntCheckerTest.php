@@ -126,7 +126,7 @@ class JntCheckerTest extends AuthTestCase
 
         $runId = $this->runIdFrom($res);
         $this->assertSame([], $heavy, 'the upload request must not read orders, mappings or fees');
-        Queue::assertPushedOn('default', RunJntCheckerUpload::class, fn ($job) => $job->runId === $runId && $job->host === 'likha.test');
+        Queue::assertPushedOn('default', RunJntCheckerUpload::class, fn ($job) => $job->runId === $runId && $job->host === \App\Support\Company::host()); // spec 368: the company's address, never the request host
         $this->assertFileExists(app(JntCheckerRuns::class)->workDir($runId) . DIRECTORY_SEPARATOR . 'upload.xlsx');
 
         $this->get('/jnt/checker?run=' . $runId)->assertOk()->assertSee('Waiting to start')

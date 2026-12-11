@@ -367,7 +367,7 @@ class OwnerColumnSettingsController extends Controller
     /** GET-side helper: current Breakeven CPP target % (default 5). */
     public function loadBreakevenTargetPct(): float
     {
-        $row = DB::table('app_settings')->where('key', self::KEY_BREAKEVEN_PCT)->first(['value']);
+        $row = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(self::KEY_BREAKEVEN_PCT))->first(['value']);
         if ($row && is_numeric($row->value)) return (float) $row->value;
         return 5.0;
     }
@@ -400,7 +400,7 @@ class OwnerColumnSettingsController extends Controller
         }
 
         $key = $this->colFormatKey($table);
-        $row = DB::table('app_settings')->where('key', $key)->first(['value']);
+        $row = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($key))->first(['value']);
         if (!$row || !$row->value) return $empty;
         $decoded = json_decode($row->value, true);
         if (!is_array($decoded)) return $empty;
@@ -560,9 +560,9 @@ class OwnerColumnSettingsController extends Controller
     {
         if (!Schema::hasTable('app_settings')) return;
         $marker = self::KEY_COL_FORMAT . '_' . $col . '_seeded';
-        if (DB::table('app_settings')->where('key', $marker)->exists()) return;
+        if (DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($marker))->exists()) return;
 
-        $row  = DB::table('app_settings')->where('key', self::KEY_COL_FORMAT)->first(['value']);
+        $row  = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(self::KEY_COL_FORMAT))->first(['value']);
         $data = ($row && $row->value) ? json_decode($row->value, true) : null;
         $legacy = is_array($data) && $data !== [] && !isset($data['groups']);   // lumang {col: [rules]} na shape: huwag galawin
         if (!is_array($data) || !isset($data['groups']) || !is_array($data['groups'])) $data = ['groups' => []];
@@ -574,11 +574,11 @@ class OwnerColumnSettingsController extends Controller
         if (!$has && !$legacy) {
             $data['groups'][] = ['cols' => [$col], 'rules' => $rules];
             DB::table('app_settings')->updateOrInsert(
-                ['key' => self::KEY_COL_FORMAT],
+                ['key' => \App\Support\CompanySetting::writeKey(self::KEY_COL_FORMAT)],
                 ['value' => json_encode($data, JSON_UNESCAPED_SLASHES), 'updated_at' => now(), 'created_at' => now()]
             );
         }
-        DB::table('app_settings')->updateOrInsert(['key' => $marker], ['value' => '1', 'updated_at' => now(), 'created_at' => now()]);
+        DB::table('app_settings')->updateOrInsert(['key' => \App\Support\CompanySetting::writeKey($marker)], ['value' => '1', 'updated_at' => now(), 'created_at' => now()]);
     }
     private function colFormatKey(string $table): string
     {
@@ -597,7 +597,7 @@ class OwnerColumnSettingsController extends Controller
         $val = (float) $val;
         if ($val < 0 || $val > 100) return response()->json(['ok' => false, 'error' => 'Out of range'], 422);
         DB::table('app_settings')->updateOrInsert(
-            ['key' => self::KEY_BREAKEVEN_PCT],
+            ['key' => \App\Support\CompanySetting::writeKey(self::KEY_BREAKEVEN_PCT)],
             ['value' => (string) $val, 'updated_at' => now(), 'created_at' => now()]
         );
         return response()->json(['ok' => true, 'value' => $val]);
@@ -704,7 +704,7 @@ class OwnerColumnSettingsController extends Controller
         }
 
         DB::table('app_settings')->updateOrInsert(
-            ['key' => $this->colFormatKey($table)],
+            ['key' => \App\Support\CompanySetting::writeKey($this->colFormatKey($table))],
             ['value' => json_encode(['groups' => $groups], JSON_UNESCAPED_SLASHES),
              'updated_at' => now(), 'created_at' => now()]
         );
@@ -794,7 +794,7 @@ class OwnerColumnSettingsController extends Controller
 
             $key = $this->keyFor($table);
             DB::table('app_settings')->updateOrInsert(
-                ['key' => $key],
+                ['key' => \App\Support\CompanySetting::writeKey($key)],
                 ['value' => json_encode($payload, JSON_UNESCAPED_SLASHES), 'updated_at' => now(), 'created_at' => now()]
             );
 
@@ -813,7 +813,7 @@ class OwnerColumnSettingsController extends Controller
      */
     private function oneAtATime(string $table, callable $step): mixed
     {
-        $live = DB::table('app_settings')->where('key', $this->keyFor($table));
+        $live = DB::table('app_settings')->where('key', \App\Support\CompanySetting::writeKey($this->keyFor($table)));
         if (!$live->exists()) return $step();
 
         return DB::transaction(function () use ($live, $step) {
@@ -850,7 +850,7 @@ class OwnerColumnSettingsController extends Controller
         if ($role === 'CEO') return true;
         if (!in_array($role, self::NON_CEO_ROLES, true)) return false;
         try {
-            $value = DB::table('app_settings')->where('key', self::KEY_OWNER_PRIVATE)->value('value');
+            $value = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(self::KEY_OWNER_PRIVATE))->value('value');
             return in_array('claude_action', $this->tickedColumns(json_decode((string) $value, true), $role), true);
         } catch (\Throwable $e) {
             \Log::warning('Claude Action setting could not be read, hidden: ' . $e->getMessage());
@@ -880,7 +880,7 @@ class OwnerColumnSettingsController extends Controller
             return ['order' => [], 'hidden' => []];
         }
 
-        $row = DB::table('app_settings')->where('key', $this->keyFor($table))->first(['value']);
+        $row = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($this->keyFor($table)))->first(['value']);
         $allowedIds = array_column(self::CATALOG[$table], 'id');
         $allowedSet = array_flip($allowedIds);
 
@@ -997,7 +997,7 @@ class OwnerColumnSettingsController extends Controller
         if (!array_key_exists($table, self::CATALOG)) {
             return ['order' => [], 'hidden' => [], 'visible_by_role' => []];
         }
-        $row = DB::table('app_settings')->where('key', $this->keyFor($table))->first(['value']);
+        $row = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($this->keyFor($table)))->first(['value']);
         $allowedIds = array_column(self::CATALOG[$table], 'id');
         $allowedSet = array_flip($allowedIds);
 
@@ -1104,10 +1104,10 @@ class OwnerColumnSettingsController extends Controller
             // Copy live → default for both cols and col_format. Empty live row →
             // empty default (consistent).
             foreach ([['cols', 'cols_default'], ['format', 'format_default']] as [$liveK, $defK]) {
-                $live = DB::table('app_settings')->where('key', $k[$liveK])->first(['value']);
+                $live = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($k[$liveK]))->first(['value']);
                 $val  = $live?->value;
                 DB::table('app_settings')->updateOrInsert(
-                    ['key' => $k[$defK]],
+                    ['key' => \App\Support\CompanySetting::writeKey($k[$defK])],
                     ['value' => $val, 'updated_at' => $now, 'created_at' => $now]
                 );
             }
@@ -1133,10 +1133,10 @@ class OwnerColumnSettingsController extends Controller
 
         $this->oneAtATime($table, function () use ($table, $k, $now) {
             // ── cols ──
-            $colsDefault = DB::table('app_settings')->where('key', $k['cols_default'])->first(['value']);
+            $colsDefault = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($k['cols_default']))->first(['value']);
             if ($colsDefault && $colsDefault->value) {
                 DB::table('app_settings')->updateOrInsert(
-                    ['key' => $k['cols']],
+                    ['key' => \App\Support\CompanySetting::writeKey($k['cols'])],
                     ['value' => $colsDefault->value, 'updated_at' => $now, 'created_at' => $now]
                 );
             } else {
@@ -1151,21 +1151,21 @@ class OwnerColumnSettingsController extends Controller
                     'visible_by_role' => [],
                 ]);
                 DB::table('app_settings')->updateOrInsert(
-                    ['key' => $k['cols']],
+                    ['key' => \App\Support\CompanySetting::writeKey($k['cols'])],
                     ['value' => $payload, 'updated_at' => $now, 'created_at' => $now]
                 );
             }
 
             // ── col_format ──
-            $formatDefault = DB::table('app_settings')->where('key', $k['format_default'])->first(['value']);
+            $formatDefault = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($k['format_default']))->first(['value']);
             if ($formatDefault && $formatDefault->value) {
                 DB::table('app_settings')->updateOrInsert(
-                    ['key' => $k['format']],
+                    ['key' => \App\Support\CompanySetting::writeKey($k['format'])],
                     ['value' => $formatDefault->value, 'updated_at' => $now, 'created_at' => $now]
                 );
             } else {
                 // No snapshot → clear formatting entirely.
-                DB::table('app_settings')->where('key', $k['format'])->delete();
+                DB::table('app_settings')->where('key', \App\Support\CompanySetting::writeKey($k['format']))->delete();
             }
         });
 

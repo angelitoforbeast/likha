@@ -406,7 +406,7 @@ class ProcessPaymentActivityUpload implements ShouldQueue
             'uploaded_at'     => $now,
             'created_at'      => $now,
             'updated_at'      => $now,
-        ];
+        ] + \App\Support\Company::hostColumns(); // spec 368: the uploader's company (the job runs as it)
     }
 
     /** Itabi ang "Billing report:" cell; ang order ay dine-decide pagkatapos mabasa lahat ng rows. */

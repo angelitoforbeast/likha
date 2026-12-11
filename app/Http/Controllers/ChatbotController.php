@@ -25,6 +25,7 @@ use App\Services\Chatbot\PasteFieldAi;
 use App\Services\Chatbot\ShopDetails;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\Company;
 use App\Support\NavAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -88,8 +89,9 @@ class ChatbotController extends Controller
         $this->checkAccess();
         $listed = array_map(fn ($p) => $this->settings->pageKey($p), $this->pages());
         // Para sa "+ Page": ang mga page sa page settings na wala pa sa listahan.
-        $others = PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->where('page_name', '!=', \App\Services\ChatblastSetupCheck::ALL_PAGE)->distinct()->orderBy('page_name')->pluck('page_name')
-            ->unique(fn ($p) => $this->settings->pageKey($p))->reject(fn ($p) => in_array($this->settings->pageKey($p), $listed, true))->values();
+        $others = PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->whereNotIn('page_name', \App\Support\Company::allPages())->distinct()->orderBy('page_name')->pluck('page_name')
+            ->unique(fn ($p) => $this->settings->pageKey($p))->reject(fn ($p) => in_array($this->settings->pageKey($p), $listed, true))
+            ->filter(fn ($p) => Company::ofPage((string) $p) === Company::current())->values(); // spec 368b: the company's pages only
 
         return view('chatbot.index', ['canSetUp' => $this->canSetUp(), 'newTokenGateway' => $this->newTokenGateway(), 'otherPages' => $others, 'repliesOn' => \App\Services\Chatbot\BotcakeOutbox::enabled(),
             'sendLagAlarm' => app(\App\Services\Chatbot\ForbeastSendHealth::class)->activeAlarm()]);
@@ -206,7 +208,8 @@ class ChatbotController extends Controller
         $pages = $this->pages();
 
         $t->step('settings_read');
-        $byPage = PageSetting::where('active', true)->whereIn('provider', ['botcake', ChatbotFields::PROVIDER])
+        // Spec 368b: the settings of the company's pages only (no clause with one company).
+        $byPage = Company::scope(PageSetting::query(), 'page_name')->where('active', true)->whereIn('provider', ['botcake', ChatbotFields::PROVIDER])
             ->whereIn('key', array_merge(['page_id', \App\Services\ChatblastSetupCheck::CHECK_KEY, \App\Services\Chatbot\ImageFlow::CHECK_KEY, 'active', 'flow_id', 'provider', Gateways::KEY, ForbeastWatch::KEY], array_column($columns, 'key')))->orderBy('id')->get()
             ->groupBy(fn ($s) => $this->settings->pageKey($s->page_name));
         if (!$first) {
@@ -769,6 +772,7 @@ class ChatbotController extends Controller
         $pageId = $this->str($request, 'page_id', 100);
         $token = $this->str($request, 'token', 1000);
         if ($page === '') return response()->json(['error' => 'The page name is required.'], 422);
+        Company::ensurePage($page); // spec 368b: never another company's page
         if ($this->listedPage($page) !== null) return response()->json(['error' => 'This page is already on the list.'], 422);
 
         $idGiven = $pageId !== '';
@@ -779,6 +783,10 @@ class ChatbotController extends Controller
         // Isang Botcake ID, isang page: ang pangalawang page na may parehong ID ay aagaw sa mga chat ng una (mawawala).
         $owner = PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->where('value', $pageId)
             ->pluck('page_name')->first(fn ($p) => $this->settings->pageKey($p) !== $this->settings->pageKey($page));
+        if ($owner !== null && Company::ofPage($owner) !== Company::current()) {
+            // Spec 368b: another company's page is not named.
+            return response()->json(['error' => "Botcake ID {$pageId} is already used by a page of another company."], 422);
+        }
         if ($owner !== null) {
             // Ang kilalang pangalan ng ID sa Facebook (naitala na; walang tawag dito), para makita kung aling row ang tama.
             $fb = collect(app(FacebookName::class)->overview())->first(fn ($o) => $o['page_id'] === $pageId && $o['name'] !== null);
@@ -959,8 +967,17 @@ class ChatbotController extends Controller
         $user = $this->str($request, 'user', 20);
 
         // Ang "_all" ay hindi page; ang AI site default lang nito ang kasama (ipinapakita bilang "Site default").
-        $q = ($page !== '' ? $this->settings->pageQuery($page) : PageSetting::query())
-            ->where(fn ($s) => $s->where('page_name', '!=', \App\Services\ChatblastSetupCheck::ALL_PAGE)
+        // Spec 368b: the changes of the company's pages and its own "all pages" row only (no clause with one company).
+        $q = $page !== '' ? $this->settings->pageQuery($page) : PageSetting::query();
+        if (Company::single()) {
+            Company::scope($q, 'page_name');
+        } else {
+            $co = Company::current();
+            $q->whereNotIn('page_name', array_values(array_diff(Company::allPages(), [Company::allPage($co)])));
+            if (Company::isDefault($co)) Company::scope($q, 'page_name', $co);
+            else $q->where(fn ($w) => $w->whereIn('page_name', Company::pages($co))->orWhere('page_name', Company::allPage($co)));
+        }
+        $q->where(fn ($s) => $s->whereNotIn('page_name', \App\Support\Company::allPages())
                 ->orWhere(fn ($a) => $a->where('provider', ChatbotFields::PROVIDER)->whereIn('key', ChatbotAiSettings::keys())))
             ->where(fn ($w) => $w->where(fn ($a) => $a->where('provider', ChatbotFields::PROVIDER)->whereNotIn('key', self::HIDDEN_KEYS))
                 ->orWhere(function ($b) {
@@ -1021,7 +1038,7 @@ class ChatbotController extends Controller
             return [
                 'id' => $s->id, 'at' => $when?->timezone('Asia/Manila')->format('Y-m-d H:i'),
                 'by' => $clear ? ($s->replaced_by ? ($users[$s->replaced_by] ?? 'user #' . $s->replaced_by) : (PageValues::by($s->replaced_source) ?? 'system')) : $this->who($s, $users),
-                'page' => $s->page_name === ChatbotAiSettings::SITE_PAGE ? 'Site default' : $s->page_name, 'provider' => $s->provider, 'key' => $s->key,
+                'page' => in_array($s->page_name, \App\Support\Company::allPages(), true) ? 'Site default' : $s->page_name, 'provider' => $s->provider, 'key' => $s->key,
                 'field' => self::SETUP_LABELS[$s->provider . '.' . $s->key] ?? ($labels[$s->key] ?? ucwords(str_replace('_', ' ', $s->key))),
                 'old' => $before ? ($this->clearedBefore($before, $s) ? '(none)' : $this->shown($before)) : null, 'new' => $clear ? '(none)' : $this->shown($s),
             ];
@@ -1112,7 +1129,8 @@ class ChatbotController extends Controller
         }
         usort($pages, 'strcasecmp');
 
-        return $pages;
+        // Spec 368b: the list, every action through listedPage() and the parts of extra() see the company's pages only.
+        return array_values(array_filter($pages, fn ($p) => Company::ofPage((string) $p) === Company::current()));
     }
 
     /** Ang lookup ng pangalan sa Facebook pagkatapos ng Save o Test: ang pagkabigo nito ay hindi sumisira sa sagot. */
@@ -1144,11 +1162,13 @@ class ChatbotController extends Controller
     {
         if (!Schema::hasTable('botcake_chats')) return ['today' => [], 'last' => []];
 
-        return Cache::remember('chatbot:chat-stats', 60, function () {
-            $today = BotcakeChat::active()->where('received_at', '>=', now('Asia/Manila')->startOfDay()->timezone(config('app.timezone')))
+        // Spec 368b: the company's pages, cached per company (today's key for the default company).
+        return Cache::remember('chatbot:chat-stats' . Company::cacheSuffix(), 60, function () {
+            $today = Company::scope(BotcakeChat::active(), 'page_id', null, 'id')->where('received_at', '>=', now('Asia/Manila')->startOfDay()->timezone(config('app.timezone')))
                 ->whereNotNull('page_id')->selectRaw('page_id, COUNT(*) AS n')->groupBy('page_id')->pluck('n', 'page_id')->map(fn ($n) => (int) $n)->all();
             $last = [];
-            foreach (array_chunk(array_map('strval', array_keys(BotcakeChat::pageMap())), 100) as $ids) {
+            $own = array_filter(array_map('strval', array_keys(BotcakeChat::pageMap())), fn ($id) => Company::ofPageId($id) === Company::current());
+            foreach (array_chunk(array_values($own), 100) as $ids) {
                 $q = DB::query();
                 foreach ($ids as $i => $id) {
                     $q->selectSub(BotcakeChat::active()->where('page_id', $id)->whereNotNull('received_at')->orderByDesc('received_at')->limit(1)->select('received_at'), 'p' . $i);

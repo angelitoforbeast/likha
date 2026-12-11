@@ -51,21 +51,7 @@ class QueueManagerController extends Controller
     /** Persistent audit row for every destructive/queue action. Never throws. */
     private function logAction(string $action, array $details = [], ?Request $request = null): void
     {
-        try {
-            $user = Auth::user();
-            QueueManagerLog::create([
-                'action'     => $action,
-                'user_id'    => $user?->id,
-                'user_name'  => $user?->name,
-                'user_email' => $user?->email,
-                'user_role'  => trim((string) ($user?->employeeProfile?->role ?? '')) ?: null,
-                'ip'         => $request?->ip(),
-                'details'    => $details ?: null,
-            ]);
-        } catch (\Throwable $e) {
-            // Audit failure must never block the actual action.
-            Log::warning('queue-manager: audit log write failed — ' . $e->getMessage());
-        }
+        QueueManagerLog::record($action, $details, $request); // spec 368: + the user's company
     }
 
     public function index()
@@ -205,6 +191,8 @@ class QueueManagerController extends Controller
         $this->checkAccess();
         $request->validate(['confirm' => 'required|in:YES_CLEAR_PENDING']);
 
+        return QueueManagerLog::clear('clear_pending', ['jobs'], $request, function () use ($request) {
+        $perQueue = QueueManagerLog::perQueue('jobs');
         $before = (int) DB::table('jobs')->count();
         DB::table('jobs')->truncate();
 
@@ -221,13 +209,13 @@ class QueueManagerController extends Controller
             ->update(['status' => 'cancelled']);
 
         Log::warning('queue-manager: cleared pending jobs by ' . (Auth::user()?->email ?? 'unknown') . " — {$before} jobs cleared");
-        $this->logAction('clear_pending', ['cleared' => $before, 'runs_cancelled' => $runsAffected], $request);
 
-        return response()->json([
+        return [response()->json([
             'ok'             => true,
             'cleared'        => $before,
             'runs_cancelled' => $runsAffected,
-        ]);
+        ]), ['cleared' => $before, 'runs_cancelled' => $runsAffected, 'deleted' => ['jobs' => $perQueue]]];
+        });
     }
 
     /** POST /queue-manager/clear-failed — TRUNCATE failed_jobs. */
@@ -236,13 +224,15 @@ class QueueManagerController extends Controller
         $this->checkAccess();
         $request->validate(['confirm' => 'required|in:YES_CLEAR_FAILED']);
 
-        $before = (int) DB::table('failed_jobs')->count();
-        DB::table('failed_jobs')->truncate();
+        return QueueManagerLog::clear('clear_failed', ['failed_jobs'], $request, function () {
+            $perQueue = QueueManagerLog::perQueue('failed_jobs');
+            $before = (int) DB::table('failed_jobs')->count();
+            DB::table('failed_jobs')->truncate();
 
-        Log::info('queue-manager: cleared failed jobs by ' . (Auth::user()?->email ?? 'unknown') . " — {$before} jobs cleared");
-        $this->logAction('clear_failed', ['cleared' => $before], $request);
+            Log::info('queue-manager: cleared failed jobs by ' . (Auth::user()?->email ?? 'unknown') . " — {$before} jobs cleared");
 
-        return response()->json(['ok' => true, 'cleared' => $before]);
+            return [response()->json(['ok' => true, 'cleared' => $before]), ['cleared' => $before, 'deleted' => ['failed_jobs' => $perQueue]]];
+        });
     }
 
     /** POST /queue-manager/nuclear-reset — combo (CEO only). */
@@ -251,6 +241,8 @@ class QueueManagerController extends Controller
         $this->checkCEO();
         $request->validate(['confirm' => 'required|in:YES_NUCLEAR_RESET']);
 
+        return QueueManagerLog::clear('nuclear_reset', ['jobs', 'failed_jobs'], $request, function () {
+        $deleted = ['jobs' => QueueManagerLog::perQueue('jobs'), 'failed_jobs' => QueueManagerLog::perQueue('failed_jobs')];
         $pendingBefore = (int) DB::table('jobs')->count();
         $failedBefore  = (int) DB::table('failed_jobs')->count();
 
@@ -275,18 +267,18 @@ class QueueManagerController extends Controller
             'failed_cleared'  => $failedBefore,
             'runs_cancelled'  => $runsAffected,
         ]);
-        $this->logAction('nuclear_reset', [
-            'pending_cleared' => $pendingBefore,
-            'failed_cleared'  => $failedBefore,
-            'runs_cancelled'  => $runsAffected,
-        ], $request);
-
-        return response()->json([
+        return [response()->json([
             'ok'              => true,
             'pending_cleared' => $pendingBefore,
             'failed_cleared'  => $failedBefore,
             'runs_cancelled'  => $runsAffected,
-        ]);
+        ]), [
+            'pending_cleared' => $pendingBefore,
+            'failed_cleared'  => $failedBefore,
+            'runs_cancelled'  => $runsAffected,
+            'deleted'         => $deleted,
+        ]];
+        });
     }
 
     /** GET /queue-manager/history — audit trail UI. */

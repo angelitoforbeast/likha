@@ -18,7 +18,7 @@ class ReturnedSources
     public function current(): array
     {
         $raw = Schema::hasTable('app_settings')
-            ? DB::table('app_settings')->where('key', self::SETTING)->value('value')
+            ? DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(self::SETTING))->value('value')
             : null;
 
         return $this->forSetting($raw);

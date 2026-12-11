@@ -133,7 +133,7 @@ class LikhaOrderImportController extends Controller
     public function view(Request $request)
     {
         if ($request->isMethod('delete')) {
-            LikhaOrder::truncate();
+            \App\Support\Company::deleteAll('likha_orders', 'page_name'); // spec 368: only the signed-in company's rows
             return redirect('/likha_order/view')->with('status', '🗑️ All records deleted.');
         }
 

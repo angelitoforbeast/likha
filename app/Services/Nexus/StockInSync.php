@@ -53,7 +53,7 @@ class StockInSync
 
     public static function configured(): bool
     {
-        return trim((string) config('services.nexus.token')) !== '';
+        return trim((string) \App\Support\CompanyConfig::get('services.nexus.token')) !== '';
     }
 
     /** NFC, trim, isang space (kasama ang NBSP at iba pang Unicode space), lowercase: batayan ng name_key. */
@@ -90,7 +90,7 @@ class StockInSync
         if ($guard !== null) return $guard;
         $start = (string) ItemStockService::startSetting();
 
-        $lock = Cache::lock(self::LOCK, 1800);
+        $lock = Cache::lock(self::LOCK . \App\Support\Company::cacheSuffix(), 1800); // spec 368b: one run at a time per company
         if (!$lock->get()) {
             if ($days !== null) {
                 // Ang araw-araw na pass ay hindi tahimik na nawawala: itinatala, at lumalabas sa /item.
@@ -128,7 +128,7 @@ class StockInSync
             return ['status' => 'bad_from', 'lines' => ["$day is outside the stock start ($start) to today. Nothing asked."]];
         }
 
-        $lock = Cache::lock(self::LOCK, 1800);
+        $lock = Cache::lock(self::LOCK . \App\Support\Company::cacheSuffix(), 1800); // spec 368b: one run at a time per company
         if (!$lock->get()) {
             return ['status' => 'locked', 'lines' => ['Another nexus:sync-stock is already running: nothing asked.']];
         }
@@ -181,7 +181,7 @@ class StockInSync
         $start = (string) ItemStockService::startSetting();
         $from  = self::historyFrom();
 
-        $lock = Cache::lock(self::LOCK, 1800);
+        $lock = Cache::lock(self::LOCK . \App\Support\Company::cacheSuffix(), 1800); // spec 368b: one run at a time per company
         if (!$lock->get()) {
             return ['status' => 'locked', 'lines' => ['Another nexus:sync-stock is already running: nothing asked.']];
         }
@@ -224,11 +224,11 @@ class StockInSync
         $fail = fn (string $kind, string $message) => ['ok' => false, 'kind' => $kind, 'message' => $message];
 
         try {
-            $resp = Http::withToken((string) config('services.nexus.token'))
+            $resp = Http::withToken((string) \App\Support\CompanyConfig::get('services.nexus.token'))
                 ->acceptJson()
                 ->connectTimeout(5)
                 ->timeout(max(1, (int) config('services.nexus.timeout', 20)))
-                ->get(rtrim((string) config('services.nexus.url'), '/') . '/api/item-stock', ['from' => $from, 'to' => $to]);
+                ->get(rtrim((string) \App\Support\CompanyConfig::get('services.nexus.url'), '/') . '/api/item-stock', ['from' => $from, 'to' => $to]);
         } catch (ConnectionException $e) {
             return $fail('timeout', 'Nexus did not answer (timeout or no connection)');
         }
@@ -277,11 +277,22 @@ class StockInSync
             $now  = Carbon::now(self::TZ);
             $rows = array_map(fn ($r) => $r + ['remaining' => null, 'as_of' => null, 'created_at' => $now, 'updated_at' => $now], array_values($byDay));
             DB::transaction(fn () => DB::table(self::TABLE)->upsert(
-                $rows, ['stock_date', 'name_key'], ['item_name', 'stock_in_lots', 'stock_in_pieces', 'updated_at']
+                array_map(fn ($r) => $r + \App\Support\Company::hostColumns(), $rows), self::uniqueBy(), ['item_name', 'stock_in_lots', 'stock_in_pieces', 'updated_at']
             ));
         }
 
         return ['ok' => true, 'rows' => count($byDay), 'skipped' => $skipped];
+    }
+
+    /** The upsert key: + host_key once spec 368's migration widened the unique index (the same item in two companies). */
+    private static function uniqueBy(): array
+    {
+        $key = 'nexus.stock_in.unique_by';
+        if (!app()->bound($key)) {
+            app()->instance($key, Schema::hasColumn(self::TABLE, 'host_key') ? ['stock_date', 'name_key', 'host_key'] : ['stock_date', 'name_key']);
+        }
+
+        return app($key);
     }
 
     private function guard(?string $from): ?array
@@ -427,11 +438,11 @@ class StockInSync
         $fail = fn (string $kind, string $message, bool $stop = false) => ['ok' => false, 'kind' => $kind, 'message' => $message, 'stop' => $stop];
 
         try {
-            $resp = Http::withToken((string) config('services.nexus.token'))
+            $resp = Http::withToken((string) \App\Support\CompanyConfig::get('services.nexus.token'))
                 ->acceptJson()
                 ->connectTimeout(5)
                 ->timeout(max(1, (int) config('services.nexus.timeout', 20)))
-                ->get(rtrim((string) config('services.nexus.url'), '/') . '/api/item-stock', ['date' => $day]);
+                ->get(rtrim((string) \App\Support\CompanyConfig::get('services.nexus.url'), '/') . '/api/item-stock', ['date' => $day]);
         } catch (ConnectionException $e) {
             return $fail('timeout', 'Nexus did not answer (timeout or no connection)');
         }
@@ -458,7 +469,7 @@ class StockInSync
             return $fail('malformed', 'Every item in the Nexus answer is invalid');
         }
         if (!$items) {
-            $stored = DB::table(self::TABLE)->where('stock_date', $day)
+            $stored = \App\Support\Company::table(self::TABLE)->where('stock_date', $day)
                 ->where(fn ($q) => $q->where('stock_in_pieces', '>', 0)->orWhere('stock_in_lots', '>', 0))->exists();
 
             // Walang naka-store: normal na araw. May naka-store: nananatili (owner lang ang nagpapa-0, --accept-empty).
@@ -564,19 +575,19 @@ class StockInSync
         }
         if ($rows) {
             DB::table(self::TABLE)->upsert(
-                $rows, ['stock_date', 'name_key'],
+                array_map(fn ($r) => $r + \App\Support\Company::hostColumns(), $rows), self::uniqueBy(),
                 ['item_name', 'stock_in_lots', 'stock_in_pieces', 'remaining', 'as_of', 'updated_at']
             );
         }
 
         $zeroed = 0;
         $keep = array_merge(array_keys($items), $protected);
-        $missing = DB::table(self::TABLE)->where('stock_date', $day)
+        $missing = \App\Support\Company::table(self::TABLE)->where('stock_date', $day)
             ->when($keep, fn ($q) => $q->whereNotIn('name_key', $keep))
             ->where(fn ($q) => $q->where('stock_in_pieces', '>', 0)->orWhere('stock_in_lots', '>', 0))
             ->get(['id', 'name_key', 'stock_in_pieces']);
         foreach ($missing as $m) {
-            DB::table(self::TABLE)->where('id', $m->id)->update(['stock_in_pieces' => 0, 'stock_in_lots' => 0, 'updated_at' => $now]);
+            \App\Support\Company::table(self::TABLE)->where('id', $m->id)->update(['stock_in_pieces' => 0, 'stock_in_lots' => 0, 'updated_at' => $now]);
             Log::info('nexus:sync-stock item missing from the answer, zeroed', [
                 'day' => $day, 'name_key' => $m->name_key, 'old_pieces' => (int) $m->stock_in_pieces,
             ]);
@@ -625,13 +636,14 @@ class StockInSync
 
     private function setting(string $key): ?string
     {
-        $v = DB::table('app_settings')->where('key', $key)->value('value');
+        $v = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($key))->value('value');
         return is_string($v) ? trim($v) : null;
     }
 
     private function put(string $key, string $value): void
     {
         $now = Carbon::now(self::TZ);
+        $key = \App\Support\CompanySetting::writeKey($key); // spec 368: per-company Nexus state
         $updated = DB::table('app_settings')->where('key', $key)->update(['value' => $value, 'updated_at' => $now]);
         if (!$updated && !DB::table('app_settings')->where('key', $key)->exists()) {
             DB::table('app_settings')->insert(['key' => $key, 'value' => $value, 'created_at' => $now, 'updated_at' => $now]);

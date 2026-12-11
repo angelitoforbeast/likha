@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Carbon\Carbon;
 use App\Models\PaymentActivity;
+use App\Support\Company;
 
 class PaymentActivityController extends Controller
 {
@@ -128,8 +129,9 @@ class PaymentActivityController extends Controller
         if ($aaActiveOnly) $j->where('aa.active', '=', true);
     };
 
-    $base = \DB::table('payment_activity_ads_manager as pa')
-        ->leftJoin('ad_accounts as aa', $joinAdAccount);
+    // Spec 368b: the signed-in company's payment rows only (host_scope; no clause with one company on the server).
+    $base = Company::scopeHost(\DB::table('payment_activity_ads_manager as pa'), 'pa.host_scope')
+        ->leftJoin('ad_accounts as aa', fn ($j) => \App\Support\Company::scopeHost(tap($j, $joinAdAccount), 'aa.host_scope'));
 
     $applyFilters = function ($q) use ($start, $end, $adAccountSel, $paymentMethodSel) {
         $q->whereBetween('pa.date', [$start, $end]);
@@ -170,8 +172,8 @@ class PaymentActivityController extends Controller
     $totalAmount = (float) ($totalQuery->value('total_amount') ?? 0);
 
     // ✅ Ad Account dropdown options (dependent on payment method + date)
-    $adOptionsQuery = \DB::table('payment_activity_ads_manager as pa')
-        ->leftJoin('ad_accounts as aa', $joinAdAccount)
+    $adOptionsQuery = Company::scopeHost(\DB::table('payment_activity_ads_manager as pa'), 'pa.host_scope')
+        ->leftJoin('ad_accounts as aa', fn ($j) => \App\Support\Company::scopeHost(tap($j, $joinAdAccount), 'aa.host_scope'))
         ->whereBetween('pa.date', [$start, $end]);
 
     if ($paymentMethodSel !== '') {
@@ -186,7 +188,7 @@ class PaymentActivityController extends Controller
         ->get();
 
     // ✅ Payment Method dropdown options (dependent on ad account + date)
-    $pmOptionsQuery = \DB::table('payment_activity_ads_manager as pa')
+    $pmOptionsQuery = Company::scopeHost(\DB::table('payment_activity_ads_manager as pa'), 'pa.host_scope')
         ->whereBetween('pa.date', [$start, $end]);
 
     if ($adAccountSel !== '') {
@@ -225,7 +227,8 @@ class PaymentActivityController extends Controller
         'value' => ['nullable','string','max:5000'],
     ]);
 
-    $row = PaymentActivity::query()->findOrFail($data['id']);
+    // Spec 368b: another company's row is not found (404).
+    $row = Company::scopeHost(PaymentActivity::query())->findOrFail($data['id']);
 
     // optional: role/permission gate check here if needed
 
@@ -254,7 +257,8 @@ class PaymentActivityController extends Controller
             'id' => ['required', 'integer'],
         ]);
 
-        $deleted = \DB::table('payment_activity_ads_manager')->where('id', $data['id'])->delete();
+        // Spec 368b: only the signed-in company's row (another company's id answers "not found").
+        $deleted = Company::scopeHost(\DB::table('payment_activity_ads_manager'))->where('id', $data['id'])->delete();
 
         return response()->json([
             'status'  => $deleted ? 'ok' : 'not_found',
@@ -265,7 +269,7 @@ class PaymentActivityController extends Controller
     /** Optional: Delete All */
     public function truncate()
     {
-        \DB::table('payment_activity_ads_manager')->truncate();
+        \App\Support\Company::deleteAll('payment_activity_ads_manager', 'host_scope', 'host'); // spec 368: only the signed-in company's rows
 
         return redirect()
             ->route('ads_payment.records.index')

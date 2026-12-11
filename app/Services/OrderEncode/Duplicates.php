@@ -7,6 +7,7 @@ use App\Models\OrderEncode;
 use App\Models\PhoneWhitelist;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use App\Support\Company;
 use Throwable;
 
 /**
@@ -30,7 +31,7 @@ class Duplicates
             $date = $day ?? self::date($in->get('date'));
             $phone = self::tenDigits((string) ($outputs['phone'] ?? ''));
             $name = self::name((string) ($outputs['name'] ?? ''));
-            if ($phone !== '' && $this->whitelisted($phone)) $phone = '';
+            if ($phone !== '' && $this->whitelisted($phone, Company::ofPage($o->page))) $phone = '';
             if ($phone === '' && $name === '') return [];
 
             $found = [];
@@ -61,6 +62,7 @@ class Duplicates
         $wrap = fn (string $col) => DB::getQueryGrammar()->wrap($col);
         $q = MacroOutput::query()->where(function ($s) { $s->whereNull('STATUS')->orWhere('STATUS', '<>', 'CANNOT PROCEED'); });
         if ($o->macro_output_id) $q->where('id', '<>', $o->macro_output_id);
+        Company::scope($q, 'PAGE', Company::ofPage($o->page));   // spec 368: duplicates within the order's company only
         if ($o->psid) $q->where(fn ($s) => $s->whereNull('botcake_psid')->orWhere('botcake_psid', '<>', (string) $o->psid)->orWhere('PAGE', '<>', $page));
         if (Schema::getColumnType('macro_output', 'ts_date') === 'date') $q->where('ts_date', '=', $date);
         else $q->whereBetween('ts_date', [$date . ' 00:00:00', $date . ' 23:59:59']);
@@ -76,7 +78,7 @@ class Duplicates
     /** Ang mga encode ng araw na wala pa sa macro_output (kung nasa macro_output na, doon na sila nabibilang). */
     private function encodeRows(OrderEncode $o, string $date): iterable
     {
-        return OrderEncode::whereNull('macro_output_id')->where('id', '<>', $o->id)->where('status', 'done')->whereNotNull('outputs')
+        return Company::scope(OrderEncode::query(), 'page', Company::ofPage($o->page))->whereNull('macro_output_id')->where('id', '<>', $o->id)->where('status', 'done')->whereNotNull('outputs')
             ->when($o->psid, fn ($q) => $q->where(fn ($s) => $s->whereNull('psid')->orWhere('psid', '<>', $o->psid)->orWhere('page', '<>', $o->page)))
             ->where('created_at', '>=', $date . ' 00:00:00')->where('created_at', '<=', $date . ' 23:59:59')->limit(500)->get(['id', 'outputs']);
     }
@@ -94,10 +96,10 @@ class Duplicates
         return $b !== '' && $b === Written::brgy((string) ($outputs['barangay'] ?? '')) && Text::normPlace((string) $city) === Text::normPlace((string) ($outputs['city'] ?? ''));
     }
 
-    private function whitelisted(string $phone): bool
+    private function whitelisted(string $phone, string $company): bool
     {
         try {
-            return in_array($phone, PhoneWhitelist::phonesForHost((string) parse_url((string) config('app.url'), PHP_URL_HOST)), true);
+            return in_array($phone, PhoneWhitelist::phonesFor($company), true);
         } catch (Throwable) {
             return false;
         }

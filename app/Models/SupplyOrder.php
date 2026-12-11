@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class SupplyOrder extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368: host_scope = the company (NULL = the default company)
     // Delete hides an order (deleted_at, deleted_by); every Eloquent read leaves hidden orders out.
     use SoftDeletes;
 

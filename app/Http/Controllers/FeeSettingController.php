@@ -9,8 +9,7 @@ class FeeSettingController extends Controller
 {
     public function index(Request $request)
     {
-        $host  = strtolower((string) $request->getHost());
-        $scope = str_contains($host, 'incepxion') ? 'incepxion' : 'likha';
+        $scope = \App\Support\Company::current(); // spec 368: the signed-in user's company
 
         $settings = FeeSetting::where('host_scope', $scope)
             ->orderBy('setting_key')
@@ -25,8 +24,7 @@ class FeeSettingController extends Controller
 
     public function store(Request $request)
     {
-        $host  = strtolower((string) $request->getHost());
-        $scope = str_contains($host, 'incepxion') ? 'incepxion' : 'likha';
+        $scope = \App\Support\Company::current(); // spec 368: the signed-in user's company
 
         $validated = $request->validate([
             'setting_key'    => 'required|in:cod_fee_rate,cod_fee_vat_rate,shipping_fee_per_order,shipping_fee_per_order_m',

@@ -143,7 +143,7 @@ class ChatbotLiveScoreboardTest extends ChatblastTestCase
     public function test_S_196_1_on_incepxion_the_title_and_core_carry_the_site_name(): void
     {
         $this->fakeSpeed(Http::response(self::speedDay(2.4)));
-        config(['app.url' => 'https://incepxion.pro']);
+        config(['app.url' => 'https://incepxion.pro', 'company.default' => 'incepxion']); // spec 368-1: the server's company is APP_COMPANY
         $this->actingAs($this->user('CEO', 'ceo@example.test'));
         $html = $this->get('/chatbot/live')->assertOk()->getContent();
 

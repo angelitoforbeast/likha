@@ -2,8 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\RunsForCompany;
 use App\Services\Chatbot\BotcakeSendQueue;
 use App\Services\Chatbot\ResponseSpeed;
+use App\Support\Company;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -14,9 +16,12 @@ use Illuminate\Support\Facades\Schema;
  * /chatbot/speed (due → ang padala na sinagot ng Botcake o ng gateway, at → Meta kapag kumpirmado), hindi mula sa oras ng
  * hand-off. Ang due pero hindi pa naipadala, ang pinakaluma sa mga iyon, at ang hinihintay pa sa chatbot:sequence-pool ay
  * ngayon (mula sa subscriptions at mga ticket). Walang isinusulat.
+ *
+ * Spec 368b: the company's pages only (the server's company, or --company); one company: today's SQL.
  */
 class ChatbotSequenceLateness extends Command
 {
+    use RunsForCompany;
     protected $signature = 'chatbot:sequence-lateness {--date= : Y-m-d (Manila), default today} {--page= : Facebook page ID}';
     protected $description = 'Read-only: per hour, sequence steps sent, due but unsent, oldest overdue, average lateness and sends waiting in the sequence pool';
 
@@ -36,7 +41,7 @@ class ChatbotSequenceLateness extends Command
         if (Schema::hasTable('chatbot_sequence_subscriptions')) {
             $from = $date . ' 00:00:00';
             $to = CarbonImmutable::parse($date)->addDay()->toDateString() . ' 00:00:00';
-            $rows = DB::table('chatbot_sequence_subscriptions')->where('status', 'active')->where('next_send_at', '>=', $from)->where('next_send_at', '<', $to)
+            $rows = Company::scope(DB::table('chatbot_sequence_subscriptions'), 'page_id', null, 'id')->where('status', 'active')->where('next_send_at', '>=', $from)->where('next_send_at', '<', $to)
                 ->where('next_send_at', '<=', now())->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))->get(['next_send_at']);
             foreach ($rows as $r) {
                 $h = (int) substr((string) $r->next_send_at, 11, 2);
@@ -46,7 +51,7 @@ class ChatbotSequenceLateness extends Command
         }
         $pending = [];
         if (Schema::hasTable(BotcakeSendQueue::TABLE)) {
-            $rows = DB::table(BotcakeSendQueue::TABLE)->where('kind', BotcakeSendQueue::SEQUENCE)->whereIn('status', ['pending', 'sending'])
+            $rows = Company::scope(DB::table(BotcakeSendQueue::TABLE), 'page_id', null, 'id')->where('kind', BotcakeSendQueue::SEQUENCE)->whereIn('status', ['pending', 'sending'])
                 ->where('created_at', '>=', $date . ' 00:00:00')->where('created_at', '<', CarbonImmutable::parse($date)->addDay()->toDateString() . ' 00:00:00')
                 ->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))->get(['created_at']);
             foreach ($rows as $r) $pending[(int) substr((string) $r->created_at, 11, 2)] = ($pending[(int) substr((string) $r->created_at, 11, 2)] ?? 0) + 1;

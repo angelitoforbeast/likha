@@ -4,6 +4,7 @@ namespace App\Services\Chatbot;
 
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -68,6 +69,9 @@ TXT;
      */
     public function run(string $page, bool $ask): array
     {
+        // Spec 368b: a page is checked as its own company (its OpenAI key), whoever started the check; nothing changes with one company.
+        $co = Company::ofPage($page);
+        if ($co !== Company::current()) return Company::as($co, fn () => $this->run($page, $ask));
         $out = ['expected' => $this->expected->for($page), 'findings' => [], 'unchecked' => 0];
         $exp = $out['expected'];
         $labels = array_column($this->fields->columns(), 'label', 'key');

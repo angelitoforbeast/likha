@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\Jnt\JntOrderQueryClient;
+use App\Support\Company;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -15,8 +16,10 @@ class JntOrderManagementController extends Controller
         $upload_date = $request->input('upload_date') ?: now('Asia/Manila')->toDateString();
         $page = trim((string) $request->input('page', ''));
 
-        $pages = DB::table('jnt_shipments as s')
-            ->join('macro_output as m', 'm.id', '=', 's.macro_output_id')
+        // Spec 368b: the user's company's pages and shipments only.
+        if ($page !== '') Company::ensurePage($page);
+        $pages = Company::scope(DB::table('jnt_shipments as s')
+            ->join('macro_output as m', 'm.id', '=', 's.macro_output_id'), 'm.PAGE')
             ->whereNotNull('m.PAGE')
             ->where('m.PAGE', '!=', '')
             ->distinct()
@@ -25,8 +28,8 @@ class JntOrderManagementController extends Controller
             ->values()
             ->all();
 
-        $rows = DB::table('jnt_shipments as s')
-            ->join('macro_output as m', 'm.id', '=', 's.macro_output_id')
+        $rows = Company::scope(DB::table('jnt_shipments as s')
+            ->join('macro_output as m', 'm.id', '=', 's.macro_output_id'), 'm.PAGE')
             ->whereDate('s.created_at', $upload_date)
             ->when($page !== '', fn ($q) => $q->where('m.PAGE', $page))
             ->whereNotNull('s.txlogisticid')

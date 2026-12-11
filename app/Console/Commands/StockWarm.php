@@ -13,6 +13,8 @@ use Illuminate\Console\Command;
  */
 class StockWarm extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368: --company
+
     protected $signature = 'stock:warm {--closed-days=0 : also recompute the last N closed days (before yesterday)}';
 
     protected $description = 'Compute and cache the /item stock inputs (Nexus mode) before a page needs them';

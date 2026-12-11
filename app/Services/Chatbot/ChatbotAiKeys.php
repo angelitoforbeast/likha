@@ -76,7 +76,7 @@ class ChatbotAiKeys
      */
     public function all(): array
     {
-        $raw = $this->settings->all(self::PAGE, self::PROVIDER);
+        $raw = $this->settings->all(\App\Support\Company::allPage(), self::PROVIDER);
         $out = [];
         foreach ($raw as $k => $v) {
             if (!preg_match('/^k([a-f0-9]{8})\.info$/', $k, $m)) continue;
@@ -160,7 +160,7 @@ class ChatbotAiKeys
 
         $id = bin2hex(random_bytes(4));
         DB::transaction(function () use ($id, $provider, $label, $key, $hash, $userId) {
-            $this->settings->set(self::PAGE, self::PROVIDER, 'k' . $id . '.secret', $key, true, $userId, true);
+            $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, 'k' . $id . '.secret', $key, true, $userId, true);
             $this->write($id, 'info', ['provider' => $provider, 'label' => $label, 'last4' => substr($key, -4), 'hash' => $hash, 'enabled' => true, 'added_at' => now()->toIso8601String()], $userId);
         });
 
@@ -196,13 +196,13 @@ class ChatbotAiKeys
 
     private function info(string $id): array
     {
-        return (array) json_decode((string) $this->settings->get(self::PAGE, self::PROVIDER, 'k' . $id . '.info'), true);
+        return (array) json_decode((string) $this->settings->get(\App\Support\Company::allPage(), self::PROVIDER, 'k' . $id . '.info'), true);
     }
 
     /** Isang bagong row (history) ng bahagi ng key. */
     private function write(string $id, string $part, array $value, ?int $userId): void
     {
-        $this->settings->set(self::PAGE, self::PROVIDER, 'k' . $id . '.' . $part, json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, $userId, true);
+        $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, 'k' . $id . '.' . $part, json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, $userId, true);
     }
 
     public function rename(string $id, mixed $label, ?int $userId): ?string
@@ -228,15 +228,15 @@ class ChatbotAiKeys
         if ($this->find($id) === null) return 'This key is not in the pool.';
         DB::transaction(function () use ($id, $userId) {
             $this->write($id, 'info', array_replace($this->info($id), ['deleted' => true, 'deleted_at' => now()->toIso8601String()]), $userId);
-            $secret = fn () => $this->settings->pageQuery(self::PAGE)->where('provider', self::PROVIDER)->where('key', 'k' . $id . '.secret');
+            $secret = fn () => $this->settings->pageQuery(\App\Support\Company::allPage())->where('provider', self::PROVIDER)->where('key', 'k' . $id . '.secret');
             $secret()->where('active', true)->update(['active' => false, 'replaced_at' => now()]
                 + ($userId && Schema::hasColumn('page_settings', 'replaced_by') ? ['replaced_by' => $userId] : []));
             $secret()->update(['value' => null, 'updated_at' => now()]);
-            foreach ($this->settings->pageQuery(self::PAGE)->where('provider', self::PROVIDER)->where('key', 'k' . $id . '.health')->where('active', true)->get() as $row) {
+            foreach ($this->settings->pageQuery(\App\Support\Company::allPage())->where('provider', self::PROVIDER)->where('key', 'k' . $id . '.health')->where('active', true)->get() as $row) {
                 $this->settings->deactivate($row, $userId);
             }
         });
-        PageSettings::forget(self::PAGE);
+        PageSettings::forget(\App\Support\Company::allPage());
         Cache::forget('chatbot-ai-key:' . $id . ':fails');
 
         return null;
@@ -268,7 +268,7 @@ class ChatbotAiKeys
     /** Ang health mula sa table mismo (hindi ang cache), para sa pagsulat ng marka. */
     private function freshHealth(string $id): array
     {
-        $v = $this->settings->pageQuery(self::PAGE)->where('provider', self::PROVIDER)->where('key', 'k' . $id . '.health')->where('active', true)->orderByDesc('id')->value('value');
+        $v = $this->settings->pageQuery(\App\Support\Company::allPage())->where('provider', self::PROVIDER)->where('key', 'k' . $id . '.health')->where('active', true)->orderByDesc('id')->value('value');
 
         return is_string($v) && is_array($h = json_decode($v, true)) ? $h : [];
     }
@@ -325,7 +325,7 @@ class ChatbotAiKeys
     /** Isang lipat mula sa isang key (page, provider, mula, papunta, dahilan, oras; walang key). */
     public function event(string $page, string $provider, string $from, ?string $to, string $reason): void
     {
-        $this->settings->set(self::PAGE, self::PROVIDER, 'event', json_encode(['page' => mb_substr($page, 0, 255), 'provider' => $provider, 'from' => $from, 'to' => $to,
+        $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, 'event', json_encode(['page' => mb_substr($page, 0, 255), 'provider' => $provider, 'from' => $from, 'to' => $to,
             'reason' => $reason, 'at' => now()->toIso8601String()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), false, null, true);
     }
 
@@ -335,14 +335,14 @@ class ChatbotAiKeys
         if (!Cache::add('chatbot-ai-keys:alert', 1, self::ALERT_SECONDS)) return;
         $last = $this->latest('alert');
         if ($last && Carbon::parse($last['at'])->getTimestamp() > now()->getTimestamp() - self::ALERT_SECONDS) return;
-        $this->settings->set(self::PAGE, self::PROVIDER, 'alert', json_encode(['page' => mb_substr($page, 0, 255), 'error' => $error, 'at' => now()->toIso8601String()],
+        $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, 'alert', json_encode(['page' => mb_substr($page, 0, 255), 'error' => $error, 'at' => now()->toIso8601String()],
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), false, null, true);
     }
 
     /** Ang JSON ng isang row (event, alert, usage.<gateway>.paused), o null. */
     public function latest(string $key): ?array
     {
-        $v = $this->settings->get(self::PAGE, self::PROVIDER, $key);
+        $v = $this->settings->get(\App\Support\Company::allPage(), self::PROVIDER, $key);
         $a = $v !== null ? json_decode($v, true) : null;
 
         return is_array($a) ? $a : null;
@@ -351,7 +351,7 @@ class ChatbotAiKeys
     /** Ang mga event (lipat), pinakabago muna, kada pahina. @return array{events: array, page: int, pages: int, total: int} */
     public function events(int $page, int $perPage = 25): array
     {
-        $q = $this->settings->pageQuery(self::PAGE)->where('provider', self::PROVIDER)->where('key', 'event');
+        $q = $this->settings->pageQuery(\App\Support\Company::allPage())->where('provider', self::PROVIDER)->where('key', 'event');
         $total = (clone $q)->count();
         $pages = max(1, (int) ceil($total / $perPage));
         $page = min(max(1, $page), $pages);

@@ -377,7 +377,7 @@ class AiFollowups
         $task = ChecklistTask::withTrashed()->find($c['task_id']);
 
         $system = implode("\n", [
-            'You are the Marketing head of Likha, a small online business in the Philippines. You write ONE short follow-up message that the CEO will review before it is shown to one marketing staff member on their daily checklist.',
+            'You are the Marketing head of ' . \App\Support\Company::name() . ', a small online business in the Philippines. You write ONE short follow-up message that the CEO will review before it is shown to one marketing staff member on their daily checklist.',
             '',
             'Rules:',
             '- Plain, polite English. Address the person by first name. Say exactly what to do and by when (a clock time today).',

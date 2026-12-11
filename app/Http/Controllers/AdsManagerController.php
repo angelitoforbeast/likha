@@ -13,8 +13,8 @@ class AdsManagerController extends Controller
         $end               = $request->get('end_date');
         $selectedCampaigns = $request->get('campaigns', []);
 
-        // Fetch and filter by dates and selected campaigns
-        $ads = OfflineAd::when($start, fn($q) =>
+        // Fetch and filter by dates and selected campaigns (spec 368b: the signed-in company's rows only)
+        $ads = \App\Support\Company::scopeHost(OfflineAd::query())->when($start, fn($q) =>
                     $q->whereDate('reporting_starts', '>=', $start)
                 )
                 ->when($end, fn($q) =>
@@ -38,7 +38,8 @@ class AdsManagerController extends Controller
         $end               = $request->get('end_date');
         $selectedCampaigns = $request->get('campaigns', []);
 
-        $ads = OfflineAd::when($start, fn($q) =>
+        // Spec 368b: the signed-in company's rows only.
+        $ads = \App\Support\Company::scopeHost(OfflineAd::query())->when($start, fn($q) =>
                     $q->whereDate('reporting_starts', '>=', $start)
                 )
                 ->when($end, fn($q) =>

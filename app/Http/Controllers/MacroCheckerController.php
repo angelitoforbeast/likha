@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MacroOutput;
 use App\Services\AiCheckerRowRunner;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -69,7 +70,7 @@ class MacroCheckerController extends Controller
         $tsType = null;
         try { $tsType = Schema::getColumnType('macro_output', 'ts_date'); } catch (\Throwable $e) {}
 
-        $q = MacroOutput::query()
+        $q = Company::scope(MacroOutput::query(), 'PAGE') // spec 368b: the user's company's pages
             ->where(function ($qq) use ($date, $formattedDMY, $tsType, $tz) {
                 $qq->where(function ($a) use ($date, $tsType, $tz) {
                     $a->whereNotNull('ts_date');
@@ -148,6 +149,8 @@ class MacroCheckerController extends Controller
         $explicitIds = $request->input('ids');
         if (is_array($explicitIds) && !empty($explicitIds)) {
             $ids = array_values(array_unique(array_filter(array_map('intval', $explicitIds), fn ($v) => $v > 0)));
+            // Spec 368b: another company's ids are left out (no query added with one company on the server).
+            if (!Company::single() && $ids) $ids = Company::scope(MacroOutput::whereIn('id', $ids), 'PAGE')->orderBy('id')->pluck('id')->map(fn ($v) => (int) $v)->all();
         } else {
             $ids = $this->blankRowsQuery($request)
                 ->limit(500) // safety cap per run
@@ -181,13 +184,17 @@ class MacroCheckerController extends Controller
     {
         if ($r = $this->checkRole()) return $r;
         @set_time_limit(300);   // Astra engine na may tools ay pwedeng umabot ng 1–2 minuto kada row
+        // Spec 368b: another company's row is not found (no query added with one company on the server).
+        if (!Company::single() && !Company::scope(MacroOutput::whereKey((int) $id), 'PAGE')->exists()) {
+            return response()->json(['ok' => false, 'error' => 'Row not found'], 404);
+        }
 
         // Ang mismong takbo ng row ay nasa AiCheckerRowRunner (iisa para sa browser at sa night run).
         // Logging context — 'batch' (AI Checker) o 'single' (AI Fix per row).
         $out = (new AiCheckerRowRunner())->run(
             (int) $id,
             $request->input('engine') === 'astra' ? 'astra' : 'classic',   // ✨ Astra Fix/Check o 🤖 AI Fix/Checker
-            (string) $request->getHost(),
+            null,   // the company of the row's page (spec 368)
             [
                 'source'      => $request->input('source') === 'batch' ? 'batch' : 'single',
                 'batch_id'    => $request->input('batch_id') ?: null,
@@ -267,7 +274,8 @@ class MacroCheckerController extends Controller
     {
         if ($r = $this->checkRole()) return $r;
         $row = MacroOutput::find((int) $id);
-        if (!$row) return response()->json(['ok' => false, 'error' => 'Row not found'], 404);
+        // Spec 368b: another company's row is not found.
+        if (!$row || Company::ofPage($row->PAGE) !== Company::current()) return response()->json(['ok' => false, 'error' => 'Row not found'], 404);
         $fields = ['FULL NAME', 'PHONE NUMBER', 'ADDRESS', 'PROVINCE', 'CITY', 'BARANGAY'];
         $out = [];
         foreach (array_merge($fields, ['APP SCRIPT CHECKER', 'STATUS']) as $f) $out[$f] = $row->{$f};

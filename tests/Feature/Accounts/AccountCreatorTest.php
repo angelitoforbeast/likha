@@ -19,7 +19,7 @@ class AccountCreatorTest extends AccountsTestCase
         $this->actingAs($oic)->post('/accounts', $this->form())->assertSessionHasNoErrors();
 
         $row = DB::table('users')->where('email', 'nina@example.test')->first();
-        $this->assertSame('nina-pass-1', $row->password_plain);
+        $this->assertSame('nina-pass-1', \App\Support\PasswordCopy::open($row->password_plain)); // stored encrypted (spec 369)
         $this->assertSame($oic->id, (int) $row->created_by);
         $this->assertTrue(now()->addSecond()->gte($row->created_at) && $before->lte($row->created_at), 'created_at is now');
 

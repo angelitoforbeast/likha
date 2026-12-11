@@ -295,6 +295,8 @@ class BotcakeCustomerMatcher
     {
         $total = ['by_name' => 0, 'by_phone' => 0, 'ambiguous' => 0, 'no_match' => 0, 'ad_filled' => 0];
         foreach ($this->settings->pagesWith('botcake', ['page_id', 'token']) as $page) {
+            // Spec 368b: the pages of the company the run is for (the import job runs as its dispatcher's company).
+            if (\App\Support\Company::ofPage($page) !== \App\Support\Company::current()) continue;
             $r = $this->matchPage($page);
             foreach ($total as $k => $_) $total[$k] += $r[$k];
         }

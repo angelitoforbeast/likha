@@ -151,7 +151,8 @@ class DataHealth
         $prior = $d->copy()->subDays(self::MISSING_DAYS)->format('Y-m-d');
         // Ang account ng row: ang ad_campaign_creatives ng ad, saka ang ng campaign nito (unique ang campaign_id doon, kaya
         // isang ad lang kada campaign ang may sariling row). Kada row muna sa subquery, saka group sa labas (mysql at pgsql).
-        $inner = DB::table('ads_manager_reports as r')
+        // Spec 368b: the report rows of the current company's pages only (no clause with one company on the server).
+        $inner = \App\Support\Company::scope(DB::table('ads_manager_reports as r'), 'r.page_name')
             ->where('r.day', '>=', $d->copy()->subDays(self::WINDOW_DAYS)->format('Y-m-d'))
             ->where('r.day', '<', $d->copy()->addDay()->format('Y-m-d'))
             ->select(['r.day', 'r.amount_spent_php']);
@@ -190,7 +191,7 @@ class DataHealth
     {
         $names = $since = [];
         if (!Schema::hasTable('ad_accounts')) return [$names, $since];
-        foreach (DB::table('ad_accounts')->orderBy('id')->get(['ad_account_id', 'name', 'active', 'created_at']) as $r) {
+        foreach (\App\Support\Company::table('ad_accounts')->orderBy('id')->get(['ad_account_id', 'name', 'active', 'created_at']) as $r) {
             $id = self::bare($r->ad_account_id);
             if ($id === '') continue;
             $day = substr((string) $r->created_at, 0, 10);

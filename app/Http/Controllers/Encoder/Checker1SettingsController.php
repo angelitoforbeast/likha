@@ -164,7 +164,7 @@ class Checker1SettingsController extends Controller
     private static function readJsonOrDefault(string $key, array $defaults, array $fields): array
     {
         $out = $defaults;
-        $row = DB::table('app_settings')->where('key', $key)->first(['value']);
+        $row = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey($key))->first(['value']);
         if (!$row || !$row->value) return $out;
         $decoded = json_decode($row->value, true);
         if (!is_array($decoded)) return $out;
@@ -194,7 +194,7 @@ class Checker1SettingsController extends Controller
     private static function upsert(string $key, array $payload): void
     {
         DB::table('app_settings')->updateOrInsert(
-            ['key' => $key],
+            ['key' => \App\Support\CompanySetting::writeKey($key)],
             ['value' => json_encode($payload), 'updated_at' => now(), 'created_at' => now()]
         );
     }

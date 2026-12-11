@@ -52,7 +52,7 @@ class NavBadgeService
     private static function unmappedPagesForJntAccount(): int
     {
         if (!Schema::hasTable('page_jnt_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return DB::table('macro_output')
+        return \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->distinct()
             ->whereNotExists(function ($q) {
@@ -67,7 +67,7 @@ class NavBadgeService
     private static function unmappedPagesForSender(): int
     {
         if (!Schema::hasTable('page_sender_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return DB::table('macro_output')
+        return \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->distinct()
             ->whereNotExists(function ($q) {
@@ -82,12 +82,12 @@ class NavBadgeService
     private static function unmappedItems(): int
     {
         if (!Schema::hasTable('item_type_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return DB::table('macro_output')
+        return \App\Support\Company::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
             ->whereNotNull('ITEM_NAME')->where('ITEM_NAME', '!=', '')
             ->distinct()
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
-                  ->from('item_type_mappings')
+                  ->from('item_type_mappings')->tap(fn ($q) => \App\Support\Company::scopeHost($q, 'item_type_mappings.host_scope'))
                   ->whereColumn('item_type_mappings.item_name', 'macro_output.ITEM_NAME');
             })
             ->count('ITEM_NAME');
@@ -103,9 +103,7 @@ class NavBadgeService
         if (!Schema::hasTable('fee_settings')) return 0;
         $required = ['shipping_fee_per_order', 'cod_fee_rate', 'cod_fee_vat_rate'];
         // Map full hostname → short host_scope token used sa fee_settings rows.
-        $host = strtolower((string) request()->getHost());
-        $scope = str_contains($host, 'incepxion') ? 'incepxion'
-                 : (str_contains($host, 'likha') ? 'likha' : 'likha');
+        $scope = \App\Support\Company::current(); // spec 368: the signed-in user's company
         $found = DB::table('fee_settings')
             ->whereIn('setting_key', $required)
             ->whereIn('host_scope', [$scope, '*'])
@@ -119,6 +117,6 @@ class NavBadgeService
     private static function noAccountsConfigured(): int
     {
         if (!Schema::hasTable('jnt_accounts')) return 0;
-        return DB::table('jnt_accounts')->count() === 0 ? 1 : 0;
+        return \App\Support\Company::table('jnt_accounts')->count() === 0 ? 1 : 0;
     }
 }

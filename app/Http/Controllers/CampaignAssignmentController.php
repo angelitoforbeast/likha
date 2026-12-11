@@ -288,6 +288,12 @@ class CampaignAssignmentController extends Controller
                     'cn.name as campaign_name',
                 ]);
 
+            // Spec 368b: the campaigns of the signed-in company's pages only. With one company on the server every
+            // campaign is its own, so no clause is added (the SQL stays as before).
+            if (!\App\Support\Company::single()) {
+                $query->whereIn('l.campaign_id', \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')->select('campaign_id'));
+            }
+
             if ($campaignFilter !== '') {
                 $like = '%' . $campaignFilter . '%';
                 $query->where(function ($q) use ($like, $campaignFilter) {
@@ -325,6 +331,8 @@ class CampaignAssignmentController extends Controller
                     ->get(['id', 'name', 'role']);
             }
             $allChangers = DB::table('campaign_assignments_log as l')
+                ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('l.campaign_id',
+                    \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')->select('campaign_id')))
                 ->leftJoin('users as u', 'u.id', '=', 'l.changed_by_user_id')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->whereNotNull('l.changed_by_user_id')

@@ -82,6 +82,9 @@ class JntStatusController extends Controller
             });
         }
 
+        // Spec 368b: only the J&T rows of the user's company (by sender; one company: no clause).
+        \App\Support\Company::scope($q, 'j.sender', null, 'sender');
+
         // ===== Date filter =====
         $q->whereBetween('j.submission_time', [$startAt->toDateTimeString(), $endAt->toDateTimeString()]);
 

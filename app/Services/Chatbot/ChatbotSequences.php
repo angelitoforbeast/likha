@@ -10,6 +10,7 @@ use App\Models\ChatbotSequenceStep;
 use App\Models\ChatbotSequenceSubscription;
 use App\Services\OrderEncode\EncodeWait;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\UniqueLock;
@@ -302,6 +303,9 @@ class ChatbotSequences
         $until = microtime(true) + self::SECONDS;
         $queued = 0;
         $after = null; // ang huling row ng nakaraang batch: ang nilaktawan (naghihintay pa ang job) ay hindi binabasa ulit
+        // Spec 368b: with more than one company each step job is queued as its page's company (its keys and settings); with
+        // one company the select and the dispatch are today's.
+        $single = Company::single();
         do {
             // Walang row lock: ang kondisyonal na claim (isa-isa) ang nagsisiguro na isang beses lang.
             $rows = DB::table('chatbot_sequence_subscriptions as s')
@@ -311,7 +315,7 @@ class ChatbotSequences
                 ->when($after, fn ($q) => $q->where(fn ($w) => $w->where('s.next_send_at', '>', $after->next_send_at)
                     ->orWhere(fn ($x) => $x->where('s.next_send_at', $after->next_send_at)->where('s.id', '>', $after->id))))
                 ->orderBy('s.next_send_at')->orderBy('s.id')->limit(self::BATCH)
-                ->get(array_merge(['s.id', 's.next_send_at', 's.dispatched_at'], $inFlight ? ['s.send_request_id', 's.attempt'] : []));
+                ->get(array_merge(['s.id', 's.next_send_at', 's.dispatched_at'], $inFlight ? ['s.send_request_id', 's.attempt'] : [], $single ? [] : ['s.page_id']));
             if ($rows->isEmpty()) break;
             $after = $rows->last();
             $fetched = $rows->count();
@@ -319,10 +323,15 @@ class ChatbotSequences
             // ng index ng column na iyon (ref NULL, filesort) imbes na (status, next_send_at). Ang claim ay sinusuri rin ito.
             $ids = $rows->filter(fn ($r) => !$inFlight || ($r->send_request_id === null && !self::runningAttempt($r->attempt)))->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
             $earlier = $rows->mapWithKeys(fn ($r) => [(int) $r->id => $r->dispatched_at === null ? null : (string) $r->dispatched_at])->all();
+            $pageOf = $single ? [] : $rows->mapWithKeys(fn ($r) => [(int) $r->id => (string) $r->page_id])->all();
             $stamp = now()->format('Y-m-d H:i:s');
             foreach ($this->claim($ids, $stamp) as $id) {
                 // Ang claim na kinuha ulit (namatay ang job): ang stamp noon, para malaman ng step kung may naipadala na.
-                RunChatbotSequenceStep::dispatch($id, $stamp, $earlier[$id] ?? null);
+                // A statement, not a returned PendingDispatch: the job is queued inside the company's context.
+                $dispatch = function () use ($id, $stamp, $earlier) {
+                    RunChatbotSequenceStep::dispatch($id, $stamp, $earlier[$id] ?? null);
+                };
+                $single ? $dispatch() : Company::as(Company::ofPageId($pageOf[$id] ?? null), $dispatch);
                 $queued++;
             }
         } while ($fetched === self::BATCH && microtime(true) < $until);
@@ -353,6 +362,9 @@ class ChatbotSequences
         [$earlier, $this->earlier, $timeout, $this->timeout] = [$this->earlier, null, $this->timeout, null];
         $sub = ChatbotSequenceSubscription::find($subscriptionId);
         if (!$sub || $sub->status !== 'active') return 'gone';
+        // Spec 368b: the step is its page's company's work (its keys and settings), also outside its job; one company: no change.
+        $co = Company::ofPageId((string) $sub->page_id);
+        if ($co !== Company::current()) return Company::as($co, fn () => $this->earlier($earlier, $timeout)->runStep($subscriptionId, $claim));
         $inFlight = self::hasInFlight();
         // Habang active lang at walang padalang nasa himpapawid: ang sabay na unsubscribe (sagot, inbox) ay hindi binabalik.
         $release = fn (array $extra = []) => ChatbotSequenceSubscription::whereKey($sub->id)->where('status', 'active')->when($inFlight, fn ($q) => $q->whereNull('send_request_id'))
@@ -810,6 +822,9 @@ class ChatbotSequences
 
     private function continueStep(object $row): string
     {
+        // Spec 368b: the rest of the step runs as its page's company (its keys and settings); one company: no change.
+        $co = Company::ofPageId((string) $row->page_id);
+        if ($co !== Company::current()) return Company::as($co, fn () => $this->continueStep($row));
         $ctx = (array) json_decode((string) $row->context, true);
         $s = (array) ($ctx['sequence'] ?? []);
         $r = (array) json_decode((string) $row->result, true);
@@ -932,6 +947,9 @@ class ChatbotSequences
     {
         $row = DB::table(ChatbotAiQueue::TABLE)->where('request_id', (string) ($ticket['request_id'] ?? ''))->first();
         if (!$row || !in_array($row->status, ['answered', 'failed'], true)) return 'gone';
+        // Spec 368b: the step goes on as its page's company (its keys and settings); one company: no change.
+        $co = Company::ofPageId((string) $row->page_id);
+        if ($co !== Company::current()) return Company::as($co, fn () => $this->resumeEncode($ticket));
 
         $lock = Cache::lock('chatbot-run:' . $row->page_id . ':' . $row->psid, ChatbotRunner::LOCK_SECONDS);
         if (!$lock->get()) return 'locked';

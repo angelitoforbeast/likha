@@ -4,9 +4,12 @@ namespace Tests\Unit;
 
 use App\Support\ChecklistText;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
-/** 270: ang instructions ng checklist task: may linya, clickable ang link, at ligtas sa XSS. */
+/**
+ * 270: ang instructions ng checklist task: may linya, clickable ang link, at ligtas sa XSS. Spec 368-1: the app's site
+ * hosts come from the company rows, so this needs the app (Tests\TestCase gives it the two seeded companies).
+ */
 class ChecklistTextTest extends TestCase
 {
     private const A = ' target="_blank" rel="noopener" class="text-blue-600 underline break-all"';

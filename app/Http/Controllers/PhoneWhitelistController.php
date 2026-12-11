@@ -12,8 +12,7 @@ class PhoneWhitelistController extends Controller
 
     private function scope(Request $request): string
     {
-        return str_contains(strtolower((string) $request->getHost()), 'incepxion')
-            ? 'incepxion' : 'likha';
+        return \App\Support\Company::current(); // spec 368: the signed-in user's company
     }
 
     private function userRole(): string

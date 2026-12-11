@@ -4,6 +4,7 @@ namespace App\Services\Chatbot;
 
 use App\Models\PageSetting;
 use App\Services\ChatblastSetupCheck;
+use App\Support\Company;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -50,14 +51,17 @@ class ChatbotAiLoad
     /** Ang sariwang estado ng page {state, note, balance, at}, o null (walang gateway, error, o walang sagot para sa page). */
     public function state(string $pageName, string $pageId): ?array
     {
+        // Spec 368b: a page's load is asked as the page's company (its site key, its pages); nothing changes with one company.
+        $co = Company::ofPage($pageName);
+        if ($co !== Company::current()) return Company::as($co, fn () => $this->state($pageName, $pageId));
         $gw = ChatbotAiUsage::gatewayOf($pageName);
         if ($gw === null || !ctype_digit($pageId)) return null;
         $hit = Cache::get(self::key($gw, $pageId));
         if (is_array($hit) && $hit['at'] > now()->getTimestamp() - self::fresh()) return $hit;
         // Kapapalya lang ang tanong sa gateway na ito: tumatakbo ang AI, at hindi muna tinatanong ulit.
-        if (Cache::has('chatbot-ai-load:' . $gw . ':down')) return null;
+        if (Cache::has('chatbot-ai-load:' . $gw . Company::cacheSuffix() . ':down')) return null;
         // Iisang tanong lang kada gateway nang sabay: ang iba ay ang huling sagot (hanggang 2 minuto), o tumatakbo ang AI.
-        $lock = Cache::lock('chatbot-ai-load:' . $gw . ':fetch', 10);
+        $lock = Cache::lock('chatbot-ai-load:' . $gw . Company::cacheSuffix() . ':fetch', 10);
         if (!$lock->get()) return is_array($hit) && $hit['at'] > now()->getTimestamp() - 2 * self::fresh() ? $hit : null;
         try {
             return $this->ask($gw, $pageId);
@@ -84,9 +88,10 @@ class ChatbotAiLoad
     /** @return array<string, array<int, string>> gateway => mga page ID (botcake.page_id) ng mga page nito, naka-cache sandali */
     public function known(): array
     {
-        return Cache::remember(self::PAGES, 600, function () {
+        // Spec 368b: the current company's pages, cached per company (today's key for the server's own company).
+        return Cache::remember(self::PAGES . Company::cacheSuffix(), 600, function () {
             $out = [];
-            $rows = PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->where('page_name', '!=', ChatblastSetupCheck::ALL_PAGE)
+            $rows = Company::scope(PageSetting::query(), 'page_name')->where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->whereNotIn('page_name', \App\Support\Company::allPages())
                 ->orderBy('id')->get(['page_name', 'value']);
             foreach ($rows as $r) {
                 $id = trim((string) $r->value);
@@ -101,7 +106,7 @@ class ChatbotAiLoad
     /** Panibaguhin ang lahat ng kilalang page (chatbot:ai-load), kada 100 kada gateway. @return int ilang tanong */
     public function refresh(): int
     {
-        Cache::forget(self::PAGES);
+        Cache::forget(self::PAGES . Company::cacheSuffix());
         $n = 0;
         foreach ($this->known() as $gw => $ids) {
             foreach (array_chunk($ids, self::BATCH) as $chunk) {
@@ -122,16 +127,16 @@ class ChatbotAiLoad
             $res = Http::withToken($c['site_key'])->acceptJson()->connectTimeout(2)->timeout(max(1, (int) config('services.chatbot_ai.billing.load_timeout', 3)))
                 ->get($c['url'] . '/v1/site/ai-load', ['pages' => implode(',', array_slice($ids, 0, self::BATCH))]);
         } catch (ConnectionException) {
-            Cache::put('chatbot-ai-load:' . $gw . ':down', 1, self::fresh());
+            Cache::put('chatbot-ai-load:' . $gw . Company::cacheSuffix() . ':down', 1, self::fresh());
             return false;
         } catch (Throwable $e) {
             report($e);
-            Cache::put('chatbot-ai-load:' . $gw . ':down', 1, self::fresh());
+            Cache::put('chatbot-ai-load:' . $gw . Company::cacheSuffix() . ':down', 1, self::fresh());
             return false;
         }
         $pages = $res->successful() ? $res->json('pages') : null;
         if (!is_array($pages)) {
-            Cache::put('chatbot-ai-load:' . $gw . ':down', 1, self::fresh());
+            Cache::put('chatbot-ai-load:' . $gw . Company::cacheSuffix() . ':down', 1, self::fresh());
             return false;
         }
         $asked = array_flip(array_map('strval', $ids));

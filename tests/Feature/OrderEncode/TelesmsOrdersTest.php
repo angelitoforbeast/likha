@@ -109,7 +109,7 @@ class TelesmsOrdersTest extends TelesmsTestCase
 
     public function test_s_314_1_2_the_incepxion_site_sends_its_own_source_and_ref(): void
     {
-        config(['app.url' => 'https://incepxion.example.test']);
+        config(['app.url' => 'https://incepxion.example.test', 'company.default' => 'incepxion']); // spec 368-1: the server's company is APP_COMPANY
         $row = $this->newOrder();
         $this->sendJobs();
 

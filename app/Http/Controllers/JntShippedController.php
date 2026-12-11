@@ -81,7 +81,8 @@ class JntShippedController extends Controller
         }
 
         // Base query filtered by DATE(submission_time)
-        $q = DB::table('from_jnts as j')
+        // Spec 368b: only the J&T rows of the user's company (by sender; one company: no clause).
+        $q = \App\Support\Company::scope(DB::table('from_jnts as j'), 'j.sender', null, 'sender')
             ->whereNotNull('j.submission_time')
             ->whereBetween(DB::raw($dateSubExpr), [$start, $end]);
 

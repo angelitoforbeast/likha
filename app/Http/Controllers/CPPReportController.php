@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\AdsManager;
 use App\Models\MacroOutput;
+use App\Support\Company;
 
 class CPPReportController extends Controller
 {
@@ -13,13 +14,13 @@ class CPPReportController extends Controller
         // Normalize page name
         $normalize = fn($str) => strtolower(str_replace(' ', '', $str));
 
-        // Group Ads Manager data by date + normalized page
-        $adsData = AdsManager::all()->groupBy(function ($item) use ($normalize) {
+        // Group Ads Manager data by date + normalized page (spec 368b: the signed-in company's pages, here and the orders)
+        $adsData = Company::scope(AdsManager::query(), 'page')->get()->groupBy(function ($item) use ($normalize) {
             return $item->reporting_starts . '__' . $normalize($item->page);
         });
 
         // Group Likha Orders by date + normalized page
-        $orderData = MacroOutput::select('TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD')
+        $orderData = Company::scope(MacroOutput::query(), 'PAGE')->select('TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD')
 
     ->get()
     ->groupBy(function ($item) use ($normalize) {

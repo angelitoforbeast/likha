@@ -49,7 +49,7 @@ class TableSources
     public function all(): array
     {
         if (!Schema::hasTable('page_settings')) return [];
-        $raw = $this->settings->all(self::PAGE, self::PROVIDER);
+        $raw = $this->settings->all(\App\Support\Company::allPage(), self::PROVIDER);
         $out = [];
         foreach ($raw as $k => $v) {
             if (!preg_match('/^(s[a-f0-9]{8})\.info$/', $k, $m)) continue;
@@ -125,7 +125,7 @@ class TableSources
         if ($newKey && ($ke = WebhookDestinations::keyError($key))) return ['error' => $ke, 'field' => 'key', 'id' => null];
         $id = 's' . bin2hex(random_bytes(4));
         DB::transaction(function () use ($id, $info, $key, $newKey, $userId) {
-            if ($newKey) $this->settings->set(self::PAGE, self::PROVIDER, $id . '.secret', trim($key), true, $userId, true);
+            if ($newKey) $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, $id . '.secret', trim($key), true, $userId, true);
             $this->write($id, $info + ($info['kind'] === 'api' ? ['last4' => $newKey ? substr(trim($key), -4) : ''] : []) + ['added_at' => now()->toIso8601String()], $userId);
         });
 
@@ -149,7 +149,7 @@ class TableSources
         $moved = $s['kind'] === 'api' && !$newKey && ($s['last4'] ?? '') !== '' && self::host($info['url']) !== self::host($s['url']);
         $clearKey = $clearKey || $moved;
         DB::transaction(function () use ($id, $s, $info, $key, $newKey, $clearKey, $old, $userId) {
-            if ($newKey) $this->settings->set(self::PAGE, self::PROVIDER, $id . '.secret', trim($key), true, $userId, true);
+            if ($newKey) $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, $id . '.secret', trim($key), true, $userId, true);
             elseif ($clearKey && $s['kind'] === 'api') $this->wipeSecret($id, $userId);
             $last4 = $newKey ? substr(trim($key), -4) : ($clearKey ? '' : $s['last4'] ?? '');
             $this->write($id, $info + ($s['kind'] === 'api' ? ['last4' => $last4] : []) + ['added_at' => $old['added_at'] ?? now()->toIso8601String()], $userId);
@@ -166,18 +166,18 @@ class TableSources
             $this->write($id, array_replace($this->info($id), ['deleted' => true, 'deleted_at' => now()->toIso8601String()]), $userId);
             $this->wipeSecret($id, $userId);
         });
-        PageSettings::forget(self::PAGE);
+        PageSettings::forget(\App\Support\Company::allPage());
 
         return null;
     }
 
     private function wipeSecret(string $id, ?int $userId): void
     {
-        $secret = fn () => $this->settings->pageQuery(self::PAGE)->where('provider', self::PROVIDER)->where('key', $id . '.secret');
+        $secret = fn () => $this->settings->pageQuery(\App\Support\Company::allPage())->where('provider', self::PROVIDER)->where('key', $id . '.secret');
         $secret()->where('active', true)->update(['active' => false, 'replaced_at' => now()]
             + ($userId && Schema::hasColumn('page_settings', 'replaced_by') ? ['replaced_by' => $userId] : []));
         $secret()->update(['value' => null, 'updated_at' => now()]);
-        PageSettings::forget(self::PAGE);
+        PageSettings::forget(\App\Support\Company::allPage());
     }
 
     /**
@@ -304,11 +304,11 @@ class TableSources
 
     private function info(string $id): array
     {
-        return (array) json_decode((string) $this->settings->get(self::PAGE, self::PROVIDER, $id . '.info'), true);
+        return (array) json_decode((string) $this->settings->get(\App\Support\Company::allPage(), self::PROVIDER, $id . '.info'), true);
     }
 
     private function write(string $id, array $value, ?int $userId): void
     {
-        $this->settings->set(self::PAGE, self::PROVIDER, $id . '.info', json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, $userId, true);
+        $this->settings->set(\App\Support\Company::allPage(), self::PROVIDER, $id . '.info', json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), false, $userId, true);
     }
 }

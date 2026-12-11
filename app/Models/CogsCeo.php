@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class CogsCeo extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368: host_scope = the company (NULL = the default company)
     protected $table = 'cogs_ceo';
 
     protected $fillable = ['item_name', 'date', 'unit_cost', 'history_logs'];

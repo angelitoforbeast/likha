@@ -44,7 +44,7 @@ class ItemEditLog
                 ];
             }
             if ($rows && Schema::hasTable('item_edit_logs')) {
-                DB::table('item_edit_logs')->insert($rows);
+                \App\Support\Company::table('item_edit_logs')->insert(array_map(fn ($r) => $r + \App\Support\Company::hostColumns(), $rows));
             }
         } catch (\Throwable $e) {
             Log::warning('item_edit_logs write failed: ' . $e->getMessage());

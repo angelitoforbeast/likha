@@ -9,7 +9,8 @@ class AdCopyController extends Controller
 {
     public function suggestions()
     {
-        $grouped = DB::table('ads_manager_reports')
+        // Spec 368b: the signed-in company's ads only.
+        $grouped = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->selectRaw('headline, body_ad_settings, 
                 SUM(amount_spent_php) as total_spent, 
                 SUM(messaging_conversations_started) as total_msgs')

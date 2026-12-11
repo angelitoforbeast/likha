@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class SuggestItemCategories extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company=<slug> runs for that company's items
     protected $signature   = 'items:suggest-categories {--apply : I-save ang mga mungkahi (para lang sa walang category pa)}';
     protected $description = 'Suggest (dry run) or apply item categories from keyword rules';
 
@@ -30,8 +31,8 @@ class SuggestItemCategories extends Command
         uasort($items, fn ($a, $b) => strcmp(mb_strtolower($a, 'UTF-8'), mb_strtolower($b, 'UTF-8')));
 
         $rules    = (array) config('item_categories.rules', []);
-        $existing = DB::table('item_category_assignments as a')
-            ->join('item_categories as c', 'c.id', '=', 'a.category_id')
+        $existing = \App\Support\Company::table('item_category_assignments as a')
+            ->join('item_categories as c', fn ($j) => \App\Support\Company::scopeHost($j->on('c.id', '=', 'a.category_id'), 'c.host_scope'))
             ->pluck('c.name', 'a.item_key')->all();
 
         $matched = []; // key => [base, category]
@@ -53,7 +54,7 @@ class SuggestItemCategories extends Command
             return self::SUCCESS;
         }
 
-        $ids   = DB::table('item_categories')->pluck('id', 'name')->all();
+        $ids   = \App\Support\Company::table('item_categories')->pluck('id', 'name')->all();
         $saved = 0;
         foreach ($matched as $key => [$base, $category]) {
             if (isset($existing[$key])) continue;
@@ -65,7 +66,7 @@ class SuggestItemCategories extends Command
                 $this->warn("Walang category na \"$category\" sa item_categories — nilaktawan: $base");
                 continue;
             }
-            DB::table('item_category_assignments')->insert([
+            \App\Support\Company::table('item_category_assignments')->insert(\App\Support\Company::hostColumns() + [
                 'item_key' => $key, 'category_id' => $ids[$category], 'updated_by' => null,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
@@ -82,15 +83,19 @@ class SuggestItemCategories extends Command
         $since = Carbon::now('Asia/Manila')->subDays(90)->toDateString();
         $names = [];
 
+        // Spec 368b: the current company's orders, supply orders and quotes only (one company: the same SQL as before).
         if (Schema::hasTable('macro_output')) {
-            $names = array_merge($names, DB::table('macro_output')->where('ts_date', '>=', $since)
+            $names = array_merge($names, \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')->where('ts_date', '>=', $since)
                 ->whereNotNull('ITEM_NAME')->distinct()->orderBy('ITEM_NAME')->pluck('ITEM_NAME')->all());
         }
-        foreach (['supply_order_items', 'item_supplier_quotes'] as $table) {
-            if (Schema::hasTable($table)) {
-                $names = array_merge($names, DB::table($table)->whereNotNull('item_name')
-                    ->distinct()->orderBy('item_name')->pluck('item_name')->all());
-            }
+        if (Schema::hasTable('supply_order_items')) {
+            $q = DB::table('supply_order_items')->whereNotNull('item_name');
+            if (!\App\Support\Company::single()) $q->whereIn('supply_order_id', \App\Support\Company::table('supply_orders')->select('id'));
+            $names = array_merge($names, $q->distinct()->orderBy('item_name')->pluck('item_name')->all());
+        }
+        if (Schema::hasTable('item_supplier_quotes')) {
+            $names = array_merge($names, \App\Support\Company::table('item_supplier_quotes')->whereNotNull('item_name')
+                ->distinct()->orderBy('item_name')->pluck('item_name')->all());
         }
 
         $items = [];

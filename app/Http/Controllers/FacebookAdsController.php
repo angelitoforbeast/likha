@@ -14,7 +14,8 @@ class FacebookAdsController extends Controller
         $updated = 0;
 
         foreach ($rows as $r) {
-            $existing = OfflineAd::where('reporting_starts', $r['reporting_starts'])
+            // Spec 368b: only the signed-in company's row is updated; another company's same ad gets its own row.
+            $existing = \App\Support\Company::scopeHost(OfflineAd::query())->where('reporting_starts', $r['reporting_starts'])
                 ->where('campaign_id', $r['campaign_id'])
                 ->where('ad_id', $r['ad_id'])
                 ->first();
@@ -34,7 +35,7 @@ class FacebookAdsController extends Controller
                 ]);
                 $updated++;
             } else {
-                OfflineAd::create([
+                OfflineAd::create(\App\Support\Company::hostColumns() + [
                     'reporting_starts' => $r['reporting_starts'],
                     'campaign_id'      => $r['campaign_id'],
                     'ad_id'            => $r['ad_id'],
@@ -58,13 +59,14 @@ class FacebookAdsController extends Controller
 
     public function index()
     {
-        $ads = OfflineAd::orderBy('reporting_starts', 'desc')->paginate(25);
+        // Spec 368b: the signed-in company's rows only (host_scope; no clause with one company on the server).
+        $ads = \App\Support\Company::scopeHost(OfflineAd::query())->orderBy('reporting_starts', 'desc')->paginate(25);
         return view('ads_manager.campaign_view', compact('ads'));
     }
 
     public function deleteAll()
     {
-        OfflineAd::truncate();
+        \App\Support\Company::deleteAll('offline_ads', 'host_scope', 'host'); // spec 368: only the signed-in company's rows
         return redirect()
             ->route('offline_ads.campaign_view')
             ->with('success', 'All records deleted.');

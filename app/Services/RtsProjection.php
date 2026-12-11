@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AppSetting;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -81,7 +82,8 @@ class RtsProjection
         $items = [];
         $seen = [];
 
-        DB::table('from_jnts as j')
+        // Spec 368b: learned from the company's own orders (its rates are its own setting).
+        Company::scope(DB::table('from_jnts as j'), 'mo.PAGE')
             ->join('macro_output as mo', 'mo.waybill', '=', 'j.waybill_number')
             ->where('j.submission_time', '>=', $since)
             ->when($asOf, fn ($q) => $q->where('j.submission_time', '<=', $at))
@@ -146,7 +148,7 @@ class RtsProjection
         $lastAt = [];    // itemKey => [presyo => [ts_date, id]] ng pinakabagong order sa presyong iyon
         $seen = [];
 
-        $q = DB::table('macro_output as mo')
+        $q = Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->leftJoin('from_jnts as j', 'j.waybill_number', '=', 'mo.waybill')
             ->whereBetween('mo.ts_date', [$from, $to])
             ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')
@@ -261,14 +263,15 @@ class RtsProjection
         $rates = $this->rates();
         $aliases = new ItemAliasResolver();
 
-        $cross = DB::table('macro_output as mo')
+        // Spec 368b: the company's pages (the day parts are kept per company by SummaryDays).
+        $cross = Company::scope(DB::table('macro_output as mo'), 'mo.PAGE')
             ->join('macro_output as m2', 'm2.waybill', '=', 'mo.waybill')
             ->whereBetween('mo.ts_date', [$day, $day])
             ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')
             ->where('m2.ts_date', '!=', $day)
             ->distinct()->pluck('mo.waybill')->flip()->all();
 
-        $q = DB::table('macro_output as mo')
+        $q = Company::scope(DB::table('macro_output as mo'), 'mo.PAGE')
             ->leftJoin('from_jnts as j', 'j.waybill_number', '=', 'mo.waybill')
             ->whereBetween('mo.ts_date', [$day, $day])
             ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')
@@ -477,7 +480,7 @@ class RtsProjection
         if (!Schema::hasTable('page_item_settings')) return [];
         $aliases = new ItemAliasResolver();
         $out = [];
-        $q = DB::table('page_item_settings')->whereNotNull('rts_pct')
+        $q = Company::scope(DB::table('page_item_settings'), 'page_name')->whereNotNull('rts_pct') // spec 368b
             ->where('effective_date', '<=', $date)
             ->orderByDesc('effective_date')->orderByDesc('id')
             ->select('page_name', 'item_name', 'rts_pct');
@@ -499,7 +502,7 @@ class RtsProjection
         if ($hasScope) $select[] = 'l.scope';
 
         $out = [];
-        $q = DB::table('page_item_settings_log as l')
+        $q = Company::scope(DB::table('page_item_settings_log as l'), 'l.page_name') // spec 368b: the company's pages
             ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
             ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
             ->whereNotNull('l.new_rts_pct')

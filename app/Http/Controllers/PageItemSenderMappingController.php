@@ -20,7 +20,8 @@ class PageItemSenderMappingController extends Controller
         $search = trim($request->input('search', ''));
 
         // Query 1: all unique Page+Item combos from macro_output (within date range)
-        $combosQuery = DB::table('macro_output')
+        // Spec 368b: the user's company's pages only (one company: no clause).
+        $combosQuery = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
             ->select('PAGE as page', 'ITEM_NAME as item_name')
             ->whereBetween('ts_date', [$dateFrom, $dateTo])
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
@@ -30,7 +31,7 @@ class PageItemSenderMappingController extends Controller
         $combos = $combosQuery->get();
 
         // Query 2: all item-level mappings (item_name IS NOT NULL), latest per page+item
-        $mappings = DB::table('page_sender_mappings')
+        $mappings = \App\Support\Company::scope(DB::table('page_sender_mappings'), 'PAGE')
             ->whereNotNull('item_name')
             ->select('PAGE', 'item_name', 'SENDER_NAME', 'id')
             ->orderByDesc('id')
@@ -81,6 +82,7 @@ class PageItemSenderMappingController extends Controller
         if (!$page || !$itemName || !$senderName) {
             return back()->with('error', 'Page, Item Name, and Shop Name are all required.');
         }
+        \App\Support\Company::ensurePage($page); // spec 368b: another company's page is 404
 
         $existing = DB::table('page_sender_mappings')
             ->where('PAGE', $page)
@@ -108,6 +110,11 @@ class PageItemSenderMappingController extends Controller
 
     public function delete($id)
     {
+        // Spec 368b: another company's mapping is 404 (one company: nothing extra is read).
+        if (!\App\Support\Company::single()) {
+            $page = DB::table('page_sender_mappings')->where('id', $id)->whereNotNull('item_name')->value('PAGE');
+            if ($page !== null) \App\Support\Company::ensurePage((string) $page);
+        }
         DB::table('page_sender_mappings')
             ->where('id', $id)
             ->whereNotNull('item_name')

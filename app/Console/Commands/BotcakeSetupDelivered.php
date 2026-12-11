@@ -18,7 +18,7 @@ class BotcakeSetupDelivered extends Command
     public function handle(ChatblastSetupCheck $check): int
     {
         $pages = PageSetting::where('active', true)->where('provider', 'botcake')->where('key', ChatblastSetupCheck::DELIVERY_KEY)
-            ->where('page_name', '!=', ChatblastSetupCheck::ALL_PAGE)->get(['page_name', 'value'])
+            ->whereNotIn('page_name', \App\Support\Company::allPages())->get(['page_name', 'value'])
             ->filter(fn ($s) => in_array(json_decode((string) $s->value, true)['status'] ?? '', ['pending', 'not_delivered'], true))
             ->pluck('page_name')->unique()->values();
         $counts = [];

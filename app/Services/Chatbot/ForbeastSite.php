@@ -19,8 +19,17 @@ use Throwable;
  */
 class ForbeastSite
 {
-    /** Ang dalawang partner site: key => pangalan sa screen. */
-    public const SITES = ['likha' => 'Likha', 'incepxion' => 'Incepxion'];
+    /** Ang mga partner site: ang listahan ng company (spec 368-1: app_settings company.<slug>.name), slug => pangalan sa screen. */
+    public static function sites(): array
+    {
+        return \App\Support\Company::companies();
+    }
+
+    /** Kilalang site ba ang $site (isang company ng listahan)? */
+    public static function known(mixed $site): bool
+    {
+        return is_string($site) && $site !== '' && isset(self::sites()[$site]);
+    }
     private const TIMEOUT = 15;
     /** Ang mga kilalang pagtanggi ng Forbeast (ang "error" ng sagot) => ang sinasabi sa screen. Ang iba: ang "message" nila. */
     private const REFUSALS = [
@@ -80,23 +89,26 @@ class ForbeastSite
     }
 
     /**
-     * Ang site na ito ayon sa host ng APP_URL (incepxion.pro = incepxion, ang iba = likha), para sa mga request ng
-     * Forbeast na walang sinasabing site. Ang screen ay ang "site" ng GET /v1/site/pages ang gamit.
+     * Ang site (company) para sa mga request ng Forbeast na walang sinasabing site: $co kapag company ng listahan, kung hindi
+     * ay ang company ng kasalukuyang gawain (spec 368: Company::current(), hindi ang host). Ang screen ay ang "site" ng
+     * GET /v1/site/pages ang gamit.
      */
-    public static function self(): string
+    public static function self(?string $co = null): string
     {
-        return str_contains(mb_strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST)), 'incepxion') ? 'incepxion' : 'likha';
+        return \App\Support\Company::valid($co) ? $co : \App\Support\Company::current();
     }
 
-    /** Ang kabilang site ng $site. */
+    /** Ang kabilang site ng $site: ang unang ibang company ng listahan ('' kapag wala). */
     public static function other(string $site): string
     {
-        return $site === 'incepxion' ? 'likha' : 'incepxion';
+        foreach (array_keys(self::sites()) as $s) if ($s !== $site) return (string) $s;
+
+        return '';
     }
 
     public static function label(?string $site): string
     {
-        return self::SITES[(string) $site] ?? (string) $site;
+        return self::sites()[(string) $site] ?? (string) $site;
     }
 
     /** Ang phrase na tina-type ng CEO: "TAKE <page> TO <SITE>" o "TRANSFER <page> TO <SITE>" (ang site na pupuntahan). */

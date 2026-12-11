@@ -17,6 +17,8 @@ use Throwable;
  */
 class OrderEncodeCompare extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company; the orders of that company's pages only
+
     protected $signature = 'order-encode:compare';
     protected $description = 'Compare shadow-encoded orders with the DATABASE rows of the sheet (spec 130)';
 
@@ -31,7 +33,7 @@ class OrderEncodeCompare extends Command
         $after = (int) config('order_encode.compare_after_minutes', 15);
         $giveUp = (int) config('order_encode.compare_give_up_hours', 48);
 
-        $open = fn () => OrderEncode::where('mode', 'shadow')->where(fn ($q) => $q->whereNull('compare_state')->orWhere('compare_state', 'waiting'));
+        $open = fn () => \App\Support\Company::scope(OrderEncode::where('mode', 'shadow'), 'page')->where(fn ($q) => $q->whereNull('compare_state')->orWhere('compare_state', 'waiting'));
 
         $gone = $open()->where('created_at', '<', now()->subHours($giveUp))->update(['compare_state' => 'sheet_not_done', 'compared_at' => now()]);
 

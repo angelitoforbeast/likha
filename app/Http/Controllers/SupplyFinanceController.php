@@ -16,6 +16,7 @@ use App\Models\SupplyOrderItem;
 use App\Models\SupplyPayment;
 use App\Models\SupplyPaymentReceipt;
 use App\Models\User;
+use App\Support\Company;
 use App\Support\SupplyAccess;
 use App\Support\SupplyFinanceLog as Log;
 
@@ -61,7 +62,7 @@ class SupplyFinanceController extends Controller
     {
         if (!\Illuminate\Support\Facades\Schema::hasTable('macro_output')) return [];
         try {
-            $raw = DB::table('macro_output')->distinct()->pluck('ITEM_NAME');
+            $raw = Company::scope(DB::table('macro_output'), 'PAGE')->distinct()->pluck('ITEM_NAME'); // spec 368b: the company's pages
         } catch (\Throwable $e) {
             return [];
         }
@@ -189,13 +190,23 @@ class SupplyFinanceController extends Controller
     /** Unlink a file row (the file itself stays on disk) and log it with the name it was added under. */
     private function unlinkFileRow(SupplyPaymentReceipt $r, int $supplierId): void
     {
-        $name = DB::table('supply_finance_logs')
+        $name = \App\Support\Company::table('supply_finance_logs')
             ->where('action', 'file_added')->where('field', 'file:' . $r->id)
             ->orderByDesc('id')->value('new_value') ?? basename((string) $r->path);
         $isPayment = $r->supply_payment_id !== null;
         $r->delete();
         Log::write('file_removed', $isPayment ? 'payment' : 'order', $isPayment ? (int) $r->supply_payment_id : (int) $r->supply_order_id,
             $supplierId, ['file:' . $r->id => [$name, null]]);
+    }
+
+    /**
+     * Spec 368b: 404 when a payment's (or a file's) supplier is another company's. Payments and files have no company of
+     * their own; they are the company's through the supplier. One company on the server: no check (no query).
+     */
+    private function ensureOwnSupplier(mixed $supplierId): void
+    {
+        if (Company::single()) return;
+        if (!Supplier::query()->whereKey((int) $supplierId)->exists()) abort(404);
     }
 
     /** Files of the request under $key, as a plain list. */
@@ -219,7 +230,8 @@ class SupplyFinanceController extends Controller
             'canWrite'        => $can['encode'],
             'supplierOptions' => Supplier::query()->orderBy('name')->get(['id', 'name']),
             // Item suggestions for the order forms; read from macro_output at most every 5 minutes.
-            'itemNames'       => $can['encode'] ? Cache::remember('supply.finance.item-names', 300, fn () => $this->macroItemNames()) : [],
+            // Spec 368b: one cache per company (the server's own company keeps today's key).
+            'itemNames'       => $can['encode'] ? Cache::remember('supply.finance.item-names' . Company::cacheSuffix(), 300, fn () => $this->macroItemNames()) : [],
         ];
     }
 
@@ -264,7 +276,7 @@ class SupplyFinanceController extends Controller
         // "to" is a whole day: compare with the next day, so a date stored with a time still falls inside.
         $before = $filters['to'] ? Carbon::parse($filters['to'])->addDay()->toDateString() : null;
 
-        $orders = DB::table('supply_orders')
+        $orders = \App\Support\Company::table('supply_orders')
             ->selectRaw("'order' as kind, id, supplier_id, order_date as tx_date, created_at")
             ->when(!$filters['deleted'], fn ($q) => $q->whereNull('deleted_at'))
             ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
@@ -305,7 +317,7 @@ class SupplyFinanceController extends Controller
         // Each record's history (Full, CEO), and the names files were added under (untrusted text, shown escaped).
         $history = collect();
         if ($can['full'] && ($orderIds->isNotEmpty() || $paymentIds->isNotEmpty())) {
-            $history = DB::table('supply_finance_logs')
+            $history = \App\Support\Company::table('supply_finance_logs')
                 ->where(function ($q) use ($orderIds, $paymentIds) {
                     $q->where(fn ($w) => $w->where('entity', 'order')->whereIn('entity_id', $orderIds->all() ?: [0]))
                       ->orWhere(fn ($w) => $w->where('entity', 'payment')->whereIn('entity_id', $paymentIds->all() ?: [0]));
@@ -314,7 +326,7 @@ class SupplyFinanceController extends Controller
                 ->groupBy(fn ($r) => $r->entity . ':' . $r->entity_id);
         }
         $fileIds = $orderModels->flatMap->reports->pluck('id')->merge($paymentModels->flatMap->receipts->pluck('id'));
-        $fileNames = $fileIds->isEmpty() ? [] : DB::table('supply_finance_logs')
+        $fileNames = $fileIds->isEmpty() ? [] : \App\Support\Company::table('supply_finance_logs')
             ->where('action', 'file_added')->whereIn('field', $fileIds->map(fn ($id) => 'file:' . $id)->all())
             ->orderBy('id')->pluck('new_value', 'field')->all();
 
@@ -356,8 +368,10 @@ class SupplyFinanceController extends Controller
         // Paid this month (Manila).
         $monthStart = Carbon::now('Asia/Manila')->startOfMonth()->toDateString();
         $monthEnd   = Carbon::now('Asia/Manila')->endOfMonth()->toDateString();
+        // Spec 368b: payments have no company of their own; they are the company's through its suppliers.
         $paidThisMonth = (float) SupplyPayment::query()
             ->whereBetween('paid_date', [$monthStart, $monthEnd])
+            ->when(!Company::single(), fn ($q) => $q->whereIn('supplier_id', Supplier::query()->select('id')))
             ->sum('amount');
 
         return view('finance.supply.index', $shell + $this->transactions($request, $shell['can']) + [
@@ -439,7 +453,7 @@ class SupplyFinanceController extends Controller
 
         $history = collect();
         if ($can['full']) {
-            $history = DB::table('supply_finance_logs')->where('supplier_id', $s->id)
+            $history = \App\Support\Company::table('supply_finance_logs')->where('supplier_id', $s->id)
                 ->orderByDesc('created_at')->orderByDesc('id')->limit(200)->get();
         }
         $tx['names'] += $this->userNames($history->pluck('user_id'));
@@ -468,8 +482,8 @@ class SupplyFinanceController extends Controller
         // counted_at is stored in the app timezone; the date filter is a Manila day.
         $tz = config('app.timezone');
         $q = DB::table('supply_order_items as i')
-            ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
-            ->join('suppliers as s', 's.id', '=', 'o.supplier_id')
+            ->join('supply_orders as o', fn ($j) => \App\Support\Company::scopeHost($j->on('o.id', '=', 'i.supply_order_id'), 'o.host_scope'))
+            ->join('suppliers as s', fn ($j) => \App\Support\Company::scopeHost($j->on('s.id', '=', 'o.supplier_id'), 's.host_scope'))
             ->whereNull('o.deleted_at')
             ->whereNotNull('i.received_qty')
             ->when($filters['supplier'], fn ($q, $v) => $q->where('o.supplier_id', $v))
@@ -513,9 +527,11 @@ class SupplyFinanceController extends Controller
         $data = ['section' => $section, 'access' => null];
 
         if ($section === 'access') {
-            $grants = SupplyAccess::grants();
+            // Spec 368b: only the users of the signed-in user's company (a user belongs to one company).
+            $mine = fn ($id) => Company::ofUser((int) $id) === Company::current();
+            $grants = SupplyAccess::grants()->filter(fn ($l, $id) => $mine($id));
             $profiles = DB::table('employee_profiles as e')->join('users as u', 'u.id', '=', 'e.user_id')
-                ->orderBy('u.name')->get(['u.id', 'u.name', 'e.role']);
+                ->orderBy('u.name')->get(['u.id', 'u.name', 'e.role'])->filter(fn ($p) => $mine($p->id))->values();
             $ceos = $profiles->filter(fn ($p) => preg_match('/^ceo$/iu', preg_replace('/\s+/u', ' ', trim((string) $p->role))));
             $ceoIds = $ceos->pluck('id')->map(fn ($v) => (int) $v)->all();
             $byId = $profiles->keyBy('id');
@@ -540,7 +556,7 @@ class SupplyFinanceController extends Controller
 
         // created_at is stored in the app timezone; the date filter is a Manila day.
         $tz = config('app.timezone');
-        $rows = DB::table('supply_finance_logs')
+        $rows = \App\Support\Company::table('supply_finance_logs')
             ->when($filters['user'], fn ($q, $v) => $q->where('user_id', $v))
             ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
             ->when($filters['action'], fn ($q, $v) => $q->where('action', $v))
@@ -549,7 +565,7 @@ class SupplyFinanceController extends Controller
             ->orderByDesc('created_at')->orderByDesc('id')
             ->paginate(50)->withQueryString();
 
-        $userIds = DB::table('supply_finance_logs')->whereNotNull('user_id')->distinct()->pluck('user_id');
+        $userIds = \App\Support\Company::table('supply_finance_logs')->whereNotNull('user_id')->distinct()->pluck('user_id');
         // Who did it, and the user an access row is about.
         $pageIds = collect($rows->items())->pluck('user_id')
             ->merge(collect($rows->items())->where('entity', 'access')->pluck('entity_id'));
@@ -660,7 +676,8 @@ class SupplyFinanceController extends Controller
         SupplyAccess::authorize('encode');
 
         $data = $request->validate([
-            'supplier_id'        => ['required', 'integer', 'exists:suppliers,id'],
+            // Spec 368b: a supplier of the user's company only.
+            'supplier_id'        => ['required', 'integer', \Illuminate\Validation\Rule::exists('suppliers', 'id')->where(fn ($q) => Company::scopeHost($q))],
             'order_date'         => ['required', 'date'],
             'order_no'           => ['nullable', 'string', 'max:191'],
             'expected_delivery'  => ['nullable', 'date'],
@@ -937,8 +954,9 @@ class SupplyFinanceController extends Controller
         SupplyAccess::authorize('full');
 
         $data = $request->validate([
-            'supplier_id'     => ['required', 'integer', 'exists:suppliers,id'],
-            'supply_order_id' => ['nullable', 'integer', 'exists:supply_orders,id'],
+            // Spec 368b: a supplier and an order of the user's company only.
+            'supplier_id'     => ['required', 'integer', \Illuminate\Validation\Rule::exists('suppliers', 'id')->where(fn ($q) => Company::scopeHost($q))],
+            'supply_order_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('supply_orders', 'id')->where(fn ($q) => Company::scopeHost($q))],
             'amount'          => ['required', 'numeric', 'min:0.01'],
             'paid_date'       => ['required', 'date'],
             'method'          => ['nullable', 'string', 'max:30'],
@@ -979,6 +997,7 @@ class SupplyFinanceController extends Controller
     {
         SupplyAccess::authorize('full');
         $p = SupplyPayment::query()->findOrFail($payment);
+        $this->ensureOwnSupplier($p->supplier_id);
 
         $data = $request->validate([
             'amount'               => ['required', 'numeric', 'min:0.01'],
@@ -1026,6 +1045,7 @@ class SupplyFinanceController extends Controller
     {
         SupplyAccess::authorize('full');
         $p = SupplyPayment::query()->findOrFail($payment);
+        $this->ensureOwnSupplier($p->supplier_id);
         $sid = $p->supplier_id;
 
         DB::transaction(function () use ($p) {
@@ -1041,6 +1061,7 @@ class SupplyFinanceController extends Controller
     {
         SupplyAccess::authorize('full');
         $p = SupplyPayment::onlyTrashed()->findOrFail($payment);
+        $this->ensureOwnSupplier($p->supplier_id);
 
         DB::transaction(function () use ($p) {
             $was = $p->deleted_at?->toDateTimeString();
@@ -1060,6 +1081,7 @@ class SupplyFinanceController extends Controller
         $r = SupplyPaymentReceipt::query()->findOrFail($file);
         $parent = $r->supply_payment_id !== null ? $r->payment : $r->order;
         if (!$parent) abort(404);
+        $this->ensureOwnSupplier($parent->supplier_id);
 
         DB::transaction(fn () => $this->unlinkFileRow($r, (int) $parent->supplier_id));
 
@@ -1078,6 +1100,7 @@ class SupplyFinanceController extends Controller
             'level'   => ['required', 'string', 'in:' . implode(',', SupplyAccess::LEVELS)],
         ]);
         $user = User::query()->with('employeeProfile')->findOrFail((int) $data['user_id']);
+        if (Company::ofUser($user) !== Company::current()) abort(404); // spec 368b: a user of another company
         if (!$user->employeeProfile) {
             throw ValidationException::withMessages(['user_id' => 'This user has no employee profile.']);
         }
@@ -1100,6 +1123,7 @@ class SupplyFinanceController extends Controller
     public function destroyAccess(Request $request, int $user)
     {
         SupplyAccess::authorize('ceo');
+        if (Company::ofUser($user) !== Company::current()) abort(404); // spec 368b: a user of another company
 
         $old = SupplyAccess::grantOf($user);
         DB::transaction(function () use ($user, $old) {

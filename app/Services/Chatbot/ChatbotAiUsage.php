@@ -69,9 +69,18 @@ class ChatbotAiUsage
      */
     public function send(string $gateway): int
     {
+        // Spec 368: each company's usage goes out with its own site key (the rows of its pages, by page id).
+        $sent = 0;
+        foreach (\App\Support\Company::served() as $co) $sent += \App\Support\Company::as($co, fn () => $this->sendFor($gateway));
+
+        return $sent;
+    }
+
+    private function sendFor(string $gateway): int
+    {
         $c = Gateways::config($gateway);
         if ($c['url'] === '' || $c['site_key'] === '') return 0;
-        if ((int) Cache::get('chatbot-ai-usage:' . $gateway . ':next_at', 0) > now()->getTimestamp()) return 0;
+        if ((int) Cache::get('chatbot-ai-usage:' . $gateway . \App\Support\Company::cacheSuffix() . ':next_at', 0) > now()->getTimestamp()) return 0;
         $keys = app(ChatbotAiKeys::class);
         $paused = $keys->latest('usage.' . $gateway . '.paused');
         if ($paused && (int) ($paused['retry_at'] ?? 0) > now()->getTimestamp()) return 0;
@@ -80,21 +89,21 @@ class ChatbotAiUsage
         $max = max(1, (int) config('services.chatbot_ai.billing.batches_per_run', 20));
         $lastId = 0;
         while ($sent < $max) {
-            $rows = DB::table(ChatbotAiQueue::TABLE)->where('usage_status', self::PENDING)->where('usage_gateway', $gateway)->where('id', '>', $lastId)
+            $rows = \App\Support\Company::scope(DB::table(ChatbotAiQueue::TABLE)->where('usage_status', self::PENDING)->where('usage_gateway', $gateway)->where('id', '>', $lastId), 'page_id', null, 'id')
                 ->orderBy('id')->limit(self::BATCH)->get();
             if ($rows->isEmpty()) break;
             $lastId = (int) $rows->last()->id;
             $answer = $this->post($c, $rows->map(fn ($r) => self::record($r))->all());
             if ($answer['state'] === 'retry') {
-                $fails = (int) Cache::increment('chatbot-ai-usage:' . $gateway . ':fails');
-                Cache::put('chatbot-ai-usage:' . $gateway . ':next_at', now()->getTimestamp() + 60 * min(self::MAX_BACKOFF_MINUTES, 2 ** max(0, $fails - 1)), 3600);
+                $fails = (int) Cache::increment('chatbot-ai-usage:' . $gateway . \App\Support\Company::cacheSuffix() . ':fails');
+                Cache::put('chatbot-ai-usage:' . $gateway . \App\Support\Company::cacheSuffix() . ':next_at', now()->getTimestamp() + 60 * min(self::MAX_BACKOFF_MINUTES, 2 ** max(0, $fails - 1)), 3600);
                 break;
             }
             if ($answer['state'] === 'unauthorized') {
                 $this->pause($gateway, $answer['error']);
                 break;
             }
-            Cache::forget('chatbot-ai-usage:' . $gateway . ':fails');
+            Cache::forget('chatbot-ai-usage:' . $gateway . \App\Support\Company::cacheSuffix() . ':fails');
             if ($paused) {
                 $this->resume($gateway);
                 $paused = null;
@@ -162,14 +171,14 @@ class ChatbotAiUsage
 
     private function pause(string $gateway, string $error): void
     {
-        app(PageSettings::class)->set(ChatbotAiKeys::PAGE, ChatbotAiKeys::PROVIDER, 'usage.' . $gateway . '.paused', json_encode(['at' => now()->toIso8601String(),
+        app(PageSettings::class)->set(\App\Support\Company::allPage(), ChatbotAiKeys::PROVIDER, 'usage.' . $gateway . '.paused', json_encode(['at' => now()->toIso8601String(),
             'error' => $error, 'retry_at' => now()->addMinutes(self::PAUSE_MINUTES)->getTimestamp()]), false, null, true);
     }
 
     private function resume(string $gateway): void
     {
         $s = app(PageSettings::class);
-        foreach ($s->pageQuery(ChatbotAiKeys::PAGE)->where('provider', ChatbotAiKeys::PROVIDER)->where('key', 'usage.' . $gateway . '.paused')->where('active', true)->get() as $row) {
+        foreach ($s->pageQuery(\App\Support\Company::allPage())->where('provider', ChatbotAiKeys::PROVIDER)->where('key', 'usage.' . $gateway . '.paused')->where('active', true)->get() as $row) {
             $s->deactivate($row);
         }
     }

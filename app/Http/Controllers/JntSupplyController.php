@@ -544,7 +544,7 @@ class JntSupplyController extends Controller
         //   $cogsMapExact[lower("2 x anti - pulgas")] = 34   — authoritative, used first
         //   $cogsMapBase [lower("anti - pulgas")]      = 17  — fallback only (first-seen
         //                                                     by date DESC so latest wins)
-        $cogsRows = DB::table('cogs')
+        $cogsRows = \App\Support\Company::table('cogs')
             ->where('date', '<=', $asOfDate)
             ->orderBy('item_name')
             ->orderByDesc('date')
@@ -593,7 +593,7 @@ class JntSupplyController extends Controller
         }
 
         // Fee settings — no fallback, must be configured at /jnt/fee-settings
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
         $COD_FEE_RATE         = FeeSetting::getRate('cod_fee_rate',           $host, $asOfDate);
         $COD_FEE_VAT_RATE     = FeeSetting::getRate('cod_fee_vat_rate',       $host, $asOfDate);
         $SHIPPING_PER_SHIPPED = FeeSetting::getRate('shipping_fee_per_order', $host, $asOfDate);
@@ -1030,7 +1030,7 @@ class JntSupplyController extends Controller
      */
     private function loadColorRules(): array
     {
-        $row = DB::table('app_settings')->where('key', 'supply_dlo_color_rules')->first(['value']);
+        $row = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey('supply_dlo_color_rules'))->first(['value']);
         if ($row && $row->value) {
             $decoded = json_decode($row->value, true);
             if (is_array($decoded)) return $decoded;
@@ -1085,7 +1085,7 @@ class JntSupplyController extends Controller
 
         $json = json_encode($clean, JSON_UNESCAPED_SLASHES);
         DB::table('app_settings')->updateOrInsert(
-            ['key' => 'supply_dlo_color_rules'],
+            ['key' => \App\Support\CompanySetting::writeKey('supply_dlo_color_rules')],
             ['value' => $json, 'updated_at' => now(), 'created_at' => now()]
         );
         return response()->json(['ok' => true, 'rules' => $clean]);
@@ -1228,7 +1228,7 @@ class JntSupplyController extends Controller
     public function getTableState()
     {
         $row = DB::table('app_settings')
-            ->where('key', 'ui_supply_table_state')
+            ->where('key', \App\Support\CompanySetting::readKey('ui_supply_table_state'))
             ->first(['value']);
         $raw = $row->value ?? null;
         $data = null;
@@ -1258,7 +1258,7 @@ class JntSupplyController extends Controller
         }
 
         DB::table('app_settings')->updateOrInsert(
-            ['key' => 'ui_supply_table_state'],
+            ['key' => \App\Support\CompanySetting::writeKey('ui_supply_table_state')],
             ['value' => $json, 'updated_at' => now(), 'created_at' => now()]
         );
         return response()->json(['ok' => true]);
@@ -1266,7 +1266,7 @@ class JntSupplyController extends Controller
 
     public function resetTableState()
     {
-        DB::table('app_settings')->where('key', 'ui_supply_table_state')->delete();
+        DB::table('app_settings')->where('key', \App\Support\CompanySetting::writeKey('ui_supply_table_state'))->delete();
         return response()->json(['ok' => true]);
     }
 
@@ -1437,14 +1437,16 @@ class JntSupplyController extends Controller
     {
         $this->ensureCeo();
 
-        $excluded = SupplyExcludedPage::orderBy('page_name')->get();
+        // Spec 368b: the user's company's pages only (supply_excluded_pages has no company column: by page; one company: no clause).
+        $co = \App\Support\Company::current();
+        $excluded = \App\Support\Company::scope(SupplyExcludedPage::query(), 'page_name', $co)->orderBy('page_name')->get();
 
         $driver  = DB::getDriverName();
         $pageCol = $driver === 'pgsql' ? '"PAGE"' : '`PAGE`';
 
         // Distinct pages from macro_output for the picker (recent 120 days)
         $since = Carbon::now('Asia/Manila')->subDays(120)->toDateString();
-        $pages = DB::table('macro_output')
+        $pages = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE', $co)
             ->where('ts_date', '>=', $since)
             ->selectRaw(($driver === 'pgsql'
                 ? "BTRIM(COALESCE({$pageCol}::text,'')) as page_name"
@@ -1470,6 +1472,8 @@ class JntSupplyController extends Controller
             'reason'    => 'nullable|string|max:255',
         ]);
 
+        \App\Support\Company::ensurePage(trim($validated['page_name'])); // spec 368b: another company's page is 404
+
         $row = SupplyExcludedPage::updateOrCreate(
             ['page_name' => trim($validated['page_name'])],
             ['reason'    => $validated['reason'] ?? null]
@@ -1483,6 +1487,7 @@ class JntSupplyController extends Controller
         $this->ensureCeo();
 
         $row = SupplyExcludedPage::findOrFail($id);
+        \App\Support\Company::ensurePage((string) $row->page_name); // spec 368b: another company's row is 404
         $row->delete();
 
         return response()->json(['success' => true]);

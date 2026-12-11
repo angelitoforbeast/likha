@@ -36,7 +36,7 @@ class BuildJntWaybillBulkPrint implements ShouldQueue
     public function __construct(public int $runId)
     {
         // Every bulk print runs on the J&T print queue (spec 267): `jnt-print` where that worker runs, else `default` (spec 367).
-        $this->onQueue(config('jnt.queues.print', 'default'));
+        $this->onQueue(\App\Support\CompanyConfig::get('jnt.queues.print', 'default'));
     }
 
     public function handle(): void
@@ -396,14 +396,15 @@ class BuildJntWaybillBulkPrint implements ShouldQueue
         $filterBy = $run->filter_by ?: 'page';
         $filterValue = (string)($run->filter_value ?? '');
 
-        $macroBase = DB::table('macro_output')
+        // Spec 368b: the orders of the company that started the run (the job runs as that company).
+        $macroBase = \App\Support\Company::scope(DB::table('macro_output'), 'PAGE')
             ->where('ts_date', '>=', $start)
             ->where('ts_date', '<', $end);
 
         // For item_type, resolve to a list of item_names first
         $itemNamesForType = collect();
         if ($filterValue !== '' && $filterBy === 'item_type') {
-            $itemNamesForType = DB::table('item_type_mappings')
+            $itemNamesForType = \App\Support\Company::table('item_type_mappings')
                 ->where('item_type', $filterValue)
                 ->pluck('item_name');
         }
@@ -425,7 +426,7 @@ class BuildJntWaybillBulkPrint implements ShouldQueue
         // Pull (macro_id, mailno) in chunks
         $seq = 1;
 
-        DB::table('macro_output as m')
+        \App\Support\Company::scope(DB::table('macro_output as m'), 'm.PAGE')
             ->leftJoinSub($latestShipments, 'ls', fn($join) => $join->on('ls.macro_output_id', '=', 'm.id'))
             ->leftJoin('jnt_shipments as s', 's.id', '=', 'ls.shipment_id')
             ->where('m.ts_date', '>=', $start)

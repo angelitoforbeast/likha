@@ -8,6 +8,7 @@ use App\Services\BotcakeChatGuard;
 use App\Services\BotcakeMock;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -238,7 +239,8 @@ class ChatEchoes
     public function health(): array
     {
         // Spec 317: binabasa lang ang naimbak ng background (warm); walang query sa web request. Wala pa: walang sukat.
-        $stored = Cache::get(self::HEALTH_CACHE);
+        // Spec 368b: the current company's measure (today's key for the server's own company).
+        $stored = Cache::get(self::HEALTH_CACHE . Company::cacheSuffix());
 
         return is_array($stored) && isset($stored['pages']) ? $stored : ['pages' => [], 'measured' => 0, 'at' => null];
     }
@@ -250,11 +252,17 @@ class ChatEchoes
      */
     public function warm(): array
     {
-        $out = (Schema::hasTable('chatbot_events') && Schema::hasTable('botcake_chats') ? $this->build() : ['pages' => [], 'measured' => 0])
-            + ['at' => now()->getTimestamp()];
-        Cache::put(self::HEALTH_CACHE, $out, self::HEALTH_STORE_SECONDS);
+        // Spec 368b: built once per company over its own pages and stored under its key (one pass and today's key with one
+        // company); the current company's measure is returned.
+        $mine = null;
+        foreach (Company::served() as $co) {
+            $out = Company::as($co, fn () => (Schema::hasTable('chatbot_events') && Schema::hasTable('botcake_chats') ? $this->build() : ['pages' => [], 'measured' => 0])
+                + ['at' => now()->getTimestamp()]);
+            Cache::put(self::HEALTH_CACHE . Company::cacheSuffix($co), $out, self::HEALTH_STORE_SECONDS);
+            if ($co === Company::current()) $mine = $out;
+        }
 
-        return $out;
+        return $mine ?? ['pages' => [], 'measured' => 0, 'at' => now()->getTimestamp()];
     }
 
     /**
@@ -314,7 +322,9 @@ class ChatEchoes
         $names = BotcakeChat::pageMap();
         $guard = app(BotcakeChatGuard::class);
         $pages = [];
+        $co = Company::current();
         foreach ($names as $id => $name) {
+            if (Company::ofPage($name) !== $co) continue; // spec 368b: the current company's pages
             if (Cache::get('chat-echoes:page:' . $id) !== null && !BotcakeMock::isTestId((string) $id) && !$guard->botOff($name)) $pages[] = (string) $id;
         }
         if (!$pages) return ['pages' => [], 'measured' => 0];

@@ -42,6 +42,7 @@ class BotcakeCustomersController extends Controller
         $this->checkAccess();
 
         $page   = $this->settings->normPage($this->text($request->query('page')));
+        if ($page !== '') \App\Support\Company::ensurePage($page); // spec 368b: another company's page is 404
         $search = trim($this->text($request->query('q')));
         $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : 'all';
         // ad: all / with / without. Ang lumang ?has_ad=1 ay "with" pa rin, para gumana ang naka-save na link.

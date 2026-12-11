@@ -46,7 +46,7 @@ class ItemStockService
     private const INPUTS_TTL     = 900;
     /** Habang nagpapainit (warmInputs): {keys, busy}; null = karaniwang page call. */
     private ?array $warming = null;
-    /** Ang host ng key habang nagpapainit (mula APP_URL); null = ang host ng request. */
+    /** Ang host ng key habang nagpapainit (Company::host()); null = Company::host() din (spec 368). */
     private ?string $hostOverride = null;
     /** Habang nagpapainit: ilan sa huling saradong araw ang kukuwentahin ulit (gabi-gabi: 7). */
     private int $refreshClosed = 0;
@@ -215,11 +215,11 @@ class ItemStockService
     private function nexusPreviouslySynced(): bool
     {
         if (Schema::hasTable('app_settings')
-            && trim((string) DB::table('app_settings')->where('key', StockInSync::LAST_SYNCED)->value('value')) !== '') {
+            && trim((string) DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(StockInSync::LAST_SYNCED))->value('value')) !== '') {
             return true;
         }
 
-        return Schema::hasTable(StockInSync::TABLE) && DB::table(StockInSync::TABLE)->exists();
+        return Schema::hasTable(StockInSync::TABLE) && \App\Support\Company::table(StockInSync::TABLE)->exists();
     }
 
     /**
@@ -236,10 +236,8 @@ class ItemStockService
     {
         $now  = Carbon::now('Asia/Manila');
         $set  = Schema::hasTable('app_settings')
-            ? DB::table('app_settings')
-                ->whereIn('key', [StockInSync::LAST_SYNCED, StockInSync::LAST_ERROR, ReturnedSources::SETTING,
+            ? \App\Support\CompanySetting::many([StockInSync::LAST_SYNCED, StockInSync::LAST_ERROR, ReturnedSources::SETTING,
                                  StockInSync::UNCONFIRMED_EMPTY, StockInSync::DAILY_PASS])
-                ->pluck('value', 'key')->all()
             : [];
         $src  = app(ReturnedSources::class)->forSetting(array_key_exists(ReturnedSources::SETTING, $set) ? $set[ReturnedSources::SETTING] : null);
 
@@ -264,7 +262,7 @@ class ItemStockService
         $unmatched = [];
         $remainingAsOf = null;
         $syncKey = $synced?->format('YmdHis') ?? 'never';
-        $host    = $this->hostOverride ?? strtolower(request()->getHost());
+        $host    = $this->hostOverride ?? \App\Support\Company::host();
         $today   = $now->toDateString();
 
         if ($stockStart !== null) {
@@ -425,7 +423,7 @@ class ItemStockService
 
     /**
      * Pinapainit ang stock inputs ng default na /item/stock (walang start_date / end_date: mula sa unang araw ng nakaraang
-     * buwan hanggang ngayon). Ang host ay galing sa APP_URL, kaya ang key ay ang ginagamit ng page sa host na iyon:
+     * buwan hanggang ngayon). Ang host ay Company::host() (APP_URL ng default na company), gaya ng page:
      * item_stock:stockin:v2:{host}:{huling sync}:{ngayon} at item_stock:moves:v2:{host}:{hangganan}:{source}:{huling sync}:{ngayon}.
      * Ang mga input ay hindi nakadepende sa mga petsa ng page, kaya iisa ang key ng lahat ng page call sa host na iyon.
      *
@@ -436,8 +434,7 @@ class ItemStockService
         $t = microtime(true);
         $this->refreshClosed = max(0, $refreshClosedDays);
         $this->warming = ['keys' => [], 'busy' => []];
-        $host = parse_url((string) config('app.url'), PHP_URL_HOST);
-        $this->hostOverride = is_string($host) && $host !== '' ? strtolower($host) : 'localhost';
+        $this->hostOverride = \App\Support\Company::host(); // spec 368: the company's address (the server's own for the default)
         try {
             $this->build(Carbon::now('Asia/Manila')->startOfMonth()->subMonth()->toDateString(), Carbon::now('Asia/Manila')->toDateString(), false);
 
@@ -467,16 +464,16 @@ class ItemStockService
         $remain  = [];
         if (!Schema::hasTable(StockInSync::TABLE)) return ['stock_in' => [], 'remaining' => []];
 
-        foreach (DB::table(StockInSync::TABLE)
+        foreach (\App\Support\Company::table(StockInSync::TABLE)
             ->where('stock_date', '<=', $today)
             ->selectRaw('item_name, MIN(CASE WHEN stock_in_pieces > 0 THEN stock_date END) as first_day, SUM(stock_in_pieces) as pieces')
             ->groupBy('item_name')->get() as $r) {
             $stockIn[] = [(string) $r->item_name, $r->first_day === null ? null : substr((string) $r->first_day, 0, 10), (int) $r->pieces];
         }
         $seen = [];
-        foreach (DB::table(StockInSync::TABLE . ' as n')
+        foreach (\App\Support\Company::table(StockInSync::TABLE . ' as n')
             ->whereNotNull('n.as_of')->whereNotNull('n.remaining')
-            ->whereNotExists(fn ($q) => $q->from(StockInSync::TABLE . ' as m')
+            ->whereNotExists(fn ($q) => $q->from(StockInSync::TABLE . ' as m')->tap(fn ($s) => \App\Support\Company::scopeHost($s, 'm.host_scope'))
                 ->whereColumn('m.name_key', 'n.name_key')->whereColumn('m.as_of', '>', 'n.as_of'))
             ->orderByDesc('n.stock_date')
             ->get(['n.name_key', 'n.item_name', 'n.remaining', 'n.as_of']) as $r) {
@@ -677,14 +674,14 @@ class ItemStockService
                                        AND (b.submission_time < fj.submission_time
                                             OR (b.submission_time = fj.submission_time AND b.id < fj.id)))) f
                ON f.waybill_number = mo.waybill
-             WHERE " . self::notCancelledSql() . "
-             GROUP BY $item, DATE(f.submission_time)";
+             WHERE " . self::rowSql(\App\Support\Company::current()) . "
+             GROUP BY $item, DATE(f.submission_time)"; // spec 368b: the company's pages only (bindings: shippedBindings)
     }
 
     /** @return array<int,mixed> */
     public static function shippedBindings(string $from, ?string $to = null): array
     {
-        return array_merge([$from . ' 00:00:00', ($to ?? '9999-12-31') . ' 23:59:59'], HoldService::CANCELLED_STATUSES);
+        return array_merge([$from . ' 00:00:00', ($to ?? '9999-12-31') . ' 23:59:59'], self::rowBindings());
     }
 
     /**
@@ -759,7 +756,7 @@ class ItemStockService
     {
         $endC  = Carbon::parse($end, 'Asia/Manila');
         $item  = $this->col('ITEM_NAME');
-        $rows  = DB::table('macro_output as mo')
+        $rows  = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->whereBetween('mo.ts_date', [$endC->copy()->subDays(2 * self::DEMAND_DAYS - 1)->toDateString(), $end])
             ->selectRaw(
                 "$item as item_name,
@@ -788,11 +785,11 @@ class ItemStockService
     /** base key => pinakamaagang order date <= $end. Buong scan ng macro_output kaya naka-cache (12 oras). */
     private function firstDates(string $end): array
     {
-        $key = 'item_stock:first_dates:v1:' . strtolower(request()->getHost()) . ':' . $end;
+        $key = 'item_stock:first_dates:v1:' . \App\Support\Company::host() . ':' . $end;
 
         return Cache::remember($key, self::FIRST_DATES_TTL, function () use ($end) {
             $item = $this->col('ITEM_NAME');
-            $rows = DB::table('macro_output as mo')
+            $rows = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
                 ->where('mo.ts_date', '<=', $end)
                 ->selectRaw("$item as item_name, MIN(mo.ts_date) as first_date")
                 ->groupByRaw($item)
@@ -816,7 +813,7 @@ class ItemStockService
         if (!Schema::hasTable('supply_settings')) return $out;
 
         $keys = array_map(fn ($n) => 'palugit_' . $n, array_keys($out));
-        foreach (DB::table('supply_settings')->whereIn('key', $keys)->pluck('value', 'key') as $key => $value) {
+        foreach (\App\Support\Company::table('supply_settings')->whereIn('key', $keys)->pluck('value', 'key') as $key => $value) {
             if (is_numeric($value)) $out[substr($key, 8)] = (int) $value;
         }
         return $out;
@@ -826,6 +823,36 @@ class ItemStockService
     public static function col(string $name): string
     {
         return DB::getDriverName() === 'pgsql' ? 'mo."' . $name . '"' : 'mo.`' . $name . '`';
+    }
+
+    /**
+     * Spec 368b: the company filter of a raw query on macro_output (alias mo): [' AND …', bindings]. The server's own
+     * company leaves out the pages of another company (none today: ['', []], the SQL stays as before); another company
+     * keeps its own pages only.
+     *
+     * @return array{0: string, 1: array<int, string>}
+     */
+    public static function pageSql(?string $co = null): array
+    {
+        $co ??= \App\Support\Company::current();
+        $page = self::col('PAGE');
+        $own  = $co !== \App\Support\Company::default();
+        $list = $own ? \App\Support\Company::pages($co) : \App\Support\Company::foreignPages($co);
+        if ($list === []) return [$own ? ' AND 1 = 0' : '', []];
+
+        return [" AND $page " . ($own ? 'IN' : 'NOT IN') . ' (' . implode(',', array_fill(0, count($list), '?')) . ')', $list];
+    }
+
+    /** notCancelledSql() and the company's pages (pageSql()); bindings: rowBindings(). One company: notCancelledSql(). */
+    public static function rowSql(?string $co = null): string
+    {
+        return self::notCancelledSql() . self::pageSql($co)[0];
+    }
+
+    /** @return array<int, string> the bindings of rowSql() */
+    public static function rowBindings(?string $co = null): array
+    {
+        return array_merge(HoldService::CANCELLED_STATUSES, self::pageSql($co)[1]);
     }
 
     /** STATUS expression kapareho ng HoldService::liveHoldQuery (bindings: HoldService::CANCELLED_STATUSES). */
@@ -862,7 +889,7 @@ class ItemStockService
         $from  = Carbon::parse($end, 'Asia/Manila')->subDays(self::DEMAND_DAYS - 1)->toDateString();
         $from7 = Carbon::parse($end, 'Asia/Manila')->subDays(self::SCALING_DAYS - 1)->toDateString();
         $item  = $this->col('ITEM_NAME');
-        $rows = DB::table('macro_output as mo')
+        $rows = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->whereBetween('mo.ts_date', [$from, $end])
             ->whereRaw($this->notCancelledSql(), HoldService::CANCELLED_STATUSES)
             ->selectRaw(
@@ -914,9 +941,9 @@ class ItemStockService
                                      WHERE fj2.waybill_number = fj.waybill_number
                                        AND fj2.submission_time < ?)) s
                ON s.waybill_number = mo.waybill
-             WHERE " . $this->notCancelledSql() . "
+             WHERE " . self::rowSql($co = \App\Support\Company::current()) . "
              GROUP BY $item",
-            array_merge([$from, $from], HoldService::CANCELLED_STATUSES)
+            array_merge([$from, $from], self::rowBindings($co)) // spec 368b: the company's pages only
         );
 
         return array_map(fn ($r) => [(string) ($r->item_name ?? ''), (int) $r->cnt], $rows);
@@ -943,7 +970,7 @@ class ItemStockService
     {
         if (!Schema::hasTable('supply_order_items') || !Schema::hasTable('supply_orders')) return [];
         $rows = DB::table('supply_order_items as i')
-            ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+            ->join('supply_orders as o', fn ($j) => \App\Support\Company::scopeHost($j->on('o.id', '=', 'i.supply_order_id'), 'o.host_scope'))
             ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
             ->where('o.counted_at', '>=', $stockStart . ' 00:00:00')
             ->whereNotNull('i.received_qty')
@@ -966,7 +993,7 @@ class ItemStockService
         if (!Schema::hasTable('supply_order_items') || !Schema::hasTable('supply_orders')) return [];
         $marks = implode(',', array_fill(0, count(self::OPEN_PO_STATUSES), '?'));
         $rows = DB::table('supply_order_items as i')
-            ->join('supply_orders as o', 'o.id', '=', 'i.supply_order_id')
+            ->join('supply_orders as o', fn ($j) => \App\Support\Company::scopeHost($j->on('o.id', '=', 'i.supply_order_id'), 'o.host_scope'))
             ->tap(fn ($q) => \App\Support\LiveSupplyOrders::only($q))
             ->whereIn('o.status', self::OPEN_PO_STATUSES)
             ->where('i.ordered_qty', '>', 0)
@@ -995,7 +1022,7 @@ class ItemStockService
             if (Schema::hasColumn('supply_item_settings', $c)) $cols[] = $c;
         }
         $out = [];
-        foreach (DB::table('supply_item_settings')->orderBy('id')->get($cols) as $s) {
+        foreach (\App\Support\Company::table('supply_item_settings')->orderBy('id')->get($cols) as $s) {
             $k = ItemBaseKey::key((string) $s->item_name);
             if ($k === '' || isset($out[$k])) continue;
             $out[$k] = [
@@ -1011,8 +1038,8 @@ class ItemStockService
     {
         if (!Schema::hasTable('item_category_assignments') || !Schema::hasTable('item_categories')) return [];
         $out = [];
-        $rows = DB::table('item_category_assignments as a')
-            ->join('item_categories as c', 'c.id', '=', 'a.category_id')
+        $rows = \App\Support\Company::table('item_category_assignments as a')
+            ->join('item_categories as c', fn ($j) => \App\Support\Company::scopeHost($j->on('c.id', '=', 'a.category_id'), 'c.host_scope'))
             ->get(['a.item_key', 'c.id as category_id', 'c.name as category_name']);
         foreach ($rows as $r) $out[(string) $r->item_key] = ['id' => (int) $r->category_id, 'name' => $r->category_name];
         return $out;
@@ -1021,7 +1048,7 @@ class ItemStockService
     private function categories(): array
     {
         if (!Schema::hasTable('item_categories')) return [];
-        return DB::table('item_categories')->orderBy('sort_order')->orderBy('id')->get(['id', 'name'])
+        return \App\Support\Company::table('item_categories')->orderBy('sort_order')->orderBy('id')->get(['id', 'name'])
             ->map(fn ($c) => ['id' => (int) $c->id, 'name' => $c->name])->all();
     }
 
@@ -1034,7 +1061,7 @@ class ItemStockService
     public static function startSetting(): ?string
     {
         if (!Schema::hasTable('app_settings')) return null;
-        $v = DB::table('app_settings')->where('key', self::START_SETTING)->value('value');
+        $v = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(self::START_SETTING))->value('value');
         $v = is_string($v) ? trim($v) : '';
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) || !checkdate((int) substr($v, 5, 2), (int) substr($v, 8, 2), (int) substr($v, 0, 4))) {
             return null;
@@ -1051,7 +1078,7 @@ class ItemStockService
     private function values(string $start, string $end, bool $withCeoValue): array
     {
         $item  = $this->col('ITEM_NAME');
-        $names = DB::table('macro_output as mo')
+        $names = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.PAGE') // spec 368b: the company's pages
             ->whereBetween('mo.ts_date', [$start, $end])
             ->whereRaw("NULLIF(TRIM($item), '') IS NOT NULL")
             ->distinct()
@@ -1082,7 +1109,7 @@ class ItemStockService
     {
         if (!Schema::hasTable($table)) return [];
         $map = [];
-        foreach (DB::table($table)->where('date', '<=', $end)->orderByDesc('date')->get(['item_name', 'unit_cost']) as $r) {
+        foreach (\App\Support\Company::table($table)->where('date', '<=', $end)->orderByDesc('date')->get(['item_name', 'unit_cost']) as $r) {
             $rawNames[mb_strtolower(trim((string) ($r->item_name ?? '')))] ??= (string) $r->item_name;
             $k = $aliases->canonicalKey((string) ($r->item_name ?? ''));
             if ($k === '' || array_key_exists($k, $map)) continue;

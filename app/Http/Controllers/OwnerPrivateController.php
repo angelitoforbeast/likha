@@ -65,28 +65,36 @@ class OwnerPrivateController extends Controller
     private function mirrorMissingCogsToCogsCeo(string $itemName): void
     {
         try {
-            $driver = DB::connection()->getDriverName();
-            if ($driver === 'pgsql') {
-                DB::statement('
-                    INSERT INTO cogs_ceo (item_name, date, unit_cost, created_at, updated_at)
-                    SELECT item_name, date, unit_cost, NOW(), NOW()
-                    FROM cogs
-                    WHERE item_name = ?
-                    ON CONFLICT (item_name, date) DO NOTHING
-                ', [$itemName]);
-            } else {
-                DB::statement('
-                    INSERT IGNORE INTO cogs_ceo (item_name, date, unit_cost, created_at, updated_at)
-                    SELECT item_name, date, unit_cost, NOW(), NOW()
-                    FROM cogs
-                    WHERE item_name = ?
-                ', [$itemName]);
+            // Spec 368: only the current company's cogs rows, written as its cogs_ceo rows (host_scope; none for the
+            // default company, so with one company the statement is today's). The unique key is per company.
+            $host = \App\Support\Company::hostValue();
+            $cols = ['item_name', 'date', 'unit_cost'];
+            $pick = 'item_name, date, unit_cost';
+            $bind = [];
+            if ($host !== null) {
+                $cols[] = 'host_scope';
+                $pick .= ', ?';
+                $bind[] = $host;
             }
+            $src = \App\Support\Company::table('cogs')->where('item_name', $itemName)
+                ->selectRaw($pick . ', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP', $bind);
+            DB::statement(self::mirrorCogsSql(DB::connection()->getDriverName(), $src->toSql(), [...$cols, 'created_at', 'updated_at']), $src->getBindings());
         } catch (\Throwable $e) {
             \Log::warning('mirrorMissingCogsToCogsCeo failed', [
                 'item' => $itemName, 'err' => $e->getMessage(),
             ]);
         }
+    }
+
+    /** INSERT of $select's rows into cogs_ceo that skips an (item, day) the company already has there. */
+    private static function mirrorCogsSql(string $driver, string $select, array $cols): string
+    {
+        $into = 'cogs_ceo (' . implode(', ', $cols) . ') ' . $select;
+
+        return match ($driver) {
+            'pgsql' => 'INSERT INTO ' . $into . ' ON CONFLICT (item_name, date, host_key) DO NOTHING',
+            default => 'INSERT IGNORE INTO ' . $into,
+        };
     }
 
     /** Canonical role string from the logged-in user's employee profile. */
@@ -143,7 +151,8 @@ class OwnerPrivateController extends Controller
             $hasScope = Schema::hasColumn('page_item_settings_log', 'scope');
             if ($hasScope) $select[] = 'l.scope';
 
-            $rows = DB::table('page_item_settings_log as l')
+            // Spec 368b: the RTS rows of the company's pages.
+            $rows = \App\Support\Company::scope(DB::table('page_item_settings_log as l'), 'l.page_name')
                 ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->where('l.effective_date', '<=', $date)
@@ -228,7 +237,8 @@ class OwnerPrivateController extends Controller
 
         try {
             $dates = array_values(array_unique(array_merge(array_values($wanted), array_values($wantedCeo))));
-            $rows = DB::table('page_item_settings_log as l')
+            // Spec 368b: the company's rows (its pages' rows and its own COGS rows without a page).
+            $rows = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log as l'), 'l.page_name', \App\Support\Company::current())
                 ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->whereIn('l.effective_date', $dates)
@@ -330,7 +340,7 @@ class OwnerPrivateController extends Controller
     private function cacheKeyForData(Request $request): string
     {
         $parts = [
-            'host' => strtolower((string) $request->getHost()),
+            'host' => \App\Support\Company::host(),
             'start'=> (string) $request->input('start_date', ''),
             'end'  => (string) $request->input('end_date', ''),
             'page' => (string) $request->input('page_name', 'all'),
@@ -397,7 +407,7 @@ class OwnerPrivateController extends Controller
         // Fee settings — pinapasa sa view as window.__FEES__ kaya yung JS-side
         // formulas (breakeven_cpp, profit_pct sa campaigns expand) ay hindi na
         // hardcoded. Latest effective values lang gamit (today's date).
-        $host = strtolower((string) request()->getHost());
+        $host = \App\Support\Company::host();
         $today = (new \DateTime('now', new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
         $feeShipping  = FeeSetting::getRate('shipping_fee_per_order', $host, $today);
         $feeCodRate   = FeeSetting::getRate('cod_fee_rate',           $host, $today);
@@ -517,7 +527,7 @@ class OwnerPrivateController extends Controller
         $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
 
         // === FEE SETTINGS (from database with effective date) — no fallback ===
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
         $refDate = $end ?? $start ?? $today;
         $COD_FEE_RATE         = FeeSetting::getRate('cod_fee_rate', $host, $refDate);
         $COD_FEE_VAT_RATE     = FeeSetting::getRate('cod_fee_vat_rate', $host, $refDate);
@@ -1684,7 +1694,8 @@ class OwnerPrivateController extends Controller
         // Cache 10 minuto kada (pages, range), kasama ang version ng /owner/private: bagong upload = bagong bilang.
         $pages = array_values(array_unique($v['pages']));
         sort($pages, SORT_STRING);
-        $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . ':'
+        // Spec 368b: AdDeliveryStatus keeps the company's pages, so the cache is per company too.
+        $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . \App\Support\Company::cacheSuffix() . ':'
              . md5(json_encode([$pages, $v['start_date'], $v['end_date']]));
         $byPage = Cache::remember($key, 600, fn () => $status->forPages($pages, $v['start_date'], $v['end_date']));
 
@@ -1786,7 +1797,7 @@ class OwnerPrivateController extends Controller
         // All of those should anchor on END_DATE per spec.
         $date = $endDate;
 
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
 
         $pickCol = function (string $table, array $candidates) {
             foreach ($candidates as $c) {
@@ -2088,7 +2099,7 @@ class OwnerPrivateController extends Controller
         $cogsDateCol = $pickCol('cogs', ['date','effective_date']) ?? 'date';
         $cogsUnitCol = $pickCol('cogs', ['unit_cost','cost']) ?? 'unit_cost';
 
-        $cogsRows = DB::table('cogs')
+        $cogsRows = \App\Support\Company::table('cogs')
             ->where($cogsDateCol, '<=', $date)
             ->orderByDesc($cogsDateCol)
             ->get([$cogsItemCol, $cogsDateCol, $cogsUnitCol]);
@@ -2113,7 +2124,7 @@ class OwnerPrivateController extends Controller
         $cogsCeoMap = []; // canonical_item_key → unit_cost (CEO's view)
         $cogsCeoLastDateMap = []; // canonical_item_key → YYYY-MM-DD ng ipinapakitang cogs_ceo row
         if (Schema::hasTable('cogs_ceo')) {
-            $cogsCeoRows = DB::table('cogs_ceo')
+            $cogsCeoRows = \App\Support\Company::table('cogs_ceo')
                 ->where('date', '<=', $date)
                 ->orderByDesc('date')
                 ->get(['item_name', 'date', 'unit_cost']);
@@ -2288,7 +2299,7 @@ class OwnerPrivateController extends Controller
 
         // fees history: setting_key → [ ['eff'=>date, 'val'=>float], ... ] DESC
         $feeHistoryMap = [];
-        foreach (FeeSetting::forHost($host) as $f) {
+        foreach (FeeSetting::forCompany($host) as $f) {
             $feeHistoryMap[(string)$f->setting_key][] = [
                 'eff' => substr((string)$f->effective_date, 0, 10),
                 'val' => (float)$f->setting_value,
@@ -2388,11 +2399,11 @@ class OwnerPrivateController extends Controller
         $holdMap = []; // item_key → hold_units
         $holdSnapDate = null;
         if (Schema::hasTable('item_hold_snapshots')) {
-            $holdSnapDate = DB::table('item_hold_snapshots')
+            $holdSnapDate = \App\Support\Company::table('item_hold_snapshots')
                 ->where('snapshot_date', '<=', $endDate)
                 ->max('snapshot_date');
             if ($holdSnapDate) {
-                $holdMap = DB::table('item_hold_snapshots')
+                $holdMap = \App\Support\Company::table('item_hold_snapshots')
                     ->where('snapshot_date', $holdSnapDate)
                     ->pluck('hold_units', 'item_key')
                     ->map(fn ($v) => (int) $v)
@@ -3044,12 +3055,12 @@ class OwnerPrivateController extends Controller
         $oldCols = ['rts_pct', 'promo', 'comment', 'item_value_comment'];
         if ($hasBasisCol) $oldCols[] = 'rts_basis';
         $oldRtsRow = $oldRtsQuery->first($oldCols);
-        $oldCogsRow = DB::table('cogs')
+        $oldCogsRow = \App\Support\Company::table('cogs')
             ->where('item_name', $itemName)
             ->where('date', $effDate)
             ->first(['unit_cost']);
         $oldCogsCeoRow = Schema::hasTable('cogs_ceo')
-            ? DB::table('cogs_ceo')
+            ? \App\Support\Company::table('cogs_ceo')
                 ->where('item_name', $itemName)
                 ->where('date', $effDate)
                 ->first(['unit_cost'])
@@ -3257,7 +3268,7 @@ class OwnerPrivateController extends Controller
                         ['unit_cost' => $itemValue]
                     );
                     if ($applyThrough) {
-                        DB::table('cogs')
+                        \App\Support\Company::table('cogs')
                             ->where('item_name', $itemName)
                             ->where('date', '>', $effDate)
                             ->where('date', '<=', $applyThrough)
@@ -3279,7 +3290,7 @@ class OwnerPrivateController extends Controller
                             ['unit_cost' => $itemValueCeo]
                         );
                         if ($applyThrough) {
-                            DB::table('cogs_ceo')
+                            \App\Support\Company::table('cogs_ceo')
                                 ->where('item_name', $itemName)
                                 ->where('date', '>', $effDate)
                                 ->where('date', '<=', $applyThrough)
@@ -3391,14 +3402,14 @@ class OwnerPrivateController extends Controller
 
         if ($field === 'cogs') {
             DB::transaction(function () use ($item, $eff, $log) {
-                $oldCogs = DB::table('cogs')->where('item_name', $item)->where('date', $eff)->value('unit_cost');
+                $oldCogs = \App\Support\Company::table('cogs')->where('item_name', $item)->where('date', $eff)->value('unit_cost');
                 $oldCeo  = Schema::hasTable('cogs_ceo')
-                    ? DB::table('cogs_ceo')->where('item_name', $item)->where('date', $eff)->value('unit_cost')
+                    ? \App\Support\Company::table('cogs_ceo')->where('item_name', $item)->where('date', $eff)->value('unit_cost')
                     : null;
 
-                DB::table('cogs')->where('item_name', $item)->where('date', $eff)->delete();
+                \App\Support\Company::table('cogs')->where('item_name', $item)->where('date', $eff)->delete();
                 if (Schema::hasTable('cogs_ceo')) {
-                    DB::table('cogs_ceo')->where('item_name', $item)->where('date', $eff)->delete();
+                    \App\Support\Company::table('cogs_ceo')->where('item_name', $item)->where('date', $eff)->delete();
                 }
 
                 if ($oldCogs !== null || $oldCeo !== null) {
@@ -3481,8 +3492,10 @@ class OwnerPrivateController extends Controller
         $changedOnly = $request->boolean('changed_only', false);
 
         $hasScopeCol = Schema::hasColumn('page_item_settings_log', 'scope');
+        // Spec 368b: the company's rows (its pages' rows and its own COGS rows without a page).
+        $co = \App\Support\Company::current();
 
-        $query = DB::table('page_item_settings_log as l')
+        $query = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log as l'), 'l.page_name', $co)
             ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
             ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
             ->select([
@@ -3533,10 +3546,12 @@ class OwnerPrivateController extends Controller
 
         $rows = $query->paginate(50)->appends($request->query());
 
-        $allUsers = DB::table('page_item_settings_log')
+        $allUsers = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co)
             ->whereNotNull('user_email')->distinct()->orderBy('user_email')->pluck('user_email');
-        $allPages = DB::table('page_item_settings_log')
-            ->whereNotNull('page_name')->where('page_name', '<>', '')->distinct()->orderBy('page_name')->pluck('page_name');
+        $allPages = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co)
+            ->whereNotNull('page_name')->where('page_name', '<>', '')
+            ->when($co !== \App\Support\Company::default(), fn ($q) => $q->where('page_name', '<>', \App\Services\ItemSettingsLog::noPage($co)))
+            ->distinct()->orderBy('page_name')->pluck('page_name');
 
         return view('owner.edit_logs', [
             'rows'         => $rows,
@@ -3636,7 +3651,8 @@ class OwnerPrivateController extends Controller
             return $this->renderBreakdownMatrix($startDate, $endDate, $itemsFilter);
         }
 
-        // Single-page view: best-effort label lookup for <title>
+        // Single-page view: best-effort label lookup for <title>. Spec 368b: another company's page is 404.
+        \App\Support\Company::ensurePage($pageKey);
         $pageLabel = $pageKey;
         $row = DB::table('daily_page_primary_item')
             ->where('page_key', $pageKey)
@@ -3791,7 +3807,7 @@ class OwnerPrivateController extends Controller
 
         // COGS (global per-item-per-date) — Marketing's table.
         $cogsRows = Schema::hasTable('cogs')
-            ? DB::table('cogs')
+            ? \App\Support\Company::table('cogs')
                 ->where('date', '<=', $endDate)
                 ->orderBy('date')
                 ->get(['item_name', 'date', 'unit_cost'])
@@ -3835,7 +3851,7 @@ class OwnerPrivateController extends Controller
         $isCeoView = $this->isCEO();
         $cogsCeoIdx = [];
         if ($isCeoView && Schema::hasTable('cogs_ceo')) {
-            $cogsCeoRows = DB::table('cogs_ceo')
+            $cogsCeoRows = \App\Support\Company::table('cogs_ceo')
                 ->where('date', '<=', $endDate)
                 ->orderBy('date')
                 ->get(['item_name', 'date', 'unit_cost'])
@@ -3942,7 +3958,7 @@ class OwnerPrivateController extends Controller
         }
 
         // 3) Fee settings — no fallback, must be configured at /jnt/fee-settings
-        $host    = strtolower((string) request()->getHost());
+        $host    = \App\Support\Company::host();
         $refDate = $endDate ?? $startDate;
         $SHIPPING_PER_SHIPPED = FeeSetting::getRate('shipping_fee_per_order', $host, $refDate);
         $COD_FEE_RATE         = FeeSetting::getRate('cod_fee_rate',           $host, $refDate);
@@ -4352,7 +4368,7 @@ class OwnerPrivateController extends Controller
         $normItem = fn (string $s): string => strtolower(preg_replace('/[\s\-_]/', '', trim($s)) ?? '');
         $cogsByItem = [];
         if (Schema::hasTable('cogs')) {
-            $crows = DB::table('cogs')
+            $crows = \App\Support\Company::table('cogs')
                 ->whereRaw("DATE($cogsDateCol) <= ?", [$endDate])
                 ->orderByDesc($cogsDateCol)
                 ->get([$cogsItemCol, $cogsDateCol, $cogsUnitCol]);
@@ -4479,9 +4495,9 @@ class OwnerPrivateController extends Controller
         }
 
         // Fees per-date (back-fill aware) — same as main view.
-        $hostBd = strtolower((string) $request->getHost());
+        $hostBd = \App\Support\Company::host();
         $feeHistoryBd = [];
-        foreach (\App\Models\FeeSetting::forHost($hostBd) as $f) {
+        foreach (\App\Models\FeeSetting::forCompany($hostBd) as $f) {
             $feeHistoryBd[(string)$f->setting_key][] = [
                 'eff' => substr((string)$f->effective_date, 0, 10),
                 'val' => (float)$f->setting_value,
@@ -4734,6 +4750,7 @@ class OwnerPrivateController extends Controller
         ]);
 
         $pageKey = trim((string) $validated['page_key']);
+        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
         $tsDate  = substr((string) $validated['ts_date'], 0, 10);
         $comment = trim((string) ($validated['comment'] ?? ''));
 
@@ -4815,6 +4832,7 @@ class OwnerPrivateController extends Controller
         if ($pageKey === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tsDate)) {
             return response()->json(['ok' => false, 'message' => 'Invalid input'], 422);
         }
+        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
 
         $logs = DB::table('page_day_action_logs')
             ->where('page_key', $pageKey)
@@ -4968,7 +4986,7 @@ class OwnerPrivateController extends Controller
         if (!$valid($end))   $end   = (new \DateTime('now', $tz))->modify('-1 day')->format('Y-m-d');
         if ($start > $end) [$start, $end] = [$end, $start];
 
-        $host = strtolower((string) $request->getHost());
+        $host = \App\Support\Company::host();
         $COD_FEE_RATE         = FeeSetting::getRate('cod_fee_rate', $host, $end);
         $COD_FEE_VAT_RATE     = FeeSetting::getRate('cod_fee_vat_rate', $host, $end);
         $SHIPPING_PER_SHIPPED = FeeSetting::getRate('shipping_fee_per_order', $host, $end);
@@ -5137,7 +5155,7 @@ class OwnerPrivateController extends Controller
         $cogsItemQ = $quote($cogsItemColName);
         $cogsDateQ = $quote($cogsDateColName);
         $cogsUnitQ = $quote($cogsUnitColName);
-        $cogsAll = DB::table('cogs')
+        $cogsAll = \App\Support\Company::table('cogs')
             ->selectRaw("
                 LOWER(REPLACE(REPLACE(REPLACE($trimFn(COALESCE($cogsItemQ,'')),' ',''),'-',''),'_','')) AS item_key,
                 DATE($cogsDateQ) AS eff_date,

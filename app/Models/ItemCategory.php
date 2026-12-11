@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class ItemCategory extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368: host_scope = the company (NULL = the default company)
     protected $table = 'item_categories';
 
     protected $fillable = ['name', 'sort_order'];

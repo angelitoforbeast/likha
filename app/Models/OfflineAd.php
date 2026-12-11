@@ -12,6 +12,7 @@ class OfflineAd extends Model
     protected $table = 'offline_ads';
 
     protected $fillable = [
+        'host_scope',
         'reporting_starts',
         'campaign_name',
         'adset_name',

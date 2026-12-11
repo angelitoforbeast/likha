@@ -64,7 +64,7 @@ SYS;
         ];
 
         try {
-            $response = Http::withToken(config('services.openai.key', env('OPENAI_API_KEY')))
+            $response = Http::withToken(config('services.openai.key', \App\Support\Company::isDefault() ? env('OPENAI_API_KEY') : null))
                 ->acceptJson()
                 ->timeout(45)
                 ->post('https://api.openai.com/v1/chat/completions', [

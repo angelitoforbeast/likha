@@ -6745,3 +6745,85 @@ Spec `docs/specs/370-speed-own-reply.md`. Result `docs/specs/370-speed-own-reply
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-370.D1 | happy | The Not sent list shows "Never sent: the bot's reply to that message never went out within 24 h, even if the customer was answered later for a newer message." | `ResponseSpeedTest::test_S_370_D1_the_not_sent_list_says_what_never_sent_means` | 2026-12-11 pass |
+
+## Slice 369 – The stored copy of user passwords is encrypted
+
+Spec `docs/specs/369-encrypt-plain-passwords.md`. Tests in `tests/Feature/Accounts/PasswordCopy*Test.php` (sqlite in memory). "Last run" is the developer run of 2026-12-11 on this branch; the reviewer's run replaces it.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-369.A1 | happy | A new account at /accounts stores a `password_plain` that is not the password, does not contain it, and decrypts to it | `PasswordCopyTest::test_S_369_A1…` | 2026-12-11 pass |
+| S-369.A2 | happy | The CEO sets a password on /owner/users: same; the JSON answer to the CEO is unchanged | `PasswordCopyTest::test_S_369_A2…` | 2026-12-11 pass |
+| S-369.A3 | edge | Saving the same password twice stores two different values, both opening to it | `PasswordCopyTest::test_S_369_A3…` | 2026-12-11 pass |
+| S-369.B1 | happy | A value stored readable before the migration is encrypted by it; the CEO sees the same cell as before (`pw-cell`, `data-pw`, text) | `PasswordCopyTest::test_S_369_B1…` | 2026-12-11 pass |
+| S-369.B2 | happy | Values set after the migration (CEO set, account create) show readable, HTML-escaped; the encrypted value never appears in the page | `PasswordCopyTest::test_S_369_B2…` | 2026-12-11 pass |
+| S-369.B3 | edge | A user never given a copy still reads "— not set via this page —" | `PasswordCopyTest::test_S_369_B3…` | 2026-12-11 pass |
+| S-369.B4 | negative | A non-CEO gets 404 on GET /owner/users and POST …/password; neither body holds the password or its encrypted value; the stored value is unchanged | `PasswordCopyTest::test_S_369_B4…` | 2026-12-11 pass |
+| S-369.C1 | happy | The migration makes the column `text` and encrypts each plain value (unicode, quotes, tags kept exactly) | `PasswordCopyMigrationTest::test_S_369_C1…` | 2026-12-11 pass |
+| S-369.C2 | edge | Running it twice leaves every raw value as it was | `PasswordCopyMigrationTest::test_S_369_C2…` | 2026-12-11 pass |
+| S-369.C3 | edge | A value that already decrypts is left alone | `PasswordCopyMigrationTest::test_S_369_C3…` | 2026-12-11 pass |
+| S-369.C4 | edge | Null stays null, empty stays empty | `PasswordCopyMigrationTest::test_S_369_C4…` | 2026-12-11 pass |
+| S-369.C5 | happy | `down()` restores the readable values and the `string(255)` column | `PasswordCopyMigrationTest::test_S_369_C5…` | 2026-12-11 pass |
+| S-369.C6 | edge | `down()` leaves a value it cannot decrypt as it is and keeps the column `text` when that value is longer than 255 | `PasswordCopyMigrationTest::test_S_369_C6…` | 2026-12-11 pass |
+| S-369.D1 | negative | A value encrypted with another key shows "—" (`pw-empty`), the page is 200, other rows still read; neither the value nor its text reaches the page or the log | `PasswordCopyTest::test_S_369_D1…` | 2026-12-11 pass |
+| S-369.D2 | edge | A value that is not encrypted at all (e.g. code deployed, migration not yet run) shows "—", never the raw text | `PasswordCopyTest::test_S_369_D2…` | 2026-12-11 pass |
+| S-369.D3 | edge | A value sealed with a key listed in `app.previous_keys` (APP_PREVIOUS_KEYS) still opens | `PasswordCopyTest::test_S_369_D3…` | 2026-12-11 pass |
+
+### Rewritten for the new place (numbers kept)
+
+| Case | Given / When / Then (new place) | Test | Last run |
+|------|---------------------------------|------|----------|
+| AR-3 (spec 298) | The account's `password_plain` opens to the password (was: equals it) | `AccountCreatorTest::test_AR3_an_account_by_a_marketing_oic_…`, `CreateAccountTest::test_AR2_no_other_field_reaches_the_new_account` | 2026-12-11 pass |
+
+## Slice 368a – Company key, without visible change (stages 0–5 and 7)
+
+Spec `docs/specs/368-company-key.md`, plan `docs/plans/368-company-key.md`. 368a adds the company key everywhere it is
+needed but changes nothing on today's servers (one company, no company rows). The list filters (S-368.B lists, stage 6)
+are 368b. All tests are in `tests/Feature/Company/`; the two-company cases use one sqlite database with Shop L (likha),
+Shop I and Shop I2 (incepxion). "Last run" is the developer run of 2026-12-10 on `feat/368-company-key`.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-368.A1 | happy | A page with `site/company = likha` is likha, `incepxion` is incepxion; no row → `APP_COMPANY` | `CompanyTest::test_S_368_A_…` (4 tests) | 2026-12-10 pass |
+| S-368.A2 | negative | `site.company` is a system key: the settings grid cannot edit it | `CompanyTest::test_S_368_A_the_company_row_is_a_system_key_…` | 2026-12-10 pass |
+| S-368.B1 | happy | A user's `company.user.<id>` row decides the user's company; no row = default; the request host never decides | `CompanyTest::test_S_368_B_…` (3 tests) | 2026-12-10 pass |
+| S-368.B2 | negative | `Company::ensurePage` is 404 for another company's page (used by the 368b routes) | `CompanyTest::test_S_368_B_ensure_page_is_404_…` | 2026-12-10 pass |
+| S-368.C1 | happy | Each row gets its own company's blacklists, whitelist and fee rate | `HostChecksTest::test_S_368_C_…` (2 tests) | 2026-12-10 pass |
+| S-368.C2 | happy | Order refs carry the page's company (`likha-mo-10`, `incepxion-mo-11`) | `HostChecksTest::test_S_368_C_each_order_ref_carries_its_page_company` | 2026-12-10 pass |
+| S-368.D1 | happy | meta_ads.accounts, rts_projection_rates, jnt_pickup_days_offset: the company key wins; a second company saves its own row | `CompanySettingTest::test_S_368_D_…` (3 tests) | 2026-12-10 pass |
+| S-368.D2 | edge | The `_all` settings page is per company (`_all`, `_all@incepxion`); keys not listed stay shared | `CompanySettingTest` (2 tests) | 2026-12-10 pass |
+| S-368.E1 | happy | The same item name in two companies has its own COGS and item type; a likha order reads likha's | `ItemTablesTest::test_S_368_E_…` (3 tests) | 2026-12-10 pass |
+| S-368.E2 | negative | The widened unique index still refuses a duplicate in one company | `ItemTablesTest::test_S_368_E_the_unique_index_still_guards_…` | 2026-12-10 pass |
+| S-368.E3 | edge | A J&T sender mapped to pages of both companies is listed by `company:sender-check` | `ItemTablesTest::test_Q2_…` | 2026-12-10 pass |
+| S-368.F1 | happy | Each company reads its own Forbeast site key, J&T ids and TeleSMS key; an order goes out with its page company's key | `CompanyConfigTest::test_S_368_F_…` (3 tests) | 2026-12-10 pass |
+| S-368.F2 | negative | A second company never borrows the default company's secret | `CompanyConfigTest::test_S_368_F_another_company_never_borrows_…` | 2026-12-10 pass |
+| S-368.G1 | happy | A second company gets its own schedule entries (`--company=incepxion`) at its own times | `BackgroundPerCompanyTest::test_S_368_G_…` (2 tests) | 2026-12-10 pass |
+| S-368.H1 | happy | Likha deletes all → Incepxion rows remain, and back; host_scope tables keep the other company's rows | `DeleteAllTest::test_S_368_H_…` (3 tests) | 2026-12-10 pass |
+| S-368.H2 | edge | Queue admin clears (shared queue, allowed by the owner): warning first, one log row per use with company and rows per queue, failures logged, no access → 404 | `QueueClearLogTest` (5 tests) | 2026-12-10 pass |
+| S-368.I1 | edge | One company, no rows: `scope()`, `Company::table()` and the models add no SQL; deletes TRUNCATE; inserts and setting keys as today; no schedule entry added; empty company env lines read today's config | the `test_S_368_I_…` tests (7) | 2026-12-10 pass |
+| S-368.I2 | edge | Every existing test passes unchanged (known failures only) | full suite | see the result file |
+| S-368.scan | edge | No site check outside the helper and the listed infrastructure; no raw per-company setting key; no new unfiltered read of a company table (allow list may only shrink) | `CompanyScanTest` (3 tests) | 2026-12-10 pass |
+
+## Slice 368-1 – Companies as rows (amendment 368-1 to spec 368)
+
+Amendment `C:\mira\mira\projects\likha\handoff\368-company-key\AMENDMENT-1.md` (not committed). Companies are N:
+app_settings rows `company.<slug>.name/.url/.mail_from_address/.mail_from_name/.ref_prefix`, the company's own values
+in `company.<slug>.config.<config key>` (secrets encrypted). No code names a company. Tests in `tests/Feature/Company/`;
+"Last run" is the developer run of 2026-12-11 on `feat/368-company-key`.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-368.1-1 | happy | Two and three companies in one database: each gets its own keys, setting, fee rate, whitelist and J&T reference prefix | `ManyCompaniesTest::test_S_368_1_each_company_gets_its_own_…` (2 data sets) | 2026-12-11 pass |
+| S-368.1-2 | happy | A third company by rows only: valid, its page and user, served, name, label, host, order ref, key, schedule entries, `company:check` | `ManyCompaniesTest::test_S_368_1_a_third_company_works_by_rows_only` | 2026-12-11 pass |
+| S-368.1-3 | negative | A company without its own rows borrows no key; its reference prefix is its slug in capitals | `ManyCompaniesTest::test_S_368_1_a_company_without_rows_…`, `CompanyConfigTest` (no borrowing) | 2026-12-11 pass |
+| S-368.1-4 | happy | Read order: the company row first (default company only with `APP_COMPANY_ROWS` on), else today's env value; config() inside a company's work is that company's value; secrets are stored encrypted | `CompanyConfigTest` (7 tests) | 2026-12-11 pass |
+| S-368.1-5 | happy | `company:import-env` copies the env values into the default company's rows, encrypts secrets, a second run changes nothing; the rows then give the same values | `ImportEnvTest` (3 tests) | 2026-12-11 pass |
+| S-368.1-6 | negative | `--dry-run` prints only env names, row keys and would set / same / skip, never a value, and writes nothing; an unknown APP_COMPANY imports nothing; the command is not in the schedule or a deploy script | `ImportEnvTest` (3 tests) | 2026-12-11 pass |
+| S-368.1-7 | negative | Empty APP_COMPANY: logged as critical, `company:check` fails; an unknown APP_COMPANY is used as written (no quiet fallback) and `company:check` fails | `CompanyTest::test_S_368_1_…` (2 tests) | 2026-12-11 pass |
+| S-368.1-8 | edge | No company literal in app/ (only the listed product-name strings) | `CompanyScanTest::test_S_368_1_no_company_literal_in_app` | 2026-12-11 pass |
+| S-368.1-9 | edge | One route of each of the 37 changed controllers answers without a 500 (two have no working route since before 368: class check) | `ControllerSmokeTest` (37 data sets) | 2026-12-11 pass |
+| S-368.1-10 | edge | With no company rows and the switch off, the full suite has no new failures and the query budgets hold | full suite | see the result file |
+| S-368.1-11 | edge | No company rows yet (before the seed migration), APP_COMPANY likha or incepxion: the J&T prefix is `LIKHA`, the read API answers the server's company, a Forbeast transfer still has the other site, checklist links still link both sites, `company:check` passes | `NoCompanyRowsTest` (5 tests × 2 servers) | 2026-12-11 pass |
+| S-368.1-12 | edge | The item-table migration stopped part way: the rerun finishes the unique swap and the host_scope index, a second run changes nothing, `down()` skips a missing index; on MySQL the swap is one ALTER (old index kept on failure) | `ItemTablesTest` (4 tests) | 2026-12-11 pass |
+| S-368.1-13 | negative | Saving an item's COGS copies only the saving company's missing days to CEO COGS, as that company's rows; with one company as today; postgres conflicts on the per-company key | `CogsCeoMirrorTest` (4 tests, the statement sent) | 2026-12-11 pass |
+| S-368.1-14 | happy | The queue clear dialogs warn "This clears the whole queue for all companies." | `QueueClearLogTest` (warning text) | 2026-12-11 pass |

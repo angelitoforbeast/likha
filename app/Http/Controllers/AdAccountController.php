@@ -61,8 +61,8 @@ class AdAccountController extends Controller
      */
     private function changeLog()
     {
-        $writes = DB::table('ad_accounts')->selectRaw("id AS row_id, created_at AS at, created_by AS user_id, 'write' AS kind");
-        $deletes = DB::table('ad_accounts')->where('action', 'deleted')
+        $writes = \App\Support\Company::table('ad_accounts')->selectRaw("id AS row_id, created_at AS at, created_by AS user_id, 'write' AS kind");
+        $deletes = \App\Support\Company::table('ad_accounts')->where('action', 'deleted')
             ->selectRaw("id AS row_id, replaced_at AS at, replaced_by AS user_id, 'deleted' AS kind");
 
         $log = DB::query()->fromSub($writes->unionAll($deletes), 'ev')
