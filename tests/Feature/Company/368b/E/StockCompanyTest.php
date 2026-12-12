@@ -65,7 +65,12 @@ class StockCompanyTest extends SliceETestCase
     public function test_S_368b_4_one_company_keeps_the_raw_sql(): void
     {
         DB::table('page_settings')->where('key', 'company')->delete();
+        // Spec 368g: one company is one active company with no row naming another (Company::single()). With two active
+        // companies the stock reads keep the company's orders by order id (OrderPages::whereSql), as every other order read.
+        DB::table('app_settings')->where('key', 'like', 'company.user.%')->where('value', '<>', 'likha')->delete();
+        \Tests\Feature\Company\ActiveCompanies::onlyDefault();
         \App\Support\Company::flush();
+        $this->assertTrue(\App\Support\Company::single());
         $this->assertSame(['', []], ItemStockService::pageSql());
         $this->assertSame(ItemStockService::notCancelledSql(), ItemStockService::rowSql());
         $this->assertSame(HoldService::CANCELLED_STATUSES, ItemStockService::rowBindings());

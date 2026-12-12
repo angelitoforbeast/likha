@@ -88,7 +88,10 @@ class OneCompanyOrderSqlTest extends SliceCTestCase
         if (!PageSetting::where('provider', 'botcake')->where('key', 'page_id')->exists()) {
             PageSetting::create(['page_name' => 'TELE 1', 'provider' => 'botcake', 'key' => 'page_id', 'value' => '9001', 'active' => true]);
         }
-        $this->signIn('likha');
+        // A CEO of the server's company with a fixed email (signIn()'s counter differs when the folder runs; the email is a binding).
+        $user = \App\Models\User::create(['name' => 'One CEO ' . $run, 'email' => 'one.' . $run . '@example.test', 'password' => 'secret-password']);
+        $user->employeeProfile()->update(['role' => 'CEO']);
+        $this->actingAs($user->fresh());
         Company::flush();
         Cache::flush();
 

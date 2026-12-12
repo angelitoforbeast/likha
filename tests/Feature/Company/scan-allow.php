@@ -134,7 +134,6 @@ return [
     'app/Http/Controllers/PaymentActivityController.php::create' => 'no read: ads_manager is the view name; reads upload_logs only',
     'app/Http/Controllers/PhoneWhitelistController.php::index' => 'no read: macro_output is the view name; the data comes from the JSON endpoints',
     'app/Http/Controllers/PsidCoverageController.php::adNames' => 'by row: the ad ids of the orders shown for one page, checked by orders (Company::ensurePage)',
-    'app/Http/Controllers/PsidCoverageController.php::ordersQuery' => 'by row: the orders of one page, checked by orders (Company::ensurePage)',
     'app/Http/Controllers/SummaryOverallController.php::columns' => 'no read: reads the column names of macro_output, from_jnts and cogs (schema only, cached per driver)',
     'app/Http/Controllers/SupplyFinanceController.php::balanceMap' => 'by row: sums per supplier id; only the company\'s suppliers (Supplier scope) are read back',
     'app/Http/Controllers/SupplyFinanceController.php::deleteOrder' => 'company model: SupplyOrder findOrFail (another company\'s id is 404)',
@@ -217,7 +216,6 @@ return [
     'app/Jobs/SendOnBotcake.php::__construct' => 'no read: chatbot_connection is the queue connection name',
     'app/Jobs/SyncJntOrderQueryByDate.php::handle' => 'by row: the run by id; shipments through baseQuery (company filtered)',
     'app/Services/AdDeliveryStatus.php::adMap' => 'by row: ad ids come from statusGroups, the orders of the company pages',
-    'app/Services/AdDeliveryStatus.php::statusGroups' => 'by row: page keys come from forPages, which keeps the company pages',
     'app/Services/AstraEncoder.php::entries' => 'no read: jnt_address.txt is the shared address list file (resource path)',
     'app/Services/AstraEncoder.php::lineInput' => 'by row: the last encode of the row being processed (macro_output_id)',
     'app/Services/AstraEncoder.php::listCrc' => 'no read: checksum of the shared jnt_address.txt file',
@@ -521,4 +519,5 @@ return [
     'app/Services/Chatbot/BotcakeSendPool.php::takeNow' => 'by row: one message by id, run as the ticket\'s page company (TicketPool::asTicket); no list across companies',
     // Spec 368c-5: orders kept to the company by OrderPages::scope (macro_output_pages row, else Company::scope on PAGE).
     'app/Services/OrderEncode/OrderPages.php::create' => 'no read: creates one order and its macro_output_pages row (spec 368c-5)',
+    'app/Services/OrderEncode/OrderPages.php::whereSql' => 'no read: the SQL text of self::scope() on macro_output (the company filter of hand-built order statements, spec 368g)',
 ];

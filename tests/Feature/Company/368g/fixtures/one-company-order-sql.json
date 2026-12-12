@@ -115,7 +115,7 @@
             [
                 "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"item_name\", \"effective_date\", \"source\", \"old_item_value\", \"new_item_value\", \"page_name\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
-                    "u1.likha@example.test",
+                    "one.n@example.test",
                     "create",
                     "Item T",
                     "2026-12-01",
@@ -803,7 +803,7 @@
             [
                 "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"item_name\", \"effective_date\", \"source\", \"old_item_value\", \"new_item_value\", \"page_name\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
-                    "u2.likha@example.test",
+                    "one.r@example.test",
                     "create",
                     "Item T",
                     "2026-12-01",
