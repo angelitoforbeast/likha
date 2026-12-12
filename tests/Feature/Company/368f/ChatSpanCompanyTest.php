@@ -7,10 +7,10 @@ require_once __DIR__ . '/ChatCompanyTestCase.php';
 use App\Models\ChatMember;
 
 /**
- * Review 2 of 368e (major 3), from the reviewer's R2HuntTest: F1 applied. A conversation whose members are of more than
- * one company is the owner's: another company's CEO no longer oversees it (no reading it without being a member, no
- * removing people, not in their "All conversations" list), and reads it only as a member. One company: no change
- * (368f's OneCompanyChatSqlTest).
+ * Review 2 of 368e (major 3) made a conversation whose members span companies the owner's. Spec 368g G1 removed that
+ * rule: a conversation stays its creator's company whoever its members are, so another company's CEO keeps overseeing
+ * their own company's group after the owner adds people of the server's company to it. One company: no change (368f's
+ * OneCompanyChatSqlTest).
  */
 class ChatSpanCompanyTest extends ChatCompanyTestCase
 {
@@ -20,7 +20,7 @@ class ChatSpanCompanyTest extends ChatCompanyTestCase
         $this->twoCompanies();
     }
 
-    public function test_r2_a_group_spanning_companies_is_the_owner_s_not_overseen_by_another_company_s_ceo(): void
+    public function test_g1_a_group_with_members_of_two_companies_stays_its_creator_s_company(): void
     {
         $owner = $this->person('likha', 'CEO');
         $aStaff = $this->person('likha', 'Data Encoder', 'A staff');
@@ -29,30 +29,23 @@ class ChatSpanCompanyTest extends ChatCompanyTestCase
         $g = $this->group($bOic, [], 'B group');
         $own = $this->group($bOic, [], 'B only');
 
-        // Before it spans, it is B's: B's CEO oversees it.
         $this->actingAs($bCeo->fresh())->getJson('/chat/' . $g->id)->assertOk();
 
         $this->actingAs($owner)->postJson('/chat/' . $g->id . '/members', ['user_ids' => [$aStaff->id]])->assertSuccessful();
-        $this->message($g, $aStaff, 'A internal secret');
+        $this->message($g, $aStaff, 'A note in B group');
 
-        $this->actingAs($bCeo->fresh())->getJson('/chat/' . $g->id)->assertNotFound();
-        $this->actingAs($bCeo->fresh())->deleteJson('/chat/' . $g->id . '/members/' . $aStaff->id)->assertNotFound();
-        $this->actingAs($bCeo->fresh())->postJson('/chat/' . $g->id . '/join')->assertNotFound();
-        $this->assertNull(ChatMember::where('conversation_id', $g->id)->where('user_id', $aStaff->id)->value('left_at'));
-        $this->assertSame([$own->id], $this->listIds($bCeo->fresh()), "B's All conversations: its own group, not the spanning one");
+        // Still B's: B's CEO reads it, lists it and manages it.
+        $this->actingAs($bCeo->fresh())->getJson('/chat/' . $g->id)->assertOk()->assertSee('A note in B group');
+        $this->assertSame([$g->id, $own->id], $this->listIds($bCeo->fresh()));
+        $this->actingAs($bCeo->fresh())->deleteJson('/chat/' . $g->id . '/members/' . $aStaff->id)->assertSuccessful();
+        $this->assertNotNull(ChatMember::where('conversation_id', $g->id)->where('user_id', $aStaff->id)->value('left_at'));
 
         // A member reads it; the owner oversees it.
-        $this->actingAs($bOic->fresh())->getJson('/chat/' . $g->id)->assertOk()->assertSee('A internal secret');
-        $this->actingAs($owner->fresh())->getJson('/chat/' . $g->id)->assertOk()->assertSee('A internal secret');
-
-        // B's CEO added by the owner reads it as a member, and still manages nothing in it.
-        $this->actingAs($owner->fresh())->postJson('/chat/' . $g->id . '/members', ['user_ids' => [$bCeo->id]])->assertSuccessful();
-        $this->actingAs($bCeo->fresh())->getJson('/chat/' . $g->id)->assertOk()->assertSee('A internal secret');
-        $this->actingAs($bCeo->fresh())->deleteJson('/chat/' . $g->id . '/members/' . $aStaff->id)->assertForbidden();
-        $this->assertSame(ChatMember::MEMBER, ChatMember::where('conversation_id', $g->id)->where('user_id', $bCeo->id)->value('role'));
+        $this->actingAs($bOic->fresh())->getJson('/chat/' . $g->id)->assertOk()->assertSee('A note in B group');
+        $this->actingAs($owner->fresh())->getJson('/chat/' . $g->id)->assertOk()->assertSee('A note in B group');
     }
 
-    public function test_r2_a_person_who_left_still_makes_it_span(): void
+    public function test_g1_a_person_who_left_does_not_move_it(): void
     {
         $owner = $this->person('likha', 'CEO');
         $aStaff = $this->person('likha', 'Data Encoder', 'A staff');
@@ -63,6 +56,6 @@ class ChatSpanCompanyTest extends ChatCompanyTestCase
         $this->message($g, $aStaff, 'A said this before leaving');
         $this->actingAs($owner)->deleteJson('/chat/' . $g->id . '/members/' . $aStaff->id)->assertSuccessful();
 
-        $this->actingAs($bCeo->fresh())->getJson('/chat/' . $g->id)->assertNotFound();
+        $this->actingAs($bCeo->fresh())->getJson('/chat/' . $g->id)->assertOk()->assertSee('A said this before leaving');
     }
 }
