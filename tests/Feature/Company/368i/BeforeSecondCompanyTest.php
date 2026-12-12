@@ -287,9 +287,10 @@ class BeforeSecondCompanyTest extends SliceCTestCase
 
     // ---- I3: /summary/overall reads the range's order ids in batches ----
 
-    public function test_i3_summary_overall_reads_order_ids_in_batches_with_the_same_totals(): void
+    public function test_i3_summary_overall_walks_id_windows_of_the_range_with_the_same_totals(): void
     {
         foreach (['I2', 'I3', 'I4'] as $x) $this->order('Shop I', $x, 'incepxion');
+        foreach (['L2', 'L3'] as $x) $this->order('Shop L', $x); // likha's, at the end: incepxion's last window is empty
         $q = '/summary/overall/data?' . http_build_query(self::DAY + ['page_name' => 'all']);
         $this->actAs('incepxion');
         $answer = fn () => collect($this->getJson($q)->assertOk()->json('ads_daily'))->where('is_total', false)->pluck('orders', 'page')->all();
@@ -301,17 +302,23 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $sent = $this->sent(function () use ($answer, &$batched) {
             $batched = $answer();
         });
-        $this->assertSame($whole, $batched, 'the same totals in batches of 2');
-        $idReads = array_values(array_filter($sent, fn ($l) => str_starts_with(ltrim($l['query']), 'SELECT mo.id FROM macro_output mo')));
-        $this->assertCount(3, $idReads, '5 orders in batches of 2: 2 + 2 + 1');
+        $this->assertSame($whole, $batched, 'the same totals in windows of 2 ids');
+        $starts = fn (string $p) => array_values(array_filter($sent, fn ($l) => str_starts_with(ltrim($l['query']), $p)));
+        $bounds = $starts('SELECT MIN(mo.id)');
+        $this->assertCount(1, $bounds, "the range's first and last id are read once");
+        $this->assertStringNotContainsString(\App\Services\OrderEncode\OrderPages::TABLE, $bounds[0]['query'], 'from the date clause only');
+        $lo = (int) DB::table('macro_output')->min('id');
+        $hi = (int) DB::table('macro_output')->max('id');
+        $windows = [];
+        for ($a = $lo - 1; $a < $hi; $a += 2) $windows[] = [$a, $a + 2];
+        $idReads = $starts('SELECT mo.id FROM macro_output mo');
+        $this->assertSame($windows, array_map(fn ($l) => array_slice($l['bindings'], -2), $idReads), 'one read per window of 2 ids, in order');
         foreach ($idReads as $l) {
-            $this->assertStringContainsString('AND mo.id > ? ORDER BY mo.id LIMIT 2', $l['query'], 'never the whole range at once');
+            $this->assertStringContainsString('AND mo.id > ? AND mo.id <= ?', $l['query']);
+            $this->assertStringNotContainsString('LIMIT', $l['query'], 'no re-scan of the range per batch');
         }
-        $this->assertSame(0, $idReads[0]['bindings'][count($idReads[0]['bindings']) - 1], 'the first batch starts after id 0');
-        $inserts = array_filter($sent, fn ($l) => str_starts_with(ltrim($l['query']), 'INSERT INTO _mo_norm'));
-        $this->assertCount(3, $inserts, 'each batch is inserted as it is read');
+        $this->assertCount(count($windows) - 1, $starts('INSERT INTO _mo_norm'), "each window's ids inserted; the empty last window inserts nothing");
     }
-
     // ---- I4: tag-own --from-id note ----
 
     public function test_i4_tag_own_from_id_says_to_run_it_off_peak(): void
@@ -320,5 +327,163 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $this->assertStringContainsString('off-peak', $option);
         $doc = (string) (new \ReflectionMethod(\App\Support\CompanyOwnTags::class, 'foreignRowUpTo'))->getDocComment();
         $this->assertStringContainsString('off-peak', $doc);
+    }
+
+    // ---- Review fixes ----
+
+    /** daily_page_primary_item rows of 2026-12-01: the roster every company's page shares, counts of all companies. */
+    private function roster(): void
+    {
+        $alias = new \App\Services\ItemAliasResolver();
+        foreach ([['Shop L', 'Item L', 1], ['Shop I', 'Item I', 1], ['TELE 1', 'Item TL', 2], ['Shop X', 'Item X', 5]] as [$page, $item, $n]) {
+            DB::table('daily_page_primary_item')->insert(['ts_date' => '2026-12-01', 'page_label' => $page, 'page_key' => strtolower($page),
+                'primary_item' => $item, 'primary_item_key' => $alias->canonicalKey($item), 'primary_orders' => $n, 'total_orders_all' => $n,
+                'primary_mode_cod' => 100, 'second_item' => 'Other', 'second_orders' => 1, 'computed_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+        }
+    }
+
+    public function test_r1_item_summary_roster_keeps_the_view_s_pages_and_live_counts(): void
+    {
+        $this->roster();
+        $rows = function () {
+            $out = collect($this->getJson('/owner/private/item-summary?' . http_build_query(self::DAY + ['refresh' => 1]))->assertOk()->json('rows'))
+                ->pluck('orders', 'page_name')->all();
+            ksort($out);
+
+            return $out;
+        };
+
+        $this->actAs('incepxion');
+        // TELE 1's roster item (Item TL) is likha's: incepxion has none of it, so 0, not the stored 2.
+        $this->assertSame(['Shop I' => 1, 'TELE 1' => 0], $rows(), "another company's CEO: its own pages only");
+
+        $this->actAs('likha', 'Marketing - OIC');
+        $this->assertSame(['Shop L' => 1, 'TELE 1' => 1], $rows(), "the server company's staff: its own pages only");
+
+        $this->actAs('likha');
+        $this->assertSame(['Shop I' => 1, 'Shop L' => 1, 'Shop X' => 5, 'TELE 1' => 1], $rows(), 'the owner: every roster row, as before');
+    }
+
+    public function test_r1_breakdown_matrix_and_page_range_keep_the_view_s_pages(): void
+    {
+        $this->roster();
+        $matrix = function () {
+            $pages = $this->get('/owner/private/breakdown?' . http_build_query(self::DAY))->assertOk()->viewData('pages');
+            $out = [];
+            foreach ($pages as $p) $out[$p['page_key']] = $p['cells']['2026-12-01']['orders'] ?? null;
+            ksort($out);
+
+            return $out;
+        };
+        $range = fn (string $page) => $this->getJson('/owner/private/page-range-breakdown?' . http_build_query(self::DAY + ['page_key' => $page]))
+            ->assertOk()->json();
+
+        $this->actAs('incepxion');
+        $this->assertSame(['shop i' => 1, 'tele 1' => 0], $matrix(), "another company's CEO: its own pages, live counts only");
+        $shopL = $range('shop l');
+        $this->assertNull($shopL['anchor_item'], "likha's page: no roster for incepxion");
+        $this->assertFalse($shopL['rows'][0]['has_data']);
+        $this->assertSame(0, $shopL['rows'][0]['primary_orders']);
+        $tele = $range('tele 1')['rows'][0];
+        $this->assertTrue($tele['has_data'], 'TELE 1 has incepxion orders and ads');
+        $this->assertSame(0, $tele['primary_orders'], 'not the stored count of both companies');
+        $this->assertSame(1, $tele['total_orders'], "incepxion's own order that day");
+        $this->assertNull($tele['second_orders']);
+
+        $this->actAs('likha');
+        $this->assertSame(['shop i' => 1, 'shop l' => 1, 'shop x' => 5, 'tele 1' => 1], $matrix(), 'the owner: every roster row, as before');
+        $x = $range('shop x')['rows'][0];
+        $this->assertSame([true, 5, 5, 1], [$x['has_data'], $x['primary_orders'], $x['total_orders'], $x['second_orders']], 'stored counts, as before');
+    }
+
+    public function test_r2_data_cogs_are_read_through_the_company_table(): void
+    {
+        // data() stops on sqlite before its COGS read (MySQL temporary tables), so the read is checked in the source:
+        // the same Company::table() as itemSummary and daily (one company: DB::table() as before).
+        $m = new \ReflectionMethod(\App\Http\Controllers\OwnerPrivateController::class, 'data');
+        $src = implode('', array_slice(file($m->getFileName()), $m->getStartLine() - 1, $m->getEndLine() - $m->getStartLine() + 1));
+        $this->assertSame(1, preg_match('/\$cogsAll\s*=\s*([^;]+)->get\(\)/s', $src, $read), 'the COGS read of data()');
+        $this->assertStringContainsString('Company::table($cogsTable)', $read[1]);
+        $this->assertStringNotContainsString('DB::table($cogsTable)', $src);
+
+        foreach ([[11, null], [22, 'incepxion']] as [$cost, $host]) {
+            DB::table('cogs')->insert(['item_name' => 'Item I', 'date' => '2026-11-01', 'unit_cost' => $cost, 'host_scope' => $host]);
+        }
+        $this->assertSame([22.0], Company::runAs('incepxion', fn () => \App\Support\Company::table('cogs')->pluck('unit_cost')->map(fn ($v) => (float) $v)->all()));
+        $this->assertSame([11.0], \App\Support\Company::table('cogs')->pluck('unit_cost')->map(fn ($v) => (float) $v)->all());
+    }
+    public function test_r3_campaign_expand_follows_the_ad_rows_company(): void
+    {
+        $camp = ['Shop L' => [null, 'L'], 'Shop I' => ['incepxion', 'I'], 'TELE 1' => [null, 'TL']];
+        foreach (DB::table('ads_manager_reports')->orderBy('id')->get() as $r) {
+            $x = $r->page_name === 'TELE 1' && $r->host_scope === 'incepxion' ? 'TI' : $camp[$r->page_name][1];
+            DB::table('ads_manager_reports')->where('id', $r->id)->update(['campaign_id' => 'c' . $x, 'campaign_name' => 'Camp ' . $x,
+                'ad_set_id' => 's' . $x, 'ad_set_name' => 'Set ' . $x, 'campaign_delivery' => 'active', 'ad_set_delivery' => 'active']);
+        }
+        $data = fn (array $q = []) => collect($this->getJson('/ads_manager/campaigns/data?' . http_build_query(self::DAY + ['level' => 'campaigns'] + $q))
+            ->assertOk()->json('rows'))->pluck('spend', 'campaign_name')->map(fn ($v) => (float) $v)->sortKeys()->all();
+        $batch = fn () => collect($this->postJson('/ads_manager/campaigns/batch-data', ['end_date' => '2026-12-01',
+            'pages' => [['name' => 'TELE 1', 'start_date' => '2026-12-01']]])->assertOk()->json('by_page.TELE 1.rows'))
+            ->pluck('spend', 'campaign_name')->map(fn ($v) => (float) $v)->sortKeys()->all();
+
+        $this->actAs('likha', 'Marketing');
+        $this->assertSame(['Camp L' => 50.0, 'Camp TL' => 20.0], $data(), "the server company's staff: rows with no company (the server's)");
+        $this->assertSame(['Camp TL' => 20.0], $data(['page_name' => 'TELE 1']));
+        $this->assertSame(['Camp TL' => 20.0], $batch(), "TELE 1's expand: not incepxion's campaign");
+
+        $this->actAs('incepxion');
+        $this->assertSame(['Camp I' => 70.0, 'Camp TI' => 30.0], $data(), "another company's CEO: its own rows");
+        $this->assertSame(['Camp TI' => 30.0], $batch());
+
+        $this->actAs('likha');
+        $this->assertSame(['Camp I' => 70.0, 'Camp L' => 50.0, 'Camp TI' => 30.0, 'Camp TL' => 20.0], $data(), 'the owner: every company');
+        $this->assertSame(['Camp TI' => 30.0, 'Camp TL' => 20.0], $batch());
+    }
+
+    public function test_r4_activating_a_company_renews_the_day_entries_kept_with_one_company(): void
+    {
+        // One company on the server (no page or user of another company yet), without the shared TELE 1 name (the
+        // activation refuses it, spec 368g G3).
+        $ti = DB::table('macro_output')->where('waybill', 'WTI')->value('id');
+        DB::table(\App\Services\OrderEncode\OrderPages::TABLE)->where('macro_output_id', $ti)->delete();
+        DB::table('macro_output')->where('id', $ti)->delete();
+        DB::table('page_settings')->where('provider', Company::PROVIDER)->where('key', Company::KEY)->where('value', 'incepxion')->delete();
+        DB::table('app_settings')->where('key', 'like', Company::USER_PREFIX . '%')->where('value', 'incepxion')->delete();
+        \Tests\Feature\Company\ActiveCompanies::onlyDefault();
+        $this->assertTrue(Company::single());
+        $q = '/owner/private/item-summary?' . http_build_query(self::DAY);
+        $pages = fn () => array_values(array_unique(array_column(Cache::get('owner_private:day:v1:orders:2026-12-01')['rows'] ?? [], 0)));
+
+        $this->actAs('likha', 'Marketing');
+        $this->getJson($q)->assertOk();
+        $this->assertEqualsCanonicalizing(['shop l', 'shop i', 'tele 1'], $pages(), 'one company: every order is the server\'s');
+
+        Artisan::call('company:tag-own');
+        $this->assertSame(0, Artisan::call('company:activate', ['company' => 'incepxion']), Artisan::output());
+        $this->pageOf('Shop I', 'incepxion');
+        $this->assertFalse(Company::single());
+
+        $this->actAs('likha', 'Marketing', false); // the same cache: the entry kept with one company is not reused
+        $this->getJson($q)->assertOk();
+        $this->assertEqualsCanonicalizing(['shop l', 'tele 1'], $pages(), "the server company's staff: its own orders after the activation");
+    }
+
+    public function test_r6_warm_goes_on_to_the_other_views_when_one_fails(): void
+    {
+        config(['owner_private.inline_seconds' => 0]);
+        $q = '/owner/private/item-summary?' . http_build_query(self::DAY + ['async' => 1]);
+        $this->actAs('likha');
+        $this->getJson($q)->assertStatus(202);
+        $this->actAs('incepxion', 'CEO', false);
+        $this->getJson($q)->assertStatus(202);
+        // likha's own view (first in the order) has a range that fails to read.
+        Cache::forever('owner_private:days:wanted', ['broken' => ['need' => ['orders' => 'not a list of days'], 'at' => now()->timestamp]]);
+
+        $code = Artisan::call('owner-private:warm');
+
+        $this->assertSame(0, $code, Artisan::output());
+        $this->assertStringContainsString('failed', Artisan::output(), "likha's failure is reported");
+        $this->assertIsArray(Cache::get('owner_private:day:v1:incepxion:orders:2026-12-01'), "incepxion's range is still read");
+        $this->assertIsArray(Cache::get('owner_private:day:v1:*:orders:2026-12-01'), "the owner's range is still read");
     }
 }
