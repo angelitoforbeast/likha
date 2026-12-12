@@ -33,6 +33,8 @@ class OneCompanySqlTest extends SliceCTestCase
     public function test_368i_one_company_every_changed_screen_sends_the_base_sql_and_cache_keys(): void
     {
         $this->mysqlFunctions();
+        // As the fixture's process: /summary/overall's column names not yet known (kept per process, then cached).
+        (new \ReflectionProperty(\App\Http\Controllers\SummaryOverallController::class, 'columnsByDriver'))->setValue(null, []);
         $out = [];
         foreach ([false, true] as $rows) {
             Carbon::setTestNow(Carbon::parse('2026-12-02 12:00:00', 'Asia/Manila'));

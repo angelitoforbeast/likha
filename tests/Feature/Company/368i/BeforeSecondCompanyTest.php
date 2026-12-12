@@ -244,10 +244,13 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $daily = '/owner/private/daily/data?' . http_build_query(self::DAY);
         $matrix = '/owner/private/breakdown?' . http_build_query(self::DAY);
         $range = '/owner/private/page-range-breakdown?' . http_build_query(self::DAY + ['page_key' => 'tele 1']);
-        $spend = fn () => [
+        // Daily data is the CEO's only (checkCEOAccess): left out for the staff.
+        $spend = fn (bool $ceo = true) => [
             'data' => $this->sums($this->readRows(fn () => $this->getJson($data), 'ads_manager_reports', 'adspent'), 'page_key', 'adspent'),
-            'daily' => $this->sums($this->readRows(fn () => $this->getJson($daily), 'ads_manager_reports', 'adspent', 'page_key'), 'page_key', 'adspent'),
-            'daily_total' => $this->sums($this->readRows(fn () => $this->getJson($daily), 'ads_manager_reports', 'messages'), 'd', 'adspent'),
+            ...($ceo ? [
+                'daily' => $this->sums($this->readRows(fn () => $this->getJson($daily), 'ads_manager_reports', 'adspent', 'page_key'), 'page_key', 'adspent'),
+                'daily_total' => $this->sums($this->readRows(fn () => $this->getJson($daily), 'ads_manager_reports', 'messages'), 'd', 'adspent'),
+            ] : []),
             'matrix' => $this->sums($this->readRows(fn () => $this->get($matrix), 'ads_manager_reports', 'AS pg'), 'pg', 'spent'),
             'range' => $this->sums($this->readRows(fn () => $this->getJson($range), 'ads_manager_reports', 'spent'), 'd', 'spent'),
             'picker' => array_column($this->readRows(fn () => $this->get('/owner/private'), 'ads_manager_reports', 'distinct'), 'page_name'),
@@ -266,12 +269,10 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $this->actAs('likha', 'Marketing - OIC');
         $this->assertSame([
             'data' => ['shop l' => 50.0, 'tele 1' => 20.0],
-            'daily' => ['shop l' => 50.0, 'tele 1' => 20.0],
-            'daily_total' => ['2026-12-01' => 70.0],
             'matrix' => ['shop l' => 50.0, 'tele 1' => 20.0],
             'range' => ['2026-12-01' => 20.0],
             'picker' => ['Shop L', 'TELE 1'],
-        ], $spend(), "the server company's staff: its own (rows with no company are the server's)");
+        ], $spend(false), "the server company's staff: its own (rows with no company are the server's)");
 
         $this->actAs('likha');
         $this->assertSame([
