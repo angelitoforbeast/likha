@@ -95,7 +95,7 @@ class AdPagesUploadTest extends MetaAdsTestCase
         ], $rows, 'every row is saved, as the default company (NULL)');
         $this->assertSame(0, (int) $log->error_rows);
         $this->assertSame([
-            ['page_id' => null, 'page_name' => AdPages::NO_PAGE_ID_NAME, 'rows' => 1, 'ads' => 1], // spec 373: with its ad count
+            ['page_id' => null, 'page_name' => AdPages::NO_PAGE_ID_NAME, 'rows' => 1, 'ads' => 1, 'not_asked' => true], // spec 373: its ad count; no Meta connection, so not asked
             ['page_id' => 'p9', 'page_name' => 'Other Page', 'rows' => 2],
         ], $log->protected_details['missing_pages']);
         // The creative and the catalog row of each ad carry its page id.
@@ -144,7 +144,7 @@ class AdPagesUploadTest extends MetaAdsTestCase
         // Spec 373: "add it in page settings" only for the page id; the row without one has its own line.
         $this->assertStringContainsString('Page not in your page list: add it in page settings (1)', $html);
         $this->assertStringContainsString('page p9 · saved as "Other Page": 2 rows', $html);
-        $this->assertStringContainsString('No page id in the file or from Meta: 1 ad, 1 row (saved under: ' . AdPages::NO_PAGE_ID_NAME . ')', $html);
+        $this->assertStringContainsString(AdPages::NOT_ASKED . ': 1 ad, 1 row (saved under: ' . AdPages::NO_PAGE_ID_NAME . ')', $html); // no Meta connection
         $json = $this->actingAs($user)->getJson('/ads_manager/report/status')->assertOk()->json('logs');
         $this->assertSame(2, $json[0]['missing_pages']);
     }

@@ -29,6 +29,12 @@ class AdPages
     /** Spec 373: the run-log line of the ads that have no page id (not stored, and Meta gave none). */
     public const NO_PAGE_ID = 'No page id from Meta';
 
+    /**
+     * Spec 373 review: the line of the ads Meta was not asked about (no connection, over API_MAX, not an ad id) or whose
+     * lookup failed (expired token, rate limit, server error): their page id is unknown, not missing.
+     */
+    public const NOT_ASKED = 'Meta lookup failed or not asked';
+
     /** The page_name of a row whose page id is known but not in the page list, and that no earlier row names. */
     public const PLACEHOLDER = 'Page %s';
 
@@ -57,6 +63,12 @@ class AdPages
     private array $known = [];
 
     private int $asked = 0;
+
+    /** @var array<string, true> ad ids whose Meta lookup failed in this run: not asked again, not taken as "none" */
+    private array $failed = [];
+
+    /** @var array<string, true> tokens that answered expired, rate limited or blocked: not used again in this run */
+    private array $deadTokens = [];
 
     /** @var array{all: list<string>, accounts: array<string, list<string>>}|null the company's Meta tokens, read once */
     private ?array $tokens = null;
@@ -144,12 +156,15 @@ class AdPages
         }
         unset($need['']);
         if ($need) $this->lookUp(array_map('strval', array_keys($need)), $co, array_filter($need, fn ($a) => $a !== null));
+        $notAsked = [];
         foreach ($rows as $i => $r) {
             $ad = (string) ($r['ad_id'] ?? '');
-            if ($r['page_id'] === null && ($this->known[$ad] ?? false) !== false) $rows[$i]['page_id'] = $this->known[$ad];
+            if ($r['page_id'] !== null || $ad === '') continue;
+            if (!array_key_exists($ad, $this->known)) $notAsked[$ad] = true; // spec 373 review: unknown, not "none"
+            elseif ($this->known[$ad] !== false) $rows[$i]['page_id'] = $this->known[$ad];
         }
 
-        return self::name($rows, $co);
+        return self::name($rows, $co, $notAsked);
     }
 
     /**
@@ -158,9 +173,10 @@ class AdPages
      * not another company's page name), otherwise the placeholder. Rows keep their page_id (cleaned).
      * @return array{0: list<array>, 1: array<string, array{page_id: ?string, page_name: string, rows: int, ads?: array<string, true>}>}
      *         the rows, and the pages not in the page list: by page id, and (spec 373) the rows without a page id by the
-     *         name they were saved under ("\0<name>"), with their ad ids
+     *         name they were saved under ("\0<name>"), with their ad ids; those of the ads in $notAsked (resolve(): Meta not
+     *         asked, or its lookup failed) apart ("\1<name>", not_asked: true)
      */
-    public static function name(array $rows, ?string $co = null): array
+    public static function name(array $rows, ?string $co = null, array $notAsked = []): array
     {
         $co ??= Company::current();
         $list = self::pageList($co);
@@ -190,8 +206,10 @@ class AdPages
                 ?? ($file !== '' ? $file : ($page === null ? self::NO_PAGE_ID_NAME : sprintf(self::PLACEHOLDER, $page)));
             $rows[$i]['page_name'] = mb_substr($name, 0, 255);
             // Spec 373: a row without a page id is listed under the name it was saved under, never pooled with others.
-            $key = $page ?? "\0" . $rows[$i]['page_name'];
-            $missing[$key] ??= ['page_id' => $page, 'page_name' => $rows[$i]['page_name'], 'rows' => 0] + ($page === null ? ['ads' => []] : []);
+            $unknown = $page === null && isset($notAsked[(string) ($r['ad_id'] ?? '')]);
+            $key = $page ?? ($unknown ? "\1" : "\0") . $rows[$i]['page_name'];
+            $missing[$key] ??= ['page_id' => $page, 'page_name' => $rows[$i]['page_name'], 'rows' => 0]
+                + ($page === null ? ['ads' => []] : []) + ($unknown ? ['not_asked' => true] : []);
             $missing[$key]['rows']++;
             if ($page === null) $missing[$key]['ads'][(string) ($r['ad_id'] ?? '')] = true;
         }
@@ -203,7 +221,8 @@ class AdPages
     public static function addMissing(array $into, array $more): array
     {
         foreach ($more as $key => $m) {
-            $into[$key] ??= ['page_id' => $m['page_id'], 'page_name' => $m['page_name'], 'rows' => 0] + (array_key_exists('ads', $m) ? ['ads' => []] : []);
+            $into[$key] ??= ['page_id' => $m['page_id'], 'page_name' => $m['page_name'], 'rows' => 0] + (array_key_exists('ads', $m) ? ['ads' => []] : [])
+                + (!empty($m['not_asked']) ? ['not_asked' => true] : []);
             $into[$key]['rows'] += $m['rows'];
             if (is_array($m['ads'] ?? null)) $into[$key]['ads'] = (array) ($into[$key]['ads'] ?? []) + $m['ads'];
         }
@@ -220,20 +239,23 @@ class AdPages
     /**
      * Spec 373: one line per page id not in the page list ("Page not in your page list: add it in page settings: page 8
      * (saved as "…"), 3 rows"), then one line for the ads without a page id with the names their rows were saved under
-     * ("No page id from Meta: 3 ads, 12 rows (saved under: A, B)"). @return list<string>
+     * ("No page id from Meta: 3 ads, 12 rows (saved under: A, B)"), then (review) one line for the ads Meta was not asked
+     * about or whose lookup failed ("Meta lookup failed or not asked: …"). @return list<string>
      */
     public static function lines(array $missing, string $noPageId = self::NO_PAGE_ID): array
     {
         $out = [];
-        $none = [];
+        $none = $unknown = [];
         foreach ($missing as $m) {
             if ($m['page_id'] === null) {
-                $none[] = $m;
+                if (!empty($m['not_asked'])) $unknown[] = $m;
+                else $none[] = $m;
                 continue;
             }
             $out[] = self::MISSING . ': page ' . $m['page_id'] . ' (saved as "' . $m['page_name'] . '"), ' . self::count((int) $m['rows'], 'row');
         }
         if ($none) $out[] = self::noPageIdLine($none, $noPageId);
+        if ($unknown) $out[] = self::noPageIdLine($unknown, self::NOT_ASKED);
 
         return $out;
     }
@@ -421,7 +443,9 @@ class AdPages
             }
         }
 
-        $left = array_values(array_filter($adIds, fn ($a) => !isset($this->known[$a]) && preg_match('/^\d+$/D', (string) $a)));
+        // Spec 373 review: an ad whose lookup failed earlier in this run is not asked again (no storm on a rate limit);
+        // an ad left out here (over API_MAX, no connection) stays out of $known: unknown, not "none".
+        $left = array_values(array_filter($adIds, fn ($a) => !isset($this->known[$a]) && !isset($this->failed[$a]) && preg_match('/^\d+$/D', (string) $a)));
         $left = array_slice($left, 0, max(0, self::API_MAX - $this->asked));
         if (!$left || !$this->graph || !$this->connections) return;
         $tokens = $this->tokens ??= Company::as($co, fn () => $this->companyTokens());
@@ -434,34 +458,46 @@ class AdPages
             $groups[$acc !== null && isset($tokens['accounts'][$acc]) ? $acc : ''][] = $ad;
         }
         foreach ($groups as $acc => $ads) {
-            foreach (array_chunk($ads, 50) as $chunk) {
+            foreach (array_chunk($ads, 50) as $batch) {
+                $answered = []; // ads Meta answered for (with or without a page)
                 foreach ($acc === '' ? $tokens['all'] : $tokens['accounts'][$acc] as $token) {
-                    $chunk = array_values(array_filter($chunk, fn ($a) => !isset($this->known[$a])));
+                    if (isset($this->deadTokens[$token])) continue;
+                    $chunk = array_values(array_filter($batch, fn ($a) => !isset($this->known[$a])));
                     if (!$chunk) break;
                     try {
                         $res = $this->graph->get('', ['ids' => implode(',', $chunk), 'fields' => self::API_FIELDS], $token, true, 1, 30);
                     } catch (Throwable $e) {
                         Log::info('[AdPages] Meta lookup failed: ' . Graph::clean($e->getMessage()));
+                        // An expired, rate-limited or blocked token answers the same for the rest of the run.
+                        if ($e instanceof GraphException && ($e->tokenExpired() || $e->rateLimited() || $e->blocked())) $this->deadTokens[$token] = true;
                         continue; // another connection may read these ads
                     }
                     foreach ($chunk as $ad) {
-                        $page = isset($res[$ad]) && is_array($res[$ad]) ? self::clean(Insights::pageId($res[$ad])) : null;
+                        if (!isset($res[$ad]) || !is_array($res[$ad])) continue;
+                        $answered[$ad] = true;
+                        $page = self::clean(Insights::pageId($res[$ad]));
                         if ($page !== null) $this->known[$ad] = $page;
                     }
                 }
-                foreach ($chunk as $ad) $this->known[$ad] ??= false;
+                foreach ($batch as $ad) {
+                    if (isset($this->known[$ad])) continue;
+                    if (isset($answered[$ad])) $this->known[$ad] = false; // Meta answered: the ad has no page id
+                    else $this->failed[$ad] = true;                         // every try failed: unknown
+                }
             }
         }
     }
 
     /**
      * The Meta tokens of the current company's connections: all of them, and per ad account those of the connections
-     * that list it. @return array{all: list<string>, accounts: array<string, list<string>>}
+     * that list it. An expired connection is left out, as the sync leaves it out (review).
+     * @return array{all: list<string>, accounts: array<string, list<string>>}
      */
     private function companyTokens(): array
     {
         $all = $accounts = [];
         foreach ($this->connections->all() as $c) {
+            if (($c['status'] ?? 'ok') === 'expired') continue;
             $t = $this->connections->token($c);
             if ($t === null || $t === '') continue;
             $all[] = $t;

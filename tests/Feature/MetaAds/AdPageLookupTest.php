@@ -313,7 +313,8 @@ class AdPageLookupTest extends MetaAdsTestCase
         $this->assertSame('done', $log->status);
         $this->assertSame(2, DB::table('ads_manager_reports')->count(), 'every row is saved');
         $this->assertSame(30.0, (float) DB::table('ads_manager_reports')->sum('amount_spent_php'));
-        $this->assertSame(AdPages::NOT_ASKED . ': 1 ad, 1 row (saved under: ' . AdPages::NO_PAGE_ID_NAME . ')', $log->error_message);
+        // Two days, one ad: its row is written (and counted) once per day.
+        $this->assertSame(AdPages::NOT_ASKED . ': 1 ad, 2 rows (saved under: ' . AdPages::NO_PAGE_ID_NAME . ')', $log->error_message);
         $this->assertStringNotContainsString(AdPages::NO_PAGE_ID, (string) $log->error_message);
         $this->assertCount(1, $this->lookups, 'a failed ad is not asked again in the same run');
     }
