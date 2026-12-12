@@ -31,14 +31,6 @@
                 ]
             ],
             [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
-                []
-            ],
-            [
                 "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
                 [
                     "2026-12-02 12:00:00",
@@ -93,26 +85,6 @@
                 ]
             ],
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'page_item_settings_log' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_item_settings_log', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_item_settings_log'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_item_settings_log', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_item_settings_log'",
-                []
-            ],
-            [
                 "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"item_name\", \"effective_date\", \"source\", \"old_item_value\", \"new_item_value\", \"page_name\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     "one.n@example.test",
@@ -126,10 +98,6 @@
                     "2026-12-02 12:00:00",
                     "2026-12-02 12:00:00"
                 ]
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
-                []
             ],
             [
                 "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
@@ -158,14 +126,6 @@
         ],
         "nav_sender": [
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'page_sender_mappings' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
                 "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_sender_mappings\" where \"page_sender_mappings\".\"PAGE\" = \"macro_output\".\"PAGE\")",
                 [
                     ""
@@ -173,14 +133,6 @@
             ]
         ],
         "nav_items": [
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'item_type_mappings' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
             [
                 "select count(distinct \"ITEM_NAME\") as aggregate from \"macro_output\" where \"ITEM_NAME\" is not null and \"ITEM_NAME\" != ? and not exists (select 1 from \"item_type_mappings\" where \"item_type_mappings\".\"item_name\" = \"macro_output\".\"ITEM_NAME\")",
                 [
@@ -190,14 +142,6 @@
         ],
         "nav_jnt_account": [
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'page_jnt_mappings' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
                 "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_jnt_mappings\" where \"page_jnt_mappings\".\"page\" = \"macro_output\".\"PAGE\")",
                 [
                     ""
@@ -205,30 +149,6 @@
             ]
         ],
         "hourly_orders": [
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
             [
                 "select \"PAGE\" as \"pg\", \"TIMESTAMP\" as \"ts\", \"ts_date\" from \"macro_output\" where \"ts_date\" between ? and ?",
                 [
@@ -292,26 +212,6 @@
         ],
         "expected_item": [
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
                 "select \"PAGE\" AS page, \"ITEM_NAME\" AS item, \"COD\" AS cod, COUNT(*) AS c, MAX(ts_date) AS last from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null and \"ITEM_NAME\" is not null group by \"PAGE\", \"ITEM_NAME\", \"COD\"",
                 [
                     "2026-11-30"
@@ -319,10 +219,6 @@
             ]
         ],
         "problems_selling": [
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
             [
                 "select \"PAGE\" AS page from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null group by \"PAGE\"",
                 [
@@ -357,14 +253,6 @@
                 ]
             ],
             [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('botcake_psids', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'botcake_psids'",
-                []
-            ],
-            [
                 "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
                 [
                     "TELE 1",
@@ -396,10 +284,6 @@
         ],
         "chatbot_deliveries": [
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
                 "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
                 [
                     "botcake",
@@ -420,10 +304,6 @@
                 [
                     "WT"
                 ]
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'jnt_latest_scans' and type = 'table') as \"exists\"",
-                []
             ],
             [
                 "select \"waybill\" from \"jnt_latest_scans\" where \"waybill\" in (?)",
@@ -489,46 +369,6 @@
         ],
         "summary_days_orders": [
             [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
                 "select \n                DATE(mo.ts_date) AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders,\n                MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS max_cod,\n                MIN(CASE WHEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) > 0 THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) ELSE NULL END) AS min_cod\n             from \"macro_output\" as \"mo\" where (\"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? and DATE(mo.ts_date) BETWEEN ? AND ?) and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
                 [
                     "2026-12-01",
@@ -571,30 +411,6 @@
                 ]
             ],
             [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('from_jnts', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'from_jnts'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('cogs', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'cogs'",
-                []
-            ],
-            [
                 "select LOWER(TRIM(COALESCE(page_name,''))) AS page_key, MIN(TRIM(COALESCE(page_name,''))) AS page_label, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent from \"ads_manager_reports\" where \"day\" between ? and ? group by LOWER(TRIM(COALESCE(page_name,''))) having SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) > 0 order by \"page_key\" asc",
                 [
                     "2026-12-01",
@@ -618,10 +434,6 @@
             ],
             [
                 "\n            CREATE TEMPORARY TABLE _jnt_agg  AS\n            SELECT\n                j.waybill_number AS wb,\n                MAX(CASE WHEN (j.status LIKE 'Delivered%') THEN 1 ELSE 0 END) AS is_delivered,\n                MAX(CASE WHEN (j.status LIKE 'Returned%') THEN 1 ELSE 0 END) AS is_returned,\n                MAX(CASE WHEN (j.status LIKE 'For Return%')  THEN 1 ELSE 0 END) AS is_for_return,\n                MAX(CASE\n                    WHEN (j.status LIKE 'Delivered%') THEN 0\n                    WHEN (j.status LIKE 'Returned%') THEN 0\n                    WHEN (j.status LIKE 'For Return%')  THEN 0\n                    ELSE 1\n                END) AS is_in_transit,\n                MIN(COALESCE(j.`submission_time`, j.created_at)) AS min_submit_ts,\n                COALESCE(MAX(CAST(j.total_shipping_cost AS DECIMAL(18,2))), 0) AS actual_shipping_cost\n            FROM from_jnts j\n            WHERE j.waybill_number IN (\n                SELECT wb FROM _mo_norm WHERE wb IS NOT NULL AND wb != ''\n            )\n            GROUP BY j.waybill_number\n        ",
-                []
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'cogs_ceo' and type = 'table') as \"exists\"",
                 []
             ],
             [
@@ -663,10 +475,6 @@
                 ]
             ],
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
                 "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
                 [
                     "site",
@@ -676,10 +484,6 @@
             ],
             [
                 "select distinct \"page_name\" from \"page_settings\"",
-                []
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
                 []
             ],
             [
@@ -717,14 +521,6 @@
                     "Item T2",
                     "2026-12-31"
                 ]
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
-                []
             ],
             [
                 "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
@@ -781,26 +577,6 @@
                 ]
             ],
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'page_item_settings_log' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_item_settings_log', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_item_settings_log'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_item_settings_log', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_item_settings_log'",
-                []
-            ],
-            [
                 "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"item_name\", \"effective_date\", \"source\", \"old_item_value\", \"new_item_value\", \"page_name\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     "one.r@example.test",
@@ -814,10 +590,6 @@
                     "2026-12-02 12:00:00",
                     "2026-12-02 12:00:00"
                 ]
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
-                []
             ],
             [
                 "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
@@ -846,14 +618,6 @@
         ],
         "nav_sender": [
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'page_sender_mappings' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
                 "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_sender_mappings\" where \"page_sender_mappings\".\"PAGE\" = \"macro_output\".\"PAGE\")",
                 [
                     ""
@@ -861,14 +625,6 @@
             ]
         ],
         "nav_items": [
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'item_type_mappings' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
             [
                 "select count(distinct \"ITEM_NAME\") as aggregate from \"macro_output\" where \"ITEM_NAME\" is not null and \"ITEM_NAME\" != ? and not exists (select 1 from \"item_type_mappings\" where \"item_type_mappings\".\"item_name\" = \"macro_output\".\"ITEM_NAME\")",
                 [
@@ -878,14 +634,6 @@
         ],
         "nav_jnt_account": [
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'page_jnt_mappings' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
                 "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_jnt_mappings\" where \"page_jnt_mappings\".\"page\" = \"macro_output\".\"PAGE\")",
                 [
                     ""
@@ -893,30 +641,6 @@
             ]
         ],
         "hourly_orders": [
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
             [
                 "select \"PAGE\" as \"pg\", \"TIMESTAMP\" as \"ts\", \"ts_date\" from \"macro_output\" where \"ts_date\" between ? and ?",
                 [
@@ -980,26 +704,6 @@
         ],
         "expected_item": [
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
                 "select \"PAGE\" AS page, \"ITEM_NAME\" AS item, \"COD\" AS cod, COUNT(*) AS c, MAX(ts_date) AS last from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null and \"ITEM_NAME\" is not null group by \"PAGE\", \"ITEM_NAME\", \"COD\"",
                 [
                     "2026-11-30"
@@ -1007,10 +711,6 @@
             ]
         ],
         "problems_selling": [
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
             [
                 "select \"PAGE\" AS page from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null group by \"PAGE\"",
                 [
@@ -1076,10 +776,6 @@
         ],
         "chatbot_deliveries": [
             [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
-                []
-            ],
-            [
                 "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
                 [
                     "botcake",
@@ -1100,10 +796,6 @@
                 [
                     "WT"
                 ]
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'jnt_latest_scans' and type = 'table') as \"exists\"",
-                []
             ],
             [
                 "select \"waybill\" from \"jnt_latest_scans\" where \"waybill\" in (?)",
@@ -1169,46 +861,6 @@
         ],
         "summary_days_orders": [
             [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
-                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
-                []
-            ],
-            [
-                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
-                []
-            ],
-            [
                 "select \n                DATE(mo.ts_date) AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders,\n                MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS max_cod,\n                MIN(CASE WHEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) > 0 THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) ELSE NULL END) AS min_cod\n             from \"macro_output\" as \"mo\" where (\"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? and DATE(mo.ts_date) BETWEEN ? AND ?) and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
                 [
                     "2026-12-01",
@@ -1267,10 +919,6 @@
             ],
             [
                 "\n            CREATE TEMPORARY TABLE _jnt_agg  AS\n            SELECT\n                j.waybill_number AS wb,\n                MAX(CASE WHEN (j.status LIKE 'Delivered%') THEN 1 ELSE 0 END) AS is_delivered,\n                MAX(CASE WHEN (j.status LIKE 'Returned%') THEN 1 ELSE 0 END) AS is_returned,\n                MAX(CASE WHEN (j.status LIKE 'For Return%')  THEN 1 ELSE 0 END) AS is_for_return,\n                MAX(CASE\n                    WHEN (j.status LIKE 'Delivered%') THEN 0\n                    WHEN (j.status LIKE 'Returned%') THEN 0\n                    WHEN (j.status LIKE 'For Return%')  THEN 0\n                    ELSE 1\n                END) AS is_in_transit,\n                MIN(COALESCE(j.`submission_time`, j.created_at)) AS min_submit_ts,\n                COALESCE(MAX(CAST(j.total_shipping_cost AS DECIMAL(18,2))), 0) AS actual_shipping_cost\n            FROM from_jnts j\n            WHERE j.waybill_number IN (\n                SELECT wb FROM _mo_norm WHERE wb IS NOT NULL AND wb != ''\n            )\n            GROUP BY j.waybill_number\n        ",
-                []
-            ],
-            [
-                "select exists (select 1 from \"main\".sqlite_master where name = 'cogs_ceo' and type = 'table') as \"exists\"",
                 []
             ],
             [

@@ -132,7 +132,10 @@ class OneCompanyOrderSqlTest extends SliceCTestCase
             } finally {
                 DB::disableQueryLog();
             }
-            $out[$name] = array_map(fn ($l) => [$l['query'], array_map(fn ($b) => is_object($b) ? (string) $b : $b, $l['bindings'])], DB::getQueryLog());
+            // Schema reads (hasColumn, hasTable) are left out: some classes keep them per process, so they depend on the tests run
+            // before this one, not on the code.
+            $log = array_values(array_filter(DB::getQueryLog(), fn ($l) => !preg_match('/pragma_table_xinfo|sqlite_master/', $l['query'])));
+            $out[$name] = array_map(fn ($l) => [$l['query'], array_map(fn ($b) => is_object($b) ? (string) $b : $b, $l['bindings'])], $log);
         }
 
         return $out;
