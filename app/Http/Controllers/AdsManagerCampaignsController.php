@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\Company;
+use App\Support\CompanyView;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -867,7 +868,7 @@ class AdsManagerCampaignsController extends Controller
         // kailanman ang pinakahuling araw: ligtas silang laktawan.
         $ids = empty($groups)
             ? ['campaign_id' => [], 'ad_set_id' => []]
-            : self::idsIn(DB::table('ads_manager_reports')->where($pageFilter), ['campaign_id', 'ad_set_id']);
+            : self::idsIn($this->scopeAds(DB::table('ads_manager_reports'))->where($pageFilter), ['campaign_id', 'ad_set_id']);
         $statusSince = self::earliestDay(array_column($groups, 'start'));
 
         $latestCampaignDay = self::onlyLatestCandidates(DB::table('ads_manager_reports'), 'campaign_id', $ids['campaign_id'], $statusSince)
@@ -931,6 +932,7 @@ class AdsManagerCampaignsController extends Controller
                 $j->on('ads_manager_reports.ad_set_id', '=', 'asls.ad_set_id');
             })
             ->where($pageFilter)
+            ->where(fn ($q) => $this->scopeAds($q)) // spec 368i review (Q4): the viewer's ad rows
             ->selectRaw('
                 ads_manager_reports.page_name,
                 ads_manager_reports.campaign_id,
@@ -979,7 +981,7 @@ class AdsManagerCampaignsController extends Controller
             $endMinus2 = (clone $endObj)->modify('-2 days')->format('Y-m-d');
             $endMinus6 = (clone $endObj)->modify('-6 days')->format('Y-m-d');
 
-            $winQuery = DB::table('ads_manager_reports')
+            $winQuery = $this->scopeAds(DB::table('ads_manager_reports'))
                 ->where(function ($q) use ($windowNames, $endMinus6, $endStr) {
                     // For windowed, all pages share same 7-day window (end-6 .. end).
                     $q->whereIn('page_name', $windowNames)
@@ -1365,7 +1367,9 @@ class AdsManagerCampaignsController extends Controller
             ->groupBy('a.ad_set_id');
 
         // Base (filtered) query for METRICS (date/page/search filters only). Spec 368b: the signed-in company's pages.
-        $base = Company::scope(DB::table('ads_manager_reports'), 'ads_manager_reports.page_name');
+        // Spec 368i review (Q4): by the row's company (host_scope; NULL = the server's), not the page name, so a name two
+        // companies use (a channel) shows each company its own campaigns; the owner every company's.
+        $base = $this->scopeAds(DB::table('ads_manager_reports'));
 
         // Filters: date range
         if ($start) $base->whereRaw("$dayExpr >= ?", [$start]);
@@ -1756,7 +1760,7 @@ class AdsManagerCampaignsController extends Controller
 
             // Mirror the same NON-DATE filters as $base. Date filter overridden
             // to the trailing-7-day window.
-            $winQuery = Company::scope(DB::table('ads_manager_reports'), 'ads_manager_reports.page_name')
+            $winQuery = $this->scopeAds(DB::table('ads_manager_reports'))
                 ->whereRaw("$dayExpr BETWEEN ? AND ?", [$endMinus6, $endStr]);
 
             if ($storedPages !== null) {
@@ -2285,11 +2289,22 @@ class AdsManagerCampaignsController extends Controller
      * @param  string[]  $requested
      * @return array<int, string[]>  stored names per requested index (empty = no rows)
      */
+    /**
+     * Spec 368i review (Q4): the ad rows (ads_manager_reports) the viewer sees: by the row's company (host_scope; NULL =
+     * the server's own), the owner (a CEO of the server's company) every company's (CompanyView). One company on the
+     * server: $query as it is.
+     */
+    private function scopeAds($query)
+    {
+        return CompanyView::ads($query, CompanyView::of(\Illuminate\Support\Facades\Auth::user()), 'ads_manager_reports.');
+    }
+
     private function storedPageNames(array $requested, ?string $since): array
     {
         // Spec 368b: the signed-in company's stored page names only, so every page filter built on them (batchData's
         // main, status and window queries) stays inside the company.
-        $q = Company::scope(DB::table('ads_manager_reports'), 'page_name')->whereNotNull('page_name')->groupBy('page_name')->select('page_name');
+        // Spec 368i review (Q4): the viewer's ad rows by the row's company (host_scope), as on /owner/private.
+        $q = $this->scopeAds(DB::table('ads_manager_reports'))->whereNotNull('page_name')->groupBy('page_name')->select('page_name');
         if ($since !== null) $q->havingRaw('MAX(day) >= ?', [$since]);
 
         $byKey = [];
