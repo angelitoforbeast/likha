@@ -69,6 +69,12 @@ class OneCompanyCommandSqlTest extends SliceCTestCase
             file_put_contents(self::FIXTURE, json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
             $this->markTestSkipped('fixture recorded');
         }
+        // Spec 368h item 7, the one accepted change with one company: tag-own --from-id, with names left to tag, now reads
+        // once whether an order up to that id has another company's macro_output_pages row (CompanyOwnTags::foreignRowUpTo,
+        // a primary-key range EXISTS). It is taken out here, exactly once, and everything else must equal the base.
+        $extra = fn (array $l) => str_contains($l[0], '"macro_output_pages" where "macro_output_id" <= ?');
+        $this->assertCount(1, array_filter($out['tag_own_from_id']['sql'], $extra));
+        $out['tag_own_from_id']['sql'] = array_values(array_filter($out['tag_own_from_id']['sql'], fn ($l) => !$extra($l)));
         $this->assertSame(json_decode((string) file_get_contents(self::FIXTURE), true), $out);
     }
 }

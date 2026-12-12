@@ -114,8 +114,8 @@ final class CompanyOwnTags
      *
      * Spec 368g G4: $skipped gets the names with no company row that another company's orders use (page key => spelling),
      * which are left out. A run from an id ($fromId > 0) does not see the orders before it, so each name it would tag is
-     * checked against every order first (usedByOther(): one bounded EXISTS per name, by the PAGE index; not with one
-     * company on the server, which has no other company's orders).
+     * checked against every order first (usedByOther(): one bounded EXISTS per name, by the PAGE index), whenever another
+     * company's orders may exist (spec 368h: see the condition at the end).
      *
      * @return array<string, string>
      */
@@ -166,9 +166,12 @@ final class CompanyOwnTags
         } while ($rows->count() === self::ORDER_BATCH);
 
         $names = array_diff_key($names, $foreign);
-        // One company (no page or user row names another company, read from the map the walk already loaded): no other
-        // company's orders, so no read; the walk is as before.
-        if ($fromId > 0 && $names !== [] && (Company::foreignPages($own) !== [] || Company::otherUsers($own) !== [])) {
+        // Spec 368h (review): the check runs whenever another company's orders may exist: a page or user row names another
+        // company (the map the walk already loaded), the walk itself met another company's order row, or (read last, only
+        // when neither did) an order up to $fromId has another company's macro_output_pages row (foreignRowUpTo: one EXISTS,
+        // bounded by the primary key range). Order rows can arrive before any page or user row (data moved in first).
+        if ($fromId > 0 && $names !== [] && ($foreign !== [] || Company::foreignPages($own) !== [] || Company::otherUsers($own) !== []
+            || self::foreignRowUpTo($fromId, $own))) {
             foreach ($names as $k => $name) {
                 if (!self::usedByOther($name, $own)) continue;
                 $skipped[$k] ??= $name;
@@ -177,6 +180,17 @@ final class CompanyOwnTags
         }
 
         return $names;
+    }
+
+    /**
+     * Spec 368h: whether an order with id up to $id has a macro_output_pages row of another company than $own (host_scope
+     * not NULL, not blank, not $own). One EXISTS on the side table's primary key range (macro_output_id <= $id).
+     */
+    private static function foreignRowUpTo(int $id, string $own): bool
+    {
+        return DB::table(OrderPages::TABLE)->where('macro_output_id', '<=', $id)
+            ->whereNotNull('host_scope')->where('host_scope', '<>', '')->where('host_scope', '<>', $own)
+            ->exists();
     }
 
     /**
