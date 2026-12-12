@@ -205,7 +205,10 @@ class AdPageLookupTest extends MetaAdsTestCase
         $this->assertStringContainsString('Dry run', $out);
         $this->assertSame([null, null, 'p8', null, null], array_values(DB::table('ads_manager_reports')->orderBy('id')->pluck('page_id')->all()));
         $this->assertNull(DB::table('ad_catalog')->where('ad_id', '1007')->value('page_id'));
-        $this->assertSame([self::TOKEN_BEN], array_values(array_unique(array_column($this->lookups, 'token'))), 'the connection that lists the account');
+        $for1007 = array_filter($this->lookups, fn ($l) => in_array('1007', explode(',', $l['ids']), true));
+        $this->assertSame([self::TOKEN_BEN], array_values(array_unique(array_column($for1007, 'token'))), 'the connection that lists the account');
+        // 1012 has no known account: every connection is asked, as before.
+        $this->assertCount(2, array_filter($this->lookups, fn ($l) => $l['ids'] === '1012'));
         $this->assertStringNotContainsString('1013', implode(',', array_column($this->lookups, 'ids')));
 
         $this->lookups = [];

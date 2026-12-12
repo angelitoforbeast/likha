@@ -36,6 +36,9 @@ class Sync
     public const DEFAULT_SCHEDULE = '10:00,15:00,18:45';
     public const LOG_TYPE = 'ads_manager_api';
 
+    /** Spec 373: the page lookups of the run in progress (its cache of ad id => page id and its API_MAX count). */
+    private ?AdPages $adPages = null;
+
     public function __construct(private Connections $connections, private Insights $insights)
     {
     }
@@ -248,6 +251,7 @@ class Sync
 
     private function runAccounts(UploadLog $log, string $from, string $to): UploadLog
     {
+        $this->adPages = null; // a new run asks again (spec 373)
         $importer = new ProcessAdsManagerReportsUpload('');
         $problems = [];   // connection lines ("<who>: needs Reconnect")
         $accLines = [];   // account id => its one line: the days without data and the last error
@@ -464,11 +468,15 @@ class Sync
     /**
      * Spec 368c amendment 4: every row is kept (spend never disappears). A row of a page in the company's page list has
      * that page's name (Insights::map); any other row takes the name of an earlier row of the same ad, else "Page <page
-     * id>", and its page is listed on the run log (AdPages::name). @return array{rows: array, missing: array}
+     * id>", and its page is listed on the run log (AdPages::name). Spec 373: a row without a page id (an archived ad:
+     * Meta's ads list leaves it out, so the sync has no detail for it) gets it as a file upload does: the ad's stored
+     * page id, else Meta's answer for the ad (AdPages::resolve; one AdPages per run, so each ad is asked once, at most
+     * API_MAX per run). @return array{rows: array, missing: array}
      */
     private function withPageNames(array $rows): array
     {
-        [$rows, $missing] = AdPages::name($rows);
+        $this->adPages ??= new AdPages(app(Graph::class), $this->connections);
+        [$rows, $missing] = $this->adPages->resolve($rows);
 
         return ['rows' => $rows, 'missing' => $missing];
     }

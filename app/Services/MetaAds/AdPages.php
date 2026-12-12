@@ -26,6 +26,9 @@ class AdPages
     /** The heading of the missing pages on the run log and the upload screen. */
     public const MISSING = 'Page not in your page list: add it in page settings';
 
+    /** Spec 373: the run-log line of the ads that have no page id (not stored, and Meta gave none). */
+    public const NO_PAGE_ID = 'No page id from Meta';
+
     /** The page_name of a row whose page id is known but not in the page list, and that no earlier row names. */
     public const PLACEHOLDER = 'Page %s';
 
@@ -55,7 +58,7 @@ class AdPages
 
     private int $asked = 0;
 
-    /** @var list<string>|null the Meta tokens of the company, read once */
+    /** @var array{all: list<string>, accounts: array<string, list<string>>}|null the company's Meta tokens, read once */
     private ?array $tokens = null;
 
     public function __construct(private ?Graph $graph = null, private ?Connections $connections = null)
@@ -126,9 +129,9 @@ class AdPages
     }
 
     /**
-     * Upload rows with their page id found (file, stored, Meta) and their page name set (name()). Every row is kept.
-     * @return array{0: list<array>, 1: array<string, array{page_id: ?string, page_name: string, rows: int}>} the rows,
-     *         and the pages not in the page list ('' = no page id)
+     * Upload and sync rows (spec 373: the sync too) with their page id found (the file or Meta's ad detail, stored, Meta
+     * lookup) and their page name set (name()). Every row is kept. A row's account_id picks the connection asked for its ad.
+     * @return array{0: list<array>, 1: array<string, array>} the rows, and the pages not in the page list (name())
      */
     public function resolve(array $rows, ?string $co = null): array
     {
@@ -137,10 +140,10 @@ class AdPages
         $need = [];
         foreach ($rows as $i => $r) {
             $rows[$i]['page_id'] = self::clean($r['page_id'] ?? null);
-            if ($rows[$i]['page_id'] === null) $need[(string) ($r['ad_id'] ?? '')] = true;
+            if ($rows[$i]['page_id'] === null) $need[(string) ($r['ad_id'] ?? '')] ??= self::account($r['account_id'] ?? null);
         }
         unset($need['']);
-        if ($need) $this->lookUp(array_keys($need), $co);
+        if ($need) $this->lookUp(array_map('strval', array_keys($need)), $co, array_filter($need, fn ($a) => $a !== null));
         foreach ($rows as $i => $r) {
             $ad = (string) ($r['ad_id'] ?? '');
             if ($r['page_id'] === null && ($this->known[$ad] ?? false) !== false) $rows[$i]['page_id'] = $this->known[$ad];
@@ -153,8 +156,9 @@ class AdPages
      * Sets each row's page_name: the page list's name for a page of the company's list; otherwise the name of an earlier
      * row of the same ad (the company's rows), otherwise the file's own Page Name (release review; only with a page id, and
      * not another company's page name), otherwise the placeholder. Rows keep their page_id (cleaned).
-     * @return array{0: list<array>, 1: array<string, array{page_id: ?string, page_name: string, rows: int}>} the rows,
-     *         and the pages not in the page list, by page id ('' = no page id)
+     * @return array{0: list<array>, 1: array<string, array{page_id: ?string, page_name: string, rows: int, ads?: array<string, true>}>}
+     *         the rows, and the pages not in the page list: by page id, and (spec 373) the rows without a page id by the
+     *         name they were saved under ("\0<name>"), with their ad ids
      */
     public static function name(array $rows, ?string $co = null): array
     {
@@ -185,35 +189,85 @@ class AdPages
             $name = $earlier[(string) ($r['ad_id'] ?? '')]
                 ?? ($file !== '' ? $file : ($page === null ? self::NO_PAGE_ID_NAME : sprintf(self::PLACEHOLDER, $page)));
             $rows[$i]['page_name'] = mb_substr($name, 0, 255);
-            $key = $page ?? '';
-            $missing[$key] ??= ['page_id' => $page, 'page_name' => $rows[$i]['page_name'], 'rows' => 0];
+            // Spec 373: a row without a page id is listed under the name it was saved under, never pooled with others.
+            $key = $page ?? "\0" . $rows[$i]['page_name'];
+            $missing[$key] ??= ['page_id' => $page, 'page_name' => $rows[$i]['page_name'], 'rows' => 0] + ($page === null ? ['ads' => []] : []);
             $missing[$key]['rows']++;
+            if ($page === null) $missing[$key]['ads'][(string) ($r['ad_id'] ?? '')] = true;
         }
 
         return [array_values($rows), $missing];
     }
 
-    /** Adds one run's missing pages to another's (by page id). */
+    /** Adds one run's missing pages to another's (by page id; the rows without one by their saved name, with their ads). */
     public static function addMissing(array $into, array $more): array
     {
         foreach ($more as $key => $m) {
-            $into[$key] ??= ['page_id' => $m['page_id'], 'page_name' => $m['page_name'], 'rows' => 0];
+            $into[$key] ??= ['page_id' => $m['page_id'], 'page_name' => $m['page_name'], 'rows' => 0] + (array_key_exists('ads', $m) ? ['ads' => []] : []);
             $into[$key]['rows'] += $m['rows'];
+            if (is_array($m['ads'] ?? null)) $into[$key]['ads'] = (array) ($into[$key]['ads'] ?? []) + $m['ads'];
         }
 
         return $into;
     }
 
-    /** @return list<string> one line per missing page, for a run log ("Page not in your page list: …: page 8, 3 rows"). */
-    public static function lines(array $missing): array
+    /** The missing pages as an upload log keeps them (protected_details): a no-page-id entry's ad ids become a count. */
+    public static function forLog(array $missing): array
+    {
+        return array_values(array_map(fn ($m) => is_array($m['ads'] ?? null) ? array_replace($m, ['ads' => count($m['ads'])]) : $m, $missing));
+    }
+
+    /**
+     * Spec 373: one line per page id not in the page list ("Page not in your page list: add it in page settings: page 8
+     * (saved as "…"), 3 rows"), then one line for the ads without a page id with the names their rows were saved under
+     * ("No page id from Meta: 3 ads, 12 rows (saved under: A, B)"). @return list<string>
+     */
+    public static function lines(array $missing, string $noPageId = self::NO_PAGE_ID): array
     {
         $out = [];
+        $none = [];
         foreach ($missing as $m) {
-            $what = $m['page_id'] === null ? 'no page id' : 'page ' . $m['page_id'];
-            $out[] = self::MISSING . ': ' . $what . ' (saved as "' . $m['page_name'] . '"), ' . $m['rows'] . ($m['rows'] === 1 ? ' row' : ' rows');
+            if ($m['page_id'] === null) {
+                $none[] = $m;
+                continue;
+            }
+            $out[] = self::MISSING . ': page ' . $m['page_id'] . ' (saved as "' . $m['page_name'] . '"), ' . self::count((int) $m['rows'], 'row');
         }
+        if ($none) $out[] = self::noPageIdLine($none, $noPageId);
 
         return $out;
+    }
+
+    /** The one line of the entries without a page id: their ads, rows and the names the rows were saved under. */
+    public static function noPageIdLine(array $none, string $label = self::NO_PAGE_ID): string
+    {
+        $ads = $names = [];
+        $counted = $rows = 0;
+        foreach ($none as $m) {
+            $rows += (int) ($m['rows'] ?? 0);
+            $names[(string) ($m['page_name'] ?? '')] = true;
+            if (is_array($m['ads'] ?? null)) $ads += $m['ads'];
+            else $counted += (int) ($m['ads'] ?? 0); // an upload log keeps the count (forLog())
+        }
+        $names = array_map('strval', array_keys($names));
+        sort($names, SORT_NATURAL | SORT_FLAG_CASE);
+        $adCount = count($ads) + $counted;
+
+        return $label . ': ' . ($adCount > 0 ? self::count($adCount, 'ad') . ', ' : '') . self::count($rows, 'row')
+            . ' (saved under: ' . implode(', ', $names) . ')';
+    }
+
+    private static function count(int $n, string $what): string
+    {
+        return $n . ' ' . $what . ($n === 1 ? '' : 's');
+    }
+
+    /** An ad account id as the connections list it ("act_123" → "123"), or null. */
+    private static function account(mixed $id): ?string
+    {
+        $id = preg_replace('/^act_/', '', trim(is_scalar($id) ? (string) $id : ''));
+
+        return preg_match('/^\d{1,32}$/D', $id) ? $id : null;
     }
 
     /**
@@ -260,7 +314,7 @@ class AdPages
             foreach ($q->get() as $r) {
                 $page = $r->page_id === null ? null : (string) $r->page_id;
                 if ($page !== null && isset($list[$page])) continue;
-                $key = $page ?? '';
+                $key = ($page ?? '') . "\0" . $r->page_name; // spec 373: one entry per saved page name, never pooled
                 $out[$key] ??= ['page_id' => $page, 'page_name' => (string) $r->page_name, 'rows' => 0, 'spend' => 0.0, 'last_day' => ''];
                 $out[$key]['rows'] += (int) $r->n;
                 $out[$key]['spend'] = round($out[$key]['spend'] + (float) $r->spend, 2);
@@ -326,8 +380,27 @@ class AdPages
         return $renamed;
     }
 
-    /** The stored page ids of these ads, then Meta's for the rest (when the company has a Meta connection). */
-    private function lookUp(array $adIds, string $co): void
+    /**
+     * Spec 373 (the fill command): the page ids of these ads, as resolve() finds them: ad id => page id, or false when
+     * Meta was asked and had none. An ad not looked up (no Meta connection, over API_MAX) is left out.
+     * @param array<string, string> $accounts ad id => its ad account, when the caller knows it
+     * @return array<string, string|false>
+     */
+    public function pageIds(array $adIds, ?string $co = null, array $accounts = []): array
+    {
+        $adIds = array_values(array_unique(array_filter(array_map('strval', $adIds), fn ($a) => $a !== '')));
+        if ($adIds) $this->lookUp($adIds, $co ?? Company::current(), $accounts);
+
+        return array_intersect_key($this->known, array_flip($adIds));
+    }
+
+    /**
+     * The stored page ids of these ads, then Meta's for the rest (when the company has a Meta connection). Spec 373 (P4):
+     * an ad is asked through the connections that list its ad account (the caller's, else ad_catalog.account_id, else
+     * ad_campaign_creatives.account_id); an ad of no known or listed account through every connection of the company,
+     * as before. At most API_MAX ads per instance (one sync run, one upload, one fill run), each asked once ($known).
+     */
+    private function lookUp(array $adIds, string $co, array $accounts = []): void
     {
         $adIds = array_values(array_filter($adIds, fn ($a) => !array_key_exists($a, $this->known)));
         if (!$adIds) return;
@@ -336,10 +409,14 @@ class AdPages
         // company wrote it; the page list check decides whether it is this company's.
         foreach (['ad_catalog', 'ad_campaign_creatives'] as $t) {
             if (!self::has($t, 'page_id')) continue;
+            $withAccount = self::has($t, 'account_id');
             $left = array_values(array_filter($adIds, fn ($a) => !isset($this->known[$a])));
             foreach (array_chunk($left, 500) as $chunk) {
-                foreach (DB::table($t)->whereIn('ad_id', $chunk)->whereNotNull('page_id')->pluck('page_id', 'ad_id') as $ad => $page) {
-                    if (($page = self::clean($page)) !== null) $this->known[(string) $ad] = $page;
+                $q = DB::table($t)->whereIn('ad_id', $chunk);
+                if (!$withAccount) $q->whereNotNull('page_id');
+                foreach ($q->get($withAccount ? ['ad_id', 'page_id', 'account_id'] : ['ad_id', 'page_id']) as $r) {
+                    if (($page = self::clean($r->page_id)) !== null) $this->known[(string) $r->ad_id] = $page;
+                    elseif ($withAccount) $accounts[(string) $r->ad_id] ??= self::account($r->account_id);
                 }
             }
         }
@@ -348,37 +425,52 @@ class AdPages
         $left = array_slice($left, 0, max(0, self::API_MAX - $this->asked));
         if (!$left || !$this->graph || !$this->connections) return;
         $tokens = $this->tokens ??= Company::as($co, fn () => $this->companyTokens());
-        if (!$tokens) return;
+        if (!$tokens['all']) return;
 
         $this->asked += count($left);
-        foreach (array_chunk($left, 50) as $chunk) {
-            foreach ($tokens as $token) {
-                $chunk = array_values(array_filter($chunk, fn ($a) => !isset($this->known[$a])));
-                if (!$chunk) break;
-                try {
-                    $res = $this->graph->get('', ['ids' => implode(',', $chunk), 'fields' => self::API_FIELDS], $token, true, 1, 30);
-                } catch (Throwable $e) {
-                    Log::info('[AdPages] Meta lookup failed: ' . Graph::clean($e->getMessage()));
-                    continue; // another connection may read these ads
+        $groups = [];
+        foreach ($left as $ad) {
+            $acc = $accounts[$ad] ?? null;
+            $groups[$acc !== null && isset($tokens['accounts'][$acc]) ? $acc : ''][] = $ad;
+        }
+        foreach ($groups as $acc => $ads) {
+            foreach (array_chunk($ads, 50) as $chunk) {
+                foreach ($acc === '' ? $tokens['all'] : $tokens['accounts'][$acc] as $token) {
+                    $chunk = array_values(array_filter($chunk, fn ($a) => !isset($this->known[$a])));
+                    if (!$chunk) break;
+                    try {
+                        $res = $this->graph->get('', ['ids' => implode(',', $chunk), 'fields' => self::API_FIELDS], $token, true, 1, 30);
+                    } catch (Throwable $e) {
+                        Log::info('[AdPages] Meta lookup failed: ' . Graph::clean($e->getMessage()));
+                        continue; // another connection may read these ads
+                    }
+                    foreach ($chunk as $ad) {
+                        $page = isset($res[$ad]) && is_array($res[$ad]) ? self::clean(Insights::pageId($res[$ad])) : null;
+                        if ($page !== null) $this->known[$ad] = $page;
+                    }
                 }
-                foreach ($chunk as $ad) {
-                    $page = isset($res[$ad]) && is_array($res[$ad]) ? self::clean(Insights::pageId($res[$ad])) : null;
-                    if ($page !== null) $this->known[$ad] = $page;
-                }
+                foreach ($chunk as $ad) $this->known[$ad] ??= false;
             }
-            foreach ($chunk as $ad) $this->known[$ad] ??= false;
         }
     }
 
-    /** @return list<string> the Meta tokens of the current company's connections */
+    /**
+     * The Meta tokens of the current company's connections: all of them, and per ad account those of the connections
+     * that list it. @return array{all: list<string>, accounts: array<string, list<string>>}
+     */
     private function companyTokens(): array
     {
-        $out = [];
+        $all = $accounts = [];
         foreach ($this->connections->all() as $c) {
             $t = $this->connections->token($c);
-            if ($t !== null && $t !== '') $out[] = $t;
+            if ($t === null || $t === '') continue;
+            $all[] = $t;
+            foreach ($c['ad_accounts'] ?? [] as $acc) {
+                $id = self::account($acc['id'] ?? null);
+                if ($id !== null && !in_array($t, $accounts[$id] ?? [], true)) $accounts[$id][] = $t;
+            }
         }
 
-        return array_values(array_unique($out));
+        return ['all' => array_values(array_unique($all)), 'accounts' => $accounts];
     }
 }

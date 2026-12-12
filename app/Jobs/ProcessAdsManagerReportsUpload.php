@@ -243,7 +243,7 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
     private function details(): ?array
     {
         $out = $this->protectedByField;
-        if ($this->missingPages) $out['missing_pages'] = array_values($this->missingPages);
+        if ($this->missingPages) $out['missing_pages'] = \App\Services\MetaAds\AdPages::forLog($this->missingPages); // spec 373: ad counts, not ids
 
         return $out ?: null;
     }
