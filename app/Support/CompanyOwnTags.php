@@ -185,6 +185,9 @@ final class CompanyOwnTags
     /**
      * Spec 368h: whether an order with id up to $id has a macro_output_pages row of another company than $own (host_scope
      * not NULL, not blank, not $own). One EXISTS on the side table's primary key range (macro_output_id <= $id).
+     *
+     * Spec 368i (I4): host_scope has no index, so on a large table this walks the side table's rows up to $id until it
+     * finds one (all of them when there is none). Run `company:tag-own --from-id` off-peak on large tables.
      */
     private static function foreignRowUpTo(int $id, string $own): bool
     {

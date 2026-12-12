@@ -20,7 +20,7 @@ use Illuminate\Console\Command;
 class CompanyTagOwn extends Command
 {
     protected $signature = 'company:tag-own {--dry-run : List the pages and users and count the orders that would be tagged; write nothing}'
-        . ' {--from-id=0 : Orders: start after this order id (to resume a stopped run)}';
+        . ' {--from-id=0 : Orders: start after this order id (to resume a stopped run). On large tables run it off-peak: it may read the whole macro_output_pages range up to that id}';
 
     protected $description = "Tag this server's pages, users and orders that have no company row with the server's own company (run before company:activate, spec 368d, 368e)";
 
