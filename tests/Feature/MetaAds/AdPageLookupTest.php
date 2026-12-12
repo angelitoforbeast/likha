@@ -50,9 +50,9 @@ class AdPageLookupTest extends MetaAdsTestCase
      * The fake Graph: $insights / $ads per account (the ads list answers only the ads given, as Meta leaves archived
      * ads out), and the page lookup (`?ids=`) answers $pages (ad id => page id); an ad not in $pages has no page.
      */
-    private function fake(array $insights, array $ads, array $pages): void
+    private function fake(array $insights, array $ads, array $pages, ?array $lookupError = null): void
     {
-        Http::fake(function (Request $req) use ($insights, $ads, $pages) {
+        Http::fake(function (Request $req) use ($insights, $ads, $pages, $lookupError) {
             $path = trim(preg_replace('#^/v25\.0#', '', (string) parse_url($req->url(), PHP_URL_PATH)), '/');
             parse_str((string) parse_url($req->url(), PHP_URL_QUERY), $q);
             $token = trim(str_replace('Bearer', '', $req->header('Authorization')[0] ?? ''));
@@ -60,6 +60,7 @@ class AdPageLookupTest extends MetaAdsTestCase
             if (preg_match('#^act_(\d+)/ads$#', $path, $m)) return Http::response(['data' => $ads[$m[1]] ?? []]);
             if ($path === '' && isset($q['ids'])) {
                 $this->lookups[] = ['ids' => $q['ids'], 'token' => $token];
+                if ($lookupError !== null) return Http::response($lookupError[0], $lookupError[1]);
                 $out = [];
                 foreach (explode(',', $q['ids']) as $id) {
                     $out[$id] = ['id' => $id] + (isset($pages[$id]) ? ['creative' => ['id' => 'cr' . $id, 'actor_id' => $pages[$id]]] : ['creative' => ['id' => 'cr' . $id]]);
@@ -250,5 +251,126 @@ class AdPageLookupTest extends MetaAdsTestCase
 
         $this->assertSame(['1007' => 'p2', '1008' => null], $this->pageIds());
         $this->assertSame([['ids' => '1007', 'token' => self::TOKEN_BEN]], $this->lookups);
+    }
+
+    /** @return array<string, ?string> day => page id of the report rows */
+    private function byDay(): array
+    {
+        return DB::table('ads_manager_reports')->orderBy('day')->pluck('page_id', 'day')->map(fn ($p) => $p)->all();
+    }
+
+    public function test_review_M1_the_fill_command_fills_the_newest_day_first_within_the_limit(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->report('2026-11-01', '1007', null, 'Old');
+        $this->report(self::DAY, '1009', null, 'New');
+        $this->fake([], [], ['1007' => 'p1', '1009' => 'p1']);
+
+        Artisan::call('ads:fill-page-ids', ['--apply' => true, '--limit' => 1]);
+
+        $this->assertSame(['2026-11-01' => null, self::DAY => 'p1'], $this->byDay());
+    }
+
+    public function test_review_M1_from_and_to_are_inclusive_and_days_counts_today(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        foreach (['2026-12-05' => '1005', '2026-12-06' => '1006', '2026-12-12' => '1012', '2026-12-13' => '1013'] as $day => $ad) {
+            $this->report($day, $ad, null, 'Ad ' . $ad);
+        }
+        $this->fake([], [], ['1005' => 'p1', '1006' => 'p1', '1012' => 'p1', '1013' => 'p1']);
+
+        $this->assertSame(0, Artisan::call('ads:fill-page-ids', ['--apply' => true, '--from' => '2026-12-06', '--to' => '2026-12-12']));
+        $this->assertSame(['2026-12-05' => null, '2026-12-06' => 'p1', '2026-12-12' => 'p1', '2026-12-13' => null], $this->byDay());
+
+        // --days=N reads N days ending today (Dec 13): --days=1 is today only.
+        Artisan::call('ads:fill-page-ids', ['--apply' => true, '--days' => 1]);
+        $this->assertSame(['2026-12-05' => null, '2026-12-06' => 'p1', '2026-12-12' => 'p1', '2026-12-13' => 'p1'], $this->byDay());
+
+        $this->assertSame(1, Artisan::call('ads:fill-page-ids', ['--from' => '12/06/2026']), 'a bad date is refused');
+    }
+
+    public static function lookupErrors(): array
+    {
+        return [
+            'expired token 190' => [['error' => ['message' => 'Session has expired', 'code' => 190]], 400],
+            'rate limit 17'     => [['error' => ['message' => 'User request limit reached', 'code' => 17]], 400],
+            'transient 2'       => [['error' => ['message' => 'Service temporarily unavailable', 'code' => 2, 'is_transient' => true]], 500],
+            'server 500'        => [[], 500],
+        ];
+    }
+
+    /** @dataProvider lookupErrors */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lookupErrors')]
+    public function test_review_m1_a_meta_lookup_error_keeps_the_sync_done_and_is_not_named_as_no_page_id(array $body, int $status): void
+    {
+        Sync::setAccounts(['111']);
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->fake(['111' => [self::insight('111', '1001', self::DAY, 10), self::insight('111', '1007', self::DAY, 20)]],
+            ['111' => [self::adDetail('1001')]], [], [$body, $status]);
+
+        $log = $this->sync('2026-12-09', self::DAY);
+
+        $this->assertSame('done', $log->status);
+        $this->assertSame(2, DB::table('ads_manager_reports')->count(), 'every row is saved');
+        $this->assertSame(30.0, (float) DB::table('ads_manager_reports')->sum('amount_spent_php'));
+        $this->assertSame(AdPages::NOT_ASKED . ': 1 ad, 1 row (saved under: ' . AdPages::NO_PAGE_ID_NAME . ')', $log->error_message);
+        $this->assertStringNotContainsString(AdPages::NO_PAGE_ID, (string) $log->error_message);
+        $this->assertCount(1, $this->lookups, 'a failed ad is not asked again in the same run');
+    }
+
+    public function test_review_m1_an_ad_not_asked_is_counted_apart_in_the_fill_command(): void
+    {
+        $this->report(self::DAY, '1007', null, 'A'); // no Meta connection: not asked
+        $this->fake([], [], []);
+
+        Artisan::call('ads:fill-page-ids');
+        $out = Artisan::output();
+
+        $this->assertStringContainsString(AdPages::NOT_ASKED . ': 1 ad, 1 row', $out);
+        $this->assertStringNotContainsString(AdPages::NO_PAGE_ID, $out);
+    }
+
+    public function test_review_m2_an_expired_connection_is_not_asked(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111'], ['status' => 'expired']);
+        $this->connect($this->user('Marketing', 'ben@example.test'), self::TOKEN_BEN, ['222']);
+        $this->report(self::DAY, '1007', null, 'A');
+        $this->fake([], [], ['1007' => 'p1']);
+
+        Artisan::call('ads:fill-page-ids', ['--apply' => true]);
+
+        $this->assertSame([['ids' => '1007', 'token' => self::TOKEN_BEN]], $this->lookups);
+        $this->assertSame([self::DAY => 'p1'], $this->byDay());
+    }
+
+    public function test_review_m4_two_companies_the_sync_asks_with_its_own_companys_connection(): void
+    {
+        $this->companyPages(['Page P1' => 'likha', 'Page I1' => 'incepxion']);
+        $this->pageSetting('Page I1', 'p2');
+        $ana = $this->user('Marketing', 'ana@example.test');
+        $ivy = $this->user('Marketing', 'ivy@example.test');
+        $this->userCompany($ana->id, 'likha');
+        $this->userCompany($ivy->id, 'incepxion');
+        $this->connect($ana, self::TOKEN_ANA, ['111']);
+        $this->connect($ivy, self::TOKEN_BEN, ['222']);
+        foreach (['likha' => '111', 'incepxion' => '222'] as $co => $acc) {
+            \App\Support\Company::as($co, function () use ($acc) {
+                Sync::setWriteMode(true);
+                Sync::setAccounts([$acc]);
+            });
+        }
+        Cache::flush();
+        // Neither ad is in Meta's ads list (archived): both are looked up, each with its company's token.
+        $this->fake(['111' => [self::insight('111', '1007', self::DAY, 10)], '222' => [self::insight('222', '2007', self::DAY, 20)]],
+            [], ['1007' => 'p1', '2007' => 'p2']);
+
+        $likha = \App\Support\Company::as('likha', fn () => $this->sync());
+        $incepxion = \App\Support\Company::as('incepxion', fn () => $this->sync());
+
+        $this->assertSame('done', $likha->status);
+        $this->assertSame('done', $incepxion->status);
+        $this->assertSame([['ids' => '1007', 'token' => self::TOKEN_ANA], ['ids' => '2007', 'token' => self::TOKEN_BEN]], $this->lookups);
+        $rows = DB::table('ads_manager_reports')->orderBy('ad_id')->get(['ad_id', 'page_id', 'page_name', 'host_scope'])->map(fn ($r) => array_values((array) $r))->all();
+        $this->assertSame([['1007', 'p1', 'Page P1', null], ['2007', 'p2', 'Page I1', 'incepxion']], $rows);
     }
 }
