@@ -1,0 +1,251 @@
+<?php
+
+namespace Tests\Feature\MetaAds;
+
+use App\Models\UploadLog;
+use App\Services\MetaAds\AdPages;
+use App\Services\MetaAds\Sync;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
+use Tests\Feature\Company\C368b\TwoCompanies;
+
+require_once __DIR__ . '/../Company/368b/C/TwoCompanies.php';
+
+/**
+ * Spec 373: the Meta sync finds the page id of an ad it has no detail for (an archived ad: Meta's ads list leaves it
+ * out) the way a file upload does: the ad's stored page id (ad_catalog, ad_campaign_creatives), else Meta's answer for
+ * the ad, asked once per run. The run log names each page on its own line; "add it in page settings" is said only for a
+ * page id not in the page list. ads:fill-page-ids fills the old rows (dry run unless --apply). Fake Graph only.
+ * Page P1 (page id p1) is in the page list.
+ */
+class AdPageLookupTest extends MetaAdsTestCase
+{
+    use TwoCompanies;
+
+    private const DAY = '2026-12-10';
+
+    /** @var list<array{ids: string, token: string}> the page lookups asked of the fake Meta */
+    private array $lookups = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Artisan::call('migrate', ['--path' => [
+            'database/migrations/2026_05_22_140000_create_ad_catalog_table.php',
+            'database/migrations/2026_12_11_369450_add_page_id_and_host_scope_to_ad_tables.php',
+        ]]);
+        Schema::table('upload_logs', fn (Blueprint $t) => $t->string('host_scope', 20)->nullable());
+        Cache::flush();
+        AdPages::flush();
+        Sync::setWriteMode(true);
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-13 10:00', 'Asia/Manila'));
+    }
+
+    /**
+     * The fake Graph: $insights / $ads per account (the ads list answers only the ads given, as Meta leaves archived
+     * ads out), and the page lookup (`?ids=`) answers $pages (ad id => page id); an ad not in $pages has no page.
+     */
+    private function fake(array $insights, array $ads, array $pages): void
+    {
+        Http::fake(function (Request $req) use ($insights, $ads, $pages) {
+            $path = trim(preg_replace('#^/v25\.0#', '', (string) parse_url($req->url(), PHP_URL_PATH)), '/');
+            parse_str((string) parse_url($req->url(), PHP_URL_QUERY), $q);
+            $token = trim(str_replace('Bearer', '', $req->header('Authorization')[0] ?? ''));
+            if (preg_match('#^act_(\d+)/insights$#', $path, $m)) return Http::response(['data' => $insights[$m[1]] ?? []]);
+            if (preg_match('#^act_(\d+)/ads$#', $path, $m)) return Http::response(['data' => $ads[$m[1]] ?? []]);
+            if ($path === '' && isset($q['ids'])) {
+                $this->lookups[] = ['ids' => $q['ids'], 'token' => $token];
+                $out = [];
+                foreach (explode(',', $q['ids']) as $id) {
+                    $out[$id] = ['id' => $id] + (isset($pages[$id]) ? ['creative' => ['id' => 'cr' . $id, 'actor_id' => $pages[$id]]] : ['creative' => ['id' => 'cr' . $id]]);
+                }
+
+                return Http::response($out);
+            }
+
+            return Http::response(['error' => ['message' => 'unexpected ' . $path, 'code' => 100]], 400);
+        });
+    }
+
+    private function sync(string $from = self::DAY, string $to = self::DAY): UploadLog
+    {
+        $log = app(Sync::class)->run(Sync::startLog($from, $to, null), $from, $to);
+
+        return UploadLog::withoutGlobalScopes()->find($log->id);
+    }
+
+    private function report(string $day, string $ad, ?string $pageId, string $name, ?string $host = null): int
+    {
+        return DB::table('ads_manager_reports')->insertGetId(['day' => $day, 'ad_id' => $ad, 'campaign_id' => 'c' . $ad, 'ad_set_id' => 'as' . $ad,
+            'page_id' => $pageId, 'page_name' => $name, 'host_scope' => $host, 'amount_spent_php' => 10,
+            'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00']);
+    }
+
+    /** @return array<string, ?string> ad id => page id of the report rows of $day */
+    private function pageIds(string $day = self::DAY): array
+    {
+        return DB::table('ads_manager_reports')->where('day', $day)->orderBy('ad_id')->pluck('page_id', 'ad_id')->all();
+    }
+
+    public function test_the_sync_asks_meta_for_the_page_of_an_archived_ad_and_saves_it(): void
+    {
+        Sync::setAccounts(['111']);
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        // 1007 is archived: it has insights, but Meta's ads list leaves it out, so the sync has no detail for it.
+        $this->fake(['111' => [self::insight('111', '1001', self::DAY, 10), self::insight('111', '1007', self::DAY, 20)]],
+            ['111' => [self::adDetail('1001')]], ['1007' => 'p1']);
+
+        $log = $this->sync();
+
+        $this->assertSame(['1001' => 'p1', '1007' => 'p1'], $this->pageIds());
+        $this->assertSame('Page P1', DB::table('ads_manager_reports')->where('ad_id', '1007')->value('page_name'));
+        $this->assertSame('p1', DB::table('ad_catalog')->where('ad_id', '1007')->value('page_id'));
+        $this->assertSame('p1', DB::table('ad_campaign_creatives')->where('ad_id', '1007')->value('page_id'));
+        $this->assertSame([['ids' => '1007', 'token' => self::TOKEN_ANA]], $this->lookups, 'only the ad without a page id is asked');
+        $this->assertSame('done', $log->status);
+        $this->assertNull($log->error_message, 'the page is in the page list: nothing to report');
+    }
+
+    public function test_the_sync_takes_the_stored_page_id_of_the_ad_before_asking_meta(): void
+    {
+        Sync::setAccounts(['111']);
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        // The ad's catalog row has its page id (written while the ad was still listed); its account is not there.
+        DB::table('ad_catalog')->insert(['ad_id' => '1008', 'page_id' => 'p1', 'account_id' => null, 'first_started' => '2026-12-01',
+            'created_at' => now(), 'updated_at' => now()]);
+        $this->fake(['111' => [self::insight('111', '1008', self::DAY, 10)]], ['111' => []], []);
+
+        $this->sync();
+
+        $this->assertSame(['1008' => 'p1'], $this->pageIds());
+        $this->assertSame([], $this->lookups, 'the stored page id needs no Meta call');
+    }
+
+    public function test_each_ad_without_a_page_id_is_asked_once_per_run(): void
+    {
+        Sync::setAccounts(['111']);
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->fake(['111' => [self::insight('111', '1007', self::DAY, 10)]], ['111' => []], []); // Meta has no page for it
+
+        $this->sync('2026-12-09', self::DAY);
+
+        $this->assertCount(1, $this->lookups, 'two days, one lookup');
+        $this->assertSame(1, DB::table('ads_manager_reports')->whereNull('page_id')->count(), 'the row is still saved');
+    }
+
+    public function test_the_run_log_names_each_page_and_never_pools_the_rows_without_a_page_id(): void
+    {
+        Sync::setAccounts(['111']);
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->report('2026-12-01', '1007', null, 'Nadine Quijano');
+        $this->report('2026-12-01', '1009', null, 'Other Name');
+        $this->fake(['111' => [
+            self::insight('111', '1007', self::DAY, 10),
+            self::insight('111', '1009', self::DAY, 10),
+            self::insight('111', '1010', self::DAY, 10),
+            self::insight('111', '1011', self::DAY, 10),
+        ]], ['111' => [self::adDetail('1011', ['creative' => ['object_story_spec' => ['page_id' => 'p9']]])]], []);
+
+        $log = $this->sync();
+
+        $this->assertSame(implode("\n", [
+            AdPages::MISSING . ': page p9 (saved as "Page p9"), 1 row',
+            'No page id from Meta: 3 ads, 3 rows (saved under: Nadine Quijano, Other Name, ' . AdPages::NO_PAGE_ID_NAME . ')',
+        ]), $log->error_message);
+        $this->assertStringNotContainsString('settings: no page id', (string) $log->error_message);
+    }
+
+    public function test_only_a_page_id_not_in_the_list_says_add_it_in_page_settings(): void
+    {
+        $this->assertSame([AdPages::MISSING . ': page p9 (saved as "Page p9"), 2 rows'],
+            AdPages::lines([['page_id' => 'p9', 'page_name' => 'Page p9', 'rows' => 2]]));
+        $lines = AdPages::lines(AdPages::name([
+            ['ad_id' => '1', 'page_id' => null], ['ad_id' => '1', 'page_id' => null], ['ad_id' => '2', 'page_id' => ''],
+        ])[1]);
+        $this->assertSame(['No page id from Meta: 2 ads, 3 rows (saved under: ' . AdPages::NO_PAGE_ID_NAME . ')'], $lines);
+    }
+
+    public function test_pages_without_a_page_id_lists_one_entry_per_saved_name(): void
+    {
+        $this->report(self::DAY, 'a1', 'p9', 'Page p9');
+        $this->report(self::DAY, 'a2', 'p9', 'Other Page');
+        $this->report(self::DAY, 'a3', null, AdPages::NO_PAGE_ID_NAME);
+
+        $pages = AdPages::missingPages();
+
+        $this->assertEqualsCanonicalizing([['p9', 'Page p9', 1], ['p9', 'Other Page', 1], [null, AdPages::NO_PAGE_ID_NAME, 1]],
+            array_map(fn ($p) => [$p['page_id'], $p['page_name'], $p['rows']], $pages));
+    }
+
+    public function test_the_fill_command_dry_run_writes_nothing_and_apply_fills_only_null_rows(): void
+    {
+        // Two connections; the ad's account is only on its creative row (222), so Ben's connection is asked.
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->connect($this->user('Marketing', 'ben@example.test'), self::TOKEN_BEN, ['222']);
+        DB::table('ad_catalog')->insert(['ad_id' => '1007', 'page_id' => null, 'account_id' => null, 'first_started' => '2026-12-01',
+            'created_at' => now(), 'updated_at' => now()]);
+        DB::table('ad_campaign_creatives')->insert(['ad_id' => '1007', 'campaign_id' => 'c1007', 'account_id' => '222', 'page_id' => null,
+            'created_at' => now(), 'updated_at' => now()]);
+        $r1 = $this->report(self::DAY, '1007', null, 'Nadine Quijano');
+        $r2 = $this->report('2026-12-09', '1007', null, 'Nadine Quijano');
+        $r3 = $this->report(self::DAY, '1001', 'p8', 'Page p8');            // has a page id: left alone
+        $r4 = $this->report(self::DAY, '1012', null, 'Someone');            // Meta has no page for it
+        $r5 = $this->report('2026-09-01', '1013', null, 'Old');             // older than --days
+        $this->fake([], [], ['1007' => 'p1']);
+
+        $this->assertSame(0, Artisan::call('ads:fill-page-ids'));
+        $out = Artisan::output();
+        $this->assertStringContainsString('page p1 (Page P1): 2 rows', $out);
+        $this->assertStringContainsString('No page id from Meta: 1 ad, 1 row', $out);
+        $this->assertStringContainsString('Dry run', $out);
+        $this->assertSame([null, null, 'p8', null, null], array_values(DB::table('ads_manager_reports')->orderBy('id')->pluck('page_id')->all()));
+        $this->assertNull(DB::table('ad_catalog')->where('ad_id', '1007')->value('page_id'));
+        $this->assertSame([self::TOKEN_BEN], array_values(array_unique(array_column($this->lookups, 'token'))), 'the connection that lists the account');
+        $this->assertStringNotContainsString('1013', implode(',', array_column($this->lookups, 'ids')));
+
+        $this->lookups = [];
+        $this->assertSame(0, Artisan::call('ads:fill-page-ids', ['--apply' => true]));
+        $rows = DB::table('ads_manager_reports')->orderBy('id')->get()->keyBy('id');
+        $this->assertSame(['p1', 'p1', 'p8', null, null], [$rows[$r1]->page_id, $rows[$r2]->page_id, $rows[$r3]->page_id, $rows[$r4]->page_id, $rows[$r5]->page_id]);
+        $this->assertSame('Nadine Quijano', $rows[$r1]->page_name, 'a page name is never changed');
+        $this->assertSame('2026-12-01 00:00:00', (string) $rows[$r1]->updated_at, 'updated_at is the time the numbers changed');
+        $this->assertSame('p1', DB::table('ad_catalog')->where('ad_id', '1007')->value('page_id'));
+        $this->assertSame('p1', DB::table('ad_campaign_creatives')->where('ad_id', '1007')->value('page_id'));
+    }
+
+    public function test_the_fill_command_limit_stops_after_that_many_rows(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->report('2026-12-08', '1007', null, 'A');
+        $this->report('2026-12-09', '1008', null, 'B');
+        $this->report(self::DAY, '1009', null, 'C');
+        $this->fake([], [], ['1007' => 'p1', '1008' => 'p1', '1009' => 'p1']);
+
+        Artisan::call('ads:fill-page-ids', ['--apply' => true, '--limit' => 2]);
+
+        $this->assertSame(2, DB::table('ads_manager_reports')->whereNotNull('page_id')->count());
+    }
+
+    public function test_two_companies_the_fill_command_touches_only_its_companys_rows(): void
+    {
+        $this->companyPages(['Page P1' => 'likha', 'Page I1' => 'incepxion']);
+        $this->pageSetting('Page I1', 'p2');
+        $ivy = $this->user('Marketing', 'ivy@example.test');
+        $this->userCompany($ivy->id, 'incepxion');
+        $this->connect($ivy, self::TOKEN_BEN, ['222']);
+        $this->report(self::DAY, '1007', null, 'Ivy Ad', 'incepxion');
+        $this->report(self::DAY, '1008', null, 'Likha Ad', null);
+        Cache::flush();
+        $this->fake([], [], ['1007' => 'p2', '1008' => 'p1']);
+
+        $this->assertSame(0, Artisan::call('ads:fill-page-ids', ['--apply' => true, '--company' => 'incepxion']));
+
+        $this->assertSame(['1007' => 'p2', '1008' => null], $this->pageIds());
+        $this->assertSame([['ids' => '1007', 'token' => self::TOKEN_BEN]], $this->lookups);
+    }
+}
