@@ -87,6 +87,24 @@ class OwnerPrivateController extends Controller
     }
 
     /**
+     * Spec 368i review (M2): the page keys a company's view has its own orders or ad spend on (from its already scoped
+     * reads), as a set: the roster rows (daily_page_primary_item) it keeps.
+     *
+     * @return array<string, true>
+     */
+    private function ownPageKeys(iterable ...$keyLists): array
+    {
+        $own = [];
+        foreach ($keyLists as $keys) {
+            foreach ($keys as $k) {
+                if ((string) $k !== '') $own[(string) $k] = true;
+            }
+        }
+
+        return $own;
+    }
+
+    /**
      * Spec 368i (I2): the ad rows (ads_manager_reports) of view(): by the row's company (host_scope; NULL = the server's
      * own), never every page for a company's viewer. The owner, or one company on the server: $query as it is (the SQL
      * of before).
@@ -891,7 +909,7 @@ class OwnerPrivateController extends Controller
         // Profit aggregations downstream use $findUnitCost transparently.
         $cogsTable = ($this->isCEO() && Schema::hasTable('cogs_ceo')) ? 'cogs_ceo' : 'cogs';
 
-        $cogsAll = DB::table($cogsTable)
+        $cogsAll = \App\Support\Company::table($cogsTable) // spec 368i review (M3): the company's costs, as itemSummary and daily
             ->selectRaw("
                 LOWER(REPLACE(REPLACE(REPLACE($trimFn(COALESCE(" . $quote($cogsItemColName) . ",'')),' ',''),'-',''),'_','')) AS item_key,
                 DATE(" . $quote($cogsDateColName) . ") AS eff_date,
@@ -2047,6 +2065,18 @@ class OwnerPrivateController extends Controller
                 $adsByDate[(string)$pk][(string)$d] = (float)$spent;
             }
         }
+        // Spec 368i review (M2): daily_page_primary_item is one roster of every company's orders. A company's view keeps a
+        // roster row only when its own orders or ads (the day parts above, already scoped) have that page in the range,
+        // and counts 0 where it has no live row, never the stored count. The owner (ALL) and one company: as before.
+        $companyView = $this->orderCompany() !== null;
+        if ($companyView) {
+            $own = $this->ownPageKeys(array_map(fn ($r) => (string) $r->page_key, $statRows), array_keys($adsByDate));
+            $anchorByPage        = array_intersect_key($anchorByPage, $own);
+            $primaryByPage       = $anchorByPage;
+            $rangeByPage         = array_intersect_key($rangeByPage, $own);
+            $distinctItemsByPage = array_intersect_key($distinctItemsByPage, $own);
+        }
+
         // adsMap[page_key] = total adspent (used only in single-date back-compat paths below).
         $adsMap = [];
         foreach ($adsByDate as $pk => $byD) {
@@ -2093,7 +2123,7 @@ class OwnerPrivateController extends Controller
                 // Orders = live count sa macro_output, kasabay ng proceed (same page, item, date),
                 // para proceed ≤ orders lagi. Ang naka-store na primary_orders ay snapshot lang
                 // ng huling recompute — fallback lang kapag walang live row.
-                $dayOrders = $stat ? (int)$stat->orders : (int)$slice['orders'];
+                $dayOrders = $stat ? (int)$stat->orders : ($companyView ? 0 : (int)$slice['orders']);
                 $totalOrders += $dayOrders;
 
                 if ($stat) {
@@ -2782,7 +2812,7 @@ class OwnerPrivateController extends Controller
                 if ($pdAnchorMatch) {
                     // Live count (kasabay ng proceed); naka-store na count kapag walang live row.
                     $pdStat       = $statByKeyDate[$pdStatKey][$partialDate] ?? null;
-                    $pdOrders     = $pdStat ? (int) $pdStat->orders : (int) ($pdSlice['orders'] ?? 0);
+                    $pdOrders     = $pdStat ? (int) $pdStat->orders : ($companyView ? 0 : (int) ($pdSlice['orders'] ?? 0));
                     $pdAdspent    = (float) ($adsByDate[$pk][$partialDate] ?? 0);
                     $pdModeCod    = (float) ($pdSlice['mode_cod'] ?? 0);
 
@@ -4034,11 +4064,17 @@ class OwnerPrivateController extends Controller
             abort(422, "Missing fee_settings for {$refDate} (host: {$host}): " . implode(', ', $missing) . ". Configure at /jnt/fee-settings.");
         }
 
+        // Spec 368i review (M2): a company's view keeps the roster rows of the pages its own orders or ads have in the
+        // range, and counts 0 where it has no live row (never the stored count of every company). Owner / one company: as before.
+        $companyView = $this->orderCompany() !== null;
+        $own = $companyView ? $this->ownPageKeys(array_keys($ordersMap), array_keys($adsMap)) : [];
+
         // Group by page
         $pages = []; // page_key => [label, matrix[date] => row, anchor_item_key, distinct_items set]
         foreach ($rows as $r) {
             $pk = (string)$r->page_key;
             if (isset($excludedSet[$pk])) continue;
+            if ($companyView && !isset($own[$pk])) continue;
             if (!isset($pages[$pk])) {
                 $pages[$pk] = [
                     'page_key'       => $pk,
@@ -4069,7 +4105,7 @@ class OwnerPrivateController extends Controller
             // Look up proceed by canonical key (matches alias-aware $proceedMap above).
             $proceedHere = (int) ($proceedMap[$pk][$cellDate][$ik] ?? 0);
             // Live orders ng main item (fallback: naka-store na snapshot kapag walang live row).
-            $ordersHere  = (int) ($ordersMap[$pk][$cellDate][$ik] ?? $r->primary_orders);
+            $ordersHere  = (int) ($ordersMap[$pk][$cellDate][$ik] ?? ($companyView ? 0 : $r->primary_orders));
             $adsHere     = (float) ($adsMap[$pk][$cellDate] ?? 0.0);
             $profitPct   = null;
             if ($cogsForProfit !== null
@@ -4532,6 +4568,16 @@ class OwnerPrivateController extends Controller
             $proceedByDateItem[$d2][$canonKey]['proceed'] += (int)$s->proceed;
         }
 
+        // Spec 368i review (M2): a company's view keeps this page's roster rows only when its own orders or ads have the
+        // page in the range; the stored counts (every company's) are not shown to it. Owner / one company: as before.
+        $companyView = $this->orderCompany() !== null;
+        if ($companyView && $proceedByDateItem === [] && $adsByDate === []) {
+            $byDate = [];
+            $anchor = null;
+            $anchorItemKey = null;
+            $anchorCodInt = null;
+        }
+
         // HOLD per (date, canonical item) — AKTWAL na bilang ng ORDERS (hindi units, hindi snapshot).
         // Parehong depinisyon ng HoldService / /jnt/hold: may waybill sa macro_output pero WALA pa
         // sa from_jnts. Current-state ito: bumababa habang napo-proseso ng J&T ang mga order.
@@ -4641,12 +4687,12 @@ class OwnerPrivateController extends Controller
                 $stat       = $proceedByDateItem[$d][$ik] ?? null;
                 $dayProceed = $stat ? (int)$stat['proceed'] : 0;
                 // Orders: live count kasabay ng proceed (snapshot fallback kapag walang live row).
-                $dayOrders  = $stat ? (int)$stat['orders'] : (int)$r->primary_orders;
+                $dayOrders  = $stat ? (int)$stat['orders'] : ($companyView ? 0 : (int)$r->primary_orders);
                 $dayAllOrders = 0;
                 foreach ($proceedByDateItem[$d] ?? [] as $ck => $st) {
                     if ($ck !== '') $dayAllOrders += (int)$st['orders'];
                 }
-                if ($dayAllOrders === 0) $dayAllOrders = (int)$r->total_orders_all;
+                if ($dayAllOrders === 0 && !$companyView) $dayAllOrders = (int)$r->total_orders_all;
                 $dayPrice   = $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : null;
                 $dayRts     = $rtsRes['rts'];   // may be null
                 $dayCost    = $ivRes['val'];    // may be null
@@ -4687,7 +4733,7 @@ class OwnerPrivateController extends Controller
                     'total_orders'     => $dayAllOrders,
                     'mode_cod'         => $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : null,
                     'second_item'      => $r->second_item ? (string)$r->second_item : null,
-                    'second_orders'    => $r->second_orders !== null ? (int)$r->second_orders : null,
+                    'second_orders'    => ($r->second_orders !== null && !$companyView) ? (int)$r->second_orders : null,
                     'rts_pct'          => $rtsRes['rts'],
                     'rts_basis'        => $rtsRes['basis'],   // spec 358 tag of the RTS shown (back-filled: its source row's)
                     'rts_eff_date'     => $rtsRes['eff'],
@@ -5334,6 +5380,14 @@ class OwnerPrivateController extends Controller
 
         // Excluded pages — never participate in profit (matches /owner/private)
         $excludedSet = array_flip(SupplyExcludedPage::excludedSet());
+
+        // Spec 368i review (M2): a company's view keeps the roster rows of the pages its own orders or ads have in the
+        // range. (Each slice below already needs its own proceed count, so this changes no total.) Owner / one company: as before.
+        if ($this->orderCompany() !== null) {
+            $own = $this->ownPageKeys(array_map(fn ($r) => (string) $r->page_key, $procStatRows->all()),
+                ...array_map(fn ($byPage) => array_keys($byPage), array_values($adsByDatePage)));
+            $primaryRows = $primaryRows->filter(fn ($pr) => isset($own[(string) $pr->page_key]))->values();
+        }
 
         // Compute per-date projections from primary rows (slice formula).
         // KEY: use $proceed_orders from macro_output (status='proceed' count),
