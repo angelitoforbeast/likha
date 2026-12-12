@@ -6,28 +6,35 @@ use App\Services\MetaAds\AdPages;
 use App\Services\MetaAds\Connections;
 use App\Services\MetaAds\Graph;
 use App\Support\Company;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Spec 373 (P3): fills the page id of the company's ads_manager_reports rows of the last --days days that have none,
- * found as the sync and a file upload find it (AdPages): the ad's stored page id (ad_catalog, ad_campaign_creatives),
- * else Meta's answer for the ad, archived ads included, through the connection that lists the ad's account. At most
+ * Spec 373 (P3): fills the page id of the company's ads_manager_reports rows that have none, in a day window, found as
+ * the sync and a file upload find it (AdPages): the ad's stored page id (ad_catalog, ad_campaign_creatives), else Meta's
+ * answer for the ad, archived ads included, through the connection that lists the ad's account. At most
  * AdPages::API_MAX ads are asked of Meta per run, 50 per call, each once.
  *
+ * The window: --from..--to (Y-m-d, inclusive), else the --days days ending --to (default today, Manila). Days are read
+ * newest first (review), one day at a time (the day-first key), in batches of BATCH rows by id, at most --limit rows per
+ * run, so the limit and the Meta cap go to the recent rows first.
+ *
  * Dry run by default: the lookups are made and the rows are counted per page; nothing is written. --apply writes the page
- * id on those report rows (only where it is still NULL; the page name and updated_at are never changed) and on the ads'
- * ad_catalog and ad_campaign_creatives rows where theirs is NULL. Read one day at a time (the day-first key), in batches
- * of BATCH rows by id, at most --limit rows per run. With two companies only the company's rows (host_scope) are read
- * and written; --company picks the company. Run on production only after a backup, on the owner's word.
+ * id on those report rows (only where it is still NULL; the page name, updated_at and host_scope are never changed) and on
+ * the ads' ad_catalog and ad_campaign_creatives rows where theirs is NULL. An ad whose lookup failed or that was not asked
+ * (no connection, over the cap) is counted apart and left NULL. With two companies only the company's rows (host_scope)
+ * are read and written; --company picks the company. Run on production only after a backup, on the owner's word.
  */
 class AdsFillPageIds extends Command
 {
     use \App\Console\Concerns\RunsForCompany;
 
     protected $signature = 'ads:fill-page-ids
-        {--days=60 : Rows of the last this many days}
+        {--from= : First day, Y-m-d (inclusive)}
+        {--to= : Last day, Y-m-d (inclusive; default today)}
+        {--days=60 : Without --from: this many days ending --to}
         {--apply : Write the page ids (default: dry run, counts per page only)}
         {--limit=5000 : At most this many report rows this run}';
 
@@ -42,20 +49,21 @@ class AdsFillPageIds extends Command
 
             return self::FAILURE;
         }
+        $window = $this->window();
+        if ($window === null) return self::FAILURE;
+        [$from, $to] = $window;
         $co = Company::current();
-        $days = max(1, (int) $this->option('days'));
         $limit = max(1, (int) $this->option('limit'));
         $apply = (bool) $this->option('apply');
         $host = !Company::single() && AdPages::has('ads_manager_reports', 'host_scope');
         $lookup = new AdPages($graph, $connections);
         $list = AdPages::pageList($co);
 
-        $byPage = [];                 // page id => rows
-        $noPage = ['ads' => [], 'rows' => 0];
-        $notAsked = 0;
+        $byPage = [];                                   // page id => rows
+        $noPage = ['ads' => [], 'rows' => 0];           // Meta answered: no page id
+        $unknown = ['ads' => [], 'rows' => 0];          // lookup failed or not asked
         $seen = $written = $catalog = $creatives = 0;
-        $today = now('Asia/Manila')->startOfDay();
-        for ($d = $today->copy()->subDays($days); $d->lte($today) && $seen < $limit; $d->addDay()) {
+        for ($d = $to->copy(); $d->gte($from) && $seen < $limit; $d->subDay()) {
             $last = 0;
             do {
                 $take = min(self::BATCH, $limit - $seen);
@@ -68,17 +76,14 @@ class AdsFillPageIds extends Command
                 $last = (int) $rows->last()->id;
 
                 $found = $lookup->pageIds($rows->pluck('ad_id')->all(), $co);
-                $fill = [];           // page id => [row ids, ad ids]
+                $fill = [];                             // page id => [row ids, ad ids]
                 foreach ($rows as $r) {
                     $ad = trim((string) $r->ad_id);
                     $page = $ad === '' ? false : ($found[$ad] ?? null);
-                    if ($page === null) {
-                        $notAsked++;
-                        continue;
-                    }
-                    if ($page === false) {
-                        $noPage['rows']++;
-                        if ($ad !== '') $noPage['ads'][$ad] = true;
+                    if ($page === null || $page === false) {
+                        $bucket = $page === null ? 'unknown' : 'noPage';
+                        $$bucket['rows']++;
+                        if ($ad !== '') $$bucket['ads'][$ad] = true;
                         continue;
                     }
                     $byPage[$page] = ($byPage[$page] ?? 0) + 1;
@@ -98,18 +103,16 @@ class AdsFillPageIds extends Command
             } while ($rows->count() === $take && $seen < $limit);
         }
 
-        $this->line("Report rows without a page id, last {$days} days: {$seen}" . ($seen >= $limit ? " (stopped at --limit={$limit})" : ''));
+        $this->line('Report rows without a page id, ' . $from->toDateString() . ' to ' . $to->toDateString() . " (newest first): {$seen}"
+            . ($seen >= $limit ? " (stopped at --limit={$limit})" : ''));
         ksort($byPage, SORT_NATURAL);
         foreach ($byPage as $page => $n) {
-            $name = $list[(string) $page] ?? null;
-            $this->line('page ' . $page . ' (' . ($name ?? 'not in your page list') . '): ' . $n . ($n === 1 ? ' row' : ' rows'));
+            $this->line('page ' . $page . ' (' . ($list[(string) $page] ?? 'not in your page list') . '): ' . self::count($n, 'row'));
         }
-        if ($noPage['rows'] > 0) {
-            $ads = count($noPage['ads']);
-            $this->line(AdPages::NO_PAGE_ID . ': ' . $ads . ($ads === 1 ? ' ad, ' : ' ads, ') . $noPage['rows'] . ($noPage['rows'] === 1 ? ' row' : ' rows'));
-        }
-        if ($notAsked > 0) {
-            $this->line("Not asked (no Meta connection, or over " . AdPages::API_MAX . " ads this run): {$notAsked} " . ($notAsked === 1 ? 'row' : 'rows'));
+        if ($noPage['rows'] > 0) $this->line(AdPages::NO_PAGE_ID . ': ' . self::count(count($noPage['ads']), 'ad') . ', ' . self::count($noPage['rows'], 'row'));
+        if ($unknown['rows'] > 0) {
+            $this->line(AdPages::NOT_ASKED . ': ' . self::count(count($unknown['ads']), 'ad') . ', ' . self::count($unknown['rows'], 'row')
+                . ' (no connection, over ' . AdPages::API_MAX . ' ads this run, or a Meta error; left without a page id)');
         }
         if ($apply) {
             $this->info("Written: {$written} report rows, {$catalog} ad_catalog rows, {$creatives} ad_campaign_creatives rows.");
@@ -118,6 +121,40 @@ class AdsFillPageIds extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /** @return array{0: Carbon, 1: Carbon}|null the first and last day (Manila), or null after an error message */
+    private function window(): ?array
+    {
+        $day = function (string $opt): Carbon|false|null {
+            $v = trim((string) $this->option($opt));
+            if ($v === '') return null;
+            $d = preg_match('/^\d{4}-\d{2}-\d{2}$/D', $v) ? Carbon::createFromFormat('!Y-m-d', $v, 'Asia/Manila') : false;
+            if (!$d || $d->format('Y-m-d') !== $v) {
+                $this->error("--{$opt} must be a date as YYYY-MM-DD: {$v}");
+
+                return false;
+            }
+
+            return $d;
+        };
+        $from = $day('from');
+        $to = $day('to');
+        if ($from === false || $to === false) return null;
+        $to ??= now('Asia/Manila')->startOfDay();
+        $from ??= $to->copy()->subDays(max(1, (int) $this->option('days')) - 1); // --days=N: N days ending --to
+        if ($from->gt($to)) {
+            $this->error('--from is after --to.');
+
+            return null;
+        }
+
+        return [$from, $to];
+    }
+
+    private static function count(int $n, string $what): string
+    {
+        return $n . ' ' . $what . ($n === 1 ? '' : 's');
     }
 
     /** The page id on the ads' rows of $table where it is still NULL (the company's rows when the table has host_scope). */
