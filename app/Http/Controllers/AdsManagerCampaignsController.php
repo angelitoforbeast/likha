@@ -2304,7 +2304,8 @@ class AdsManagerCampaignsController extends Controller
         // Spec 368b: the signed-in company's stored page names only, so every page filter built on them (batchData's
         // main, status and window queries) stays inside the company.
         // Spec 368i review (Q4): the viewer's ad rows by the row's company (host_scope), as on /owner/private.
-        $q = $this->scopeAds(DB::table('ads_manager_reports'))->whereNotNull('page_name')->groupBy('page_name')->select('page_name');
+        $q = CompanyView::ads(DB::table('ads_manager_reports'), CompanyView::of(\Illuminate\Support\Facades\Auth::user()), 'ads_manager_reports.')
+            ->whereNotNull('page_name')->groupBy('page_name')->select('page_name');
         if ($since !== null) $q->havingRaw('MAX(day) >= ?', [$since]);
 
         $byKey = [];
