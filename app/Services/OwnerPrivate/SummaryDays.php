@@ -475,7 +475,16 @@ class SummaryDays
 
                 return true;
             };
-            $go = ($view === null || $view === CompanyView::ALL) ? $run() : Company::runAs($view, $run);
+            // Spec 368i review (m1): one view's failure is logged and the next views still run, in the same order. One
+            // company on the server: it fails the run as before.
+            try {
+                $go = ($view === null || $view === CompanyView::ALL) ? $run() : Company::runAs($view, $run);
+            } catch (\Throwable $e) {
+                if ($view === null) throw $e;
+                Log::warning('owner-private:warm view ' . $view . ' failed: ' . mb_substr($e->getMessage(), 0, 300));
+                $out['view ' . $view] = 'failed: ' . mb_substr($e->getMessage(), 0, 120);
+                continue;
+            }
             if ($go === false) break;
         }
 

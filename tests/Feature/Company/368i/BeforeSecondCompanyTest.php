@@ -480,9 +480,10 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         Cache::forever('owner_private:days:wanted', ['broken' => ['need' => ['orders' => 'not a list of days'], 'at' => now()->timestamp]]);
 
         $code = Artisan::call('owner-private:warm');
+        $said = Artisan::output();
 
-        $this->assertSame(0, $code, Artisan::output());
-        $this->assertStringContainsString('failed', Artisan::output(), "likha's failure is reported");
+        $this->assertSame(0, $code, $said);
+        $this->assertStringContainsString('view likha: failed', $said, "likha's failure is reported");
         $this->assertIsArray(Cache::get('owner_private:day:v1:incepxion:orders:2026-12-01'), "incepxion's range is still read");
         $this->assertIsArray(Cache::get('owner_private:day:v1:*:orders:2026-12-01'), "the owner's range is still read");
     }
