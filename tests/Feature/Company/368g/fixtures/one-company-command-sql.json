@@ -1,0 +1,510 @@
+{
+    "tag_own_dry": {
+        "code": 0,
+        "output": "Would tag 3 order(s) as likha (orders with no macro_output_pages row).\nWould tag 3 order page name(s) as likha: Shop L, TELE 1, FF\nDry run: would tag 0 page(s) and 0 user(s) as likha. Orders: 3. Order page names: 3. Run without --dry-run to write them.\n",
+        "sql": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ?",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"id\", \"page_name\" from \"page_settings\" where \"id\" is not null order by \"id\" asc limit 5000",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'cancel_detectors' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select distinct \"page_name\" from \"cancel_detectors\" where \"page_name\" is not null order by \"page_name\" asc",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'conversation_trackers' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select distinct \"page_name\" from \"conversation_trackers\" where \"page_name\" is not null order by \"page_name\" asc",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'users' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+                [
+                    "company.user.%"
+                ]
+            ],
+            [
+                "select \"id\", \"email\" from \"users\" where \"id\" is not null order by \"id\" asc limit 5000",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output_pages' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"id\", \"PAGE\" from \"macro_output\" where \"id\" > ? order by \"id\" asc limit 2000",
+                [
+                    0
+                ]
+            ],
+            [
+                "select \"macro_output_id\", \"host_scope\" from \"macro_output_pages\" where \"macro_output_id\" in (?, ?, ?)",
+                [
+                    1,
+                    2,
+                    3
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+                [
+                    "company.user.%"
+                ]
+            ]
+        ]
+    },
+    "tag_own_from_id": {
+        "code": 0,
+        "output": "Tagged 2 order(s) as likha: ids 2 to 3.\nTagged 2 order page name(s) as likha: TELE 1, FF\nTagged 0 page(s) and 0 user(s) as likha. Orders: 2. Order page names: 2.\n",
+        "sql": [
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                [
+                    "company.%",
+                    "company.user.%"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ?",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"id\", \"page_name\" from \"page_settings\" where \"id\" is not null order by \"id\" asc limit 5000",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'cancel_detectors' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select distinct \"page_name\" from \"cancel_detectors\" where \"page_name\" is not null order by \"page_name\" asc",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'conversation_trackers' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select distinct \"page_name\" from \"conversation_trackers\" where \"page_name\" is not null order by \"page_name\" asc",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'users' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+                [
+                    "company.user.%"
+                ]
+            ],
+            [
+                "select \"id\", \"email\" from \"users\" where \"id\" is not null order by \"id\" asc limit 5000",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"id\" is not null order by \"id\" asc limit 5000",
+                [
+                    "botcake",
+                    "page_id"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"id\", \"PAGE\" from \"macro_output\" where \"id\" > ? order by \"id\" asc limit 2000",
+                [
+                    1
+                ]
+            ],
+            [
+                "select \"macro_output_id\", \"host_scope\" from \"macro_output_pages\" where \"macro_output_id\" in (?, ?)",
+                [
+                    2,
+                    3
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+                [
+                    "company.user.%"
+                ]
+            ],
+            [
+                "insert or ignore into \"macro_output_pages\" (\"created_at\", \"host_scope\", \"macro_output_id\", \"page_id\") values (?, ?, ?, ?), (?, ?, ?, ?)",
+                [
+                    null,
+                    null,
+                    2,
+                    null,
+                    null,
+                    null,
+                    3,
+                    null
+                ]
+            ],
+            [
+                "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select min(\"id\") as aggregate from \"page_settings\" where 0 = 1",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_settings', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_settings'",
+                []
+            ],
+            [
+                "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"source\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    "TELE 1",
+                    "site",
+                    "company",
+                    "likha",
+                    false,
+                    true,
+                    null,
+                    "company:tag-own",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select min(\"id\") as aggregate from \"page_settings\" where 0 = 1",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_settings', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_settings'",
+                []
+            ],
+            [
+                "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"source\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    "FF",
+                    "site",
+                    "company",
+                    "likha",
+                    false,
+                    true,
+                    null,
+                    "company:tag-own",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ]
+        ]
+    },
+    "tag_own": {
+        "code": 0,
+        "output": "Tagged 1 order(s) as likha: ids 1 to 1.\nTagged 1 order page name(s) as likha: Shop L\nTagged 0 page(s) and 0 user(s) as likha. Orders: 1. Order page names: 1.\n",
+        "sql": [
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                [
+                    "company.%",
+                    "company.user.%"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ?",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"id\", \"page_name\" from \"page_settings\" where \"id\" is not null order by \"id\" asc limit 5000",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'cancel_detectors' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select distinct \"page_name\" from \"cancel_detectors\" where \"page_name\" is not null order by \"page_name\" asc",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'conversation_trackers' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select distinct \"page_name\" from \"conversation_trackers\" where \"page_name\" is not null order by \"page_name\" asc",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'users' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+                [
+                    "company.user.%"
+                ]
+            ],
+            [
+                "select \"id\", \"email\" from \"users\" where \"id\" is not null order by \"id\" asc limit 5000",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"id\" is not null order by \"id\" asc limit 5000",
+                [
+                    "botcake",
+                    "page_id"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"id\", \"PAGE\" from \"macro_output\" where \"id\" > ? order by \"id\" asc limit 2000",
+                [
+                    0
+                ]
+            ],
+            [
+                "select \"macro_output_id\", \"host_scope\" from \"macro_output_pages\" where \"macro_output_id\" in (?, ?, ?)",
+                [
+                    1,
+                    2,
+                    3
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select distinct \"page_name\" from \"page_settings\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+                [
+                    "company.user.%"
+                ]
+            ],
+            [
+                "insert or ignore into \"macro_output_pages\" (\"created_at\", \"host_scope\", \"macro_output_id\", \"page_id\") values (?, ?, ?, ?)",
+                [
+                    null,
+                    null,
+                    1,
+                    null
+                ]
+            ],
+            [
+                "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select min(\"id\") as aggregate from \"page_settings\" where 0 = 1",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_settings', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_settings'",
+                []
+            ],
+            [
+                "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"source\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    "Shop L",
+                    "site",
+                    "company",
+                    "likha",
+                    false,
+                    true,
+                    null,
+                    "company:tag-own",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ]
+        ]
+    },
+    "activate_own": {
+        "code": 0,
+        "output": "likha is active on this server. Active: likha.\n",
+        "sql": [
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                [
+                    "company.%",
+                    "company.user.%"
+                ]
+            ]
+        ]
+    },
+    "activate_unknown": {
+        "code": 1,
+        "output": "Unknown company: nosuch (companies: likha, incepxion).\n",
+        "sql": [
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                [
+                    "company.%",
+                    "company.user.%"
+                ]
+            ]
+        ]
+    }
+}

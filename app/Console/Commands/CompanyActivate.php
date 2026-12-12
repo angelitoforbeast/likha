@@ -15,6 +15,11 @@ use Illuminate\Console\Command;
  * (CompanyOwnTags::SHOW of each, with the counts) and says to run `company:tag-own` first. Spec 368e item 1: also while
  * any order of the server's company has no macro_output_pages row (the count is shown). Review 2 of 368e: also while an order page
  * name (a channel such as FF, or a retired page) has no company row (the reports that read orders by page name).
+ *
+ * Spec 368g G3: also while any page name (PAGE) is used by orders of the activating company and by orders of another
+ * company (CompanyOwnTags::sharedOrderPages, a bounded walk by order id): the reports count orders by order id, but other
+ * tables (ads, Botcake chats, RTS) still key on page name, so the names are listed with the order count per company and
+ * the owner decides.
  */
 class CompanyActivate extends Command
 {
@@ -28,6 +33,11 @@ class CompanyActivate extends Command
         Company::flush();
         if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($missing = CompanyOwnTags::missing()) !== null) {
             $this->refuse($co, $missing);
+
+            return self::FAILURE;
+        }
+        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($shared = CompanyOwnTags::sharedOrderPages($co)) !== []) {
+            $this->refuseShared($co, $shared);
 
             return self::FAILURE;
         }
@@ -66,5 +76,24 @@ class CompanyActivate extends Command
             foreach ($missing['order_pages'] as $page) $this->line('  ' . $page);
         }
         $this->line("Run php artisan company:tag-own first (--dry-run lists them without writing), then php artisan company:activate {$co} again.");
+    }
+
+    /**
+     * Spec 368g G3: the page names both companies' orders use, at most CompanyOwnTags::SHOW, each with its order count per
+     * company.
+     *
+     * @param array<string, array{name: string, counts: array<string, int>}> $shared
+     */
+    private function refuseShared(string $co, array $shared): void
+    {
+        $this->error("{$co} was not activated: " . count($shared) . " page name(s) are used by orders of {$co} and of another company."
+            . ' Orders are counted per company by order id, but ads, Botcake chats and RTS still key on page name, so these would mix.');
+        $this->line('Page names' . (count($shared) > CompanyOwnTags::SHOW ? ' (first ' . CompanyOwnTags::SHOW . ')' : '') . ', orders per company:');
+        foreach (array_slice($shared, 0, CompanyOwnTags::SHOW) as $entry) {
+            $parts = [];
+            foreach ($entry['counts'] as $c => $n) $parts[] = "{$c} {$n}";
+            $this->line('  ' . $entry['name'] . ': ' . implode(', ', $parts));
+        }
+        $this->line("Decide per name (rename one company's orders, or keep the name with one company), then run php artisan company:activate {$co} again.");
     }
 }
