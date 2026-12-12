@@ -70,7 +70,7 @@ class PageExpectedItem
 
         $g = DB::getQueryGrammar();
         [$page, $item, $cod] = [$g->wrap('PAGE'), $g->wrap('ITEM_NAME'), $g->wrap('COD')];
-        $rows = Company::scope(DB::table('macro_output'), 'PAGE', $co)
+        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE', $co)
             ->where('ts_date', '>=', now('Asia/Manila')->subDays(self::DAYS - 1)->toDateString())
             ->whereNotNull('PAGE')->whereNotNull('ITEM_NAME')
             ->selectRaw("$page AS page, $item AS item, $cod AS cod, COUNT(*) AS c, MAX(ts_date) AS last")

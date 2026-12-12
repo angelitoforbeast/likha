@@ -53,9 +53,12 @@ class AdDeliveryStatus
     {
         $byKey = [];
         $co = \App\Support\Company::current();
+        $single = \App\Support\Company::single();
         foreach ($pageNames as $name) {
-            // Spec 368b: another company's page is left out (as a page with no orders).
-            if (\App\Support\Company::ofPage((string) $name) !== $co) continue;
+            // Spec 368b: another company's page is left out (as a page with no orders). Spec 368g (G2): with more than one
+            // company statusGroups() keeps the company's orders by order id instead, so a name both companies' orders use
+            // counts each company's own orders.
+            if ($single && \App\Support\Company::ofPage((string) $name) !== $co) continue;
             // espasyo lang ang tinatanggal, gaya ng TRIM ng SQL, para tugma ang susi sa page_key ng query
             $key = mb_strtolower(trim((string) $name, ' '));
             if ($key !== '') $byKey[$key] ??= (string) $name;
@@ -117,6 +120,11 @@ class AdDeliveryStatus
         $pageKey = "LOWER($trim(COALESCE($pageCol,'')))";
         $marks   = implode(',', array_fill(0, count($pageKeys), '?'));
 
+        // Spec 368g (G2): the current company's orders by order id (OrderPages::whereSql). One company: '' (the statement
+        // stays as it was).
+        [$coSql, $coArgs] = \App\Services\OrderEncode\OrderPages::whereSql('mo', 'PAGE');
+        $coSql = $coSql === '' ? '' : ' AND ' . $coSql;
+
         // Iisang bucket kada waybill (returned, saka delivered, saka for return, saka in transit), para hindi
         // lumampas sa shipped ang suma kahit may ilang J&T row ang waybill. Sa isang row kada waybill,
         // pareho ito ng bilang ng data().
@@ -135,11 +143,11 @@ class AdDeliveryStatus
                 JOIN from_jnts j ON j.waybill_number = mo.waybill
                 WHERE mo.ts_date BETWEEN ? AND ?
                   AND $pageKey IN ($marks)
-                  AND mo.waybill IS NOT NULL AND mo.waybill <> ''
+                  AND mo.waybill IS NOT NULL AND mo.waybill <> ''{$coSql}
                 GROUP BY $pageKey, mo.waybill
             ) w
             GROUP BY w.page_key, w.ad_id
-        ", array_merge([$start, $end], $pageKeys));
+        ", array_merge([$start, $end], $pageKeys, $coArgs));
 
         return array_map(fn ($r) => [
             'page_key'   => (string) $r->page_key,

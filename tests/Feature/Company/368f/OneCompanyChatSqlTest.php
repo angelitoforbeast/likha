@@ -21,6 +21,7 @@ class OneCompanyChatSqlTest extends ChatCompanyTestCase
 
     public function test_368f_one_company_the_sql_of_every_chat_route_equals_the_base(): void
     {
+        $this->freezeSecond(); // spec 368g: one clock second for the whole run (a step that crossed a second boundary sent other SQL)
         $out = [];
         foreach ([false, true] as $rows) {
             config(['company.default' => 'likha', 'company.rows' => $rows]);

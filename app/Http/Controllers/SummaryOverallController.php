@@ -314,7 +314,7 @@ class SummaryOverallController extends Controller
         // Spec 368b: the orders of the user's company's pages (the same clause Company::scope builds). With one company on
         // the server there is nothing to add: the statement stays as it was.
         if (!\App\Support\Company::single()) {
-            $pq = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.' . $pageColName);
+            $pq = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.' . $pageColName);
             $pqSql = $pq->toSql();
             if (($at = strpos($pqSql, ' where ')) !== false) {
                 $moWhere[] = '(' . substr($pqSql, $at + 7) . ')';

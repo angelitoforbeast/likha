@@ -695,7 +695,7 @@ class ProblemsPanel
         if (!Schema::hasTable('macro_output')) return null;
         $page = DB::getQueryGrammar()->wrap('PAGE');
         $out = [];
-        foreach (Company::scope(DB::table('macro_output'), 'PAGE')->where('ts_date', '>=', now('Asia/Manila')->subDays(self::ORDER_DAYS - 1)->toDateString())
+        foreach (\App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->where('ts_date', '>=', now('Asia/Manila')->subDays(self::ORDER_DAYS - 1)->toDateString())
             ->whereNotNull('PAGE')->selectRaw("$page AS page")->groupBy('PAGE')->pluck('page') as $name) {
             $out[$this->settings->pageKey((string) $name)] = true;
         }

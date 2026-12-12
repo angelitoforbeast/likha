@@ -1,0 +1,1306 @@
+{
+    "no_rows": {
+        "cogs_grid": [
+            [
+                "update \"macro_output\" set \"TIMESTAMP\" = ?",
+                [
+                    "2026-12-01 10:00:00"
+                ]
+            ],
+            [
+                "select \"ITEM_NAME\" as \"item_name\" from \"macro_output\" where DATE(\"TIMESTAMP\") BETWEEN ? AND ?",
+                [
+                    "2026-12-01",
+                    "2026-12-31"
+                ]
+            ],
+            [
+                "select \"ITEM_NAME\" as \"item_name\", DATE(\"TIMESTAMP\") as d from \"macro_output\" where DATE(\"TIMESTAMP\") BETWEEN ? AND ?",
+                [
+                    "2026-12-01",
+                    "2026-12-31"
+                ]
+            ],
+            [
+                "select * from \"cogs\" where \"item_name\" in (?, ?, ?) and \"date\" <= ? order by \"item_name\" asc, \"date\" asc",
+                [
+                    "Item L",
+                    "Item T",
+                    "Item T2",
+                    "2026-12-31"
+                ]
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+                []
+            ],
+            [
+                "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
+                [
+                    "2026-12-02 12:00:00",
+                    "item/cogs/grid",
+                    1
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"TIMESTAMP\" = ?",
+                [
+                    "10:00 01-12-2026"
+                ]
+            ]
+        ],
+        "cogs_update": [
+            [
+                "update \"macro_output\" set \"TIMESTAMP\" = ?",
+                [
+                    "2026-12-01 10:00:00"
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where \"ITEM_NAME\" = ? and DATE(\"TIMESTAMP\") = ?) as \"exists\"",
+                [
+                    "Item T",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"unit_cost\" from \"cogs\" where \"item_name\" = ? and strftime('%Y-%m-%d', \"date\") = cast(? as text) limit 1",
+                [
+                    "Item T",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"cogs\" where (\"item_name\" = ? and \"date\" = ?) limit 1",
+                [
+                    "Item T",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "insert into \"cogs\" (\"item_name\", \"date\", \"unit_cost\", \"history_logs\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+                [
+                    "Item T",
+                    "2026-12-01 00:00:00",
+                    10,
+                    null,
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_item_settings_log' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_item_settings_log', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_item_settings_log'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_item_settings_log', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_item_settings_log'",
+                []
+            ],
+            [
+                "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"item_name\", \"effective_date\", \"source\", \"old_item_value\", \"new_item_value\", \"page_name\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    "u1.likha@example.test",
+                    "create",
+                    "Item T",
+                    "2026-12-01",
+                    "item_cogs",
+                    null,
+                    10,
+                    "",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                [
+                    1
+                ]
+            ],
+            [
+                "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    1,
+                    "CEO",
+                    "item.cogs.update",
+                    "POST",
+                    200,
+                    null,
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"TIMESTAMP\" = ?",
+                [
+                    "10:00 01-12-2026"
+                ]
+            ]
+        ],
+        "nav_sender": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_sender_mappings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_sender_mappings\" where \"page_sender_mappings\".\"PAGE\" = \"macro_output\".\"PAGE\")",
+                [
+                    ""
+                ]
+            ]
+        ],
+        "nav_items": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'item_type_mappings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select count(distinct \"ITEM_NAME\") as aggregate from \"macro_output\" where \"ITEM_NAME\" is not null and \"ITEM_NAME\" != ? and not exists (select 1 from \"item_type_mappings\" where \"item_type_mappings\".\"item_name\" = \"macro_output\".\"ITEM_NAME\")",
+                [
+                    ""
+                ]
+            ]
+        ],
+        "nav_jnt_account": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_jnt_mappings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_jnt_mappings\" where \"page_jnt_mappings\".\"page\" = \"macro_output\".\"PAGE\")",
+                [
+                    ""
+                ]
+            ]
+        ],
+        "hourly_orders": [
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select \"PAGE\" as \"pg\", \"TIMESTAMP\" as \"ts\", \"ts_date\" from \"macro_output\" where \"ts_date\" between ? and ?",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ]
+        ],
+        "psid_summary": [
+            [
+                "select LOWER(TRIM(mo.`PAGE`)) AS page_key, MIN(TRIM(mo.`PAGE`)) AS page_name, COUNT(*) AS orders, SUM(CASE WHEN (mo.botcake_psid IS NULL OR mo.botcake_psid = '') THEN 0 ELSE 1 END) AS with_psid from \"macro_output\" as \"mo\" where \"mo\".\"ts_date\" between ? and ? and \"mo\".\"PAGE\" is not null group by LOWER(TRIM(mo.`PAGE`)) order by \"page_name\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ]
+        ],
+        "psid_page_orders": [
+            [
+                "select * from (select \"o\".*, CASE WHEN COALESCE(o.botcake_psid, '') = '' THEN 'not_synced' END AS reason from (select \"mo\".\"id\", \"mo\".\"ts_date\", \"mo\".\"fb_name\", \"mo\".\"waybill\", \"mo\".\"botcake_psid\", \"mo\".\"botcake_ad_id\", mo.`PHONE NUMBER` AS phone, (select MAX(js.status) from \"from_jnts\" as \"js\" where \"js\".\"waybill_number\" = \"mo\".\"waybill\") as \"jnt_status\" from \"macro_output\" as \"mo\" where \"mo\".\"ts_date\" between ? and ? and LOWER(TRIM(mo.`PAGE`)) = ?) as \"o\") as \"r\" order by \"r\".\"ts_date\" desc, \"r\".\"id\" desc",
+                [
+                    "2026-12-01",
+                    "2026-12-01",
+                    "tele 1"
+                ]
+            ]
+        ],
+        "chatblast_candidates": [
+            [
+                "select min(\"id\") as aggregate from \"macro_output\" where \"ts_date\" >= ?",
+                [
+                    "2026-11-02"
+                ]
+            ],
+            [
+                "select \"mo\".\"id\", \"mo\".\"fb_name\", \"mo\".\"waybill\", \"mo\".\"botcake_psid\", mo.`PAGE` AS page, mo.`ITEM_NAME` AS item, mo.`COD` AS cod, (select MAX(r.receiver) from \"from_jnts\" as \"r\" where \"r\".\"waybill_number\" = \"mo\".\"waybill\") as \"receiver\", (select COUNT(*) from \"botcake_messages\" as \"s\" where \"s\".\"waybill\" = \"mo\".\"waybill\" and \"s\".\"kind\" = ? and \"s\".\"is_test\" = ? and \"s\".\"status\" in (?, ?)) as \"sent_n\" from \"macro_output\" as \"mo\" where \"mo\".\"id\" >= ? and \"mo\".\"ts_date\" >= ? and \"mo\".\"waybill\" is not null and \"mo\".\"waybill\" <> ? and exists (select 1 from \"from_jnts\" as \"j\" where \"j\".\"waybill_number\" = \"mo\".\"waybill\" and \"j\".\"status\" in (?) and (\"j\".\"status\" not in (?, ?) or \"j\".\"rts_reason\" is null or TRIM(j.rts_reason) = '')) and not exists (select 1 from \"botcake_messages\" as \"m\" where \"m\".\"waybill\" = \"mo\".\"waybill\" and \"m\".\"kind\" = ? and \"m\".\"is_test\" = ? and (\"m\".\"dedupe_key\" is not null or \"m\".\"reason\" in (?, ?) or \"m\".\"reason\" like ? or \"m\".\"reason\" like ?) and (\"m\".\"created_at\" >= ? or \"m\".\"sent_at\" >= ? or \"m\".\"queued_at\" >= ? or (\"m\".\"status\" = ? and \"m\".\"updated_at\" >= ?)))",
+                [
+                    "g2test",
+                    false,
+                    "sent",
+                    "unknown",
+                    1,
+                    "2026-11-02",
+                    "",
+                    "Delivering",
+                    "In Transit",
+                    "Delivering",
+                    "g2test",
+                    false,
+                    "already sent today by another sequence",
+                    "may naipadala na ngayong araw sa ibang campaign",
+                    "Sequence daily cap reached for the page%",
+                    "Naabot ang daily cap ng campaign sa page%",
+                    "2026-12-02 00:00:00",
+                    "2026-12-02 00:00:00",
+                    "2026-12-02 00:00:00",
+                    "unknown",
+                    "2026-12-02 00:00:00"
+                ]
+            ]
+        ],
+        "expected_item": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select \"PAGE\" AS page, \"ITEM_NAME\" AS item, \"COD\" AS cod, COUNT(*) AS c, MAX(ts_date) AS last from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null and \"ITEM_NAME\" is not null group by \"PAGE\", \"ITEM_NAME\", \"COD\"",
+                [
+                    "2026-11-30"
+                ]
+            ]
+        ],
+        "problems_selling": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"PAGE\" AS page from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null group by \"PAGE\"",
+                [
+                    "2026-11-19"
+                ]
+            ]
+        ],
+        "psid_reorders": [
+            [
+                "select distinct \"PAGE\", \"fb_name\" from \"macro_output\" where (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"ts_date\" >= ? and \"PAGE\" is not null and \"PAGE\" <> ? and \"fb_name\" is not null and \"fb_name\" <> ?",
+                [
+                    "",
+                    "2026-11-02",
+                    "",
+                    ""
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "Shop L",
+                    "Buyer T",
+                    ""
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "TELE 1",
+                    "Buyer T",
+                    ""
+                ]
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('botcake_psids', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'botcake_psids'",
+                []
+            ],
+            [
+                "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                [
+                    "TELE 1",
+                    "tele 1",
+                    true
+                ]
+            ],
+            [
+                "select exists(select * from \"botcake_psids\" where \"source\" = ? and LOWER(fb_name) = ? and (\"page_id\" = ? or (\"page_id\" is null and LOWER(page) = ?)) and \"status\" = ?) as \"exists\"",
+                [
+                    "sheet",
+                    "buyer t",
+                    "9001",
+                    "tele 1",
+                    "conflict"
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"botcake_psid\" = ?, \"updated_at\" = ? where \"PAGE\" = ? and \"fb_name\" = ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"ts_date\" >= ?",
+                [
+                    "PS1",
+                    "2026-12-02 12:00:00",
+                    "TELE 1",
+                    "Buyer T",
+                    "",
+                    "2026-11-02"
+                ]
+            ]
+        ],
+        "chatbot_deliveries": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
+                [
+                    "botcake",
+                    "page_id",
+                    true
+                ]
+            ],
+            [
+                "select \"id\", \"PAGE\", \"botcake_psid\", \"waybill\", \"ts_date\" from \"macro_output\" where \"botcake_psid\" in (?) and \"ts_date\" >= ? and \"ts_date\" < ?",
+                [
+                    "PS1",
+                    "2026-11-30",
+                    "2026-12-05"
+                ]
+            ],
+            [
+                "select \"waybill_number\", \"status\", \"rts_reason\" from \"from_jnts\" where \"waybill_number\" in (?) order by \"id\" asc",
+                [
+                    "WT"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'jnt_latest_scans' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"waybill\" from \"jnt_latest_scans\" where \"waybill\" in (?)",
+                [
+                    "WT"
+                ]
+            ]
+        ],
+        "page_check": [
+            [
+                "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+                [
+                    1
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where LOWER(TRIM(`PAGE`)) = ?) as \"exists\"",
+                [
+                    "tele 1"
+                ]
+            ]
+        ],
+        "page_grid_counts": [
+            [
+                "select \"PAGE\", COUNT(*) AS n from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null group by \"PAGE\"",
+                [
+                    "2026-11-02"
+                ]
+            ]
+        ],
+        "stock_shipped": [
+            [
+                "SELECT mo.`ITEM_NAME` AS item_name, DATE(f.submission_time) AS day, COUNT(*) AS cnt\n             FROM macro_output mo\n             JOIN (SELECT fj.waybill_number, fj.submission_time FROM from_jnts fj\n                   WHERE fj.submission_time >= ? AND fj.submission_time <= ?\n                     AND NOT EXISTS (SELECT 1 FROM from_jnts b\n                                     WHERE b.waybill_number = fj.waybill_number\n                                       AND (b.submission_time < fj.submission_time\n                                            OR (b.submission_time = fj.submission_time AND b.id < fj.id)))) f\n               ON f.waybill_number = mo.waybill\n             WHERE (mo.`STATUS` IS NULL OR LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`), ' ', ''), '_', '')) NOT IN (?,?))\n             GROUP BY mo.`ITEM_NAME`, DATE(f.submission_time)",
+                [
+                    "2026-12-01 00:00:00",
+                    "2026-12-01 23:59:59",
+                    "cannotproceed",
+                    "odz"
+                ]
+            ]
+        ],
+        "stock_left": [
+            [
+                "SELECT mo.`ITEM_NAME` AS item_name, COUNT(*) AS cnt\n             FROM macro_output mo\n             JOIN (SELECT DISTINCT fj.waybill_number FROM from_jnts fj\n                   WHERE fj.submission_time >= ?\n                     AND NOT EXISTS (SELECT 1 FROM from_jnts fj2\n                                     WHERE fj2.waybill_number = fj.waybill_number\n                                       AND fj2.submission_time < ?)) s\n               ON s.waybill_number = mo.waybill\n             WHERE (mo.`STATUS` IS NULL OR LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`), ' ', ''), '_', '')) NOT IN (?,?))\n             GROUP BY mo.`ITEM_NAME`",
+                [
+                    "2026-12-01 00:00:00",
+                    "2026-12-01 00:00:00",
+                    "cannotproceed",
+                    "odz"
+                ]
+            ]
+        ],
+        "ad_delivery": [
+            [
+                "\n            SELECT w.page_key, w.ad_id,\n                   COUNT(*) AS shipped,\n                   SUM(CASE WHEN w.is_returned = 1 THEN 1 ELSE 0 END) AS returned,\n                   SUM(CASE WHEN w.is_returned = 0 AND w.is_delivered = 1 THEN 1 ELSE 0 END) AS delivered,\n                   SUM(CASE WHEN w.is_returned = 0 AND w.is_delivered = 0 AND w.is_for_return = 1 THEN 1 ELSE 0 END) AS for_return,\n                   SUM(CASE WHEN w.is_returned = 0 AND w.is_delivered = 0 AND w.is_for_return = 0 THEN 1 ELSE 0 END) AS in_transit\n            FROM (\n                SELECT LOWER(TRIM(COALESCE(mo.\"PAGE\",''))) AS page_key, mo.waybill AS wb,\n                       MAX(NULLIF(TRIM(COALESCE(mo.botcake_ad_id,'')), '')) AS ad_id,\n                       MAX(CASE WHEN j.status LIKE 'Delivered%'  OR j.status LIKE 'DELIVERED%'  THEN 1 ELSE 0 END) AS is_delivered,\n                    MAX(CASE WHEN j.status LIKE 'Returned%'   OR j.status LIKE 'RETURNED%'   THEN 1 ELSE 0 END) AS is_returned,\n                    MAX(CASE\n                        WHEN j.status LIKE 'For Return%' OR j.status LIKE 'FOR RETURN%' THEN 1\n                        WHEN TRIM(COALESCE(j.rts_reason,'')) <> ''\n                             AND LOWER(j.status) NOT LIKE '%delivered%'\n                             AND LOWER(j.status) NOT LIKE '%returned%' THEN 1\n                        ELSE 0\n                    END) AS is_for_return,\n                    MAX(CASE\n                        WHEN j.status LIKE 'Delivered%'  OR j.status LIKE 'DELIVERED%'  THEN 0\n                        WHEN j.status LIKE 'Returned%'   OR j.status LIKE 'RETURNED%'   THEN 0\n                        WHEN j.status LIKE 'For Return%' OR j.status LIKE 'FOR RETURN%' THEN 0\n                        WHEN TRIM(COALESCE(j.rts_reason,'')) <> ''\n                             AND LOWER(j.status) NOT LIKE '%delivered%'\n                             AND LOWER(j.status) NOT LIKE '%returned%' THEN 0\n                        ELSE 1\n                    END) AS is_in_transit\n                FROM macro_output mo\n                JOIN from_jnts j ON j.waybill_number = mo.waybill\n                WHERE mo.ts_date BETWEEN ? AND ?\n                  AND LOWER(TRIM(COALESCE(mo.\"PAGE\",''))) IN (?,?)\n                  AND mo.waybill IS NOT NULL AND mo.waybill <> ''\n                GROUP BY LOWER(TRIM(COALESCE(mo.\"PAGE\",''))), mo.waybill\n            ) w\n            GROUP BY w.page_key, w.ad_id\n        ",
+                [
+                    "2026-12-01",
+                    "2026-12-01",
+                    "tele 1",
+                    "shop l"
+                ]
+            ]
+        ],
+        "summary_days_orders": [
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select \n                DATE(mo.ts_date) AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders,\n                MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS max_cod,\n                MIN(CASE WHEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) > 0 THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) ELSE NULL END) AS min_cod\n             from \"macro_output\" as \"mo\" where (\"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? and DATE(mo.ts_date) BETWEEN ? AND ?) and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "2026-12-01",
+                    "2026-12-02",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ]
+        ],
+        "summary_overall": [
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                [
+                    "company.%",
+                    "company.user.%"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('from_jnts', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'from_jnts'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('cogs', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'cogs'",
+                []
+            ],
+            [
+                "select LOWER(TRIM(COALESCE(page_name,''))) AS page_key, MIN(TRIM(COALESCE(page_name,''))) AS page_label, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent from \"ads_manager_reports\" where \"day\" between ? and ? group by LOWER(TRIM(COALESCE(page_name,''))) having SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) > 0 order by \"page_key\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "DROP TABLE IF EXISTS _mo_norm",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "\n            CREATE TEMPORARY TABLE _mo_norm AS\n            SELECT\n                mo.ts_date      AS day_key,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))   AS page_key,\n                TRIM(COALESCE(mo.`PAGE`,'')) AS page_label,\n                LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_',''))    AS status_n,\n                mo.`waybill`  AS wb,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))      AS item_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))     AS item_label,\n                mo.`COD`     AS cod_raw\n            FROM macro_output mo\n            WHERE mo.ts_date BETWEEN ? AND ?\n        ",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "\n            CREATE TEMPORARY TABLE _jnt_agg  AS\n            SELECT\n                j.waybill_number AS wb,\n                MAX(CASE WHEN (j.status LIKE 'Delivered%') THEN 1 ELSE 0 END) AS is_delivered,\n                MAX(CASE WHEN (j.status LIKE 'Returned%') THEN 1 ELSE 0 END) AS is_returned,\n                MAX(CASE WHEN (j.status LIKE 'For Return%')  THEN 1 ELSE 0 END) AS is_for_return,\n                MAX(CASE\n                    WHEN (j.status LIKE 'Delivered%') THEN 0\n                    WHEN (j.status LIKE 'Returned%') THEN 0\n                    WHEN (j.status LIKE 'For Return%')  THEN 0\n                    ELSE 1\n                END) AS is_in_transit,\n                MIN(COALESCE(j.`submission_time`, j.created_at)) AS min_submit_ts,\n                COALESCE(MAX(CAST(j.total_shipping_cost AS DECIMAL(18,2))), 0) AS actual_shipping_cost\n            FROM from_jnts j\n            WHERE j.waybill_number IN (\n                SELECT wb FROM _mo_norm WHERE wb IS NOT NULL AND wb != ''\n            )\n            GROUP BY j.waybill_number\n        ",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'cogs_ceo' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) AS item_key,\n                DATE(`date`) AS eff_date,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(`unit_cost`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) AS unit_cost\n             from \"cogs_ceo\" order by LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) ASC, DATE(`date`) DESC",
+                []
+            ],
+            [
+                "\n            SELECT n.page_key,\n                MIN(n.page_label) AS page_label,\n                COUNT(*) AS orders_total,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN 1 ELSE 0 END) AS proceed_total,\n                SUM(CASE WHEN n.status_n = 'cannotproceed' THEN 1 ELSE 0 END) AS cannot_total,\n                SUM(CASE WHEN n.status_n = 'odz' THEN 1 ELSE 0 END) AS odz_total,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END) AS proceed_cod_sum\n            FROM _mo_norm n\n            GROUP BY n.page_key\n        ",
+                []
+            ],
+            [
+                "\n                SELECT w.page_key,\n                    MIN(w.page_label)            AS page_label,\n                    COUNT(*)                     AS shipped_total,\n                    SUM(w.is_delivered)          AS delivered_total,\n                    SUM(w.is_returned)           AS returned_total,\n                    SUM(w.is_for_return)         AS for_return_total,\n                    SUM(w.is_in_transit)         AS in_transit_total,\n                    SUM(w.ship_sum)              AS total_actual_shipping,\n                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,\n                    SUM(w.cod_mo)                AS all_cod,\n                    AVG(w.delay_days)            AS avg_delay_days\n                FROM (\n                    SELECT n.page_key, n.wb,\n                        MIN(n.page_label)            AS page_label,\n                        MAX(ja.is_delivered)         AS is_delivered,\n                        MAX(ja.is_returned)          AS is_returned,\n                        MAX(ja.is_for_return)        AS is_for_return,\n                        MAX(ja.is_in_transit)        AS is_in_transit,\n                        SUM(ja.actual_shipping_cost) AS ship_sum,\n                        MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))               AS cod_mo,\n                        MIN(CAST(julianday(DATE(ja.min_submit_ts)) - julianday(n.day_key) AS INTEGER))              AS delay_days\n                    FROM _mo_norm n\n                    JOIN _jnt_agg ja ON ja.wb = n.wb\n                    WHERE n.wb IS NOT NULL AND n.wb != ''\n                    GROUP BY n.page_key, n.wb\n                ) w\n                GROUP BY w.page_key\n            ",
+                []
+            ],
+            [
+                "\n            SELECT n.page_key, n.item_key,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN n.page_label END) AS page_label,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN n.item_label END) AS item_label,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN 1 ELSE 0 END)     AS qty,\n                MAX(CASE WHEN n.status_n = 'proceed' THEN n.day_key END)    AS last_order_date,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END)    AS min_cod,\n                MAX(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END)    AS max_cod,\n                COUNT(DISTINCT CASE WHEN ja.is_delivered = 1 THEN n.wb END) AS delivered_qty,\n                MAX(CASE WHEN ja.is_delivered = 1 THEN n.day_key END)       AS delivered_last_date\n            FROM _mo_norm n\n            LEFT JOIN _jnt_agg ja ON ja.wb = n.wb\n            GROUP BY n.page_key, n.item_key\n        ",
+                []
+            ],
+            [
+                "\n                SELECT w.day_key, w.page_key,\n                    MIN(w.page_label)            AS page_label,\n                    COUNT(*)                     AS shipped_total,\n                    SUM(w.is_delivered)          AS delivered_total,\n                    SUM(w.is_returned)           AS returned_total,\n                    SUM(w.is_for_return)         AS for_return_total,\n                    SUM(w.is_in_transit)         AS in_transit_total,\n                    SUM(w.ship_sum)              AS total_actual_shipping,\n                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,\n                    SUM(w.cod_mo)                AS all_cod,\n                    AVG(w.delay_days)            AS avg_delay_days\n                FROM (\n                    SELECT n.day_key, n.page_key, n.wb,\n                        MIN(n.page_label)            AS page_label,\n                        MAX(ja.is_delivered)         AS is_delivered,\n                        MAX(ja.is_returned)          AS is_returned,\n                        MAX(ja.is_for_return)        AS is_for_return,\n                        MAX(ja.is_in_transit)        AS is_in_transit,\n                        SUM(ja.actual_shipping_cost) AS ship_sum,\n                        MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))               AS cod_mo,\n                        MIN(CAST(julianday(DATE(ja.min_submit_ts)) - julianday(n.day_key) AS INTEGER))              AS delay_days\n                    FROM _mo_norm n\n                    JOIN _jnt_agg ja ON ja.wb = n.wb\n                    WHERE n.wb IS NOT NULL AND n.wb != ''\n                    GROUP BY n.day_key, n.page_key, n.wb\n                ) w\n                GROUP BY w.day_key, w.page_key\n            ",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _mo_norm",
+                []
+            ]
+        ]
+    },
+    "rows": {
+        "cogs_grid": [
+            [
+                "update \"macro_output\" set \"TIMESTAMP\" = ?",
+                [
+                    "2026-12-01 10:00:00"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
+                [
+                    "site",
+                    "company",
+                    true
+                ]
+            ],
+            [
+                "select distinct \"page_name\" from \"page_settings\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+                [
+                    "company.user.%"
+                ]
+            ],
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                [
+                    "company.%",
+                    "company.user.%"
+                ]
+            ],
+            [
+                "select \"ITEM_NAME\" as \"item_name\" from \"macro_output\" where DATE(\"TIMESTAMP\") BETWEEN ? AND ?",
+                [
+                    "2026-12-01",
+                    "2026-12-31"
+                ]
+            ],
+            [
+                "select \"ITEM_NAME\" as \"item_name\", DATE(\"TIMESTAMP\") as d from \"macro_output\" where DATE(\"TIMESTAMP\") BETWEEN ? AND ?",
+                [
+                    "2026-12-01",
+                    "2026-12-31"
+                ]
+            ],
+            [
+                "select * from \"cogs\" where \"item_name\" in (?, ?, ?) and \"date\" <= ? order by \"item_name\" asc, \"date\" asc",
+                [
+                    "Item L",
+                    "Item T",
+                    "Item T2",
+                    "2026-12-31"
+                ]
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+                []
+            ],
+            [
+                "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
+                [
+                    "2026-12-02 12:00:00",
+                    "item/cogs/grid",
+                    2
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"TIMESTAMP\" = ?",
+                [
+                    "10:00 01-12-2026"
+                ]
+            ]
+        ],
+        "cogs_update": [
+            [
+                "update \"macro_output\" set \"TIMESTAMP\" = ?",
+                [
+                    "2026-12-01 10:00:00"
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where \"ITEM_NAME\" = ? and DATE(\"TIMESTAMP\") = ?) as \"exists\"",
+                [
+                    "Item T",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"unit_cost\" from \"cogs\" where \"item_name\" = ? and strftime('%Y-%m-%d', \"date\") = cast(? as text) limit 1",
+                [
+                    "Item T",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"cogs\" where (\"item_name\" = ? and \"date\" = ?) limit 1",
+                [
+                    "Item T",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "insert into \"cogs\" (\"item_name\", \"date\", \"unit_cost\", \"history_logs\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+                [
+                    "Item T",
+                    "2026-12-01 00:00:00",
+                    10,
+                    null,
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_item_settings_log' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_item_settings_log', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_item_settings_log'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('page_item_settings_log', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'page_item_settings_log'",
+                []
+            ],
+            [
+                "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"item_name\", \"effective_date\", \"source\", \"old_item_value\", \"new_item_value\", \"page_name\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    "u2.likha@example.test",
+                    "create",
+                    "Item T",
+                    "2026-12-01",
+                    "item_cogs",
+                    null,
+                    10,
+                    "",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                [
+                    2
+                ]
+            ],
+            [
+                "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    2,
+                    "CEO",
+                    "item.cogs.update",
+                    "POST",
+                    200,
+                    null,
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"TIMESTAMP\" = ?",
+                [
+                    "10:00 01-12-2026"
+                ]
+            ]
+        ],
+        "nav_sender": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_sender_mappings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_sender_mappings\" where \"page_sender_mappings\".\"PAGE\" = \"macro_output\".\"PAGE\")",
+                [
+                    ""
+                ]
+            ]
+        ],
+        "nav_items": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'item_type_mappings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select count(distinct \"ITEM_NAME\") as aggregate from \"macro_output\" where \"ITEM_NAME\" is not null and \"ITEM_NAME\" != ? and not exists (select 1 from \"item_type_mappings\" where \"item_type_mappings\".\"item_name\" = \"macro_output\".\"ITEM_NAME\")",
+                [
+                    ""
+                ]
+            ]
+        ],
+        "nav_jnt_account": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'page_jnt_mappings' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_jnt_mappings\" where \"page_jnt_mappings\".\"page\" = \"macro_output\".\"PAGE\")",
+                [
+                    ""
+                ]
+            ]
+        ],
+        "hourly_orders": [
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select \"PAGE\" as \"pg\", \"TIMESTAMP\" as \"ts\", \"ts_date\" from \"macro_output\" where \"ts_date\" between ? and ?",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ]
+        ],
+        "psid_summary": [
+            [
+                "select LOWER(TRIM(mo.`PAGE`)) AS page_key, MIN(TRIM(mo.`PAGE`)) AS page_name, COUNT(*) AS orders, SUM(CASE WHEN (mo.botcake_psid IS NULL OR mo.botcake_psid = '') THEN 0 ELSE 1 END) AS with_psid from \"macro_output\" as \"mo\" where \"mo\".\"ts_date\" between ? and ? and \"mo\".\"PAGE\" is not null group by LOWER(TRIM(mo.`PAGE`)) order by \"page_name\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ]
+        ],
+        "psid_page_orders": [
+            [
+                "select * from (select \"o\".*, CASE WHEN COALESCE(o.botcake_psid, '') = '' THEN 'not_synced' END AS reason from (select \"mo\".\"id\", \"mo\".\"ts_date\", \"mo\".\"fb_name\", \"mo\".\"waybill\", \"mo\".\"botcake_psid\", \"mo\".\"botcake_ad_id\", mo.`PHONE NUMBER` AS phone, (select MAX(js.status) from \"from_jnts\" as \"js\" where \"js\".\"waybill_number\" = \"mo\".\"waybill\") as \"jnt_status\" from \"macro_output\" as \"mo\" where \"mo\".\"ts_date\" between ? and ? and LOWER(TRIM(mo.`PAGE`)) = ?) as \"o\") as \"r\" order by \"r\".\"ts_date\" desc, \"r\".\"id\" desc",
+                [
+                    "2026-12-01",
+                    "2026-12-01",
+                    "tele 1"
+                ]
+            ]
+        ],
+        "chatblast_candidates": [
+            [
+                "select min(\"id\") as aggregate from \"macro_output\" where \"ts_date\" >= ?",
+                [
+                    "2026-11-02"
+                ]
+            ],
+            [
+                "select \"mo\".\"id\", \"mo\".\"fb_name\", \"mo\".\"waybill\", \"mo\".\"botcake_psid\", mo.`PAGE` AS page, mo.`ITEM_NAME` AS item, mo.`COD` AS cod, (select MAX(r.receiver) from \"from_jnts\" as \"r\" where \"r\".\"waybill_number\" = \"mo\".\"waybill\") as \"receiver\", (select COUNT(*) from \"botcake_messages\" as \"s\" where \"s\".\"waybill\" = \"mo\".\"waybill\" and \"s\".\"kind\" = ? and \"s\".\"is_test\" = ? and \"s\".\"status\" in (?, ?)) as \"sent_n\" from \"macro_output\" as \"mo\" where \"mo\".\"id\" >= ? and \"mo\".\"ts_date\" >= ? and \"mo\".\"waybill\" is not null and \"mo\".\"waybill\" <> ? and exists (select 1 from \"from_jnts\" as \"j\" where \"j\".\"waybill_number\" = \"mo\".\"waybill\" and \"j\".\"status\" in (?) and (\"j\".\"status\" not in (?, ?) or \"j\".\"rts_reason\" is null or TRIM(j.rts_reason) = '')) and not exists (select 1 from \"botcake_messages\" as \"m\" where \"m\".\"waybill\" = \"mo\".\"waybill\" and \"m\".\"kind\" = ? and \"m\".\"is_test\" = ? and (\"m\".\"dedupe_key\" is not null or \"m\".\"reason\" in (?, ?) or \"m\".\"reason\" like ? or \"m\".\"reason\" like ?) and (\"m\".\"created_at\" >= ? or \"m\".\"sent_at\" >= ? or \"m\".\"queued_at\" >= ? or (\"m\".\"status\" = ? and \"m\".\"updated_at\" >= ?)))",
+                [
+                    "g2test",
+                    false,
+                    "sent",
+                    "unknown",
+                    4,
+                    "2026-11-02",
+                    "",
+                    "Delivering",
+                    "In Transit",
+                    "Delivering",
+                    "g2test",
+                    false,
+                    "already sent today by another sequence",
+                    "may naipadala na ngayong araw sa ibang campaign",
+                    "Sequence daily cap reached for the page%",
+                    "Naabot ang daily cap ng campaign sa page%",
+                    "2026-12-02 00:00:00",
+                    "2026-12-02 00:00:00",
+                    "2026-12-02 00:00:00",
+                    "unknown",
+                    "2026-12-02 00:00:00"
+                ]
+            ]
+        ],
+        "expected_item": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select \"PAGE\" AS page, \"ITEM_NAME\" AS item, \"COD\" AS cod, COUNT(*) AS c, MAX(ts_date) AS last from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null and \"ITEM_NAME\" is not null group by \"PAGE\", \"ITEM_NAME\", \"COD\"",
+                [
+                    "2026-11-30"
+                ]
+            ]
+        ],
+        "problems_selling": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"PAGE\" AS page from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null group by \"PAGE\"",
+                [
+                    "2026-11-19"
+                ]
+            ]
+        ],
+        "psid_reorders": [
+            [
+                "select distinct \"PAGE\", \"fb_name\" from \"macro_output\" where (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"ts_date\" >= ? and \"PAGE\" is not null and \"PAGE\" <> ? and \"fb_name\" is not null and \"fb_name\" <> ?",
+                [
+                    "",
+                    "2026-11-02",
+                    "",
+                    ""
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "Shop L",
+                    "Buyer T",
+                    ""
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "TELE 1",
+                    "Buyer T",
+                    ""
+                ]
+            ],
+            [
+                "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                [
+                    "TELE 1",
+                    "tele 1",
+                    true
+                ]
+            ],
+            [
+                "select exists(select * from \"botcake_psids\" where \"source\" = ? and LOWER(fb_name) = ? and (\"page_id\" = ? or (\"page_id\" is null and LOWER(page) = ?)) and \"status\" = ?) as \"exists\"",
+                [
+                    "sheet",
+                    "buyer t",
+                    "9001",
+                    "tele 1",
+                    "conflict"
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"botcake_psid\" = ?, \"updated_at\" = ? where \"PAGE\" = ? and \"fb_name\" = ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"ts_date\" >= ?",
+                [
+                    "PS1",
+                    "2026-12-02 12:00:00",
+                    "TELE 1",
+                    "Buyer T",
+                    "",
+                    "2026-11-02"
+                ]
+            ]
+        ],
+        "chatbot_deliveries": [
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'macro_output' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
+                [
+                    "botcake",
+                    "page_id",
+                    true
+                ]
+            ],
+            [
+                "select \"id\", \"PAGE\", \"botcake_psid\", \"waybill\", \"ts_date\" from \"macro_output\" where \"botcake_psid\" in (?) and \"ts_date\" >= ? and \"ts_date\" < ?",
+                [
+                    "PS1",
+                    "2026-11-30",
+                    "2026-12-05"
+                ]
+            ],
+            [
+                "select \"waybill_number\", \"status\", \"rts_reason\" from \"from_jnts\" where \"waybill_number\" in (?) order by \"id\" asc",
+                [
+                    "WT"
+                ]
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'jnt_latest_scans' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \"waybill\" from \"jnt_latest_scans\" where \"waybill\" in (?)",
+                [
+                    "WT"
+                ]
+            ]
+        ],
+        "page_check": [
+            [
+                "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+                [
+                    2
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where LOWER(TRIM(`PAGE`)) = ?) as \"exists\"",
+                [
+                    "tele 1"
+                ]
+            ]
+        ],
+        "page_grid_counts": [
+            [
+                "select \"PAGE\", COUNT(*) AS n from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null group by \"PAGE\"",
+                [
+                    "2026-11-02"
+                ]
+            ]
+        ],
+        "stock_shipped": [
+            [
+                "SELECT mo.`ITEM_NAME` AS item_name, DATE(f.submission_time) AS day, COUNT(*) AS cnt\n             FROM macro_output mo\n             JOIN (SELECT fj.waybill_number, fj.submission_time FROM from_jnts fj\n                   WHERE fj.submission_time >= ? AND fj.submission_time <= ?\n                     AND NOT EXISTS (SELECT 1 FROM from_jnts b\n                                     WHERE b.waybill_number = fj.waybill_number\n                                       AND (b.submission_time < fj.submission_time\n                                            OR (b.submission_time = fj.submission_time AND b.id < fj.id)))) f\n               ON f.waybill_number = mo.waybill\n             WHERE (mo.`STATUS` IS NULL OR LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`), ' ', ''), '_', '')) NOT IN (?,?))\n             GROUP BY mo.`ITEM_NAME`, DATE(f.submission_time)",
+                [
+                    "2026-12-01 00:00:00",
+                    "2026-12-01 23:59:59",
+                    "cannotproceed",
+                    "odz"
+                ]
+            ]
+        ],
+        "stock_left": [
+            [
+                "SELECT mo.`ITEM_NAME` AS item_name, COUNT(*) AS cnt\n             FROM macro_output mo\n             JOIN (SELECT DISTINCT fj.waybill_number FROM from_jnts fj\n                   WHERE fj.submission_time >= ?\n                     AND NOT EXISTS (SELECT 1 FROM from_jnts fj2\n                                     WHERE fj2.waybill_number = fj.waybill_number\n                                       AND fj2.submission_time < ?)) s\n               ON s.waybill_number = mo.waybill\n             WHERE (mo.`STATUS` IS NULL OR LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`), ' ', ''), '_', '')) NOT IN (?,?))\n             GROUP BY mo.`ITEM_NAME`",
+                [
+                    "2026-12-01 00:00:00",
+                    "2026-12-01 00:00:00",
+                    "cannotproceed",
+                    "odz"
+                ]
+            ]
+        ],
+        "ad_delivery": [
+            [
+                "\n            SELECT w.page_key, w.ad_id,\n                   COUNT(*) AS shipped,\n                   SUM(CASE WHEN w.is_returned = 1 THEN 1 ELSE 0 END) AS returned,\n                   SUM(CASE WHEN w.is_returned = 0 AND w.is_delivered = 1 THEN 1 ELSE 0 END) AS delivered,\n                   SUM(CASE WHEN w.is_returned = 0 AND w.is_delivered = 0 AND w.is_for_return = 1 THEN 1 ELSE 0 END) AS for_return,\n                   SUM(CASE WHEN w.is_returned = 0 AND w.is_delivered = 0 AND w.is_for_return = 0 THEN 1 ELSE 0 END) AS in_transit\n            FROM (\n                SELECT LOWER(TRIM(COALESCE(mo.\"PAGE\",''))) AS page_key, mo.waybill AS wb,\n                       MAX(NULLIF(TRIM(COALESCE(mo.botcake_ad_id,'')), '')) AS ad_id,\n                       MAX(CASE WHEN j.status LIKE 'Delivered%'  OR j.status LIKE 'DELIVERED%'  THEN 1 ELSE 0 END) AS is_delivered,\n                    MAX(CASE WHEN j.status LIKE 'Returned%'   OR j.status LIKE 'RETURNED%'   THEN 1 ELSE 0 END) AS is_returned,\n                    MAX(CASE\n                        WHEN j.status LIKE 'For Return%' OR j.status LIKE 'FOR RETURN%' THEN 1\n                        WHEN TRIM(COALESCE(j.rts_reason,'')) <> ''\n                             AND LOWER(j.status) NOT LIKE '%delivered%'\n                             AND LOWER(j.status) NOT LIKE '%returned%' THEN 1\n                        ELSE 0\n                    END) AS is_for_return,\n                    MAX(CASE\n                        WHEN j.status LIKE 'Delivered%'  OR j.status LIKE 'DELIVERED%'  THEN 0\n                        WHEN j.status LIKE 'Returned%'   OR j.status LIKE 'RETURNED%'   THEN 0\n                        WHEN j.status LIKE 'For Return%' OR j.status LIKE 'FOR RETURN%' THEN 0\n                        WHEN TRIM(COALESCE(j.rts_reason,'')) <> ''\n                             AND LOWER(j.status) NOT LIKE '%delivered%'\n                             AND LOWER(j.status) NOT LIKE '%returned%' THEN 0\n                        ELSE 1\n                    END) AS is_in_transit\n                FROM macro_output mo\n                JOIN from_jnts j ON j.waybill_number = mo.waybill\n                WHERE mo.ts_date BETWEEN ? AND ?\n                  AND LOWER(TRIM(COALESCE(mo.\"PAGE\",''))) IN (?,?)\n                  AND mo.waybill IS NOT NULL AND mo.waybill <> ''\n                GROUP BY LOWER(TRIM(COALESCE(mo.\"PAGE\",''))), mo.waybill\n            ) w\n            GROUP BY w.page_key, w.ad_id\n        ",
+                [
+                    "2026-12-01",
+                    "2026-12-01",
+                    "tele 1",
+                    "shop l"
+                ]
+            ]
+        ],
+        "summary_days_orders": [
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('macro_output', 'main') order by cid asc",
+                []
+            ],
+            [
+                "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'macro_output'",
+                []
+            ],
+            [
+                "select \n                DATE(mo.ts_date) AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders,\n                MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS max_cod,\n                MIN(CASE WHEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) > 0 THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) ELSE NULL END) AS min_cod\n             from \"macro_output\" as \"mo\" where (\"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? and DATE(mo.ts_date) BETWEEN ? AND ?) and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "2026-12-01",
+                    "2026-12-02",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ]
+        ],
+        "summary_overall": [
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select LOWER(TRIM(COALESCE(page_name,''))) AS page_key, MIN(TRIM(COALESCE(page_name,''))) AS page_label, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent from \"ads_manager_reports\" where \"day\" between ? and ? group by LOWER(TRIM(COALESCE(page_name,''))) having SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) > 0 order by \"page_key\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "DROP TABLE IF EXISTS _mo_norm",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "\n            CREATE TEMPORARY TABLE _mo_norm AS\n            SELECT\n                mo.ts_date      AS day_key,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))   AS page_key,\n                TRIM(COALESCE(mo.`PAGE`,'')) AS page_label,\n                LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_',''))    AS status_n,\n                mo.`waybill`  AS wb,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))      AS item_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))     AS item_label,\n                mo.`COD`     AS cod_raw\n            FROM macro_output mo\n            WHERE mo.ts_date BETWEEN ? AND ?\n        ",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "\n            CREATE TEMPORARY TABLE _jnt_agg  AS\n            SELECT\n                j.waybill_number AS wb,\n                MAX(CASE WHEN (j.status LIKE 'Delivered%') THEN 1 ELSE 0 END) AS is_delivered,\n                MAX(CASE WHEN (j.status LIKE 'Returned%') THEN 1 ELSE 0 END) AS is_returned,\n                MAX(CASE WHEN (j.status LIKE 'For Return%')  THEN 1 ELSE 0 END) AS is_for_return,\n                MAX(CASE\n                    WHEN (j.status LIKE 'Delivered%') THEN 0\n                    WHEN (j.status LIKE 'Returned%') THEN 0\n                    WHEN (j.status LIKE 'For Return%')  THEN 0\n                    ELSE 1\n                END) AS is_in_transit,\n                MIN(COALESCE(j.`submission_time`, j.created_at)) AS min_submit_ts,\n                COALESCE(MAX(CAST(j.total_shipping_cost AS DECIMAL(18,2))), 0) AS actual_shipping_cost\n            FROM from_jnts j\n            WHERE j.waybill_number IN (\n                SELECT wb FROM _mo_norm WHERE wb IS NOT NULL AND wb != ''\n            )\n            GROUP BY j.waybill_number\n        ",
+                []
+            ],
+            [
+                "select exists (select 1 from \"main\".sqlite_master where name = 'cogs_ceo' and type = 'table') as \"exists\"",
+                []
+            ],
+            [
+                "select \n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) AS item_key,\n                DATE(`date`) AS eff_date,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(`unit_cost`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) AS unit_cost\n             from \"cogs_ceo\" order by LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) ASC, DATE(`date`) DESC",
+                []
+            ],
+            [
+                "\n            SELECT n.page_key,\n                MIN(n.page_label) AS page_label,\n                COUNT(*) AS orders_total,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN 1 ELSE 0 END) AS proceed_total,\n                SUM(CASE WHEN n.status_n = 'cannotproceed' THEN 1 ELSE 0 END) AS cannot_total,\n                SUM(CASE WHEN n.status_n = 'odz' THEN 1 ELSE 0 END) AS odz_total,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END) AS proceed_cod_sum\n            FROM _mo_norm n\n            GROUP BY n.page_key\n        ",
+                []
+            ],
+            [
+                "\n                SELECT w.page_key,\n                    MIN(w.page_label)            AS page_label,\n                    COUNT(*)                     AS shipped_total,\n                    SUM(w.is_delivered)          AS delivered_total,\n                    SUM(w.is_returned)           AS returned_total,\n                    SUM(w.is_for_return)         AS for_return_total,\n                    SUM(w.is_in_transit)         AS in_transit_total,\n                    SUM(w.ship_sum)              AS total_actual_shipping,\n                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,\n                    SUM(w.cod_mo)                AS all_cod,\n                    AVG(w.delay_days)            AS avg_delay_days\n                FROM (\n                    SELECT n.page_key, n.wb,\n                        MIN(n.page_label)            AS page_label,\n                        MAX(ja.is_delivered)         AS is_delivered,\n                        MAX(ja.is_returned)          AS is_returned,\n                        MAX(ja.is_for_return)        AS is_for_return,\n                        MAX(ja.is_in_transit)        AS is_in_transit,\n                        SUM(ja.actual_shipping_cost) AS ship_sum,\n                        MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))               AS cod_mo,\n                        MIN(CAST(julianday(DATE(ja.min_submit_ts)) - julianday(n.day_key) AS INTEGER))              AS delay_days\n                    FROM _mo_norm n\n                    JOIN _jnt_agg ja ON ja.wb = n.wb\n                    WHERE n.wb IS NOT NULL AND n.wb != ''\n                    GROUP BY n.page_key, n.wb\n                ) w\n                GROUP BY w.page_key\n            ",
+                []
+            ],
+            [
+                "\n            SELECT n.page_key, n.item_key,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN n.page_label END) AS page_label,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN n.item_label END) AS item_label,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN 1 ELSE 0 END)     AS qty,\n                MAX(CASE WHEN n.status_n = 'proceed' THEN n.day_key END)    AS last_order_date,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END)    AS min_cod,\n                MAX(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END)    AS max_cod,\n                COUNT(DISTINCT CASE WHEN ja.is_delivered = 1 THEN n.wb END) AS delivered_qty,\n                MAX(CASE WHEN ja.is_delivered = 1 THEN n.day_key END)       AS delivered_last_date\n            FROM _mo_norm n\n            LEFT JOIN _jnt_agg ja ON ja.wb = n.wb\n            GROUP BY n.page_key, n.item_key\n        ",
+                []
+            ],
+            [
+                "\n                SELECT w.day_key, w.page_key,\n                    MIN(w.page_label)            AS page_label,\n                    COUNT(*)                     AS shipped_total,\n                    SUM(w.is_delivered)          AS delivered_total,\n                    SUM(w.is_returned)           AS returned_total,\n                    SUM(w.is_for_return)         AS for_return_total,\n                    SUM(w.is_in_transit)         AS in_transit_total,\n                    SUM(w.ship_sum)              AS total_actual_shipping,\n                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,\n                    SUM(w.cod_mo)                AS all_cod,\n                    AVG(w.delay_days)            AS avg_delay_days\n                FROM (\n                    SELECT n.day_key, n.page_key, n.wb,\n                        MIN(n.page_label)            AS page_label,\n                        MAX(ja.is_delivered)         AS is_delivered,\n                        MAX(ja.is_returned)          AS is_returned,\n                        MAX(ja.is_for_return)        AS is_for_return,\n                        MAX(ja.is_in_transit)        AS is_in_transit,\n                        SUM(ja.actual_shipping_cost) AS ship_sum,\n                        MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))               AS cod_mo,\n                        MIN(CAST(julianday(DATE(ja.min_submit_ts)) - julianday(n.day_key) AS INTEGER))              AS delay_days\n                    FROM _mo_norm n\n                    JOIN _jnt_agg ja ON ja.wb = n.wb\n                    WHERE n.wb IS NOT NULL AND n.wb != ''\n                    GROUP BY n.day_key, n.page_key, n.wb\n                ) w\n                GROUP BY w.day_key, w.page_key\n            ",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _mo_norm",
+                []
+            ]
+        ]
+    }
+}

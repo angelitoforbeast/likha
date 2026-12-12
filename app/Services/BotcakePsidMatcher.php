@@ -288,7 +288,7 @@ class BotcakePsidMatcher
         $since = now('Asia/Manila')->subDays(self::REORDER_DAYS)->toDateString();
 
         // Spec 368b: the orders of the company the run is for (the import job runs as its dispatcher's company).
-        $customers = \App\Support\Company::scope($this->emptyPsid(MacroOutput::query()), 'PAGE')
+        $customers = \App\Services\OrderEncode\OrderPages::scope($this->emptyPsid(MacroOutput::query()), 'PAGE')
             ->where('ts_date', '>=', $since)
             ->whereNotNull('PAGE')->where('PAGE', '<>', '')
             ->whereNotNull('fb_name')->where('fb_name', '<>', '')
@@ -301,14 +301,15 @@ class BotcakePsidMatcher
             // Ang PSID ng isang "Facebook User" ay hindi kinokopya sa ibang "Facebook User" (spec 307).
             if (PlaceholderName::is($name)) continue;
 
-            $psids = MacroOutput::where('PAGE', $page)->where('fb_name', $name)
+            // Spec 368g (G2): the run's company's orders of that page and name, by order id (one company: no clause).
+            $psids = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::where('PAGE', $page)->where('fb_name', $name), 'PAGE')
                 ->whereNotNull('botcake_psid')->where('botcake_psid', '<>', '')
                 ->distinct()->pluck('botcake_psid')->all();
             if (count($psids) !== 1) continue;
 
             if ($this->tableQuery($this->norm($page), $this->norm($name))->where('status', self::CONFLICT)->exists()) continue;
 
-            $copied += $this->emptyPsid(MacroOutput::where('PAGE', $page)->where('fb_name', $name))
+            $copied += $this->emptyPsid(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::where('PAGE', $page)->where('fb_name', $name), 'PAGE'))
                 ->where('ts_date', '>=', $since)
                 ->update(['botcake_psid' => $psids[0]]);
         }

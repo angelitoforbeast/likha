@@ -829,12 +829,19 @@ class ItemStockService
      * Spec 368b: the company filter of a raw query on macro_output (alias mo): [' AND …', bindings]. The server's own
      * company leaves out the pages of another company (none today: ['', []], the SQL stays as before); another company
      * keeps its own pages only.
+     * Spec 368g (G2): with more than one company the orders of the company by order id (OrderPages::whereSql: the
+     * order's macro_output_pages row; no row = the server's company), not by page name. One company: as before.
      *
      * @return array{0: string, 1: array<int, string>}
      */
     public static function pageSql(?string $co = null): array
     {
         $co ??= \App\Support\Company::current();
+        if (!\App\Support\Company::single()) {
+            [$sql, $bindings] = \App\Services\OrderEncode\OrderPages::whereSql('mo', 'PAGE', $co);
+
+            return [$sql === '' ? '' : ' AND ' . $sql, $bindings];
+        }
         $page = self::col('PAGE');
         $own  = $co !== \App\Support\Company::default();
         $list = $own ? \App\Support\Company::pages($co) : \App\Support\Company::foreignPages($co);

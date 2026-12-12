@@ -39,7 +39,7 @@ class ItemCogsController extends Controller
         $dateExpr = $this->dateExpr(self::COL_DATE);
 
         // 1) Items present at least once in the month (from macro_output; spec 368b: the company's pages only)
-        $items = Company::scope(DB::table(self::MACRO_TABLE), self::COL_PAGE)
+        $items = \App\Services\OrderEncode\OrderPages::scope(DB::table(self::MACRO_TABLE), self::COL_PAGE)
             ->select(self::COL_ITEM.' as item_name')
             ->whereRaw($dateExpr.' BETWEEN ? AND ?', [$start->toDateString(), $end->toDateString()])
             ->pluck('item_name')
@@ -49,7 +49,7 @@ class ItemCogsController extends Controller
             ->values();
 
         // 2) Presence map: item -> [day => true] for that month
-        $presence = Company::scope(DB::table(self::MACRO_TABLE), self::COL_PAGE)
+        $presence = \App\Services\OrderEncode\OrderPages::scope(DB::table(self::MACRO_TABLE), self::COL_PAGE)
             ->select(self::COL_ITEM.' as item_name', DB::raw($dateExpr.' as d'))
             ->whereRaw($dateExpr.' BETWEEN ? AND ?', [$start->toDateString(), $end->toDateString()])
             ->get()
@@ -152,7 +152,7 @@ class ItemCogsController extends Controller
         $dateExpr = $this->dateExpr(self::COL_DATE);
 
         // Edit allowed only when the item is present on that date in macro_output
-        $present = Company::scope(DB::table(self::MACRO_TABLE), self::COL_PAGE) // spec 368b: the company's pages
+        $present = \App\Services\OrderEncode\OrderPages::scope(DB::table(self::MACRO_TABLE), self::COL_PAGE) // spec 368b: the company's pages
             ->where(self::COL_ITEM, $item)
             ->whereRaw($dateExpr.' = ?', [$date])
             ->exists();

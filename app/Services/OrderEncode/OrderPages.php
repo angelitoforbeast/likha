@@ -120,6 +120,23 @@ final class OrderPages
     }
 
     /**
+     * Spec 368g: scope() as raw SQL, for the reports that build their statement by hand on `macro_output as $alias`:
+     * [the condition (no leading AND), its bindings]. ['', []] when scope() adds no clause (one company on the server:
+     * the statement stays as it was). The order id is "$alias.id".
+     *
+     * @return array{0: string, 1: array<int, mixed>}
+     */
+    public static function whereSql(string $alias = 'mo', string $pageColumn = 'PAGE', ?string $co = null): array
+    {
+        $q = self::scope(DB::table('macro_output as ' . $alias), $alias . '.' . $pageColumn, $co);
+        $sql = $q->toSql();
+        $at = stripos($sql, ' where ');
+        if ($at === false) return ['', []];
+
+        return ['(' . substr($sql, $at + 7) . ')', $q->getBindings()];
+    }
+
+    /**
      * The company of order $id: its row when it has one, else the company of its page name (Company::ofPage, null for a
      * page with no company under D9). One company: Company::ofPage($page) with no read, as today.
      */

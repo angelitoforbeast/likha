@@ -967,7 +967,7 @@ class Chatblast
         $fromId = (int) DB::table('macro_output')->where('ts_date', '>=', $since)->min('id');
 
         // Spec 368b: the orders of the current company's pages (no clause with one company).
-        return Company::scope(DB::table('macro_output as mo'), 'mo.PAGE')
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE')
             ->where('mo.id', '>=', $fromId)
             ->where('mo.ts_date', '>=', $since)
             ->whereNotNull('mo.waybill')->where('mo.waybill', '<>', '')

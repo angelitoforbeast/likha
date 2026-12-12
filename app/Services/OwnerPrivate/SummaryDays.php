@@ -278,7 +278,7 @@ class SummaryDays
                 : "DATE(COALESCE(TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI DD-MM-YYYY'),TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI MM-DD-YYYY'),mo.\"created_at\"))";
         }
 
-        $rows = Company::scope(DB::table('macro_output as mo'), 'mo.' . $pageCol) // spec 368b: the company's pages
+        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.' . $pageCol) // spec 368b: the company's pages
             ->where(fn ($q) => $hasTsDate
                 ? self::whereDayIn($q, 'mo.ts_date', $dateExpr, $from, $to)
                 : $q->whereRaw("$dateExpr BETWEEN ? AND ?", [$from, $to]))

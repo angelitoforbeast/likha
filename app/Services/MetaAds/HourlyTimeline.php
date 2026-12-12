@@ -152,7 +152,7 @@ class HourlyTimeline
             $hh   = "SUBSTRING_INDEX($ts, ':', 1)";
             $dmy  = "SUBSTRING_INDEX($ts, ' ', -1)";
             $page = '`' . $pageCol . '`';
-            $rows = \App\Support\Company::scope(DB::table('macro_output'), $pageCol)
+            $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), $pageCol)
                 ->selectRaw("ts_date AS d, $page AS pg, $hh AS hh, $dmy AS dmy, COUNT(*) AS n")
                 ->whereBetween('ts_date', [$start, $end])
                 ->whereRaw("$ts REGEXP ?", [self::TS_SQL_PATTERN])
@@ -170,7 +170,7 @@ class HourlyTimeline
 
         // Parsed here so the same code reads Postgres and sqlite.
         $dateOfDmy = array_flip($dmyOf);
-        $rows = \App\Support\Company::scope(DB::table('macro_output'), $pageCol)
+        $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), $pageCol)
             ->when($byTsDate,
                 fn ($q) => $q->whereBetween('ts_date', [$start, $end]),
                 fn ($q) => $q->where(function ($w) use ($dmyOf) {

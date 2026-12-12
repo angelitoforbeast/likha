@@ -942,7 +942,7 @@ class ChatbotResults
 
         $candidates = collect();
         foreach ($orders->pluck('psid')->map(fn ($p) => (string) $p)->unique()->chunk(1000) as $chunk) {
-            $candidates = $candidates->concat(Company::scope(DB::table('macro_output'), 'PAGE')->whereIn('botcake_psid', $chunk->values()->all())
+            $candidates = $candidates->concat(\App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')->whereIn('botcake_psid', $chunk->values()->all())
                 ->where('ts_date', '>=', $from)->where('ts_date', '<', $to)->get(['id', 'PAGE', 'botcake_psid', 'waybill', 'ts_date']));
         }
         $byPsid = $candidates->groupBy(fn ($m) => (string) $m->botcake_psid);

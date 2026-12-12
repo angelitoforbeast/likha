@@ -405,7 +405,7 @@ class PageSettingController extends Controller
             'name'      => $name,
             'key'       => $this->settings->pageKey($name),
             // Spec 368b: the orders of the signed-in user's company only.
-            'in_orders' => \App\Support\Company::scope(MacroOutput::whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($name)]), 'PAGE')->exists(),
+            'in_orders' => \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($name)]), 'PAGE')->exists(),
         ]);
     }
 
