@@ -56,6 +56,29 @@ class OwnerPrivateController extends Controller
     }
 
     /**
+     * Spec 368h: the company whose orders the viewer sees on these screens, or null for every order: one company on the
+     * server (no read, no clause), or the owner (CompanyNoOwner::isOwner, a CEO of the server's company). Another
+     * company's CEO, Marketing or Marketing - OIC, and the server company's non-CEO staff, see their own company's orders.
+     */
+    private function orderCompany(): ?string
+    {
+        return \App\Support\ViewerRows::companyOf(\Illuminate\Support\Facades\Auth::user());
+    }
+
+    /**
+     * Spec 368h: keeps the orders (macro_output) of orderCompany() by order id (OrderPages::scope). Null company: $query as
+     * it is (the SQL as before). $pageColumn: the PAGE column as the query names it ("mo.PAGE"), or a closure giving it
+     * (read only when a clause is added, so one company sends no extra column check).
+     */
+    private function scopeOrders($query, string|\Closure $pageColumn)
+    {
+        $co = $this->orderCompany();
+        if ($co === null) return $query;
+
+        return \App\Services\OrderEncode\OrderPages::scope($query, is_string($pageColumn) ? $pageColumn : $pageColumn(), $co);
+    }
+
+    /**
      * Auto-mirror missing (item_name, date) pairs from `cogs` → `cogs_ceo`.
      *
      * Called after Marketing's cogs upsert / cascade. Only inserts rows na wala
@@ -706,7 +729,7 @@ class OwnerPrivateController extends Controller
             }
         }
 
-        $mo = DB::table('macro_output as mo');
+        $mo = $this->scopeOrders(DB::table('macro_output as mo'), $moPageCol); // spec 368h: the viewer's company's orders, by order id
 
         if ($start && $end) {
             $mo->whereRaw("$dateExpr BETWEEN ? AND ?", [$start, $end]);
@@ -770,6 +793,8 @@ class OwnerPrivateController extends Controller
         }
 
         $dateWhere = !empty($dateFilterParts) ? 'WHERE ' . implode(' AND ', $dateFilterParts) . $pageFilterSql : ($pageFilterSql ? 'WHERE 1=1' . $pageFilterSql : '');
+        // Spec 368h: _jnt_agg keeps the J&T rows of every order's waybill in the range, with no company clause: it is only
+        // joined from $mo (the viewer's company's orders), and macro_output_pages is not read inside CREATE ... SELECT.
 
         if ($driver === 'mysql') {
             DB::statement("DROP TEMPORARY TABLE IF EXISTS _jnt_agg");
@@ -3911,7 +3936,7 @@ class OwnerPrivateController extends Controller
         $moPageKey    = "LOWER($trimFn(COALESCE({$moPageCol},'')))";
         $moItemTrim   = "$trimFn(COALESCE({$moItemCol},''))";
 
-        $proceedRows = DB::table('macro_output')
+        $proceedRows = $this->scopeOrders(DB::table('macro_output'), str_replace('`', '', $moPageCol))
             ->whereRaw("$moDateExpr BETWEEN ? AND ?", [$startDate, $endDate])
             ->whereRaw("$moPageKey != ''")
             ->selectRaw("
@@ -4449,7 +4474,7 @@ class OwnerPrivateController extends Controller
         $moStatusNrm = "LOWER(REPLACE(REPLACE($trimFn(mo.".$quote($moStatusCol)."),' ',''),'_',''))";
 
         $proceedByDateItem = []; // [date][canonKey] = ['orders'=>int, 'proceed'=>int]
-        $statRows = DB::table('macro_output as mo')
+        $statRows = $this->scopeOrders(DB::table('macro_output as mo'), 'mo.' . $moPageCol)
             ->whereRaw("$moPageKey = ?", [$pageNameNorm])
             ->whereRaw("$moDateExpr BETWEEN ? AND ?", [$startDate, $endDate])
             ->selectRaw("
@@ -4477,7 +4502,7 @@ class OwnerPrivateController extends Controller
         $holdByDate     = []; // [date] = int             (lahat ng item ng page — nasa tooltip)
         if (Schema::hasColumn('macro_output', 'waybill') && Schema::hasTable('from_jnts')) {
             $moWaybill = 'mo.' . $quote('waybill');
-            $holdRows = DB::table('macro_output as mo')
+            $holdRows = $this->scopeOrders(DB::table('macro_output as mo'), 'mo.' . $moPageCol)
                 ->leftJoin('from_jnts as fj', 'fj.waybill_number', '=', 'mo.waybill')
                 ->whereNull('fj.waybill_number')                              // wala pa sa J&T = HOLD
                 ->whereRaw("NULLIF($trimFn($moWaybill), '') IS NOT NULL")     // may waybill
@@ -5021,8 +5046,13 @@ class OwnerPrivateController extends Controller
         $cogsDateColName = $pickCol('cogs', ['effective_date','date','valid_from','cogs_date']) ?? 'effective_date';
         $cogsUnitColName = $pickCol('cogs', ['unit_cost','cost','unitprice','unit_price','price']) ?? 'unit_cost';
 
+        // Spec 368h: the PAGE column for scopeOrders() (Q1, Q3, Q6b: the viewer's company's orders, by order id); read only
+        // when a company clause is added. The _jnt_agg_daily temporary table below stays on every order's waybills (no
+        // macro_output_pages read inside CREATE ... SELECT): Q3 joins it from the company's orders only.
+        $orderPageCol = fn () => 'mo.' . ($pickCol('macro_output', ['PAGE','page','page_name','Page','Page_Name']) ?? 'page_name');
+
         // Q1: per-date macro_output counts
-        $orderRows = DB::table('macro_output as mo')
+        $orderRows = $this->scopeOrders(DB::table('macro_output as mo'), $orderPageCol)
             ->whereRaw("$dateExpr BETWEEN ? AND ?", [$start, $end])
             ->selectRaw("$dateExpr AS d,
                 COUNT(*) AS orders,
@@ -5066,7 +5096,7 @@ class OwnerPrivateController extends Controller
             ", [$start, $end]);
             DB::statement("ALTER TABLE _jnt_agg_daily ADD PRIMARY KEY (wb)");
 
-            $shipRows = DB::table('macro_output as mo')
+            $shipRows = $this->scopeOrders(DB::table('macro_output as mo'), $orderPageCol)
                 ->whereRaw("$dateExpr BETWEEN ? AND ?", [$start, $end])
                 ->whereNotNull('mo.' . $wbColName)
                 ->where('mo.' . $wbColName, '!=', '')
@@ -5132,7 +5162,7 @@ class OwnerPrivateController extends Controller
         $moPageQ     = 'mo.' . $quote($pageColName);
         $pageKeyExpr = "LOWER($trimFn(COALESCE($moPageQ,'')))";
 
-        $procStatRows = DB::table('macro_output as mo')
+        $procStatRows = $this->scopeOrders(DB::table('macro_output as mo'), $orderPageCol)
             ->whereRaw("$dateExpr BETWEEN ? AND ?", [$start, $end])
             ->selectRaw("$dateExpr AS d,
                 $pageKeyExpr AS page_key,

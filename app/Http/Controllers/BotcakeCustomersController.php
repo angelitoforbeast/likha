@@ -89,8 +89,9 @@ class BotcakeCustomersController extends Controller
         $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
         $col  = DB::getDriverName() === 'pgsql' ? '"PAGE"' : '`PAGE`';
 
-        return DB::table('macro_output')->whereIn('botcake_psid', $psids)
-            ->whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($page)])
+        // Spec 368h: the viewer's company's orders, by order id (one company: no clause).
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output')->whereIn('botcake_psid', $psids)
+            ->whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($page)]), 'PAGE')
             ->groupBy('botcake_psid')->selectRaw('botcake_psid, COUNT(*) AS c');
     }
 

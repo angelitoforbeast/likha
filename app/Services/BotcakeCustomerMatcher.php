@@ -82,7 +82,7 @@ class BotcakeCustomerMatcher
         $hasAdCol = Schema::hasColumn('macro_output', 'botcake_ad_id');
         $noName = [];
 
-        MacroOutput::query()
+        \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE') // spec 368h: the run's company's orders, by order id (one company: no clause)
             ->whereRaw('LOWER(' . $trim . '(' . $this->col('PAGE') . ')) = ?', [$key])
             ->where('ts_date', '>=', $since)
             ->where(fn ($w) => $w->whereNull('botcake_psid')->orWhere('botcake_psid', ''))
@@ -127,7 +127,7 @@ class BotcakeCustomerMatcher
         if ($hasAdCol) {
             [$adSql, $pageArgs] = $this->adQuery($key, $pageId, 'macro_output.botcake_psid');
 
-            MacroOutput::query()
+            \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE') // spec 368h: by order id, as above
                 ->whereRaw('LOWER(' . $trim . '(' . $this->col('PAGE') . ')) = ?', [$key])
                 ->where('ts_date', '>=', $since)
                 ->whereNotNull('botcake_psid')->where('botcake_psid', '<>', '')

@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\BotcakePsid;
 use App\Models\BotcakePsidSetting;
 use App\Models\MacroOutput;
+use App\Services\OrderEncode\OrderPages;
+use App\Support\Company;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -26,6 +28,8 @@ class BotcakePsidMatcher
 
     public const WAIT_DAYS = 30;
     public const REORDER_DAYS = 30;
+    /** Spec 368h: order ids per UPDATE when the ids are selected first (more than one company). */
+    public const WRITE_BATCH = 1000;
 
     /** Text sa column J ng sheet ayon sa status ng record. */
     public const SHEET_LABELS = [
@@ -66,11 +70,13 @@ class BotcakePsidMatcher
         // Ang "Facebook User" (placeholder) ay hindi pangalan ng iisang customer: walang order na makikilala rito (spec 307).
         if (PlaceholderName::is($name)) return null;
 
-        $exact = MacroOutput::where('PAGE', $page)->where('fb_name', $name);
+        // Spec 368h: the run's company's orders only, by order id (OrderPages; one company: no clause). A page name both
+        // companies' orders use never gets one company's PSID sheet row written onto the other company's order.
+        $exact = OrderPages::scope(MacroOutput::where('PAGE', $page)->where('fb_name', $name), 'PAGE');
         if ((clone $exact)->exists()) return $exact;
 
-        $ci = MacroOutput::whereRaw('LOWER(' . $this->col('PAGE') . ') = ?', [$this->lower($page)])
-            ->whereRaw('LOWER(' . $this->col('fb_name') . ') = ?', [$this->lower($name)]);
+        $ci = OrderPages::scope(MacroOutput::whereRaw('LOWER(' . $this->col('PAGE') . ') = ?', [$this->lower($page)])
+            ->whereRaw('LOWER(' . $this->col('fb_name') . ') = ?', [$this->lower($name)]), 'PAGE');
         if ($since !== null) {
             $ci->where('ts_date', '>=', $since);
         }
@@ -235,7 +241,7 @@ class BotcakePsidMatcher
             return;
         }
 
-        $affected = $this->emptyPsid(clone $orders)->update(['botcake_psid' => $rec->psid]);
+        $affected = $this->writeEmpty($this->emptyPsid(clone $orders), $rec->psid);
 
         $rec->update([
             'status'          => self::MATCHED,
@@ -288,7 +294,7 @@ class BotcakePsidMatcher
         $since = now('Asia/Manila')->subDays(self::REORDER_DAYS)->toDateString();
 
         // Spec 368b: the orders of the company the run is for (the import job runs as its dispatcher's company).
-        $customers = \App\Services\OrderEncode\OrderPages::scope($this->emptyPsid(MacroOutput::query()), 'PAGE')
+        $customers = OrderPages::scope($this->emptyPsid(MacroOutput::query()), 'PAGE')
             ->where('ts_date', '>=', $since)
             ->whereNotNull('PAGE')->where('PAGE', '<>', '')
             ->whereNotNull('fb_name')->where('fb_name', '<>', '')
@@ -302,19 +308,37 @@ class BotcakePsidMatcher
             if (PlaceholderName::is($name)) continue;
 
             // Spec 368g (G2): the run's company's orders of that page and name, by order id (one company: no clause).
-            $psids = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::where('PAGE', $page)->where('fb_name', $name), 'PAGE')
+            $psids = OrderPages::scope(MacroOutput::where('PAGE', $page)->where('fb_name', $name), 'PAGE')
                 ->whereNotNull('botcake_psid')->where('botcake_psid', '<>', '')
                 ->distinct()->pluck('botcake_psid')->all();
             if (count($psids) !== 1) continue;
 
             if ($this->tableQuery($this->norm($page), $this->norm($name))->where('status', self::CONFLICT)->exists()) continue;
 
-            $copied += $this->emptyPsid(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::where('PAGE', $page)->where('fb_name', $name), 'PAGE'))
-                ->where('ts_date', '>=', $since)
-                ->update(['botcake_psid' => $psids[0]]);
+            $copied += $this->writeEmpty($this->emptyPsid(OrderPages::scope(MacroOutput::where('PAGE', $page)->where('fb_name', $name), 'PAGE'))
+                ->where('ts_date', '>=', $since), $psids[0]);
         }
 
         return $copied;
+    }
+
+    /**
+     * Writes $psid on the orders of $empty (orders with an empty botcake_psid, emptyPsid() already applied); returns how
+     * many. One company: the one UPDATE as before. Spec 368h: with more than one company $empty reads macro_output_pages
+     * (OrderPages::scope), which must not be read inside a locking statement (the UPDATE would lock those rows against the
+     * encoders' inserts), so the ids are selected first (plain SELECT, no lock), then updated by id, WRITE_BATCH at a time,
+     * with the empty check repeated in the UPDATE (as BotcakeCustomerMatcher does).
+     */
+    private function writeEmpty(Builder $empty, string $psid): int
+    {
+        if (Company::single()) return $empty->update(['botcake_psid' => $psid]);
+        $ids = $empty->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $n = 0;
+        foreach (array_chunk($ids, self::WRITE_BATCH) as $chunk) {
+            $n += $this->emptyPsid(MacroOutput::whereKey($chunk))->update(['botcake_psid' => $psid]);
+        }
+
+        return $n;
     }
 
     /**

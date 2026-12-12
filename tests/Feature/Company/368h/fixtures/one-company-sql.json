@@ -1,0 +1,1817 @@
+{
+    "no_rows": {
+        "nav_counts": [
+            [
+                "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_jnt_mappings\" where \"page_jnt_mappings\".\"page\" = \"macro_output\".\"PAGE\")",
+                [
+                    ""
+                ]
+            ],
+            [
+                "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_sender_mappings\" where \"page_sender_mappings\".\"PAGE\" = \"macro_output\".\"PAGE\")",
+                [
+                    ""
+                ]
+            ],
+            [
+                "select count(distinct \"ITEM_NAME\") as aggregate from \"macro_output\" where \"ITEM_NAME\" is not null and \"ITEM_NAME\" != ? and not exists (select 1 from \"item_type_mappings\" where \"item_type_mappings\".\"item_name\" = \"macro_output\".\"ITEM_NAME\")",
+                [
+                    ""
+                ]
+            ],
+            [
+                "select \"setting_key\" from \"fee_settings\" where \"setting_key\" in (?, ?, ?) and \"host_scope\" in (?, ?)",
+                [
+                    "shipping_fee_per_order",
+                    "cod_fee_rate",
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "*"
+                ]
+            ],
+            [
+                "select count(*) as aggregate from \"jnt_accounts\"",
+                []
+            ]
+        ],
+        "psid_sheet_row": [
+            [
+                "select * from \"botcake_psids\" where \"setting_id\" = ? and \"page\" = ? and \"fb_name\" = ? and \"psid\" = ? and \"sheet_date\" = ? limit 1",
+                [
+                    1,
+                    "Shop L",
+                    "Buyer U",
+                    "PS-U",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                [
+                    "Shop L",
+                    "shop l",
+                    true
+                ]
+            ],
+            [
+                "insert into \"botcake_psids\" (\"setting_id\", \"page\", \"fb_name\", \"psid\", \"sheet_date\", \"status\", \"first_seen_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    1,
+                    "Shop L",
+                    "Buyer U",
+                    "PS-U",
+                    "2026-12-01",
+                    "waiting",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ?) as \"exists\"",
+                [
+                    "Shop L",
+                    "Buyer U"
+                ]
+            ],
+            [
+                "select distinct \"psid\" from \"botcake_psids\" where \"source\" = ? and LOWER(fb_name) = ? and LOWER(page) = ?",
+                [
+                    "sheet",
+                    "buyer u",
+                    "shop l"
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "Shop L",
+                    "Buyer U",
+                    ""
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"botcake_psid\" = ?, \"updated_at\" = ? where \"PAGE\" = ? and \"fb_name\" = ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?)",
+                [
+                    "PS-U",
+                    "2026-12-02 12:00:00",
+                    "Shop L",
+                    "Buyer U",
+                    ""
+                ]
+            ],
+            [
+                "update \"botcake_psids\" set \"status\" = ?, \"matched_at\" = ?, \"matched_rows\" = ?, \"last_checked_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+                [
+                    "matched",
+                    "2026-12-02 12:00:00",
+                    1,
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00",
+                    2
+                ]
+            ]
+        ],
+        "psid_sheet_row_ci": [
+            [
+                "select * from \"botcake_psids\" where \"setting_id\" = ? and \"page\" = ? and \"fb_name\" = ? and \"psid\" = ? and \"sheet_date\" = ? limit 1",
+                [
+                    1,
+                    "shop l",
+                    "buyer v",
+                    "PS-V",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "insert into \"botcake_psids\" (\"setting_id\", \"page\", \"fb_name\", \"psid\", \"sheet_date\", \"status\", \"first_seen_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    1,
+                    "shop l",
+                    "buyer v",
+                    "PS-V",
+                    "2026-12-01",
+                    "waiting",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ?) as \"exists\"",
+                [
+                    "shop l",
+                    "buyer v"
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where LOWER(`PAGE`) = ? and LOWER(`fb_name`) = ?) as \"exists\"",
+                [
+                    "shop l",
+                    "buyer v"
+                ]
+            ],
+            [
+                "select distinct \"psid\" from \"botcake_psids\" where \"source\" = ? and LOWER(fb_name) = ? and LOWER(page) = ?",
+                [
+                    "sheet",
+                    "buyer v",
+                    "shop l"
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where LOWER(`PAGE`) = ? and LOWER(`fb_name`) = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "shop l",
+                    "buyer v",
+                    ""
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"botcake_psid\" = ?, \"updated_at\" = ? where LOWER(`PAGE`) = ? and LOWER(`fb_name`) = ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?)",
+                [
+                    "PS-V",
+                    "2026-12-02 12:00:00",
+                    "shop l",
+                    "buyer v",
+                    ""
+                ]
+            ],
+            [
+                "update \"botcake_psids\" set \"status\" = ?, \"matched_at\" = ?, \"matched_rows\" = ?, \"last_checked_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+                [
+                    "matched",
+                    "2026-12-02 12:00:00",
+                    1,
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00",
+                    3
+                ]
+            ]
+        ],
+        "psid_reorders": [
+            [
+                "select distinct \"PAGE\", \"fb_name\" from \"macro_output\" where (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"ts_date\" >= ? and \"PAGE\" is not null and \"PAGE\" <> ? and \"fb_name\" is not null and \"fb_name\" <> ?",
+                [
+                    "",
+                    "2026-11-02",
+                    "",
+                    ""
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "Shop L",
+                    "Buyer T",
+                    ""
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "TELE 1",
+                    "Buyer T",
+                    ""
+                ]
+            ],
+            [
+                "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                [
+                    "TELE 1",
+                    "tele 1",
+                    true
+                ]
+            ],
+            [
+                "select exists(select * from \"botcake_psids\" where \"source\" = ? and LOWER(fb_name) = ? and LOWER(page) = ? and \"status\" = ?) as \"exists\"",
+                [
+                    "sheet",
+                    "buyer t",
+                    "tele 1",
+                    "conflict"
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"botcake_psid\" = ?, \"updated_at\" = ? where \"PAGE\" = ? and \"fb_name\" = ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"ts_date\" >= ?",
+                [
+                    "PS1",
+                    "2026-12-02 12:00:00",
+                    "TELE 1",
+                    "Buyer T",
+                    "",
+                    "2026-11-02"
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "Shop L",
+                    "Buyer W",
+                    ""
+                ]
+            ]
+        ],
+        "customer_match": [
+            [
+                "select \"id\", \"psid\", \"fb_name\", \"phone_numbers\", \"ad_id\" from \"botcake_psids\" where \"source\" = ? and \"status\" = ? and LOWER(TRIM(page)) = ? and \"id\" is not null order by \"id\" asc limit 2000",
+                [
+                    "api",
+                    "available",
+                    "shop l"
+                ]
+            ],
+            [
+                "select id, ts_date, fb_name, `PHONE NUMBER` AS phone from \"macro_output\" where LOWER(TRIM(`PAGE`)) = ? and \"ts_date\" >= ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"id\" is not null order by \"id\" asc limit 1000",
+                [
+                    "shop l",
+                    "2026-11-02",
+                    ""
+                ]
+            ],
+            [
+                "UPDATE macro_output SET botcake_psid = ?, botcake_ad_id = COALESCE(botcake_ad_id, ?) WHERE id = ? AND (botcake_psid IS NULL OR botcake_psid = '')",
+                [
+                    "API-W",
+                    "120250000000000009",
+                    6
+                ]
+            ],
+            [
+                "select \"id\" from \"macro_output\" where LOWER(TRIM(`PAGE`)) = ? and \"ts_date\" >= ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ? and (botcake_ad_id IS NULL OR botcake_ad_id = '') and EXISTS (SELECT bp.ad_id FROM botcake_psids bp WHERE bp.source IN ('api', 'chat_verify') AND LOWER(TRIM(bp.page)) = ? AND bp.psid = macro_output.botcake_psid AND bp.ad_id IS NOT NULL AND bp.ad_id <> '') and \"id\" is not null order by \"id\" asc limit 1000",
+                [
+                    "shop l",
+                    "2026-11-02",
+                    "",
+                    "shop l"
+                ]
+            ]
+        ],
+        "customers_counts": [
+            [
+                "select botcake_psid, COUNT(*) AS c from \"macro_output\" where \"botcake_psid\" in (?) and LOWER(TRIM(`PAGE`)) = ? group by \"botcake_psid\"",
+                [
+                    "PS1",
+                    "tele 1"
+                ]
+            ]
+        ],
+        "owner_data": [
+            [
+                "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+                [
+                    1
+                ]
+            ],
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                [
+                    "company.%",
+                    "company.user.%"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select LOWER(TRIM(COALESCE(page_name,''))) AS page_key, MIN(TRIM(COALESCE(page_name,''))) AS page_label, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by LOWER(TRIM(COALESCE(page_name,''))) having SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) > 0 order by \"page_key\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key, MIN(TRIM(COALESCE(mo.`PAGE`,''))) AS page_label,\n                COUNT(*) AS orders_total,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_total,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'cannotproceed' THEN 1 ELSE 0 END) AS cannot_total,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'odz' THEN 1 ELSE 0 END) AS odz_total\n             from \"macro_output\" as \"mo\" where mo.ts_date BETWEEN ? AND ? group by LOWER(TRIM(COALESCE(mo.`PAGE`,'')))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
+                [
+                    "2026-12-02 12:00:00",
+                    "owner/private/data",
+                    1
+                ]
+            ]
+        ],
+        "owner_daily": [
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select mo.ts_date AS d,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'cannotproceed' THEN 1 ELSE 0 END) AS cannot,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'odz' THEN 1 ELSE 0 END) AS odz from \"macro_output\" as \"mo\" where mo.ts_date BETWEEN ? AND ? group by mo.ts_date",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select DATE(day) AS d,\n                COALESCE(SUM(amount_spent_php),0) AS adspent,\n                COALESCE(SUM(messaging_conversations_started),0) AS messages from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day)",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select DATE(day) AS d, LOWER(TRIM(COALESCE(page_name,''))) AS page_key,\n                COALESCE(SUM(amount_spent_php),0) AS adspent from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_item_key\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select mo.ts_date AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders from \"macro_output\" as \"mo\" where mo.ts_date BETWEEN ? AND ? group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                []
+            ],
+            [
+                "select \n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) AS item_key,\n                DATE(`date`) AS eff_date,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(`unit_cost`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) AS unit_cost\n             from \"cogs\" order by LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) ASC, DATE(`date`) DESC",
+                []
+            ],
+            [
+                "select \"page_name\", \"item_name\", \"rts_pct\", \"mode_cod_int\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                        LOWER(TRIM(COALESCE(psm.`PAGE`,''))) AS page_key,\n                        LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(fj.item_name,'')),' ',''),'-',''),'_','')) AS item_key,\n                        ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS cod_val,\n                        COUNT(*) AS total,\n                        SUM(CASE WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1 ELSE 0 END) AS rts_cnt\n                     from \"from_jnts\" as \"fj\" inner join \"page_sender_mappings\" as \"psm\" on LOWER(TRIM(COALESCE(fj.sender,''))) = LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,''))) where DATE(fj.submission_time) BETWEEN ? AND ? and TRIM(COALESCE(fj.sender,'')) != '' and TRIM(COALESCE(fj.item_name,'')) != '' and \"fj\".\"status\" is not null and TRIM(COALESCE(psm.`PAGE`,'')) != '' group by LOWER(TRIM(COALESCE(psm.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(fj.item_name,'')),' ',''),'-',''),'_','')), ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))",
+                [
+                    "2026-10-02",
+                    "2026-11-30"
+                ]
+            ],
+            [
+                "select \"page_name\" from \"supply_excluded_pages\"",
+                []
+            ]
+        ],
+        "owner_range": [
+            [
+                "select \"primary_item\", \"primary_item_key\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" = ? and \"page_key\" = ? limit 1",
+                [
+                    "2026-12-01",
+                    "tele 1"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_orders\", \"total_orders_all\", \"primary_mode_cod\", \"second_item\", \"second_orders\", \"is_tie\" from \"daily_page_primary_item\" where \"page_key\" = ? and \"ts_date\" between ? and ? order by \"ts_date\" asc",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                []
+            ],
+            [
+                "select \"item_name\", \"rts_pct\", \"effective_date\", \"mode_cod_int\", \"promo\", \"rts_basis\" from \"page_item_settings\" where LOWER(TRIM(page_name)) = ? and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                [
+                    "tele 1",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where DATE(date) <= ? order by \"date\" desc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select DATE(day) AS d, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where LOWER(TRIM(COALESCE(page_name,''))) = ? and DATE(day) BETWEEN ? AND ? group by DATE(day)",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                DATE(mo.ts_date) AS d,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed\n             from \"macro_output\" as \"mo\" where LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and DATE(mo.ts_date) BETWEEN ? AND ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select DATE(mo.ts_date) AS d, TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw, COUNT(*) AS hold_orders from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and DATE(mo.ts_date) BETWEEN ? AND ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"host_scope\" = ? order by \"setting_key\" asc, \"effective_date\" desc",
+                [
+                    "likha"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"comment\", \"updated_by\", \"updated_at\" from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_ceo_actions\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ]
+        ],
+        "owner_breakdown": [
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? order by \"key\" asc",
+                [
+                    "supply.access.user.%"
+                ]
+            ],
+            [
+                "select \"value\" from \"app_settings\" where \"key\" = ?",
+                [
+                    "access.mode"
+                ]
+            ],
+            [
+                "select \"l\".\"id\", \"l\".\"label\", \"l\".\"route_url\", \"l\".\"active_pattern\", \"v\".\"role\" from \"nav_links\" as \"l\" left join \"nav_link_role_visibility\" as \"v\" on \"v\".\"nav_link_id\" = \"l\".\"id\" and \"v\".\"is_visible\" = ? where \"l\".\"is_active\" = ? order by \"l\".\"id\" asc",
+                [
+                    true,
+                    true
+                ]
+            ],
+            [
+                "select \"ts_date\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_orders\", \"primary_mode_cod\", \"is_tie\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ? order by \"page_label\" asc, \"ts_date\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"page_name\" from \"supply_excluded_pages\"",
+                []
+            ],
+            [
+                "select \"page_name\", \"item_name\", \"effective_date\", \"rts_pct\", \"promo\", \"mode_cod_int\", \"rts_basis\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"effective_date\" asc, \"id\" asc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                []
+            ],
+            [
+                "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"date\" asc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"date\", \"unit_cost\" from \"cogs_ceo\" where \"date\" <= ? order by \"date\" asc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                DATE(ts_date) AS d,\n                LOWER(TRIM(COALESCE(`PAGE`,'')))  AS pg,\n                TRIM(COALESCE(`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed\n             from \"macro_output\" where DATE(ts_date) BETWEEN ? AND ? and LOWER(TRIM(COALESCE(`PAGE`,''))) != '' group by DATE(ts_date), LOWER(TRIM(COALESCE(`PAGE`,''))), TRIM(COALESCE(`ITEM_NAME`,''))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                []
+            ],
+            [
+                "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                [
+                    "pending",
+                    1
+                ]
+            ],
+            [
+                "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                [
+                    "in_progress",
+                    1
+                ]
+            ]
+        ],
+        "jnt_supply": [
+            [
+                "select * from \"item_class_rules\" where \"is_active\" = ? order by \"sort_order\" asc, \"id\" asc",
+                [
+                    true
+                ]
+            ],
+            [
+                "select * from \"supply_settings\"",
+                []
+            ],
+            [
+                "select * from \"supply_settings\" order by \"group\" asc, \"sort_order\" asc",
+                []
+            ],
+            [
+                "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? group by mo.`ITEM_NAME`",
+                [
+                    "2026-11-01"
+                ]
+            ],
+            [
+                "select `ITEM_NAME` as item_name, COUNT(*) as order_count from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select item_name, MAX(rts_pct) as max_rts from \"page_item_settings\" group by \"item_name\"",
+                []
+            ],
+            [
+                "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null",
+                []
+            ],
+            [
+                "select `ITEM_NAME` as item_name, MAX(ts_date) as last_date from \"macro_output\" group by `ITEM_NAME`",
+                []
+            ],
+            [
+                "select * from \"supply_item_settings\"",
+                []
+            ],
+            [
+                "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date from \"macro_output\" group by `ITEM_NAME`",
+                []
+            ],
+            [
+                "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                [
+                    "2026-11-18",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                [
+                    "2026-11-04",
+                    "2026-11-17"
+                ]
+            ],
+            [
+                "select `ITEM_NAME` as item_name, ts_date, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`, ts_date",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"page_name\" from \"supply_excluded_pages\"",
+                []
+            ],
+            [
+                "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where DATE(mo.ts_date) BETWEEN ? AND ? and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"item_name\" asc, \"date\" desc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"page_name\" asc, \"item_name\" asc, \"effective_date\" desc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                [
+                    "supply_dlo_color_rules"
+                ]
+            ],
+            [
+                "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                [
+                    true,
+                    "CEO",
+                    true
+                ]
+            ],
+            [
+                "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+                [
+                    1,
+                    true,
+                    "ai",
+                    "2026-12-03",
+                    "2026-12-03"
+                ]
+            ],
+            [
+                "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+                [
+                    "approval",
+                    "approval",
+                    false,
+                    "approval",
+                    true,
+                    "approval",
+                    true,
+                    1,
+                    "2026-12-02",
+                    "2026-12-03"
+                ]
+            ],
+            [
+                "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))",
+                [
+                    1,
+                    "inactive",
+                    "resigned",
+                    "terminated"
+                ]
+            ]
+        ],
+        "summary_overall": [
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select LOWER(TRIM(COALESCE(page_name,''))) AS page_key, MIN(TRIM(COALESCE(page_name,''))) AS page_label, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent from \"ads_manager_reports\" where \"day\" between ? and ? group by LOWER(TRIM(COALESCE(page_name,''))) having SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) > 0 order by \"page_key\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "DROP TABLE IF EXISTS _mo_norm",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "\n            CREATE TEMPORARY TABLE _mo_norm AS\n            SELECT\n                mo.ts_date      AS day_key,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))   AS page_key,\n                TRIM(COALESCE(mo.`PAGE`,'')) AS page_label,\n                LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_',''))    AS status_n,\n                mo.`waybill`  AS wb,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))      AS item_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))     AS item_label,\n                mo.`COD`     AS cod_raw\n            FROM macro_output mo\n            WHERE mo.ts_date BETWEEN ? AND ?\n        ",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "\n            CREATE TEMPORARY TABLE _jnt_agg  AS\n            SELECT\n                j.waybill_number AS wb,\n                MAX(CASE WHEN (j.status LIKE 'Delivered%') THEN 1 ELSE 0 END) AS is_delivered,\n                MAX(CASE WHEN (j.status LIKE 'Returned%') THEN 1 ELSE 0 END) AS is_returned,\n                MAX(CASE WHEN (j.status LIKE 'For Return%')  THEN 1 ELSE 0 END) AS is_for_return,\n                MAX(CASE\n                    WHEN (j.status LIKE 'Delivered%') THEN 0\n                    WHEN (j.status LIKE 'Returned%') THEN 0\n                    WHEN (j.status LIKE 'For Return%')  THEN 0\n                    ELSE 1\n                END) AS is_in_transit,\n                MIN(COALESCE(j.`submission_time`, j.created_at)) AS min_submit_ts,\n                COALESCE(MAX(CAST(j.total_shipping_cost AS DECIMAL(18,2))), 0) AS actual_shipping_cost\n            FROM from_jnts j\n            WHERE j.waybill_number IN (\n                SELECT wb FROM _mo_norm WHERE wb IS NOT NULL AND wb != ''\n            )\n            GROUP BY j.waybill_number\n        ",
+                []
+            ],
+            [
+                "select \n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) AS item_key,\n                DATE(`date`) AS eff_date,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(`unit_cost`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) AS unit_cost\n             from \"cogs_ceo\" order by LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) ASC, DATE(`date`) DESC",
+                []
+            ],
+            [
+                "\n            SELECT n.page_key,\n                MIN(n.page_label) AS page_label,\n                COUNT(*) AS orders_total,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN 1 ELSE 0 END) AS proceed_total,\n                SUM(CASE WHEN n.status_n = 'cannotproceed' THEN 1 ELSE 0 END) AS cannot_total,\n                SUM(CASE WHEN n.status_n = 'odz' THEN 1 ELSE 0 END) AS odz_total,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END) AS proceed_cod_sum\n            FROM _mo_norm n\n            GROUP BY n.page_key\n        ",
+                []
+            ],
+            [
+                "\n                SELECT w.page_key,\n                    MIN(w.page_label)            AS page_label,\n                    COUNT(*)                     AS shipped_total,\n                    SUM(w.is_delivered)          AS delivered_total,\n                    SUM(w.is_returned)           AS returned_total,\n                    SUM(w.is_for_return)         AS for_return_total,\n                    SUM(w.is_in_transit)         AS in_transit_total,\n                    SUM(w.ship_sum)              AS total_actual_shipping,\n                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,\n                    SUM(w.cod_mo)                AS all_cod,\n                    AVG(w.delay_days)            AS avg_delay_days\n                FROM (\n                    SELECT n.page_key, n.wb,\n                        MIN(n.page_label)            AS page_label,\n                        MAX(ja.is_delivered)         AS is_delivered,\n                        MAX(ja.is_returned)          AS is_returned,\n                        MAX(ja.is_for_return)        AS is_for_return,\n                        MAX(ja.is_in_transit)        AS is_in_transit,\n                        SUM(ja.actual_shipping_cost) AS ship_sum,\n                        MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))               AS cod_mo,\n                        MIN(CAST(julianday(DATE(ja.min_submit_ts)) - julianday(n.day_key) AS INTEGER))              AS delay_days\n                    FROM _mo_norm n\n                    JOIN _jnt_agg ja ON ja.wb = n.wb\n                    WHERE n.wb IS NOT NULL AND n.wb != ''\n                    GROUP BY n.page_key, n.wb\n                ) w\n                GROUP BY w.page_key\n            ",
+                []
+            ],
+            [
+                "\n            SELECT n.page_key, n.item_key,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN n.page_label END) AS page_label,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN n.item_label END) AS item_label,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN 1 ELSE 0 END)     AS qty,\n                MAX(CASE WHEN n.status_n = 'proceed' THEN n.day_key END)    AS last_order_date,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END)    AS min_cod,\n                MAX(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END)    AS max_cod,\n                COUNT(DISTINCT CASE WHEN ja.is_delivered = 1 THEN n.wb END) AS delivered_qty,\n                MAX(CASE WHEN ja.is_delivered = 1 THEN n.day_key END)       AS delivered_last_date\n            FROM _mo_norm n\n            LEFT JOIN _jnt_agg ja ON ja.wb = n.wb\n            GROUP BY n.page_key, n.item_key\n        ",
+                []
+            ],
+            [
+                "\n                SELECT w.day_key, w.page_key,\n                    MIN(w.page_label)            AS page_label,\n                    COUNT(*)                     AS shipped_total,\n                    SUM(w.is_delivered)          AS delivered_total,\n                    SUM(w.is_returned)           AS returned_total,\n                    SUM(w.is_for_return)         AS for_return_total,\n                    SUM(w.is_in_transit)         AS in_transit_total,\n                    SUM(w.ship_sum)              AS total_actual_shipping,\n                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,\n                    SUM(w.cod_mo)                AS all_cod,\n                    AVG(w.delay_days)            AS avg_delay_days\n                FROM (\n                    SELECT n.day_key, n.page_key, n.wb,\n                        MIN(n.page_label)            AS page_label,\n                        MAX(ja.is_delivered)         AS is_delivered,\n                        MAX(ja.is_returned)          AS is_returned,\n                        MAX(ja.is_for_return)        AS is_for_return,\n                        MAX(ja.is_in_transit)        AS is_in_transit,\n                        SUM(ja.actual_shipping_cost) AS ship_sum,\n                        MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))               AS cod_mo,\n                        MIN(CAST(julianday(DATE(ja.min_submit_ts)) - julianday(n.day_key) AS INTEGER))              AS delay_days\n                    FROM _mo_norm n\n                    JOIN _jnt_agg ja ON ja.wb = n.wb\n                    WHERE n.wb IS NOT NULL AND n.wb != ''\n                    GROUP BY n.day_key, n.page_key, n.wb\n                ) w\n                GROUP BY w.day_key, w.page_key\n            ",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _mo_norm",
+                []
+            ]
+        ]
+    },
+    "rows": {
+        "nav_counts": [
+            [
+                "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_jnt_mappings\" where \"page_jnt_mappings\".\"page\" = \"macro_output\".\"PAGE\")",
+                [
+                    ""
+                ]
+            ],
+            [
+                "select count(distinct \"PAGE\") as aggregate from \"macro_output\" where \"PAGE\" is not null and \"PAGE\" != ? and not exists (select 1 from \"page_sender_mappings\" where \"page_sender_mappings\".\"PAGE\" = \"macro_output\".\"PAGE\")",
+                [
+                    ""
+                ]
+            ],
+            [
+                "select count(distinct \"ITEM_NAME\") as aggregate from \"macro_output\" where \"ITEM_NAME\" is not null and \"ITEM_NAME\" != ? and not exists (select 1 from \"item_type_mappings\" where \"item_type_mappings\".\"item_name\" = \"macro_output\".\"ITEM_NAME\")",
+                [
+                    ""
+                ]
+            ],
+            [
+                "select \"setting_key\" from \"fee_settings\" where \"setting_key\" in (?, ?, ?) and \"host_scope\" in (?, ?)",
+                [
+                    "shipping_fee_per_order",
+                    "cod_fee_rate",
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "*"
+                ]
+            ],
+            [
+                "select count(*) as aggregate from \"jnt_accounts\"",
+                []
+            ]
+        ],
+        "psid_sheet_row": [
+            [
+                "select * from \"botcake_psids\" where \"setting_id\" = ? and \"page\" = ? and \"fb_name\" = ? and \"psid\" = ? and \"sheet_date\" = ? limit 1",
+                [
+                    2,
+                    "Shop L",
+                    "Buyer U",
+                    "PS-U",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                [
+                    "Shop L",
+                    "shop l",
+                    true
+                ]
+            ],
+            [
+                "insert into \"botcake_psids\" (\"setting_id\", \"page\", \"fb_name\", \"psid\", \"sheet_date\", \"status\", \"first_seen_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    2,
+                    "Shop L",
+                    "Buyer U",
+                    "PS-U",
+                    "2026-12-01",
+                    "waiting",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ?) as \"exists\"",
+                [
+                    "Shop L",
+                    "Buyer U"
+                ]
+            ],
+            [
+                "select distinct \"psid\" from \"botcake_psids\" where \"source\" = ? and LOWER(fb_name) = ? and LOWER(page) = ?",
+                [
+                    "sheet",
+                    "buyer u",
+                    "shop l"
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "Shop L",
+                    "Buyer U",
+                    ""
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"botcake_psid\" = ?, \"updated_at\" = ? where \"PAGE\" = ? and \"fb_name\" = ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?)",
+                [
+                    "PS-U",
+                    "2026-12-02 12:00:00",
+                    "Shop L",
+                    "Buyer U",
+                    ""
+                ]
+            ],
+            [
+                "update \"botcake_psids\" set \"status\" = ?, \"matched_at\" = ?, \"matched_rows\" = ?, \"last_checked_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+                [
+                    "matched",
+                    "2026-12-02 12:00:00",
+                    1,
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00",
+                    5
+                ]
+            ]
+        ],
+        "psid_sheet_row_ci": [
+            [
+                "select * from \"botcake_psids\" where \"setting_id\" = ? and \"page\" = ? and \"fb_name\" = ? and \"psid\" = ? and \"sheet_date\" = ? limit 1",
+                [
+                    2,
+                    "shop l",
+                    "buyer v",
+                    "PS-V",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "insert into \"botcake_psids\" (\"setting_id\", \"page\", \"fb_name\", \"psid\", \"sheet_date\", \"status\", \"first_seen_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    2,
+                    "shop l",
+                    "buyer v",
+                    "PS-V",
+                    "2026-12-01",
+                    "waiting",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00"
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ?) as \"exists\"",
+                [
+                    "shop l",
+                    "buyer v"
+                ]
+            ],
+            [
+                "select exists(select * from \"macro_output\" where LOWER(`PAGE`) = ? and LOWER(`fb_name`) = ?) as \"exists\"",
+                [
+                    "shop l",
+                    "buyer v"
+                ]
+            ],
+            [
+                "select distinct \"psid\" from \"botcake_psids\" where \"source\" = ? and LOWER(fb_name) = ? and LOWER(page) = ?",
+                [
+                    "sheet",
+                    "buyer v",
+                    "shop l"
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where LOWER(`PAGE`) = ? and LOWER(`fb_name`) = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "shop l",
+                    "buyer v",
+                    ""
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"botcake_psid\" = ?, \"updated_at\" = ? where LOWER(`PAGE`) = ? and LOWER(`fb_name`) = ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?)",
+                [
+                    "PS-V",
+                    "2026-12-02 12:00:00",
+                    "shop l",
+                    "buyer v",
+                    ""
+                ]
+            ],
+            [
+                "update \"botcake_psids\" set \"status\" = ?, \"matched_at\" = ?, \"matched_rows\" = ?, \"last_checked_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+                [
+                    "matched",
+                    "2026-12-02 12:00:00",
+                    1,
+                    "2026-12-02 12:00:00",
+                    "2026-12-02 12:00:00",
+                    6
+                ]
+            ]
+        ],
+        "psid_reorders": [
+            [
+                "select distinct \"PAGE\", \"fb_name\" from \"macro_output\" where (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"ts_date\" >= ? and \"PAGE\" is not null and \"PAGE\" <> ? and \"fb_name\" is not null and \"fb_name\" <> ?",
+                [
+                    "",
+                    "2026-11-02",
+                    "",
+                    ""
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "Shop L",
+                    "Buyer T",
+                    ""
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "TELE 1",
+                    "Buyer T",
+                    ""
+                ]
+            ],
+            [
+                "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                [
+                    "TELE 1",
+                    "tele 1",
+                    true
+                ]
+            ],
+            [
+                "select exists(select * from \"botcake_psids\" where \"source\" = ? and LOWER(fb_name) = ? and LOWER(page) = ? and \"status\" = ?) as \"exists\"",
+                [
+                    "sheet",
+                    "buyer t",
+                    "tele 1",
+                    "conflict"
+                ]
+            ],
+            [
+                "update \"macro_output\" set \"botcake_psid\" = ?, \"updated_at\" = ? where \"PAGE\" = ? and \"fb_name\" = ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"ts_date\" >= ?",
+                [
+                    "PS1",
+                    "2026-12-02 12:00:00",
+                    "TELE 1",
+                    "Buyer T",
+                    "",
+                    "2026-11-02"
+                ]
+            ],
+            [
+                "select distinct \"botcake_psid\" from \"macro_output\" where \"PAGE\" = ? and \"fb_name\" = ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ?",
+                [
+                    "Shop L",
+                    "Buyer W",
+                    ""
+                ]
+            ]
+        ],
+        "customer_match": [
+            [
+                "select \"id\", \"psid\", \"fb_name\", \"phone_numbers\", \"ad_id\" from \"botcake_psids\" where \"source\" = ? and \"status\" = ? and LOWER(TRIM(page)) = ? and \"id\" is not null order by \"id\" asc limit 2000",
+                [
+                    "api",
+                    "available",
+                    "shop l"
+                ]
+            ],
+            [
+                "select id, ts_date, fb_name, `PHONE NUMBER` AS phone from \"macro_output\" where LOWER(TRIM(`PAGE`)) = ? and \"ts_date\" >= ? and (\"botcake_psid\" is null or \"botcake_psid\" = ?) and \"id\" is not null order by \"id\" asc limit 1000",
+                [
+                    "shop l",
+                    "2026-11-02",
+                    ""
+                ]
+            ],
+            [
+                "UPDATE macro_output SET botcake_psid = ?, botcake_ad_id = COALESCE(botcake_ad_id, ?) WHERE id = ? AND (botcake_psid IS NULL OR botcake_psid = '')",
+                [
+                    "API-W",
+                    "120250000000000009",
+                    12
+                ]
+            ],
+            [
+                "select \"id\" from \"macro_output\" where LOWER(TRIM(`PAGE`)) = ? and \"ts_date\" >= ? and \"botcake_psid\" is not null and \"botcake_psid\" <> ? and (botcake_ad_id IS NULL OR botcake_ad_id = '') and EXISTS (SELECT bp.ad_id FROM botcake_psids bp WHERE bp.source IN ('api', 'chat_verify') AND LOWER(TRIM(bp.page)) = ? AND bp.psid = macro_output.botcake_psid AND bp.ad_id IS NOT NULL AND bp.ad_id <> '') and \"id\" is not null order by \"id\" asc limit 1000",
+                [
+                    "shop l",
+                    "2026-11-02",
+                    "",
+                    "shop l"
+                ]
+            ]
+        ],
+        "customers_counts": [
+            [
+                "select botcake_psid, COUNT(*) AS c from \"macro_output\" where \"botcake_psid\" in (?) and LOWER(TRIM(`PAGE`)) = ? group by \"botcake_psid\"",
+                [
+                    "PS1",
+                    "tele 1"
+                ]
+            ]
+        ],
+        "owner_data": [
+            [
+                "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+                [
+                    2
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select LOWER(TRIM(COALESCE(page_name,''))) AS page_key, MIN(TRIM(COALESCE(page_name,''))) AS page_label, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by LOWER(TRIM(COALESCE(page_name,''))) having SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) > 0 order by \"page_key\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key, MIN(TRIM(COALESCE(mo.`PAGE`,''))) AS page_label,\n                COUNT(*) AS orders_total,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_total,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'cannotproceed' THEN 1 ELSE 0 END) AS cannot_total,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'odz' THEN 1 ELSE 0 END) AS odz_total\n             from \"macro_output\" as \"mo\" where mo.ts_date BETWEEN ? AND ? group by LOWER(TRIM(COALESCE(mo.`PAGE`,'')))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
+                [
+                    "2026-12-02 12:00:00",
+                    "owner/private/data",
+                    2
+                ]
+            ]
+        ],
+        "owner_daily": [
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select mo.ts_date AS d,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'cannotproceed' THEN 1 ELSE 0 END) AS cannot,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'odz' THEN 1 ELSE 0 END) AS odz from \"macro_output\" as \"mo\" where mo.ts_date BETWEEN ? AND ? group by mo.ts_date",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select DATE(day) AS d,\n                COALESCE(SUM(amount_spent_php),0) AS adspent,\n                COALESCE(SUM(messaging_conversations_started),0) AS messages from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day)",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select DATE(day) AS d, LOWER(TRIM(COALESCE(page_name,''))) AS page_key,\n                COALESCE(SUM(amount_spent_php),0) AS adspent from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_item_key\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select mo.ts_date AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders from \"macro_output\" as \"mo\" where mo.ts_date BETWEEN ? AND ? group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                []
+            ],
+            [
+                "select \n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) AS item_key,\n                DATE(`date`) AS eff_date,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(`unit_cost`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) AS unit_cost\n             from \"cogs\" order by LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) ASC, DATE(`date`) DESC",
+                []
+            ],
+            [
+                "select \"page_name\", \"item_name\", \"rts_pct\", \"mode_cod_int\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                        LOWER(TRIM(COALESCE(psm.`PAGE`,''))) AS page_key,\n                        LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(fj.item_name,'')),' ',''),'-',''),'_','')) AS item_key,\n                        ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS cod_val,\n                        COUNT(*) AS total,\n                        SUM(CASE WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1 ELSE 0 END) AS rts_cnt\n                     from \"from_jnts\" as \"fj\" inner join \"page_sender_mappings\" as \"psm\" on LOWER(TRIM(COALESCE(fj.sender,''))) = LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,''))) where DATE(fj.submission_time) BETWEEN ? AND ? and TRIM(COALESCE(fj.sender,'')) != '' and TRIM(COALESCE(fj.item_name,'')) != '' and \"fj\".\"status\" is not null and TRIM(COALESCE(psm.`PAGE`,'')) != '' group by LOWER(TRIM(COALESCE(psm.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(fj.item_name,'')),' ',''),'-',''),'_','')), ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))",
+                [
+                    "2026-10-02",
+                    "2026-11-30"
+                ]
+            ],
+            [
+                "select \"page_name\" from \"supply_excluded_pages\"",
+                []
+            ]
+        ],
+        "owner_range": [
+            [
+                "select \"primary_item\", \"primary_item_key\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" = ? and \"page_key\" = ? limit 1",
+                [
+                    "2026-12-01",
+                    "tele 1"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_orders\", \"total_orders_all\", \"primary_mode_cod\", \"second_item\", \"second_orders\", \"is_tie\" from \"daily_page_primary_item\" where \"page_key\" = ? and \"ts_date\" between ? and ? order by \"ts_date\" asc",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                []
+            ],
+            [
+                "select \"item_name\", \"rts_pct\", \"effective_date\", \"mode_cod_int\", \"promo\", \"rts_basis\" from \"page_item_settings\" where LOWER(TRIM(page_name)) = ? and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                [
+                    "tele 1",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where DATE(date) <= ? order by \"date\" desc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select DATE(day) AS d, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where LOWER(TRIM(COALESCE(page_name,''))) = ? and DATE(day) BETWEEN ? AND ? group by DATE(day)",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                DATE(mo.ts_date) AS d,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed\n             from \"macro_output\" as \"mo\" where LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and DATE(mo.ts_date) BETWEEN ? AND ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select DATE(mo.ts_date) AS d, TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw, COUNT(*) AS hold_orders from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and LOWER(TRIM(COALESCE(mo.`PAGE`,''))) = ? and DATE(mo.ts_date) BETWEEN ? AND ? group by DATE(mo.ts_date), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"host_scope\" = ? order by \"setting_key\" asc, \"effective_date\" desc",
+                [
+                    "likha"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"comment\", \"updated_by\", \"updated_at\" from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"ts_date\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_ceo_actions\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                [
+                    "tele 1",
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ]
+        ],
+        "owner_breakdown": [
+            [
+                "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? order by \"key\" asc",
+                [
+                    "supply.access.user.%"
+                ]
+            ],
+            [
+                "select \"value\" from \"app_settings\" where \"key\" = ?",
+                [
+                    "access.mode"
+                ]
+            ],
+            [
+                "select \"l\".\"id\", \"l\".\"label\", \"l\".\"route_url\", \"l\".\"active_pattern\", \"v\".\"role\" from \"nav_links\" as \"l\" left join \"nav_link_role_visibility\" as \"v\" on \"v\".\"nav_link_id\" = \"l\".\"id\" and \"v\".\"is_visible\" = ? where \"l\".\"is_active\" = ? order by \"l\".\"id\" asc",
+                [
+                    true,
+                    true
+                ]
+            ],
+            [
+                "select \"ts_date\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_orders\", \"primary_mode_cod\", \"is_tie\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ? order by \"page_label\" asc, \"ts_date\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"page_name\" from \"supply_excluded_pages\"",
+                []
+            ],
+            [
+                "select \"page_name\", \"item_name\", \"effective_date\", \"rts_pct\", \"promo\", \"mode_cod_int\", \"rts_basis\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"effective_date\" asc, \"id\" asc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                []
+            ],
+            [
+                "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"date\" asc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"date\", \"unit_cost\" from \"cogs_ceo\" where \"date\" <= ? order by \"date\" asc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                DATE(ts_date) AS d,\n                LOWER(TRIM(COALESCE(`PAGE`,'')))  AS pg,\n                TRIM(COALESCE(`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed\n             from \"macro_output\" where DATE(ts_date) BETWEEN ? AND ? and LOWER(TRIM(COALESCE(`PAGE`,''))) != '' group by DATE(ts_date), LOWER(TRIM(COALESCE(`PAGE`,''))), TRIM(COALESCE(`ITEM_NAME`,''))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                []
+            ],
+            [
+                "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                [
+                    "pending",
+                    2
+                ]
+            ],
+            [
+                "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                [
+                    "in_progress",
+                    2
+                ]
+            ]
+        ],
+        "jnt_supply": [
+            [
+                "select * from \"item_class_rules\" where \"is_active\" = ? order by \"sort_order\" asc, \"id\" asc",
+                [
+                    true
+                ]
+            ],
+            [
+                "select * from \"supply_settings\"",
+                []
+            ],
+            [
+                "select * from \"supply_settings\" order by \"group\" asc, \"sort_order\" asc",
+                []
+            ],
+            [
+                "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? group by mo.`ITEM_NAME`",
+                [
+                    "2026-11-01"
+                ]
+            ],
+            [
+                "select `ITEM_NAME` as item_name, COUNT(*) as order_count from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select item_name, MAX(rts_pct) as max_rts from \"page_item_settings\" group by \"item_name\"",
+                []
+            ],
+            [
+                "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null",
+                []
+            ],
+            [
+                "select `ITEM_NAME` as item_name, MAX(ts_date) as last_date from \"macro_output\" group by `ITEM_NAME`",
+                []
+            ],
+            [
+                "select * from \"supply_item_settings\"",
+                []
+            ],
+            [
+                "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date from \"macro_output\" group by `ITEM_NAME`",
+                []
+            ],
+            [
+                "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                [
+                    "2026-11-18",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                [
+                    "2026-11-04",
+                    "2026-11-17"
+                ]
+            ],
+            [
+                "select `ITEM_NAME` as item_name, ts_date, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`, ts_date",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"page_name\" from \"supply_excluded_pages\"",
+                []
+            ],
+            [
+                "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where DATE(mo.ts_date) BETWEEN ? AND ? and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                [
+                    "2026-11-02",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"item_name\" asc, \"date\" desc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"page_name\" asc, \"item_name\" asc, \"effective_date\" desc",
+                [
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                [
+                    "supply_dlo_color_rules"
+                ]
+            ],
+            [
+                "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                [
+                    true,
+                    "CEO",
+                    true
+                ]
+            ],
+            [
+                "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+                [
+                    2,
+                    true,
+                    "ai",
+                    "2026-12-03",
+                    "2026-12-03"
+                ]
+            ],
+            [
+                "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+                [
+                    "approval",
+                    "approval",
+                    false,
+                    "approval",
+                    true,
+                    "approval",
+                    true,
+                    2,
+                    "2026-12-02",
+                    "2026-12-03"
+                ]
+            ],
+            [
+                "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))",
+                [
+                    2,
+                    "inactive",
+                    "resigned",
+                    "terminated"
+                ]
+            ],
+            [
+                "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+                [
+                    1,
+                    true,
+                    "ai",
+                    "2026-12-03",
+                    "2026-12-03"
+                ]
+            ]
+        ],
+        "summary_overall": [
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "cod_fee_vat_rate",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                [
+                    "shipping_fee_per_order",
+                    "likha",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "select LOWER(TRIM(COALESCE(page_name,''))) AS page_key, MIN(TRIM(COALESCE(page_name,''))) AS page_label, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent from \"ads_manager_reports\" where \"day\" between ? and ? group by LOWER(TRIM(COALESCE(page_name,''))) having SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) > 0 order by \"page_key\" asc",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "DROP TABLE IF EXISTS _mo_norm",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "\n            CREATE TEMPORARY TABLE _mo_norm AS\n            SELECT\n                mo.ts_date      AS day_key,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))   AS page_key,\n                TRIM(COALESCE(mo.`PAGE`,'')) AS page_label,\n                LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_',''))    AS status_n,\n                mo.`waybill`  AS wb,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))      AS item_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))     AS item_label,\n                mo.`COD`     AS cod_raw\n            FROM macro_output mo\n            WHERE mo.ts_date BETWEEN ? AND ?\n        ",
+                [
+                    "2026-12-01",
+                    "2026-12-01"
+                ]
+            ],
+            [
+                "\n            CREATE TEMPORARY TABLE _jnt_agg  AS\n            SELECT\n                j.waybill_number AS wb,\n                MAX(CASE WHEN (j.status LIKE 'Delivered%') THEN 1 ELSE 0 END) AS is_delivered,\n                MAX(CASE WHEN (j.status LIKE 'Returned%') THEN 1 ELSE 0 END) AS is_returned,\n                MAX(CASE WHEN (j.status LIKE 'For Return%')  THEN 1 ELSE 0 END) AS is_for_return,\n                MAX(CASE\n                    WHEN (j.status LIKE 'Delivered%') THEN 0\n                    WHEN (j.status LIKE 'Returned%') THEN 0\n                    WHEN (j.status LIKE 'For Return%')  THEN 0\n                    ELSE 1\n                END) AS is_in_transit,\n                MIN(COALESCE(j.`submission_time`, j.created_at)) AS min_submit_ts,\n                COALESCE(MAX(CAST(j.total_shipping_cost AS DECIMAL(18,2))), 0) AS actual_shipping_cost\n            FROM from_jnts j\n            WHERE j.waybill_number IN (\n                SELECT wb FROM _mo_norm WHERE wb IS NOT NULL AND wb != ''\n            )\n            GROUP BY j.waybill_number\n        ",
+                []
+            ],
+            [
+                "select \n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) AS item_key,\n                DATE(`date`) AS eff_date,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(`unit_cost`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) AS unit_cost\n             from \"cogs_ceo\" order by LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`item_name`,'')),' ',''),'-',''),'_','')) ASC, DATE(`date`) DESC",
+                []
+            ],
+            [
+                "\n            SELECT n.page_key,\n                MIN(n.page_label) AS page_label,\n                COUNT(*) AS orders_total,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN 1 ELSE 0 END) AS proceed_total,\n                SUM(CASE WHEN n.status_n = 'cannotproceed' THEN 1 ELSE 0 END) AS cannot_total,\n                SUM(CASE WHEN n.status_n = 'odz' THEN 1 ELSE 0 END) AS odz_total,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END) AS proceed_cod_sum\n            FROM _mo_norm n\n            GROUP BY n.page_key\n        ",
+                []
+            ],
+            [
+                "\n                SELECT w.page_key,\n                    MIN(w.page_label)            AS page_label,\n                    COUNT(*)                     AS shipped_total,\n                    SUM(w.is_delivered)          AS delivered_total,\n                    SUM(w.is_returned)           AS returned_total,\n                    SUM(w.is_for_return)         AS for_return_total,\n                    SUM(w.is_in_transit)         AS in_transit_total,\n                    SUM(w.ship_sum)              AS total_actual_shipping,\n                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,\n                    SUM(w.cod_mo)                AS all_cod,\n                    AVG(w.delay_days)            AS avg_delay_days\n                FROM (\n                    SELECT n.page_key, n.wb,\n                        MIN(n.page_label)            AS page_label,\n                        MAX(ja.is_delivered)         AS is_delivered,\n                        MAX(ja.is_returned)          AS is_returned,\n                        MAX(ja.is_for_return)        AS is_for_return,\n                        MAX(ja.is_in_transit)        AS is_in_transit,\n                        SUM(ja.actual_shipping_cost) AS ship_sum,\n                        MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))               AS cod_mo,\n                        MIN(CAST(julianday(DATE(ja.min_submit_ts)) - julianday(n.day_key) AS INTEGER))              AS delay_days\n                    FROM _mo_norm n\n                    JOIN _jnt_agg ja ON ja.wb = n.wb\n                    WHERE n.wb IS NOT NULL AND n.wb != ''\n                    GROUP BY n.page_key, n.wb\n                ) w\n                GROUP BY w.page_key\n            ",
+                []
+            ],
+            [
+                "\n            SELECT n.page_key, n.item_key,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN n.page_label END) AS page_label,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN n.item_label END) AS item_label,\n                SUM(CASE WHEN n.status_n = 'proceed' THEN 1 ELSE 0 END)     AS qty,\n                MAX(CASE WHEN n.status_n = 'proceed' THEN n.day_key END)    AS last_order_date,\n                MIN(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END)    AS min_cod,\n                MAX(CASE WHEN n.status_n = 'proceed' THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) END)    AS max_cod,\n                COUNT(DISTINCT CASE WHEN ja.is_delivered = 1 THEN n.wb END) AS delivered_qty,\n                MAX(CASE WHEN ja.is_delivered = 1 THEN n.day_key END)       AS delivered_last_date\n            FROM _mo_norm n\n            LEFT JOIN _jnt_agg ja ON ja.wb = n.wb\n            GROUP BY n.page_key, n.item_key\n        ",
+                []
+            ],
+            [
+                "\n                SELECT w.day_key, w.page_key,\n                    MIN(w.page_label)            AS page_label,\n                    COUNT(*)                     AS shipped_total,\n                    SUM(w.is_delivered)          AS delivered_total,\n                    SUM(w.is_returned)           AS returned_total,\n                    SUM(w.is_for_return)         AS for_return_total,\n                    SUM(w.is_in_transit)         AS in_transit_total,\n                    SUM(w.ship_sum)              AS total_actual_shipping,\n                    SUM(CASE WHEN w.is_delivered = 1 THEN w.cod_mo ELSE 0 END) AS gross_sales,\n                    SUM(w.cod_mo)                AS all_cod,\n                    AVG(w.delay_days)            AS avg_delay_days\n                FROM (\n                    SELECT n.day_key, n.page_key, n.wb,\n                        MIN(n.page_label)            AS page_label,\n                        MAX(ja.is_delivered)         AS is_delivered,\n                        MAX(ja.is_returned)          AS is_returned,\n                        MAX(ja.is_for_return)        AS is_for_return,\n                        MAX(ja.is_in_transit)        AS is_in_transit,\n                        SUM(ja.actual_shipping_cost) AS ship_sum,\n                        MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(n.cod_raw,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))               AS cod_mo,\n                        MIN(CAST(julianday(DATE(ja.min_submit_ts)) - julianday(n.day_key) AS INTEGER))              AS delay_days\n                    FROM _mo_norm n\n                    JOIN _jnt_agg ja ON ja.wb = n.wb\n                    WHERE n.wb IS NOT NULL AND n.wb != ''\n                    GROUP BY n.day_key, n.page_key, n.wb\n                ) w\n                GROUP BY w.day_key, w.page_key\n            ",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _jnt_agg",
+                []
+            ],
+            [
+                "DROP TABLE IF EXISTS _mo_norm",
+                []
+            ]
+        ]
+    }
+}
