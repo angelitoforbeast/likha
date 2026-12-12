@@ -56,13 +56,44 @@ class OwnerPrivateController extends Controller
     }
 
     /**
+     * Spec 368i (I1): what the viewer sees on every part of these screens (orders, day parts, the Delivered / RTS% expand,
+     * ad spend), decided once per request (kept on the request): CompanyView::ALL for the owner (CompanyNoOwner::isOwner,
+     * a CEO of the server's company) while two or more companies are on the server; else the viewer's company (with one
+     * company on the server, that company: the SQL and cache keys of before).
+     */
+    private function view(): string
+    {
+        $r = request();
+        if (!$r->attributes->has(self::VIEW_ATTRIBUTE)) {
+            $r->attributes->set(self::VIEW_ATTRIBUTE, \App\Support\CompanyView::of(\Illuminate\Support\Facades\Auth::user()));
+        }
+
+        return $r->attributes->get(self::VIEW_ATTRIBUTE);
+    }
+
+    private const VIEW_ATTRIBUTE = 'owner_private.company_view';
+
+    /**
      * Spec 368h: the company whose orders the viewer sees on these screens, or null for every order: one company on the
      * server (no read, no clause), or the owner (CompanyNoOwner::isOwner, a CEO of the server's company). Another
      * company's CEO, Marketing or Marketing - OIC, and the server company's non-CEO staff, see their own company's orders.
+     * Spec 368i: from view() (the one rule of the request).
      */
     private function orderCompany(): ?string
     {
-        return \App\Support\ViewerRows::companyOf(\Illuminate\Support\Facades\Auth::user());
+        if (\App\Support\Company::single()) return null;
+
+        return \App\Support\CompanyView::company($this->view());
+    }
+
+    /**
+     * Spec 368i (I2): the ad rows (ads_manager_reports) of view(): by the row's company (host_scope; NULL = the server's
+     * own), never every page for a company's viewer. The owner, or one company on the server: $query as it is (the SQL
+     * of before).
+     */
+    private function scopeAds($query, string $prefix = '')
+    {
+        return \App\Support\CompanyView::ads($query, $this->view(), $prefix);
     }
 
     /**
@@ -369,6 +400,8 @@ class OwnerPrivateController extends Controller
             'page' => (string) $request->input('page_name', 'all'),
             'role' => $this->getNormalizedRole(),
         ];
+        // Spec 368i: the viewer's view (the owner: every company) in the key; one company: the key of before.
+        if (!\App\Support\Company::single()) $parts['view'] = $this->view();
         return 'owner_private:data:v' . $this->cacheVersion()
              . ':' . md5(json_encode($parts));
     }
@@ -380,7 +413,7 @@ class OwnerPrivateController extends Controller
         $driver = DB::getDriverName();
         $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
 
-        $pages = DB::table('ads_manager_reports')
+        $pages = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereNotNull('page_name')
             ->selectRaw("$trimFn(page_name) AS page_name")
             ->distinct()
@@ -683,7 +716,7 @@ class OwnerPrivateController extends Controller
         $adsPageLabelExpr = "$trimFn(COALESCE(page_name,''))";
         $adsPageKeyExpr   = "LOWER($adsPageLabelExpr)";
 
-        $adsBase = DB::table('ads_manager_reports');
+        $adsBase = $this->scopeAds(DB::table('ads_manager_reports')); // spec 368i: the viewer's ad rows
 
         if ($start && $end) {
             $adsBase->whereRaw('DATE(day) BETWEEN ? AND ?', [$start, $end]);
@@ -1719,10 +1752,12 @@ class OwnerPrivateController extends Controller
         // Cache 10 minuto kada (pages, range), kasama ang version ng /owner/private: bagong upload = bagong bilang.
         $pages = array_values(array_unique($v['pages']));
         sort($pages, SORT_STRING);
-        // Spec 368b: AdDeliveryStatus keeps the company's pages, so the cache is per company too.
-        $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . \App\Support\Company::cacheSuffix() . ':'
+        // Spec 368b: AdDeliveryStatus keeps the company's pages, so the cache is per company too. Spec 368i: per view (the
+        // owner: every company's orders, its own key; one company: the key of before).
+        $view = $this->view();
+        $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . \App\Support\CompanyView::cacheSuffix($view) . ':'
              . md5(json_encode([$pages, $v['start_date'], $v['end_date']]));
-        $byPage = Cache::remember($key, 600, fn () => $status->forPages($pages, $v['start_date'], $v['end_date']));
+        $byPage = Cache::remember($key, 600, fn () => $status->forPages($pages, $v['start_date'], $v['end_date'], $view));
 
         return response()->json([
             'ok'      => true,
@@ -1912,10 +1947,12 @@ class OwnerPrivateController extends Controller
         if ($bypassCache) {
             foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
         }
-        $summaryDays = app(SummaryDays::class);
+        // Spec 368i (I1): the day parts of the viewer's view (the owner: every company), kept per view.
+        $view = $this->view();
+        $summaryDays = new SummaryDays($view);
         if ($async) {
             // One computation per range at a time: when the warm (or another open) is on it, just report.
-            $lock = SummaryDays::lock($rangeLabel);
+            $lock = SummaryDays::lock($rangeLabel, $view);
             $mine = $lock->get();
             try {
                 $loaded = $summaryDays->load($need, $mine ? (float) config('owner_private.inline_seconds', 5) : 0.0);
@@ -1929,7 +1966,7 @@ class OwnerPrivateController extends Controller
         // A day was missing, or is older than fresh_minutes (served now): the warm takes the range. A missing day read
         // above asks too, so a J&T or projection read that failed there is done by the next run. Asked only after the
         // reads, so the warm does not repeat the ones in progress. A complete, fresh open asks for nothing.
-        if ($loaded['cold'] || $loaded['stale']) SummaryDays::want($rangeLabel, $need);
+        if ($loaded['cold'] || $loaded['stale']) SummaryDays::want($rangeLabel, $need, $view);
         if ($async && $loaded['missing']) {
             return response()->json([
                 'status'     => 'calculating',
@@ -3968,7 +4005,7 @@ class OwnerPrivateController extends Controller
         }
 
         // 2) Ads per (page_key, date)
-        $adsRows = DB::table('ads_manager_reports')
+        $adsRows = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereRaw('DATE(day) BETWEEN ? AND ?', [$startDate, $endDate])
             ->selectRaw("
                 DATE(day) AS d,
@@ -4429,7 +4466,7 @@ class OwnerPrivateController extends Controller
         // Adspent per date — ads_manager_reports by page_name.
         $adsByDate = [];
         $castSpend = $castMoney('amount_spent_php');
-        $adsRows = DB::table('ads_manager_reports')
+        $adsRows = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereRaw("LOWER($trimFn(COALESCE(page_name,''))) = ?", [$pageNameNorm])
             ->whereRaw('DATE(day) BETWEEN ? AND ?', [$startDate, $endDate])
             ->selectRaw("DATE(day) AS d, SUM($castSpend) AS spent")
@@ -5120,7 +5157,7 @@ class OwnerPrivateController extends Controller
         }
 
         // Q4: per-date adspent + messages
-        $adsRows = DB::table('ads_manager_reports')
+        $adsRows = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereRaw('DATE(day) BETWEEN ? AND ?', [$start, $end])
             ->selectRaw("DATE(day) AS d,
                 COALESCE(SUM(amount_spent_php),0) AS adspent,
@@ -5134,7 +5171,7 @@ class OwnerPrivateController extends Controller
         }
 
         // Q5: per (date, page_key) adspent for slice formula
-        $adsByPageRows = DB::table('ads_manager_reports')
+        $adsByPageRows = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereRaw('DATE(day) BETWEEN ? AND ?', [$start, $end])
             ->selectRaw("DATE(day) AS d, LOWER($trimFn(COALESCE(page_name,''))) AS page_key,
                 COALESCE(SUM(amount_spent_php),0) AS adspent")
