@@ -392,6 +392,7 @@ return [
     'app/Services/MacroChecker.php::loadAddressMaps' => 'shared: the J&T address file (views/macro_output/jnt_address.txt), the same for every company',
     'app/Services/MacroChecker.php::processRow' => 'by row: the order by id (the checker job row)',
     'app/Services/MetaAds/AccountHealth.php::read' => 'by row: the connections of Connections::all() (the current company\'s users); ad_accounts is their key',
+    'app/Services/MetaAds/AdPages.php::companyTokens' => 'by row: the connections of Connections::all() (the current company\'s users, called inside Company::as in lookUp); ad_accounts is their key (spec 373)',
     'app/Services/MetaAds/Compare.php::brief' => 'no read: ad_id is a key of the row',
     'app/Services/MetaAds/Compare.php::run' => 'by row: the connections of Connections::all() (the current company\'s users); ad_accounts is their key',
     'app/Services/MetaAds/Connections.php::accounts' => 'by row: the connections of all(), which keeps the current company\'s users; ad_accounts is their key',
