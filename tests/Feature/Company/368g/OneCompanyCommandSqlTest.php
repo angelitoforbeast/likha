@@ -58,7 +58,8 @@ class OneCompanyCommandSqlTest extends SliceCTestCase
             $out[$name] = [
                 'code' => $code,
                 'output' => str_replace("\r\n", "\n", Artisan::output()),
-                'sql' => array_map(fn ($l) => [$l['query'], array_map(fn ($b) => is_object($b) ? (string) $b : $b, $l['bindings'])], DB::getQueryLog()),
+                // Schema reads are left out: some classes cache them per process, so they follow the test order.
+                'sql' => array_map(fn ($l) => [$l['query'], array_map(fn ($b) => is_object($b) ? (string) $b : $b, $l['bindings'])], array_values(array_filter(DB::getQueryLog(), fn ($l) => !preg_match('/pragma_table_xinfo|sqlite_master/', $l['query'])))),
             ];
             Company::flush();
         }
