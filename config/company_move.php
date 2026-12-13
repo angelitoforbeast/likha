@@ -16,6 +16,13 @@ return [
     // The reviewed list of app_settings keys whose values differ between the two databases (Q3).
     'settings_file' => database_path('company_move/settings.php'),
 
+    // Page names that belong to the moving company although the target's own company uses them too (owner's ruling
+    // 2026-12-13): see the file.
+    'pages_file' => database_path('company_move/pages.php'),
+
+    // Page ids of the botcake:stress-page test pages (BotcakeMock): their rows are never moved, --plan counts them.
+    'stress_page_ids' => [990000000000001, 990000000000099],
+
     // Rows per read from the source; halved for wide tables (see Copier).
     'batch' => (int) env('COMPANY_MOVE_BATCH', 5000),
 

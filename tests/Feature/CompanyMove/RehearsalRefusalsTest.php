@@ -97,28 +97,28 @@ class RehearsalRefusalsTest extends MoveTestCase
     public function test_an_unmapped_page_id_names_its_table_and_column_and_a_test_id_says_so(): void
     {
         $row = fn (int $id, int $page) => ['id' => $id, 'page_id' => $page, 'psid' => 1, 'status' => 'sent', 'sent_at' => now()];
-        $this->src()->table('chatbot_replies')->insert([$row(1, 990000000000003), $row(2, 4242)]);
-        $this->src()->table('chatbot_events')->insert(['id' => 1, 'page_id' => 990000000000003, 'psid' => 1, 'type' => 'x', 'created_at' => now()]);
+        $this->src()->table('chatbot_replies')->insert([$row(1, 990000000000100), $row(2, 4242)]);
+        $this->src()->table('chatbot_events')->insert(['id' => 1, 'page_id' => 990000000000100, 'psid' => 1, 'type' => 'x', 'created_at' => now()]);
 
         $out = $this->plan();
 
-        $this->assertStringContainsString('- page id 990000000000003 is used in chatbot_replies.page_id, chatbot_events.page_id but has no botcake/page_id row in the source (a 99... test page id: botcake:stress-page)', $out);
+        $this->assertStringContainsString('- page id 990000000000100 is used in chatbot_replies.page_id, chatbot_events.page_id but has no botcake/page_id row in the source (a 99... test page id: botcake:stress-page)', $out);
         $this->assertStringContainsString("- page id 4242 is used in chatbot_replies.page_id but has no botcake/page_id row in the source\n", $out);
     }
 
     public function test_a_colliding_page_name_shows_each_side_s_facebook_page_id(): void
     {
         foreach ([$this->src(), $this->tgt()] as $db) {
-            $db->table('macro_output')->insert([['id' => 1, 'PAGE' => 'Samantha Cruz', 'created_at' => now()], ['id' => 2, 'PAGE' => 'Xia Alvarez', 'created_at' => now()]]);
+            $db->table('macro_output')->insert([['id' => 1, 'PAGE' => 'Shop A', 'created_at' => now()], ['id' => 2, 'PAGE' => 'Shop B', 'created_at' => now()]]);
         }
-        $this->page($this->src(), 'Samantha Cruz', 'botcake', 'page_id', '555');
-        $this->page($this->tgt(), 'Samantha Cruz', 'botcake', 'page_id', '555');
-        $this->src()->table('page_settings')->where('id', $this->page($this->src(), 'Xia Alvarez', 'botcake', 'page_id', '601'))->update(['active' => false]);
-        $this->page($this->tgt(), 'Xia Alvarez', 'botcake', 'page_id', '702');
+        $this->page($this->src(), 'Shop A', 'botcake', 'page_id', '555');
+        $this->page($this->tgt(), 'Shop A', 'botcake', 'page_id', '555');
+        $this->src()->table('page_settings')->where('id', $this->page($this->src(), 'Shop B', 'botcake', 'page_id', '601'))->update(['active' => false]);
+        $this->page($this->tgt(), 'Shop B', 'botcake', 'page_id', '702');
 
         $out = $this->plan();
 
-        $this->assertStringContainsString("- page Samantha Cruz already has rows of the target's own company; the same Facebook page on both (page id 555)", $out);
-        $this->assertStringContainsString("- page Xia Alvarez already has rows of the target's own company; likha page id 601 (inactive), incepxion page id 702", $out);
+        $this->assertStringContainsString("- page Shop A already has rows of the target's own company; the same Facebook page on both (page id 555)", $out);
+        $this->assertStringContainsString("- page Shop B already has rows of the target's own company; likha page id 601 (inactive), incepxion page id 702", $out);
     }
 }

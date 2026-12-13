@@ -64,6 +64,7 @@ abstract class MoveTestCase extends TestCase
         \App\Support\CompanyMove\Copier::$sleeper = function (float $s) {
             $this->slept[] = $s;
         };
+        \App\Support\CompanyMove\AssignedPages::flush();
         Company::flush();
     }
 
@@ -99,6 +100,7 @@ abstract class MoveTestCase extends TestCase
         \App\Support\CompanyMove\Copier::$sleeper = null;
         \App\Support\CompanyMove\MovedOrders::flush();
         \App\Support\CompanyMove\SharedChannels::flush();
+        \App\Support\CompanyMove\AssignedPages::flush();
         parent::tearDown();
     }
 

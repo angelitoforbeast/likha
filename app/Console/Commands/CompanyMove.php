@@ -178,7 +178,7 @@ class CompanyMove extends Command
             $bad += $ok ? 0 : 1;
             $this->line(sprintf('%-34s %s expected %d, found %d, missing %d, extra %d, differ %d%s, kept %d%s%s', $table, $ok ? 'OK  ' : 'DIFF',
                 $r['expected'], $r['found'], $r['missing'], $r['extra'], $r['differ'], $r['columns'] ? ' (' . implode(', ', $r['columns']) . ')' : '',
-                $r['kept'], $this->leftOutText($table) === null ? '' : sprintf($this->leftOutText($table), $r['skip_on'] ?? 0, $r['shared'] ?? 0),
+                $r['kept'], $this->leftOutText($table) === null ? '' : sprintf($this->leftOutText($table), $r['skip_on'] ?? 0, $r['shared'] ?? 0, $r['stress'] ?? 0),
                 $r['first'] ? ' first ' . implode(', ', $r['first']) : ''));
         }
         $bad === 0 ? $this->info('Verify: every copied table matches.') : $this->error("Verify: $bad tables differ.");
@@ -188,7 +188,8 @@ class CompanyMove extends Command
 
     /**
      * The left-out counts --verify prints for a table (owner's rulings 2026-12-13): skip_on (the target holds the value, e.g.
-     * a waybill) and shared_pages (shared channel names); null for a table with neither. sprintf: skip_on, shared.
+     * a waybill), shared_pages (shared channel names) and page_ids (stress-test page ids); null for a table with none.
+     * sprintf: skip_on, shared, stress.
      */
     private function leftOutText(string $table): ?string
     {
@@ -196,6 +197,7 @@ class CompanyMove extends Command
         $parts = [];
         if (!empty($o['skip_on'])) $parts[] = 'held by the target %1$d';
         if (!empty($o['shared_pages'])) $parts[] = 'shared channel names %2$d';
+        if (!empty($o['page_ids'])) $parts[] = 'stress test %3$d';
 
         return $parts === [] ? null : ', left out: ' . implode(', ', $parts);
     }

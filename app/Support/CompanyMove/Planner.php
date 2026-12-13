@@ -107,10 +107,14 @@ class Planner
         foreach (array_chunk($emails, 500) as $chunk) {
             foreach ($ctx->own('users')->whereIn('email', $chunk)->pluck('email') as $e) $blockers[] = "users: $e is on both servers (rename it on one side first)";
         }
-        foreach (Specials::unmappedPageIdUses($ctx) as $id => $where) {
+        $ids = Specials::pageIdScan($ctx);
+        foreach ($ids['unmapped'] as $id => $where) {
             $blockers[] = "page id $id is used in " . implode(', ', array_unique($where)) . ' but has no botcake/page_id row in the source'
                 . (\App\Services\BotcakeMock::isTestId((string) $id) ? ' (a 99... test page id: botcake:stress-page)' : '');
         }
+        // owner's ruling (2026-12-13): the stress-test pages' rows are never moved
+        [$sa, $sb] = config('company_move.stress_page_ids');
+        foreach ($ids['stress'] as $where => $n) $notes[] = "$where: $n row(s) left out (stress test, page ids $sa to $sb)";
         // Owner's ruling (2026-12-13): a channel name of both companies stays shared (each order's company row decides);
         // any other name both use still refuses (SharedChannels).
         $shared = SharedChannels::scan($ctx);
@@ -124,9 +128,33 @@ class Planner
             $blockers[] = $e['theirs'] !== null ? "page {$e['name']} belongs to {$e['theirs']} on the target$why"
                 : "page {$e['name']} already has rows of the target's own company$why";
         }
-        if ($shared['channels'] !== []) {
+        $reserved = Company::pageKey(\App\Services\MetaAds\HourlySpend::UNKNOWN_PAGE);
+        $channels = array_diff_key($shared['channels'], [$reserved => true]);
+        if ($channels !== []) {
             $notes[] = 'shared channel names (both companies keep them; no page company row is written, each order keeps its company row): '
-                . implode(', ', $shared['channels']);
+                . implode(', ', $channels);
+        }
+        if (isset($shared['channels'][$reserved])) {
+            $notes[] = 'page ' . $shared['channels'][$reserved] . ": the ad spend with no page, written only by the server's own company (368b): "
+                . "{$ctx->co}'s rows under it are left out, no page company row (owner's ruling 2026-12-13)";
+        }
+        // owner's ruling (2026-12-13): names assigned to the moving company (database/company_move/pages.php)
+        foreach ($shared['assigned'] as $e) {
+            $o = AssignedPages::targetOrders($ctx, $e['name']);
+            $stay = count($o['own']) + count($o['none']);
+            $line = "page {$e['name']}: assigned to {$ctx->co} (database/company_move/pages.php); the target's $stay order(s) under it stay "
+                . Company::default() . "'s (" . count($o['none']) . ' get their company row in setup)'
+                . ($e['theirs'] !== null && $e['theirs'] !== $ctx->co ? "; setup sets its company row from {$e['theirs']} to {$ctx->co}" : '');
+            $notes[] = $line;
+            if ($e['theirs'] !== null && !in_array($e['theirs'], [$ctx->co, Company::default()], true)) {
+                $blockers[] = "page {$e['name']} is assigned to {$ctx->co} but belongs to {$e['theirs']} on the target";
+            }
+            if ($o['other'] !== []) {
+                $blockers[] = "page {$e['name']} is assigned to {$ctx->co} but " . count($o['other']) . " of the target's own orders under it have another company's row";
+            }
+            if ($e['tables'] !== []) {
+                $blockers[] = "page {$e['name']} is assigned to {$ctx->co} but the target uses it in " . implode(', ', $e['tables']) . ' too (decide those rows first)';
+            }
         }
         array_push($notes, ...$this->leftOut());
         foreach ($this->uniqueRefusals() as $b) $blockers[] = $b;

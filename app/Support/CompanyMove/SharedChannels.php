@@ -2,6 +2,7 @@
 
 namespace App\Support\CompanyMove;
 
+use App\Services\MetaAds\HourlySpend;
 use App\Services\OrderEncode\OrderChannels;
 use App\Support\Company;
 
@@ -54,15 +55,30 @@ final class SharedChannels
             $theirs[Company::pageKey($r->page_name)] ??= (string) $r->value;
         }
         $targetPages = [];
-        foreach (Specials::pageNames($ctx->target(), $ctx, true) as $p) $targetPages[Company::pageKey($p)] = true;
+        $targetTables = Specials::pageNameTables($ctx->target(), $ctx, true);
+        foreach ($targetTables as $k => $_) $targetPages[Company::pageKey($k)] = true;
         $srcPrefixes = self::prefixes($ctx->source(), $ctx->co);
         $tgtPrefixes = self::prefixes($ctx->target(), Company::default());
+        $assignedTo = AssignedPages::of($ctx->co);
+        $reserved = Company::pageKey(HourlySpend::UNKNOWN_PAGE);
 
-        $both = $channels = [];
+        $both = $channels = $assigned = [];
         foreach (Specials::pageNames($ctx->source(), $ctx) as $page) {
             $k = Company::pageKey($page);
             if ($k === '') continue;
+            // owner's ruling (2026-12-13): "Unknown ad" is the ad spend with no page, a row only the server's own company
+            // writes (368b). The moved company's rows under it are left out like a shared channel's; no page company row.
+            if ($k === $reserved) {
+                $channels[$k] = $page;
+                continue;
+            }
             $owner = $theirs[$k] ?? null;
+            // owner's ruling (2026-12-13): a name assigned to the moving company (AssignedPages) does not refuse; --plan
+            // lists it with the target's orders that stay the target's, and what else of the target uses it
+            if (isset($assignedTo[$k])) {
+                $assigned[$k] = ['name' => $page, 'theirs' => $owner, 'tables' => self::otherUses($ctx, $k, $targetTables[$k]['tables'] ?? [])];
+                continue;
+            }
             $collides = ($owner !== null && $owner !== $ctx->co) || ($owner === null && isset($targetPages[$k]));
             if (!$collides) continue;
             $s = OrderChannels::matches($srcPrefixes, $page);
@@ -71,10 +87,31 @@ final class SharedChannels
                 'source_channel' => $s, 'target_channel' => $t];
             if ($s && $t) $channels[$k] ??= $page;
         }
-        $scan = ['channels' => $channels, 'both' => $both];
+        // an assigned name the source does not use (yet) is still the moving company's
+        foreach ($assignedTo as $k => $page) {
+            $assigned[$k] ??= ['name' => $page, 'theirs' => $theirs[$k] ?? null, 'tables' => self::otherUses($ctx, $k, $targetTables[$k]['tables'] ?? [])];
+        }
+        $scan = ['channels' => $channels, 'both' => $both, 'assigned' => $assigned];
         self::$memo[$id] = ['ctx' => $ctx, 'scan' => $scan];
 
         return $scan;
+    }
+
+    /**
+     * What else of the target's own data uses an assigned page name than its orders and its company row: the tables
+     * (table.column), and `page_settings` when a page setting other than site/company names it.
+     *
+     * @param array<int, string> $tables where the target's own rows use the name (Specials::pageNameTables)
+     * @return array<int, string>
+     */
+    private static function otherUses(Context $ctx, string $key, array $tables): array
+    {
+        $out = array_values(array_diff($tables, ['macro_output.PAGE', 'page_settings.page_name']));
+        $settings = $ctx->own('page_settings')->where(fn ($q) => $q->where('provider', '<>', Company::PROVIDER)->orWhere('key', '<>', Company::KEY))
+            ->distinct()->pluck('page_name')->contains(fn ($p) => Company::pageKey((string) $p) === $key);
+        if ($settings) $out[] = 'page_settings (settings other than its company row)';
+
+        return $out;
     }
 
     /** Forget the scans (tests; a run that changed the target's page rows). */

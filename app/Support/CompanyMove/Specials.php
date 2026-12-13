@@ -214,9 +214,20 @@ class Specials
     private function pageCompanies(): void
     {
         $w = $this->copier->writer();
+        $assigned = AssignedPages::of($this->ctx->co);
         foreach (self::pageNames($this->ctx->source(), $this->ctx) as $page) {
+            if (isset($assigned[Company::pageKey($page)])) continue; // below
             // owner's ruling (2026-12-13): a shared channel name gets no page company row; each order keeps its company row
             if (!SharedChannels::has($this->ctx, $page)) $w->pageCompany($page);
+        }
+        // owner's ruling (2026-12-13): a name assigned to the moving company (database/company_move/pages.php). First the
+        // target's own orders under it get a row naming the target's company (they stay the target's), then the name's
+        // company row becomes the moving company's, also over the row company:tag-own wrote for the target.
+        foreach ($assigned as $page) {
+            $this->ctx->target()->transaction(function () use ($w, $page) {
+                AssignedPages::pin($this->ctx, $page);
+                $w->pageCompany($page, true);
+            });
         }
         Company::flush();
     }
@@ -231,6 +242,16 @@ class Specials
      */
     public static function pageNames(Connection $db, Context $ctx, bool $ownOnly = false): array
     {
+        return array_values(array_map(fn ($e) => $e['name'], self::pageNameTables($db, $ctx, $ownOnly)));
+    }
+
+    /**
+     * The same names with where each is found: page key => ['name' => as first seen, 'tables' => [table.column, ...]].
+     *
+     * @return array<string, array{name: string, tables: array<int, string>}>
+     */
+    public static function pageNameTables(Connection $db, Context $ctx, bool $ownOnly = false): array
+    {
         $out = [];
         foreach (Catalog::tables() as $table => [$strategy, $size, , $o]) {
             if (in_array($strategy, ['skip', 'host'], true) || empty($o['pages'])) continue;
@@ -239,13 +260,15 @@ class Specials
                 foreach (self::distinct($db, $table, $col, $pk, $ownOnly ? $ctx : null) as $v) {
                     $v = trim((string) $v);
                     if ($v === '' || str_starts_with($v, Company::ALL_PAGE)) continue;
-                    $out[mb_strtolower($v)] ??= $v;
+                    $k = mb_strtolower($v);
+                    $out[$k] ??= ['name' => $v, 'tables' => []];
+                    if (!in_array("$table.$col", $out[$k]['tables'], true)) $out[$k]['tables'][] = "$table.$col";
                 }
             }
         }
         ksort($out);
 
-        return array_values($out);
+        return $out;
     }
 
     /** Page ids used in the source's chat tables that have no botcake/page_id row (active or not) in the source. */
@@ -255,52 +278,82 @@ class Specials
     }
 
     /**
-     * The same page ids, each with the table.column values it is found in (so --plan can say where).
+     * The same page ids, each with the table.column values it is found in (so --plan can say where). The stress-test page
+     * ids (isStressPageId) are not in it: their rows are left out (pageIdScan()['stress']).
      *
      * @return array<string, array<int, string>>
      */
     public static function unmappedPageIdUses(Context $ctx): array
     {
+        return self::pageIdScan($ctx)['unmapped'];
+    }
+
+    /**
+     * One pass over the source's page id columns (grouped counts in id windows): the unmapped page ids (as above), and
+     * per table.column the rows of the stress-test page ids, which the move leaves out (owner's ruling 2026-12-13).
+     *
+     * @return array{unmapped: array<string, array<int, string>>, stress: array<string, int>}
+     */
+    public static function pageIdScan(Context $ctx): array
+    {
         $src = $ctx->source();
         $known = $src->table('page_settings')->where('provider', 'botcake')->where('key', 'page_id')->pluck('value')
             ->map(fn ($v) => trim((string) $v))->flip();
-        $out = [];
+        $out = $stress = [];
         foreach (Catalog::tables() as $table => [$strategy, , , $o]) {
             if ($strategy === 'skip' || empty($o['page_ids'])) continue;
             foreach ($o['page_ids'] as $col) {
-                foreach (self::distinct($src, $table, $col, Catalog::pk($table) ?? 'id', null) as $v) {
+                foreach (self::distinct($src, $table, $col, Catalog::pk($table) ?? 'id', null, true) as $v => $n) {
                     $v = trim((string) $v);
+                    if (self::isStressPageId($v)) {
+                        $stress["$table.$col"] = ($stress["$table.$col"] ?? 0) + $n;
+                        continue;
+                    }
                     if ($v !== '' && $v !== '0' && !$known->has($v)) $out[$v][] = "$table.$col";
                 }
             }
         }
         ksort($out);
 
-        return $out;
+        return ['unmapped' => $out, 'stress' => $stress];
+    }
+
+    /** A page id of the botcake:stress-page test pages (config company_move.stress_page_ids, inclusive). */
+    public static function isStressPageId(mixed $v): bool
+    {
+        $v = trim((string) $v);
+        if ($v === '' || !ctype_digit($v)) return false;
+        [$a, $b] = config('company_move.stress_page_ids', [990000000000001, 990000000000099]);
+
+        return (int) $v >= (int) $a && (int) $v <= (int) $b;
     }
 
     /** The id window distinct() starts with. */
     public const DISTINCT_WINDOW = 1000000;
 
-    /** Distinct values of a column, read in id windows (Windows: 1,000,000 ids, smaller after a 3024 on a cold disk). */
-    private static function distinct(Connection $db, string $table, string $col, string $pk, ?Context $ownOf): array
+    /**
+     * Distinct values of a column, read in id windows (Windows: 1,000,000 ids, smaller after a 3024 on a cold disk).
+     * $counts: value => rows instead (one GROUP BY per window).
+     */
+    private static function distinct(Connection $db, string $table, string $col, string $pk, ?Context $ownOf, bool $counts = false): array
     {
         $max = (int) $db->table($table)->max($pk);
         $min = (int) $db->table($table)->min($pk);
         $own = $ownOf?->range($table);
         $out = [];
-        Windows::walk($table, $col, $min, $max, self::DISTINCT_WINDOW, function (int $lo, int $hi) use ($db, $table, $col, $pk, $own) {
+        Windows::walk($table, $col, $min, $max, self::DISTINCT_WINDOW, function (int $lo, int $hi) use ($db, $table, $col, $pk, $own, $counts) {
             $q = $db->table($table)->whereBetween($pk, [$lo, $hi]);
             if ($own !== null) {
                 [$a, $b] = $own;
                 $q->where(fn ($w) => $w->where($pk, '<', $a)->orWhere($pk, '>', $b));
             }
+            if ($counts) return $q->groupBy($col)->selectRaw($db->getQueryGrammar()->wrap($col) . ' as v, count(*) as n')->get()->map(fn ($r) => [$r->v, (int) $r->n])->all();
 
-            return $q->distinct()->pluck($col);
-        }, function ($values) use (&$out) {
-            foreach ($values as $v) $out[(string) $v] = true;
+            return $q->distinct()->pluck($col)->map(fn ($v) => [$v, 1])->all();
+        }, function ($pairs) use (&$out) {
+            foreach ($pairs as [$v, $n]) $out[(string) $v] = ($out[(string) $v] ?? 0) + $n;
         });
 
-        return array_keys($out);
+        return $counts ? $out : array_keys($out);
     }
 }

@@ -103,9 +103,24 @@ class Writer
         else $t->insert(['key' => $key, 'value' => $value, 'created_at' => $now, 'updated_at' => $now]);
     }
 
-    /** The company row of a moved page (page_settings site/company = the moved company). */
-    public function pageCompany(string $page): void
+    /**
+     * The company row of a moved page (page_settings site/company = the moved company). $retag (a name assigned to the
+     * moved company, AssignedPages): an active row of the target's own company, for any spelling of the name, is set to
+     * the moved company instead of refused; a row of a third company still refuses.
+     */
+    public function pageCompany(string $page, bool $retag = false): void
     {
+        if ($retag) {
+            $rows = $this->ctx->target()->table('page_settings')->where('provider', Company::PROVIDER)->where('key', Company::KEY)->where('active', true)
+                ->get(['id', 'page_name', 'value'])->filter(fn ($r) => Company::pageKey($r->page_name) === Company::pageKey($page));
+            foreach ($rows as $r) {
+                $v = mb_strtolower(trim((string) $r->value));
+                if ($v === $this->ctx->co) continue;
+                if ($v !== Company::default()) throw new RuntimeException("Refused: page $page belongs to $v, not to " . Company::default() . '.');
+                $this->ctx->target()->table('page_settings')->where('id', $r->id)->update(['value' => $this->ctx->co, 'source' => 'company-move', 'updated_at' => now()]);
+            }
+            if ($rows->isNotEmpty()) return;
+        }
         $q = $this->ctx->target()->table('page_settings')->where('page_name', $page)->where('provider', Company::PROVIDER)->where('key', Company::KEY);
         if ($q->clone()->where('active', true)->exists()) {
             if ($q->clone()->where('active', true)->value('value') !== $this->ctx->co) throw new RuntimeException("Refused: page $page already belongs to another company.");

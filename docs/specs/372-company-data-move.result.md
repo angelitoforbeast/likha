@@ -281,12 +281,21 @@ Other rule changes:
 2. Target copy: `php artisan migrate` (both copies are on the same code, so nothing new on the source); add
    `company_move.is_copy = 1`; put the 371 key file `storage/app/company-transfer/source-app-key-likha` in place
    (mode 600).
-3. Target copy: `php artisan company:tag-own --dry-run`, then `company:tag-own`.
+   2a. The shared e-mail (owner, 2026-12-13): one single-row UPDATE by id on each side, the id read first with a
+   SELECT on that side. Source (Likha): `UPDATE users SET email = 'aiautomationking+likha@gmail.com' WHERE id = <likha id>
+   AND email = 'aiautomationking@gmail.com';`. Target (Incepxion): `UPDATE users SET email =
+   'aiautomationking+incepxion@gmail.com' WHERE id = <incepxion id> AND email = 'aiautomationking@gmail.com';`. Each
+   must report 1 row. On the rehearsal on both copies; live on both production databases before the live `--plan`. A
+   data step, not code.
+3. Target copy: `php artisan company:tag-own --dry-run`, then `company:tag-own`. With this branch it no longer gives the
+   names in `database/company_move/pages.php` the target's company (setup retags any it gave before).
 4. `php artisan company:move --from=likha --plan` until it has no blockers (blockers 1, 3–5 above and the old ones). Save the
    notes: the allowed IPs to add, the inherited per-company keys, the shared channel names, and the rows left out per
-   table (waybills the target holds; page-level rows on shared channel names).
+   table (waybills the target holds; page-level rows on shared channel names), the assigned page names with the
+   target's orders that stay the target's, the stress-test rows left out, and the Unknown ad note.
 5. `--phase=setup --target-is-copy`, then `--phase=recent --days=60 --target-is-copy`, timing each. Check: users have
-   `company.user.<id> = likha`; Likha pages have `site/company = likha`; `company.likha.active = 0`;
+   `company.user.<id> = likha`; Likha pages have `site/company = likha` (the 25 assigned names too); the target's
+   older orders under those names have `macro_output_pages.host_scope = incepxion` (2,424 on the rehearsal); `company.likha.active = 0`;
    `--verify --table=macro_output --table=macro_output_pages` OK; a moved order's ref is `likha-mo-<old id>`.
 6. Before activation: `php artisan migrate --path=database/migrations/later/2026_12_11_369440_add_host_scope_index_to_jnt_waybill_tables.php`;
    `company:tag-own` again; `company:sender-check`.
@@ -509,3 +518,34 @@ The plan finished in about 20 minutes with no read-cap error and 54 refusals: 2 
 
 Tests: `RehearsalRefusalsTest` (7; 6 fail on `15a08343`). Runs: `tests/Feature/CompanyMove` OK, 51 tests, 1,474
 assertions; `tests/Feature/Company` OK, 809 tests, 7,186 assertions, 1 skipped.
+
+### Owner's rulings after the first rehearsal (2026-12-13, "oo lahat") and what was built
+
+1. **25 page names belong to Likha** (Alexa Angeles … Xia Alvarez). They are active Likha pages. Incepxion holds 2,424
+   older copies of their orders (Sep to Dec 3, 2025, each matching a Likha order on TIMESTAMP, PAGE and fb_name, none
+   with a waybill) and nothing else under them.
+   - The input is the reviewed file `database/company_move/pages.php` (config `company_move.pages_file`): company =>
+     names. Read by `App\Support\CompanyMove\AssignedPages`.
+   - `--plan`: such a name is not refused. A note per name gives the target's orders that stay the target's and how many
+     get their row in setup, and that setup moves the company row from incepxion to likha. It still refuses when the
+     target uses the name for anything else (another page-column table, or a page setting other than its company
+     row), when the target's company row names a third company, or when a target order under it has another company's row.
+   - Setup: per name, in one transaction, first every own order of the target under it gets a `macro_output_pages`
+     row with `host_scope = incepxion` (a missing row is written, a NULL one set; they are not deleted or otherwise
+     changed), then the name's `site/company` row is set to likha (also over the row tag-own wrote). Likha's orders move
+     as usual with their `likha` rows. Incepxion sees exactly the orders it saw; Likha sees its own.
+   - `company:tag-own` never gives these names the target's company, and an own order under one with no row gets a row
+     naming the target. `company:activate likha` accepts them once every order under them has its row, and lists them.
+2. **"Unknown ad"** (`HourlySpend::UNKNOWN_PAGE`, the ad spend with no page; only the server's own company writes it,
+   368b): no longer refused. Likha's rows under it are left out like a shared channel's (`cpp_snapshots`, counted in
+   `--plan` and `--verify`), and it gets no page company row, so it stays Incepxion's.
+3. **Stress-test page ids** 990000000000001 to 990000000000099 (`botcake:stress-page`, config
+   `company_move.stress_page_ids`): rows with such a page id in any `page_ids` column are never copied (setup, recent,
+   history, resync); `--plan` counts them per table (`left out (stress test, …)`, one grouped pass with the unmapped
+   page id check) and `--verify` prints `stress test N`. Other unmapped page ids still refuse. Rehearsal: 115,902
+   `chatbot_reply_tags` rows.
+4. **The shared e-mail**: the rename is a data step (run order step 2a), not code.
+
+Tests: `AssignedPagesTest` (6). Runs: `tests/Feature/CompanyMove` OK, 57 tests, 1,518 assertions; `tests/Feature/Company`
+808 of 809 pass, 1 skipped; the one failure, `Review2MinorsTest::test_r2_the_followup_command_fails_when_a_company_s_pass_failed_and_still_runs_the_others`,
+fails the same way on `9eb85e30`: it depends on the clock (AiFollowups::LATEST_MINUTES, 21:00; run after 21:00). Not from this change.

@@ -23,7 +23,8 @@ use Illuminate\Console\Command;
  * the owner decides.
  *
  * Spec 372, owner's ruling (2026-12-13): a channel name of both companies (OrderChannels) whose orders all have their
- * macro_output_pages row is accepted: each order's row decides its company, both companies keep the name.
+ * macro_output_pages row is accepted: each order's row decides its company, both companies keep the name. The same for a
+ * page name the move assigned to the company (database/company_move/pages.php).
  */
 class CompanyActivate extends Command
 {
@@ -42,7 +43,7 @@ class CompanyActivate extends Command
 
             return self::FAILURE;
         }
-        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($shared = CompanyOwnTags::sharedOrderPages($co, $channels)) !== []) {
+        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($shared = CompanyOwnTags::sharedOrderPages($co, $channels, $assigned)) !== []) {
             $this->refuseShared($co, $shared);
 
             return self::FAILURE;
@@ -63,6 +64,9 @@ class CompanyActivate extends Command
         $this->info($co . (Company::isActive($co) ? ' is active' : ' is inactive') . ' on this server. Active: ' . implode(', ', Company::active()) . '.');
         if (!empty($channels)) {
             $this->line('Shared channel names (each order\'s company row decides who sees it): ' . implode(', ', $channels) . '.');
+        }
+        if (!empty($assigned)) {
+            $this->line('Pages assigned to ' . $co . ' by the move (database/company_move/pages.php; the older orders of ' . Company::default() . ' under them keep their company row): ' . implode(', ', $assigned) . '.');
         }
         if (!config('company.rows')) {
             $this->warn('APP_COMPANY_ROWS is off: this server serves only ' . Company::default() . ' until it is turned on.');

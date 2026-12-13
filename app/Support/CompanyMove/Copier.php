@@ -245,6 +245,12 @@ class Copier
             if ($m !== null) $mapped[] = $m;
         }
         $o = Catalog::get($table)[3];
+        // Owner's ruling (2026-12-13): the rows of the botcake:stress-page test pages are never moved
+        foreach ($o['page_ids'] ?? [] as $col) {
+            $before = count($mapped);
+            $mapped = array_values(array_filter($mapped, fn ($r) => !Specials::isStressPageId($r[$col] ?? null)));
+            $this->count($table, 'stress', $before - count($mapped));
+        }
         // Owner's ruling (2026-12-13): a shared channel name's page-level rows stay the target's (SharedChannels)
         if (!empty($o['shared_pages']) && $mapped !== [] && ($channels = SharedChannels::names($this->ctx)) !== []) {
             foreach ($o['shared_pages'] as $col) {
@@ -269,16 +275,16 @@ class Copier
     }
 
     /**
-     * Rows expected() left out since the last reset, per table: skip_on (the target holds the value) and shared (a shared
-     * channel name). --verify reports them.
+     * Rows expected() left out since the last reset, per table: skip_on (the target holds the value), shared (a shared
+     * channel name) and stress (a stress-test page id). --verify reports them.
      *
-     * @var array<string, array{skip_on: int, shared: int}>
+     * @var array<string, array{skip_on: int, shared: int, stress: int}>
      */
     public array $leftOut = [];
 
     private function count(string $table, string $why, int $n): void
     {
-        $this->leftOut[$table] ??= ['skip_on' => 0, 'shared' => 0];
+        $this->leftOut[$table] ??= ['skip_on' => 0, 'shared' => 0, 'stress' => 0];
         $this->leftOut[$table][$why] += $n;
     }
 

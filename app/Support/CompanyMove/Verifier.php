@@ -33,7 +33,7 @@ class Verifier
             if ($p === null) continue;
             $r = ['expected' => 0, 'found' => 0, 'missing' => 0, 'extra' => 0, 'differ' => 0, 'kept' => 0, 'columns' => [], 'first' => []];
             $w = (int) $p['w'];
-            $copier->leftOut[$table] = ['skip_on' => 0, 'shared' => 0];
+            $copier->leftOut[$table] = ['skip_on' => 0, 'shared' => 0, 'stress' => 0];
             // the reads of a window (retried with a smaller window after a 3024); the comparison comes after them
             $read = function (int $lo, int $hi) use ($table, $pk, $w) {
                 $hi = min($w, $hi);
