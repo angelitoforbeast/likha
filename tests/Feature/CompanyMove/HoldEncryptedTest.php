@@ -83,6 +83,11 @@ class HoldEncryptedTest extends MoveTestCase
             [$code, $out] = $this->run_(['--phase' => $phase, '--target-is-copy' => true, '--hold-encrypted' => true]);
             $this->assertSame(0, $code, $phase . ': ' . $out);
             $all .= $out;
+            if ($phase === 'recent') {
+                // br_credentials is a history table (Phases): setup and recent never write it, so nothing is held yet
+                $this->assertSame(0, $this->tgt()->table('br_credentials')->where('id', '>', self::O)->count());
+                $this->assertStringNotContainsString('br_credentials', $all);
+            }
         }
         $this->assertStringContainsString('users.password_plain: 1 encrypted value(s) held (no source key, rehearsal)', $all);
         $this->assertStringContainsString('page_settings.value: 1 encrypted value(s) held (no source key, rehearsal)', $all);

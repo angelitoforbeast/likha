@@ -17,7 +17,7 @@ class Specials
     public const OWN = ['app_settings', 'model_has_roles', 'model_has_permissions', 'role_has_permissions'];
 
     /** List settings whose user ids are joined (plan 3.2 rows 4 and 5). */
-    public const UNION_KEYS = ['ai_checker_allowed_user_ids', \App\Services\SiteRead\SiteReadActors::KEY];
+    public const UNION_KEYS = ['ai_checker_allowed_user_ids'];
 
     public function __construct(private Context $ctx, private Copier $copier)
     {
@@ -96,12 +96,16 @@ class Specials
                 $writes[] = [$m[1] . ((int) $m[2] + $o) . $m[3], $value, 'own'];
                 continue;
             }
+            // spec 378: the site read actor list is per company (company.<co>.<its key>; another company never reads
+            // the server's plain row). The moved company's list goes there unchanged: its pairs are gateway account ids,
+            // not this site's user ids. No source row: nothing is written, and its reads stay off (spec 357).
+            if ($key === \App\Services\SiteRead\SiteReadActors::KEY) {
+                $own = 'company.' . $co . '.' . $key;
+                if (!array_key_exists($own, $target)) $writes[] = [$own, $value, 'own'];
+                elseif ((string) $value !== (string) $target[$own]) $blockers[] = "app_settings $own differs on the target";
+                continue;
+            }
             if (in_array($key, self::UNION_KEYS, true)) {
-                // the read API is turned on by hand only (spec 357): with no row here the move adds none
-                if ($key === \App\Services\SiteRead\SiteReadActors::KEY && !array_key_exists($key, $target)) {
-                    $notes[] = "app_settings $key is not on this server: the moved users' read access is not added (turn it on by hand)";
-                    continue;
-                }
                 $writes[] = [$key, $this->union($key, $target[$key] ?? null, $value), 'union'];
                 continue;
             }

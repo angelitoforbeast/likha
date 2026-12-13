@@ -298,6 +298,10 @@ Other rule changes:
    `company.user.<id> = likha`; Likha pages have `site/company = likha` (the 25 assigned names too); the target's
    older orders under those names have `macro_output_pages.host_scope = incepxion` (2,424 on the rehearsal); `company.likha.active = 0`;
    `--verify --table=macro_output --table=macro_output_pages` OK; a moved order's ref is `likha-mo-<old id>`.
+   5a. Site read actors (spec 378): setup writes `company.likha.site_read.actors` = Likha's `site_read.actors` row,
+       unchanged (gateway account ids, not user ids). Check it matches the source row, and that the target's plain
+       `site_read.actors` (Incepxion's own) is unchanged. No source row: no row is written and Likha's reads stay off.
+       A different `company.likha.site_read.actors` already on the target refuses in `--plan`.
 6. Before activation: `php artisan migrate --path=database/migrations/later/2026_12_11_369440_add_host_scope_index_to_jnt_waybill_tables.php`;
    `company:tag-own` again; `company:sender-check`.
 7. `php artisan company:activate likha` (refuses while blocker 2 is open, or on a shared name that is not a channel of both;
@@ -603,3 +607,35 @@ it): on `ae83e966` every phase stops with `roles: PDOException: There is no acti
 
 Tests: `ReservationDdlTest` (5). Runs (with `a2377ca5` picked in, the clock pin of `Review2MinorsTest`):
 `tests/Feature/CompanyMove` OK, 65 tests, 1,593 assertions; `tests/Feature/Company` OK, 809 tests, 1 skipped.
+
+### Site read actors per company (spec 378, 2026-12-13)
+
+378 reads the site read actor list per company: `company.<co>.site_read.actors` of the signing company. The server's
+default company keeps the plain row, and any other company reads only its own row (no row = off).
+
+- Before: the move merged Likha's pairs into the target's plain `site_read.actors` row (a list key, with the user
+  id offset added), and only when the target had that row. Under 378 that would have let Likha's actors read as
+  Incepxion. The offset was also wrong there: the pairs are gateway account ids, not this site's user ids.
+- Now (`Specials::settingsPlan`): the source's `site_read.actors` row is written as `company.likha.site_read.actors`
+  with the value unchanged. The target's plain row is never made or changed. No source row: nothing is written (Likha's
+  reads stay off). A different `company.likha.site_read.actors` already on the target is a `--plan` blocker; the same
+  value is left alone.
+- Run order step 5a. Tests: `RemapsTest` (the moved row; no source row writes nothing; a different target row refuses).
+  `tests/Feature/SiteRead` still passes (168; only `SiteReadActors` names the key in `app/`).
+
+### `br_credentials` after the rehearsal's setup (2026-12-13, on `38d49816`): not a bug
+
+The plan counted 4 `br_credentials.secret_encrypted` values, and after setup and recent the target had none of
+Likha's rows and printed no held line. `br_credentials` is a history table (`Phases::of`: a plain copy table not in
+`SETUP_COPY`; the boardroom tables in setup are `br_agents`, `br_groups` and `br_group_agents`). Setup and recent
+never read it, so the 4 rows were not skipped or dropped: they are not written yet. `--plan` lists every table's
+encrypted values, whatever its phase.
+
+- `--hold-encrypted` (rehearsal): `--phase=history` writes the 4 rows with `secret_encrypted` = '' (the column takes
+  no NULL), the other columns as they are, and prints `br_credentials.secret_encrypted: 4 encrypted value(s) held`;
+  `--verify` counts them as held, not as a difference. A row of an agent the move shares with the target (same
+  handle and fields) meets the target's (agent_id, provider) key and is kept as the target's, as in a real move.
+- Real move (371 key in place): history re-encrypts each secret with the target's key.
+- Open for the owner: between `company:activate likha` and the end of history, Likha's moved boardroom agents have no
+  credentials. If that matters, `br_credentials` can join `SETUP_COPY` (4 rows); not changed here.
+- `HoldEncryptedTest` now also checks that setup and recent write no `br_credentials` row and print no held line for it.

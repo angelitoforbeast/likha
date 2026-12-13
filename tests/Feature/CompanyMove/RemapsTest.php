@@ -45,7 +45,9 @@ class RemapsTest extends MoveTestCase
         $this->all();
 
         $this->assertSame([7, self::O + 1, self::O + 2], json_decode($this->targetValue('ai_checker_allowed_user_ids'), true));
-        $this->assertSame('gw:5,gw:' . (self::O + 1) . ',gw:' . (self::O + 2), $this->targetValue('site_read.actors'));
+        // spec 378: the moved company's own row, unchanged (gateway account ids); the target's plain row stays its own
+        $this->assertSame('gw:5', $this->targetValue('site_read.actors'));
+        $this->assertSame('gw:1,gw:2', $this->targetValue('company.likha.site_read.actors'));
         $this->assertSame('edit', $this->targetValue('supply.access.user.' . (self::O + 2)));
         $graph = json_decode($this->tgt()->table('chatbot_flows')->where('id', self::O + 3)->value('graph'), true);
         $this->assertSame([self::O + 4, 0], array_map(fn ($n) => $n['data']['sequence_id'], $graph['nodes']));
@@ -60,16 +62,35 @@ class RemapsTest extends MoveTestCase
         $this->assertSame([3, 4], $nav); // the template's nav links are the same on both servers: the target's own ids
     }
 
-    public function test_the_move_never_turns_the_read_api_on(): void
+    public function test_the_site_read_actor_list_becomes_the_moved_company_s_own_row(): void
     {
+        $key = \App\Services\SiteRead\SiteReadActors::KEY;
         $this->base();
-        $this->setting($this->src(), \App\Services\SiteRead\SiteReadActors::KEY, 'gw:1');
+        $this->setting($this->src(), $key, 'forbeast:12,incepxionbot:*');
 
-        $plan = $this->moveOutput(['--plan' => true]);
         $this->all();
 
-        $this->assertStringContainsString('is not on this server: the moved users\' read access is not added', $plan);
-        $this->assertNull($this->targetValue(\App\Services\SiteRead\SiteReadActors::KEY));
+        // spec 378: company.likha.<key> with the source's value as it is; the target's plain row is not made or touched
+        $this->assertSame('forbeast:12,incepxionbot:*', $this->targetValue('company.likha.' . $key));
+        $this->assertNull($this->targetValue($key));
+    }
+
+    public function test_no_source_site_read_actor_row_writes_nothing_and_a_different_target_row_refuses(): void
+    {
+        $key = \App\Services\SiteRead\SiteReadActors::KEY;
+        $this->base();
+        $this->setting($this->tgt(), $key, 'forbeast:5');
+
+        $this->all();
+
+        // no source row: Likha's reads stay off (spec 357), the target's own list is unchanged
+        $this->assertNull($this->targetValue('company.likha.' . $key));
+        $this->assertSame('forbeast:5', $this->targetValue($key));
+
+        $this->setting($this->src(), $key, 'forbeast:12');
+        $this->setting($this->tgt(), 'company.likha.' . $key, 'forbeast:99');
+        $plan = $this->moveOutput(['--plan' => true]);
+        $this->assertStringContainsString('- app_settings company.likha.' . $key . ' differs on the target', $plan);
     }
 
     public function test_S_372_D_identical_shared_rows_are_reused_and_different_ones_get_the_company_suffix(): void
