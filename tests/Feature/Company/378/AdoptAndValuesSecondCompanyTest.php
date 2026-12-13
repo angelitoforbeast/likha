@@ -160,4 +160,53 @@ class AdoptAndValuesSecondCompanyTest extends ChatblastTestCase
         $this->assertSame($rows, PageSetting::where('page_name', 'Shop U')->count());
         $this->assertNull($this->companyRow('Shop U'), 'not tagged with the signer');
     }
+
+    /** POST /import?part=values for $pageId, signed with $secret: the first step of a transfer (spec 164). */
+    private function importValues(string $host, string $pageId, string $name, string $secret)
+    {
+        $raw = json_encode(['items' => [['key' => 'name', 'value' => $name], ['key' => 'active', 'value' => '1']]]);
+        $ts = time();
+
+        return $this->call('POST', 'https://' . $host . '/api/gateway/site/pages/' . $pageId . '/import?part=values', [], [], [], [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_GATEWAY_TIMESTAMP' => (string) $ts, 'HTTP_X_GATEWAY_TRANSFER' => '78',
+            'HTTP_X_GATEWAY_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $ts . '.' . $raw, $secret),
+        ], $raw);
+    }
+
+    /** Review fix: the values import of a new page follows the adopt rule; a name of another company is 409, nothing written. */
+    public function test_378_values_for_a_name_of_another_company_is_refused_and_writes_nothing(): void
+    {
+        $this->tagPage('Shop Z', 'incepxion');
+        app(PageSettings::class)->set('Shop Z', 'chatbot', 'active', '0', false, null, true);
+        $rows = PageSetting::where('page_name', 'Shop Z')->count();
+
+        $this->importValues('likhaaitech.com', '3011', 'Shop Z', self::$likhaSecret)->assertStatus(409)->assertJson(['error' => 'name_taken']);
+
+        $this->assertSame($rows, PageSetting::where('page_name', 'Shop Z')->count());
+        $this->assertSame('0', app(PageSettings::class)->get('Shop Z', 'chatbot', 'active'));
+        $this->assertNull(app(PageSettings::class)->get('Shop Z', 'botcake', 'page_id'));
+    }
+
+    /** Review fix: an untagged name that already has rows is refused by the values import too. */
+    public function test_378_values_for_an_untagged_name_with_rows_is_refused(): void
+    {
+        app(PageSettings::class)->set('Shop U', 'chatbot', 'active', '0', false, null, true);
+        $rows = PageSetting::where('page_name', 'Shop U')->count();
+
+        $this->importValues('likhaaitech.com', '3012', 'Shop U', self::$likhaSecret)->assertStatus(409)->assertJson(['error' => 'name_taken']);
+
+        $this->assertSame($rows, PageSetting::where('page_name', 'Shop U')->count());
+        $this->assertNull($this->companyRow('Shop U'));
+    }
+
+    /** Review fix: a new page moved to Likha (values, then adopt) is Likha's from the values import on, so the adopt passes. */
+    public function test_378_a_new_page_moved_to_likha_is_tagged_by_its_values_import(): void
+    {
+        $this->importValues('likhaaitech.com', '3013', 'Shop New V', self::$likhaSecret)->assertOk();
+        $this->assertSame('likha', $this->companyRow('Shop New V'));
+        $this->assertSame('3013', app(PageSettings::class)->get('Shop New V', 'botcake', 'page_id'));
+
+        $this->adopt('likhaaitech.com', '3013', 'Shop New V', self::$likhaSecret)->assertOk();
+        $this->assertSame(1, PageSetting::where('page_name', 'Shop New V')->where('provider', Company::PROVIDER)->count(), 'tagged once');
+    }
 }

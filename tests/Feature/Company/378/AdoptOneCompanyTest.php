@@ -56,4 +56,22 @@ class AdoptOneCompanyTest extends ChatblastTestCase
         $this->assertSame(0, PageSetting::where('provider', Company::PROVIDER)->count());
         $this->assertSame('2002', app(PageSettings::class)->get('Page Tres', 'botcake', 'page_id'));
     }
+
+    public function test_378_one_company_values_import_of_a_new_page_writes_no_company_row_and_reads_none(): void
+    {
+        $raw = json_encode(['items' => [['key' => 'name', 'value' => 'Page Cuatro'], ['key' => 'active', 'value' => '1']]]);
+        $ts = time();
+        DB::enableQueryLog();
+
+        $this->call('POST', '/api/gateway/site/pages/2004/import?part=values', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_GATEWAY_TIMESTAMP' => (string) $ts,
+            'HTTP_X_GATEWAY_TRANSFER' => '78', 'HTTP_X_GATEWAY_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $ts . '.' . $raw, self::SECRET)], $raw)->assertOk();
+        $log = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $this->assertNotEmpty($log);
+        foreach ($log as $q) $this->assertNotContains(Company::PROVIDER, $q['bindings'], 'no company row read or written: ' . $q['query']);
+        foreach ($log as $q) $this->assertStringNotContainsString('company.', $q['query']);
+        $this->assertSame(0, PageSetting::where('provider', Company::PROVIDER)->count());
+        $this->assertSame('2004', app(PageSettings::class)->get('Page Cuatro', 'botcake', 'page_id'));
+    }
 }
