@@ -350,6 +350,10 @@ return [
     'app/Services/Chatbot/PageContentCheck.php::price' => 'by row: compares one answer\'s prices; no table (the scan matches \'item_price\')',
     'app/Services/Chatbot/PageContentCheck.php::shop' => 'by row: one page\'s field rows already read; no table (the scan matches \'item_name_in_jnt_dashboard\')',
     'app/Services/Chatbot/PageContentCheck.php::videos' => 'by row: the ad videos written for one page (gpt_ad_generations.page_filter of that page)',
+    // Spec 377 (Promo (AI) column): the page's ads are read once per company in PromoStages::activeAds (Company::scope).
+    'app/Services/Chatbot/PromoAi.php::analyse' => 'by row: one cached AI answer by its content key (kind promo, stage text hash), written with the page\'s name',
+    'app/Services/Chatbot/PromoStages.php::adText' => 'by row: the ad copies already read for one page; no table (the scan matches \'ad_id\')',
+    'app/Services/Chatbot/PromoStages.php::forPage' => 'by row: one page\'s (or ad group\'s) ads already read, matched by ad, ad set or campaign id; no table (the scan matches \'ad_set_id\')',
     'app/Services/Chatbot/PageTransfers.php::activate' => 'by row: one page of the signed Forbeast transfer call (its Meta page id); no list across pages',
     'app/Services/Chatbot/PageTransfers.php::exportFields' => 'by row: one page of the signed Forbeast transfer call (its Meta page id); no list across pages',
     'app/Services/Chatbot/PageTransfers.php::exportSequences' => 'by row: one page of the signed Forbeast transfer call (its Meta page id); no list across pages',
