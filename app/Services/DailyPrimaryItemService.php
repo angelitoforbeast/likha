@@ -478,6 +478,8 @@ class DailyPrimaryItemService
         $co ??= \App\Support\Company::current();
         if (!Schema::hasTable('page_item_settings')) return 0;
         if (!Schema::hasColumn('page_item_settings', 'mode_cod_int')) return 0;
+        // Spec 368l (i): with two or more companies a company's settings take the price of its own roster.
+        if (!\App\Support\Company::single()) return $this->backfillOwnSettingsPrices($filter, $co);
 
         // Date range filter — only touch rows na effective_date is sa same scope
         // as the recompute.
@@ -565,6 +567,46 @@ class DailyPrimaryItemService
 
         try {
             return (int) DB::affectingStatement($sql, $bindings);
+        } catch (\Throwable $e) {
+            Log::warning('backfillSettingsPrices failed (non-fatal): ' . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /**
+     * Spec 368l (i): backfillSettingsPrices() with two or more companies. The NULL mode_cod_int rows of $co's settings
+     * (host_scope) in the range take the rounded mode COD of $co's own roster (368k, its orders by order id) on their
+     * effective date, when that day's primary item of the page is the row's item (alias-aware), as the statement matches
+     * the stored table. Another company's rows are not touched.
+     */
+    private function backfillOwnSettingsPrices(array $filter, string $co): int
+    {
+        try {
+            $q = \App\Models\PageItemSetting::table($co)->whereNull('mode_cod_int');
+            if (isset($filter['range'])) $q->whereBetween('effective_date', $filter['range']);
+            elseif (isset($filter['dates']) && $filter['dates'] !== []) $q->whereIn('effective_date', array_values($filter['dates']));
+            else return 0;
+            $rows = $q->get(['id', 'page_name', 'item_name', 'effective_date']);
+            if ($rows->isEmpty()) return 0;
+            $days = array_values(array_unique($rows->map(fn ($r) => substr((string) $r->effective_date, 0, 10))->all()));
+            $loaded = (new \App\Services\OwnerPrivate\SummaryDays($co))->load(['roster' => $days], null);
+            $roster = [];
+            foreach ($loaded['parts']['roster'] ?? [] as $d => $dayRows) {
+                foreach ($dayRows as $row) {
+                    $r = \App\Services\OwnerPrivate\SummaryDays::rosterRow((string) $d, $row);
+                    $roster[(string) $d][(string) $r->page_key] = $r;
+                }
+            }
+            $aliases = new \App\Services\ItemAliasResolver();
+            $n = 0;
+            foreach ($rows as $s) {
+                $r = $roster[substr((string) $s->effective_date, 0, 10)][\App\Support\Company::sqlKey((string) $s->page_name)] ?? null;
+                if ($r === null || $r->primary_mode_cod === null || (string) $r->primary_item_key !== $aliases->canonicalKey((string) $s->item_name)) continue;
+                $n += \App\Models\PageItemSetting::table($co)->where('id', $s->id)->whereNull('mode_cod_int')
+                    ->update(['mode_cod_int' => (int) round((float) $r->primary_mode_cod)]);
+            }
+
+            return $n;
         } catch (\Throwable $e) {
             Log::warning('backfillSettingsPrices failed (non-fatal): ' . $e->getMessage());
             return 0;

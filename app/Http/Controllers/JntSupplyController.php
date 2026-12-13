@@ -267,7 +267,8 @@ class JntSupplyController extends Controller
         }
 
         // -- 3. RTS% --------------------------------------------------------
-        $rtsRows = DB::table('page_item_settings')
+        // Spec 368l (i): the current company's settings only (here and below).
+        $rtsRows = PageItemSetting::table()
             ->selectRaw('item_name, MAX(rts_pct) as max_rts')
             ->groupBy('item_name')
             ->get();
@@ -281,7 +282,7 @@ class JntSupplyController extends Controller
         // -- 3b. RTS% DETAIL for transparency (shown in RTS% column tooltip).
         // Per (base_item, page_name, qty-variant) → list of rts values so user
         // can see how many distinct values exist (the displayed RTS is the MAX).
-        $rtsDetailRows = DB::table('page_item_settings')
+        $rtsDetailRows = PageItemSetting::table()
             ->whereNotNull('rts_pct')
             ->get(['page_name', 'item_name', 'rts_pct']);
         $rtsDetailMap = []; // base => [ ['page'=>..., 'variant'=>..., 'rts'=>...], ... ]
@@ -585,7 +586,7 @@ class JntSupplyController extends Controller
         // Only rts_pct is per-page — unit cost is now sourced globally from `cogs`
         // (see migration 2026_04_24_000010). Key by QTY-EXACT item name so different
         // qty variants don't cross-contaminate (e.g. Luna's "1 x" vs "2 x" settings).
-        $pisRows = PageItemSetting::where('effective_date', '<=', $asOfDate)
+        $pisRows = PageItemSetting::own()->where('effective_date', '<=', $asOfDate)
             ->orderBy('page_name')
             ->orderBy('item_name')
             ->orderByDesc('effective_date')

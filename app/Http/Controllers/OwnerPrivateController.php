@@ -342,8 +342,8 @@ class OwnerPrivateController extends Controller
             $hasScope = Schema::hasColumn('page_item_settings_log', 'scope');
             if ($hasScope) $select[] = 'l.scope';
 
-            // Spec 368b: the RTS rows of the company's pages.
-            $rows = \App\Support\Company::scope(DB::table('page_item_settings_log as l'), 'l.page_name')
+            // Spec 368b, 368l (i): the company's own log rows (host_scope; ItemSettingsLog::scope).
+            $rows = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log as l'), 'l.page_name')
                 ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->where('l.effective_date', '<=', $date)
@@ -2428,7 +2428,7 @@ class OwnerPrivateController extends Controller
             // tugma sa breakdown. Dating naka-orderBy('item_name') muna → napi-pick
             // ang alphabetically-first variant's latest, kaya nag-ka-iba ang
             // promo/RTS sa breakdown (at mali ang per-date back-fill resolution).
-            $settingRows = DB::table('page_item_settings')
+            $settingRows = \App\Models\PageItemSetting::table()
                 ->where('effective_date', '<=', $date)
                 ->orderByDesc('effective_date')
                 ->orderByDesc('id')   // tiebreaker: latest insert wins when same date
@@ -3303,7 +3303,7 @@ class OwnerPrivateController extends Controller
         // ── Capture old values for audit log (read BEFORE mutation) ──────────
         // Match the same composite key na ginagamit ng upsert below — so na-fe-fetch
         // natin yung right row (per-price for the current price tag).
-        $oldRtsQuery = DB::table('page_item_settings')
+        $oldRtsQuery = \App\Models\PageItemSetting::table()
             ->where('page_name', $pageName)
             ->where('item_name', $itemName)
             ->where('effective_date', $effDate);
@@ -3349,7 +3349,7 @@ class OwnerPrivateController extends Controller
             $canonTarget = $aliasesSave->canonicalKey($itemName);
             $histCols = ['item_name', 'rts_pct', 'promo'];
             if ($hasBasisCol) $histCols[] = 'rts_basis';
-            $histRows = DB::table('page_item_settings')
+            $histRows = \App\Models\PageItemSetting::table()
                 ->where('page_name', $pageName)
                 ->where('effective_date', '<=', $effDate)
                 ->where('mode_cod_int', $modeCodInt)
@@ -3461,14 +3461,14 @@ class OwnerPrivateController extends Controller
                 if ($userExplicitlyClearedRts) {
                     // rts=0 (explicit clear) → DELETE override row for (page, item, price, date).
                     // Different-price rows on same date stay intact (own scope).
-                    DB::table('page_item_settings')
+                    \App\Models\PageItemSetting::table()
                         ->where('page_name', $pageName)
                         ->where('item_name', $itemName)
                         ->where('mode_cod_int', $modeCodInt)
                         ->where('effective_date', $effDate)
                         ->delete();
                     if ($applyThrough) {
-                        DB::table('page_item_settings')
+                        \App\Models\PageItemSetting::table()
                             ->where('page_name', $pageName)
                             ->where('item_name', $itemName)
                             ->where('mode_cod_int', $modeCodInt)
@@ -3489,7 +3489,9 @@ class OwnerPrivateController extends Controller
                         'created_at'         => now(),
                     ];
                     if ($hasBasisCol) $values['rts_basis'] = $basisToSave;
-                    DB::table('page_item_settings')->updateOrInsert(
+                    // Spec 368l (i): a new row is the current company's (the update finds only its rows).
+                    $values += \App\Models\PageItemSetting::hostColumns();
+                    \App\Models\PageItemSetting::table()->updateOrInsert(
                         [
                             'page_name'      => $pageName,
                             'item_name'      => $itemName,
@@ -3506,7 +3508,7 @@ class OwnerPrivateController extends Controller
                         // The copied RTS keeps the basis it was saved with.
                         if (in_array($scope, ['all', 'rts'], true) && $hasBasisCol) $cascade['rts_basis'] = $basisToSave;
                         if (in_array($scope, ['all', 'promo'], true))    $cascade['promo']   = $promoToSave;
-                        DB::table('page_item_settings')
+                        \App\Models\PageItemSetting::table()
                             ->where('page_name', $pageName)
                             ->where('item_name', $itemName)
                             ->where('mode_cod_int', $modeCodInt)
@@ -3686,7 +3688,7 @@ class OwnerPrivateController extends Controller
                 return response()->json(['ok' => true, 'field' => $field]); // walang promo column
             }
 
-            $q = DB::table('page_item_settings')
+            $q = \App\Models\PageItemSetting::table()
                 ->where('page_name', $page)
                 ->where('item_name', $item)
                 ->where('effective_date', $eff);
@@ -3707,9 +3709,9 @@ class OwnerPrivateController extends Controller
                         $newPromo = $field === 'promo' ? 'NONE' : ($hasPromoCol ? ($r->promo ?? null) : null);
                         // Burahin lang ang row kapag wala nang natitira (RTS, promo, comment) — walang mawawala.
                         if ($newRts === null && $noPromo($newPromo) && trim((string) ($r->comment ?? '')) === '') {
-                            DB::table('page_item_settings')->where('id', $r->id)->delete();
+                            \App\Models\PageItemSetting::table()->where('id', $r->id)->delete();
                         } else {
-                            DB::table('page_item_settings')->where('id', $r->id)->update(
+                            \App\Models\PageItemSetting::table()->where('id', $r->id)->update(
                                 $field === 'rts' ? $clearRts : ['promo' => 'NONE']
                             );
                         }
@@ -3994,7 +3996,7 @@ class OwnerPrivateController extends Controller
             if ($hasPromoCol)      $cols[] = 'promo';
             if ($hasModeCodIntCol) $cols[] = 'mode_cod_int';
             if (Schema::hasColumn('page_item_settings', 'rts_basis')) $cols[] = 'rts_basis';   // spec 358 tag, display only
-            $rtsRowsAll = DB::table('page_item_settings')
+            $rtsRowsAll = \App\Models\PageItemSetting::table()
                 ->where('effective_date', '<=', $endDate)
                 ->orderBy('effective_date')
                 ->orderBy('id')   // deterministic same-date order (highest id last → wins)
@@ -4583,7 +4585,7 @@ class OwnerPrivateController extends Controller
             if ($hasCodInt)   $rcols[] = 'mode_cod_int';
             if ($hasPromoCol) $rcols[] = 'promo';
             if (Schema::hasColumn('page_item_settings', 'rts_basis')) $rcols[] = 'rts_basis';   // spec 358 tag, display only
-            $srows = DB::table('page_item_settings')
+            $srows = \App\Models\PageItemSetting::table()
                 ->whereRaw('LOWER(TRIM(page_name)) = ?', [$pageNameNorm])
                 ->where('effective_date', '<=', $endDate)
                 ->orderByDesc('effective_date')->orderByDesc('id')
@@ -5482,7 +5484,7 @@ class OwnerPrivateController extends Controller
             $cols = ['page_name', 'item_name', 'rts_pct'];
             if ($hasModeCodIntColD) $cols[] = 'mode_cod_int';
             // Global eff DESC, id DESC (alias-merged consistency — same as main view).
-            $settingRows = DB::table('page_item_settings')
+            $settingRows = \App\Models\PageItemSetting::table()
                 ->where('effective_date', '<=', $end)
                 ->orderByDesc('effective_date')
                 ->orderByDesc('id')

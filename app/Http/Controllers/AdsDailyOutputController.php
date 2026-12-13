@@ -399,7 +399,8 @@ class AdsDailyOutputController extends Controller
             return [];
         }
 
-        $rows = DB::table('page_item_settings')
+        // Spec 368l (i): the current company's settings (a shared page name has one per company).
+        $rows = \App\Models\PageItemSetting::table()
             ->select('page_name', 'item_name', 'promo', 'effective_date')
             ->where('effective_date', '<=', $d)
             ->whereRaw('LOWER(TRIM(page_name)) IN ('.implode(', ', array_fill(0, count($pages), '?')).')', $pages)

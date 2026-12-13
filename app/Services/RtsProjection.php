@@ -482,7 +482,7 @@ class RtsProjection
         if (!Schema::hasTable('page_item_settings')) return [];
         $aliases = new ItemAliasResolver();
         $out = [];
-        $q = Company::scope(DB::table('page_item_settings'), 'page_name')->whereNotNull('rts_pct') // spec 368b
+        $q = \App\Models\PageItemSetting::table()->whereNotNull('rts_pct') // spec 368b, 368l (i): the company's own rows
             ->where('effective_date', '<=', $date)
             ->orderByDesc('effective_date')->orderByDesc('id')
             ->select('page_name', 'item_name', 'rts_pct');
@@ -504,7 +504,7 @@ class RtsProjection
         if ($hasScope) $select[] = 'l.scope';
 
         $out = [];
-        $q = Company::scope(DB::table('page_item_settings_log as l'), 'l.page_name') // spec 368b: the company's pages
+        $q = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log as l'), 'l.page_name') // spec 368b, 368l (i): the company's own rows
             ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
             ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
             ->whereNotNull('l.new_rts_pct')
