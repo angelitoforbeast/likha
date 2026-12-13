@@ -220,4 +220,104 @@ class OwnPrimaryItemTest extends SliceCTestCase
         $this->actAs('likha');
         $this->assertSame([40.0, 33.0], $pick(), "the owner: likha's own");
     }
+
+    /** Spec 368k review: incepxion's own orders on 20 more pages, Item S at 90 every day from Oct 20 to Dec 3. */
+    private function longStreaks(int $pages = 20): void
+    {
+        $n = 0;
+        for ($p = 1; $p <= $pages; $p++) {
+            for ($t = strtotime('2026-10-20'); $t <= strtotime('2026-12-03'); $t += 86400) {
+                $id = $this->macro('Page ' . $p, ['ITEM_NAME' => 'Item S', 'ts_date' => date('Y-m-d', $t), 'COD' => '90', 'waybill' => 'WP' . (++$n), 'fb_name' => 'P' . $n]);
+                $this->stamp($id, 'incepxion');
+            }
+        }
+    }
+
+    /** The roster reads (DailyPrimaryItemService::sliceRows) among the statements $work sends. */
+    private function rosterReads(callable $work): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $work();
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        return count(array_filter(DB::getQueryLog(), fn ($l) => str_contains($l['query'], 'AS item_label')));
+    }
+
+    public function test_k9_a_request_builds_each_roster_day_once_and_the_final_async_open_reads_no_roster(): void
+    {
+        $this->longStreaks();
+        $this->actAs('incepxion');
+
+        // A waiting open: the 20 pages have no break before Oct 20 (a day with no row is passed over), so they walk the
+        // 400 days back, in 31-day chunks. Each chunk is read once for all pages and each roster row built once.
+        \App\Services\OwnerPrivate\SummaryDays::$rosterRowsBuilt = 0;
+        $reads = $this->rosterReads(fn () => $this->summaryRow(self::DAY));
+        $this->assertLessThanOrEqual(14, $reads, 'one read per chunk of 31 days (400 days) and the load range, not per page');
+        // The roster has 20 x 45 rows of Item S, 4 of TELE 1: each built for the index, the load range's once more.
+        $this->assertLessThanOrEqual(20 * 45 + 4 + 21, \App\Services\OwnerPrivate\SummaryDays::$rosterRowsBuilt, 'each row built once per request');
+
+        // An async open with no inline budget: the days outside the load range are left to the warm ("calculating"), and
+        // the open that answers reads no roster from the orders.
+        $this->actAs('incepxion');
+        config(['owner_private.inline_seconds' => 0]);
+        $q = '/owner/private/item-summary?' . http_build_query(['start_date' => '2026-12-02', 'end_date' => '2026-12-03', 'async' => 1]);
+        $status = null;
+        for ($i = 0; $i < 8 && $status !== 200; $i++) {
+            $reads = $this->rosterReads(function () use ($q, &$status) {
+                $status = $this->getJson($q)->status();
+            });
+            if ($status === 202) {
+                $this->assertSame(0, $reads, 'an async open with no budget left computes no roster day');
+                \Illuminate\Support\Facades\Artisan::call('owner-private:warm');
+            }
+        }
+        $this->assertSame(200, $status, 'the warm took the streak days');
+        $this->assertSame(0, $reads, 'the final open read no roster from the orders');
+        $row = collect($this->getJson($q)->json('rows'))->firstWhere('page_key', 'page 1');
+        $this->assertSame('2026-10-20', $row['anchor_first_date']);
+    }
+
+    public function test_k10_a_stale_kept_entry_of_the_day_before_is_not_the_previous_pick(): void
+    {
+        $this->actAs('incepxion');
+        $this->summaryRow(['start_date' => '2026-12-02', 'end_date' => '2026-12-03']); // Dec 2 kept with Item B (2 to 1)
+
+        // Two more Item C orders on Dec 2: Dec 2 is now Item C (3 to 2), so Dec 3's tie (B 2, C 2) goes to Item C.
+        foreach ([1, 2] as $i) {
+            $id = $this->macro('TELE 1', ['ITEM_NAME' => 'Item C', 'ts_date' => '2026-12-02', 'COD' => '200', 'waybill' => 'WC' . $i, 'fb_name' => 'C' . $i]);
+            $this->stamp($id, 'incepxion');
+        }
+        \App\Services\OwnerPrivate\SummaryDays::ordersChanged(['2026-12-02']);
+        $r = collect($this->getJson('/owner/private/item-summary?' . http_build_query(self::DAY))->assertOk()->json('rows'))->firstWhere('page_key', 'tele 1');
+        $this->assertSame(['Item C', true, '2026-12-02'], [$r['item_name'], $r['item_is_tie'], $r['anchor_first_date']]);
+    }
+
+    public function test_k11_back_to_one_company_the_renewal_writes_no_roster_key(): void
+    {
+        DB::table('macro_output_pages')->where('host_scope', 'incepxion')->delete();
+        \App\Models\PageSetting::query()->where('value', 'incepxion')->delete();
+        \Tests\Feature\Company\ActiveCompanies::onlyDefault();
+        Company::flush();
+        Cache::flush();
+        $this->assertTrue(Company::single());
+
+        $this->assertTrue(\App\Services\OwnerPrivate\SummaryDays::renewForCompanies());
+        $this->assertNotNull(Cache::get('owner_private:daygen:orders'));
+        $this->assertNull(Cache::get('owner_private:daygen:roster'), 'the roster is kept only with two or more companies');
+    }
+
+    public function test_k12_page_range_own_rows_go_by_date_as_the_stored_ones(): void
+    {
+        // incepxion's Dec 2 orders name the page in small letters: the label of the range is its first day's, as stored.
+        $ids = DB::table('macro_output_pages')->where('host_scope', 'incepxion')->pluck('macro_output_id');
+        DB::table('macro_output')->whereIn('id', $ids)->where('ts_date', '2026-12-02')->update(['PAGE' => 'tele 1']);
+        $this->actAs('incepxion');
+        $j = $this->getJson('/owner/private/page-range-breakdown?' . http_build_query(['page_key' => 'tele 1',
+            'start_date' => '2026-12-02', 'end_date' => '2026-12-03']))->assertOk()->json();
+        $this->assertSame(['tele 1', ['2026-12-02', '2026-12-03']], [$j['page_label'], array_column($j['rows'], 'date')]);
+    }
 }
