@@ -154,8 +154,9 @@ class MetaAdsSyncTest extends MetaAdsTestCase
 
         $this->post('/ads_manager/meta/sync', ['from' => self::DAY, 'to' => self::DAY])->assertRedirect('/ads_manager/report');
 
-        Sleep::assertSleptTimes(3);
-        $this->assertSame(4, count(array_filter($this->graphCalls, fn ($p) => $p === 'act_111/insights')));
+        // Spec 374: an app-level limit is not asked again (it kept the app at the limit): one call, no wait.
+        Sleep::assertNeverSlept();
+        $this->assertSame(1, count(array_filter($this->graphCalls, fn ($p) => $p === 'act_111/insights')));
         $this->assertSame(['b1'], array_column($this->reportRows(), 'ad_id'));
         $log = DB::table('upload_logs')->where('type', 'ads_manager_api')->first();
         $this->assertSame(['partial', 'act_111: rate limited, skipped'], [$log->status, $log->error_message]);
