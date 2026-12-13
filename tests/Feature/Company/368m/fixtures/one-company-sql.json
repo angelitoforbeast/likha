@@ -1467,7 +1467,8 @@
             ],
             "cache": [
                 "356a192b7913b04c54574d18c28d46e6395428ab",
-                "356a192b7913b04c54574d18c28d46e6395428ab:timer"
+                "356a192b7913b04c54574d18c28d46e6395428ab:timer",
+                "chatbot:promo-ai:changed"
             ]
         },
         "ensure_page": {
@@ -2969,6 +2970,7 @@
                 ]
             ],
             "cache": [
+                "chatbot:promo-ai:changed",
                 "company:pages:v1",
                 "company:rows:v1",
                 "da4b9237bacccdf19c0760cab7aec4a8359010b0",
