@@ -44,9 +44,29 @@ class Writer
         foreach ($ids as $id) $this->assertMoved($table, $id);
         $pk = Catalog::pk($table) ?? 'id';
         $n = 0;
-        foreach (array_chunk($ids, 500) as $chunk) $n += $this->ctx->target()->table($table)->whereIn($pk, $chunk)->delete();
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $n += $this->ctx->target()->table($table)->whereIn($pk, $chunk)->delete();
+            // a moved order that is gone takes its company row with it (spec 368c-5; OrderPages::deleteAll does the same)
+            if ($table === 'macro_output') $this->ctx->target()->table(OrderRows::TABLE)->whereIn('macro_output_id', $chunk)->delete();
+        }
 
         return $n;
+    }
+
+    /**
+     * The macro_output_pages rows of moved orders (OrderRows): only ids in macro_output's moved range, only the moved
+     * company. Plain inserts (OrderRows leaves out the orders that already have a row).
+     *
+     * @param array<int, array<string, mixed>> $rows
+     */
+    public function orderPages(array $rows): void
+    {
+        foreach ($rows as $r) {
+            if (!$this->ctx->inRange('macro_output', $r['macro_output_id'] ?? null) || ($r['host_scope'] ?? null) !== $this->ctx->co) {
+                throw new RuntimeException('Refused: a macro_output_pages row that is not of a moved order of ' . $this->ctx->co . '.');
+            }
+        }
+        foreach (array_chunk($rows, 500) as $chunk) $this->ctx->target()->table(OrderRows::TABLE)->insert($chunk);
     }
 
     /** A pivot row (model_has_roles, model_has_permissions, role_has_permissions) of a moved user or a moved role. */
@@ -94,12 +114,6 @@ class Writer
         }
         $this->ctx->target()->table('page_settings')->insert(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY,
             'value' => $this->ctx->co, 'is_secret' => false, 'active' => true, 'source' => 'company-move', 'created_at' => now(), 'updated_at' => now()]);
-    }
-
-    /** A shared address note (not a company's row): Likha's evidence added, see Specials::addressNotes. */
-    public function addressNote(int $id, array $values): void
-    {
-        $this->ctx->target()->table('address_notes')->where('id', $id)->update($values);
     }
 
     /** Ids from here on start above the moved range (plan 2.3). */

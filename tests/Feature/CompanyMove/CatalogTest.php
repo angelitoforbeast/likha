@@ -21,7 +21,7 @@ class CatalogTest extends MoveTestCase
         $catalog = array_keys(Catalog::tables());
         sort($catalog);
         $this->assertSame($this->schemaTables(), $catalog);
-        $this->assertSame(209, count($catalog));
+        $this->assertSame(210, count($catalog));
     }
 
     public function test_every_id_like_column_is_an_id_or_listed_as_not_ours(): void
@@ -56,8 +56,33 @@ class CatalogTest extends MoveTestCase
         }
     }
 
+    /**
+     * Spec 368c-368e: a table with host_scope says its company there (NULL = the server's own). A moved row must say the
+     * moved company, so every such table is a host table, except the ones the tool never copies and macro_output_pages
+     * (OrderRows writes it with the orders, always with the company).
+     */
+    public function test_every_table_with_host_scope_is_a_host_table(): void
+    {
+        $wrong = [];
+        foreach (Catalog::tables() as $table => [$strategy]) {
+            $cols = collect($this->tgt()->select('pragma table_xinfo("' . $table . '")'))->pluck('name')->all();
+            if (!in_array('host_scope', $cols, true) || in_array($strategy, ['host', 'skip'], true) || $table === 'macro_output_pages') continue;
+            $wrong[] = "$table ($strategy)";
+        }
+        $this->assertSame([], $wrong);
+    }
+
+    /** The settings marking lists every key the code keeps per company (CompanySetting::KEYS and PREFIXES), as company. */
+    public function test_the_settings_marking_lists_every_per_company_key(): void
+    {
+        $marks = \App\Support\CompanyMove\Settings::classified();
+        foreach ([...\App\Support\CompanySetting::KEYS, ...array_map(fn ($p) => $p . '*', \App\Support\CompanySetting::PREFIXES)] as $k) {
+            $this->assertSame('company', $marks[$k] ?? null, "$k is per company in the code but not marked company");
+        }
+    }
+
     public function test_the_counts_per_strategy(): void
     {
-        $this->assertSame(['copy' => 139, 'host' => 39, 'map' => 6, 'special' => 13, 'skip' => 12], Catalog::counts());
+        $this->assertSame(['copy' => 112, 'host' => 68, 'map' => 5, 'special' => 13, 'skip' => 12], Catalog::counts());
     }
 }

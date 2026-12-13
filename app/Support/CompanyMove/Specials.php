@@ -2,7 +2,6 @@
 
 namespace App\Support\CompanyMove;
 
-use App\Services\OrderEncode\NotesBuilder;
 use App\Support\Company;
 use App\Support\CompanySetting;
 use Illuminate\Database\Connection;
@@ -10,7 +9,7 @@ use RuntimeException;
 
 /**
  * Spec 372 (plan section 4): the rules that are not a plain copy: app_settings, the user and role pivots, the company
- * rows of moved users and pages, and the evidence of shared address notes.
+ * rows of moved users and pages.
  */
 class Specials
 {
@@ -43,7 +42,6 @@ class Specials
         match ($table) {
             'users' => $this->userCompanies(),
             'page_settings' => $this->pageCompanies(),
-            'address_notes' => $this->mergeNotes(),
             default => null,
         };
     }
@@ -211,6 +209,8 @@ class Specials
     /**
      * Every page name in the page columns of a database (plan 4.3), case kept as first seen, the reserved `_all` pages
      * left out. $ownOnly (the target): without the moved rows.
+     * Host tables are left out (368c-368e): their rows carry the company in host_scope, so a name there (a channel such as
+     * TELE in the J&T mappings, an ad's page) is not claimed for the company; two companies may both use it.
      *
      * @return array<int, string>
      */
@@ -218,7 +218,7 @@ class Specials
     {
         $out = [];
         foreach (Catalog::tables() as $table => [$strategy, $size, , $o]) {
-            if ($strategy === 'skip' || empty($o['pages'])) continue;
+            if (in_array($strategy, ['skip', 'host'], true) || empty($o['pages'])) continue;
             $pk = Catalog::pk($table) ?? 'id';
             foreach ($o['pages'] as $col) {
                 foreach (self::distinct($db, $table, $col, $pk, $ownOnly ? $ctx : null) as $v) {
@@ -270,43 +270,5 @@ class Specials
         }
 
         return array_keys($out);
-    }
-
-    // ---- address notes -----------------------------------------------------------------------------------------------
-
-    /**
-     * Shared written keys (plan 4.4): the target's note stays and receives the source note's orders through the
-     * builder's own merge; a reviewed source answer fills a target note that is not reviewed.
-     */
-    private function mergeNotes(): void
-    {
-        $builder = app(NotesBuilder::class);
-        $this->ctx->source()->table('address_notes')->orderBy('id')->chunk(500, function ($rows) use ($builder) {
-            $keys = $rows->pluck('written_key')->all();
-            $own = $this->ctx->own('address_notes')->whereIn('written_key', $keys)->get()->keyBy(fn ($r) => mb_strtolower((string) $r->written_key));
-            foreach ($rows as $s) {
-                $t = $own->get(mb_strtolower((string) $s->written_key));
-                if ($t === null) continue;
-                $answers = [NotesBuilder::answerHash([(string) $s->province, (string) $s->city, (string) $s->barangay]) => [(string) $s->province, (string) $s->city, (string) $s->barangay]];
-                foreach ((array) json_decode((string) $s->conflicts, true) as $c) {
-                    $a = [(string) ($c['province'] ?? ''), (string) ($c['city'] ?? ''), (string) ($c['barangay'] ?? '')];
-                    $answers[NotesBuilder::answerHash($a)] = $a;
-                }
-                $sources = array_values(array_filter(explode(',', (string) $s->source)));
-                $obs = [];
-                foreach ((array) json_decode((string) $s->ledger, true) as $orderId => $entry) {
-                    [$hash, $delivered] = array_pad(explode(':', (string) $entry), 2, '0');
-                    if (!isset($answers[$hash]) || !ctype_digit((string) $orderId)) continue;
-                    $obs[] = ['id' => (int) $orderId + $this->ctx->offset, 'answer' => $answers[$hash], 'sources' => $sources, 'delivered' => $delivered === '1'];
-                }
-                if ($obs !== []) {
-                    $builder->mergeObservations((string) $t->written_key, ['province' => (string) $s->written_province, 'city' => (string) $s->written_city, 'barangay' => (string) $s->written_brgy], $obs);
-                }
-                if ($s->reviewed_at !== null && $t->reviewed_at === null) {
-                    $this->copier->writer()->addressNote((int) $t->id, ['province' => $s->province, 'city' => $s->city, 'barangay' => $s->barangay,
-                        'status' => $s->status, 'reviewed_by' => $s->reviewed_by, 'reviewed_at' => $s->reviewed_at, 'review_note' => $s->review_note]);
-                }
-            }
-        });
     }
 }

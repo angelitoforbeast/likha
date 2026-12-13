@@ -18,19 +18,26 @@ class Phases
 {
     public const NAMES = ['setup', 'recent', 'history', 'resync'];
 
-    /** Host tables that are logs or snapshots, not setup: they wait for history. */
+    /**
+     * Host tables that are logs, runs or snapshots, not setup: they wait for history. The second line: tables that got
+     * host_scope in 368c-368e and were history before (their phase is unchanged).
+     */
     public const HISTORY_HOST = ['item_edit_logs', 'item_hold_snapshots', 'hold_snapshot_logs', 'night_run_steps', 'offline_ads',
-        'payment_activity_ads_manager', 'finance_transactions'];
+        'payment_activity_ads_manager', 'finance_transactions',
+        'card_statements', 'campaign_assignments_log', 'gsheet_deletion_runs', 'cancel_detector_runs', 'conversation_tracker_runs',
+        'macro_import_runs', 'upload_logs', 'gpt_prompts', 'gpt_ad_generations', 'downloaded_macro_output_logs', 'from_jnts_2',
+        'jnt_return_scanned', 'ads_manager_reports', 'ad_campaign_creatives', 'ad_catalog', 'page_item_settings_log'];
 
     /** Plain-copy tables that are setup (who sees what, flow versions, sheet and checker setups, page mappings). */
     public const SETUP_COPY = ['nav_link_role_visibility', 'user_roles', 'employee_profiles', 'chatbot_flow_versions', 'chatbot_sequence_steps',
-        'supply_order_items', 'supply_payments', 'supply_payment_receipts', 'supply_excluded_pages', 'page_jnt_mappings', 'checker_2_settings',
-        'jnt_chatblast_gsheet_settings', 'sender_addresses', 'cancel_detector_settings', 'conversation_tracker_settings', 'botcake_psid_settings',
-        'conversation_flow_contents', 'page_sender_mappings', 'page_item_settings', 'daily_page_primary_item', 'hr_employee_schedules',
-        'gsheet_groups', 'campaign_assignments', 'pancake_id', 'br_groups', 'br_group_agents'];
+        'supply_order_items', 'supply_payments', 'supply_payment_receipts', 'supply_excluded_pages',
+        'conversation_flow_contents', 'page_item_settings', 'daily_page_primary_item', 'hr_employee_schedules', 'pancake_id', 'br_groups',
+        'br_group_agents'];
+    // (the sheet, checker, PSID and tracker setups, sender addresses, page J&T and sender mappings and campaign assignments are
+    // host tables since 368c-368e: setup as every host table)
 
     /** The special tables that are not setup. */
-    private const LATER_SPECIAL = ['macro_output', 'address_notes'];
+    private const LATER_SPECIAL = ['macro_output', 'macro_output_pages'];
 
     /**
      * recent: table => how its rows are chosen, in copy order (parents first).
@@ -64,7 +71,7 @@ class Phases
             $setup = match ($strategy) {
                 'map' => true,
                 'special' => !in_array($table, self::LATER_SPECIAL, true),
-                'host' => !in_array($table, self::HISTORY_HOST, true),
+                'host' => !in_array($table, self::HISTORY_HOST, true) && !isset(self::RECENT[$table]),
                 default => in_array($table, self::SETUP_COPY, true),
             };
             if ($setup) $out[] = $table;
@@ -89,6 +96,7 @@ class Phases
 
     public static function of(string $table): string
     {
+        if ($table === 'macro_output_pages') return self::of('macro_output'); // written with its orders (Copier::orderPages)
         if (in_array($table, self::setup(), true)) return 'setup';
         if (isset(self::RECENT[$table])) return 'recent';
 

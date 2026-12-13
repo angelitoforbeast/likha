@@ -58,7 +58,7 @@ class Copier
     /** @return array{inserted: int, skipped: int, kept: int, seconds: float} */
     public function copy(string $table): array
     {
-        if (Catalog::strategy($table) === 'skip') return ['inserted' => 0, 'skipped' => 0, 'kept' => 0, 'seconds' => 0.0];
+        if (Catalog::strategy($table) === 'skip' || $table === OrderRows::TABLE) return ['inserted' => 0, 'skipped' => 0, 'kept' => 0, 'seconds' => 0.0];
         $specials = new Specials($this->ctx, $this);
         if (in_array($table, Specials::OWN, true)) return $specials->run($table, $this->live);
         $now = (int) $this->ctx->source()->table($table)->max(Catalog::pk($table));
@@ -118,6 +118,7 @@ class Copier
             $p['last'] = (int) $rows->last()->{$pk};
             $k = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh, &$p, $skip, $t0) {
                 $k = $this->insertLive($table, $fresh);
+                $this->orderRows($table, $fresh);
                 $p['rows'] += count($fresh) - $k;
                 $p['skipped'] += $skip;
                 $p['kept'] = ($p['kept'] ?? 0) + $k;
@@ -186,14 +187,16 @@ class Copier
             $rows = $src->table($table)->whereBetween($pk, [$a, $a + $window - 1])->where($filter)->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
             if ($rows === []) continue;
             [$fresh, $skip] = $this->prepare($table, $rows);
-            $this->retrying(fn () => $this->ctx->target()->transaction(fn () => $this->writer->insert($table, $fresh)));
+            $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
+                $this->writer->insert($table, $fresh);
+                $this->orderRows($table, $fresh);
+            }));
             $inserted += count($fresh);
             $skipped += $skip;
         }
         $p = $this->ctx->progress($table);
         $p['recent'] = ['cutoff' => $cutoff, 'from' => $from, 'rows' => $inserted, 'at' => now()->toDateTimeString()];
         $this->save($table, $p);
-        if ($table === 'address_notes') (new Specials($this->ctx, $this))->after($table);
 
         return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => 0, 'seconds' => round(microtime(true) - $t0, 3), 'from' => $from];
     }
@@ -255,7 +258,7 @@ class Copier
     public function resync(string $table, string $since): array
     {
         $out = ['inserted' => 0, 'updated' => 0, 'deleted' => 0, 'conflicts' => 0, 'kept' => 0];
-        if (Catalog::strategy($table) === 'skip') return $out;
+        if (Catalog::strategy($table) === 'skip' || $table === OrderRows::TABLE) return $out;
         $specials = new Specials($this->ctx, $this);
         if (in_array($table, Specials::OWN, true)) {
             $out['inserted'] = $specials->run($table, true)['inserted'];
@@ -316,6 +319,21 @@ class Copier
 
         return $at !== null && (string) $at > $since;
     }
+
+    /**
+     * Spec 368c-5: the macro_output_pages row of every moved order, in the batch's transaction (OrderRows). Only orders
+     * that are on the target now (a live batch may have left a row out) and have no row yet.
+     *
+     * @param array<int, array<string, mixed>> $rows the batch as written (moved ids)
+     */
+    private function orderRows(string $table, array $rows): void
+    {
+        if ($table !== 'macro_output' || $rows === []) return;
+        $this->orderRowMaker ??= new OrderRows($this->ctx);
+        $this->writer->orderPages($this->orderRowMaker->for($rows));
+    }
+
+    private ?OrderRows $orderRowMaker = null;
 
     // ---- live safety -------------------------------------------------------------------------------------------------
 

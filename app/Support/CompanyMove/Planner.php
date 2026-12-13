@@ -46,7 +46,8 @@ class Planner
             $top = $tops[$table];
             $tmax = (int) $ctx->own($table)->max($pk);
             $status = 'ok';
-            if ($ctx->progress($table) === null) {
+            // macro_output_pages is written with the orders (OrderRows): its range is free until macro_output started
+            if ($ctx->progress($table === OrderRows::TABLE ? 'macro_output' : $table) === null) {
                 $inRange = $ctx->target()->table($table)->whereBetween($pk, [$ctx->offset + 1, $top])->count();
                 if ($inRange > 0) $blockers[] = $status = "$table: the target already has $inRange ids in " . ($ctx->offset + 1) . "..$top (offset collision)";
                 $seq = Reservation::sequence($ctx->target(), $table);
@@ -108,6 +109,7 @@ class Planner
             elseif (!isset($theirs[$k]) && isset($targetPages[$k])) $blockers[] = "page $page already has rows of the target's own company";
         }
         foreach ($this->uniqueRefusals() as $b) $blockers[] = $b;
+        if (($ips = $this->allowedIps()) !== null) $notes[] = $ips;
 
         return ['tables' => $rows, 'blockers' => array_values(array_unique($blockers)), 'notes' => array_values(array_unique($notes)), 'token' => $this->token()];
     }
@@ -120,12 +122,32 @@ class Planner
             foreach ($this->ctx->target()->getSchemaBuilder()->getIndexes($table) as $ix) {
                 if (!empty($ix['unique']) && $ix['columns'] === $cols) {
                     $out[] = "$table has a unique key on (" . implode(', ', $cols) . ') without the company'
-                        . ($table === 'chatblast_campaigns' ? ' (spec 368b widens it)' : ' (run the 372 migration on the target)');
+                        . ($table === 'chatblast_campaigns' ? ' (migrate the target: 368210)' : ' (migrate the target: 372100)');
                 }
             }
         }
 
         return $out;
+    }
+
+    /**
+     * allowed_ips is never written by the tool (owner's rule; spec 368e-1 made it per company): the moved company's IPs that
+     * the target does not list for it yet, for the owner to add by hand on the allowed-IP screen as that company.
+     */
+    private function allowedIps(): ?string
+    {
+        $co = $this->ctx->co;
+        $src = $this->ctx->source()->table('allowed_ips');
+        if ($this->ctx->source()->getSchemaBuilder()->hasColumn('allowed_ips', 'host_scope')) {
+            $src->where(fn ($q) => $q->whereNull('host_scope')->orWhere('host_scope', '')->orWhere('host_scope', $co));
+        }
+        $ips = $src->orderBy('id')->pluck('ip_address')->map(fn ($v) => trim((string) $v))->filter()->unique()->values()->all();
+        if ($ips === []) return null;
+        $have = $this->ctx->target()->table('allowed_ips')->where('host_scope', $co)->pluck('ip_address')->map(fn ($v) => trim((string) $v))->all();
+        $add = array_values(array_diff($ips, $have));
+        if ($add === []) return null;
+
+        return 'allowed_ips: not moved (owner adds them by hand as ' . $co . '): ' . count($add) . ' IP(s): ' . implode(', ', $add);
     }
 
     /** Rows of a source table: the server's estimate on MySQL (no count scan), count(*) elsewhere. */

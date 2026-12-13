@@ -20,6 +20,10 @@ class Verifier
         $copier = new Copier($this->ctx);
         $out = [];
         foreach ($tables ?? Phases::all() as $table) {
+            if ($table === OrderRows::TABLE) {
+                if (($r = $this->orderRows()) !== null) $out[$table] = $r;
+                continue;
+            }
             $pk = Catalog::pk($table);
             if ($pk === null || in_array($table, Specials::OWN, true)) continue;
             $p = $this->ctx->progress($table);
@@ -60,6 +64,46 @@ class Verifier
         }
 
         return $out;
+    }
+
+    /**
+     * macro_output_pages (spec 368c-5): every moved order on the target has its row, with the moved company. Missing: moved
+     * orders with no row; differ: rows with another company; extra: rows in the moved range with no order. Reads the
+     * target only, in id chunks.
+     */
+    private function orderRows(): ?array
+    {
+        $p = $this->ctx->progress('macro_output');
+        if ($p === null) return null;
+        $r = ['expected' => 0, 'found' => 0, 'missing' => 0, 'extra' => 0, 'differ' => 0, 'kept' => 0, 'columns' => [], 'first' => []];
+        $db = $this->ctx->target();
+        [$lo, $hi] = $this->ctx->range('macro_output');
+        $chunk = 5000;
+        for ($a = $lo; $a <= $hi; $a += $chunk) {
+            $b = min($hi, $a + $chunk - 1);
+            $orders = $db->table('macro_output')->whereBetween('id', [$a, $b])->pluck('id')->map(fn ($v) => (int) $v)->flip();
+            $rows = $db->table(OrderRows::TABLE)->whereBetween('macro_output_id', [$a, $b])->get(['macro_output_id', 'host_scope'])
+                ->keyBy(fn ($x) => (int) $x->macro_output_id);
+            $r['expected'] += $orders->count();
+            $r['found'] += $rows->count();
+            foreach ($orders as $id => $_) {
+                $row = $rows->get($id);
+                if ($row === null) {
+                    $r['missing']++;
+                } elseif ($row->host_scope !== $this->ctx->co) {
+                    $r['differ']++;
+                    $r['columns'] = ['host_scope'];
+                } else {
+                    continue;
+                }
+                if (count($r['first']) < 5) $r['first'][] = $id;
+            }
+            foreach ($rows as $id => $_) {
+                if (!$orders->has($id)) $r['extra']++;
+            }
+        }
+
+        return $r;
     }
 
     private function heldByTarget(Copier $copier, string $table, array $row): bool

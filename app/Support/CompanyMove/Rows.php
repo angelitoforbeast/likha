@@ -51,6 +51,20 @@ class Rows
         return $row;
     }
 
+    /**
+     * jnt_track_sync_runs.kind (spec 368b, JntAutoTrackSync::kindOf): on its own server the moved company was the default
+     * company, so its runs say 'auto' (hourly) or NULL (manual). Here they belong to another company: 'auto@<co>' and
+     * 'manual@<co>'. A kind that already names a company is kept.
+     */
+    public static function trackSyncKind(array $row, array $src, Context $ctx): array
+    {
+        $kind = $src['kind'] ?? null;
+        if ($kind === null || $kind === '') $row['kind'] = 'manual@' . $ctx->co;
+        elseif (!str_contains((string) $kind, '@')) $row['kind'] = $kind . '@' . $ctx->co;
+
+        return $row;
+    }
+
     /** botcake_messages.dedupe_key `broadcast:<campaign id>:<page id>:<psid>` (Services/Broadcast.php dedupeKey). */
     public static function broadcastDedupe(array $row, array $src, Context $ctx): array
     {

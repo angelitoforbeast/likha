@@ -47,7 +47,7 @@ class SetupPhaseTest extends MoveTestCase
 
         $this->assertStringContainsString('users: the target already has 1 ids in 1000000001..1000000102 (offset collision)', $out);
         $this->assertStringContainsString('users: owner@likha.test is on both servers', $out);
-        $this->assertStringContainsString('chatblast_campaigns has a unique key on (kind) without the company (spec 368b widens it)', $out);
+        $this->assertStringContainsString('chatblast_campaigns has a unique key on (kind) without the company (migrate the target: 368210)', $out);
         $this->assertStringNotContainsString('Token for --confirm-live', $out);
         $this->assertSame(1, $this->move(['--phase' => 'setup']));
         $this->assertSame(0, $this->tgt()->table('chatbot_flows')->where('id', '>', self::OFFSET)->count());

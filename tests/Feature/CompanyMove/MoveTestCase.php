@@ -60,9 +60,6 @@ abstract class MoveTestCase extends TestCase
         @chmod($this->keyFile, 0600);
         SourceAppKey::flush('likha');
         DB::table('app_settings')->insert(['key' => 'company_move.is_copy', 'value' => '1']);
-        // chatblast_campaigns.kind is widened with the company by 368b; until then the move refuses (one test checks it)
-        DB::statement('DROP INDEX IF EXISTS chatblast_campaigns_kind_unique');
-        DB::statement("CREATE UNIQUE INDEX chatblast_campaigns_kind_company_unique ON chatblast_campaigns (kind, host_scope)");
         \App\Support\CompanyMove\MovedOrders::flush();
         \App\Support\CompanyMove\Copier::$sleeper = function (float $s) {
             $this->slept[] = $s;

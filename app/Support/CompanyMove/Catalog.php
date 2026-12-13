@@ -40,6 +40,8 @@ class Catalog
             'from_jnts_2_staging' => ['skip', 'L', ['bulk_run_id' => 'bulk_upload_runs', 'upload_log_id' => 'upload_logs_v2'], []],
             'from_jnts_2_winners' => ['skip', 'L', ['bulk_run_id' => 'bulk_upload_runs'], []],
             'import_statuses' => ['skip', 'S', [], []],
+            // security list: never written by an unattended tool (owner's rule). 368e-1 made it per company (host_scope,
+            // unique (ip_address, host_key)); --plan lists the moved company's IPs for the owner to add on the per-company screen.
             'allowed_ips' => ['skip', 'S', ['created_by' => $u], []],
 
             // ---- shared by a natural key
@@ -50,7 +52,7 @@ class Catalog
             'prompt_generator_settings' => ['map', 'S', [], ['key' => ['key'], 'same' => ['value'], 'differ' => 'classify']],
             'chatblast_messages' => ['special', 'S', [], ['key' => ['name'], 'same' => ['versions'], 'differ' => 'suffix:name']],
             'br_agents' => ['special', 'S', [], ['key' => ['handle'], 'same' => ['display_name', 'role_type', 'description', 'instructions', 'provider', 'model', 'settings', 'enabled', 'archived_at'], 'differ' => 'suffix:handle']],
-            'gpt_video_analyses' => ['map', 'S', ['uploaded_by_user_id' => $u], ['key' => ['file_sha256']]],
+            'gpt_video_analyses' => ['host', 'S', ['uploaded_by_user_id' => $u], []], // 368c-s4: unique (file_sha256, host_key), one row per company: no longer mapped
             'role_has_permissions' => ['special', 'S', ['permission_id' => 'permissions', 'role_id' => 'roles'], ['pk' => null]],
             'nav_link_role_visibility' => ['copy', 'S', ['nav_link_id' => 'nav_links'], ['keep_moved' => 'nav_link_id']],
 
@@ -108,7 +110,7 @@ class Catalog
             'fbname_blacklist' => ['host', 'S', ['created_by' => $u], []],
             'ad_accounts' => ['host', 'S', ['created_by' => $u, 'replaced_by' => $u], []],
             'jnt_accounts' => ['host', 'S', [], ['keep' => ['pickup_days_offset']]],
-            'page_jnt_mappings' => ['copy', 'S', ['jnt_account_id' => 'jnt_accounts'], ['pages' => ['page']]],
+            'page_jnt_mappings' => ['host', 'S', ['jnt_account_id' => 'jnt_accounts'], ['pages' => ['page']]],
             'likha_order_settings' => ['host', 'S', [], []],
             'macro_gsheet_settings' => ['host', 'S', [], []],
             'gsheet_settings' => ['host', 'S', [], []],
@@ -157,42 +159,43 @@ class Catalog
             'playbook_recurrences' => ['copy', 'S', ['playbook_problem_id' => 'playbook_problems', 'logged_by' => $u], []],
             'prompt_generations' => ['copy', 'S', ['user_id' => $u], []],
             'prompt_generator_prompt_versions' => ['copy', 'S', ['user_id' => $u], []],
-            'gpt_prompts' => ['copy', 'S', [], []],
-            'gpt_ad_generations' => ['copy', 'S', ['video_analysis_id' => 'gpt_video_analyses'], ['keep' => ['variants_requested']]],
+            'gpt_prompts' => ['host', 'S', [], []],
+            'gpt_ad_generations' => ['host', 'S', ['video_analysis_id' => 'gpt_video_analyses'], ['keep' => ['variants_requested']]],
             'owner_private_snapshots' => ['copy', 'S', ['user_id' => $u], ['keep' => ['rows_count', 'skipped_count']]],
             'queue_manager_logs' => ['copy', 'S', ['user_id' => $u], []],
             'staff_events' => ['copy', 'L', ['user_id' => $u], ['keep' => ['status'], 'insert_only' => true]],
-            'campaign_assignments' => ['copy', 'S', ['assigned_employee_id' => $u, 'assigned_by_user_id' => $u], []],
-            'campaign_assignments_log' => ['copy', 'S', ['old_employee_id' => $u, 'new_employee_id' => $u, 'changed_by_user_id' => $u], []],
-            'card_statements' => ['copy', 'S', ['uploaded_by' => $u], ['keep' => ['lines_count', 'ads_count', 'matched_count', 'no_meta_count', 'no_card_count', 'groups_tallied', 'groups_untallied']]],
+            'campaign_assignments' => ['host', 'S', ['assigned_employee_id' => $u, 'assigned_by_user_id' => $u], []],
+            'campaign_assignments_log' => ['host', 'S', ['old_employee_id' => $u, 'new_employee_id' => $u, 'changed_by_user_id' => $u], []],
+            'card_statements' => ['host', 'S', ['uploaded_by' => $u], ['keep' => ['lines_count', 'ads_count', 'matched_count', 'no_meta_count', 'no_card_count', 'groups_tallied', 'groups_untallied']]],
             'card_statement_lines' => ['copy', 'M', ['card_statement_id' => 'card_statements', 'payment_activity_id' => 'payment_activity_ads_manager'], ['keep' => ['line_no', 'match_days']]],
-            'gsheet_groups' => ['copy', 'S', [], ['keep' => ['sort_order']]],
-            'gsheet_deletion_runs' => ['copy', 'S', ['group_id' => 'gsheet_groups', 'user_id' => $u], ['keep' => ['end_row', 'deleted_total']]],
-            'checker_2_settings' => ['copy', 'S', [], []],
-            'jnt_chatblast_gsheet_settings' => ['copy', 'S', [], []],
-            'sender_addresses' => ['copy', 'S', [], []],
+            'gsheet_groups' => ['host', 'S', [], ['keep' => ['sort_order']]],
+            'gsheet_deletion_runs' => ['host', 'S', ['group_id' => 'gsheet_groups', 'user_id' => $u], ['keep' => ['end_row', 'deleted_total']]],
+            'checker_2_settings' => ['host', 'S', [], []],
+            'jnt_chatblast_gsheet_settings' => ['host', 'S', [], []],
+            'sender_addresses' => ['host', 'S', [], []],
             'fromgsheet' => ['copy', 'S', [], []],
             'hr_employee_schedules' => ['copy', 'S', [], ['keep' => ['grace_period_minutes']]],
             'zk_raw_users' => ['copy', 'S', [], []],
             'zk_raw_attlogs' => ['copy', 'M', [], []],
             'zk_attendance_processed' => ['copy', 'M', [], ['keep' => ['sched_grace_minutes', 'late_minutes', 'undertime_minutes']]],
-            'cancel_detector_settings' => ['copy', 'S', [], []],
-            'cancel_detector_runs' => ['copy', 'S', [], ['keep' => ['total_settings', 'total_processed', 'total_inserted', 'total_updated', 'total_skipped', 'total_failed']]],
+            'cancel_detector_settings' => ['host', 'S', [], []],
+            'cancel_detector_runs' => ['host', 'S', [], ['keep' => ['total_settings', 'total_processed', 'total_inserted', 'total_updated', 'total_skipped', 'total_failed']]],
             'cancel_detector_run_sheets' => ['copy', 'S', ['run_id' => 'cancel_detector_runs', 'setting_id' => 'cancel_detector_settings'], ['keep' => ['processed_count', 'inserted_count', 'updated_count', 'skipped_count']]],
-            'conversation_tracker_settings' => ['copy', 'S', [], []],
-            'conversation_tracker_runs' => ['copy', 'S', [], ['keep' => ['total_settings', 'total_processed', 'total_inserted', 'total_updated', 'total_skipped', 'total_failed']]],
+            'conversation_tracker_settings' => ['host', 'S', [], []],
+            'conversation_tracker_runs' => ['host', 'S', [], ['keep' => ['total_settings', 'total_processed', 'total_inserted', 'total_updated', 'total_skipped', 'total_failed']]],
             'conversation_tracker_run_sheets' => ['copy', 'S', ['run_id' => 'conversation_tracker_runs', 'setting_id' => 'conversation_tracker_settings'], ['keep' => ['processed_count', 'inserted_count', 'updated_count', 'skipped_count']]],
             'likha_import_runs' => ['copy', 'S', [], ['keep' => ['total_settings', 'total_processed', 'total_inserted', 'total_updated', 'total_skipped', 'total_failed']]],
             'likha_import_run_sheets' => ['copy', 'S', ['run_id' => 'likha_import_runs', 'setting_id' => 'likha_order_settings'], ['keep' => ['processed_count', 'inserted_count', 'updated_count', 'skipped_count']]],
-            'macro_import_runs' => ['copy', 'S', ['started_by' => $u], ['keep' => ['total_settings', 'processed_settings', 'total_processed', 'total_inserted', 'total_updated', 'total_skipped']]],
+            'macro_import_runs' => ['host', 'S', ['started_by' => $u], ['keep' => ['total_settings', 'processed_settings', 'total_processed', 'total_inserted', 'total_updated', 'total_skipped']]],
             'macro_import_run_items' => ['copy', 'M', ['run_id' => 'macro_import_runs', 'setting_id' => 'macro_gsheet_settings'], ['keep' => ['processed', 'inserted', 'updated', 'skipped']]],
-            'botcake_psid_settings' => ['copy', 'S', [], []],
+            'botcake_psid_settings' => ['host', 'S', [], []],
             'botcake_psid_import_runs' => ['copy', 'M', ['current_setting_id' => 'botcake_psid_settings', 'started_by' => $u], ['keep' => ['k1_value', 'seed_row', 'selected_start_row', 'batch_no', 'batch_start_row', 'batch_end_row', 'next_scan_from', 'total_imported', 'total_not_existing', 'total_skipped', 'total_waiting', 'total_matched_from_waiting', 'total_expired', 'total_conflicts', 'total_reorder_copies', 'total_deleted_rows', 'batches_read', 'customers_new', 'customers_updated', 'seconds', 'matched_by_name', 'matched_by_phone', 'ambiguous', 'no_match', 'start_batch', 'ad_filled', 'page_index']]],
             'botcake_psid_import_events' => ['copy', 'M', ['run_id' => 'botcake_psid_import_runs', 'setting_id' => 'botcake_psid_settings'], ['keep' => ['batch_no', 'start_row', 'end_row', 'rows_in_batch', 'imported', 'not_existing', 'skipped']]],
             'bulk_upload_runs' => ['copy', 'S', ['user_id' => $u], ['keep' => ['total_files', 'files_done', 'files_failed', 'files_skipped', 'total_processed', 'total_inserted', 'total_updated', 'total_skipped', 'total_errors', 'consolidate_total', 'consolidate_processed', 'last_batch_duration_ms']]],
-            'upload_logs' => ['copy', 'M', ['user_id' => $u], ['keep' => ['size', 'total_rows', 'processed_rows', 'inserted', 'updated', 'skipped', 'error_rows']]],
+            'upload_logs' => ['host', 'M', ['user_id' => $u], ['keep' => ['size', 'total_rows', 'processed_rows', 'inserted', 'updated', 'skipped', 'error_rows']]],
             'upload_logs_v2' => ['copy', 'M', ['bulk_run_id' => 'bulk_upload_runs', 'user_id' => $u], ['keep' => ['size', 'total_rows', 'processed_rows', 'inserted', 'updated', 'skipped', 'error_rows']]],
-            'jnt_track_sync_runs' => ['copy', 'S', [], ['keep' => ['total', 'processed', 'updated', 'unchanged', 'skipped', 'unmapped', 'failed']]],
+            // 368b: the kind carries the company ('auto@<co>', 'manual@<co>'); no host_scope (Rows::trackSyncKind)
+            'jnt_track_sync_runs' => ['copy', 'S', [], ['rows' => ['trackSyncKind'], 'keep' => ['total', 'processed', 'updated', 'unchanged', 'skipped', 'unmapped', 'failed']]],
             'jnt_checker_runs' => ['copy', 'S', ['created_by' => $u], ['keep' => ['matched_count', 'not_matched_count', 'not_in_excel_count', 'mapping_missing_count', 'skipped_cancel_count', 'processed_files_count', 'updatable_count']]],
             'jnt_checker_run_files' => ['copy', 'S', ['run_id' => 'jnt_checker_runs'], ['keep' => ['size', 'processed_rows', 'skipped_cancel_rows']]],
             'jnt_checker_run_extras' => ['copy', 'S', ['run_id' => 'jnt_checker_runs'], []],
@@ -201,6 +204,9 @@ class Catalog
             // ---- orders
             'macro_output' => ['special', 'XL', [], ['pages' => ['PAGE']]],
             'macro_output_telesms' => ['copy', 'L', ['macro_output_id' => 'macro_output'], ['pk' => 'macro_output_id']],
+            // 368c-5: the company of every order. Written with each moved macro_output batch (Copier::orderPages), host_scope = the
+            // moved company, so tag-own and the reports never give a moved order to the target's company; never copied on its own.
+            'macro_output_pages' => ['special', 'XL', ['macro_output_id' => 'macro_output'], ['pk' => 'macro_output_id']],
             'order_encodes' => ['copy', 'L', ['chat_id' => 'botcake_chats', 'flow_id' => 'chatbot_flows', 'macro_output_id' => 'macro_output'], ['json' => ['forbeast' => 'forbeastRow'], 'keep' => ['psid', 'row_number', 'forbeast_version'], 'pages' => ['page']]],
             'ai_checker_logs' => ['copy', 'L', ['user_id' => $u, 'macro_output_id' => 'macro_output'], ['keep' => ['batch_total', 'duration_ms', 'searches', 'tokens_in', 'tokens_out'], 'pages' => ['page'], 'insert_only' => true]],
             'night_astra_rows' => ['copy', 'L', ['step_id' => 'night_run_steps', 'macro_output_id' => 'macro_output', 'log_id' => 'ai_checker_logs'], ['keep' => ['attempts', 'duration_ms']]],
@@ -215,12 +221,12 @@ class Catalog
             'likha_orders' => ['copy', 'L', [], ['pages' => ['page_name']]],
             'cancel_detectors' => ['copy', 'L', ['imported_run_id' => 'cancel_detector_runs'], ['pages' => ['page_name']]],
             'conversation_trackers' => ['copy', 'L', ['imported_run_id' => 'conversation_tracker_runs'], ['pages' => ['page_name']]],
-            'downloaded_macro_output_logs' => ['copy', 'M', [], ['pages' => ['page']]],
-            'from_jnts' => ['copy', 'L', [], ['skip_on' => ['waybill_number']]],
-            'from_jnts_2' => ['copy', 'L', ['last_uploaded_by_user_id' => $u, 'last_upload_log_id' => 'upload_logs_v2'], ['skip_on' => ['waybill_number']]],
+            'downloaded_macro_output_logs' => ['host', 'M', [], ['pages' => ['page']]],
+            'from_jnts' => ['host', 'L', [], ['skip_on' => ['waybill_number']]],
+            'from_jnts_2' => ['host', 'L', ['last_uploaded_by_user_id' => $u, 'last_upload_log_id' => 'upload_logs_v2'], ['skip_on' => ['waybill_number']]],
             'jnt_latest_scans' => ['copy', 'L', [], ['skip_on' => ['waybill']]],
-            'jnt_return_scanned' => ['copy', 'M', [], ['skip_on' => ['waybill_number']]],
-            'page_sender_mappings' => ['copy', 'S', [], ['pages' => ['PAGE']]],
+            'jnt_return_scanned' => ['host', 'M', [], ['skip_on' => ['waybill_number']]],
+            'page_sender_mappings' => ['host', 'S', [], ['pages' => ['PAGE']]],
 
             // ---- chat
             'botcake_chats' => ['copy', 'XL', [], ['keep' => ['page_id'], 'insert_only' => true, 'pages' => ['page_name'], 'page_ids' => ['page_id']]],
@@ -241,9 +247,9 @@ class Catalog
             'pancake_conversations' => ['copy', 'M', [], []],
 
             // ---- ads and page reports
-            'ads_manager_reports' => ['copy', 'L', [], ['keep' => ['reach', 'impressions', 'results', 'messaging_conversations_started', 'purchases', 'link_clicks', 'video_plays_3s', 'video_thruplays', 'video_p50'], 'pages' => ['page_name']]],
-            'ad_campaign_creatives' => ['copy', 'M', [], ['pages' => ['page_name']]],
-            'ad_catalog' => ['copy', 'M', [], ['pages' => ['page_name']]],
+            'ads_manager_reports' => ['host', 'L', [], ['keep' => ['reach', 'impressions', 'results', 'messaging_conversations_started', 'purchases', 'link_clicks', 'video_plays_3s', 'video_thruplays', 'video_p50'], 'pages' => ['page_name']]],
+            'ad_campaign_creatives' => ['host', 'M', [], ['pages' => ['page_name']]],
+            'ad_catalog' => ['host', 'M', [], ['pages' => ['page_name']]],
             'ads_managers' => ['copy', 'M', [], ['pages' => ['page']]],
             'page_day_actions' => ['copy', 'M', ['created_by' => $u, 'updated_by' => $u], []],
             'page_day_action_logs' => ['copy', 'M', ['edited_by' => $u], []],
@@ -254,11 +260,11 @@ class Catalog
             'cpp_snapshots' => ['copy', 'M', ['saved_by_user_id' => $u], ['keep' => ['orders', 'proceed_orders'], 'pages' => ['page_name']]],
             'daily_page_primary_item' => ['copy', 'M', [], ['keep' => ['primary_orders', 'total_orders_all', 'second_orders']]],
             'page_item_settings' => ['copy', 'M', [], ['keep' => ['mode_cod_int'], 'pages' => ['page_name']]],
-            'page_item_settings_log' => ['copy', 'M', [], ['pages' => ['page_name']]],
+            'page_item_settings_log' => ['host', 'M', [], ['pages' => ['page_name']]],
 
             // ---- the shared address library, last
-            // a written key the target already has: its row stays and receives the evidence (Specials::mergeNotes)
-            'address_notes' => ['special', 'M', [], ['json' => ['order_ids' => 'orderIds', 'ledger' => 'ledger'], 'skip_on' => ['written_key']]],
+            // 368c-s3 (D4): one note per written place per company, unique (written_key, host_key): Likha's notes are its own
+            'address_notes' => ['host', 'M', [], ['json' => ['order_ids' => 'orderIds', 'ledger' => 'ledger']]],
         ];
     }
 
@@ -286,7 +292,7 @@ class Catalog
     /** Tables whose rows are matched by a natural key, so references to them go through a map. */
     public static function mapped(string $table): bool
     {
-        return in_array($table, ['roles', 'permissions', 'nav_links', 'br_model_capabilities', 'prompt_generator_settings', 'chatblast_messages', 'br_agents', 'gpt_video_analyses'], true);
+        return in_array($table, ['roles', 'permissions', 'nav_links', 'br_model_capabilities', 'prompt_generator_settings', 'chatblast_messages', 'br_agents'], true);
     }
 
     /** @return array<string, int> strategy => number of tables */

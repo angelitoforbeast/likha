@@ -2,8 +2,6 @@
 
 namespace Tests\Feature\CompanyMove;
 
-use App\Services\OrderEncode\NotesBuilder;
-
 /** Spec 372 S-372.C (ids inside values) and S-372.D (the collision rules), on two test databases. */
 class RemapsTest extends MoveTestCase
 {
@@ -18,7 +16,10 @@ class RemapsTest extends MoveTestCase
 
     private function all(): void
     {
-        foreach (['setup', 'recent', 'history'] as $phase) $this->assertSame(0, $this->move(['--phase' => $phase]), $phase);
+        foreach (['setup', 'recent', 'history'] as $phase) {
+            $code = \Illuminate\Support\Facades\Artisan::call('company:move', ['--from' => 'likha', '--target-is-copy' => true, '--phase' => $phase]);
+            $this->assertSame(0, $code, $phase . ': ' . \Illuminate\Support\Facades\Artisan::output());
+        }
     }
 
     public function test_S_372_C_ids_in_keys_lists_and_json_are_remapped(): void
@@ -89,30 +90,93 @@ class RemapsTest extends MoveTestCase
         $this->assertSame(['Same (Likha)', 'tpl-1-likha'], [$flow->name, $flow->template_code]);
     }
 
-    public function test_S_372_D_shared_address_notes_get_the_moved_orders_and_a_reviewed_answer_fills_an_unreviewed_note(): void
+    /** Spec 368c-s3 (D4): one note per written place per company. Likha's notes are its own; the target's note is untouched. */
+    public function test_S_372_D_address_notes_are_copied_as_the_moved_company_s_own_with_their_orders_remapped(): void
     {
         $this->base();
-        $answer = ['Cebu', 'Cebu City', 'Lahug'];
-        $hash = NotesBuilder::answerHash($answer);
+        $hash = 'h1'; // the builder's answer hash (opaque here)
         $note = fn (array $x) => $x + ['written_key' => 'lahug|cebu city|cebu', 'written_brgy' => 'lahug', 'written_city' => 'cebu city', 'written_province' => 'cebu',
             'province' => 'Cebu', 'city' => 'Cebu City', 'barangay' => 'Lahug', 'source' => 'jnt', 'seen' => 1, 'delivered' => 0, 'status' => 'auto'];
         $this->src()->table('address_notes')->insert($note(['id' => 1, 'order_ids' => '[3]', 'ledger' => json_encode(['3' => $hash . ':1']), 'delivered' => 1,
-            'reviewed_at' => now(), 'reviewed_by' => 1, 'status' => 'approved']));
+            'reviewed_at' => now(), 'reviewed_by' => 'Ana', 'status' => 'approved']));
         $this->tgt()->table('address_notes')->insert($note(['id' => 1, 'order_ids' => '[5]', 'ledger' => json_encode(['5' => $hash . ':0'])]));
-        $this->src()->table('address_notes')->insert($note(['id' => 2, 'written_key' => 'only|likha|x', 'order_ids' => '[4]', 'ledger' => json_encode(['4' => $hash . ':0'])]));
+        $before = json_encode($this->tgt()->table('address_notes')->where('id', 1)->first());
 
         $this->all();
 
-        $t = $this->tgt()->table('address_notes')->where('id', 1)->first();
-        $this->assertArrayHasKey((string) (self::O + 3), json_decode($t->ledger, true));
-        $this->assertArrayHasKey('5', json_decode($t->ledger, true));
-        $this->assertNotNull($t->reviewed_at);
-        $this->assertSame(0, $this->tgt()->table('address_notes')->where('id', self::O + 1)->count()); // the shared key is not copied twice
-        $this->assertSame([(string) (self::O + 4) => $hash . ':0'], json_decode($this->tgt()->table('address_notes')->where('id', self::O + 2)->value('ledger'), true));
-
-        $ledger = $t->ledger;
+        $this->assertSame($before, json_encode($this->tgt()->table('address_notes')->where('id', 1)->first())); // the target's own note
+        $moved = $this->tgt()->table('address_notes')->where('id', self::O + 1)->first();
+        $this->assertSame(['likha', 'lahug|cebu city|cebu', 'approved'], [$moved->host_scope, $moved->written_key, $moved->status]);
+        $this->assertSame([self::O + 3], json_decode($moved->order_ids, true));
+        $this->assertSame([(string) (self::O + 3) => $hash . ':1'], json_decode($moved->ledger, true));
         $this->assertSame(0, $this->move(['--phase' => 'history']));
-        $this->assertSame($ledger, $this->tgt()->table('address_notes')->where('id', 1)->value('ledger')); // counted once
+        $this->assertSame(2, $this->tgt()->table('address_notes')->count());
+    }
+
+    /** Spec 368c-5: every moved order gets its macro_output_pages row with the moved company, in the order's batch. */
+    public function test_every_moved_order_gets_its_company_row(): void
+    {
+        $this->base();
+        $this->page($this->src(), 'Old Page', 'botcake', 'page_id', '222', ['active' => false]);
+        foreach ([1 => 'Likha Shop', 2 => 'Old Page', 3 => 'TELE Ana', 4 => 'Likha Shop'] as $id => $page) {
+            $this->src()->table('macro_output')->insert(['id' => $id, 'PAGE' => $page, 'created_at' => now()->subDays(100 - $id), 'updated_at' => now()->subDays(100 - $id)]);
+        }
+        // saved on the source after 368c-5: its own row (page id and time) is kept, with the moved company
+        $this->src()->table('macro_output_pages')->insert(['macro_output_id' => 4, 'page_id' => '999', 'host_scope' => null, 'created_at' => '2026-12-12 10:00:00']);
+        $this->tgt()->table('macro_output')->insert(['id' => 1, 'PAGE' => 'Incep Shop']);
+
+        $this->all();
+
+        $rows = $this->tgt()->table('macro_output_pages')->orderBy('macro_output_id')->get()->map(fn ($r) => (array) $r)->all();
+        $this->assertSame([
+            ['macro_output_id' => self::O + 1, 'page_id' => '111', 'host_scope' => 'likha', 'created_at' => null],
+            ['macro_output_id' => self::O + 2, 'page_id' => '222', 'host_scope' => 'likha', 'created_at' => null],
+            ['macro_output_id' => self::O + 3, 'page_id' => null, 'host_scope' => 'likha', 'created_at' => null],
+            ['macro_output_id' => self::O + 4, 'page_id' => '999', 'host_scope' => 'likha', 'created_at' => '2026-12-12 10:00:00'],
+        ], $rows);
+        $this->assertSame(0, $this->move(['--phase' => 'history']));
+        $this->assertSame(4, $this->tgt()->table('macro_output_pages')->count());
+        $this->assertSame('likha', \App\Services\OrderEncode\OrderPages::companyOf(self::O + 3, 'TELE Ana'));
+
+        $out = $this->moveOutput(['--verify' => true]);
+        $this->assertMatchesRegularExpression('/macro_output_pages\s+OK\s+expected 4, found 4, missing 0/', $out);
+
+        $this->src()->table('macro_output')->where('id', 2)->delete();
+        $out = $this->moveOutput(['--phase' => 'resync', '--since' => now()->subMinute()->toDateTimeString(), '--table' => ['macro_output'], '--target-is-copy' => true]);
+        $this->assertMatchesRegularExpression('/macro_output\s+inserted 0, updated 0, deleted 1/', $out);
+        $this->assertSame(0, $this->tgt()->table('macro_output_pages')->where('macro_output_id', self::O + 2)->count());
+    }
+
+    /** Spec 368c-368e: rows of the tables that got host_scope say the moved company; another company's rows stay behind. */
+    public function test_the_tables_that_got_host_scope_are_stamped_with_the_moved_company(): void
+    {
+        $this->base();
+        $this->src()->table('from_jnts')->insert([['id' => 1, 'waybill_number' => 'W1', 'created_at' => now()], ['id' => 2, 'waybill_number' => 'W2', 'created_at' => now()]]);
+        $this->src()->table('from_jnts')->where('id', 2)->update(['host_scope' => 'incepxion']);
+        $this->src()->table('page_jnt_mappings')->insert(['id' => 1, 'page' => 'TELE', 'jnt_account_id' => null]);
+        $this->tgt()->table('page_jnt_mappings')->insert(['id' => 1, 'page' => 'TELE', 'jnt_account_id' => null]); // same channel name: per company now
+        $this->src()->table('gpt_video_analyses')->insert(['id' => 1, 'file_name' => 'a.mp4', 'file_sha256' => 'abc']);
+        $this->tgt()->table('gpt_video_analyses')->insert(['id' => 1, 'file_name' => 'a.mp4', 'file_sha256' => 'abc']);
+        $this->src()->table('gpt_ad_generations')->insert(['id' => 1, 'video_analysis_id' => 1, 'user_email' => 'a@likha.test', 'product_name' => 'Soap', 'product_description' => 'd', 'final_prompt' => 'p', 'output_variants' => '[]']);
+
+        $this->all();
+
+        $this->assertSame([[self::O + 1, 'likha']], $this->tgt()->table('from_jnts')->get(['id', 'host_scope'])->map(fn ($r) => [(int) $r->id, $r->host_scope])->all());
+        $this->assertSame('likha', $this->tgt()->table('page_jnt_mappings')->where('id', self::O + 1)->value('host_scope'));
+        $this->assertNull($this->tgt()->table('page_jnt_mappings')->where('id', 1)->value('host_scope'));
+        $this->assertSame('likha', $this->tgt()->table('gpt_video_analyses')->where('id', self::O + 1)->value('host_scope')); // its own row, not mapped
+        $this->assertSame(self::O + 1, (int) $this->tgt()->table('gpt_ad_generations')->where('id', self::O + 1)->value('video_analysis_id'));
+    }
+
+    /** Spec 368b: a track-sync run of another company carries it in its kind ('auto@<co>', 'manual@<co>'). */
+    public function test_track_sync_runs_get_the_moved_company_in_their_kind(): void
+    {
+        $this->base();
+        $this->src()->table('jnt_track_sync_runs')->insert([['id' => 1, 'kind' => 'auto', 'status' => 'done'], ['id' => 2, 'kind' => null, 'status' => 'done']]);
+
+        $this->all();
+
+        $this->assertSame(['auto@likha', 'manual@likha'], $this->tgt()->table('jnt_track_sync_runs')->orderBy('id')->pluck('kind')->all());
     }
 
     public function test_values_an_older_source_key_encrypted_are_counted_and_copied_only_with_skip_undecryptable(): void

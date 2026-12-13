@@ -9,7 +9,9 @@
  *   'target'  : this database's value is used by both companies; the moved company's value is not copied.
  *
  * A name ending in `*` matches every key that starts with the part before it.
- * Start: only the keys spec 368 already made per company (CompanySetting::KEYS and PREFIXES).
+ * Start: only the keys spec 368 already made per company (CompanySetting::KEYS and PREFIXES), kept equal to them
+ * (CatalogTest). Keys a company owns under its own name (`company.<co>.orders.channel_prefixes` of 368c-6,
+ * `company.<co>.config.*`) are copied as the moved company's rows and need no marking here.
  */
 return [
     'campaigns_cols' => 'company',
@@ -48,5 +50,21 @@ return [
     'ui_supply_table_state' => 'company',
     'jnt_track_sync_auto' => 'company',
     'stock_returned_source' => 'company',
+    // made per company after the first marking: 368c #16, 368d item 5, 368e merge (CompanySetting::KEYS)
+    'chatblast.paused' => 'company',
+    'order_encode_import_shadow' => 'company',
+    'order_encode_import_daily_cap' => 'company',
+    'order_encode_import_skip_pages' => 'company',
+    'order_encode_import_skipped' => 'company',
+    'order_encode_rules' => 'company',
+    'order_encode_duplicate_hold' => 'company',
+    'order_encode_spot_astra' => 'company',
+    'order_encode_address_sequence' => 'company',
+    'ai_followups.enabled' => 'company',
+    'ai_followups.auto_approve' => 'company',
+    'ai_followups.monthly_cap_php' => 'company',
+    'ai_followups.php_per_usd' => 'company',
+    'ai_followups.input_usd_per_1m' => 'company',
+    'ai_followups.output_usd_per_1m' => 'company',
     'meta_ads.app.*' => 'company',
 ];
