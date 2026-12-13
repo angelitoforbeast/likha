@@ -529,15 +529,14 @@ class AdsDailyOutputController extends Controller
             }
         }
 
-        // Spec 376: a price is its own offer. The promo is the latest setting of the item at one exact price with a
-        // promo; none (or no price) → empty. The price:
-        // - the item is the page's main item (of the latest main-item day on or before $on): that day's main-item price;
-        // - otherwise (a campaign's own item that is not the main item), owner-approved exception (376e): the item's
-        //   only price among its settings effective by $on (mode_cod_int; rows without a price not counted); two or
-        //   more prices, or none → no price, so no promo.
+        // Spec 376: a price is its own offer. The promo is the latest setting of the item effective by $on with a
+        // non-empty promo ("NONE" = cleared); none → empty. Which settings count:
+        // - the item is the page's main item (of the latest main-item day on or before $on): only those at that day's
+        //   main-item price, exactly (no price that day → none);
+        // - otherwise (a campaign's own item that is not the main item), owner-approved exception (376f, "yung active
+        //   lang"): the item's active setting, at whatever price it has.
         $promo = null;
         if ($item !== null) {
-            $price = null;
             $mainDay = $itemDay;
             if ($mainDay === null) {
                 foreach ($ctx['primary'][$pk] ?? [] as $tsDate => $primary) {
@@ -547,31 +546,16 @@ class AdsDailyOutputController extends Controller
                     }
                 }
             }
-            if ($mainDay !== null) {
-                $price = $ctx['primary_cods'][$pk][$mainDay] ?? null;
-            } else {
-                $prices = [];
-                foreach ($ctx['settings'][$pk] ?? [] as $name => $history) {
-                    if (self::itemKey((string) $name) !== self::itemKey($item)) {
-                        continue;
-                    }
-                    foreach ($history as $i => [$effective]) {
-                        $cod = $ctx['setting_cods'][$pk][$name][$i] ?? null;
-                        if ($effective <= $on && $cod !== null) {
-                            $prices[$cod] = true;
-                        }
-                    }
-                }
-                $price = count($prices) === 1 ? (int) array_key_first($prices) : null;
-            }
+            $price = $mainDay !== null ? ($ctx['primary_cods'][$pk][$mainDay] ?? null) : null;
             $best = null; // [effective, promo]
-            if ($price !== null) {
+            if ($mainDay === null || $price !== null) {
                 foreach ($ctx['settings'][$pk] ?? [] as $name => $history) {
                     if (self::itemKey((string) $name) !== self::itemKey($item)) {
                         continue;
                     }
                     foreach ($history as $i => [$effective, $p]) {
-                        if ($effective <= $on && trim($p) !== '' && ($ctx['setting_cods'][$pk][$name][$i] ?? null) === $price
+                        if ($effective <= $on && trim($p) !== ''
+                            && ($mainDay === null || ($ctx['setting_cods'][$pk][$name][$i] ?? null) === $price)
                             && ($best === null || $effective >= $best[0])) {
                             $best = [$effective, trim($p)];
                         }
