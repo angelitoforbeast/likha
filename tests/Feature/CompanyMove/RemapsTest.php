@@ -62,6 +62,23 @@ class RemapsTest extends MoveTestCase
         $this->assertSame([3, 4], $nav); // the template's nav links are the same on both servers: the target's own ids
     }
 
+    public function test_N5_the_walkers_go_into_objects_keyed_0_1_2_and_keep_them_objects(): void
+    {
+        $ctx = new \App\Support\CompanyMove\Context('likha');
+        $J = \App\Support\CompanyMove\JsonRemaps::class;
+        // a flow graph PHP once saved from a non-list array: {"0": {...}}
+        $this->assertSame('{"0":{"sequence_id":' . (self::O + 5) . ',"data":{}}}', $J::flowGraph('{"0": {"sequence_id": 5, "data": {}}}', $ctx));
+        $this->assertSame('{"nodes":{"0":{"sequence_id":' . (self::O + 5) . '},"1":{"sequence_id":0}}}',
+            $J::flowGraph('{"nodes": {"0": {"sequence_id": 5}, "1": {"sequence_id": 0}}}', $ctx));
+        // lists saved as objects keyed 0, 1, 2
+        $this->assertSame('{"0":' . (self::O + 7) . ',"1":' . (self::O + 8) . '}', $J::orderIds('{"0": 7, "1": 8}', $ctx));
+        $this->assertSame('{"0":{"id":' . (self::O + 3) . ',"meta":{}}}', $J::astraAttachments('{"0": {"id": 3, "meta": {}}}', $ctx));
+        $this->assertSame('{"ids":{"0":' . (self::O + 9) . '}}', $J::jntFilters('{"ids": {"0": 9}}', $ctx));
+        // nothing to change: the raw value byte for byte
+        $raw = '{"0": {"sequence_id": 0, "data": {}}}';
+        $this->assertSame($raw, $J::flowGraph($raw, $ctx));
+    }
+
     public function test_the_site_read_actor_list_becomes_the_moved_company_s_own_row(): void
     {
         $key = \App\Services\SiteRead\SiteReadActors::KEY;

@@ -928,7 +928,7 @@ MySQL checks schema privileges when a session starts or runs `USE`, so a REVOKE 
 | F8 | Once the write access is confirmed (it is checked before the per-table readings), a per-table max id / `updated_at` reading past the 15 s cap is a warning ("…ran past the source read cap at the freeze mark / now; not compared"), at the mark and on the second reading. The other tables are still compared. | `FreezeSentinelTest::test_F8_*`, `test_S1_gtid_*` |
 | test | `CatchupInvariantTest` builds its fixture from `Catalog::tables()`: a row (id 5000) in each of the 26 tables with a `json`, `rows`, `enc` or `differ` option. JSON samples hold the fixture ids and an empty object, encrypted values use the source key, and the rewrite inputs are set (direct_key, dedupe_key, kind, a page's flow_id). Setup, recent and history run, and each fixture row must exist on the target. Then only json-typed columns (read from the migrations) on both sides are put in MySQL's form. Catchup must print inserted 0, updated 0, deleted 0 for every table it runs, and `--verify` must be clean. | |
 
-**The freeze step in the run order (372m; owner step, done by the deployer with his yes, as the RDS admin on Likha's RDS).** Replace `<db>` with Likha's schema. Every listing below is saved to a file before anything changes (`mysql … -e "…" > freeze-<step>.txt`); the way back uses those files.
+**The freeze step in the run order (372m; replaced by the 372n step below).** Replace `<db>` with Likha's schema. Every listing below is saved to a file before anything changes (`mysql … -e "…" > freeze-<step>.txt`); the way back uses those files.
 
 1. Stop Likha's scheduler, queues and workers, and put the site in maintenance (as before).
 2. **Save who can write, and how (required).**
@@ -994,3 +994,112 @@ MySQL checks schema privileges when a session starts or runs `USE`, so a REVOKE 
    Compare `SHOW GRANTS` for each account with its saved file afterwards; they must match line for line.
 
 **The source user's privileges: nothing new.** SELECT on the Likha schema. Its own rows in `information_schema.PROCESSLIST`, and the `ROUTINES`/`EVENTS` it can see, need no extra privilege.
+
+### Before the freeze (372n, 2026-12-14; re-review at 4ef65eff: release)
+
+| # | Change | Test |
+|---|---|---|
+| N2 | The write-access check (mark, end of catchup, activate) also refuses unless `@@global.event_scheduler` is OFF. DISABLED is accepted too: it cannot be turned on without a restart. An event in any schema runs with its definer's rights, and the admin's rights reach `likha`. | `FreezeLockTest::test_F1_F3_F5_N2_*` |
+| N5 | The JSON walkers (flow graphs, id lists, lists of objects, `jnt_batch_runs.filters.ids`) also go into objects keyed 0, 1, 2…, and keep them objects. An unchanged value is still returned byte for byte. | `RemapsTest::test_N5_*` (`{"0":{"sequence_id":5}}` and the others) |
+| N6 | The refusal points to the run order's freeze step instead of naming privileges: "…Follow the freeze step of the run order (docs/specs/372-company-data-move.result.md, the latest "freeze step"), then mark again." The reasons before it still say what was found. | `FreezeSentinelTest::test_S1_a_writable_source_*` |
+| prod | Likha's `likha_app` has `ALL PRIVILEGES ON likha.*`. The checked set now also covers what a 9-privilege revoke would leave behind: TRIGGER, EVENT, CREATE ROUTINE, ALTER ROUTINE, LOCK TABLES, CREATE TEMPORARY TABLES. SELECT and SHOW VIEW (the freeze's grant) read only and pass. | `FreezeLockTest::test_grants_that_still_write_refuse` |
+
+**Likha's production RDS (read-only, 2026-12-14).**
+- Instance and parameters:
+  - `likha-db84`, MySQL 8.4.13, custom parameter group `likha-mysql84`.
+  - `event_scheduler` ON, `partial_revokes` 0, gtid OFF_PERMISSIVE, `performance_schema` 0.
+- App user:
+  - one account row, `likha_app@%`.
+  - grants: `GRANT USAGE ON *.*` and `GRANT ALL PRIVILEGES ON likha.*`.
+  - no role, `CURRENT_ROLE()` NONE.
+  - 56 sessions open, all from the app server.
+- Schema `likha`:
+  - no routines and no events.
+  - two triggers on `macro_output`, `trg_macro_output_set_ts_date_ins` and `trg_macro_output_set_ts_date_upd`, DEFINER `admin@%`. They fire only on a write to `macro_output`, which the freeze denies, so they need no step.
+
+**The freeze step in the run order (372n; owner step, done by the deployer with his yes, as the RDS admin).** Save every listing to a file before anything changes (`mysql … -e "…" > freeze-<n>-<what>.txt`). The way back uses only those files.
+
+1. **Stop the app.** Stop Likha's scheduler, queue workers and the web app (maintenance), so no `likha_app` session opens again except the move's.
+2. **Save (required).**
+
+   ```sql
+   SELECT User, Host, account_locked FROM mysql.user;                       -- N1: who was locked before
+   SELECT FROM_USER, FROM_HOST, TO_USER, TO_HOST FROM mysql.role_edges;      -- N4: roles and who holds them
+   -- writers: the same 15 privilege columns in both filters (N4)
+   SELECT User, Host FROM mysql.user WHERE 'Y' IN (Insert_priv, Update_priv, Delete_priv, Drop_priv, Alter_priv, Create_priv, Index_priv,
+       Create_view_priv, Execute_priv, Trigger_priv, Event_priv, Create_routine_priv, Alter_routine_priv, Lock_tables_priv, Create_tmp_table_priv);
+   SELECT User, Host, Db FROM mysql.db WHERE 'likha' LIKE Db AND 'Y' IN (Insert_priv, Update_priv, Delete_priv, Drop_priv, Alter_priv, Create_priv,
+       Index_priv, Create_view_priv, Execute_priv, Trigger_priv, Event_priv, Create_routine_priv, Alter_routine_priv, Lock_tables_priv, Create_tmp_table_priv);
+   SELECT User, Host, Table_name, Table_priv FROM mysql.tables_priv WHERE Db = 'likha';
+   SELECT User, Host, Table_name, Column_name, Column_priv FROM mysql.columns_priv WHERE Db = 'likha';
+   SELECT ROUTINE_NAME, ROUTINE_TYPE, DEFINER, SECURITY_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'likha';
+   SELECT EVENT_SCHEMA, EVENT_NAME, DEFINER, STATUS FROM information_schema.EVENTS;
+   SELECT TRIGGER_NAME, EVENT_OBJECT_TABLE, DEFINER FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = 'likha';
+   SELECT @@global.event_scheduler;
+   SHOW GRANTS FOR 'likha_app'@'%';
+   SHOW CREATE USER 'likha_app'@'%';
+   ```
+
+   - A user who holds (in `role_edges`) a role with any of those privileges is a writer too.
+   - For every other writer `user@host` found (not `admin`, not `rdsadmin`), save `SHOW GRANTS FOR` and `SHOW CREATE USER` as well.
+   - Expected on Likha: `likha_app@%` with `ALL PRIVILEGES ON likha.*`, scheduler ON, no events, the two admin triggers.
+3. **Event scheduler OFF.** The parameter is dynamic in the custom group, so no reboot is needed:
+
+   ```
+   aws rds modify-db-parameter-group --db-parameter-group-name likha-mysql84 --parameters ParameterName=event_scheduler,ParameterValue=OFF,ApplyMethod=immediate
+   ```
+
+   Then `SELECT @@global.event_scheduler;` must say OFF (it can take a minute).
+   - If an instance used a default parameter group (it cannot be changed; not Likha's case), the mark stays refused while the scheduler is ON.
+     - What can be done there: disable each enabled event of every schema (`ALTER EVENT <schema>.<event> DISABLE;`) after saving `SHOW CREATE EVENT <schema>.<event>;`.
+     - The way back is `ALTER DEFINER = <saved definer> EVENT <schema>.<event> ENABLE;`. A definer other than the admin needs SET_USER_ID.
+     - Accepting a scheduler that is ON with every event disabled would be a change to the tool, for the owner to decide.
+4. **Revoke.** Everything on the schema, then read only:
+
+   ```sql
+   REVOKE ALL PRIVILEGES ON `likha`.* FROM 'likha_app'@'%';
+   GRANT SELECT, SHOW VIEW ON `likha`.* TO 'likha_app'@'%';
+   ```
+
+   Do the same for every other writer found in step 2, on its own grant level: schema, table or column.
+5. **Lock** every writer account except `likha_app` (the move reads as it), `admin` and `rdsadmin`. Skip accounts whose saved `account_locked` is Y, and skip roles (a `FROM_USER` in `role_edges`):
+
+   ```sql
+   ALTER USER '<user>'@'<host>' ACCOUNT LOCK;
+   ```
+
+   Expected on Likha: none.
+6. **Kill every session opened before the revoke.** On Likha that is the 56 `likha_app` sessions from the app server, now idle with the app stopped:
+
+   ```sql
+   SELECT CONCAT('CALL mysql.rds_kill(', ID, ');') FROM information_schema.PROCESSLIST WHERE USER = 'likha_app';  -- run each line it prints
+   SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER = 'likha_app';                                  -- 0
+   ```
+
+   Do the same for every writer account from step 2.
+7. **Triggers:** no step. The two `macro_output` triggers (DEFINER `admin@%`) fire only on a write to `macro_output`, which `likha_app` can no longer make.
+8. `php artisan company:move --from=likha --freeze-mark`. It refuses, and prints the reason, while any of these holds:
+   - a privilege of the checked set remains;
+   - a grant line it cannot read, or an active role;
+   - another `likha_app` session is open;
+   - a definer routine or an enabled event exists;
+   - the scheduler is not OFF;
+   - a probe is not denied with 1142.
+
+   Then catchup, `--verify --freeze-set` and activate as before. Catchup and activate check all of it again.
+9. **Way back, only if the move is called off** (after activation Likha's old site stays frozen):
+
+   ```sql
+   REVOKE SELECT, SHOW VIEW ON `likha`.* FROM 'likha_app'@'%';
+   -- then each line of the saved SHOW GRANTS FOR 'likha_app'@'%', verbatim, one by one (and the same for every other writer)
+   ALTER USER '<user>'@'<host>' ACCOUNT UNLOCK;   -- only the accounts step 5 locked (their saved account_locked was N)
+   ```
+
+   ```
+   aws rds modify-db-parameter-group --db-parameter-group-name likha-mysql84 --parameters ParameterName=event_scheduler,ParameterValue=ON,ApplyMethod=immediate
+   ```
+
+   - Then run `SHOW GRANTS` and `SHOW CREATE USER` for each account, and compare them with the saved files. They must match line for line.
+   - Start the app again.
+
+**The source user's privileges for the move: SELECT and SHOW VIEW on `likha`** (the freeze's grant). Nothing else is needed: its own rows in PROCESSLIST, `@@global.event_scheduler`, `SHOW GRANTS FOR CURRENT_USER()` and the probes' 1142 need no privilege.

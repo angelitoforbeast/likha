@@ -16,11 +16,12 @@ use Throwable;
  * - **write access** (deciding, MySQL), checked at `--freeze-mark` (refused while writable), at the end of a full catchup
  *   and at company:activate:
  *   - SHOW GRANTS FOR CURRENT_USER() gives none of WRITES (INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, INDEX, CREATE
- *     VIEW, EXECUTE, or ALL) on the schema: globally (less a partial revoke), on the schema, on a table or a column.
+ *     VIEW, EXECUTE, TRIGGER, EVENT, CREATE ROUTINE, ALTER ROUTINE, LOCK TABLES, CREATE TEMPORARY TABLES, or ALL) on the schema: globally (less a partial revoke), on the schema, on a table or a column.
  *     A grant line this check does not read (a role grant, an unknown form) refuses; so does an active role.
  *   - No other session of this account is open (372m F1): a schema-level REVOKE does not reach a session that is
  *     already open, so one opened before it keeps writing. The admin kills them (mysql.rds_kill).
- *   - No SQL SECURITY DEFINER routine and no enabled event in the schema (F3): they write with their definer's rights.
+ *   - No SQL SECURITY DEFINER routine and no enabled event in the schema (F3): they write with their definer's rights;
+ *     and @@global.event_scheduler is OFF (or DISABLED): an event in another schema runs with its definer's rights too.
  *   - Three probes that change nothing even when allowed (UPDATE … WHERE 1 = 0, INSERT … SELECT … WHERE 1 = 0,
  *     DELETE … WHERE 1 = 0) are each denied with 1142. Any other answer ("cannot confirm") refuses too.
  * - **tables** (secondary): per moved table max(primary key), and max(updated_at) where it is cheap (S/M, or an index
@@ -43,8 +44,12 @@ final class Freeze
     /** MySQL: "command denied to user" (no privilege for it). */
     public const DENIED = 1142;
 
-    /** The privileges that change the schema's data or what runs there (372m F4). */
-    public const WRITES = ['INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'INDEX', 'CREATE VIEW', 'EXECUTE'];
+    /**
+     * The privileges that change the schema's data or what runs there (372m F4; 372n: what ALL PRIVILEGES leaves after
+     * a 9-privilege revoke). The freeze leaves SELECT and SHOW VIEW, which read only.
+     */
+    public const WRITES = ['INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'INDEX', 'CREATE VIEW', 'EXECUTE',
+        'TRIGGER', 'EVENT', 'CREATE ROUTINE', 'ALTER ROUTINE', 'LOCK TABLES', 'CREATE TEMPORARY TABLES'];
 
     /** Tests: replaces writeAccess() (SQLite has no grants). */
     public static ?\Closure $writeAccessReader = null;
@@ -67,7 +72,7 @@ final class Freeze
     {
         $src = $ctx->source();
         if (($why = self::access($src)) !== null) {
-            throw new RuntimeException("the source user can still write to the {$ctx->co} database: $why. Revoke INSERT, UPDATE and DELETE on it first (the run order's freeze step).");
+            throw new RuntimeException("the source user can still write to the {$ctx->co} database: $why. Follow the freeze step of the run order (docs/specs/372-company-data-move.result.md, the latest \"freeze step\"), then mark again.");
         }
         $out = ['gtid' => self::gtid($src), 'locked' => true, 'tables' => []];
         foreach (Phases::all() as $table) {
@@ -123,6 +128,9 @@ final class Freeze
             if ($routines !== []) $why[] = 'SQL SECURITY DEFINER routine(s) in the schema (they write with their definer\'s rights): ' . implode(', ', $routines);
             $events = array_map(fn ($r) => $r->n, $db->select("SELECT EVENT_NAME AS n FROM information_schema.EVENTS WHERE EVENT_SCHEMA = DATABASE() AND STATUS = 'ENABLED' ORDER BY EVENT_NAME"));
             if ($events !== []) $why[] = 'enabled event(s) in the schema (disable them in the freeze step): ' . implode(', ', $events);
+            // 372n N2: an event in any schema runs as its definer (the admin's rights reach this schema): the scheduler is off
+            $sched = strtoupper((string) ($db->selectOne('SELECT @@global.event_scheduler AS e')->e ?? ''));
+            if (!in_array($sched, ['OFF', 'DISABLED'], true)) $why[] = 'the event scheduler is ' . ($sched === '' ? 'unreadable' : $sched) . ' (turn event_scheduler OFF in the freeze step)';
         } catch (QueryException $e) {
             $why[] = 'cannot confirm: information_schema failed (' . ($e->errorInfo[1] ?? $e->getCode()) . ')';
         }

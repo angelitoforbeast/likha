@@ -36,6 +36,7 @@ class FreezeLockTest extends TestCase
                 foreach ($this->answers as $needle => $a) if (str_contains($query, $needle)) return $a;
 
                 if (str_contains($query, 'CURRENT_ROLE()')) return (object) ['r' => 'NONE'];
+                if (str_contains($query, 'event_scheduler')) return (object) ['e' => 'OFF'];
 
                 return str_contains($query, 'DATABASE()') ? (object) ['d' => 'likha_db'] : null;
             }
@@ -65,7 +66,8 @@ class FreezeLockTest extends TestCase
         };
     }
 
-    private const RO = ['GRANT USAGE ON *.* TO `likha_app`@`%`', 'GRANT SELECT ON `likha_db`.* TO `likha_app`@`%`'];
+    /** The freeze's grants (372n): REVOKE ALL, then GRANT SELECT, SHOW VIEW. */
+    private const RO = ['GRANT USAGE ON *.* TO `likha_app`@`%`', 'GRANT SELECT, SHOW VIEW ON `likha_db`.* TO `likha_app`@`%`'];
 
     public function test_a_read_only_user_whose_probes_are_denied_passes_and_the_probes_change_nothing(): void
     {
@@ -83,7 +85,9 @@ class FreezeLockTest extends TestCase
     {
         $cases = [
             'the app grant' => [['GRANT SELECT, INSERT, UPDATE, DELETE ON `likha_db`.* TO `likha_app`@`%`'], 'INSERT, UPDATE, DELETE on `likha_db`.*'],
-            'ALL on the schema' => [['GRANT ALL PRIVILEGES ON `likha_db`.* TO `likha_app`@`%`'], 'INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, INDEX, CREATE VIEW, EXECUTE on `likha_db`.*'],
+            'ALL on the schema (Likha production)' => [['GRANT ALL PRIVILEGES ON `likha_db`.* TO `likha_app`@`%`'], implode(', ', Freeze::WRITES) . ' on `likha_db`.*'],
+            '372n: what ALL leaves after a 9-privilege revoke' => [['GRANT SELECT, REFERENCES, SHOW VIEW, TRIGGER, EVENT, CREATE ROUTINE, ALTER ROUTINE, LOCK TABLES, CREATE TEMPORARY TABLES ON `likha_db`.* TO `likha_app`@`%`'],
+                'TRIGGER, EVENT, CREATE ROUTINE, ALTER ROUTINE, LOCK TABLES, CREATE TEMPORARY TABLES on `likha_db`.*'],
             'F4: DDL and EXECUTE' => [['GRANT SELECT, DROP, ALTER, CREATE, INDEX, CREATE VIEW, EXECUTE ON `likha_db`.* TO `likha_app`@`%`'], 'DROP, ALTER, CREATE, INDEX, CREATE VIEW, EXECUTE on `likha_db`.*'],
             'a global grant' => [['GRANT SELECT, INSERT ON *.* TO `likha_app`@`%`'], 'INSERT on *.*'],
             'a wildcard schema' => [['GRANT UPDATE ON `likha%`.* TO `likha_app`@`%`'], 'UPDATE on `likha%`.*'],
@@ -103,7 +107,7 @@ class FreezeLockTest extends TestCase
         $this->assertSame(['INSERT on `likha_db`.*'], Freeze::grantWrites(['GRANT INSERT ON `likha_db`.* TO `u`@`%`'], 'likhaXdb'));
     }
 
-    public function test_F1_F3_F5_other_sessions_definer_routines_events_unread_grants_and_an_active_role_refuse(): void
+    public function test_F1_F3_F5_N2_other_sessions_definer_routines_events_unread_grants_and_an_active_role_refuse(): void
     {
         $db = $this->mysql(self::RO, lists: ['PROCESSLIST' => [(object) ['id' => 41, 'host' => '10.0.1.7:50112', 'command' => 'Sleep'], (object) ['id' => 57, 'host' => '10.0.1.8:41200', 'command' => 'Query']]]);
         $this->assertSame('2 other session(s) of this account are open (opened before the REVOKE they keep writing; kill them with mysql.rds_kill): '
@@ -116,6 +120,10 @@ class FreezeLockTest extends TestCase
             Freeze::writeAccess($this->mysql(self::RO, lists: ['information_schema.ROUTINES' => [(object) ['n' => 'close_day']]])));
         $this->assertSame('enabled event(s) in the schema (disable them in the freeze step): nightly_rollup',
             Freeze::writeAccess($this->mysql(self::RO, lists: ['information_schema.EVENTS' => [(object) ['n' => 'nightly_rollup']]])));
+        // N2: the event scheduler is on (an event in another schema runs as its definer)
+        $this->assertSame('the event scheduler is ON (turn event_scheduler OFF in the freeze step)',
+            Freeze::writeAccess($this->mysql(self::RO, select: ['event_scheduler' => (object) ['e' => 'ON']])));
+        $this->assertNull(Freeze::writeAccess($this->mysql(self::RO, select: ['event_scheduler' => (object) ['e' => 'DISABLED']])));
         $this->assertSame('cannot confirm: a grant line this check does not read: GRANT `writer_role`@`%` TO `likha_app`@`%`',
             Freeze::writeAccess($this->mysql([...self::RO, 'GRANT `writer_role`@`%` TO `likha_app`@`%`'])));
         $this->assertSame('cannot confirm: a role is active (`writer_role`@`%`); its grants are not read here',

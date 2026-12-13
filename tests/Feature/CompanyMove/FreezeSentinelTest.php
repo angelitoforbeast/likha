@@ -126,7 +126,7 @@ class FreezeSentinelTest extends MoveTestCase
         };
         [$code, $out] = $this->run_(['--freeze-mark' => true]);
         $this->assertSame(1, $code, $out);
-        $this->assertStringContainsString('Refused: the source user can still write to the likha database: INSERT, UPDATE, DELETE on `likha`.*. Revoke INSERT, UPDATE and DELETE on it first', $out);
+        $this->assertStringContainsString('Refused: the source user can still write to the likha database: INSERT, UPDATE, DELETE on `likha`.*. Follow the freeze step of the run order', $out);
         $this->assertNull(DB::table('app_settings')->where('key', 'company_move.likha.frozen_at')->value('value'), 'no mark');
 
         $why = null; // the admin revoked them
