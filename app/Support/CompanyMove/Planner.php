@@ -207,7 +207,10 @@ class Planner
         [, , $ids, $o] = Catalog::get($table);
         $col = $o['keep_moved'];
         $ref = $ids[$col];
-        $exists = $ctx->source()->table($ref)->whereIn('id', array_keys($unmoved))->pluck('id')->map(fn ($v) => (int) $v)->flip();
+        $exists = collect();
+        foreach (array_chunk(array_keys($unmoved), Copier::IN_CHUNK) as $chunk) { // 372p: IN lists of at most 1,000 ids
+            $exists = $exists->union($ctx->source()->table($ref)->whereIn('id', $chunk)->pluck('id')->map(fn ($v) => (int) $v)->flip());
+        }
         $shared = $orphan = 0;
         foreach ($unmoved as $id => $n) $exists->has($id) ? $shared += $n : $orphan += $n;
         $what = $ref === 'br_agents' ? 'agent' : $ref . ' row';

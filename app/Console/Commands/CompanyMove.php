@@ -79,7 +79,15 @@ class CompanyMove extends Command
         }
 
         if ($this->option('plan')) return $this->plan($ctx);
-        if ($this->option('verify')) return $this->verify($ctx, $only);
+        if ($this->option('verify')) {
+            // 372p: verify takes the company lock like every run but a history worker; it reads tables a worker still writes
+            if (!$ctx->lock()) return $this->lockRefused($ctx);
+            try {
+                return $this->verify($ctx, $only);
+            } finally {
+                $ctx->unlock();
+            }
+        }
 
         $phase = (string) $this->option('phase');
         if (!$this->option('stop') && !$this->option('freeze-mark') && !in_array($phase, Phases::NAMES, true)) {
@@ -135,8 +143,9 @@ class CompanyMove extends Command
             return self::FAILURE;
         }
         if ($this->option('stop')) {
-            (new Copier($ctx))->writer()->setting($ctx->stopKey(), '1');
-            $this->info('Asked the running copy to stop after its current batch.');
+            // 372p: a time, not a flag: every run started before it stops; a run started later neither obeys nor clears it
+            (new Copier($ctx))->writer()->setting($ctx->stopKey(), now()->format(Context::STOP_FORMAT));
+            $this->info('Asked every running copy (all history workers) to stop after its current batch.');
 
             return self::SUCCESS;
         }
@@ -158,16 +167,21 @@ class CompanyMove extends Command
 
             return self::SUCCESS;
         }
-        if (!$ctx->lock()) {
-            $this->error("Refused: another company:move run for {$ctx->co} is running (lock company_move.{$ctx->co} on the target).");
-
-            return self::FAILURE;
-        }
+        // 372p: history with --table is a worker: a lock per table, refused while the company lock is in use; every other
+        // run takes the company lock and is refused while any worker's table lock is in use
+        if (!$ctx->lock($phase === 'history' && $only !== [] ? $only : [])) return $this->lockRefused($ctx);
         try {
             return $this->checkAndRun($ctx, $phase, $only);
         } finally {
             $ctx->unlock();
         }
+    }
+
+    private function lockRefused(Context $ctx): int
+    {
+        $this->error("Refused: another company:move run for {$ctx->co} is running (lock {$ctx->busyLock} on the target).");
+
+        return self::FAILURE;
     }
 
     private function checkAndRun(Context $ctx, string $phase, array $only): int
@@ -202,7 +216,9 @@ class CompanyMove extends Command
     {
         $copier = new Copier($ctx);
         $writer = $copier->writer();
-        $writer->setting($ctx->stopKey(), '0');
+        // 372p: no reset of the stop flag here (a worker started after a --stop would cancel it for the others): a run obeys
+        // only a stop written after its own start (Context::stopRequested)
+        if ($this->output->isVerbose()) $copier->reporter = fn (string $line) => $this->line($line);
         $live = in_array($phase, ['history', 'resync', 'catchup'], true);
         $copier->live($live, (int) $this->option('max-rows-per-second'));
         $copier->liveTarget = $live && !$this->option('target-is-copy'); // history, catchup, resync on the live target: batches of 1,000

@@ -7,6 +7,7 @@ use App\Support\CompanyMove\Reservation;
 use App\Support\CompanyMove\Writer;
 use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -88,17 +89,32 @@ class MysqlSessionTest extends TestCase
     {
         config(['company.default' => 'incepxion']);
         $ctx = new Context('likha');
-        (fn () => $this->locked = true)->call($ctx);
+        (function () {
+            $this->locked = true;
+            $this->lockNames = ['company_move.likha'];
+            $this->otherLocks = ['company_move.likha.t.chatbot_events', 'company_move.likha.t.chatbot_replies'];
+        })->call($ctx);
         $db = $this->fake();
         $db->answers = [(object) ['o' => 41, 'c' => 41]];
         $ctx->keepLock($db);
         $this->assertSame(['SELECT IS_USED_LOCK(?) AS o, CONNECTION_ID() AS c'], $db->log);
 
-        // a reconnect: the new session does not hold it, nobody does: taken again
+        // a reconnect: the new session does not hold it, nobody does: taken again, then the table locks checked (372p)
         $db = $this->fake();
-        $db->answers = [(object) ['o' => null, 'c' => 52], (object) ['v' => 1]];
+        $db->answers = [(object) ['o' => null, 'c' => 52], (object) ['v' => 1], (object) ['v' => '']];
         $ctx->keepLock($db);
         $this->assertSame('SELECT GET_LOCK(?, 0) AS v', $db->log[1]);
+        $this->assertSame("SELECT CONCAT_WS(',', IF(IS_FREE_LOCK(?) = 1, NULL, ?), IF(IS_FREE_LOCK(?) = 1, NULL, ?)) AS v", $db->log[2]);
+
+        // taken again, but a history worker took its table lock in the gap: the run stops
+        $db = $this->fake();
+        $db->answers = [(object) ['o' => null, 'c' => 52], (object) ['v' => 1], (object) ['v' => 'company_move.likha.t.chatbot_replies']];
+        try {
+            $ctx->keepLock($db);
+            $this->fail('not stopped');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Stopped: the run lock was lost (target reconnect) and another company:move run took company_move.likha.t.chatbot_replies meanwhile.', $e->getMessage());
+        }
 
         // another session holds it: the run stops
         $db = $this->fake();
@@ -107,6 +123,44 @@ class MysqlSessionTest extends TestCase
         $ctx->keepLock($db);
     }
 
+    public function test_372p_a_history_worker_takes_its_table_locks_then_checks_the_company_lock_and_checks_every_lock_per_batch(): void
+    {
+        config(['company.default' => 'incepxion']);
+        $ctx = new Context('likha');
+        $db = $this->fake();
+        $db->answers = [(object) ['v' => 1], (object) ['v' => 1], (object) ['v' => '']];
+        DB::shouldReceive('connection')->andReturn($db);
+        $this->assertTrue($ctx->lock(['chatbot_replies', 'chatbot_events']));
+        $this->assertSame(['SELECT GET_LOCK(?, 0) AS v', 'SELECT GET_LOCK(?, 0) AS v', "SELECT CONCAT_WS(',', IF(IS_FREE_LOCK(?) = 1, NULL, ?)) AS v"], $db->log);
+
+        // per batch: both table locks are checked
+        $db->log = [];
+        $db->answers = [(object) ['o' => 7, 'c' => 7], (object) ['o' => 7, 'c' => 7]];
+        $ctx->keepLock($db);
+        $this->assertSame(['SELECT IS_USED_LOCK(?) AS o, CONNECTION_ID() AS c', 'SELECT IS_USED_LOCK(?) AS o, CONNECTION_ID() AS c'], $db->log);
+
+        // the company lock in use: refused, and both table locks released again
+        $other = new Context('likha');
+        $db->log = [];
+        $db->answers = [(object) ['v' => 1], (object) ['v' => 1], (object) ['v' => 'company_move.likha']];
+        $this->assertFalse($other->lock(['chatbot_replies', 'chatbot_events']));
+        $this->assertSame('company_move.likha', $other->busyLock);
+        $this->assertSame(['SELECT RELEASE_LOCK(?) AS v', 'SELECT RELEASE_LOCK(?) AS v'], array_slice($db->log, 3));
+    }
+
+    public function test_372p_the_company_lock_checks_every_table_lock_in_one_query(): void
+    {
+        config(['company.default' => 'incepxion']);
+        $ctx = new Context('likha');
+        $db = $this->fake();
+        $db->answers = [(object) ['v' => 1], (object) ['v' => '']];
+        DB::shouldReceive('connection')->andReturn($db);
+        $this->assertTrue($ctx->lock());
+        $this->assertCount(2, $db->log);
+        $this->assertSame(count(\App\Support\CompanyMove\Catalog::tables()), substr_count($db->log[1], 'IS_FREE_LOCK(?)'));
+        $this->assertSame('company_move.likha.t.chatbot_events', $ctx->lockName('chatbot_events'));
+        $this->assertLessThanOrEqual(64, strlen($ctx->lockName(str_repeat('x', 60))));
+    }
     public function test_13_the_retry_after_a_lost_connection_gets_the_settings_too(): void
     {
         $db = $this->fake();

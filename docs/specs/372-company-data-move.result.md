@@ -1119,3 +1119,59 @@ A copy made before this fix has those tables' moved rows with `host_scope` NULL:
   ```
 
   This is on the copy only; production has no moved rows yet.
+
+### History speed (372p, 2026-12-14)
+
+A rehearsal history run (`--phase=history --target-is-copy --hold-encrypted`, no throttle) copied `chatbot_replies` at about
+433 rows/s: more than a day for 11.9M `chatbot_replies` and 47.5M `chatbot_events` rows. The source session sat idle; the
+target session was busy on one core, mostly on the existence check `select id from chatbot_replies where id in (<5,000 ids>)`
+(1 to 4 s). EXPLAIN on the rehearsal target: an IN list of 5,000 or 10,000 ids raises warning 3170
+(`range_optimizer_max_mem_size`, 8 MB), and MySQL then scans the whole `chatbot_replies_sent_at_index` (about 67M entries,
+about 10.4 s per batch); `BETWEEN min AND max` is a PRIMARY range (0.001 to 0.004 s); lists of 2,500 ids or fewer stayed
+under the limit (0.006 s at 1,000, 0.015 s at 2,500).
+
+| # | Change | Test |
+|---|---|---|
+| 1 | `Copier::prepare`: the existence check is `whereBetween(pk, [min, max])->pluck(pk)` of the batch's moved ids (ints), not `whereIn(pk, <every id>)`. Callers only use `has()`, so extra ids inside the span do no harm; the moved range holds moved rows only, so the span reads at most the source rows of the same span. The check stays (recent, catchup, resync and a reset range need it). | `HistorySpeedTest::test_the_existence_check_on_the_target_is_a_range_with_at_most_two_bindings` (DB::listen: every check has 2 bindings, `between`), `test_a_resumed_run_with_moved_ids_already_inside_the_batch_span_inserts_only_the_missing_rows`, `test_a_recent_scan_table_with_gaps_in_its_ids_still_adds_only_the_missing_rows` |
+| 2 | Timing per batch in `copyRows`: read (source), prepare (map and existence check), insert (the batch transaction) and sleep (the throttle's pause). The table line always ends with the totals `read_s, prepare_s, insert_s, sleep_s`; with `-v` one line per batch: `<table> batch <n>: rows, written, read, prepare, insert, sleep` (counts and seconds only: no id, value or SQL). | `test_each_batch_is_timed_verbose_per_batch_and_per_table_always_without_values` |
+| 3 | Parallel history workers, one process per table. `--phase=history --table=…` takes a lock per table, `company_move.<co>.t.<table>` (names over 64 characters end in a hash), then refuses while the company lock is in use. Every other run (history without `--table`, setup, recent, catchup, resync, and now `--verify`) takes the company lock, then refuses while any table lock is in use (MySQL: one `IS_FREE_LOCK` query over every Catalog table). Each run takes its own lock(s) before it checks the other side, so of two racing runs at least one sees the other; a refused run releases what it took. The refusal names the lock in use. `keepLock()` (per batch) checks every name it holds; after a reconnect it takes them again when free and then checks the other side again. The SQLite path (tests) does the same in-process. | `test_two_table_workers_on_different_tables_both_get_their_locks_and_the_same_table_twice_is_refused`, `test_a_table_worker_runs_beside_another_and_every_other_run_is_refused_while_a_table_lock_is_held` (history, catchup, verify, resync refused), `MysqlSessionTest::test_372p_*` and the updated `test_the_run_lock_is_checked_per_batch_and_taken_again_after_a_reconnect` |
+| 3 | Stop flag: `--stop` writes the time (`Y-m-d H:i:s.u`) to `company_move.<co>.stop`; a run stops only when that time is later than its own start. The reset to `'0'` at the start of a run is gone (a worker started after a `--stop` would have cancelled it for the others). Old values `'0'`/`'1'` ask nothing. | `test_stop_stops_both_workers_and_a_worker_started_after_it_is_not_stopped`; `PhasesTest::test_history_is_throttled_*` writes a time now |
+| 3 | The first progress row of a table (`Copier::start`) is written through `retrying()` (lock-wait backoff), like a batch. | `test_the_progress_row_of_a_first_touch_is_written_through_the_lock_wait_retry` |
+| 3 | Found by the two-worker test: in `copyRows` the batch closure got the progress by value (an arrow function), so `rows`, `skipped`, `kept` and `secs` were saved per batch, not summed, and the last save wrote `rows 0, secs 0`. The rows per second that the timing estimate reads from the progress rows were wrong. The batch now builds its progress on a copy and the run takes it over after the commit (a retried batch starts again from the committed progress). | `test_progress_and_verify_are_clean_after_two_interleaved_workers_finish` (progress `rows` = the table's rows, `done`, then a full history and `--verify` clean) |
+
+**IN lists in the move code (coordinator's addition).** Every `whereIn`/`whereNotIn` in `app/Support/CompanyMove` and the `company:*` commands whose list grows with a batch or window:
+
+| Site | List | Now |
+|---|---|---|
+| `Copier::prepare` | every moved id of the batch (5,000) | range (change 1) |
+| `Copier::userRows` | the users batch's ids | chunks of 1,000 (`Copier::IN_CHUNK`) |
+| `OrderRows::for` (macro_output batch: target `macro_output`, target and source `macro_output_pages`) | the batch's order ids (5,000) | chunks of 1,000 |
+| `Planner::unmovedLine` | agent ids left out | chunks of 1,000 |
+| `CompanyOwnTags` order walks (`walkOrders`, the order-name scan; `company:tag-own`) | `ORDER_BATCH` = 2,000 order ids | chunks of 1,000 (`IN_CHUNK`) |
+| `Copier::resync` (full target rows), `Copier::expected` and `Planner` skip_on, `Writer::delete`, `AssignedPages` (three), `Verifier::companyRows`, `Planner` e-mails, `CompanyOwnTags` users | already chunks of 500 (users: `BATCH` 200) | unchanged |
+| `Copier::recentFilter` `in` | the fixed status list (`active`, `paused`) | unchanged |
+| catchup and verify windows, `Checksums`, `Maps`, `uniqueHolder`, resync id windows | ranges or whole small tables, no IN list | unchanged |
+
+Test: `test_a_history_batch_of_2500_orders_sends_no_read_with_more_than_1000_ids` (batch 2,500; every non-insert query on both connections has at most 1,000 bindings; failed on `OrderRows` before).
+
+**Runbook: history with 2 workers (replaces step 13's single history run on the live target).**
+- `--max-rows-per-second=N` applies per process. With 2 workers the target gets up to 2 × N: give each worker N ÷ 2 of the rate that keeps the live slow query log quiet.
+- Worker A, the biggest table:
+
+  ```
+  php artisan company:move --from=likha --phase=history --table=chatbot_events --confirm-live=<token> --max-rows-per-second=<N/2>
+  ```
+
+- Worker B, every other history table (a few seconds after A has printed its first line: both write their first progress rows at the start). The list:
+
+  ```
+  php artisan tinker --execute="echo implode(' ', array_map(fn (\$t) => '--table=' . \$t, array_values(array_diff(App\Support\CompanyMove\Phases::all(), App\Support\CompanyMove\Phases::setup(), ['chatbot_events']))));"
+  php artisan company:move --from=likha --phase=history <that list> --confirm-live=<token> --max-rows-per-second=<N/2>
+  ```
+
+- A history run without `--table` (and catchup, resync, verify) is refused while a worker runs; that is the lock, not an error.
+- `--stop` stops both workers after their current batch; rerun each worker's own command to resume. A worker started after a `--stop` is not stopped by it.
+- With `-v` each worker prints one line per batch (read, prepare, insert, sleep seconds): use it on the next rehearsal to see where the time goes.
+- When both are done: `--phase=history` once without `--table` (it finds nothing left), then the last resync and the full `--verify` as in step 13.
+
+Tests (Herd PHP 8.4, sqlite): `php artisan test tests/Feature/CompanyMove` 127 passed (115 before + 10 `HistorySpeedTest` + 2 `MysqlSessionTest`), `tests/Feature/Company/378` 54 passed.
