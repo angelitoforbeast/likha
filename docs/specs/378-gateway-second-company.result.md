@@ -15,6 +15,9 @@ Rounds:
   the webhooks.
 - **4. The Botcake chat-block repoint.** A command points each Likha page's "Chat to site" card at incepxion.pro and
   keeps each page's On/Off.
+- **5. The reviewer's fixes at `8bb637a2`.** Adopt refuses any name of another company, both commands touch only this
+  app's pages and stop on a 429 or a published-flag change, the site read actor list is per company, and
+  `company:check` fails on a shared site secret.
 
 ## Changes
 
@@ -112,7 +115,7 @@ address. No code change was needed. See the ops note below for the one-address m
   secret, stored only after the gateway's 2xx, and a token_status update.
 - `--dry-run` lists `<page> [<gateway>]: <current host> -> <target host>` and writes nothing.
 - It sleeps between pages. A failing page prints `failed (<reason>)` and the others go on.
-- It reports `<co>: N ok, N mismatch, N already, N failed.` and exits with code 1 when any page failed or
+- It reports `<co>: N ok, N mismatch, N already, N failed.` (round 5: `..., N skipped, N failed.`) and exits with code 1 when any page failed or
   mismatched. It is safe to rerun.
 - At the default 500 ms sleep, 109 Likha pages take about 1-2 minutes.
 
@@ -151,6 +154,52 @@ address. No code change was needed. See the ops note below for the one-address m
 - A page costs up to 5 Botcake calls (read, published, write, read back, published) at the per-page rate, plus the
   sleep.
 
+### Round 5 (the reviewer's fixes at `8bb637a2`)
+
+**1. Adopt** (`app/Services/Chatbot/PageTransfers.php:92-101`)
+- The shared channel exemption is dropped. Any name tagged to another company answers 409 `name_taken`, so Likha's
+  adopt can no longer overwrite the other company's page_id, provider, gateway token and transfer rows, and `connect()`
+  never runs on that page.
+- An untagged name that already has rows (`PageSettings::pageQuery($page)->exists()`) answers 409 too. Only a name with
+  no rows at all is tagged with the signer.
+- One company: unchanged. The check is skipped, as before (`AdoptOneCompanyTest` still sees no company row).
+
+**2. `forbeast:repoint-webhooks`** (`app/Console/Commands/ForbeastRepointWebhooks.php`)
+- A page with a `transfer.hold` row prints `skipped (transfer hold)` and is not called at all.
+- After the read, a webhook that is set and whose host is not one of this app's (`Company::siteHosts()` or the target)
+  prints `skipped (webhook at <host>)` and is left alone. A null webhook is repointed.
+- The summary is now `<co>: N ok, N mismatch, N already, N skipped, N failed.`
+
+**3. `botcake:repoint-chat`** (`app/Console/Commands/BotcakeRepointChat.php`)
+- When the first `GET /default_reply` fails (published flag unknown), the page prints `failed (could not read whether
+  the Default Reply is published: ...)` and is not written.
+- The published flag is read back right after the write. The first page whose flag changed (or can't be read back)
+  prints its mismatch, and then the whole run stops with `Stopped: Botcake's published flag changed at <page>. Resume
+  with: --page="..."` (the pages not yet done). Exit 1.
+
+**4. Site read actor list per company** (`app/Services/SiteRead/SiteReadActors.php:23-47`,
+`app/Http/Middleware/SiteReadGuard.php:63-72, 87-92`)
+- The key is **`site_read.actors`**. With two or more active companies it is read per company:
+  `company.<co>.site_read.actors` of the signing company, after the signature check (before the nonce), as step 3 was.
+  - The server's default company keeps the plain `site_read.actors` until its company row exists (as `CompanySetting`
+    does in 368).
+  - Any other company reads only its own row. No row means its reads are off (404 `not_enabled`), never another
+    company's list. A malformed row makes only that company's reads 503 `unavailable`.
+- One company: the same row and the same query at step 3, as before.
+
+**Minors**
+- `company:check` (`app/Console/Commands/CompanyCheck.php`): with two or more active companies, each linked gateway's
+  site secret of each company must differ from every other company's. A shared one is an error, exit 1:
+  `Two active companies share a site secret: <co> (<gateway>) and <co> (<gateway>). Each company needs its own.` No
+  secret is printed. One company: nothing is read.
+- Both commands: `--sleep-ms` has a floor of 200 (`app/Console/Concerns/RepointRun.php`). An HTTP 429 stops the run:
+  - forbeast: any gateway response of the page that is 429 (the HTTP client's `ResponseReceived` event, listened to
+    for this run only);
+  - Botcake: a call that still answers 429 after `BotcakeClient`'s own retries.
+  - It prints `Stopped: <gateway|Botcake> answered 429 (too many requests) at <page>. Resume with: --page="<page>"
+    ...`, listing that page and every page not yet done. Exit 1.
+- `tests/Feature/Company/368c/S2/SiteReadCompanyTest.php`: the two statements that shared one line are split.
+
 ## Tests
 
 ### New tests that fail before the change and pass after
@@ -182,17 +231,42 @@ All of them are in `tests/Feature/Company/378/`.
   - An Off page stays Off: no publish call, no `chatbot.active` row, still unpublished in Botcake.
   - `--page` only reads and writes the named pages, by name and by ID with `--dry-run`; another company's page fails.
   - A write that does not read back, and a write that unpublished the page, are mismatches.
+- **Round 5:** 19 tests fail before the fixes (each fix was committed after its tests, which failed on the code before).
+  - `AdoptAndValuesSecondCompanyTest`, 2: a shared channel name of another company is 409 with nothing written; an
+    untagged name with rows is 409 and not tagged.
+  - `RepointWebhooksTest`, 9: another site's webhook and a held page are skipped (a null webhook is repointed); a 429
+    stops the run with the resume list; the 200 ms floor. The 6 earlier tests fail before only on the summary, which
+    now has the skipped count.
+  - `RepointChatTest`, 4: a page whose published flag can't be read is failed and not written; a published change
+    stops the run and names the page, with the next page untouched; a 429 stops the run with the resume list; the
+    200 ms floor. The block-mismatch test was rewritten so it no longer includes a published change.
+  - `SiteReadSecondCompanyTest`, 1: Likha's own row allows only its actors, Incepxion's plain row only its own;
+    without its row Likha's reads are off; a malformed Likha row affects only Likha.
+  - `CompanyCheckSecretsTest`, 1 of 2: a shared site secret (Incepxion's incepxionbot = Likha's forbeast) fails.
 
 ### Existing tests changed (two-company cases only; the one-company tests are unchanged)
 
 - `tests/Feature/Company/368d/B/SiteReadNamesCompanyTest.php` b7 #1, #2: Incepxion's reads are signed with its own
   secret at its own address. New assertions check that Likha's secret naming Incepxion is 404 `company`.
 - `tests/Feature/Company/368c/S2/SiteReadCompanyTest.php` #26: the same rule.
+- Round 5: in both files above, the second company (incepxion, not the default there) gets its own
+  `company.incepxion.site_read.actors` row, because its reads no longer use the default company's list.
 - `tests/Feature/Company/368e/M/Review2MinorsTest.php`: the cherry-picked clock fix.
 
 ### Runs
 
-**Round 4 at `cea430c1` (final code)**
+**Round 5 at `76cef6b7` (final code)**
+- `tests/Feature/Company` (the whole folder): 911 tests OK, 1 skipped.
+- Full suite (`likha-prun.sh`, 12 jobs): 10156 tests, 13 failures, 0 errors, 28 skipped.
+  - 3 are the known base failures: ExampleTest, ItemTableFitScriptTest, SharedPagesBasePinTest `/owner/private`.
+  - 10 fail under parallel load only, in 5 files that all pass on their own:
+    - `Company/368c/S4/AdPagesUploadTest` (5; 16 OK alone, and it passed in the Company folder run);
+    - `Jnt/JntLabelsAheadTest` (2; 20 OK);
+    - `Chatblast/SequencePoolThroughputTest` (1; 18 OK);
+    - `MetaAds/AdsUploadVideoColumnsTest` (1; 19 OK);
+    - `NightRun/AstraReplayCommandTest` (1; 19 OK).
+
+**Round 4 at `cea430c1` (round 4 code)**
 - `tests/Feature/Company/378/RepointChatTest.php`: 5 OK.
 - `tests/Feature/Company` (the whole folder): 899 tests OK, 1 skipped.
 - Full suite (`likha-prun.sh`, 12 jobs): 10144 tests, 6 failures, 0 errors, 28 skipped.
@@ -220,12 +294,22 @@ All of them are in `tests/Feature/Company/378/`.
 1. Run `company:import-env` for Likha. Likha's own site key and secret rows must be on the Incepxion server:
    `company.likha.config.services.forbeast_site.*` and `services.incepxionbot.site_*`. Without them every signed call
    for Likha answers 401.
+   - Then run `company:check`. It now fails when two active companies share a site secret.
+   - Add Likha's site read actor list as `company.likha.site_read.actors` (the value of `site_read.actors` on the Likha
+     server). Without it, Likha's signed reads are off (404 `not_enabled`). Incepxion keeps its plain
+     `site_read.actors`. This key belongs on the 372 move list.
 2. Set `company.likha.url` to `https://incepxion.pro` (an app_settings row).
 3. In Forbeast, change the site row of `likha` to https://incepxion.pro, with the same site secret. Forbeast's
    outbound calls for Likha (transfers, reads) go there.
-4. Run `forbeast:repoint-webhooks --company=likha --dry-run`. Expect 109 gateway pages. Then repoint, either one
-   page at a time (`--page=<name or id>`) or all at once without `--page`. Rerun it for any `failed` or `mismatch`
-   pages.
+4. Run `forbeast:repoint-webhooks --company=likha --dry-run`. Expect 109 gateway pages. Check any `skipped (webhook
+   at <host>)` (another site's webhook, left alone) and `skipped (transfer hold)` (a page in a transfer, not touched).
+   - **What a repoint does to a page.** It is `ForbeastPageSetup::connect()`, the same as Save/Test:
+     - it makes a new webhook secret and sends it with the new URL;
+     - it rewrites the page's scopes, apps, comment status, Facebook name and token_status.
+   - Events that arrive between the gateway's PUT and the moment the new secret is saved can fail their signature
+     check. So repoint one page first (`--page=<name or id>`), check that its events arrive, then run the rest.
+   - Rerun it for any `failed` or `mismatch` pages; pages already pointed are skipped.
+   - A 429 from the gateway stops the run. Wait, then rerun with the printed `--page=...` list.
 5. Likha's Meta Ads app: add incepxion.pro as the App Domain and add
    `https://incepxion.pro/ads_manager/meta/callback` as a valid OAuth redirect URI. `Connections::redirectUri()` now
    builds it at incepxion.pro.
@@ -238,6 +322,9 @@ All of them are in `tests/Feature/Company/378/`.
      the page's Default Reply is still published (On) or unpublished (Off) as before. A `mismatch (Botcake published
      changed ...)` means Botcake's write moved the published flag: stop there and tell the owner.
    - Then run it without `--page`. Rerun it for any `failed` or `mismatch` pages; pages already pointed are skipped.
+   - The run stops on its own at the first page whose published flag changed (it names the page; fix that page in
+     Botcake before going on) and on a 429 from Botcake. Both print the `--page=...` list to resume with. A page whose
+     published flag can't be read first is `failed` and not written.
    - Do not use `botcake:chat-setup` for this. It publishes the Default Reply and sets `chatbot.active` = 1, so a
      named page that is Off would be turned On, and `--all` covers every company's pages.
    - The nightly Botcake check reports a page as "elsewhere: likhaaitech.com" until it is rewritten.
@@ -249,3 +336,12 @@ All of them are in `tests/Feature/Company/378/`.
 - Whether `POST /default_reply/content` keeps `is_published` was not tried against the real Botcake; the
   command checks it per page and reports a change as a mismatch (ops note 6), but it does not restore it.
 - Saved full links to likhaaitech.com (ops note 7).
+- **Follow-up (left alone in 378 by ruling): signature replay on page calls.** The page-transfer calls signed with the
+  site secret (`GatewaySiteController`) sign `ts.body`, so a signed GET covers only `ts.`. There is no nonce, so a
+  captured request (any path, the same company's secret) can be replayed within the 5-minute skew. The site reads
+  (`SiteReadGuard`) already sign the method, path, query and actor and keep a one-time nonce; the page calls could do
+  the same. This was there before 378 and needs a Forbeast change too.
+- **Found in round 5, not changed:** `PageTransfers` values (`:290-296`) creates a page by name for an unknown page id
+  with only the page-id clash check, the same check adopt had. With two companies, a Likha-signed values call naming an
+  untagged page, or a page of another company that has no Botcake page id, writes values onto it. The adopt rule could
+  be applied there too; that needs a go.
