@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\DB;
  * Spec 368 (S-368.D): the app_settings keys whose values differ per company. The company's value lives in
  * `company.<co>.<key>` and wins over the plain `<key>`.
  *
- * - readKey(): the row to read: `company.<co>.<key>` when that row exists, else the plain key.
+ * - readKey(): the row to read: `company.<co>.<key>` when that row exists, else the plain key. A company with the row
+ *   `company.<co>.settings.own_only` (spec 372: moved in from its own server) never falls back to the plain key.
  * - writeKey(): the row to write: `company.<co>.<key>` for a company other than the server's default. The default company
  *   keeps writing the plain key (unless its company row already exists), so a server with one company writes exactly the
  *   rows it wrote before, and a rollback reads the latest value.
@@ -60,8 +61,20 @@ final class CompanySetting
         $co ??= Company::current();
         if ($co === Company::default() && Company::single()) return $key;
         $ck = self::companyKey($key, $co);
+        if (self::exists($ck)) return $ck;
 
-        return self::exists($ck) ? $ck : $key;
+        // Spec 372 (Q2): a company moved in from its own server reads only its own rows; without one, the code's default,
+        // as on its own server (never the plain key, which is the server company's value)
+        return $co !== Company::default() && self::exists(self::ownOnlyKey($co)) ? $ck : $key;
+    }
+
+    /**
+     * Spec 372 (Q2): the row (value 1) that stops readKey() falling back to the plain key for company $co. The data move
+     * writes it for the company it moves in; the server's own company never reads it.
+     */
+    public static function ownOnlyKey(string $co): string
+    {
+        return 'company.' . $co . '.settings.own_only';
     }
 
     public static function writeKey(string $key, ?string $co = null): string

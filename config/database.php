@@ -31,6 +31,22 @@ return [
 
     'connections' => [
 
+        // Spec 372: the database of the company being moved, read only by `company:move` (a SELECT-only user).
+        'source' => [
+            'driver' => env('SOURCE_DB_CONNECTION', 'mysql'),
+            'host' => env('SOURCE_DB_HOST', '127.0.0.1'),
+            'port' => env('SOURCE_DB_PORT', '3306'),
+            'database' => env('SOURCE_DB_DATABASE', ''),
+            'username' => env('SOURCE_DB_USERNAME', ''),
+            'password' => env('SOURCE_DB_PASSWORD', ''),
+            'charset' => env('DB_CHARSET', 'utf8mb4'),
+            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+        ],
+
         'sqlite' => [
             'driver' => 'sqlite',
             'url' => env('DB_URL'),

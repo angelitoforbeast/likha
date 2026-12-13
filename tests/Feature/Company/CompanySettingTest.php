@@ -57,6 +57,32 @@ class CompanySettingTest extends CompanyTestCase
         $this->assertSame('05:30', AppSetting::get('hold_snapshot_time'));
     }
 
+    /**
+     * Spec 372 (Q2, 2026-12-13): a company with the own-only row (moved in from its own server) reads its own row or, with
+     * none, the code's default, never the server company's plain value. The server's own company and a one-company
+     * server read exactly as before, even with such a row for them.
+     */
+    public function test_a_company_with_the_own_only_row_never_falls_back_to_the_plain_key(): void
+    {
+        AppSetting::set('hold_snapshot_time', '05:30');                                   // the server company's (likha)
+        DB::table('app_settings')->insert(['key' => 'company.likha.settings.own_only', 'value' => '1']); // ignored for the server's own
+        $this->assertSame('hold_snapshot_time', CompanySetting::readKey('hold_snapshot_time'), 'one company: the plain key');
+        $this->assertSame('05:30', AppSetting::get('hold_snapshot_time', 'default'));
+
+        $this->twoCompanies();
+        $this->assertSame('05:30', AppSetting::get('hold_snapshot_time', 'default'), 'the server company: the plain key');
+        $this->assertSame('05:30', Company::as('incepxion', fn () => AppSetting::get('hold_snapshot_time', 'default')), 'no own-only row: the fallback stays');
+
+        DB::table('app_settings')->insert(['key' => 'company.incepxion.settings.own_only', 'value' => '1']);
+        $this->assertSame('company.incepxion.hold_snapshot_time', CompanySetting::readKey('hold_snapshot_time', 'incepxion'));
+        $this->assertSame('default', Company::as('incepxion', fn () => AppSetting::get('hold_snapshot_time', 'default')), 'its code default');
+        $this->assertSame([], CompanySetting::many(['hold_snapshot_time'], 'incepxion'));
+        Company::as('incepxion', fn () => AppSetting::set('hold_snapshot_time', '07:00'));
+        $this->assertSame('07:00', Company::as('incepxion', fn () => AppSetting::get('hold_snapshot_time', 'default')));
+        $this->assertSame('05:30', AppSetting::get('hold_snapshot_time', 'default'));
+        $this->assertSame('05:30', DB::table('app_settings')->where('key', 'hold_snapshot_time')->value('value'));
+    }
+
     public function test_keys_not_listed_stay_shared(): void
     {
         $this->twoCompanies();

@@ -4,7 +4,9 @@ namespace App\Support;
 
 use App\Models\PageSetting;
 use App\Services\OrderEncode\OrderPages;
+use App\Services\OrderEncode\OrderChannels;
 use App\Services\PageSettings;
+use App\Support\CompanyMove\AssignedPages;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -56,6 +58,7 @@ final class CompanyOwnTags
         $add = function (?string $name) use (&$out, $tagged): void {
             $k = Company::pageKey($name);
             if ($k === '' || isset($tagged[$k]) || isset($out[$k]) || self::reserved($k)) return;
+            if (AssignedPages::elsewhere($name)) return; // spec 372: the moving company's name; company:move tags it
             $out[$k] = (string) $name;
         };
         if (Schema::hasTable('page_settings')) {
@@ -146,7 +149,7 @@ final class CompanyOwnTags
                         // another company's order uses the name (listed as skipped when it has no company row)
                         if (!isset($foreign[$k]) && Company::tagOf($r->PAGE) === null) $skipped[$k] = (string) $r->PAGE;
                         $foreign[$k] = true;
-                    } elseif (!isset($names[$k]) && !isset($foreign[$k])) {
+                    } elseif (!isset($names[$k]) && !isset($foreign[$k]) && !AssignedPages::elsewhere($r->PAGE)) {
                         if (Company::tagOf($r->PAGE) !== null) {
                             $tagged[$k] = true;
                         } elseif (count($names) < self::$nameCap) {
@@ -159,7 +162,9 @@ final class CompanyOwnTags
                 }
                 if (array_key_exists($id, $have)) continue;
                 $tag = Company::tagOf($r->PAGE);
-                if ($tag !== null && $tag !== $own) continue; // another company's page (moved in with its rows): not ours
+                // another company's page (moved in with its rows): not ours. Spec 372: except a name assigned to the moving
+                // company (AssignedPages): an order of it with no row is this server's own older order, kept as ours.
+                if ($tag !== null && $tag !== $own && !AssignedPages::elsewhere($r->PAGE)) continue;
                 $missing[$id] = (string) $r->PAGE;
             }
             $each($missing);
@@ -235,10 +240,21 @@ final class CompanyOwnTags
      * Bounded: every order is read ORDER_BATCH ids at a time on the primary key (`id > last ORDER BY id LIMIT`), then the
      * side table by primary key for those ids; nothing is written. One entry per distinct page name is kept in memory.
      *
+     * Spec 372, owner's ruling (2026-12-13): a channel name of every company that uses it (OrderChannels, each company's
+     * `company.<slug>.orders.channel_prefixes`) is accepted when every order of that name has its own macro_output_pages
+     * row: the row decides the order's company, so both companies keep the name. Those names are returned in $channels
+     * (page key => name), not in the list.
+     *
+     * Spec 372 (2026-12-13): a name assigned to $co by the move (AssignedPages, database/company_move/pages.php) is accepted the
+     * same way, in $assigned.
+     *
+     * @param array<string, string> $channels set to the accepted shared channel names
+     * @param array<string, string> $assigned set to the accepted names assigned to $co
      * @return array<string, array{name: string, counts: array<string, int>}>
      */
-    public static function sharedOrderPages(string $co): array
+    public static function sharedOrderPages(string $co, ?array &$channels = null, ?array &$assigned = null): array
     {
+        $channels = $assigned = [];
         if (!Schema::hasTable('macro_output') || !OrderPages::hasTable()) return [];
         $own = Company::default();
         $byName = [];
@@ -256,7 +272,8 @@ final class CompanyOwnTags
                 if ($k === '' || self::reserved($k)) continue;
                 $id = (int) $r->id;
                 $orderCo = array_key_exists($id, $have) ? ($have[$id] !== '' ? $have[$id] : $own) : (Company::tagOf($r->PAGE) ?? $own);
-                $byName[$k] ??= ['name' => (string) $r->PAGE, 'counts' => []];
+                $byName[$k] ??= ['name' => (string) $r->PAGE, 'counts' => [], 'bare' => 0];
+                if (!array_key_exists($id, $have)) $byName[$k]['bare']++;
                 $byName[$k]['counts'][$orderCo] = ($byName[$k]['counts'][$orderCo] ?? 0) + 1;
             }
         } while ($rows->count() === self::ORDER_BATCH);
@@ -264,12 +281,37 @@ final class CompanyOwnTags
         $out = [];
         foreach ($byName as $k => $entry) {
             $counts = $entry['counts'];
+            // spec 372 review 17: an order with no company row under a name the move assigned to $co (e.g. one the server's
+            // company made after setup) would silently be $co's: refused until it has its row
+            if ($entry['bare'] > 0 && AssignedPages::owner($entry['name']) === $co) {
+                $out[$k] = ['name' => $entry['name'], 'counts' => $counts, 'bare' => $entry['bare']];
+                continue;
+            }
             if (!isset($counts[$co]) || count($counts) < 2) continue;
+            if ($entry['bare'] === 0 && self::channelOfAll($entry['name'], array_keys($counts))) {
+                $channels[$k] = $entry['name'];
+                continue;
+            }
+            // spec 372, owner's ruling (2026-12-13): a name assigned to $co by the move, every order with its row
+            if ($entry['bare'] === 0 && AssignedPages::owner($entry['name']) === $co) {
+                $assigned[$k] = $entry['name'];
+                continue;
+            }
             uksort($counts, fn ($a, $b) => [$a !== $own, $a !== $co, $a] <=> [$b !== $own, $b !== $co, $b]);
             $out[$k] = ['name' => $entry['name'], 'counts' => $counts];
         }
 
         return $out;
+    }
+
+    /** Whether $page is an order channel of every company in $companies (OrderChannels, 368c-6). */
+    private static function channelOfAll(string $page, array $companies): bool
+    {
+        foreach ($companies as $c) {
+            if (!OrderChannels::is($page, (string) $c)) return false;
+        }
+
+        return true;
     }
 
     /** How many of the server company's orders have no macro_output_pages row (bounded reads, see walkOrders()). */
@@ -412,7 +454,9 @@ final class CompanyOwnTags
         };
         $names = self::walkOrders($fromId, function (array $missing) use (&$buffer, $ids, $flush) {
             foreach ($missing as $id => $page) {
-                $buffer[] = ['macro_output_id' => $id, 'page_id' => $ids[Company::pageKey($page)] ?? null, 'host_scope' => null, 'created_at' => null];
+                // spec 372: under a name assigned to the moving company the row names this company, so it never follows the name
+                $buffer[] = ['macro_output_id' => $id, 'page_id' => $ids[Company::pageKey($page)] ?? null,
+                    'host_scope' => AssignedPages::elsewhere($page) ? Company::default() : null, 'created_at' => null];
                 if (count($buffer) >= self::ORDER_BATCH) $flush();
             }
         }, $skipped);

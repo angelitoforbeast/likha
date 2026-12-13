@@ -6,6 +6,7 @@ use App\Console\Concerns\RenewsDayEntries;
 use App\Support\Company;
 use App\Support\CompanyOwnTags;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Spec 368c D6: writes the company's `company.<slug>.active` row. The change is logged (COMPANY_ACTIVE_SET). The
@@ -21,6 +22,10 @@ use Illuminate\Console\Command;
  * company (CompanyOwnTags::sharedOrderPages, a bounded walk by order id): the reports count orders by order id, but other
  * tables (ads, Botcake chats, RTS) still key on page name, so the names are listed with the order count per company and
  * the owner decides.
+ *
+ * Spec 372, owner's ruling (2026-12-13): a channel name of both companies (OrderChannels) whose orders all have their
+ * macro_output_pages row is accepted: each order's row decides its company, both companies keep the name. The same for a
+ * page name the move assigned to the company (database/company_move/pages.php).
  */
 class CompanyActivate extends Command
 {
@@ -34,12 +39,17 @@ class CompanyActivate extends Command
     {
         $co = mb_strtolower(trim((string) $this->argument('company')));
         Company::flush();
+        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($moved = $this->moveRefusal($co)) !== null) {
+            $this->error($moved);
+
+            return self::FAILURE;
+        }
         if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($missing = CompanyOwnTags::missing()) !== null) {
             $this->refuse($co, $missing);
 
             return self::FAILURE;
         }
-        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($shared = CompanyOwnTags::sharedOrderPages($co)) !== []) {
+        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($shared = CompanyOwnTags::sharedOrderPages($co, $channels, $assigned)) !== []) {
             $this->refuseShared($co, $shared);
 
             return self::FAILURE;
@@ -58,6 +68,12 @@ class CompanyActivate extends Command
             $this->renewDayEntries();
         }
         $this->info($co . (Company::isActive($co) ? ' is active' : ' is inactive') . ' on this server. Active: ' . implode(', ', Company::active()) . '.');
+        if (!empty($channels)) {
+            $this->line('Shared channel names (each order\'s company row decides who sees it): ' . implode(', ', $channels) . '.');
+        }
+        if (!empty($assigned)) {
+            $this->line('Pages assigned to ' . $co . ' by the move (database/company_move/pages.php; the older orders of ' . Company::default() . ' under them keep their company row): ' . implode(', ', $assigned) . '.');
+        }
         if (!config('company.rows')) {
             $this->warn('APP_COMPANY_ROWS is off: this server serves only ' . Company::default() . ' until it is turned on.');
         }
@@ -95,6 +111,36 @@ class CompanyActivate extends Command
      *
      * @param array<string, array{name: string, counts: array<string, int>}> $shared
      */
+    /**
+     * Spec 372 review 1c: a company moved here by company:move is activated only after the freeze (company:move
+     * --freeze-mark: its old site in maintenance, scheduler, queues and workers stopped) and a full catchup that started
+     * after that mark and finished, so no change made on the old site after the copy is lost.
+     */
+    private function moveRefusal(string $co): ?string
+    {
+        $prefix = 'company_move.' . $co . '.';
+        $keys = DB::table('app_settings')->where('key', 'like', $prefix . '%')->pluck('value', 'key');
+        if ($keys->isEmpty()) return null;
+        $frozen = $keys[$prefix . 'frozen_at'] ?? null;
+        if (!is_string($frozen) || $frozen === '') {
+            return "{$co} was not activated: its data was moved here by company:move, and the freeze is not marked. Freeze the old site "
+                . "(maintenance, scheduler, queues and workers stopped), run company:move --from={$co} --freeze-mark, then --phase=catchup.";
+        }
+        $c = json_decode((string) ($keys[$prefix . 'catchup'] ?? ''), true) ?: [];
+        if (($c['started_at'] ?? '') < $frozen || empty($c['finished_at'])) {
+            return "{$co} was not activated: no full company:move --phase=catchup has finished since the freeze mark ({$frozen}). Run it (and --verify) first.";
+        }
+        // 372k review C: a clean --verify --freeze-set after the last catchup, and the source still as frozen
+        $v = json_decode((string) ($keys[$prefix . 'freeze_verify'] ?? ''), true) ?: [];
+        if (empty($v['clean']) || ($v['catchup_finished_at'] ?? null) !== $c['finished_at']) {
+            return "{$co} was not activated: no clean company:move --from={$co} --verify --freeze-set after the last catchup ({$c['finished_at']}). Run it first.";
+        }
+        $check = \App\Support\CompanyMove\Freeze::check(new \App\Support\CompanyMove\Context($co));
+        foreach ($check['warnings'] as $w) $this->warn($w);
+
+        return $check['refusal'] === null ? null : "{$co} was not activated: " . $check['refusal'];
+    }
+
     private function refuseShared(string $co, array $shared): void
     {
         $this->error("{$co} was not activated: " . count($shared) . " page name(s) are used by orders of {$co} and of another company."
@@ -103,8 +149,10 @@ class CompanyActivate extends Command
         foreach (array_slice($shared, 0, CompanyOwnTags::SHOW) as $entry) {
             $parts = [];
             foreach ($entry['counts'] as $c => $n) $parts[] = "{$c} {$n}";
-            $this->line('  ' . $entry['name'] . ': ' . implode(', ', $parts));
+            $this->line('  ' . $entry['name'] . ': ' . implode(', ', $parts)
+                . (isset($entry['bare']) ? " ({$entry['bare']} order(s) with no company row under a name the move assigned to {$co}: give each its row first)" : ''));
         }
+        $this->line('A channel name of both companies (their order channel lists) is accepted once every order of it has its company row (company:tag-own).');
         $this->line("Decide per name (rename one company's orders, or keep the name with one company), then run php artisan company:activate {$co} again.");
     }
 }
