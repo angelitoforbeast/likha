@@ -101,4 +101,23 @@ class ItemSettingsMigrationTest extends SliceCTestCase
         $this->assertFalse(Schema::hasColumn('page_item_settings', 'host_scope'));
         $m->up();
     }
+
+    /** Review fix 2: whether the column is there is read once, not on every table() / hostColumns() call. */
+    public function test_l_i8_the_column_check_is_read_once(): void
+    {
+        $this->twoCompanies();
+        $this->row('Shop I', 'Item B', ['host_scope' => 'incepxion']);
+        PageItemSetting::table('incepxion')->count(); // warm the page map
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        for ($i = 0; $i < 5; $i++) {
+            PageItemSetting::table('incepxion')->count();
+            PageItemSetting::hostColumns('incepxion');
+        }
+        $sql = array_column(DB::getQueryLog(), 'query');
+        DB::disableQueryLog();
+        $schema = array_values(array_filter($sql, fn ($q) => stripos($q, 'pragma') !== false || stripos($q, 'information_schema') !== false));
+        $this->assertSame([], $schema, 'no schema query after the first');
+        $this->assertCount(5, $sql);
+    }
 }
