@@ -127,12 +127,13 @@ class AdsDailyOutputItemTest extends AdsDailyOutputTestCase
         $this->assertNull($this->entry($r, 'new', 'Faye Navarro', self::FAYE[1])['promo']);
         $this->assertSame('99+100(SF)= 199', $this->entry($r, 'on', 'Karla Chavez', self::KARLA[1])['promo']);
         $this->assertSame('99+100(SF)= 199', $this->entry($r, 'off', 'Patricia Mercado', self::PATRICIA[1])['promo']);
-        // The latest effective_date <= the day used.
-        $this->assertSame('399', $this->entry($r, 'budget_up', 'Page Fan', self::FAN[1])['promo']);
+        // Spec 376: the Fan page's campaign item (1 x FAN) was never its main item, so it has no price and no promo
+        // (its main item is 1 x TUMBLER; the latest-effective rule at an exact price is in test_376_*).
+        $this->assertNull($this->entry($r, 'budget_up', 'Page Fan', self::FAN[1])['promo']);
         $this->assertNull($this->entry($r, 'off', 'Page None', self::NONE[1])['promo']);
 
         $html = $r->getContent();
-        $this->assertSame(2, substr_count($html, 'walang promo na naka-set')); // Chloe and Faye
+        $this->assertSame(3, substr_count($html, 'walang promo na naka-set')); // Chloe, Faye and (spec 376) Page Fan
         $r->assertDontSee('149 FREE SF'); // Chloe's other item
         $r->assertDontSee('299 FREE SF'); // Patricia's item of today
         $r->assertDontSee('449');
@@ -176,5 +177,41 @@ class AdsDailyOutputItemTest extends AdsDailyOutputTestCase
         // Before any picture was set: none.
         $this->catalog('ch9', '2026-11-05', 'Chloe Santiago', self::CHLOE, ['s-chloe', 'Chloe set']);
         $this->assertNull($this->entry($this->open('?day=2026-11-05'), 'new', 'Chloe Santiago', self::CHLOE[1])['picture']);
+    }
+    /** Spec 376: a price is its own offer. The promo is the item's at its main-item price, exactly (rounded). */
+    public function test_376_the_promo_is_read_at_the_main_item_price_exactly(): void
+    {
+        $this->seedLive();
+        $karla = fn () => $this->entry($this->open(), 'on', 'Karla Chavez', self::KARLA[1])['promo'];
+        DB::table('daily_page_primary_item')->where('page_key', 'karla chavez')->update(['primary_mode_cod' => 249.4]);
+
+        // Karla's main item sells at ₱249 (249.4 rounded); her only promo is at ₱199: none.
+        $this->assertNull($karla());
+        // A promo saved without a price: none either.
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', 'NO PRICE', '2026-11-01', null);
+        $this->assertNull($karla());
+        // ₱250 (₱1 away): none.
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', '250 PROMO', '2026-11-02', 250);
+        $this->assertNull($karla());
+        // ₱249: that promo, and the latest one at ₱249 (an empty promo row is passed over).
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', '249 OLD', '2026-10-30', 249);
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', '249 PROMO', '2026-11-05', 249);
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', '', '2026-11-06', 249);
+        $this->assertSame('249 PROMO', $karla());
+    }
+
+    /** Spec 376: a campaign's own item takes the price of the latest day (on or before the list's day) it was the main item. */
+    public function test_376_a_campaign_item_takes_the_price_of_its_last_main_item_day(): void
+    {
+        $this->seedLive();
+        $fan = fn () => $this->entry($this->open(), 'budget_up', 'Page Fan', self::FAN[1])['promo'];
+        $this->assertNull($fan(), 'never the main item: no price');
+
+        $this->primary('2026-11-10', 'Page Fan', '1 x FAN', 199.0);
+        $this->assertSame('399', $fan());
+
+        // Its last main-item day sold at ₱219: no setting at ₱219.
+        $this->primary('2026-11-11', 'Page Fan', '1 x FAN', 219.0);
+        $this->assertNull($fan());
     }
 }

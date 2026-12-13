@@ -108,4 +108,19 @@ class RtsCheckFeedTest extends RtsProjectionTestCase
         $this->assertNull($c['set_rts']);
         $this->assertNull($c['gap']);
     }
+
+    public function test_S_376_the_latest_price_comes_from_the_latest_complete_day_not_today(): void
+    {
+        // Today (Oct 23, the test clock) a morning of 2-piece orders at ₱1198: the latest complete day (Oct 20) still
+        // says ₱599. Those orders are whole multiples of ₱599, so they still count (atPrice, unchanged).
+        $this->orders(5, 'Page B', 'Item C', '2026-10-23 09:00:00', 'In Transit', [], '1198');
+        $c = $this->feed()['Item C'];
+        $this->assertEqualsWithDelta(30.0, $c['set_rts'], 0.001, 'Set RTS at ₱599, not at ₱1198');
+        $this->assertSame(105, $c['orders']);
+
+        // An item sold only today: today's price.
+        $this->orders(40, 'Page B', 'Item N', '2026-10-23 09:00:00', 'Returned', [], '450');
+        DB::table('page_item_settings')->insert(['page_name' => 'Page B', 'item_name' => 'Item N', 'rts_pct' => 25, 'effective_date' => '2026-10-10', 'mode_cod_int' => 450]);
+        $this->assertEqualsWithDelta(25.0, $this->feed()['Item N']['set_rts'], 0.001);
+    }
 }

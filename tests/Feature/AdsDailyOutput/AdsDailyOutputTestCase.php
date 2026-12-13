@@ -88,6 +88,7 @@ abstract class AdsDailyOutputTestCase extends TestCase
             $t->string('item_name');
             $t->decimal('rts_pct', 5, 2)->nullable();
             $t->string('promo', 255)->default('NONE');
+            $t->integer('mode_cod_int')->nullable(); // spec 376: the price the setting is for
             $t->date('effective_date');
             $t->timestamps();
             $t->index(['page_name', 'item_name', 'effective_date']);
@@ -121,12 +122,12 @@ abstract class AdsDailyOutputTestCase extends TestCase
     }
 
     /** One daily_page_primary_item row (page_key = the page name in lowercase), as DailyPrimaryItemService writes it. */
-    protected function primary(string $day, string $page, string $item): void
+    protected function primary(string $day, string $page, string $item, ?float $cod = 199.0): void
     {
         DB::table('daily_page_primary_item')->insert([
             'ts_date' => $day, 'page_label' => $page, 'page_key' => mb_strtolower(trim($page)),
             'primary_item' => $item, 'primary_item_key' => mb_strtolower(str_replace(' ', '', preg_replace('/^\d+\s*x\s+/i', '', $item))),
-            'primary_orders' => 10, 'total_orders_all' => 12, 'computed_at' => $day.' 12:00:00',
+            'primary_orders' => 10, 'total_orders_all' => 12, 'computed_at' => $day.' 12:00:00', 'primary_mode_cod' => $cod,
         ]);
     }
 
@@ -193,10 +194,10 @@ abstract class AdsDailyOutputTestCase extends TestCase
     }
 
     /** One page_item_settings row with its promo. */
-    protected function item(string $page, string $item, string $promo, string $effective): void
+    protected function item(string $page, string $item, string $promo, string $effective, ?int $cod = 199): void
     {
         DB::table('page_item_settings')->insert([
-            'page_name' => $page, 'item_name' => $item, 'promo' => $promo, 'rts_pct' => 20, 'effective_date' => $effective,
+            'page_name' => $page, 'item_name' => $item, 'promo' => $promo, 'rts_pct' => 20, 'effective_date' => $effective, 'mode_cod_int' => $cod,
         ]);
     }
 

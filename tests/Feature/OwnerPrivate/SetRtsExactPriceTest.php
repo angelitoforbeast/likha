@@ -409,4 +409,28 @@ class SetRtsExactPriceTest extends OwnerPrivateTestCase
         $this->assertEqualsWithDelta(30.0, $row['rts_pct'], 0.001, 'the cell stays as of the end date');
         $this->assertEqualsWithDelta(self::dayProfit(299, 40), $row['projected_profit_last_day'], 0.001);
     }
+
+    public function test_S_376_the_matrix_one_item_only_filter_hides_a_cell_one_peso_off(): void
+    {
+        $this->setting(299, 20, '2026-10-01');
+        $this->days(['2026-10-08' => 298, self::END => 299]);
+        $this->as();
+
+        $html = $this->get('/owner/private/breakdown?start_date=2026-10-08&end_date=' . self::END)->assertOk()->getContent();
+        // One cell per day: the ₱299 end day is the current offer, the ₱298 day is filtered out by "1 ITEM ONLY".
+        $this->assertSame(1, substr_count($html, ":class=\"vis.one_item_only && !true ? 'cell-filtered' : ''\""));
+        $this->assertSame(1, substr_count($html, ":class=\"vis.one_item_only && !false ? 'cell-filtered' : ''\""));
+    }
+
+    public function test_S_376_the_breakdown_promo_passes_over_an_empty_promo_row_at_the_price(): void
+    {
+        // ₱299: a promo on Oct 1, then an RTS-only save on Oct 5 with an empty promo. The day keeps the Oct 1 promo,
+        // as the main view does.
+        $this->setting(299, 20, '2026-10-01', 'updated', 'B1T1');
+        $this->setting(299, 25, '2026-10-05', 'updated', '');
+        $this->days([self::END => 299]);
+
+        $this->assertSame('B1T1', $this->row()['promo']);
+        $this->assertSame('B1T1', $this->breakdown(self::END)[self::END]['promo']);
+    }
 }
