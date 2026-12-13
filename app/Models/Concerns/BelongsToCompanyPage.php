@@ -30,6 +30,6 @@ trait BelongsToCompanyPage
     {
         $page = trim((string) $page);
 
-        return $page === '' ? Company::isDefault() : Company::ofPage($page) === Company::current();
+        return $page === '' ? Company::isDefault() : Company::ownsPage($page); // spec 368m: a shared channel too
     }
 }

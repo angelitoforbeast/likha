@@ -474,7 +474,8 @@ final class Company
     {
         $co ??= self::current();
         $tag = self::tagOf($pageName);
-        if ($tag !== null) return $tag !== $co;
+        // Spec 368m: a shared channel (a channel of the page's company and of $co) is $co's name too.
+        if ($tag !== null) return $tag !== $co && !self::sharedChannel($pageName, $co);
         if (!self::hidesUnowned() || self::pageKey($pageName) === '') return false; // one active company: no read, as before
         try {
             $user = Auth::user();
@@ -839,12 +840,42 @@ final class Company
         CompanyConfig::apply($config);
     }
 
-    /** 404 when the page belongs to another company than the current one. */
+    /** 404 when the page belongs to another company than the current one (spec 368m: a shared channel is each one's). */
     public static function ensurePage(?string $pageName): void
     {
-        if (self::ofPage($pageName) !== self::current()) abort(404);
+        if (!self::ownsPage($pageName)) abort(404);
     }
 
+    /**
+     * Spec 368m: whether $co (default: the current company) owns page $pageName: its company row (ofPage), or a shared
+     * channel of $co. With one company ofPage() is always the current company: nothing more is read.
+     */
+    public static function ownsPage(?string $pageName, ?string $co = null): bool
+    {
+        $co ??= self::current();
+
+        return self::ofPage($pageName) === $co || self::sharedChannel($pageName, $co);
+    }
+
+    /**
+     * Spec 368m, owner's ruling (shared channel names keep the same name in both companies): a page name tagged to a
+     * company T (its site/company row) is a shared channel when it is a channel (OrderChannels, 368c-6: the
+     * `company.<slug>.orders.channel_prefixes` lists that spec 372 and the 368g G3 check use) in T's list and in the list
+     * of $co, another company (no $co: of any other active company). Such a name counts as each of those companies' own
+     * page, and its page-level rows are kept per company (host_scope, PageRows). Any other name keeps one owner. One
+     * company on the server: false, nothing read.
+     */
+    public static function sharedChannel(?string $pageName, ?string $co = null): bool
+    {
+        if (self::single()) return false;
+        $tag = self::tagOf($pageName);
+        if ($tag === null || !\App\Services\OrderEncode\OrderChannels::is($pageName, $tag)) return false;
+        foreach ($co !== null ? [$co] : self::active() as $c) {
+            if ($c !== $tag && \App\Services\OrderEncode\OrderChannels::is($pageName, (string) $c)) return true;
+        }
+
+        return false;
+    }
     public static function flush(): void
     {
         self::$memo = null;
