@@ -23,8 +23,9 @@ use Illuminate\Support\Facades\Schema;
  *
  * Dry run by default: the lookups are made and the rows are counted per page; nothing is written. --apply writes the page
  * id on those report rows (only where it is still NULL; the page name, updated_at and host_scope are never changed) and on
- * the ads' ad_catalog and ad_campaign_creatives rows where theirs is NULL. An ad whose lookup failed or that was not asked
- * (no connection, over the cap) is counted apart and left NULL. With two companies only the company's rows (host_scope)
+ * the ads' ad_catalog and ad_campaign_creatives rows where theirs is NULL. An ad that was not asked (no connection, over
+ * the cap) is counted apart and left NULL; so is an ad whose lookup failed, on its own line per Meta error code (spec
+ * 373b), followed by the last Meta error the run saw. With two companies only the company's rows (host_scope)
  * are read and written; --company picks the company. Run on production only after a backup, on the owner's word.
  */
 class AdsFillPageIds extends Command
@@ -61,7 +62,8 @@ class AdsFillPageIds extends Command
 
         $byPage = [];                                   // page id => rows
         $noPage = ['ads' => [], 'rows' => 0];           // Meta answered: no page id
-        $unknown = ['ads' => [], 'rows' => 0];          // lookup failed or not asked
+        $unknown = ['ads' => [], 'rows' => 0];          // not asked (no connection, over the cap)
+        $metaError = [];                                // Graph error code => ads, rows (spec 373b)
         $seen = $written = $catalog = $creatives = 0;
         for ($d = $to->copy(); $d->gte($from) && $seen < $limit; $d->subDay()) {
             $last = 0;
@@ -76,10 +78,16 @@ class AdsFillPageIds extends Command
                 $last = (int) $rows->last()->id;
 
                 $found = $lookup->pageIds($rows->pluck('ad_id')->all(), $co);
+                $failures = $lookup->failures();
                 $fill = [];                             // page id => [row ids, ad ids]
                 foreach ($rows as $r) {
                     $ad = trim((string) $r->ad_id);
                     $page = $ad === '' ? false : ($found[$ad] ?? null);
+                    if ($page === null && isset($failures[$ad])) { // spec 373b: asked, and Meta answered an error
+                        $metaError[$failures[$ad]]['rows'] = ($metaError[$failures[$ad]]['rows'] ?? 0) + 1;
+                        $metaError[$failures[$ad]]['ads'][$ad] = true;
+                        continue;
+                    }
                     if ($page === null || $page === false) {
                         $bucket = $page === null ? 'unknown' : 'noPage';
                         $$bucket['rows']++;
@@ -110,9 +118,16 @@ class AdsFillPageIds extends Command
             $this->line('page ' . $page . ' (' . ($list[(string) $page] ?? 'not in your page list') . '): ' . self::count($n, 'row'));
         }
         if ($noPage['rows'] > 0) $this->line(AdPages::NO_PAGE_ID . ': ' . self::count(count($noPage['ads']), 'ad') . ', ' . self::count($noPage['rows'], 'row'));
+        ksort($metaError);
+        foreach ($metaError as $code => $e) {
+            $this->line('Meta error ' . ($code ?: '(no code)') . ': ' . self::count(count($e['ads']), 'ad') . ', ' . self::count($e['rows'], 'row')
+                . ' (the Meta lookup failed; left without a page id)');
+        }
+        $lastError = $lookup->lastError();
+        if ($lastError !== null) $this->line('Last Meta error: ' . $lastError['code'] . ' (' . $lastError['class'] . ')');
         if ($unknown['rows'] > 0) {
             $this->line(AdPages::NOT_ASKED . ': ' . self::count(count($unknown['ads']), 'ad') . ', ' . self::count($unknown['rows'], 'row')
-                . ' (no connection, over ' . AdPages::API_MAX . ' ads this run, or a Meta error; left without a page id)');
+                . ' (no connection, over ' . AdPages::API_MAX . ' ads this run, or not an ad id; left without a page id)');
         }
         if ($apply) {
             $this->info("Written: {$written} report rows, {$catalog} ad_catalog rows, {$creatives} ad_campaign_creatives rows.");

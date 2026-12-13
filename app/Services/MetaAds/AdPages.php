@@ -64,11 +64,17 @@ class AdPages
 
     private int $asked = 0;
 
-    /** @var array<string, true> ad ids whose Meta lookup failed in this run: not asked again, not taken as "none" */
+    /**
+     * @var array<string, int> ad ids whose Meta lookup failed in this run: not asked again, not taken as "none". The
+     * value is the Graph error code of the ad's last failed try (0: no code, e.g. no answer).
+     */
     private array $failed = [];
 
     /** @var array<string, true> tokens that answered expired, rate limited or blocked: not used again in this run */
     private array $deadTokens = [];
+
+    /** @var array{code: int, class: string}|null spec 373b: the last Graph error of a lookup in this run (never the token) */
+    private ?array $lastError = null;
 
     /** @var array{all: list<string>, accounts: array<string, list<string>>}|null the company's Meta tokens, read once */
     private ?array $tokens = null;
@@ -417,6 +423,47 @@ class AdPages
     }
 
     /**
+     * Spec 373b: the ads whose Meta lookup failed in this run, with the Graph error code of their last try (0: no code).
+     * An ad not asked (no connection, over API_MAX, not an ad id) is not here.
+     * @return array<string, int>
+     */
+    public function failures(): array
+    {
+        return $this->failed;
+    }
+
+    /** @return array{code: int, class: string}|null spec 373b: the last Graph error a lookup saw in this run */
+    public function lastError(): ?array
+    {
+        return $this->lastError;
+    }
+
+    /**
+     * Spec 373b: one failed lookup try (the whole call, or one ad's sub-response): logged without the token, kept as
+     * the last error, and the token retired when it answers the same for the rest of the run (expired, rate limited,
+     * blocked). Returns the Graph error code (0: no code).
+     */
+    private function failedTry(Throwable $e, string $token): int
+    {
+        $code = $e instanceof GraphException ? $e->graphCode : 0;
+        $class = match (true) {
+            !$e instanceof GraphException => 'no answer',
+            $e->tokenExpired()            => 'token',
+            $e->rateLimited()             => 'rate limit',
+            $e->blocked()                 => 'blocked',
+            $code === 100                 => 'invalid parameter',
+            $e->transient()               => 'transient',
+            default                       => 'other',
+        };
+        $this->lastError = ['code' => $code, 'class' => $class];
+        Log::info('[AdPages] Meta lookup failed (' . $class . '): ' . Graph::clean($e->getMessage()));
+        // An expired, rate-limited or blocked token answers the same for the rest of the run.
+        if ($e instanceof GraphException && ($e->tokenExpired() || $e->rateLimited() || $e->blocked())) $this->deadTokens[$token] = true;
+
+        return $code;
+    }
+
+    /**
      * The stored page ids of these ads, then Meta's for the rest (when the company has a Meta connection). Spec 373 (P4):
      * an ad is asked through the connections that list its ad account (the caller's, else ad_catalog.account_id, else
      * ad_campaign_creatives.account_id); an ad of no known or listed account through every connection of the company,
@@ -460,29 +507,43 @@ class AdPages
         foreach ($groups as $acc => $ads) {
             foreach (array_chunk($ads, 50) as $batch) {
                 $answered = []; // ads Meta answered for (with or without a page)
+                $why = [];      // ad => the Graph error code of its last failed try
                 foreach ($acc === '' ? $tokens['all'] : $tokens['accounts'][$acc] as $token) {
                     if (isset($this->deadTokens[$token])) continue;
                     $chunk = array_values(array_filter($batch, fn ($a) => !isset($this->known[$a])));
                     if (!$chunk) break;
+                    // Spec 373b: one Graph batch call (Meta v26+ refuses the ids parameter), one GET per ad.
+                    $calls = array_map(fn ($ad) => ['method' => 'GET', 'relative_url' => $ad . '?fields=' . rawurlencode(self::API_FIELDS)], $chunk);
                     try {
-                        $res = $this->graph->get('', ['ids' => implode(',', $chunk), 'fields' => self::API_FIELDS], $token, true, 1, 30);
+                        $res = $this->graph->post('', ['batch' => json_encode($calls), 'include_headers' => 'false'], $token, 1, 30);
                     } catch (Throwable $e) {
-                        Log::info('[AdPages] Meta lookup failed: ' . Graph::clean($e->getMessage()));
-                        // An expired, rate-limited or blocked token answers the same for the rest of the run.
-                        if ($e instanceof GraphException && ($e->tokenExpired() || $e->rateLimited() || $e->blocked())) $this->deadTokens[$token] = true;
+                        $code = $this->failedTry($e, $token);
+                        foreach ($chunk as $ad) $why[$ad] = $code;
+                        // 100 on the whole call: the request itself is wrong, and every connection would get the same.
+                        if ($code === 100) break;
                         continue; // another connection may read these ads
                     }
-                    foreach ($chunk as $ad) {
-                        if (!isset($res[$ad]) || !is_array($res[$ad])) continue;
-                        $answered[$ad] = true;
-                        $page = self::clean(Insights::pageId($res[$ad]));
-                        if ($page !== null) $this->known[$ad] = $page;
+                    foreach ($chunk as $i => $ad) {
+                        $sub = $res[$i] ?? null; // null: Meta gave this sub-request no answer (it timed out)
+                        $body = is_array($sub) && is_string($sub['body'] ?? null) ? json_decode($sub['body'], true) : null;
+                        if (is_array($sub) && (int) ($sub['code'] ?? 0) === 200 && is_array($body) && !isset($body['error'])) {
+                            $answered[$ad] = true;
+                            $page = self::clean(Insights::pageId($body));
+                            if ($page !== null) $this->known[$ad] = $page;
+                            continue;
+                        }
+                        // An error for this ad only: the others of the batch are read as usual.
+                        $err = $body['error'] ?? [];
+                        $code = (int) ($err['code'] ?? 0);
+                        $why[$ad] = $this->failedTry(new GraphException('Graph error ' . $code . ': ' . Graph::clean((string) ($err['message']
+                            ?? ('HTTP ' . (is_array($sub) ? (int) ($sub['code'] ?? 0) : 0)))), $code, (bool) ($err['is_transient'] ?? false),
+                            is_array($sub) ? (int) ($sub['code'] ?? 0) : 0), $token);
                     }
                 }
                 foreach ($batch as $ad) {
                     if (isset($this->known[$ad])) continue;
                     if (isset($answered[$ad])) $this->known[$ad] = false; // Meta answered: the ad has no page id
-                    else $this->failed[$ad] = true;                         // every try failed: unknown
+                    else $this->failed[$ad] = $why[$ad] ?? ($this->lastError['code'] ?? 0); // every try failed: unknown
                 }
             }
         }
