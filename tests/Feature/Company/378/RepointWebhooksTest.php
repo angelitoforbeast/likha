@@ -31,6 +31,9 @@ class RepointWebhooksTest extends ChatblastTestCase
     /** @var array<string, true> "<base>/<page id>" whose PUT answers ok but keeps the old webhook (read back: mismatch) */
     private array $sticky = [];
 
+    /** @var array<string, true> page ids whose gateway answers 429 (too many requests) */
+    private array $limited = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -40,15 +43,11 @@ class RepointWebhooksTest extends ChatblastTestCase
         $pages = ['Shop L1' => ['1001', 'likha', 'forbeast', self::OLD], 'Shop L2' => ['1002', 'likha', 'forbeast', self::OLD],
             'Shop L3' => ['1003', 'likha', 'forbeast', self::NEW], 'Shop L4' => ['1004', 'likha', 'forbeast', self::OLD],
             'Shop L5' => ['1005', 'likha', 'incepxionbot', self::OLD . '/incepxionbot'], 'Shop I' => ['2001', 'incepxion', 'forbeast', 'https://incepxion.pro/api/gateway/events']];
-        foreach ($pages as $page => [$id, $co, $gw, $hook]) {
-            $this->page($page, $id);
-            $this->tagPage($page, $co);
-            app(PageSettings::class)->set($page, $gw, 'token', 'tok-' . $id, true);
-            $this->hooks[($gw === 'forbeast' ? self::GW : self::IXB) . '/v1/pages/' . $id] = $hook;
-        }
+        foreach ($pages as $page => [$id, $co, $gw, $hook]) $this->addPage($page, $id, $co, $gw, $hook);
         $this->oneAddress();
         Http::fake(function (HttpRequest $r) {
             $url = $r->url();
+            foreach (array_keys($this->limited) as $id) if (str_contains($url, "/v1/pages/$id")) return Http::response(['error' => ['message' => 'Too many requests.']], 429);
             if (str_contains($url, '/v1/pages/1004')) return Http::response(['error' => ['message' => 'Gateway down.']], 500);
             foreach ($this->hooks as $base => $hook) {
                 if ($url === $base && $r->method() === 'GET') {
@@ -65,6 +64,14 @@ class RepointWebhooksTest extends ChatblastTestCase
         });
     }
 
+    private function addPage(string $page, string $id, string $co, string $gw, ?string $hook): void
+    {
+        $this->page($page, $id);
+        $this->tagPage($page, $co);
+        app(PageSettings::class)->set($page, $gw, 'token', 'tok-' . $id, true);
+        $this->hooks[($gw === 'forbeast' ? self::GW : self::IXB) . '/v1/pages/' . $id] = $hook;
+    }
+
     private function puts(): array
     {
         return Http::recorded(fn (HttpRequest $r) => $r->method() === 'PUT')->map(fn ($p) => [$p[0]->url(), $p[0]['url'], $p[0]->header('Authorization')[0] ?? null])->values()->all();
@@ -77,7 +84,7 @@ class RepointWebhooksTest extends ChatblastTestCase
             ->expectsOutput('Shop L3 [forbeast]: incepxion.pro -> incepxion.pro: already')
             ->expectsOutputToContain('Shop L4 [forbeast]: failed')
             ->expectsOutput('Shop L5 [incepxionbot]: likhaaitech.com -> incepxion.pro: would repoint')
-            ->expectsOutput('likha: 3 to repoint, 1 already, 1 failed.')
+            ->expectsOutput('likha: 3 to repoint, 1 already, 0 skipped, 1 failed.')
             ->assertExitCode(1);
 
         $this->assertSame([], $this->puts());
@@ -91,7 +98,7 @@ class RepointWebhooksTest extends ChatblastTestCase
             ->expectsOutput('Shop L3 [forbeast]: incepxion.pro -> incepxion.pro: already')
             ->expectsOutputToContain('Shop L4 [forbeast]: failed')
             ->expectsOutput('Shop L5 [incepxionbot]: likhaaitech.com -> incepxion.pro: ok')
-            ->expectsOutput('likha: 3 ok, 0 mismatch, 1 already, 1 failed.')
+            ->expectsOutput('likha: 3 ok, 0 mismatch, 1 already, 0 skipped, 1 failed.')
             ->assertExitCode(1);
 
         $this->assertSame([
@@ -106,7 +113,7 @@ class RepointWebhooksTest extends ChatblastTestCase
 
         // Again: nothing left to write but the failing page.
         $this->artisan('forbeast:repoint-webhooks', ['--company' => 'likha', '--sleep-ms' => 0])
-            ->expectsOutput('likha: 0 ok, 0 mismatch, 4 already, 1 failed.')
+            ->expectsOutput('likha: 0 ok, 0 mismatch, 4 already, 0 skipped, 1 failed.')
             ->assertExitCode(1);
         $this->assertCount(3, $this->puts(), 'no new webhook write');
     }
@@ -122,7 +129,7 @@ class RepointWebhooksTest extends ChatblastTestCase
             ->expectsOutput('Shop L2 [forbeast]: likhaaitech.com -> incepxion.pro: would repoint')
             ->expectsOutput('Shop L5 [incepxionbot]: likhaaitech.com -> incepxion.pro: would repoint')
             ->doesntExpectOutputToContain('Shop L1')
-            ->expectsOutput('likha: 2 to repoint, 0 already, 0 failed.')
+            ->expectsOutput('likha: 2 to repoint, 0 already, 0 skipped, 0 failed.')
             ->assertExitCode(0);
 
         $this->assertSame([], $this->puts());
@@ -132,7 +139,7 @@ class RepointWebhooksTest extends ChatblastTestCase
     {
         $this->artisan('forbeast:repoint-webhooks', ['--company' => 'likha', '--page' => ['1005'], '--sleep-ms' => 0])
             ->expectsOutput('Shop L5 [incepxionbot]: likhaaitech.com -> incepxion.pro: ok')
-            ->expectsOutput('likha: 1 ok, 0 mismatch, 0 already, 0 failed.')
+            ->expectsOutput('likha: 1 ok, 0 mismatch, 0 already, 0 skipped, 0 failed.')
             ->assertExitCode(0);
 
         $this->assertSame([[self::IXB . '/v1/pages/1005/webhook', self::NEW . '/incepxionbot', 'Bearer tok-1005']], $this->puts());
@@ -149,7 +156,7 @@ class RepointWebhooksTest extends ChatblastTestCase
         $this->artisan('forbeast:repoint-webhooks', ['--company' => 'likha', '--page' => ['Shop L2', 'Shop L1'], '--sleep-ms' => 0])
             ->expectsOutput('Shop L1 [forbeast]: likhaaitech.com -> incepxion.pro: ok')
             ->expectsOutput('Shop L2 [forbeast]: likhaaitech.com -> incepxion.pro: mismatch (webhook at likhaaitech.com)')
-            ->expectsOutput('likha: 1 ok, 1 mismatch, 0 already, 0 failed.')
+            ->expectsOutput('likha: 1 ok, 1 mismatch, 0 already, 0 skipped, 0 failed.')
             ->assertExitCode(1);
     }
 
@@ -158,9 +165,55 @@ class RepointWebhooksTest extends ChatblastTestCase
         $this->artisan('forbeast:repoint-webhooks', ['--company' => 'likha', '--page' => ['Shop I', 'Shop L1'], '--sleep-ms' => 0])
             ->expectsOutput('Shop I: failed (not a gateway page of likha)')
             ->expectsOutput('Shop L1 [forbeast]: likhaaitech.com -> incepxion.pro: ok')
-            ->expectsOutput('likha: 1 ok, 0 mismatch, 0 already, 1 failed.')
+            ->expectsOutput('likha: 1 ok, 0 mismatch, 0 already, 0 skipped, 1 failed.')
             ->assertExitCode(1);
 
         $this->assertCount(1, $this->puts(), 'Incepxion\'s page is never written');
+    }
+
+    /** Review fix 2: only a webhook of this app (or none) is repointed; a page on transfer hold is not touched at all. */
+    public function test_378_a_webhook_of_another_site_and_a_page_on_transfer_hold_are_skipped(): void
+    {
+        $this->addPage('Shop L6', '1006', 'likha', 'forbeast', 'https://other.example.com/hook');
+        $this->addPage('Shop L7', '1007', 'likha', 'forbeast', self::OLD);
+        $this->addPage('Shop L8', '1008', 'likha', 'forbeast', null);
+        app(PageSettings::class)->set('Shop L7', 'transfer', 'hold', '77', false, null, true);
+
+        $this->artisan('forbeast:repoint-webhooks', ['--company' => 'likha', '--page' => ['Shop L6', 'Shop L7', 'Shop L8'], '--sleep-ms' => 0])
+            ->expectsOutput('Shop L6 [forbeast]: other.example.com -> incepxion.pro: skipped (webhook at other.example.com)')
+            ->expectsOutput('Shop L7 [forbeast]: skipped (transfer hold)')
+            ->expectsOutput('Shop L8 [forbeast]: none -> incepxion.pro: ok')
+            ->expectsOutput('likha: 1 ok, 0 mismatch, 0 already, 2 skipped, 0 failed.')
+            ->assertExitCode(0);
+
+        $this->assertSame([[self::GW . '/v1/pages/1008/webhook', self::NEW, 'Bearer tok-1008']], $this->puts());
+        $this->assertSame('https://other.example.com/hook', $this->hooks[self::GW . '/v1/pages/1006']);
+        $this->assertCount(0, Http::recorded(fn (HttpRequest $r) => str_contains($r->url(), '/v1/pages/1007')), 'the held page is not even read');
+    }
+
+    /** Review minor: a 429 from the gateway stops the run and says where to resume. */
+    public function test_378_a_429_from_the_gateway_stops_the_run_and_prints_where_to_resume(): void
+    {
+        $this->limited['1002'] = true;
+
+        $this->artisan('forbeast:repoint-webhooks', ['--company' => 'likha', '--sleep-ms' => 0])
+            ->expectsOutput('Shop L1 [forbeast]: likhaaitech.com -> incepxion.pro: ok')
+            ->expectsOutputToContain('Shop L2 [forbeast]: failed')
+            ->expectsOutput('Stopped: the gateway answered 429 (too many requests) at Shop L2. Resume with: --page="Shop L2" --page="Shop L3" --page="Shop L4" --page="Shop L5"')
+            ->expectsOutput('likha: 1 ok, 0 mismatch, 0 already, 0 skipped, 1 failed.')
+            ->assertExitCode(1);
+
+        foreach (['1003', '1004', '1005'] as $id) {
+            $this->assertCount(0, Http::recorded(fn (HttpRequest $r) => str_contains($r->url(), '/v1/pages/' . $id)), "page {$id} is not called after the 429");
+        }
+    }
+
+    /** Review minor: --sleep-ms has a floor of 200 ms between pages. */
+    public function test_378_the_sleep_between_pages_is_at_least_200_ms(): void
+    {
+        $t = microtime(true);
+        $this->artisan('forbeast:repoint-webhooks', ['--company' => 'likha', '--page' => ['Shop L1', 'Shop L3'], '--dry-run' => true, '--sleep-ms' => 0])->assertExitCode(0);
+
+        $this->assertGreaterThanOrEqual(0.2, microtime(true) - $t);
     }
 }
