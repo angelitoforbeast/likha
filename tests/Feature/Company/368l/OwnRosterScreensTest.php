@@ -96,10 +96,10 @@ class OwnRosterScreensTest extends SliceCTestCase
         $slices = fn (string $item) => $this->getJson('/jnt/supply?' . http_build_query(['as_of_date' => '2026-12-03', 'debug_item' => $item]))->assertOk()->json('slices');
         $this->actAs('incepxion');
         $mine = collect($slices('item b'))->where('page_key', 'tele 1');
-        $this->assertSame(['2026-12-01', '2026-12-02', '2026-12-03'], $mine->pluck('date')->sort()->values()->all(), "incepxion's own Item B days on TELE 1");
+        // Item B is new (first order Dec 1): its profit window here is the as-of day, its own primary item on TELE 1.
+        $this->assertSame(['2026-12-03'], $mine->pluck('date')->values()->all(), "incepxion's own Item B on TELE 1");
         $this->assertSame([150.0], $mine->pluck('mode_cod')->map(fn ($v) => (float) $v)->unique()->values()->all());
         $this->actAs('likha');
-        $this->assertSame(['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'],
-            collect($slices('item a'))->where('page_key', 'tele 1')->pluck('date')->sort()->values()->all());
+        $this->assertSame(['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'], collect($slices('item a'))->where('page_key', 'tele 1')->pluck('date')->sort()->values()->all());
     }
 }
