@@ -10,6 +10,9 @@ namespace App\Support\CompanyMove;
  */
 class Verifier
 {
+    /** The id window the comparisons start with (Windows makes it smaller after a 3024). */
+    private const WINDOW = 5000;
+
     public function __construct(private Context $ctx)
     {
     }
@@ -31,13 +34,18 @@ class Verifier
             $r = ['expected' => 0, 'found' => 0, 'missing' => 0, 'extra' => 0, 'differ' => 0, 'kept' => 0, 'columns' => [], 'first' => []];
             $w = (int) $p['w'];
             $copier->leftOut[$table] = ['skip_on' => 0, 'shared' => 0];
-            $chunk = 5000;
-            for ($lo = max(0, (int) $p['min']); $lo <= $w; $lo += $chunk) {
-                $hi = min($w, $lo + $chunk - 1);
+            // the reads of a window (retried with a smaller window after a 3024); the comparison comes after them
+            $read = function (int $lo, int $hi) use ($table, $pk, $w) {
+                $hi = min($w, $hi);
                 $src = $this->ctx->source()->table($table)->whereBetween($pk, [$lo, $hi])->orderBy($pk)->get()->map(fn ($x) => (array) $x)->all();
-                $want = collect($copier->expected($table, $src))->keyBy(fn ($x) => (int) $x[$pk]);
                 $have = $this->ctx->target()->table($table)->whereBetween($pk, [$lo + $this->ctx->offset, $hi + $this->ctx->offset])->get()
                     ->keyBy(fn ($x) => (int) $x->{$pk});
+
+                return [$src, $have];
+            };
+            Windows::walk($table, $pk, max(0, (int) $p['min']), $w, self::WINDOW, $read, function (array $data) use ($copier, $table, $pk, &$r) {
+                [$src, $have] = $data;
+                $want = collect($copier->expected($table, $src))->keyBy(fn ($x) => (int) $x[$pk]);
                 $r['expected'] += $want->count();
                 $r['found'] += $have->count();
                 foreach ($want as $id => $row) {
@@ -60,7 +68,7 @@ class Verifier
                 foreach ($have as $id => $t) {
                     if (!$want->has($id)) $r['extra']++;
                 }
-            }
+            });
             // owner's rulings Q5 and channel names: the source rows the copy leaves out, counted so they are visible
             $r += $copier->leftOut[$table];
             $out[$table] = $r;
@@ -81,12 +89,16 @@ class Verifier
         $r = ['expected' => 0, 'found' => 0, 'missing' => 0, 'extra' => 0, 'differ' => 0, 'kept' => 0, 'columns' => [], 'first' => []];
         $db = $this->ctx->target();
         [$lo, $hi] = $this->ctx->range('macro_output');
-        $chunk = 5000;
-        for ($a = $lo; $a <= $hi; $a += $chunk) {
-            $b = min($hi, $a + $chunk - 1);
+        $read = function (int $a, int $b) use ($db, $hi) {
+            $b = min($hi, $b);
             $orders = $db->table('macro_output')->whereBetween('id', [$a, $b])->pluck('id')->map(fn ($v) => (int) $v)->flip();
             $rows = $db->table(OrderRows::TABLE)->whereBetween('macro_output_id', [$a, $b])->get(['macro_output_id', 'host_scope'])
                 ->keyBy(fn ($x) => (int) $x->macro_output_id);
+
+            return [$orders, $rows];
+        };
+        Windows::walk(OrderRows::TABLE, 'macro_output_id', $lo, $hi, self::WINDOW, $read, function (array $data) use (&$r) {
+            [$orders, $rows] = $data;
             $r['expected'] += $orders->count();
             $r['found'] += $rows->count();
             foreach ($orders as $id => $_) {
@@ -104,7 +116,7 @@ class Verifier
             foreach ($rows as $id => $_) {
                 if (!$orders->has($id)) $r['extra']++;
             }
-        }
+        });
 
         return $r;
     }

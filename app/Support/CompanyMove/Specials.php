@@ -269,20 +269,27 @@ class Specials
         return array_keys($out);
     }
 
-    /** Distinct values of a column, read in id ranges of 1,000,000 (bounded reads on a big table). */
+    /** The id window distinct() starts with. */
+    public const DISTINCT_WINDOW = 1000000;
+
+    /** Distinct values of a column, read in id windows (Windows: 1,000,000 ids, smaller after a 3024 on a cold disk). */
     private static function distinct(Connection $db, string $table, string $col, string $pk, ?Context $ownOf): array
     {
         $max = (int) $db->table($table)->max($pk);
         $min = (int) $db->table($table)->min($pk);
+        $own = $ownOf?->range($table);
         $out = [];
-        for ($lo = $min; $lo <= $max; $lo += 1000000) {
-            $q = $db->table($table)->whereBetween($pk, [$lo, $lo + 999999]);
-            if ($ownOf !== null) {
-                [$a, $b] = $ownOf->range($table);
+        Windows::walk($table, $col, $min, $max, self::DISTINCT_WINDOW, function (int $lo, int $hi) use ($db, $table, $col, $pk, $own) {
+            $q = $db->table($table)->whereBetween($pk, [$lo, $hi]);
+            if ($own !== null) {
+                [$a, $b] = $own;
                 $q->where(fn ($w) => $w->where($pk, '<', $a)->orWhere($pk, '>', $b));
             }
-            foreach ($q->distinct()->pluck($col) as $v) $out[(string) $v] = true;
-        }
+
+            return $q->distinct()->pluck($col);
+        }, function ($values) use (&$out) {
+            foreach ($values as $v) $out[(string) $v] = true;
+        });
 
         return array_keys($out);
     }

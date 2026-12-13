@@ -141,10 +141,8 @@ See "Head and tests" at the end.
 5. **Astra's dry-run tools have raw reads on `night_run_steps`.** These are `AstraDryRun` and
    `AstraReplayAddressRules`, which check `kind = 'astra'` without the company. With two companies on a server, one
    company's running Astra step blocks the other's dry run. This is harmless, and it belongs to the 368b list filters.
-6. **Bounded reads.** The source reads stop at 15 s. Two reads may need smaller windows if the rehearsal hits that cap:
-   - the page-name scan in `--plan` reads each table in id windows of 1,000,000;
-   - the recent scans read in windows of 50,000.
-   The target side has no cap.
+6. **Bounded reads.** The source reads stop at 15 s. Done: see "Read windows" (the rehearsal hit the cap on a cold
+   RDS copy, 2026-12-13). The target side has no cap.
 7. **Files on Likha's disk** (uploads, images) are not in this tool. They are part of the cutover.
 
 ## Head and tests
@@ -449,3 +447,44 @@ is not in that estimate: it is the page registry itself (`site/company` decides 
 scope), so a per-company row there is a separate 368 design: for example, treat a channel name of both companies as
 "each company's" in `Company::ofPage`/`ensurePage` and let `OrderPages` decide per order. Larger than the host_scope
 part.
+
+### Read windows (2026-12-13)
+
+The rehearsal `--plan` on a fresh RDS copy (cold disk) stopped twice after about 25 minutes with MySQL 3024 (the 15 s
+read cap) on `select distinct page_id from chatbot_replies where id between 1 and 1000000`, then on the next window.
+
+Every windowed read of the move now goes through one helper, `App\Support\CompanyMove\Windows`:
+- it starts at the old window, and a read that gets 3024 (only that error) is read again from the same id with half the
+  window;
+- the floor is 5,000 ids. A read that still gets 3024 at the floor stops the move with the table, the column and the
+  range (`Stopped: chatbot_replies.page_id: the read of ids 1..5000 ran past the source read cap ...`);
+- after 3 reads in a row that finish, the window doubles again, never above the start;
+- only the read is retried. The writes and counts of a window run once, after its read.
+- The cap itself is unchanged (`company_move.source_read_ms`, 15,000).
+
+| Read | Start window |
+|---|---|
+| `Specials::distinct` (page names and page ids in `--plan`, the target's own names, page company rows) | 1,000,000 ids |
+| `Planner::leftOut` (skip_on and shared channel counts in `--plan`) | 5,000 ids |
+| `Planner::encryptedCounts` (was `chunkById(2000)` with `whereNotNull`; now id windows) | 50,000 ids |
+| `Copier::copyRows` (setup and history batches, a row limit) | `company_move.batch` rows (5,000) |
+| `Copier::copyRecent` (recent) | 50,000 ids (scan) or the batch |
+| `Copier::resync` | 10,000 ids |
+| `Verifier::verify` and the `macro_output_pages` check | 5,000 ids |
+
+`--plan` prints one line per windowed read, with the time since the plan started:
+`[<since plan start> s] chatbot_replies.page_id: ids <min>..<max> in <n> reads, window now <w> (start 1,000,000, smallest <s>), <this read> s`
+(the format only; no rehearsal numbers yet),
+and a `still reading` line every 60 s while one read runs longer.
+
+`max()`/`min()`: every one on the source is on the primary key (`id`, or `macro_output_id` on `macro_output_telesms` and
+`macro_output_pages`, both their primary key). One is not a plain primary-key read: `Planner::plan` reads the
+target's highest own id as `$ctx->own($table)->max($pk)`, which is `max(id) where (id < offset + 1 or id > top)`. MySQL
+does not answer a MAX with an OR from the index end, so it walks the target's whole primary key per table. It is on the
+target (no cap), so it does not stop the plan, but on the live target's big tables it is a long read. Not changed here.
+
+Test: `tests/Feature/CompanyMove/ReadWindowsTest.php` makes the source answer 3024 to every `chatbot_replies` window
+above 20,000 ids (and, in a second test, above 3,000). It fails on `0e5647e8` with the rehearsal's error and passes now.
+
+Runs (Herd PHP 8.4, sqlite): `tests/Feature/CompanyMove` OK, 43 tests, 1,441 assertions (6 new); `tests/Feature/Company`
+OK, 809 tests, 7,186 assertions, 1 skipped.

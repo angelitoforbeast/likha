@@ -10,6 +10,7 @@ use App\Support\CompanyMove\Phases;
 use App\Support\CompanyMove\Planner;
 use App\Support\CompanyMove\StopRequested;
 use App\Support\CompanyMove\Verifier;
+use App\Support\CompanyMove\Windows;
 use Illuminate\Console\Command;
 
 /**
@@ -146,7 +147,15 @@ class CompanyMove extends Command
 
     private function plan(Context $ctx): int
     {
-        $p = (new Planner($ctx))->plan((int) $this->option('days'));
+        // one progress line per windowed read (table, column, time since the plan started, the window), so a slow read on
+        // a cold disk shows it is still moving
+        $t0 = microtime(true);
+        Windows::$reporter = fn (string $line) => $this->line(sprintf('[%7.1f s] %s', microtime(true) - $t0, $line));
+        try {
+            $p = (new Planner($ctx))->plan((int) $this->option('days'));
+        } finally {
+            Windows::$reporter = null;
+        }
         $this->table(['table', 'phase', 'strategy', 'source rows', 'recent rows', 'target max id', 'new AUTO_INCREMENT', 'status'],
             array_map(fn ($r) => [$r['table'], $r['phase'], $r['strategy'], $r['rows'], $r['recent'] ?? '', $r['target_max'] ?? '', $r['auto_increment'] ?? '', $r['status']], $p['tables']));
         foreach ($p['notes'] as $n) $this->line('note: ' . $n);

@@ -159,8 +159,9 @@ class Planner
             $hasScope = $ctx->hasColumn($table, 'host_scope');
             $src = $ctx->source();
             $max = (int) $src->table($table)->max($pk);
-            for ($lo = (int) $src->table($table)->min($pk); $lo <= $max; $lo += self::CHUNK) {
-                $rows = $src->table($table)->whereBetween($pk, [$lo, $lo + self::CHUNK - 1])->get()->map(fn ($r) => (array) $r)->all();
+            $min = (int) $src->table($table)->min($pk);
+            $read = fn (int $lo, int $hi) => $src->table($table)->whereBetween($pk, [$lo, $hi])->get()->map(fn ($r) => (array) $r)->all();
+            Windows::walk($table, $pk, $min, $max, self::CHUNK, $read, function (array $rows) use ($ctx, $table, $hasScope, $channels, &$shared, &$taken) {
                 // another company's row in the source is not moved at all (Mapper)
                 if ($hasScope) $rows = array_filter($rows, fn ($r) => in_array((string) ($r['host_scope'] ?? ''), ['', $ctx->co], true));
                 foreach ($shared as $col => $_) {
@@ -179,7 +180,7 @@ class Planner
                     $rows = array_filter($rows, fn ($r) => !isset($held[mb_strtolower((string) ($r[$col] ?? ''))]));
                     $taken[$col] += $before - count($rows);
                 }
-            }
+            });
             foreach ($taken as $col => $n) {
                 $out[] = "$table: $n row(s) left out, the target already holds their $col (the target's row stays" . ($hasScope ? ', as ' . Company::default() . "'s" : '') . ')';
             }
@@ -191,7 +192,10 @@ class Planner
         return $out;
     }
 
+    /** The id windows leftOut() and encryptedCounts() start with (Windows makes them smaller after a 3024). */
     private const CHUNK = 5000;
+
+    private const ENC_WINDOW = 50000;
 
     /**
      * allowed_ips is never written by the tool (owner's rule; spec 368e-1 made it per company): the moved company's IPs that
@@ -229,14 +233,19 @@ class Planner
     {
         $pk = Catalog::pk($table) ?? 'id';
         $encrypted = $bad = 0;
-        $this->ctx->source()->table($table)->whereNotNull($col)->select([$pk, $col])->orderBy($pk)
-            ->chunkById(2000, function ($rows) use ($col, $tryKey, &$encrypted, &$bad) {
-                foreach ($rows as $r) {
-                    if (!Context::looksEncrypted($r->{$col})) continue;
+        $src = $this->ctx->source();
+        $max = (int) $src->table($table)->max($pk);
+        $min = (int) $src->table($table)->min($pk);
+        // id windows, not chunkById: a mostly-null column would make each "next 2,000 non-null rows" read scan far
+        Windows::walk($table, $col, $min, $max, self::ENC_WINDOW,
+            fn (int $lo, int $hi) => $src->table($table)->whereBetween($pk, [$lo, $hi])->whereNotNull($col)->pluck($col),
+            function ($values) use ($tryKey, &$encrypted, &$bad) {
+                foreach ($values as $v) {
+                    if (!Context::looksEncrypted($v)) continue;
                     $encrypted++;
-                    if ($tryKey && $this->ctx->undecryptable($r->{$col})) $bad++;
+                    if ($tryKey && $this->ctx->undecryptable($v)) $bad++;
                 }
-            }, $pk);
+            });
 
         return [$encrypted, $bad];
     }

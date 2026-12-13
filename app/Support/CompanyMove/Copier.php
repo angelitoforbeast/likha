@@ -18,6 +18,9 @@ use RuntimeException;
  */
 class Copier
 {
+    /** The id window resync() starts with (Windows makes it smaller after a 3024). */
+    private const RESYNC_WINDOW = 10000;
+
     /** Set by tests: the pause between batches and after a lock wait. */
     public static ?\Closure $sleeper = null;
 
@@ -110,10 +113,14 @@ class Copier
         $pk = Catalog::pk($table);
         $batch = max(1, (int) config('company_move.batch', 5000));
         $inserted = $skipped = $kept = 0;
+        // the batch is a row limit; after a 3024 it is halved like an id window (Windows)
+        $win = new Windows($table, $pk, $batch);
         while (true) {
             $this->checkStop();
             $tb = microtime(true);
-            $rows = $this->ctx->source()->table($table)->where($pk, '>', $p['last'])->where($pk, '<=', $p['w'])->orderBy($pk)->limit($batch)->get();
+            $rows = $win->attempt(
+                fn (int $n) => $this->ctx->source()->table($table)->where($pk, '>', $p['last'])->where($pk, '<=', $p['w'])->orderBy($pk)->limit($n)->get(),
+                fn (int $n) => "the $n rows after id {$p['last']}");
             if ($rows->isEmpty()) break;
             [$fresh, $skip] = $this->prepare($table, $rows->map(fn ($r) => (array) $r)->all());
             $p['last'] = (int) $rows->last()->{$pk};
@@ -184,16 +191,18 @@ class Copier
         $hi = (int) $src->table($table)->max($pk);
         $window = isset($rule['scan']) ? 50000 : max(1, (int) config('company_move.batch', 5000));
         $inserted = $skipped = 0;
-        for ($a = $lo; $hi > 0 && $a <= $hi; $a += $window) {
-            $rows = $src->table($table)->whereBetween($pk, [$a, $a + $window - 1])->where($filter)->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
-            if ($rows === []) continue;
-            [$fresh, $skip] = $this->prepare($table, $rows);
-            $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
-                $this->writer->insert($table, $fresh);
-                $this->orderRows($table, $fresh);
-            }));
-            $inserted += count($fresh);
-            $skipped += $skip;
+        if ($hi > 0) {
+            $read = fn (int $a, int $b) => $src->table($table)->whereBetween($pk, [$a, $b])->where($filter)->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
+            Windows::walk($table, $pk, $lo, $hi, $window, $read, function (array $rows) use ($table, &$inserted, &$skipped) {
+                if ($rows === []) return;
+                [$fresh, $skip] = $this->prepare($table, $rows);
+                $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
+                    $this->writer->insert($table, $fresh);
+                    $this->orderRows($table, $fresh);
+                }));
+                $inserted += count($fresh);
+                $skipped += $skip;
+            });
         }
         $p = $this->ctx->progress($table);
         $p['recent'] = ['cutoff' => $cutoff, 'from' => $from, 'rows' => $inserted, 'at' => now()->toDateTimeString()];
@@ -299,13 +308,25 @@ class Copier
         $hasUpdated = $this->ctx->hasColumn($table, 'updated_at');
         $full = in_array($size, ['S', 'M'], true) && !$hasUpdated;
         $w = (int) $p['w'];
-        $chunk = 10000;
-        for ($lo = max(0, (int) $p['min']); $lo <= $w; $lo += $chunk) {
+        $changes = empty($o['insert_only']) && ($hasUpdated || $full);
+        // the reads of a window (retried with a smaller window after a 3024); the deletes and updates come after them
+        $read = function (int $lo, int $hi) use ($table, $pk, $src, $w, $since, $hasUpdated, $changes) {
             $this->checkStop();
-            $hi = min($w, $lo + $chunk - 1);
+            $hi = min($w, $hi);
             $targetRows = $this->ctx->target()->table($table)->whereBetween($pk, [$lo + $this->ctx->offset, $hi + $this->ctx->offset])
                 ->get()->keyBy(fn ($r) => (int) $r->{$pk});
             $sourceIds = $src->table($table)->whereBetween($pk, [$lo, $hi])->pluck($pk)->map(fn ($v) => (int) $v + $this->ctx->offset)->flip();
+            $rows = [];
+            if ($changes) {
+                $q = $src->table($table)->whereBetween($pk, [$lo, $hi]);
+                if ($hasUpdated) $q->where('updated_at', '>=', $since);
+                $rows = $q->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
+            }
+
+            return [$targetRows, $sourceIds, $rows];
+        };
+        Windows::walk($table, $pk, max(0, (int) $p['min']), $w, self::RESYNC_WINDOW, $read, function (array $data) use ($table, $pk, $since, &$out) {
+            [$targetRows, $sourceIds, $rows] = $data;
             $gone = [];
             foreach ($targetRows as $id => $t) {
                 if ($sourceIds->has($id)) continue;
@@ -313,12 +334,7 @@ class Copier
                 else $gone[] = $id;
             }
             if ($gone !== []) $out['deleted'] += $this->writer->delete($table, $gone);
-            if (!empty($o['insert_only']) || (!$hasUpdated && !$full)) continue;
-
-            $q = $src->table($table)->whereBetween($pk, [$lo, $hi]);
-            if ($hasUpdated) $q->where('updated_at', '>=', $since);
-            $rows = $q->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
-            if ($rows === []) continue;
+            if ($rows === []) return;
             foreach ($this->expected($table, $rows) as $r) {
                 $t = $targetRows->get((int) $r[$pk]);
                 if ($t === null || Compare::rows($this->ctx, $table, $r, (array) $t) === []) continue;
@@ -329,7 +345,7 @@ class Copier
                 $this->writer->update($table, (int) $r[$pk], $r);
                 $out['updated']++;
             }
-        }
+        });
         $now = (int) $src->table($table)->max($pk);
         $s = $this->copyRows($table, $now);
         $out['inserted'] = $s['inserted'];
