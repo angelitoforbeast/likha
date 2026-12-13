@@ -74,11 +74,13 @@ class Connections
     public function connect(int $userId, string $code): array
     {
         $app = ['client_id' => $this->appId(), 'client_secret' => (string) AppConfig::appSecret()];
+        // Spec 374: a Reconnect is sent even while the app is paused, so the one-time code is not spent on a refused call.
+        $graph = $this->graph->ignoringPause();
 
-        $short = $this->graph->get('oauth/access_token', $app + ['redirect_uri' => $this->redirectUri(), 'code' => $code]);
+        $short = $graph->get('oauth/access_token', $app + ['redirect_uri' => $this->redirectUri(), 'code' => $code]);
         $from  = 'fb_exchange_token';
         try {
-            $long = $this->graph->get('oauth/access_token', $app + ['grant_type' => 'fb_exchange_token', 'fb_exchange_token' => (string) ($short['access_token'] ?? '')]);
+            $long = $graph->get('oauth/access_token', $app + ['grant_type' => 'fb_exchange_token', 'fb_exchange_token' => (string) ($short['access_token'] ?? '')]);
         } catch (GraphException $e) {
             if ($this->configId() === null) throw $e;
             [$long, $from] = [$short, 'code'];
@@ -88,12 +90,12 @@ class Connections
 
         // Ang app token (id|secret) ay nasa Authorization header, hindi sa URL. Ang dalawang exchange sa itaas ay GET na may
         // client_secret sa query, gaya ng dokumento ng Meta; ang mensahe ng anumang mali ay nililinis ng Graph::clean.
-        $debug   = $this->graph->get('debug_token', ['input_token' => $token], $app['client_id'] . '|' . $app['client_secret'], false);
+        $debug   = $graph->get('debug_token', ['input_token' => $token], $app['client_id'] . '|' . $app['client_secret'], false);
         $expires = (int) ($debug['data']['expires_at'] ?? 0);
         if ($expires <= 0 && isset($long['expires_in'])) $expires = time() + (int) $long['expires_in'];
 
-        $me       = $this->graph->get('me', ['fields' => 'id,name'], $token);
-        $accounts = $this->graph->all('me/adaccounts', ['fields' => 'account_id,name,account_status', 'limit' => 200], $token);
+        $me       = $graph->get('me', ['fields' => 'id,name'], $token);
+        $accounts = $graph->all('me/adaccounts', ['fields' => 'account_id,name,account_status', 'limit' => 200], $token);
 
         return $this->save($userId, $token, [
             'fb_user_id'   => (string) ($me['id'] ?? ($debug['data']['user_id'] ?? '')),
@@ -257,7 +259,11 @@ class Connections
     public function token(array $connection): ?string
     {
         try {
-            return Crypt::decryptString((string) ($connection['token'] ?? ''));
+            $token = Crypt::decryptString((string) ($connection['token'] ?? ''));
+            // Spec 374: a Graph error line names the connection (its ref), never the token.
+            Graph::knowConnection($token, isset($connection['ref']) ? (string) $connection['ref'] : null);
+
+            return $token;
         } catch (Throwable) {
             return null; // naka-encrypt sa ibang key: parang walang token
         }

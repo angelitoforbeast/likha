@@ -39,6 +39,8 @@ class MetaAdsSync extends Command
             : in_array(Carbon::now('Asia/Manila')->format('H:i'), Sync::schedule(), true))) {
             return self::SUCCESS;
         }
+        // Spec 374: the schedule times skip a sync still running, as the interval does (the 15 min after a sync are for Sync now only).
+        if ($this->option('scheduled') && Sync::running() !== null) return self::SUCCESS;
 
         [$from, $to] = Sync::range($this->option('from') ?: null, $this->option('to') ?: null);
         $log = $sync->run(Sync::startLog($from, $to, null), $from, $to);
