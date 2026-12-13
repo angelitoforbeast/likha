@@ -91,6 +91,41 @@ class OwnRosterScreensTest extends SliceCTestCase
         $this->assertArrayNotHasKey('Page 1', $r, "incepxion's page is not likha's");
     }
 
+    /**
+     * Review fix 3: with two companies CPP spends at most owner_private.inline_seconds computing roster days; past that
+     * the pages it can't settle show "computing" and the rest of the window goes to the warm (SummaryDays::want).
+     */
+    public function test_l_ii4_cpp_days_running_computes_within_the_budget_and_marks_the_rest_computing(): void
+    {
+        $running = function () {
+            request()->attributes->remove('own_roster.index'); // a new open
+            return $this->invokePrivate(\App\Http\Controllers\CPPController::class, 'daysRunning', [['TELE 1', 'Page 1'], '2026-12-03']);
+        };
+        $shape = fn (array $r, string $page) => isset($r[$page]) ? [$r[$page]['computing'] ?? false, $r[$page]['days'], $r[$page]['since'] ?? null] : null;
+        $this->actAs('incepxion');
+        config(['owner_private.inline_seconds' => 0]);
+
+        // Nothing kept: no day is computed inline, both pages say computing, the window goes to the warm.
+        $r = $running();
+        $this->assertSame([true, 0, null], $shape($r, 'TELE 1'));
+        $this->assertSame([true, 0, null], $shape($r, 'Page 1'));
+        $this->assertSame('computing', $r['TELE 1']['text']);
+        $wanted = \App\Services\OwnerPrivate\SummaryDays::wanted('incepxion')['cpp|2026-12-03']['need']['roster'] ?? [];
+        $this->assertContains('2026-12-03', $wanted);
+        $this->assertContains('2026-08-05', $wanted, 'the whole window (End - 120 days)');
+
+        // The last 31 days kept (the warm got that far): TELE 1's 3-day streak is settled, Page 1's 45 days reach past them.
+        (new \App\Services\OwnerPrivate\SummaryDays('incepxion'))->load(['roster' => \App\Services\OwnerPrivate\SummaryDays::span('2026-11-02', '2026-12-03')], null);
+        $r = $running();
+        $this->assertSame([false, 3, '2026-12-01'], $shape($r, 'TELE 1'));
+        $this->assertSame([true, 32, '2026-11-02'], $shape($r, 'Page 1'), 'the days counted so far, still computing');
+
+        // Every day kept: the answers of l_ii2.
+        (new \App\Services\OwnerPrivate\SummaryDays('incepxion'))->load(['roster' => \App\Services\OwnerPrivate\SummaryDays::span('2026-08-05', '2026-11-01')], null);
+        $r = $running();
+        $this->assertSame([false, 3, '2026-12-01'], $shape($r, 'TELE 1'));
+        $this->assertSame([false, 45, '2026-10-20'], $shape($r, 'Page 1'));
+    }
     public function test_l_ii3_jnt_supply_profit_slices_are_the_viewer_s_own_primary_items(): void
     {
         $slices = fn (string $item) => $this->getJson('/jnt/supply?' . http_build_query(['as_of_date' => '2026-12-03', 'debug_item' => $item]))->assertOk()->json('slices');
