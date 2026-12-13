@@ -37,7 +37,7 @@ use Illuminate\Support\Str;
  * for every company, which only reads it again.
  *
  * Spec 368i (I1, I2): the parts are read for a view (CompanyView): one company (its orders by order id, its ad rows by
- * their company, its J&T pages), or CompanyView::ALL for the owner (every row, no clause). The entries, wanted ranges and
+ * their company, its J&T pages); spec 368k: every view is one company, the owner's too. The entries, wanted ranges and
  * locks are per view (CompanyView::cacheSuffix); a null view is the current company, as before. The warm takes the
  * ranges of every view. With one company on the server the view is that company: the SQL and keys are today's.
  */
@@ -59,7 +59,7 @@ class SummaryDays
 
     private array $memo = [];
 
-    /** @param string|null $view CompanyView::ALL, a company, or null for the current company */
+    /** @param string|null $view a company, or null for the current company */
     public function __construct(private ?string $view = null)
     {
     }
@@ -437,11 +437,10 @@ class SummaryDays
             ")
             ->groupByRaw("DATE(fj.submission_time), $sender, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND($jntCodClean)");
 
-        // Spec 368b: the counts go to the company's pages only (a sender maps to pages; pages have a company). Spec 368i:
-        // the owner's view (CompanyView::ALL) has every page.
+        // Spec 368b: the counts go to the company's pages only (a sender maps to pages; pages have a company).
         $base = DB::query()->fromSub($parcels, 'j');
 
-        return ($view === CompanyView::ALL ? $base : Company::scope($base, 'psm.PAGE', $view))
+        return Company::scope($base, 'psm.PAGE', $view)
             ->join('page_sender_mappings as psm', 'j.sender_key', '=', DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))"))
             ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
             ->selectRaw("
@@ -540,7 +539,7 @@ class SummaryDays
             // Spec 368i review (m1): one view's failure is logged and the next views still run, in the same order. One
             // company on the server: it fails the run as before.
             try {
-                $go = ($view === null || $view === CompanyView::ALL) ? $run() : Company::runAs($view, $run);
+                $go = $view === null ? $run() : Company::runAs($view, $run);
             } catch (\Throwable $e) {
                 if ($view === null) throw $e;
                 Log::warning('owner-private:warm view ' . $view . ' failed: ' . mb_substr($e->getMessage(), 0, 300));
@@ -555,13 +554,13 @@ class SummaryDays
 
     /**
      * Spec 368i: the views whose ranges the warm takes. One company on the server: the current company only (null, as
-     * before: one wanted list, today's key). More: every active company, then the owner's view (CompanyView::ALL).
+     * before: one wanted list, today's key). More: every active company (spec 368k: no all-companies view).
      *
      * @return list<string|null>
      */
     public static function views(): array
     {
-        return Company::single() ? [null] : [...Company::active(), CompanyView::ALL];
+        return Company::single() ? [null] : Company::active();
     }
 
     /** Whether any view has a range wanted (the warm's "nothing to do" check). */

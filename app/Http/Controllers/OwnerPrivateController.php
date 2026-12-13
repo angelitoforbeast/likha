@@ -57,9 +57,9 @@ class OwnerPrivateController extends Controller
 
     /**
      * Spec 368i (I1): what the viewer sees on every part of these screens (orders, day parts, the Delivered / RTS% expand,
-     * ad spend), decided once per request (kept on the request): CompanyView::ALL for the owner (CompanyNoOwner::isOwner,
-     * a CEO of the server's company) while two or more companies are on the server; else the viewer's company (with one
-     * company on the server, that company: the SQL and cache keys of before).
+     * ad spend, the roster), decided once per request (kept on the request): the viewer's own company (CompanyView::of;
+     * spec 368k: the owner too, no all-companies view; with one company on the server, that company: the SQL and cache
+     * keys of before). The one place these screens ask which company they show.
      */
     private function view(): string
     {
@@ -74,16 +74,14 @@ class OwnerPrivateController extends Controller
     private const VIEW_ATTRIBUTE = 'owner_private.company_view';
 
     /**
-     * Spec 368h: the company whose orders the viewer sees on these screens, or null for every order: one company on the
-     * server (no read, no clause), or the owner (CompanyNoOwner::isOwner, a CEO of the server's company). Another
-     * company's CEO, Marketing or Marketing - OIC, and the server company's non-CEO staff, see their own company's orders.
-     * Spec 368i: from view() (the one rule of the request).
+     * Spec 368h: the company whose orders the viewer sees on these screens, or null for every order (one company on the
+     * server: no read, no clause). Spec 368i, 368k: view(), the viewer's own company (the owner too).
      */
     private function orderCompany(): ?string
     {
         if (\App\Support\Company::single()) return null;
 
-        return \App\Support\CompanyView::company($this->view());
+        return $this->view();
     }
 
     /**
@@ -106,8 +104,7 @@ class OwnerPrivateController extends Controller
 
     /**
      * Spec 368i (I2): the ad rows (ads_manager_reports) of view(): by the row's company (host_scope; NULL = the server's
-     * own), never every page for a company's viewer. The owner, or one company on the server: $query as it is (the SQL
-     * of before).
+     * own), never every page. One company on the server: $query as it is (the SQL of before).
      */
     private function scopeAds($query, string $prefix = '')
     {
@@ -418,7 +415,7 @@ class OwnerPrivateController extends Controller
             'page' => (string) $request->input('page_name', 'all'),
             'role' => $this->getNormalizedRole(),
         ];
-        // Spec 368i: the viewer's view (the owner: every company) in the key; one company: the key of before.
+        // Spec 368i: the viewer's view in the key; one company: the key of before.
         if (!\App\Support\Company::single()) $parts['view'] = $this->view();
         return 'owner_private:data:v' . $this->cacheVersion()
              . ':' . md5(json_encode($parts));
@@ -1771,7 +1768,7 @@ class OwnerPrivateController extends Controller
         $pages = array_values(array_unique($v['pages']));
         sort($pages, SORT_STRING);
         // Spec 368b: AdDeliveryStatus keeps the company's pages, so the cache is per company too. Spec 368i: per view (the
-        // owner: every company's orders, its own key; one company: the key of before).
+        // one company: the key of before).
         $view = $this->view();
         $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . \App\Support\CompanyView::cacheSuffix($view) . ':'
              . md5(json_encode([$pages, $v['start_date'], $v['end_date']]));
@@ -1965,7 +1962,7 @@ class OwnerPrivateController extends Controller
         if ($bypassCache) {
             foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
         }
-        // Spec 368i (I1): the day parts of the viewer's view (the owner: every company), kept per view.
+        // Spec 368i (I1): the day parts of the viewer's view, kept per view.
         $view = $this->view();
         $summaryDays = new SummaryDays($view);
         if ($async) {
