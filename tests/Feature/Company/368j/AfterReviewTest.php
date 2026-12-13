@@ -178,13 +178,48 @@ class AfterReviewTest extends SliceCTestCase
 
     public function test_j4_a_failed_renewal_is_reported_as_a_warning(): void
     {
-        // An array cache whose writes of entries kept forever fail while $down is set.
+        $store = $this->flakyStore();
+
+        $this->assertTrue(SummaryDays::touchAll(SummaryDays::PARTS));
+        $store->down = 'owner_private:';
+        $this->assertFalse(SummaryDays::touchAll(SummaryDays::PARTS));
+
+        $this->assertSame(0, Artisan::call('company:deactivate', ['company' => 'incepxion']), 'the deactivation itself is done');
+        $said = Artisan::output();
+        $this->assertStringContainsString('could not be renewed', $said);
+        $this->assertStringNotContainsString('were renewed', $said);
+    }
+
+    public function test_j4_a_failed_renewal_on_activation_is_reported_as_a_warning(): void
+    {
+        // incepxion inactive, without the shared TELE 1 order (the activation refuses a shared name, spec 368g G3).
+        $ti = DB::table('macro_output')->where('waybill', 'WTI')->value('id');
+        DB::table(\App\Services\OrderEncode\OrderPages::TABLE)->where('macro_output_id', $ti)->delete();
+        DB::table('macro_output')->where('id', $ti)->delete();
+        \Tests\Feature\Company\ActiveCompanies::onlyDefault();
+        Artisan::call('company:tag-own');
+        $store = $this->flakyStore();
+        $store->down = 'owner_private:';
+
+        $this->assertSame(0, Artisan::call('company:activate', ['company' => 'incepxion']), 'the activation itself is done');
+        $said = Artisan::output();
+        $this->assertTrue(Company::isActive('incepxion'));
+        $this->assertStringContainsString('could not be renewed', $said);
+        $this->assertStringNotContainsString('were renewed', $said);
+    }
+
+    /**
+     * An array cache as the default store; a write kept forever whose key starts with $store->down fails (none while
+     * null).
+     */
+    private function flakyStore(): \Illuminate\Cache\ArrayStore
+    {
         $store = new class extends \Illuminate\Cache\ArrayStore {
-            public bool $down = false;
+            public ?string $down = null;
 
             public function forever($key, $value)
             {
-                if ($this->down) throw new \RuntimeException('cache down');
+                if ($this->down !== null && str_starts_with((string) $key, $this->down)) throw new \RuntimeException('cache down');
 
                 return parent::forever($key, $value);
             }
@@ -194,14 +229,58 @@ class AfterReviewTest extends SliceCTestCase
         Cache::setDefaultDriver('flaky');
         Company::flush();
 
-        $this->assertTrue(SummaryDays::touchAll(SummaryDays::PARTS));
-        $store->down = true;
-        $this->assertFalse(SummaryDays::touchAll(SummaryDays::PARTS));
+        return $store;
+    }
 
-        $this->assertSame(0, Artisan::call('company:deactivate', ['company' => 'incepxion']), 'the deactivation itself is done');
-        $said = Artisan::output();
-        $this->assertStringContainsString('could not be renewed', $said);
-        $this->assertStringNotContainsString('were renewed', $said);
+    /** One load of a day (the token check runs first; no budget, so nothing is read). */
+    private function loadOnce(): void
+    {
+        (new SummaryDays('likha'))->load(['orders' => ['2026-12-01']], 0.0);
+    }
+
+    public function test_j6_a_failed_mark_write_does_not_renew_on_every_load(): void
+    {
+        $store = $this->flakyStore();
+        $store->down = 'owner_private:days:many';
+        $this->assertFalse(Company::single());
+
+        $this->loadOnce();
+        $gen = Cache::get('owner_private:daygen:orders');
+        $this->loadOnce();
+        $this->loadOnce();
+        $this->assertSame($gen, Cache::get('owner_private:daygen:orders'), 'no new generation on each load while the mark cannot be written');
+    }
+
+    public function test_j6_one_load_renews_while_another_holds_the_renewal(): void
+    {
+        $this->assertFalse(Company::single());
+        $this->assertNull(Cache::get('owner_private:days:many'), 'no mark: two companies, entries not yet renewed for them');
+        $this->assertTrue(Cache::add('owner_private:days:renewing', 1, 60), 'another load is renewing');
+
+        $this->loadOnce();
+        $this->assertNull(Cache::get('owner_private:daygen:orders'), 'this load does not renew again');
+
+        Cache::forget('owner_private:days:renewing');
+        $this->loadOnce();
+        $this->assertNotNull(Cache::get('owner_private:daygen:orders'), 'with the renewal free, one load renews');
+        $this->assertNotNull(Cache::get('owner_private:days:many'));
+    }
+
+    // ---- The campaign diagnostics ----
+
+    public function test_j7_campaign_diagnostics_follow_the_row_s_company(): void
+    {
+        $diag = fn () => $this->getJson('/ads_manager/campaigns/_diag?q=Camp')->assertOk()->json();
+
+        $this->actAs('incepxion');
+        $d = $diag();
+        $this->assertSame([2, 2], [(int) $d['global']['total_rows'], (int) $d['global']['total_creative_rows']], "another company's CEO: its own rows");
+        $this->assertSame(['cI', 'cTI'], collect($d['per_campaign'])->pluck('campaign_id')->sort()->values()->all());
+
+        $this->actAs('likha');
+        $d = $diag();
+        $this->assertSame([4, 4], [(int) $d['global']['total_rows'], (int) $d['global']['total_creative_rows']], 'the owner: every company');
+        $this->assertSame(['cI', 'cL', 'cTI', 'cTL'], collect($d['per_campaign'])->pluck('campaign_id')->sort()->values()->all());
     }
 
     // ---- 5. The warm's exit code ----
