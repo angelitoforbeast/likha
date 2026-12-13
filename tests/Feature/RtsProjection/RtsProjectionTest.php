@@ -99,7 +99,9 @@ class RtsProjectionTest extends RtsProjectionTestCase
             $log('a', 30, 30, '2026-10-15 09:00:00'),   // carry lang (promo/remark save)
         ]);
 
-        $r = app(RtsProjection::class)->rows('2026-10-02', '2026-10-23')['page b||itemc'];
+        // Spec 376: Set RTS needs one price (the ₱599 setting); without a price it is null.
+        $this->assertNull(app(RtsProjection::class)->rows('2026-10-02', '2026-10-23')['page b||itemc']['set_rts']);
+        $r = app(RtsProjection::class)->rows('2026-10-02', '2026-10-23', null, 'latest')['page b||itemc'];
 
         $this->assertEqualsWithDelta(30.0, $r['set_rts'], 0.001);
         $this->assertEqualsWithDelta(-70.0, $r['gap'], 0.01);   // 5 Returned = 100% projected

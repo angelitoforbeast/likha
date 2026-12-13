@@ -43,7 +43,8 @@ class OwnerRtsCheckController extends Controller
         $rules = (new OwnerColumnSettingsController())->loadColFormat('owner_private')['byCol']['mira_rts'] ?? [];
         $analyst = (new AnalystRts())->all();
         $rows = [];
-        foreach ($projection->rows($from, $to) as $key => $r) {
+        // Spec 376: the latest price only, like the daily analyst run; Set RTS is the setting at that exact price.
+        foreach ($projection->rows($from, $to, null, 'latest') as $key => $r) {
             if ($r['matched'] < RtsProjection::MIN_MATCHED_FLAG) continue;
             // Parehong pangalan ng column id ng Page Summary para tumama ang compare_col ng rules.
             $hit = ColFormatRules::firstHit($rules, 'mira_rts', [

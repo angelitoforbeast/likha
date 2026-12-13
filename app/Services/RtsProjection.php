@@ -237,12 +237,14 @@ class RtsProjection
             $r['actual_rts'] = $r['resolved_old'] > 0 ? round($r['returned_old'] / $r['resolved_old'] * 100, 2) : null;
             $r['error_pts'] = $r['projected_rts'] !== null
                 ? self::expectedError($r['in_transit'] > 0 ? $r['transit_age_sum'] / $r['in_transit'] : self::MAX_AGE, $r['projected_rts'], $m) : null;
-            $r['set_rts'] = $set[$key] ?? null;
+            // Spec 376: Set RTS only from the setting at this row's exact price; a row without one price has none.
+            $r['set_rts'] = isset($r['price']) ? ($set[$key][$r['price']] ?? null) : null;
             $r['gap'] = ($r['set_rts'] !== null && $r['projected_rts'] !== null) ? round($r['set_rts'] - $r['projected_rts'], 2) : null;
             $r['gap_abs'] = $r['gap'] !== null ? abs($r['gap']) : null;
             $r['gap_ratio'] = self::gapRatio($r['gap_abs'], $r['error_pts'], $m);
-            $r['set_by'] = $by[$key]['by'] ?? null;
-            $r['set_at'] = $by[$key]['at'] ?? null;
+            // The log has no price: the last RTS change of the page+item, shown only when there is a Set RTS (known limit).
+            $r['set_by'] = $r['set_rts'] !== null ? ($by[$key]['by'] ?? null) : null;
+            $r['set_at'] = $r['set_rts'] !== null ? ($by[$key]['at'] ?? null) : null;
             unset($r['transit_age_sum'], $r['resolved_old'], $r['returned_old'], $r['transit_rts'], $r['no_rate']);
         }
         unset($r);
@@ -476,18 +478,22 @@ class RtsProjection
         return $this->stateAt($this->logs($o->status_logs), $at->toDateTimeString());
     }
 
-    /** Set RTS% bawat page+item noong $date (pinakabagong effective_date na ≤ $date, may RTS). */
+    /**
+     * Set RTS% bawat page+item at presyo noong $date: [key][mode_cod_int] => RTS (pinakabagong effective_date na ≤ $date,
+     * may RTS). Spec 376: a price is its own offer, so only the setting at the exact price counts.
+     */
     private function setRts(string $date): array
     {
         if (!Schema::hasTable('page_item_settings')) return [];
         $aliases = new ItemAliasResolver();
         $out = [];
         $q = Company::scope(DB::table('page_item_settings'), 'page_name')->whereNotNull('rts_pct') // spec 368b
+            ->whereNotNull('mode_cod_int')
             ->where('effective_date', '<=', $date)
             ->orderByDesc('effective_date')->orderByDesc('id')
-            ->select('page_name', 'item_name', 'rts_pct');
+            ->select('page_name', 'item_name', 'rts_pct', 'mode_cod_int');
         foreach ($q->cursor() as $s) {
-            $out[self::itemKey((string) $s->page_name, (string) $s->item_name, $aliases)] ??= (float) $s->rts_pct;
+            $out[self::itemKey((string) $s->page_name, (string) $s->item_name, $aliases)][(int) $s->mode_cod_int] ??= (float) $s->rts_pct;
         }
 
         return $out;
