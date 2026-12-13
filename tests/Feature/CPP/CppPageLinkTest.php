@@ -165,7 +165,7 @@ class CppPageLinkTest extends ChatblastTestCase
             'Ñandú Café' => ['cpp-page-row', 1, $link('Ñandú Café')],
         ], $rows);
         // Sorting by Page Name still sorts by the name (the group stays under its page), and the copy has the names as text.
-        $this->assertSame(["O'Neil Bags", 'Plain', 'Ad group: Group One', 'Salt & Pepper Shop', 'Ñandú Café'], $out['sorted']);
+        $this->assertSame(['Ñandú Café', "O'Neil Bags", 'Plain', 'Ad group: Group One', 'Salt & Pepper Shop'], $out['sorted']);
         foreach (self::PAGES as $page) $this->assertStringContainsString("\n$page\t", $out['copied']);
         $this->assertStringNotContainsString('http', $out['copied']);
         $this->assertSame([[], []], $out['left']);

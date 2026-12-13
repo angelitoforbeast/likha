@@ -100,7 +100,29 @@ class CPPController extends Controller
             'adGroupRows'    => $adGroupRows,   // Ad-based na page: ang mga row kada ad group sa ilalim ng row nito
             'freshness'      => $freshness,     // page => date => {ads, order}: when the spend and the orders were last updated
             'daysRunning'    => $this->daysRunning(array_map('strval', array_keys($matrix)), $end), // spec 363: page => its main item's streak
+            'pageLinks'      => $this->pageLinks(array_map('strval', array_keys($matrix)), $end), // spec 375: page => its last 7 days
         ]);
+    }
+
+    /**
+     * Spec 375: the address each page name of the CPP table opens: this screen, that page only (?pages=), for the 7 days
+     * ending on End (start = End - 6 days). route() percent-encodes the name. No links when End isn't a Y-m-d date.
+     * @param list<string> $pageNames the matrix's page names
+     * @return array<string, string> page => URL
+     */
+    private function pageLinks(array $pageNames, string $end): array
+    {
+        try {
+            $to = Carbon::createFromFormat('!Y-m-d', $end);
+        } catch (\Throwable) {
+            return [];
+        }
+        if (!$to || $to->toDateString() !== $end) return [];
+        $from = $to->copy()->subDays(6)->toDateString();
+        $links = [];
+        foreach ($pageNames as $page) $links[$page] = route('ads_manager.cpp', ['pages' => $page, 'start' => $from, 'end' => $end]);
+
+        return $links;
     }
 
     /**

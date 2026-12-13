@@ -61,9 +61,13 @@ class CppSafeTextTest extends ChatblastTestCase
         // data-days-running (spec 363) marks the Days running cells; it never has a value.
         const ATTRS = 'class id title onclick colspan style tabindex aria-sort data-sort data-sort-fixed data-other-items data-ag-kind data-value data-days-running'.split(' ');
         const CLICKS = ['copySummaryOfAds()', 'copySummaryOfAds(true)', 'copySinglePageTable()'];
+        // Spec 375: the page name of a page row is the script's own link (class cpp-page-link, title, href to this screen),
+        // the only A it draws and the only href.
+        const pageLink = e => e.tagName === 'A' && e.getAttribute('class') === 'cpp-page-link' && e.getAttribute('title') === 'Show only this page, last 7 days'
+          && /^http:\/\/localhost\/ads_manager\/cpp\?pages=[^&]*&start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}$/.test(e.getAttribute('href') || '');
         const odd = p => [
-          ...p.drawn().filter(e => !TAGS.includes(e.tagName)).map(e => 'tag ' + e.tagName),
-          ...p.drawn().flatMap(e => Object.keys(e.attrs).filter(a => !ATTRS.includes(a)).map(a => 'attribute ' + a)),
+          ...p.drawn().filter(e => !TAGS.includes(e.tagName) && !pageLink(e)).map(e => 'tag ' + e.tagName),
+          ...p.drawn().flatMap(e => Object.keys(e.attrs).filter(a => !ATTRS.includes(a) && !(a === 'href' && pageLink(e))).map(a => 'attribute ' + a)),
           ...p.drawn().filter(e => e.hasAttribute('onclick') && !CLICKS.includes(e.getAttribute('onclick'))).map(() => 'another onclick'),
           ...p.all().filter(e => Object.entries(e.attrs).some(([k, v]) => k.startsWith('on') && v.includes('ran'))).map(e => 'event on ' + e.tagName),
           ...p.all().filter(e => e.tagName === 'SCRIPT' && e.textContent.trim() === 'ran=1').map(() => 'a script'),
