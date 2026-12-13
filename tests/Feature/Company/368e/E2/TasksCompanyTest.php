@@ -77,7 +77,7 @@ class TasksCompanyTest extends SliceE2TestCase
         $this->signIn('likha');
         $this->get('/task/team-tasks')->assertOk()->assertDontSee('Incepxion task for the owner');
         $this->get('/task/index')->assertOk()->assertDontSee('Incepxion task for the owner');
-        $this->post('/task/update-team-task', ['statuses' => [$taskId => 'completed']]);
+        $this->post('/task/update-team-task', ['statuses' => [$taskId => 'completed']])->assertNotFound();
 
         $this->assertNotSame('completed', DB::table('tasks')->where('id', $taskId)->value('status'));
     }
