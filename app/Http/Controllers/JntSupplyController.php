@@ -416,7 +416,10 @@ class JntSupplyController extends Controller
 
         // === PRIMARY ITEMS (materialized): read cached (date, page, primary_item, mode_cod)
         // Absence of row for a (date, page_key) = tied/unresolved → automatically excluded.
-        $primaryRowsProfit = DB::table('daily_page_primary_item')
+        // Spec 368l (ii): with two or more companies the slices of the viewer's own roster (its orders by order id); one
+        // company: the stored table, as before.
+        $ownRoster = \App\Services\OwnerPrivate\OwnRoster::forViewer();
+        $primaryRowsProfit = $ownRoster !== null ? $ownRoster->rows($profitFrom, $asOfDate) : DB::table('daily_page_primary_item')
             ->whereBetween('ts_date', [$profitFrom, $asOfDate])
             ->get([
                 'ts_date', 'page_key', 'primary_item', 'primary_orders', 'primary_mode_cod',

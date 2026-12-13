@@ -430,12 +430,17 @@ class AdsDailyOutputController extends Controller
             return [];
         }
 
-        $rows = DB::table('daily_page_primary_item')
-            ->select('ts_date', 'page_key', 'primary_item')
-            ->whereIn('page_key', $pages)
-            ->whereBetween('ts_date', [$from, $d])
-            ->orderByDesc('ts_date')
-            ->get();
+        // Spec 368l (ii): with two or more companies the viewer's own roster (its orders by order id), not the stored
+        // table (every order on the page name). One company: the stored table, as before.
+        $roster = \App\Services\OwnerPrivate\OwnRoster::forViewer();
+        $rows = $roster !== null
+            ? $roster->rows($from, $d)->filter(fn ($r) => in_array((string) $r->page_key, $pages, true))->sortByDesc('ts_date')->values()
+            : DB::table('daily_page_primary_item')
+                ->select('ts_date', 'page_key', 'primary_item')
+                ->whereIn('page_key', $pages)
+                ->whereBetween('ts_date', [$from, $d])
+                ->orderByDesc('ts_date')
+                ->get();
 
         $out = [];
         foreach ($rows as $r) {

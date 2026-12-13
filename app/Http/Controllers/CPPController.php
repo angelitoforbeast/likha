@@ -133,14 +133,19 @@ class CPPController extends Controller
 
         // page_key => date => [primary_item, primary_item_key]
         $byPage = [];
-        $rows = DB::table('daily_page_primary_item')
-            ->whereBetween('ts_date', [end($days), $end])
-            ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key'])
-            ->get();
-        foreach ($rows as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = [(string) $r->primary_item, (string) $r->primary_item_key];
+        $bare = fn ($s) => mb_strtolower(preg_replace('/\s+/u', '', (string) $s));
+        $roster = \App\Services\OwnerPrivate\OwnRoster::forViewer();
+        if ($roster === null) {
+            $rows = DB::table('daily_page_primary_item')
+                ->whereBetween('ts_date', [end($days), $end])
+                ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key'])
+                ->get();
+            foreach ($rows as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = [(string) $r->primary_item, (string) $r->primary_item_key];
+        } else {
+            $byPage = $this->ownDaysRunningRows($roster, $days, $at, $pageNames, $bare);
+        }
         if (!$byPage) return [];
 
-        $bare = fn ($s) => mb_strtolower(preg_replace('/\s+/u', '', (string) $s));
         $loose = []; // page_key without whitespace => [page_key, ...]
         foreach (array_keys($byPage) as $key) $loose[$bare($key)][] = (string) $key;
 
@@ -170,6 +175,53 @@ class CPPController extends Controller
         }
 
         return $out;
+    }
+
+    /**
+     * Spec 368l (ii): daysRunning()'s rows (page_key => date => [primary_item, primary_item_key]) from the viewer's own
+     * roster, with two or more companies. Read back from End in 31-day chunks, and further back (at most the window) only
+     * while a page of the table has no row yet or a streak reaches the first day read, so the answer is the one the whole
+     * window gives.
+     *
+     * @param list<string> $days the window's days, End first
+     * @param array<string, int> $at day => its index in $days
+     */
+    private function ownDaysRunningRows(\App\Services\OwnerPrivate\OwnRoster $roster, array $days, array $at, array $pageNames, \Closure $bare): array
+    {
+        $byPage = [];
+        $first = end($days);
+        $to = $days[0];
+        while (true) {
+            $from = max($first, date('Y-m-d', strtotime($to . ' -30 days')));
+            foreach ($roster->rows($from, $to) as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = [(string) $r->primary_item, (string) $r->primary_item_key];
+            if ($from <= $first) break;
+            $known = [];
+            foreach (array_keys($byPage) as $k) $known[(string) $k] = $known[$bare($k)] = true;
+            $more = false;
+            foreach ($pageNames as $name) {
+                if (!isset($known[mb_strtolower(trim((string) $name))]) && !isset($known[$bare($name)])) {
+                    $more = true;
+                    break;
+                }
+            }
+            if (!$more) {
+                foreach ($byPage as $mine) {
+                    $i = $at[max(array_keys($mine))] ?? null;
+                    if ($i === null) continue;
+                    $key = $mine[$days[$i]][1];
+                    for ($j = $i; isset($days[$j], $mine[$days[$j]]) && $mine[$days[$j]][1] === $key; $j++) {
+                        if ($days[$j] === $from) {
+                            $more = true;
+                            break 2;
+                        }
+                    }
+                }
+            }
+            if (!$more) break;
+            $to = date('Y-m-d', strtotime($from . ' -1 day'));
+        }
+
+        return $byPage;
     }
 
     /**

@@ -86,143 +86,35 @@ class OwnerPrivateController extends Controller
 
     /**
      * Spec 368k: the primary item rows (daily_page_primary_item's columns) of the company being viewed, from $from to $to,
-     * ordered by page_label then ts_date: with two or more companies its own roster (SummaryDays part 'roster', resolved
-     * from its own orders by order id). Null with one company: the callers read the stored table, as before. The company
-     * is orderCompany() (view()), the one place these screens decide which company they show. The days are read for the
+     * ordered by page_label then ts_date: with two or more companies its own roster (OwnRoster, spec 368l (ii): the same
+     * roster the other screens read). Null with one company: the callers read the stored table, as before. The company is
+     * orderCompany() (view()), the one place these screens decide which company they show. The days are read for the
      * screen's own range (as its other reads); the streak walks use ownStreakStarts().
      */
     private function ownRoster(string $from, string $to): ?\Illuminate\Support\Collection
     {
         $co = $this->orderCompany();
-        if ($co === null) return null;
-        $days = SummaryDays::span($from, $to);
-        $this->loadRoster($days, null);
-        $out = [];
-        foreach ($days as $d) foreach ($this->rosterIndex()->days[$co][$d] ?? [] as $r) $out[] = $r;
-        usort($out, fn ($a, $b) => [$a->page_label, $a->ts_date] <=> [$b->page_label, $b->ts_date]);
 
-        return collect($out);
+        return $co === null ? null : \App\Services\OwnerPrivate\OwnRoster::of($co)->rows($from, $to);
     }
 
-    /**
-     * Spec 368k review: the roster days read on this request, indexed once: ->days[company][day][page_key] = row. A day is
-     * read (cache or orders) and its rows built once per request, whatever number of pages walk it. Kept on the request
-     * (as view()), not on the controller, which can outlive a request.
-     */
-    private function rosterIndex(): \stdClass
-    {
-        $r = request();
-        if (!$r->attributes->has(self::ROSTER_ATTRIBUTE)) $r->attributes->set(self::ROSTER_ATTRIBUTE, (object) ['days' => []]);
-
-        return $r->attributes->get(self::ROSTER_ATTRIBUTE);
-    }
-
-    private const ROSTER_ATTRIBUTE = 'owner_private.roster_index';
-
-    /** Spec 368k: indexes roster days (day => SummaryDays rows) read with the other day parts or by loadRoster(). */
+    /** Spec 368k: indexes roster days (day => SummaryDays rows) read with the other day parts. */
     private function keepRoster(array $byDay): void
     {
         $co = $this->orderCompany();
-        if ($co === null) return;
-        $idx = $this->rosterIndex();
-        foreach ($byDay as $d => $rows) {
-            $d = (string) $d;
-            if (isset($idx->days[$co][$d])) continue;
-            $idx->days[$co][$d] = [];
-            foreach ($rows as $row) {
-                $r = SummaryDays::rosterRow($d, $row);
-                $idx->days[$co][$d][$r->page_key] = $r;
-            }
-        }
+        if ($co !== null) \App\Services\OwnerPrivate\OwnRoster::of($co)->keep($byDay);
     }
 
     /**
-     * Spec 368k review: reads the roster days not yet indexed, computing the missing past ones while $budget seconds last
-     * (null: all of them, for the screen's own range). Returns the days still missing (budget ran out).
-     */
-    private function loadRoster(array $days, ?float $budget): array
-    {
-        $co = $this->orderCompany();
-        $todo = array_values(array_filter($days, fn ($d) => !isset($this->rosterIndex()->days[$co][$d])));
-        if (!$todo) return [];
-        $loaded = (new SummaryDays($co))->load(['roster' => $todo], $budget);
-        $this->keepRoster($loaded['parts']['roster'] ?? []);
-
-        return array_values($loaded['missing']['roster'] ?? []);
-    }
-
-    /**
-     * Spec 368k: the streak start of every anchor page (page_key => [anchor item key, anchor price as int or null]) over
-     * the company's own roster: resolveAnchorStreakStart()'s rule ($endDate's primary must be the anchor; a day with no
-     * row is passed over; another item, or a price more than 1 off, ends the streak; at most $maxDaysBack days). All pages
-     * walk together, back from $endDate in 31-day chunks, each chunk read once (the index) and only while a page still
-     * walks. The days outside what is kept are computed while $budget seconds last (null: all, for the callers that wait
-     * for one answer).
-     *
-     * Spec 368k re-review: when the budget runs out the walk still goes through every day already read (the range's days
-     * are always read before), back to the first day not computed, and stops there: the pages still walking keep the
-     * start reached so far and are listed in 'computing'; 'missing' holds the days still to compute from there back to the
-     * earliest day (for the warm).
+     * Spec 368k: the streak start of every anchor page over the company's own roster (OwnRoster::streakStarts(): all pages
+     * walked together in 31-day chunks under $budget; when it runs out, the days already read are walked and the pages
+     * still walking are listed in 'computing').
      *
      * @return array{starts: array<string, ?string>, missing: list<string>, computing: list<string>}
      */
     private function ownStreakStarts(array $anchors, string $endDate, ?float $budget, int $maxDaysBack = 400): array
     {
-        if (!$anchors) return ['starts' => [], 'missing' => [], 'computing' => []];
-        $co = $this->orderCompany();
-        $idx = $this->rosterIndex();
-        $deadline = $budget === null ? null : microtime(true) + $budget;
-        $earliest = date('Y-m-d', strtotime($endDate . " -{$maxDaysBack} days"));
-        $starts = [];
-        $walking = [];
-        $chunkTo = $endDate;
-        $first = true;
-        $blockedAt = null; // the first day (walking back) not computed, where the walk stopped
-        while ($chunkTo >= $earliest && ($first || $walking)) {
-            $chunkFrom = max($earliest, date('Y-m-d', strtotime($chunkTo . ' -30 days')));
-            $this->loadRoster(SummaryDays::span($chunkFrom, $chunkTo), $deadline === null ? null : max(0.0, $deadline - microtime(true)));
-            if ($first) {
-                // $endDate's primary must be the anchor.
-                if (!isset($idx->days[$co][$endDate])) {
-                    $blockedAt = $endDate;
-                    foreach (array_keys($anchors) as $pk) {
-                        $starts[(string) $pk] = null;
-                        $walking[(string) $pk] = true;
-                    }
-                    break;
-                }
-                foreach ($anchors as $pk => [$key]) {
-                    $r = $idx->days[$co][$endDate][(string) $pk] ?? null;
-                    $starts[(string) $pk] = ($r !== null && (string) $r->primary_item_key === (string) $key) ? $endDate : null;
-                    if ($starts[(string) $pk] !== null) $walking[(string) $pk] = true;
-                }
-                $first = false;
-            }
-            for ($d = $chunkTo; $d >= $chunkFrom && $walking; $d = date('Y-m-d', strtotime($d . ' -1 day'))) {
-                if ($d === $endDate) continue;
-                if (!isset($idx->days[$co][$d])) {
-                    $blockedAt = $d;
-                    break 2;
-                }
-                foreach (array_keys($walking) as $pk) {
-                    $r = $idx->days[$co][$d][$pk] ?? null;
-                    if ($r === null) continue;
-                    [$key, $codInt] = $anchors[$pk];
-                    $match = (string) $r->primary_item_key === (string) $key
-                        && ($codInt === null || $r->primary_mode_cod === null || abs((int) round((float) $r->primary_mode_cod) - $codInt) <= 1);
-                    if ($match) $starts[$pk] = $d;
-                    else unset($walking[$pk]);
-                }
-            }
-            $chunkTo = date('Y-m-d', strtotime($chunkFrom . ' -1 day'));
-        }
-        if ($blockedAt === null) return ['starts' => $starts, 'missing' => [], 'computing' => []];
-
-        // The rest of the walk (every day not computed from where it stopped back to $earliest) goes to the warm at once,
-        // so a long streak is not taken one chunk per open.
-        $missing = array_values(array_filter(SummaryDays::span($earliest, $blockedAt), fn ($d) => !isset($idx->days[$co][$d])));
-
-        return ['starts' => $starts, 'missing' => $missing, 'computing' => array_map('strval', array_keys($walking))];
+        return \App\Services\OwnerPrivate\OwnRoster::of((string) $this->orderCompany())->streakStarts($anchors, $endDate, $budget, $maxDaysBack);
     }
     /**
      * Spec 368i (I2): the ad rows (ads_manager_reports) of view(): by the row's company (host_scope; NULL = the server's
