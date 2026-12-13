@@ -41,6 +41,12 @@ class RepointChatTest extends ChatblastTestCase
     /** @var array<string, true> page ids whose content POST also unpublishes the Default Reply */
     private array $unpublishes = [];
 
+    /** @var array<string, true> page ids whose GET /default_reply (the published flag) answers 500 */
+    private array $noPublishedRead = [];
+
+    /** @var array<string, true> page ids whose every call answers 429 (too many requests) */
+    private array $limited = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -68,6 +74,8 @@ class RepointChatTest extends ChatblastTestCase
             if (!preg_match('#/pages/(\d+)(/.*)$#', parse_url($r->url(), PHP_URL_PATH), $m)) return Http::response([], 404);
             [, $id, $rest] = $m;
             if (($r->header('access-token')[0] ?? null) !== 'bc-tok-' . $id) return Http::response(['success' => false, 'message' => 'Wrong token'], 401);
+            if (isset($this->limited[$id])) return Http::response(['success' => false, 'message' => 'Too many requests'], 429);
+            if (isset($this->noPublishedRead[$id]) && $rest === '/default_reply' && $r->method() === 'GET') return Http::response(['success' => false, 'message' => 'Busy'], 500);
             if ($id === '1004') return Http::response(['success' => false, 'message' => 'Botcake down'], 500);
             if ($rest === '/default_reply/content' && $r->method() === 'GET') {
                 return Http::response(['name' => 'Default reply', 'status' => 'published', 'blocks' => $this->blocks[$id]]);
@@ -203,16 +211,67 @@ class RepointChatTest extends ChatblastTestCase
     public function test_378_a_write_that_does_not_read_back_is_a_mismatch(): void
     {
         $this->sticky['1001'] = true;
-        $this->unpublishes['1002'] = true;
-        $this->published['1002'] = true;
-        app(PageSettings::class)->set('Shop L2', 'chatbot', 'active', '1', false, null, true);
 
         $this->artisan('botcake:repoint-chat', ['--company' => 'likha', '--page' => ['Shop L1', 'Shop L2'], '--sleep-ms' => 0])
             ->expectsOutput('Shop L1 [On]: likhaaitech.com -> incepxion.pro: mismatch (block calls likhaaitech.com)')
-            ->expectsOutput('Shop L2 [On]: likhaaitech.com -> incepxion.pro: mismatch (Botcake published changed from on to off)')
-            ->expectsOutput('likha: 0 ok, 2 mismatch, 0 already, 0 skipped, 0 failed.')
+            ->expectsOutput('Shop L2 [Off]: likhaaitech.com -> incepxion.pro: ok')
+            ->expectsOutput('likha: 1 ok, 1 mismatch, 0 already, 0 skipped, 0 failed.')
             ->assertExitCode(1);
 
         foreach ($this->writes() as [, $path]) $this->assertStringEndsWith('/default_reply/content', $path, 'a mismatch is reported, never fixed by publishing');
+    }
+
+    /** Review fix 3: the first change of Botcake's published flag stops the whole run, so one bad write can't flip every page. */
+    public function test_378_a_change_in_the_published_flag_stops_the_run_and_names_the_page(): void
+    {
+        $this->unpublishes['1001'] = true;
+
+        $this->artisan('botcake:repoint-chat', ['--company' => 'likha', '--page' => ['Shop L1', 'Shop L2'], '--sleep-ms' => 0])
+            ->expectsOutput('Shop L1 [On]: likhaaitech.com -> incepxion.pro: mismatch (Botcake published changed from on to off)')
+            ->expectsOutput('Stopped: Botcake\'s published flag changed at Shop L1. Resume with: --page="Shop L2"')
+            ->expectsOutput('likha: 0 ok, 1 mismatch, 0 already, 0 skipped, 0 failed.')
+            ->assertExitCode(1);
+
+        $this->assertSame(['1001'], $this->touched(), 'Shop L2 is not read or written');
+        foreach ($this->writes() as [, $path]) $this->assertStringEndsWith('/default_reply/content', $path, 'never fixed by publishing');
+    }
+
+    /** Review fix 3: a page whose published flag can't be read first is not written. */
+    public function test_378_a_page_whose_published_flag_cannot_be_read_is_failed_and_not_written(): void
+    {
+        $this->noPublishedRead['1001'] = true;
+
+        $this->artisan('botcake:repoint-chat', ['--company' => 'likha', '--page' => ['Shop L1', 'Shop L2'], '--sleep-ms' => 0])
+            ->expectsOutputToContain('Shop L1 [On]: likhaaitech.com -> incepxion.pro: failed (could not read whether the Default Reply is published')
+            ->expectsOutput('Shop L2 [Off]: likhaaitech.com -> incepxion.pro: ok')
+            ->expectsOutput('likha: 1 ok, 0 mismatch, 0 already, 0 skipped, 1 failed.')
+            ->assertExitCode(1);
+
+        $this->assertSame([['POST', '/api/public_api/v1/pages/1002/default_reply/content']], $this->writes());
+        $this->assertSame(self::OLD, $this->blocks['1001'][1]['cards'][0]['config']['url']);
+    }
+
+    /** Review minor: a 429 from Botcake stops the run and says where to resume. */
+    public function test_378_a_429_from_botcake_stops_the_run_and_prints_where_to_resume(): void
+    {
+        $this->limited['1002'] = true;
+
+        $this->artisan('botcake:repoint-chat', ['--company' => 'likha', '--sleep-ms' => 0])
+            ->expectsOutput('Shop L1 [On]: likhaaitech.com -> incepxion.pro: ok')
+            ->expectsOutputToContain('Shop L2 [Off]: failed (')
+            ->expectsOutput('Stopped: Botcake answered 429 (too many requests) at Shop L2. Resume with: --page="Shop L2" --page="Shop L3" --page="Shop L4" --page="Shop L5"')
+            ->expectsOutput('likha: 1 ok, 0 mismatch, 0 already, 0 skipped, 1 failed.')
+            ->assertExitCode(1);
+
+        $this->assertSame(['1001', '1002'], $this->touched(), 'no page after the 429 is called');
+    }
+
+    /** Review minor: --sleep-ms has a floor of 200 ms between pages. */
+    public function test_378_the_sleep_between_pages_is_at_least_200_ms(): void
+    {
+        $t = microtime(true);
+        $this->artisan('botcake:repoint-chat', ['--company' => 'likha', '--page' => ['Shop L1', 'Shop L3'], '--dry-run' => true, '--sleep-ms' => 0])->assertExitCode(0);
+
+        $this->assertGreaterThanOrEqual(0.2, microtime(true) - $t);
     }
 }
