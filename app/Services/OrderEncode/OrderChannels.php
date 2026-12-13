@@ -42,6 +42,25 @@ final class OrderChannels
         }
     }
 
+    /** The container key of memoPrefixes(): co => [prefixes, when read]. */
+    private const MEMO = 'order_channels.prefixes';
+
+    /**
+     * Spec 368m review fix 4: prefixes() read once per app (request, command, worker; at most a minute old) for
+     * Company::sharedChannel, which runs per page and row. set() forgets it. The other callers read as before.
+     */
+    public static function memoPrefixes(string $co): array
+    {
+        $app = app();
+        $memo = $app->bound(self::MEMO) ? $app->make(self::MEMO) : [];
+        if (!isset($memo[$co]) || microtime(true) - $memo[$co][1] >= 60) {
+            $memo[$co] = [self::prefixes($co), microtime(true)];
+            $app->instance(self::MEMO, $memo);
+        }
+
+        return $memo[$co][0];
+    }
+
     /** The company's list as the owner wrote it (for the settings field). */
     public static function text(?string $co = null): string
     {
@@ -53,6 +72,7 @@ final class OrderChannels
     {
         $co ??= Company::current();
         AppSetting::set(self::settingKey($co), implode(',', self::parse($text)));
+        app()->forgetInstance(self::MEMO);
     }
 
     /** Whether the order page name $page is one of the company's channels. */

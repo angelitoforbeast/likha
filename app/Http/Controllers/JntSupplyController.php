@@ -1486,7 +1486,7 @@ class JntSupplyController extends Controller
             'reason'    => 'nullable|string|max:255',
         ]);
 
-        \App\Support\Company::ensurePage(trim($validated['page_name'])); // spec 368b: another company's page is 404
+        \App\Support\Company::ensurePageRows(trim($validated['page_name'])); // spec 368b: another company's page is 404 (368m: rows per company)
 
         $row = SupplyExcludedPage::updateOrCreate(
             ['page_name' => trim($validated['page_name'])],
@@ -1501,7 +1501,7 @@ class JntSupplyController extends Controller
         $this->ensureCeo();
 
         $row = SupplyExcludedPage::findOrFail($id);
-        \App\Support\Company::ensurePage((string) $row->page_name); // spec 368b: another company's row is 404
+        \App\Support\Company::ensurePageRows((string) $row->page_name); // spec 368b; 368m: the row is the company's own (scoped find)
         $row->delete();
 
         return response()->json(['success' => true]);

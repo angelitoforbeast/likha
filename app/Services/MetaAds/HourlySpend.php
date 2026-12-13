@@ -149,7 +149,7 @@ class HourlySpend
         $co = \App\Support\Company::current();
         // Spec 368m: a shared channel is the company's page too, and the rows carry the company (host_scope).
         $host = \App\Support\PageRows::hostColumns('cpp_snapshots', $co);
-        $out = array_values(array_map(fn ($r) => $r + $host, array_filter($out, fn ($r) => \App\Support\Company::ownsPage($r['page_name'], $co))));
+        $out = array_values(array_map(fn ($r) => $r + $host, array_filter($out, fn ($r) => \App\Support\Company::ownsPageRows($r['page_name'], $co))));
 
         DB::transaction(function () use ($day, $out, $complete) {
             if ($complete) {

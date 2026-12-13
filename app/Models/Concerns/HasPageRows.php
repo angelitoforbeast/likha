@@ -31,6 +31,6 @@ trait HasPageRows
     {
         $page = trim((string) $page);
 
-        return $page === '' ? Company::isDefault() : Company::ownsPage($page);
+        return $page === '' ? Company::isDefault() : Company::ownsPageRows($page);
     }
 }

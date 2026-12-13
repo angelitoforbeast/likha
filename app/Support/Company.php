@@ -840,17 +840,31 @@ final class Company
         CompanyConfig::apply($config);
     }
 
-    /** 404 when the page belongs to another company than the current one (spec 368m: a shared channel is each one's). */
+    /**
+     * 404 when the page belongs to another company than the current one. Strict: a shared channel is its tagged company's
+     * only here (spec 368m review); the page-level screens that keep rows per company use ensurePageRows().
+     */
     public static function ensurePage(?string $pageName): void
     {
-        if (!self::ownsPage($pageName)) abort(404);
+        if (self::ofPage($pageName) !== self::current()) abort(404);
     }
 
     /**
-     * Spec 368m: whether $co (default: the current company) owns page $pageName: its company row (ofPage), or a shared
-     * channel of $co. With one company ofPage() is always the current company: nothing more is read.
+     * Spec 368m: ensurePage() for the screens and writes whose rows carry their company (PageRows, the page settings of a
+     * shared channel): a shared channel of the current company passes too.
      */
-    public static function ownsPage(?string $pageName, ?string $co = null): bool
+    public static function ensurePageRows(?string $pageName): void
+    {
+        if (!self::ownsPageRows($pageName)) abort(404);
+    }
+
+    /**
+     * Spec 368m: whether $co (default: the current company) may read and write its own page-level rows of $pageName: its
+     * page (ofPage), or a shared channel of $co. Only for the host-scoped rows (PageRows, HasPageRows, page settings);
+     * every other check stays ofPage() (ensurePage, BelongsToCompanyPage). One company: ofPage() is always the current
+     * company, nothing more is read.
+     */
+    public static function ownsPageRows(?string $pageName, ?string $co = null): bool
     {
         $co ??= self::current();
 
@@ -869,9 +883,11 @@ final class Company
     {
         if (self::single()) return false;
         $tag = self::tagOf($pageName);
-        if ($tag === null || !\App\Services\OrderEncode\OrderChannels::is($pageName, $tag)) return false;
+        // Review fix 4: each company's list is read once per app (OrderChannels::memoPrefixes), not once per page or row.
+        $is = fn (string $c) => \App\Services\OrderEncode\OrderChannels::matches(\App\Services\OrderEncode\OrderChannels::memoPrefixes($c), $pageName);
+        if ($tag === null || !$is($tag)) return false;
         foreach ($co !== null ? [$co] : self::active() as $c) {
-            if ($c !== $tag && \App\Services\OrderEncode\OrderChannels::is($pageName, (string) $c)) return true;
+            if ($c !== $tag && $is((string) $c)) return true;
         }
 
         return false;
@@ -881,6 +897,7 @@ final class Company
         self::$memo = null;
         self::$users = [];
         self::$rows = null;
+        app()->forgetInstance('order_channels.prefixes'); // spec 368m: OrderChannels::memoPrefixes
         try {
             Cache::forget(self::CACHE);
             Cache::forget(self::ROWS_CACHE);

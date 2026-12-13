@@ -4927,7 +4927,7 @@ class OwnerPrivateController extends Controller
         ]);
 
         $pageKey = trim((string) $validated['page_key']);
-        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
+        \App\Support\Company::ensurePageRows($pageKey); // spec 368b: another company's page is 404 (368m: its own notes of a shared channel)
         $tsDate  = substr((string) $validated['ts_date'], 0, 10);
         $comment = trim((string) ($validated['comment'] ?? ''));
 
@@ -5010,7 +5010,7 @@ class OwnerPrivateController extends Controller
         if ($pageKey === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tsDate)) {
             return response()->json(['ok' => false, 'message' => 'Invalid input'], 422);
         }
-        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
+        \App\Support\Company::ensurePageRows($pageKey); // spec 368b: another company's page is 404 (368m: its own logs of a shared channel)
 
         $logs = \App\Support\PageRows::table('page_day_action_logs') // spec 368m: the company's own history
             ->where('page_key', $pageKey)
