@@ -32,6 +32,12 @@ class Graph
     public const PAUSE_AT = 90;
     public const PAUSE_SECONDS = 300;
 
+    /**
+     * Spec 374: these app-level limit errors start the same pause, with or without a usage header. Not 32 (one page) and
+     * not 80000/80003/80004 (one ad account): those limit one object, not the app.
+     */
+    public const PAUSE_CODES = [4, 17, 613];
+
     /** Spec 374 cache keys, each followed by the App ID: the usage per minute (+ ".Y-m-d H:i"), the latest minute, the last error, the pause. */
     public const USAGE_KEY = 'meta_ads.graph.usage.';
     public const USAGE_LATEST = 'meta_ads.graph.usage_latest.';
@@ -110,9 +116,9 @@ class Graph
         $app = self::appKey();
         $rateTry = $transientTry = 0;
         while (true) {
-            // Spec 374: the app reported PAUSE_AT % or more a moment ago; asking now only keeps it at the limit.
+            // Spec 374: the app reported PAUSE_AT % or more, or an app-level limit error, a moment ago; asking now only keeps it at the limit.
             if (($until = self::pausedUntil($app)) !== null) {
-                throw new GraphException('Graph error 4: Meta app usage reached ' . self::PAUSE_AT . '%: calls paused until '
+                throw new GraphException('Graph error 4: Meta app limit reached: calls paused until '
                     . $until->copy()->timezone('Asia/Manila')->format('g:i A') . '.', 4);
             }
             try {
@@ -135,6 +141,7 @@ class Graph
                 $err  = new GraphException('Graph error ' . $code . ': ' . self::clean((string) ($json['error']['message'] ?? ('HTTP ' . $res->status()))),
                     $code, (bool) ($json['error']['is_transient'] ?? false), $res->status());
                 self::recordError($code, $json['error']['error_subcode'] ?? null, $url, $token, $app);
+                if (in_array($code, self::PAUSE_CODES, true)) self::pause($app);
             } else {
                 self::recordError(0, null, $url, $token, $app);
             }
@@ -249,9 +256,17 @@ class Graph
             foreach ($seen as $name => $pct) $kept[$name] = max($pct, (float) ($kept[$name] ?? 0));
             Cache::put($key, $kept, 86400);
             Cache::put(self::USAGE_LATEST . $app, ['minute' => $minute, 'at' => now()->timestamp] + $kept, 86400);
-            if (($seen['app'] ?? 0) >= self::PAUSE_AT) {
-                Cache::put(self::PAUSE_KEY . $app, now()->addSeconds(self::PAUSE_SECONDS)->timestamp, self::PAUSE_SECONDS);
-            }
+            if (($seen['app'] ?? 0) >= self::PAUSE_AT) self::pause($app);
+        } catch (Throwable) {
+            // A cache that cannot be written must not fail the Graph call.
+        }
+    }
+
+    /** Spec 374: new calls of this app are refused for PAUSE_SECONDS (a later trigger starts the 5 minutes again). */
+    private static function pause(string $app): void
+    {
+        try {
+            Cache::put(self::PAUSE_KEY . $app, now()->addSeconds(self::PAUSE_SECONDS)->timestamp, self::PAUSE_SECONDS);
         } catch (Throwable) {
             // A cache that cannot be written must not fail the Graph call.
         }
