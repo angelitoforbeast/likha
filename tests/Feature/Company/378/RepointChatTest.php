@@ -47,6 +47,15 @@ class RepointChatTest extends ChatblastTestCase
     /** @var array<string, true> page ids whose every call answers 429 (too many requests) */
     private array $limited = [];
 
+    /** @var array<string, true> page ids whose content was written (POST /default_reply/content) */
+    private array $wrote = [];
+
+    /** @var array<string, true> page ids whose published read answers 429 once the content is written */
+    private array $after429 = [];
+
+    /** @var array<string, true> page ids whose published read throws once the content is written */
+    private array $afterThrow = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -81,11 +90,14 @@ class RepointChatTest extends ChatblastTestCase
                 return Http::response(['name' => 'Default reply', 'status' => 'published', 'blocks' => $this->blocks[$id]]);
             }
             if ($rest === '/default_reply/content' && $r->method() === 'POST') {
+                $this->wrote[$id] = true;
                 if (!isset($this->sticky[$id])) $this->blocks[$id] = $r['blocks'];
                 if (isset($this->unpublishes[$id])) $this->published[$id] = false;
 
                 return Http::response(['success' => true]);
             }
+            if (isset($this->wrote[$id], $this->after429[$id]) && $rest === '/default_reply' && $r->method() === 'GET') return Http::response(['success' => false, 'message' => 'Too many requests'], 429);
+            if (isset($this->wrote[$id], $this->afterThrow[$id]) && $rest === '/default_reply' && $r->method() === 'GET') throw new \RuntimeException('Botcake client broke');
             if ($rest === '/default_reply' && $r->method() === 'GET') {
                 return Http::response(['success' => true, 'settings' => ['is_published' => $this->published[$id], 'unlimit_default_reply' => true]]);
             }
@@ -228,7 +240,7 @@ class RepointChatTest extends ChatblastTestCase
 
         $this->artisan('botcake:repoint-chat', ['--company' => 'likha', '--page' => ['Shop L1', 'Shop L2'], '--sleep-ms' => 0])
             ->expectsOutput('Shop L1 [On]: likhaaitech.com -> incepxion.pro: mismatch (Botcake published changed from on to off)')
-            ->expectsOutput('Stopped: Botcake\'s published flag changed at Shop L1. Resume with: --page="Shop L2"')
+            ->expectsOutput('Stopped: Botcake\'s published flag changed at Shop L1; verify Shop L1 by hand. Resume with: --page="Shop L2"')
             ->expectsOutput('likha: 0 ok, 1 mismatch, 0 already, 0 skipped, 0 failed.')
             ->assertExitCode(1);
 
@@ -273,5 +285,34 @@ class RepointChatTest extends ChatblastTestCase
         $this->artisan('botcake:repoint-chat', ['--company' => 'likha', '--page' => ['Shop L1', 'Shop L3'], '--dry-run' => true, '--sleep-ms' => 0])->assertExitCode(0);
 
         $this->assertGreaterThanOrEqual(0.2, microtime(true) - $t);
+    }
+
+    /** 378b fix 1: a 429 on the read back after a write stops the run as a published change does: resume from the next page. */
+    public function test_378b_a_429_after_the_write_resumes_from_the_next_page_and_asks_to_verify_the_page(): void
+    {
+        $this->after429['1001'] = true;
+
+        $this->artisan('botcake:repoint-chat', ['--company' => 'likha', '--page' => ['Shop L1', 'Shop L2'], '--sleep-ms' => 0])
+            ->expectsOutput('Shop L1 [On]: likhaaitech.com -> incepxion.pro: mismatch (Botcake answered 429 on the read back)')
+            ->expectsOutput('Stopped: Botcake answered 429 (too many requests) after the write at Shop L1; verify Shop L1 by hand. Resume with: --page="Shop L2"')
+            ->expectsOutput('likha: 0 ok, 1 mismatch, 0 already, 0 skipped, 0 failed.')
+            ->assertExitCode(1);
+
+        $this->assertSame(['1001'], $this->touched(), 'Shop L2 is not called');
+        $this->assertSame(self::NEW, $this->blocks['1001'][1]['cards'][0]['config']['url'], 'Shop L1 was written: it is not in the resume list');
+    }
+
+    /** 378b fix 2: an exception after a write stops the whole run and names the page. */
+    public function test_378b_an_exception_after_the_write_stops_the_run_and_names_the_page(): void
+    {
+        $this->afterThrow['1001'] = true;
+
+        $this->artisan('botcake:repoint-chat', ['--company' => 'likha', '--page' => ['Shop L1', 'Shop L2'], '--sleep-ms' => 0])
+            ->expectsOutput('Shop L1 [On]: failed (RuntimeException)')
+            ->expectsOutput('Stopped: an error after the write (RuntimeException) at Shop L1; verify Shop L1 by hand. Resume with: --page="Shop L2"')
+            ->expectsOutput('likha: 0 ok, 0 mismatch, 0 already, 0 skipped, 1 failed.')
+            ->assertExitCode(1);
+
+        $this->assertSame(['1001'], $this->touched(), 'Shop L2 is not called');
     }
 }
