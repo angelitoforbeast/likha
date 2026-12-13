@@ -2226,8 +2226,9 @@ class OwnerPrivateController extends Controller
             foreach ($anchorByPage as $pk => $pr) {
                 $anchors[(string) $pk] = [(string) $pr->primary_item_key, $pr->primary_mode_cod !== null ? (int) round((float) $pr->primary_mode_cod) : null];
             }
-            // Spec 368k re-review: an async walk computes days under the range's lock, as the load above (the warm or another
-            // open on it: no day is computed here, only the kept ones are read).
+            // Spec 368k re-review: an async walk computes past days under the range's lock, as the load above. Without the
+            // lock (the warm or another open holds it) the budget is 0: no past day is computed, but load() still recomputes
+            // today (and later) when its entry is older than today_seconds, as every open does.
             $walkLock = $async ? SummaryDays::lock($rangeLabel, $view) : null;
             $walkMine = $walkLock !== null && $walkLock->get();
             try {
