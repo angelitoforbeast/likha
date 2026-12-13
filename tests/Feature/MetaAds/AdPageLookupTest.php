@@ -333,6 +333,7 @@ class AdPageLookupTest extends MetaAdsTestCase
     {
         return [
             'expired token 190' => [['error' => ['message' => 'Session has expired', 'code' => 190]], 400],
+            'rate limit 17'     => [['error' => ['message' => 'User request limit reached', 'code' => 17]], 400],
             'transient 2'       => [['error' => ['message' => 'Service temporarily unavailable', 'code' => 2, 'is_transient' => true]], 500],
             'server 500'        => [[], 500],
         ];
@@ -359,15 +360,16 @@ class AdPageLookupTest extends MetaAdsTestCase
     }
 
     /**
-     * Spec 374: a rate limit (17) on the lookup no longer only fails the lookup: it pauses the app's Graph calls for 5
-     * minutes, so the rest of the run is not asked and the run is partial. The rows already read are saved.
+     * Spec 374: the app-wide limit (4) on the lookup does not only fail the lookup: it pauses the app's Graph calls for 5
+     * minutes, so the rest of the run is not asked and the run is partial. The rows already read are saved. (A 17, one
+     * user's limit, keeps the sync done: lookupErrors above.)
      */
-    public function test_374_a_rate_limit_on_the_lookup_pauses_the_rest_of_the_run(): void
+    public function test_374_the_app_limit_on_the_lookup_pauses_the_rest_of_the_run(): void
     {
         Sync::setAccounts(['111']);
         $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
         $this->fake(['111' => [self::insight('111', '1001', self::DAY, 10), self::insight('111', '1007', self::DAY, 20)]],
-            ['111' => [self::adDetail('1001')]], [], [['error' => ['message' => 'User request limit reached', 'code' => 17]], 400]);
+            ['111' => [self::adDetail('1001')]], [], [['error' => ['message' => 'Application request limit reached', 'code' => 4]], 400]);
 
         $log = $this->sync('2026-12-09', self::DAY);
 

@@ -88,15 +88,25 @@ class MetaAppLimitTest extends MetaAdsTestCase
             [['data' => []], 200, self::usage(9)],
         );
 
+        $written = [];
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Cache\Events\KeyWritten::class, function ($e) use (&$written) { $written[] = $e->key; });
+        $m34 = self::DATE . ' 13:34';
+
         $this->graph()->get('act_111/ads', [], self::TOKEN_ANA);
         $this->graph()->get('act_111/ads', [], self::TOKEN_ANA);
+        $this->assertSame([
+            'app'        => ['latest' => 28.0, 'max' => 41.0, 'minute' => $m34],
+            'business'   => ['latest' => 7.0, 'max' => 7.0, 'minute' => $m34],
+            'ad_account' => ['latest' => 30.25, 'max' => 30.25, 'minute' => $m34],
+        ], Graph::usage(), 'per header: the latest %, and the highest % of the minute');
+
         Carbon::setTestNow(Carbon::parse(self::DATE . ' 13:35:05', 'Asia/Manila'));
         $this->graph()->get('act_111/ads', [], self::TOKEN_ANA);
+        $this->assertSame(['latest' => 9.0, 'max' => 9.0, 'minute' => self::DATE . ' 13:35'], Graph::usage()['app'], 'the max is reset when the minute changes');
+        $this->assertSame(['minute' => self::DATE . ' 13:35', 'app' => 9.0, 'business' => 7.0, 'ad_account' => 30.25],
+            array_diff_key(Graph::status()['usage'], ['at' => 1]));
 
-        $this->assertSame(['app' => 41.0, 'business' => 7.0, 'ad_account' => 30.25],
-            Cache::get(Graph::USAGE_KEY . '999000.' . self::DATE . ' 13:34'), 'the highest per header in that minute');
-        $this->assertSame(['app' => 9.0], Cache::get(Graph::USAGE_KEY . '999000.' . self::DATE . ' 13:35'));
-        $this->assertSame(['minute' => self::DATE . ' 13:35', 'app' => 9.0], array_diff_key(Graph::status()['usage'], ['at' => 1]));
+        $this->assertSame(array_fill(0, 3, Graph::STATE_KEY . '999000'), $written, 'one fixed key, one write per answer: no key per minute');
         $this->assertSame(0, DB::table('app_settings')->where('key', 'like', '%usage%')->count(), 'kept in the cache, not the database');
     }
 
@@ -119,7 +129,7 @@ class MetaAppLimitTest extends MetaAdsTestCase
         Log::shouldNotHaveReceived('warning', [\Mockery::on(fn ($m) => str_contains($m, 'EAAB') || str_contains($m, 'appsecret') || str_contains($m, 'after='))]);
         $this->assertSame(['code' => 100, 'subcode' => 1487390, 'path' => '/act_111/insights', 'connection' => $c['ref']],
             array_diff_key(Graph::status()['error'], ['at' => 1]));
-        $this->assertStringNotContainsString('EAAB', json_encode(Cache::get(Graph::LAST_ERROR . '999000')));
+        $this->assertStringNotContainsString('EAAB', json_encode(Cache::get(Graph::STATE_KEY . '999000')));
     }
 
     public function test_374_1_the_ad_accounts_page_shows_the_usage_and_the_last_error_in_one_line(): void
@@ -190,17 +200,16 @@ class MetaAppLimitTest extends MetaAdsTestCase
         $this->assertCount(2, $this->graphCalls);
     }
 
-    #[DataProvider('appLimits')]
-    public function test_374_2_an_app_level_error_without_a_usage_header_pauses_the_app_for_5_minutes(int $code): void
+    public function test_374_2_error_4_without_a_usage_header_pauses_the_app_for_5_minutes(): void
     {
-        // No usage header at all: the error code alone starts the pause.
-        $this->fakeAnswers([self::error($code, 'Application request limit reached'), 400], [['data' => []]]);
+        // No usage header at all: the app-wide limit (4) alone starts the pause.
+        $this->fakeAnswers([self::error(4, 'Application request limit reached'), 400], [['data' => []]]);
 
         try {
             $this->graph()->get('act_111/insights', [], self::TOKEN_ANA);
             $this->fail('the limit is thrown');
         } catch (GraphException $e) {
-            $this->assertSame($code, $e->graphCode);
+            $this->assertSame(4, $e->graphCode);
         }
 
         // Another token of the same app is refused without a call: the pause is per app.
@@ -216,6 +225,48 @@ class MetaAppLimitTest extends MetaAdsTestCase
         Carbon::setTestNow(Carbon::parse(self::DATE . ' 13:39:11', 'Asia/Manila'));
         $this->assertSame(['data' => []], $this->graph()->get('act_222/insights', [], self::TOKEN_BEN));
         $this->assertCount(2, $this->graphCalls);
+    }
+
+    public static function notAppWide(): array
+    {
+        return ['17 one user' => [17], '613 calls per hour' => [613]];
+    }
+
+    #[DataProvider('notAppWide')]
+    public function test_374_2_a_user_or_account_limit_is_not_retried_and_does_not_pause_the_app(int $code): void
+    {
+        $this->fakeAnswers([self::error($code, 'User request limit reached'), 400], [['data' => []]]);
+
+        try {
+            $this->graph()->get('act_111/insights', [], self::TOKEN_ANA);
+            $this->fail('the limit is thrown');
+        } catch (GraphException $e) {
+            $this->assertTrue($e->rateLimited());
+        }
+        Sleep::assertNeverSlept();
+        $this->assertNull(Graph::pausedUntil(), 'one token or account at its limit does not pause the app');
+        $this->assertSame(['data' => []], $this->graph()->get('act_222/insights', [], self::TOKEN_BEN));
+        $this->assertCount(2, $this->graphCalls);
+    }
+
+    public function test_374_2_a_reconnect_is_not_refused_by_the_pause(): void
+    {
+        $user = $this->user('Marketing', 'ana@example.test');
+        $this->fakeGraph();
+        Cache::put(Graph::PAUSE_KEY . '999000', now()->addMinutes(4)->timestamp, 300);
+
+        // Any other call waits for the pause ...
+        try {
+            $this->graph()->get('act_111/insights', [], self::TOKEN_ANA);
+            $this->fail('refused while paused');
+        } catch (GraphException $e) {
+            $this->assertStringContainsString('calls paused until', $e->getMessage());
+        }
+        // ... but the code exchange, debug_token and the rest of the connect are sent, so the one-time code is not lost.
+        $c = app(\App\Services\MetaAds\Connections::class)->connect($user->id, 'one-time-code');
+
+        $this->assertSame('Ana Facebook', $c['fb_user_name']);
+        $this->assertSame(['oauth/access_token', 'oauth/access_token', 'debug_token', 'me', 'me/adaccounts'], $this->graphCalls);
     }
 
     public function test_374_2_a_per_ad_account_limit_does_not_pause_the_app(): void

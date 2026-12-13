@@ -157,11 +157,17 @@ class MetaAdsSyncTest extends MetaAdsTestCase
         // Spec 374: an app-level limit is not asked again (it kept the app at the limit): one call, no wait.
         Sleep::assertNeverSlept();
         $this->assertSame(1, count(array_filter($this->graphCalls, fn ($p) => $p === 'act_111/insights')));
-        // Spec 374: the app-level limit also pauses the app's calls for 5 minutes, so Ben's account is not asked in this run.
-        $this->assertNotContains('act_222/insights', $this->graphCalls);
-        $this->assertSame([], $this->reportRows());
         $log = DB::table('upload_logs')->where('type', 'ads_manager_api')->first();
-        $this->assertSame(['partial', "act_111: rate limited, skipped\nact_222: rate limited, skipped"], [$log->status, $log->error_message]);
+        if ($code === 4) {
+            // Spec 374: the app-wide limit also pauses the app's calls for 5 minutes, so Ben's account is not asked in this run.
+            $this->assertNotContains('act_222/insights', $this->graphCalls);
+            $this->assertSame([], $this->reportRows());
+            $this->assertSame(['partial', "act_111: rate limited, skipped\nact_222: rate limited, skipped"], [$log->status, $log->error_message]);
+        } else {
+            // 17 (one user) and 613: no pause, Ben's account is read.
+            $this->assertSame(['b1'], array_column($this->reportRows(), 'ad_id'));
+            $this->assertSame(['partial', 'act_111: rate limited, skipped'], [$log->status, $log->error_message]);
+        }
         $this->assertSame('ok', app(Connections::class)->get($ana->id)['status']);
     }
 
