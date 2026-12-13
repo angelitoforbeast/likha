@@ -60,7 +60,7 @@ class PageItemSetting extends Model
     }
 
     /** The migration added or dropped the column: read it again on the next call. */
-    public static function forgetHost(): void
+    public static function forgetHostColumn(): void
     {
         app()->forgetInstance(self::HOST_MEMO);
     }

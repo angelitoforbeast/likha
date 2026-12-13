@@ -42,7 +42,7 @@ return new class extends Migration
                 }
             });
         }
-        \App\Models\PageItemSetting::forgetHost();
+        \App\Models\PageItemSetting::forgetHostColumn();
         $this->tagOtherCompanies();
     }
 
@@ -79,7 +79,7 @@ return new class extends Migration
                 Schema::table(self::TABLE, fn (Blueprint $t) => $t->dropColumn('host_scope'));
             }
         });
-        \App\Models\PageItemSetting::forgetHost();
+        \App\Models\PageItemSetting::forgetHostColumn();
     }
 
     /** The MySQL statement. Public for its test. */
