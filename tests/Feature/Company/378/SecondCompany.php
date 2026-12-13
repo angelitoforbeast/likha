@@ -43,6 +43,14 @@ trait SecondCompany
         $this->assertSame(['incepxion', 'likha'], Company::active());
     }
 
+    /** Spec 378 (likhaaitech.com dropped): Likha's company url is the server's own address, https://incepxion.pro. */
+    protected function oneAddress(): void
+    {
+        DB::table('app_settings')->updateOrInsert(['key' => 'company.likha.url'], ['value' => 'https://incepxion.pro']);
+        Company::flush();
+        $this->assertSame('https://incepxion.pro', Company::url('likha'));
+    }
+
     protected function tagPage(string $page, string $co): void
     {
         PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
