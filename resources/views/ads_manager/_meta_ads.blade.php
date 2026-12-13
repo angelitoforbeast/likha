@@ -208,8 +208,15 @@
     @if ($meta['write_mode'])
       <form method="POST" action="{{ route('ads_manager.meta.sync') }}">
         @csrf
-        <button class="bg-green-600 hover:bg-green-700 text-white text-sm px-3 py-1.5 rounded" onclick="this.disabled=true;this.form.submit();">Sync now</button>
+        @if (!empty($meta['sync_block']))
+          <button type="button" class="bg-green-600 text-white text-sm px-3 py-1.5 rounded opacity-50 cursor-not-allowed" id="meta-sync-now" disabled>Sync now</button>
+        @else
+          <button class="bg-green-600 hover:bg-green-700 text-white text-sm px-3 py-1.5 rounded" id="meta-sync-now" onclick="this.disabled=true;this.form.submit();">Sync now</button>
+        @endif
       </form>
+      @if (!empty($meta['sync_block']))
+        <p class="text-xs text-gray-600 self-center" id="meta-sync-blocked">{{ $meta['sync_block']['reason'] }}</p>
+      @endif
     @endif
   </div>
 

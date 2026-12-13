@@ -25,6 +25,8 @@ class Sync
     public const INTERVAL_MAX = 1440;
     /** The withoutOverlapping window of the meta-ads:sync entry in routes/console.php. */
     public const OVERLAP_MINUTES = 120;
+    /** Spec 374: minutes after a sync ends before "Sync now" can start another (each sync makes many Graph calls). */
+    public const COOLDOWN_MINUTES = 15;
     /**
      * Ang mga ad account na binabasa: JSON {selected: [ID…], seen: [ID…]} (CEO, Marketing at Marketing - OIC ang pumipili).
      * Ang account na wala pa sa seen (bago) ay naka-check; ang inalisan ng check ay nananatiling wala. Walang naka-save =
@@ -125,6 +127,35 @@ class Sync
 
         return !UploadLog::where('type', self::LOG_TYPE)->whereIn('status', ['queued', 'processing'])->whereNull('finished_at')
             ->where('created_at', '>', $now->copy()->subMinutes(self::OVERLAP_MINUTES))->exists();
+    }
+
+    /**
+     * Spec 374: a sync still queued or running, as intervalDue() counts it (unfinished, younger than OVERLAP_MINUTES, so a
+     * dead run does not block for good). null = none.
+     */
+    public static function running(): ?UploadLog
+    {
+        return UploadLog::where('type', self::LOG_TYPE)->whereIn('status', ['queued', 'processing'])->whereNull('finished_at')
+            ->where('created_at', '>', Carbon::now('Asia/Manila')->subMinutes(self::OVERLAP_MINUTES))->orderByDesc('id')->first();
+    }
+
+    /**
+     * Spec 374: why "Sync now" cannot start now, with the time it can (Manila): a sync is still queued or running, or one
+     * ended less than COOLDOWN_MINUTES ago. null = it can. Scheduled syncs do not ask this (they skip a running sync only).
+     * @return array{reason: string, until: ?Carbon}|null
+     */
+    public static function syncNowBlocked(): ?array
+    {
+        if (self::running() !== null) {
+            return ['reason' => 'A Meta sync is running. Sync now can run again ' . self::COOLDOWN_MINUTES . ' min after it ends.', 'until' => null];
+        }
+        $ended = UploadLog::where('type', self::LOG_TYPE)->whereNotNull('finished_at')->max('finished_at');
+        if ($ended === null) return null;
+        $until = Carbon::parse($ended, config('app.timezone'))->addMinutes(self::COOLDOWN_MINUTES)->timezone('Asia/Manila');
+        if (Carbon::now()->gte($until)) return null;
+
+        return ['reason' => 'The last Meta sync ended less than ' . self::COOLDOWN_MINUTES . ' min ago. Sync now can run again at '
+            . $until->format('g:i A') . '.', 'until' => $until];
     }
 
     /** The next automatic sync for the page, Manila: the due time, or the next tick when it is already due. */

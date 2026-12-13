@@ -257,7 +257,11 @@ class Connections
     public function token(array $connection): ?string
     {
         try {
-            return Crypt::decryptString((string) ($connection['token'] ?? ''));
+            $token = Crypt::decryptString((string) ($connection['token'] ?? ''));
+            // Spec 374: a Graph error line names the connection (its ref), never the token.
+            Graph::knowConnection($token, isset($connection['ref']) ? (string) $connection['ref'] : null);
+
+            return $token;
         } catch (Throwable) {
             return null; // naka-encrypt sa ibang key: parang walang token
         }
