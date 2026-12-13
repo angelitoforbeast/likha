@@ -89,11 +89,14 @@ class PageTransfers
         $source = $mode === 'take' ? 'taken by ' . ($actor ?? 'Forbeast (transfer ' . $transferId . ')') : $this->from($transferId, $name);
         // Spec 378: a page without a company row is tagged with the company that signed the adopt (the call runs as it,
         // GatewaySiteController), the same company row as + Page (ChatbotController::addPage). One company: nothing new.
-        // A name whose row says another company is never written as this one.
+        // A name whose row says another company is never written as this one, shared channel or not (review fix 1): the
+        // adopt writes the page's id, provider, token and transfer rows, which are one per name. An untagged name that
+        // already has rows is refused too: only a name with no rows at all is tagged with the signer.
         $tag = null;
         if (!(\App\Support\Company::single() && \App\Support\Company::isDefault())) {
             $own = \App\Support\Company::tagOf($page);
-            if ($own !== null && $own !== \App\Support\Company::current() && !\App\Support\Company::sharedChannel($page, \App\Support\Company::current())) return self::error(409, 'name_taken', 'Another page here already uses this name.');
+            if ($own !== null && $own !== \App\Support\Company::current()) return self::error(409, 'name_taken', 'Another page here already uses this name.');
+            if ($own === null && $this->settings->pageQuery($page)->exists()) return self::error(409, 'name_taken', 'Another page here already uses this name.');
             $tag = $own === null ? \App\Support\Company::current() : null;
         }
 
