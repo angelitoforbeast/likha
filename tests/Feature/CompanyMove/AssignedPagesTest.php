@@ -120,9 +120,10 @@ class AssignedPagesTest extends MoveTestCase
         $this->assertSame([1, 2], $this->seen('incepxion', 'Samantha Cruz'), 'incepxion sees what it saw before');
         $this->assertSame([self::O + 1, self::O + 2], $this->seen('likha', 'Samantha Cruz'));
 
-        // a second setup changes nothing
+        // a second setup after activation is refused (372l M1) and changes nothing
         [$code, $out] = $this->run_('company:move', ['--from' => 'likha', '--target-is-copy' => true, '--phase' => 'setup']);
-        $this->assertSame(0, $code, $out);
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString('Refused: likha is active on this server; --phase=setup would put its settings and rows back', $out);
         $this->assertSame(['likha'], DB::table('page_settings')->where('page_name', 'Samantha Cruz')->where('provider', Company::PROVIDER)->pluck('value')->all());
     }
 

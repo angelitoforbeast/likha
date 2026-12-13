@@ -101,15 +101,152 @@ class FreezeSentinelTest extends MoveTestCase
         $this->assertStringContainsString('macro_output: max id 12, now 14', $out);
     }
 
-    public function test_C_a_moved_gtid_set_is_a_leak_and_a_read_past_the_cap_is_no_evidence(): void
+    public function test_S1_gtid_is_no_leak_and_a_mark_without_the_write_check_or_with_a_read_past_the_cap_cannot_confirm(): void
     {
-        $before = ['gtid' => 'uuid:1-100', 'tables' => ['users' => ['5', '2026-12-14 10:00:00'], 'macro_output' => ['timeout', null]]];
+        $before = ['gtid' => 'uuid:1-100', 'locked' => true, 'tables' => ['users' => ['5', '2026-12-14 10:00:00'], 'macro_output' => ['12', null]]];
         $this->assertSame([], Freeze::leaks($before, $before));
-        $this->assertSame(['the source server wrote since the freeze mark (gtid_executed moved)'],
-            Freeze::leaks($before, ['gtid' => 'uuid:1-101'] + $before));
-        $this->assertSame([], Freeze::leaks($before, ['tables' => ['users' => ['5', '2026-12-14 10:00:00'], 'macro_output' => ['99', null]]] + $before));
+        // RDS's heartbeat or another database moved the server's GTID set: not a leak
+        $this->assertSame([], Freeze::leaks($before, ['gtid' => 'uuid:1-140'] + $before));
+        // a mark from 372k (no write-access check), or one with a read past the cap: no evidence, refused
+        $old = $before;
+        unset($old['locked']);
+        $this->assertSame(['cannot confirm: the freeze mark was taken without the write-access check (before 372l); run --freeze-mark again'], Freeze::leaks($old, $before));
+        $this->assertSame(['cannot confirm: macro_output was not read at the freeze mark (past the read cap)'],
+            Freeze::leaks(['tables' => ['macro_output' => ['timeout', 'timeout']] + $before['tables']] + $before, $before));
     }
 
+    public function test_S1_a_writable_source_refuses_the_mark_stops_catchup_and_stops_activation(): void
+    {
+        $why = 'INSERT, UPDATE, DELETE on `likha`.*';
+        Freeze::$writeAccessReader = function () use (&$why) {
+            return $why;
+        };
+        [$code, $out] = $this->run_(['--freeze-mark' => true]);
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString('Refused: the source user can still write to the likha database: INSERT, UPDATE, DELETE on `likha`.*. Revoke INSERT, UPDATE and DELETE on it first', $out);
+        $this->assertNull(DB::table('app_settings')->where('key', 'company_move.likha.frozen_at')->value('value'), 'no mark');
+
+        $why = null; // the admin revoked them
+        $this->assertSame(0, $this->run_(['--freeze-mark' => true])[0]);
+        $this->assertTrue(json_decode((string) DB::table('app_settings')->where('key', Freeze::key(new Context('likha')))->value('value'), true)['locked']);
+
+        $why = 'INSERT, UPDATE, DELETE on `likha`.*'; // granted back while catchup ran
+        [$code, $out] = $this->run_(['--phase' => 'catchup']);
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString('Stopped: the source user can still write to the likha database: INSERT, UPDATE, DELETE on `likha`.*', $out);
+
+        $why = null;
+        $this->travel(1)->seconds();
+        $this->freezeAndCatchUp();
+        $why = 'a DELETE went through (the probe, which changes no row)';
+        [$code, $out] = $this->run_(['company' => 'likha'], 'company:activate');
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString('likha was not activated: the source user can still write to the likha database: a DELETE went through', $out);
+        $why = null;
+        [$code, $out] = $this->run_(['company' => 'likha'], 'company:activate');
+        $this->assertSame(0, $code, $out);
+    }
+    public function test_S2_a_read_past_the_cap_at_the_mark_or_at_the_second_reading_refuses(): void
+    {
+        $capped = false;
+        Event::listen(QueryExecuted::class, function (QueryExecuted $q) use (&$capped) {
+            if ($capped && $q->connectionName === 'source' && str_contains($q->sql, 'max("updated_at")') && str_contains($q->sql, '"users"')) {
+                $pdo = new \PDOException('SQLSTATE[HY000]: General error: 3024 Query execution was interrupted, maximum statement execution time exceeded');
+                $pdo->errorInfo = ['HY000', 3024, 'maximum statement execution time exceeded'];
+                throw new QueryException('source', $q->sql, $q->bindings, $pdo);
+            }
+        });
+        $capped = true;
+        [$code, $out] = $this->run_(['--freeze-mark' => true]);
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString('Refused: cannot confirm the freeze: reading the max id / updated_at of users ran past the source read cap', $out);
+        $this->assertNull(DB::table('app_settings')->where('key', 'company_move.likha.frozen_at')->value('value'), 'no mark');
+
+        $capped = false;
+        $this->freezeAndCatchUp();
+        $capped = true;
+        [$code, $out] = $this->run_(['company' => 'likha'], 'company:activate');
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString('likha was not activated: cannot confirm the freeze: reading the max id / updated_at of users ran past the source read cap', $out);
+    }
+
+    public function test_M1_setup_and_recent_refuse_after_the_catchup_past_the_mark_and_after_activation(): void
+    {
+        $this->assertSame(0, $this->run_(['--freeze-mark' => true])[0]);
+        $this->assertSame(0, $this->run_(['--phase' => 'setup'])[0], 'marked, no catchup yet: setup may still run');
+        $this->assertSame(0, $this->run_(['--phase' => 'catchup'])[0]);
+        foreach (['setup', 'recent'] as $phase) {
+            [$code, $out] = $this->run_(['--phase' => $phase]);
+            $this->assertSame(1, $code, $out);
+            $this->assertStringContainsString('Refused: a full catchup after the freeze mark (', $out);
+        }
+        $this->assertSame(0, $this->run_(['--verify' => true, '--freeze-set' => true])[0]);
+        [$code, $out] = $this->run_(['company' => 'likha'], 'company:activate');
+        $this->assertSame(0, $code, $out);
+        $this->setting($this->src(), 'company.likha.item_stock_start', '2020-01-01');
+        foreach (['setup', 'recent'] as $phase) {
+            [$code, $out] = $this->run_(['--phase' => $phase]);
+            $this->assertSame(1, $code, $out);
+            $this->assertStringContainsString("Refused: likha is active on this server; --phase=$phase would put its settings and rows back to the source's.", $out);
+        }
+        $this->assertNotSame('2020-01-01', DB::table('app_settings')->where('key', 'company.likha.item_stock_start')->value('value'));
+    }
+
+    public function test_S1_the_move_never_writes_to_the_source(): void
+    {
+        // what the write counter counts (insert, update, delete in the source database) the move itself never does there
+        $writes = [];
+        Event::listen(QueryExecuted::class, function (QueryExecuted $q) use (&$writes) {
+            if ($q->connectionName === 'source' && !preg_match('/^\s*(select|pragma|with)\b/i', $q->sql)) $writes[] = $q->sql;
+        });
+        $this->src()->table('macro_output')->where('id', 3)->update(['waybill' => 'JT3']);
+        DB::flushQueryLog();
+        $writes = [];
+        foreach (['setup', 'recent', 'history'] as $phase) $this->assertSame(0, $this->run_(['--phase' => $phase])[0]);
+        $this->freezeAndCatchUp();
+        $this->assertSame(0, $this->run_(['--verify' => true, '--full' => true])[0]);
+        $this->assertSame([], $writes);
+    }
+
+    public function test_a_3024_in_the_write_step_reads_the_window_again_and_does_not_stop_the_run(): void
+    {
+        config(['company_move.checksum_block' => 2]);
+        $this->src()->table('macro_output')->where('id', 9)->update(['waybill' => 'JT9']);
+        // the target answers 3024 to its first two checksum reads after the writes (a busy disk)
+        $left = 2;
+        Event::listen(QueryExecuted::class, function (QueryExecuted $q) use (&$left) {
+            if ($q->connectionName !== 'source' && str_contains($q->sql, ' AS blk') && $left > 0) {
+                $left--;
+                $pdo = new \PDOException('SQLSTATE[HY000]: General error: 3024 maximum statement execution time exceeded');
+                $pdo->errorInfo = ['HY000', 3024, 'maximum statement execution time exceeded'];
+                throw new QueryException($q->connectionName, $q->sql, $q->bindings, $pdo);
+            }
+        });
+        [$code, $out] = $this->run_(['--phase' => 'catchup']);
+        $this->assertSame(0, $code, $out);
+        $this->assertSame(0, $left);
+        $this->assertSame('JT9', DB::table('macro_output')->where('id', self::O + 9)->value('waybill'));
+        $this->assertSame(0, $this->run_(['--verify' => true, '--table' => ['macro_output']])[0]);
+
+        // the walk: a use step that keeps running past the cap at the smallest window stops after REDO_AT_FLOOR more tries
+        $reads = 0;
+        $cap = function () {
+            $pdo = new \PDOException('maximum statement execution time exceeded');
+            $pdo->errorInfo = ['HY000', 3024, 'x'];
+            throw new QueryException('sqlite', 'select', [], $pdo);
+        };
+        try {
+            Windows::walk('t', 'id', 1, 4000, 2000, function () use (&$reads) {
+                $reads++;
+
+                return null;
+            }, $cap, 1000, 1000, true);
+            $this->fail('no stop');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Stopped: t.id: the write step of ids 1..1000 ran past the read cap', $e->getMessage());
+        }
+        $this->assertSame(2 + Windows::REDO_AT_FLOOR, $reads, 'read at 2,000, at 1,000, then 3 more tries at 1,000');
+    }
     public function test_D_values_cannot_run_into_the_next_column_and_equal_bit_changes_do_not_cancel(): void
     {
         Schema::connection('source')->create('hash_probe', function ($t) {
@@ -176,6 +313,14 @@ class FreezeSentinelTest extends MoveTestCase
         $fp = Checksums::fingerprint($ctx, 'macro_output');
         $this->assertSame($fp, Checksums::fingerprint($ctx, 'macro_output'));
         $this->assertNotSame('', Checksums::commit(), 'the git commit is part of it');
+        // a deploy without .git: a hash of the move's own code, never ''
+        $git = Checksums::commit();
+        Checksums::$gitPath = sys_get_temp_dir() . '/no-such-git-' . uniqid();
+        $this->assertMatchesRegularExpression('/^files:[0-9a-f]{64}$/', Checksums::commit());
+        $this->assertSame(Checksums::commit(), Checksums::commit());
+        $this->assertNotSame($fp, Checksums::fingerprint($ctx, 'macro_output'));
+        Checksums::$gitPath = null;
+        $this->assertSame($git, Checksums::commit());
         Schema::table('macro_output', fn ($t) => $t->string('probe_col')->nullable());
         Checksums::load($ctx, 'catchup', 'macro_output'); // a table's start reads its columns again
         $this->assertNotSame($fp, Checksums::fingerprint($ctx, 'macro_output'));

@@ -313,6 +313,18 @@ class Context
         return $this->columns[$table];
     }
 
+    /** @var array<string, array<int, string>> */
+    private array $jsonColumns = [];
+
+    /** A table's JSON columns: typed json on the target, or a remap's column (Catalog json). */
+    public function jsonColumns(string $table): array
+    {
+        return $this->jsonColumns[$table] ??= array_values(array_unique([
+            ...array_keys(Catalog::get($table)[3]['json'] ?? []),
+            ...collect($this->target()->getSchemaBuilder()->getColumns($table))->filter(fn ($c) => in_array(strtolower((string) ($c['type_name'] ?? '')), ['json', 'jsonb'], true))->pluck('name')->all(),
+        ]));
+    }
+
     public function hasColumn(string $table, string $column): bool
     {
         return in_array($column, $this->writable($table), true);

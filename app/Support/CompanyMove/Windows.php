@@ -25,6 +25,11 @@ final class Windows
 
     public const BEAT = 60;
 
+    /** A write step that runs past the cap at the smallest window: tried this many more times, REDO_PAUSE_MS apart. */
+    public const REDO_AT_FLOOR = 3;
+
+    public const REDO_PAUSE_MS = 500;
+
     /** Gets one progress line (no trailing newline); null = quiet. Set by company:move --plan. */
     public static ?Closure $reporter = null;
 
@@ -63,15 +68,33 @@ final class Windows
      * Walk the ids $lo..$hi in windows: $read($a, $b) is the read (run again with a smaller window after a 3024; it must
      * only read), $use($result, $a, $b) handles what it read (not retried). $floor: the smallest window (default FLOOR);
      * $step: halving keeps the window a multiple of it (372k: catchup and verify halve down to one checksum block, so a
-     * 3024 in the freeze makes the windows smaller instead of stopping the run).
+     * 3024 in the freeze makes the windows smaller instead of stopping the run). $redoUse (372l, catchup): a 3024 inside
+     * $use reads the same window again, halved, and uses it again ($use must be idempotent from a fresh read); at the
+     * floor it is tried REDO_AT_FLOOR more times after a pause, then the run stops.
      */
-    public static function walk(string $table, string $col, int $lo, int $hi, int $start, Closure $read, ?Closure $use = null, ?int $floor = null, int $step = 1): void
+    public static function walk(string $table, string $col, int $lo, int $hi, int $start, Closure $read, ?Closure $use = null, ?int $floor = null, int $step = 1, bool $redoUse = false): void
     {
         $w = new self($table, $col, $start, $floor, $step);
+        $redos = 0;
         for ($a = $lo; $a <= $hi;) {
             $data = $w->attempt(fn (int $n) => $read($a, $a + $n - 1), fn (int $n) => "ids $a.." . ($a + $n - 1));
             $b = $a + $w->used - 1;
-            if ($use !== null) $use($data, $a, $b);
+            if ($use !== null) {
+                try {
+                    $use($data, $a, $b);
+                } catch (QueryException $e) {
+                    if (!$redoUse || !self::isTimeout($e)) throw $e;
+                    if ($w->size <= $w->floor && ++$redos > self::REDO_AT_FLOOR) {
+                        throw new RuntimeException(sprintf('Stopped: %s.%s: the write step of ids %d..%d ran past the read cap of %d ms (MySQL 3024) '
+                            . '%d times at the smallest window of %s; the cap stays. Run it again: what was written is found level.',
+                            $table, $col, $a, $b, (int) config('company_move.source_read_ms', 15000), self::REDO_AT_FLOOR + 1, number_format($w->floor)), 0, $e);
+                    }
+                    $w->shrink();
+                    if ($w->size <= $w->floor && $redos > 0) usleep(self::REDO_PAUSE_MS * 1000);
+                    continue;
+                }
+                $redos = 0;
+            }
             $a = $b + 1;
             if ($a <= $hi) $w->beat("at id $a of $hi");
         }
@@ -94,9 +117,7 @@ final class Windows
                         . 'even at the smallest window of %s; the cap stays. Run it again (a warmer disk reads faster).',
                         $this->table, $this->col, $range($this->size), (int) config('company_move.source_read_ms', 15000), number_format($this->floor)), 0, $e);
                 }
-                $this->size = max($this->floor, intdiv(intdiv($this->size, 2), $this->step) * $this->step);
-                $this->smallest = min($this->smallest, $this->size);
-                $this->streak = 0;
+                $this->shrink();
                 continue;
             }
             $this->used = $this->size;
@@ -108,6 +129,13 @@ final class Windows
 
             return $out;
         }
+    }
+
+    private function shrink(): void
+    {
+        $this->size = max($this->floor, intdiv(intdiv($this->size, 2), $this->step) * $this->step);
+        $this->smallest = min($this->smallest, $this->size);
+        $this->streak = 0;
     }
 
     /** MySQL 3024: the statement ran past max_execution_time. */

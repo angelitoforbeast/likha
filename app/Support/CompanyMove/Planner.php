@@ -196,16 +196,28 @@ class Planner
         return $shared;
     }
 
-    /** "br_credentials: 4 left out (agent shared with incepxion)", or null when none is. */
+    /**
+     * "br_credentials: 4 left out (agent shared with incepxion)"; a row pointing at no source row at all is an orphan:
+     * "br_credentials: 1 left out (orphan agent_id: no such br_agents row)". null when none is left out.
+     */
     public static function unmovedLine(Context $ctx, string $table): ?string
     {
-        $shared = self::unmoved($ctx, $table);
-        if ($shared === []) return null;
-        $ref = Catalog::get($table)[2][Catalog::get($table)[3]['keep_moved']];
+        $unmoved = self::unmoved($ctx, $table);
+        if ($unmoved === []) return null;
+        [, , $ids, $o] = Catalog::get($table);
+        $col = $o['keep_moved'];
+        $ref = $ids[$col];
+        $exists = $ctx->source()->table($ref)->whereIn('id', array_keys($unmoved))->pluck('id')->map(fn ($v) => (int) $v)->flip();
+        $shared = $orphan = 0;
+        foreach ($unmoved as $id => $n) $exists->has($id) ? $shared += $n : $orphan += $n;
         $what = $ref === 'br_agents' ? 'agent' : $ref . ' row';
+        $parts = [];
+        if ($shared > 0) $parts[] = "$shared left out ($what shared with " . Company::default() . ')';
+        if ($orphan > 0) $parts[] = "$orphan left out (orphan $col: no such $ref row)";
 
-        return "$table: " . array_sum($shared) . " left out ($what shared with " . Company::default() . ')';
+        return "$table: " . implode(', ', $parts);
     }
+
     /** Unique keys that still hold one value per server instead of per company (the copy would collide). */
     private function uniqueRefusals(): array
     {

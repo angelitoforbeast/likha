@@ -135,9 +135,10 @@ class CompanyActivate extends Command
         if (empty($v['clean']) || ($v['catchup_finished_at'] ?? null) !== $c['finished_at']) {
             return "{$co} was not activated: no clean company:move --from={$co} --verify --freeze-set after the last catchup ({$c['finished_at']}). Run it first.";
         }
-        $leak = \App\Support\CompanyMove\Freeze::refusal(new \App\Support\CompanyMove\Context($co));
+        $check = \App\Support\CompanyMove\Freeze::check(new \App\Support\CompanyMove\Context($co));
+        foreach ($check['warnings'] as $w) $this->warn($w);
 
-        return $leak === null ? null : "{$co} was not activated: " . $leak;
+        return $check['refusal'] === null ? null : "{$co} was not activated: " . $check['refusal'];
     }
 
     private function refuseShared(string $co, array $shared): void

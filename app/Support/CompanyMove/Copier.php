@@ -429,7 +429,10 @@ class Copier
                 }
                 $this->throttle($written, microtime(true) - $tb);
             };
-            $this->ctx->cappedTarget(fn () => Windows::walk($table, $pk, $lo, $walkHi, self::CATCHUP_WINDOW, $read, $level, Checksums::block(), Checksums::block()));
+            // 372l: a 3024 in the write step (its target reads: keys, the checksum after the writes) reads the window again,
+            // halved; leveling is idempotent from a fresh read, so what was already written is found level
+            $this->ctx->cappedTarget(fn () => Windows::walk($table, $pk, $lo, $walkHi, self::CATCHUP_WINDOW, $read, $level,
+                Checksums::block(), Checksums::block(), true));
             if ($sums) Checksums::save($this->ctx, 'catchup', $table, $record);
         }
         $specials->after($table);

@@ -96,21 +96,28 @@ class HoldEncryptedTest extends MoveTestCase
         foreach ($shared as $i => $a) {
             $this->src()->table('br_credentials')->insert(['id' => 10 + $i, 'agent_id' => $a->id, 'provider' => 'openai', 'secret_encrypted' => $this->sourceEncrypt('sk-shared-' . $i)]);
         }
+        // 372l: a credential whose agent is gone on the source is an orphan, not a shared agent's
+        $this->src()->statement('PRAGMA foreign_keys = OFF');
+        $this->src()->table('br_credentials')->insert(['id' => 20, 'agent_id' => 999999, 'provider' => 'openai', 'secret_encrypted' => $this->sourceEncrypt('sk-orphan')]);
 
         [$code, $out] = $this->run_(['--plan' => true, '--target-is-copy' => true, '--hold-encrypted' => true]);
         $this->assertSame(0, $code, $out);
-        $this->assertStringContainsString('note: br_credentials: 4 left out (agent shared with incepxion)', $out);
+        $this->assertStringContainsString('note: br_credentials: 4 left out (agent shared with incepxion), 1 left out (orphan agent_id: no such br_agents row)', $out);
         // the Likha-only agent's credential is still held; the 4 left out are not counted as held
         $this->assertStringContainsString('note: br_credentials.secret_encrypted: 1 encrypted value(s) held', $out);
         $this->assertStringNotContainsString('- br_credentials', $out);
 
         [$code, $out] = $this->run_(['--phase' => 'setup', '--target-is-copy' => true, '--hold-encrypted' => true]);
         $this->assertSame(0, $code, $out);
-        $this->assertStringContainsString("\nbr_credentials: 4 left out (agent shared with incepxion)\n", $out);
+        $this->assertStringContainsString("\nbr_credentials: 4 left out (agent shared with incepxion), 1 left out (orphan agent_id: no such br_agents row)\n", $out);
         $this->assertStringContainsString('br_credentials.secret_encrypted: 1 encrypted value(s) held', $out);
         // only the Likha-only agent's credential is moved, under Likha's own agent; the target's agents keep theirs
         $this->assertSame([self::O + 1], $this->tgt()->table('br_credentials')->where('id', '>', self::O)->pluck('id')->map(fn ($v) => (int) $v)->all());
         $this->assertSame(0, $this->tgt()->table('br_credentials')->whereIn('agent_id', $shared->pluck('id')->all())->where('id', '>', self::O)->count());
+
+        // --verify counts them too: left out, not a difference
+        [$code, $out] = $this->run_(['--verify' => true, '--target-is-copy' => true, '--hold-encrypted' => true, '--table' => ['br_credentials']]);
+        $this->assertStringContainsString("\nbr_credentials: 4 left out (agent shared with incepxion), 1 left out (orphan agent_id: no such br_agents row)\n", $out);
     }
 
     public function test_with_the_flag_encrypted_values_are_held_and_counted_and_everything_else_is_copied(): void

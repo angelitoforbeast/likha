@@ -102,6 +102,8 @@ abstract class MoveTestCase extends TestCase
         @rmdir($dir);
         SourceAppKey::flush('likha');
         \App\Support\CompanyMove\Copier::$sleeper = null;
+        \App\Support\CompanyMove\Freeze::$writeAccessReader = null;
+        \App\Support\CompanyMove\Checksums::$gitPath = null;
         \App\Support\CompanyMove\MovedOrders::flush();
         \App\Support\CompanyMove\SharedChannels::flush();
         \App\Support\CompanyMove\AssignedPages::flush();

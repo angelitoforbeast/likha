@@ -168,10 +168,30 @@ final class Checksums
             AssignedPages::of($ctx->co), self::columns($ctx->source(), $table), self::columns($ctx->target(), $table)]));
     }
 
-    /** The checked-out commit (.git/HEAD, a worktree's gitdir followed); '' when there is none. */
+    /**
+     * The checked-out commit (.git/HEAD, a worktree's gitdir followed); without a .git (a deploy from an archive), a hash
+     * of the move's own code: app/Support/CompanyMove/*.php and the two commands. Never ''.
+     */
     public static function commit(): string
     {
-        $git = base_path('.git');
+        $sha = self::gitCommit();
+        if ($sha !== '') return $sha;
+        $files = glob(app_path('Support/CompanyMove/*.php')) ?: [];
+        sort($files);
+        $files[] = app_path('Console/Commands/CompanyMove.php');
+        $files[] = app_path('Console/Commands/CompanyActivate.php');
+        $h = hash_init('sha256');
+        foreach ($files as $f) hash_update($h, basename($f) . "\0" . (string) @file_get_contents($f) . "\0");
+
+        return 'files:' . hash_final($h);
+    }
+
+    /** Tests: another .git path (a deploy without one). */
+    public static ?string $gitPath = null;
+
+    private static function gitCommit(): string
+    {
+        $git = self::$gitPath ?? base_path('.git');
         if (is_file($git) && preg_match('/^gitdir:\s*(.+)$/m', (string) file_get_contents($git), $m)) $git = trim($m[1]);
         $head = @file_get_contents($git . '/HEAD');
         if (!is_string($head)) return '';
@@ -183,7 +203,7 @@ final class Checksums
             if ($dir !== null && is_file($dir . '/packed-refs') && preg_match('/^([0-9a-f]{40}) ' . preg_quote($ref, '/') . '$/m', (string) file_get_contents($dir . '/packed-refs'), $m)) return $m[1];
         }
 
-        return $ref;
+        return '';
     }
 
     // ---- columns and SQLite functions ----------------------------------------------------------------------------------

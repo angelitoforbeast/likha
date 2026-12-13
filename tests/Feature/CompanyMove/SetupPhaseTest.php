@@ -109,10 +109,12 @@ class SetupPhaseTest extends MoveTestCase
     {
         $this->likhaData();
         $this->setting($this->src(), 'company.likha.active', '1'); // the source's own row is not copied
-        $this->setting($this->tgt(), 'company.likha.active', '1'); // turned on here by hand: setup leaves it
+        $this->setting($this->tgt(), 'company.likha.active', '1'); // turned on here by hand: setup is refused (372l M1), the row stays
 
-        $this->assertSame(0, $this->move(['--phase' => 'setup']));
+        $this->assertSame(1, $this->move(['--phase' => 'setup']));
+        $this->assertSame(1, $this->move(['--phase' => 'recent']));
         $this->assertSame('1', $this->targetValue('company.likha.active'));
+        \App\Support\Company::flush();
 
         $this->tgt()->table('app_settings')->where('key', 'company.likha.active')->delete();
         foreach (['setup', 'recent', 'history'] as $phase) $this->assertSame(0, $this->move(['--phase' => $phase]));

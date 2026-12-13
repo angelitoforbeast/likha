@@ -108,6 +108,22 @@ class CompanyMove extends Command
 
             return self::FAILURE;
         }
+        // 372l M1: setup and recent are the warm copy: after activation they would put the company's settings and rows
+        // back to the source's, and after a finished catchup past the freeze mark only catchup may write
+        if (in_array($phase, ['setup', 'recent'], true)) {
+            $c = json_decode((string) $ctx->target()->table('app_settings')->where('key', $ctx->catchupKey())->value('value'), true) ?: [];
+            $frozen = $ctx->frozenAt();
+            if (Company::isActive($ctx->co)) {
+                $this->error("Refused: {$ctx->co} is active on this server; --phase=$phase would put its settings and rows back to the source's.");
+
+                return self::FAILURE;
+            }
+            if ($frozen !== null && !empty($c['finished_at']) && ($c['started_at'] ?? '') >= $frozen) {
+                $this->error("Refused: a full catchup after the freeze mark ({$frozen}) has finished; from here only catchup and --verify run before company:activate.");
+
+                return self::FAILURE;
+            }
+        }
         if (($refusal = $this->childRefusal($ctx, $phase, $only)) !== null) {
             $this->error($refusal);
 
@@ -127,8 +143,15 @@ class CompanyMove extends Command
         if ($this->option('freeze-mark')) {
             $at = now()->toDateTimeString();
             $writer = (new Copier($ctx))->writer();
-            // 372k review C: the source's sentinel (GTID set, max id and max updated_at per table), read again after catchup and at activate
-            \App\Support\CompanyMove\Freeze::record($ctx);
+            // 372k review C, 372l S1: the source's sentinel (its database's write counter, max id and max updated_at per table,
+            // the GTID set for a warning), read again after catchup and at activate; a counter that cannot be read refuses the mark
+            try {
+                \App\Support\CompanyMove\Freeze::record($ctx);
+            } catch (\RuntimeException $e) {
+                $this->error('Refused: ' . $e->getMessage());
+
+                return self::FAILURE;
+            }
             $writer->setting($ctx->frozenKey(), $at);
             $writer->setting(\App\Support\CompanyMove\Freeze::verifyKey($ctx), null);
             $this->info("Freeze recorded at $at. Run --phase=catchup now; company:activate {$ctx->co} waits for a full catchup that starts after this.");
@@ -219,11 +242,15 @@ class CompanyMove extends Command
         if ($notCompared !== []) {
             $this->warn('Not compared (no updated_at; new rows and deletes only): ' . implode(', ', $notCompared) . '.');
         }
-        if ($full && $ctx->frozenAt() !== null && ($leak = \App\Support\CompanyMove\Freeze::refusal($ctx)) !== null) {
-            // 372k review C: the source changed while catchup ran: this catchup does not count
-            $this->error('Stopped: ' . $leak);
+        if ($full && $ctx->frozenAt() !== null) {
+            // 372k review C: the source changed while catchup ran (or it cannot be confirmed): this catchup does not count
+            $check = \App\Support\CompanyMove\Freeze::check($ctx);
+            foreach ($check['warnings'] as $w) $this->warn($w);
+            if ($check['refusal'] !== null) {
+                $this->error('Stopped: ' . $check['refusal']);
 
-            return self::FAILURE;
+                return self::FAILURE;
+            }
         }
         if ($full) {
             $c = json_decode((string) $ctx->target()->table('app_settings')->where('key', $ctx->catchupKey())->value('value'), true) ?: [];
@@ -354,6 +381,10 @@ class CompanyMove extends Command
                 $r['first'] ? ' first ' . implode(', ', $r['first']) : '')
                 . (isset($r['blocks_read']) ? ", blocks read {$r['blocks_read']}, skipped {$r['blocks_skipped']}" : '')
                 . ', seconds ' . ($r['seconds'] ?? 0));
+        }
+        // the rows report_unmoved leaves out (br_credentials of shared agents): counted, not differences
+        foreach ($only ?: Phases::all() as $t) {
+            if (!empty(Catalog::get($t)[3]['report_unmoved']) && $ctx->progress($t) !== null && ($line = Planner::unmovedLine($ctx, $t)) !== null) $this->line($line);
         }
         if ($this->option('freeze-set')) {
             $c = $verifier->companyRows();

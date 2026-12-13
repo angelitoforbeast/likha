@@ -863,3 +863,53 @@ That is about 12 more minutes warm. Frozen, it would add about 4.5 to 8 minutes:
 - macro_output_pages over every moved order: 0.5–1 min.
 
 That is over the 5 minutes, so it is reported before building.
+
+### Re-review at 9b63b33c and the rehearsal (372l, 2026-12-14)
+
+The rehearsal source has Likha's RDS parameters: `gtid_mode` OFF_PERMISSIVE (`gtid_executed` empty), `performance_schema` 0, and `likha_app` gets 1142 on performance_schema. Turning it on needs a reboot of production, which we won't do. So the freeze is **enforced**, not detected: the admin revokes the writes, and the move checks that they are gone.
+
+| # | Fix | Test |
+|---|---|---|
+| S1 | `--freeze-mark` refuses while the source user can write to its schema. It reads `SHOW GRANTS FOR CURRENT_USER()` and refuses on INSERT, UPDATE or DELETE (or ALL) on `*.*` (less a partial REVOKE on the schema), on the schema (a LIKE pattern: `%`, `_`, `\_`), on one of its tables, or on a column. It then runs three probes, each preceded by `SET TRANSACTION READ WRITE` so the privilege answers, not the session's READ ONLY: `UPDATE users SET id = id WHERE 1 = 0`, `INSERT INTO users (id) SELECT id FROM users WHERE 1 = 0`, `DELETE FROM users WHERE 1 = 0`. Each changes no row even when allowed, and each must answer 1142. A probe that goes through refuses. Any other answer (1792 read-only, 1290 read_only) is "cannot confirm" and refuses. The same check runs again at the end of a full catchup and at `company:activate`. A mark from 372k (taken without the check) refuses: mark again. GTID is a warning only, and only when `gtid_mode` is ON. The performance_schema counter of the first 372l draft is dropped. | `FreezeLockTest` (4, on a MySQL connection that answers by query), `FreezeSentinelTest::test_S1_*` (3) |
+| S2 | A read past the 15 s cap of a table's max id or max `updated_at` refuses ("cannot confirm the freeze"), both at the mark (nothing is marked) and at the second reading (catchup's end, activate). Per-table max id and `updated_at` stay as a second signal. | `test_S2_*` |
+| M1 | `--phase=setup` and `--phase=recent` refuse once the company is active, or once a full catchup that started after the freeze mark has finished. After activation a setup would put the company's `company.likha.*` settings back to the source's. | `test_M1_*`, `SetupPhaseTest::test_setup_writes_the_active_row_*`, `AssignedPagesTest::test_setup_pins_*` |
+| bug | **JSON compared as text** (rehearsal: users `nav_pins` DIFF for 1000000001; 81,053 `order_encodes` updated by a warm catchup on a clean copy). Setup, recent, catchup and verify all use one remap (`Mapper` → `JsonRemaps::navPins` / `forbeastRow`); the target value was right (`[8, 49, 9, 3, 17, 52]`). But MySQL hands a JSON column back in its own form (`[8, 49]`, `{"a": 1}`, its own key order) while a remap that changed an id writes compact JSON (`[8,49]`), and `Compare` compared the two as text. So every row whose JSON a remap changed counted as different: users with a remapped nav pin, `order_encodes` whose `forbeast` has a `row`. Catchup then "updated" them with the same content, and MySQL stored the same document again, so the next run counted them again. Fix: `Compare` compares a JSON column (typed json on the target, or a Catalog `json` remap column) by content: spaces and an object's key order do not count, a list's order does. Other text still compares byte for byte. **The copy needs no repair**: catchup wrote the source row as expected (the same values recent wrote, with the source's `updated_at`), and the JSON document is identical. Other JSON id lists: all of them (`flowGraph`, `eventDetail`, `orderIds`, `ledger`, `forbeastRow`, `stepMessages`, `reactionKeys`, `navPins`, `userIdList`, `astraAttachments`, `agentIds`, `agentsSnapshot`, `jntFilters`) go through `Mapper`, so all phases share them. The one JSON value outside it, the `ai_checker_allowed_user_ids` setting, is an app_settings text value that Specials compares itself. | `CatchupInvariantTest` (setup, recent, then a catchup with no source change: inserted 0, updated 0, deleted 0 on every table, `--verify` clean, both sides' JSON in MySQL's form; and the comparison itself) |
+| minor | A 3024 in catchup's write step (the target reads: keys, the checksum after the writes) reads the window again, halved. The window is leveled from a fresh read, so what was already written is found level. At one block it is tried 3 more times, 0.5 s apart, then the run stops and names the range. The cap never changes. | `test_a_3024_in_the_write_step_*` |
+| minor | The fingerprint's commit falls back, without a .git, to `files:<sha256>` of app/Support/CompanyMove/*.php, CompanyMove.php and CompanyActivate.php. It is never empty. | `test_the_checksum_records_are_dropped_*` |
+| minor | `--verify` prints the `report_unmoved` line (`br_credentials: 4 left out (agent shared with incepxion)`). A credential whose agent does not exist on the source is counted apart: `1 left out (orphan agent_id: no such br_agents row)`. | `HoldEncryptedTest::test_a_credential_of_a_shared_agent_*` |
+
+**The freeze step in the run order (owner step, done by the deployer with his yes, as the RDS admin on Likha's RDS).** Replace `<db>` with Likha's schema, and run it for each user the listing below shows.
+
+1. Stop Likha's scheduler, queues and workers, and put the site in maintenance (as before).
+2. List who can write to the schema:
+
+   ```sql
+   -- global writes (the admin and rdsadmin show here too; leave those)
+   SELECT User, Host FROM mysql.user WHERE Insert_priv = 'Y' OR Update_priv = 'Y' OR Delete_priv = 'Y';
+   -- schema writes (Db is a LIKE pattern)
+   SELECT User, Host, Db FROM mysql.db WHERE '<db>' LIKE Db AND (Insert_priv = 'Y' OR Update_priv = 'Y' OR Delete_priv = 'Y');
+   -- table and column writes
+   SELECT User, Host, Table_name, Table_priv FROM mysql.tables_priv WHERE Db = '<db>' AND (FIND_IN_SET('Insert', Table_priv) OR FIND_IN_SET('Update', Table_priv) OR FIND_IN_SET('Delete', Table_priv));
+   SELECT User, Host, Table_name, Column_name, Column_priv FROM mysql.columns_priv WHERE Db = '<db>' AND (FIND_IN_SET('Insert', Column_priv) OR FIND_IN_SET('Update', Column_priv));
+   -- the same through information_schema (as the admin it shows every grantee)
+   SELECT GRANTEE, PRIVILEGE_TYPE FROM information_schema.SCHEMA_PRIVILEGES WHERE TABLE_SCHEMA = '<db>' AND PRIVILEGE_TYPE IN ('INSERT', 'UPDATE', 'DELETE');
+   ```
+
+   Also check `SHOW GRANTS FOR 'likha_app'@'%';` for roles (`GRANT <role> TO ...`). If a role carries the writes, revoke them from the role. The move's probe catches an active role either way.
+3. Revoke, per user and host found:
+
+   ```sql
+   REVOKE INSERT, UPDATE, DELETE ON `<db>`.* FROM 'likha_app'@'%';
+   ```
+
+   If a user has them as `ALL PRIVILEGES ON <db>.*`, the same REVOKE removes the three and leaves the rest. If a user has them on `*.*` (not the app user), revoke them there, or leave that user out of every client during the freeze.
+4. `php artisan company:move --from=likha --freeze-mark`. It refuses until the source user can no longer write, then catchup, `--verify --freeze-set` and activate as before. Both catchup and activate check it again.
+5. Restore, only if the move is called off (after activation Likha's old site stays frozen):
+
+   ```sql
+   GRANT INSERT, UPDATE, DELETE ON `<db>`.* TO 'likha_app'@'%';
+   ```
+
+   Restore exactly what step 2 listed (table or column grants with their own `ON <db>.<table>` / column lists).
+
+**The source user's privileges.** Nothing new: SELECT on the Likha schema (it has it). `SHOW GRANTS FOR CURRENT_USER()`, `DATABASE()`, `@@GLOBAL.gtid_mode` and `@@GLOBAL.gtid_executed` need no privilege. The probes need no privilege either: their answer, 1142, is the point. performance_schema is not used.
