@@ -54,7 +54,6 @@ return [
     'app/Http/Controllers/CPPController.php::cell' => 'no read: sums the rows already read; item_names is a key of its result',
     'app/Http/Controllers/CPPController.php::daysRunning' => 'by row: only the pages of the company\'s CPP matrix are returned',
     'app/Http/Controllers/CPPController.php::index' => 'no read: the company\'s rows come from buildData and daysRunning',
-    'app/Http/Controllers/CPPController.php::saveSnapshot' => 'by row: saves the pages of the company\'s matrix (buildData)',
     'app/Http/Controllers/CPPController.php::spendBucket' => 'no read: picks the ad group of one row; ad_id and ad_set_id are keys',
     'app/Http/Controllers/CPPController.php::timeline' => 'no read: renders the view (ads_manager is the view name)',
     'app/Http/Controllers/CardReconcileController.php::index' => 'no read of a page table: ads_manager is the view name; card_statements through CardStatement (BelongsToCompany, spec 368c)',
