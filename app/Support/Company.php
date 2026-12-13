@@ -783,9 +783,10 @@ final class Company
         $host = mb_strtolower(trim((string) $request->getHost()));
         if (str_starts_with($host, 'www.')) $host = substr($host, 4);
         if ($host === '') return null;
-        foreach (self::active() as $co) if (self::bareHost(self::url($co)) === $host) return $co;
+        $found = array_values(array_filter(self::active(), fn (string $co) => self::bareHost(self::url($co)) === $host));
 
-        return null;
+        // Two companies with the same address (APP_URL and another company's url row): none, every secret is tried.
+        return count($found) === 1 ? $found[0] : null;
     }
 
     /**
