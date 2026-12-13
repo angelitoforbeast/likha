@@ -29,9 +29,10 @@ final class CompanyReadScan
     /**
      * Spec 368d (slice C): OrderPages (app/Services/OrderEncode) is the order helper over Company: scope() is
      * Company::scope with one company and adds the order's macro_output_pages row with more; companyOf() / ensure() /
-     * ensurePageName() / deleteAll() likewise. A read through it counts as filtered.
+     * ensurePageName() / deleteAll() likewise. A read through it counts as filtered. Spec 368i: CompanyView (the viewer's
+     * company, or every company for the owner, over OrderPages and Company) likewise.
      */
-    private const HELPER = '/\b(?:Company|CompanySetting|CompanyConfig|OrderPages)::/';
+    private const HELPER = '/\b(?:Company|CompanySetting|CompanyConfig|OrderPages|CompanyView)::/';
 
     /** @return list<string> "app/…/File.php::method" of every method that reads a company table without a Company helper */
     public static function unfiltered(string $root): array

@@ -257,21 +257,23 @@ class RtsProjection
      *
      * @return array{b: array, x: array, l: array} b = itemKey => [presyo => bilang], x = waybill => [k, c, r, l], l = labels
      */
-    public function dayPart(string $day): array
+    public function dayPart(string $day, ?string $view = null): array
     {
         $now = Carbon::now(self::TZ);
         $rates = $this->rates();
         $aliases = new ItemAliasResolver();
 
-        // Spec 368b: the company's pages (the day parts are kept per company by SummaryDays).
-        $cross = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE')
+        // Spec 368b: the company's pages (the day parts are kept per company by SummaryDays). Spec 368i: per view
+        // (CompanyView: a company, or ALL for the owner); null is the current company, as before.
+        $view ??= \App\Support\Company::current();
+        $cross = \App\Support\CompanyView::orders(DB::table('macro_output as mo'), 'mo.PAGE', $view)
             ->join('macro_output as m2', 'm2.waybill', '=', 'mo.waybill')
             ->whereBetween('mo.ts_date', [$day, $day])
             ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')
             ->where('m2.ts_date', '!=', $day)
             ->distinct()->pluck('mo.waybill')->flip()->all();
 
-        $q = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE')
+        $q = \App\Support\CompanyView::orders(DB::table('macro_output as mo'), 'mo.PAGE', $view)
             ->leftJoin('from_jnts as j', 'j.waybill_number', '=', 'mo.waybill')
             ->whereBetween('mo.ts_date', [$day, $day])
             ->whereNotNull('mo.waybill')->where('mo.waybill', '!=', '')

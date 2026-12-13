@@ -14,6 +14,9 @@ class SummaryOverallController extends Controller
     /** Spec 368h: order ids per INSERT into _mo_norm when the ids are selected first (more than one company). */
     public const MO_NORM_BATCH = 2000;
 
+    /** Spec 368i (I3): the ids read (and inserted) per batch; MO_NORM_BATCH, set lower only by tests. */
+    public static int $moNormBatch = self::MO_NORM_BATCH;
+
     /** Mga column name na nahanap na, kada driver (para sa buong process). */
     private static array $columnsByDriver = [];
 
@@ -310,29 +313,39 @@ class SummaryOverallController extends Controller
             $moWhere[] = "$dateExpr <= ?";
             $moBindings = [$end];
         }
+        // The date clause alone (spec 368i review M1: the range's first and last order id are read from it once).
+        $dateWhereSql = $moWhere ? 'WHERE ' . implode(' AND ', $moWhere) : '';
+        $dateBindings = $moBindings;
         if (!$AGGREGATE_RANGE && $pageNameNorm !== null && $pageNameNorm !== '') {
             $moWhere[] = "$pageKeyExpr = ?";
             $moBindings[] = $pageNameNorm;
         }
         // Spec 368b: the orders of the user's company's pages (the same clause Company::scope builds). With one company on
         // the server there is nothing to add: the statement stays as it was.
-        $moIds = null;
+        $byId = false;
         if (!\App\Support\Company::single()) {
             $pq = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.' . $pageColName);
             $pqSql = $pq->toSql();
             if (($at = strpos($pqSql, ' where ')) !== false) {
                 $moWhere[] = '(' . substr($pqSql, $at + 7) . ')';
                 array_push($moBindings, ...$pq->getBindings());
-                $moIds = [];
+                $byId = true;
             }
         }
         $moWhereSql = $moWhere ? 'WHERE ' . implode(' AND ', $moWhere) : '';
         // Spec 368h: the company clause reads macro_output_pages, which must not be read inside CREATE ... SELECT (a locking
         // read on MySQL: it would hold the side table's rows against the encoders' inserts). So with that clause the order
-        // ids are selected first (a plain SELECT, no lock), _mo_norm is created empty, and it is filled by id below,
-        // MO_NORM_BATCH ids per INSERT ... SELECT on the primary key. One company: the one CREATE ... SELECT as before.
-        if ($moIds !== null) {
-            $moIds = array_map(fn ($r) => (int) $r->id, DB::select("SELECT mo.id FROM macro_output mo $moWhereSql", $moBindings));
+        // ids are selected first (a plain SELECT, no lock), _mo_norm is created empty, and it is filled by id below. Spec
+        // 368i (I3, review M1): the range's first and last order id are read once (MIN/MAX on the date clause alone, from
+        // the ts_date index), then the ids are read in windows of $moNormBatch ids (`AND mo.id > ? AND mo.id <= ?` with the
+        // date and company clauses: a range on the primary key, never the whole date range again), each window's ids
+        // inserted (INSERT ... SELECT on the primary key) as it is read, so a range years long is never held in PHP at once.
+        // One company: the one CREATE ... SELECT as before.
+        $idSql = null;
+        $idBindings = [];
+        if ($byId) {
+            $idSql = "SELECT mo.id FROM macro_output mo $moWhereSql AND mo.id > ? AND mo.id <= ?";
+            $idBindings = $moBindings;
             $moWhereSql = 'WHERE 1 = 0';
             $moBindings = [];
         }
@@ -355,10 +368,19 @@ class SummaryOverallController extends Controller
             FROM macro_output mo
             $moWhereSql
         ", $moBindings);
-        foreach (array_chunk($moIds ?? [], self::MO_NORM_BATCH) as $chunk) {
-            DB::insert("INSERT INTO _mo_norm (day_key, page_key, page_label, status_n, wb, item_key, item_label, cod_raw)"
-                . " SELECT $dateExpr, $pageKeyExpr, $pageLabelExpr, $statusNorm, $moWaybillSql, $itemNorm, $itemLabel, $moCodExpr"
-                . ' FROM macro_output mo WHERE mo.id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk);
+        if ($idSql !== null) {
+            $batch = max(1, self::$moNormBatch);
+            $bounds = DB::selectOne("SELECT MIN(mo.id) AS lo, MAX(mo.id) AS hi FROM macro_output mo $dateWhereSql", $dateBindings);
+            if ($bounds !== null && $bounds->lo !== null) {
+                $hi = (int) $bounds->hi;
+                for ($after = (int) $bounds->lo - 1; $after < $hi; $after += $batch) {
+                    $chunk = array_map(fn ($r) => (int) $r->id, DB::select($idSql, [...$idBindings, $after, $after + $batch]));
+                    if ($chunk === []) continue;
+                    DB::insert("INSERT INTO _mo_norm (day_key, page_key, page_label, status_n, wb, item_key, item_label, cod_raw)"
+                        . " SELECT $dateExpr, $pageKeyExpr, $pageLabelExpr, $statusNorm, $moWaybillSql, $itemNorm, $itemLabel, $moCodExpr"
+                        . ' FROM macro_output mo WHERE mo.id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk);
+                }
+            }
         }
 
         // =====================================================

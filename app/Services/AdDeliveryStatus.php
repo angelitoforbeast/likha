@@ -47,12 +47,16 @@ class AdDeliveryStatus
      * no_ad = walang ad id o ad id na wala sa ads_manager_reports, page = kabuuan (= page row).
      * Dalawang query lang: ang status counts (grouped) at ang ad → ad set / campaign mapping.
      *
+     * Spec 368i (I1): $view is the viewer's CompanyView (a company, or CompanyView::ALL for the owner: every company's
+     * orders); null is the current company, as before.
+     *
      * @param  string[]  $pageNames
      */
-    public function forPages(array $pageNames, string $start, string $end): array
+    public function forPages(array $pageNames, string $start, string $end, ?string $view = null): array
     {
         $byKey = [];
         $co = \App\Support\Company::current();
+        $view ??= $co;
         $single = \App\Support\Company::single();
         foreach ($pageNames as $name) {
             // Spec 368b: another company's page is left out (as a page with no orders). Spec 368g (G2): with more than one
@@ -65,7 +69,7 @@ class AdDeliveryStatus
         }
         if ($byKey === []) return [];
 
-        $groups = $this->statusGroups(array_keys($byKey), $start, $end);
+        $groups = $this->statusGroups(array_keys($byKey), $start, $end, $view);
         $adMap  = $this->adMap(array_values(array_unique(array_filter(array_column($groups, 'ad_id'), fn ($id) => $id !== null && $id !== ''))));
 
         $out = [];
@@ -112,7 +116,7 @@ class AdDeliveryStatus
      *
      * @return array<int, array{page_key:string, ad_id:?string, shipped:int, delivered:int, in_transit:int, for_return:int, returned:int}>
      */
-    private function statusGroups(array $pageKeys, string $start, string $end): array
+    private function statusGroups(array $pageKeys, string $start, string $end, string $view): array
     {
         $driver  = DB::getDriverName();
         $trim    = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
@@ -120,9 +124,9 @@ class AdDeliveryStatus
         $pageKey = "LOWER($trim(COALESCE($pageCol,'')))";
         $marks   = implode(',', array_fill(0, count($pageKeys), '?'));
 
-        // Spec 368g (G2): the current company's orders by order id (OrderPages::whereSql). One company: '' (the statement
-        // stays as it was).
-        [$coSql, $coArgs] = \App\Services\OrderEncode\OrderPages::whereSql('mo', 'PAGE');
+        // Spec 368g (G2): the view's company's orders by order id (OrderPages::whereSql); spec 368i: none for the owner's
+        // view (ALL). One company: '' (the statement stays as it was).
+        [$coSql, $coArgs] = \App\Support\CompanyView::ordersSql('mo', 'PAGE', $view);
         $coSql = $coSql === '' ? '' : ' AND ' . $coSql;
 
         // Iisang bucket kada waybill (returned, saka delivered, saka for return, saka in transit), para hindi
