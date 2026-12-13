@@ -25,6 +25,7 @@ class PageSetting extends Model
         'created_by',
         'source',
         'replaced_source',
+        'host_scope', // spec 368m: the company of a shared channel's row (NULL = the server's company)
     ];
 
     protected $hidden = ['value'];
