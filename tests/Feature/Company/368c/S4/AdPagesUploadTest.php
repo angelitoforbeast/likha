@@ -162,12 +162,16 @@ class AdPagesUploadTest extends MetaAdsTestCase
         $ana = $this->user('Marketing', 'ana@example.test');
         $this->connect($ana, self::TOKEN_ANA, ['111']);
         $asked = [];
-        Http::fake(function (Request $req) use (&$asked) {
-            parse_str((string) parse_url($req->url(), PHP_URL_QUERY), $q);
-            $asked[] = $q['ids'] ?? '';
+        // Spec 373b: the lookup is one Graph batch call (Meta v26+ refuses the ids parameter); $asked keeps the ad ids
+        // of each call, joined by commas, as before.
+        $answers = ['1001' => ['id' => '1001', 'creative' => ['object_story_spec' => ['page_id' => 'p1']]],
+            '1002' => ['id' => '1002', 'creative' => ['effective_object_story_id' => 'p2_55']]];
+        Http::fake(function (Request $req) use (&$asked, $answers) {
+            $calls = $req->method() === 'POST' ? (array) json_decode((string) ($req->data()['batch'] ?? '[]'), true) : [];
+            $ids = array_map(fn ($c) => (string) parse_url((string) ($c['relative_url'] ?? ''), PHP_URL_PATH), $calls);
+            $asked[] = implode(',', $ids);
 
-            return Http::response(['1001' => ['id' => '1001', 'creative' => ['object_story_spec' => ['page_id' => 'p1']]],
-                '1002' => ['id' => '1002', 'creative' => ['effective_object_story_id' => 'p2_55']]]);
+            return Http::response(array_map(fn ($id) => ['code' => 200, 'body' => json_encode($answers[$id] ?? ['id' => $id])], $ids));
         });
         $this->upload([['1001', 'Page P1', ''], ['1002', 'Page P1', '']]);
 
