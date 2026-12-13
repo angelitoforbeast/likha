@@ -13,6 +13,8 @@ Rounds:
   - The clock fix `a2377ca5` is cherry-picked (`72a2d380`).
 - **3. likhaaitech.com is dropped.** Both companies are served at https://incepxion.pro, and a command re-registers
   the webhooks.
+- **4. The Botcake chat-block repoint.** A command points each Likha page's "Chat to site" card at incepxion.pro and
+  keeps each page's On/Off.
 
 ## Changes
 
@@ -121,6 +123,34 @@ address. No code change was needed. See the ops note below for the one-address m
 - No PHP or Blade file names likhaaitech.com, apart from `database/companies.php`.
 - The read API site and the fee and cache keys are fixed above.
 
+### Round 4 (the Botcake chat-block repoint)
+
+**New command: `app/Console/Commands/BotcakeRepointChat.php`**
+- Run it as `botcake:repoint-chat --company=likha [--page=<name or Botcake page ID> ...] [--dry-run] [--sleep-ms=500]`.
+- It runs as the company (RunsForCompany). Which pages: each page of the company with a Botcake page ID and token
+  (`PageSettings::pagesWith`, then `Company::ofPage === co`). Each page is read and written with its own Botcake token.
+- The target is `Company::siteUrlOf($page) . '/api/botcake/chat'`, the URL `BotcakeChatBlock::block()` builds.
+- Per page it reads `GET /default_reply/content`. A chat card is a `json_api` card whose URL path is
+  `/api/botcake/chat` on a host of this app (`Company::siteHosts()`, which includes likhaaitech.com) or the target.
+  - No chat card: `skipped (no chat block of this app; it calls <host>)`. Another site's card is never rewritten.
+  - Every chat card already at the target: `already`.
+  - Otherwise only those cards' `config.url` changes. The other blocks, the `X-Chat-Key` header and the body stay as
+    read, and the content is written back with `POST /default_reply/content`.
+- **On/Off is never changed.** It never calls `POST /default_reply` (publish) and never writes `chatbot.active`, so a
+  page that is Off stays Off. This is the difference from `BotcakeChatBlock::turnOn` and `botcake:chat-setup`.
+- **Read back:** after the write it reads the content again. It prints `ok` when every chat card is the target with
+  the key as written, else `mismatch (block calls <host>)`. It also reads Botcake's `is_published` before and after;
+  if the write moved it, it prints `mismatch (Botcake published changed from on to off)` and does not fix it.
+- Each line is `<page> [On|Off]: <current host> -> <target host>: <state>`. On/Off is the page's `chatbot.active`
+  here (`'0'` = Off). `--dry-run` prints `would repoint` and writes nothing.
+- `--page` is repeatable, by name or Botcake page ID, and works with `--dry-run`. A name that is no Botcake page of
+  the company prints `<name>: failed (not a Botcake page of likha)`.
+- It sleeps between pages. A failing page prints `failed (<reason>)` and the others go on.
+- It reports `<co>: N ok, N mismatch, N already, N skipped, N failed.` (dry run: `N to repoint, ...`) and exits with
+  code 1 when any page failed or mismatched. It is safe to rerun.
+- A page costs up to 5 Botcake calls (read, published, write, read back, published) at the per-page rate, plus the
+  sleep.
+
 ## Tests
 
 ### New tests that fail before the change and pass after
@@ -144,6 +174,14 @@ All of them are in `tests/Feature/Company/378/`.
   - `OneAddressTest`'s other 2 tests (signed calls are the company whose secret matches; callbacks are built at
     incepxion.pro and routed by page id) already passed after rounds 1-2. That confirms the one-address setup end to
     end.
+- **Round 4:** `RepointChatTest`, 5 tests, all fail before (`botcake:repoint-chat` did not exist). Botcake is a fake
+  that keeps each page's blocks and published flag and answers 401 to any token but the page's own.
+  - The dry run: hosts and On/Off per page, nothing written, the Incepxion page never read.
+  - A run rewrites only the chat card URL (other blocks, key and body unchanged), another site's card is left, and a
+    rerun writes nothing.
+  - An Off page stays Off: no publish call, no `chatbot.active` row, still unpublished in Botcake.
+  - `--page` only reads and writes the named pages, by name and by ID with `--dry-run`; another company's page fails.
+  - A write that does not read back, and a write that unpublished the page, are mismatches.
 
 ### Existing tests changed (two-company cases only; the one-company tests are unchanged)
 
@@ -154,7 +192,15 @@ All of them are in `tests/Feature/Company/378/`.
 
 ### Runs
 
-**Folders at `e83f446e` (final code)**
+**Round 4 at `cea430c1` (final code)**
+- `tests/Feature/Company/378/RepointChatTest.php`: 5 OK.
+- `tests/Feature/Company` (the whole folder): 899 tests OK, 1 skipped.
+- Full suite (`likha-prun.sh`, 12 jobs): 10144 tests, 6 failures, 0 errors, 28 skipped.
+  - 3 are the known base failures: ExampleTest, ItemTableFitScriptTest, SharedPagesBasePinTest `/owner/private`.
+  - 3 fail under parallel load only and pass on their own: `MetaAds/AdsUploadLongHeadlineTest` (6 OK),
+    `MetaAds/MetaAdsAdLinkTest` (24 OK) and `NightRun/AstraReplayCommandTest` (19 OK).
+
+**Folders at `e83f446e` (round 3 code)**
 - `tests/Feature/Company/378`: 33 OK.
 - `tests/Feature/Company/368d`: 118 OK.
 - `tests/Feature/SiteRead`: 168 OK.
@@ -183,19 +229,23 @@ All of them are in `tests/Feature/Company/378/`.
 5. Likha's Meta Ads app: add incepxion.pro as the App Domain and add
    `https://incepxion.pro/ads_manager/meta/callback` as a valid OAuth redirect URI. `Connections::redirectUri()` now
    builds it at incepxion.pro.
-6. **The Botcake chat blocks of Likha pages are the biggest open risk.** Each Likha page's Default Reply JSON API
-   card still points at `https://likhaaitech.com/api/botcake/chat`. Once that DNS is gone, Botcake chats of Likha
-   pages that use Botcake will not reach the app.
-   - "Fix chat block" per page rewrites the block at incepxion.pro.
-   - Do not use `botcake:chat-setup --all`. It has no `--company`, and it turns every page On (`turnOn` sets
-     chatbot.active = 1).
-   - A dedicated `--company` repoint that keeps each page's On/Off would be a follow-up. That needs the owner's go.
-   - The nightly Botcake check will report these pages as "elsewhere: likhaaitech.com" until they are rewritten.
+6. **Repoint the Botcake chat blocks of Likha pages.** Each Likha page's Default Reply JSON API card still points at
+   `https://likhaaitech.com/api/botcake/chat`. Once that DNS is gone, Botcake chats of those pages do not reach the
+   app, so this must run after steps 1-2 and before likhaaitech.com goes away.
+   - Run `botcake:repoint-chat --company=likha --dry-run` first. Check the page count, the `[On]`/`[Off]` per page and
+     any `skipped` page (its Default Reply calls another site; it is left alone).
+   - Then run one page: `botcake:repoint-chat --company=likha --page=<name>`. Expect `ok`, and check in Botcake that
+     the page's Default Reply is still published (On) or unpublished (Off) as before. A `mismatch (Botcake published
+     changed ...)` means Botcake's write moved the published flag: stop there and tell the owner.
+   - Then run it without `--page`. Rerun it for any `failed` or `mismatch` pages; pages already pointed are skipped.
+   - Do not use `botcake:chat-setup` for this. It publishes the Default Reply and sets `chatbot.active` = 1, so a
+     named page that is Off would be turned On, and `--all` covers every company's pages.
+   - The nightly Botcake check reports a page as "elsewhere: likhaaitech.com" until it is rewritten.
 7. Full `https://likhaaitech.com/...` links already saved in checklist text stay full links to the dropped address.
    Only bare `likhaaitech.com/...` text is rewritten. A one-off data replace can fix them if the owner wants.
 
 ## Not fixed
 
-- The Botcake chat block repoint (ops note 6) is not automated. It can be a follow-up command like
-  `forbeast:repoint-webhooks`.
+- Whether `POST /default_reply/content` keeps `is_published` was not tried against the real Botcake; the
+  command checks it per page and reports a change as a mismatch (ops note 6), but it does not restore it.
 - Saved full links to likhaaitech.com (ops note 7).
