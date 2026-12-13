@@ -46,7 +46,8 @@ class PageExpectedItem
         }
 
         if (Schema::hasTable('page_item_settings') && Schema::hasColumn('page_item_settings', 'mode_cod_int')) {
-            $row = DB::table('page_item_settings')->whereRaw("LOWER($trim(page_name)) = ?", [$pk])
+            // Spec 368l (i): the settings of the current company (the check runs as the page's company).
+            $row = \App\Models\PageItemSetting::table()->whereRaw("LOWER($trim(page_name)) = ?", [$pk])
                 ->where('effective_date', '<=', now('Asia/Manila')->toDateString())->orderByDesc('effective_date')->orderByDesc('id')->first(['item_name', 'mode_cod_int']);
             if ($row !== null && trim((string) $row->item_name) !== '') {
                 return ['item' => self::norm((string) $row->item_name), 'price' => $row->mode_cod_int === null ? null : (int) $row->mode_cod_int, 'source' => 'item_settings', 'orders' => 0];

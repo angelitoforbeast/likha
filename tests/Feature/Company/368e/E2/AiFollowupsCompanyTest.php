@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Spec 368e E2.3: the AI follow-ups inbox (/checklist/ai-followups) listed, approved and sent to chat every company's
- * follow-ups. A follow-up belongs to the company of the staff it is for: the owner sees every company's; another
+ * follow-ups. A follow-up belongs to the company of the staff it is for: everyone, the owner too (spec 368l), sees only their own; another
  * company's CEO sees only their own, and approve, edit, reject and "send to chat" of another company's follow-up are 404
  * (nothing approved, nothing sent).
  */
@@ -67,14 +67,19 @@ class AiFollowupsCompanyTest extends SliceE2TestCase
         $this->assertSame('rejected', $draft->fresh()->review_status);
     }
 
-    public function test_owner_sees_every_company_followup(): void
+    /** Spec 368l (iii), "sariling company lang": the owner sees and reviews only his own company's follow-ups. */
+    public function test_owner_sees_only_his_own_company_followups(): void
     {
         $iStaff = $this->person('incepxion');
         $draft = $this->followup($iStaff, 'Incepxion follow-up for the owner');
+        $own = $this->followup($this->person('likha'), 'Likha follow-up for the owner');
 
         $this->signIn('likha');
-        $this->get('/checklist/ai-followups')->assertOk()->assertSee('Incepxion follow-up for the owner');
-        $this->postJson("/checklist/ai-followups/{$draft->id}/reject", ['note' => 'Owner says no'])->assertOk();
-        $this->assertSame('rejected', $draft->fresh()->review_status);
+        $this->get('/checklist/ai-followups')->assertOk()->assertDontSee('Incepxion follow-up for the owner')
+            ->assertSee('Likha follow-up for the owner');
+        $this->postJson("/checklist/ai-followups/{$draft->id}/reject", ['note' => 'Owner says no'])->assertNotFound();
+        $this->assertSame('draft', $draft->fresh()->review_status);
+        $this->postJson("/checklist/ai-followups/{$own->id}/reject", ['note' => 'Owner says no'])->assertOk();
+        $this->assertSame('rejected', $own->fresh()->review_status);
     }
 }

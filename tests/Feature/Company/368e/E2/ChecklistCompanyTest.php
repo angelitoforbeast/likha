@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Spec 368e E2.3 (review proof ChecklistCrossCompanyTest): the Daily Checklist had no company check; another company's
  * CEO listed, edited and deleted the server company's tasks. A checklist task now belongs to the company of its creator
- * or of an assignee: the owner sees every company's; anyone else only their own; another company's task or submission
+ * or of an assignee: everyone, the owner too (spec 368l), sees only their own; another company's task or submission
  * is 404 and nothing is changed.
  */
 class ChecklistCompanyTest extends SliceE2TestCase
@@ -108,14 +108,18 @@ class ChecklistCompanyTest extends SliceE2TestCase
         $this->assertSame([$iStaff->id], $task->assignedUsers()->pluck('users.id')->map(fn ($v) => (int) $v)->all());
     }
 
-    public function test_owner_sees_and_edits_every_company_task(): void
+    /** Spec 368l (iii), "sariling company lang": the owner sees and edits only his own company's tasks. */
+    public function test_owner_sees_and_edits_only_his_own_company_tasks(): void
     {
         $iCeo = $this->person('incepxion', 'CEO');
         $task = $this->task('Incepxion task for the owner', $iCeo);
+        $own = $this->task('Likha task for the owner', $this->person('likha', 'Marketing'));
 
         $this->signIn('likha');
-        $this->get('/checklist/manage')->assertOk()->assertSee('Incepxion task for the owner');
-        $this->patch('/checklist/tasks/' . $task->id, ['title' => 'Edited by the owner', 'type' => 'note'])->assertRedirect();
-        $this->assertSame('Edited by the owner', $task->fresh()->title);
+        $this->get('/checklist/manage')->assertOk()->assertDontSee('Incepxion task for the owner')->assertSee('Likha task for the owner');
+        $this->patch('/checklist/tasks/' . $task->id, ['title' => 'Edited by the owner', 'type' => 'note'])->assertNotFound();
+        $this->assertSame('Incepxion task for the owner', $task->fresh()->title);
+        $this->patch('/checklist/tasks/' . $own->id, ['title' => 'Edited by the owner', 'type' => 'note'])->assertRedirect();
+        $this->assertSame('Edited by the owner', $own->fresh()->title);
     }
 }

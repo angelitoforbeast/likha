@@ -47,8 +47,7 @@ class AdDeliveryStatus
      * no_ad = walang ad id o ad id na wala sa ads_manager_reports, page = kabuuan (= page row).
      * Dalawang query lang: ang status counts (grouped) at ang ad → ad set / campaign mapping.
      *
-     * Spec 368i (I1): $view is the viewer's CompanyView (a company, or CompanyView::ALL for the owner: every company's
-     * orders); null is the current company, as before.
+     * Spec 368i (I1): $view is the viewer's CompanyView (a company); null is the current company, as before.
      *
      * @param  string[]  $pageNames
      */

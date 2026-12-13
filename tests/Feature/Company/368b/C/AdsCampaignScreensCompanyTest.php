@@ -109,9 +109,9 @@ class AdsCampaignScreensCompanyTest extends OwnerPrivateTestCase
         $this->actingAs($staff);
         $this->assertSame(['Camp L'], $this->data()->pluck('campaign_name')->all());
 
-        // Spec 368i review (Q4): the owner (a CEO of the server's company) sees every company's campaigns.
+        // Spec 368k: the owner (a CEO of the server's company) sees his own company's campaigns only.
         $this->signIn('likha');
-        $this->assertSame(['Camp I', 'Camp L'], $this->data()->pluck('campaign_name')->sort()->values()->all());
+        $this->assertSame(['Camp L'], $this->data()->pluck('campaign_name')->all());
     }
 
     public function test_S_368b_1_catalog_lists_only_the_companys_campaigns(): void

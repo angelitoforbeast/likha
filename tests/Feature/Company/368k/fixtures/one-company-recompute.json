@@ -1,0 +1,1276 @@
+{
+    "no_rows": {
+        "range": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \n                mo.ts_date            AS ts_date,\n                MIN(TRIM(COALESCE(mo.`PAGE`,'')))      AS page_label,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))             AS page_key,\n                MIN(TRIM(COALESCE(mo.`ITEM_NAME`,'')))      AS item_label,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))             AS item_key,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))            AS cod_val,\n                COUNT(*)             AS n,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS p\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) <> '' and TRIM(COALESCE(mo.`ITEM_NAME`,'')) <> '' and mo.ts_date BETWEEN ? AND ? group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')), CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))",
+                    [
+                        "2026-12-01",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" in (?)",
+                    [
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "delete from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "insert into \"daily_page_primary_item\" (\"computed_at\", \"created_at\", \"is_tie\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\", \"primary_orders\", \"second_item\", \"second_orders\", \"total_orders_all\", \"ts_date\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-01",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-01",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        95,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        110,
+                        3,
+                        "Item B",
+                        1,
+                        4,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [],
+            "result": {
+                "dates": 3,
+                "pages": 6,
+                "rows_upserted": 6,
+                "ties_resolved": 2,
+                "prices_backfilled": 0
+            },
+            "table": [
+                {
+                    "ts_date": "2026-11-30",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 100,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 95,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 3,
+                    "total_orders_all": 4,
+                    "primary_mode_cod": 110,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 0
+                }
+            ]
+        },
+        "dates": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \n                mo.ts_date            AS ts_date,\n                MIN(TRIM(COALESCE(mo.`PAGE`,'')))      AS page_label,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))             AS page_key,\n                MIN(TRIM(COALESCE(mo.`ITEM_NAME`,'')))      AS item_label,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))             AS item_key,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))            AS cod_val,\n                COUNT(*)             AS n,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS p\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) <> '' and TRIM(COALESCE(mo.`ITEM_NAME`,'')) <> '' and mo.ts_date in (?, ?) group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')), CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))",
+                    [
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" in (?)",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "delete from \"daily_page_primary_item\" where \"ts_date\" in (?, ?)",
+                    [
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "insert into \"daily_page_primary_item\" (\"computed_at\", \"created_at\", \"is_tie\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\", \"primary_orders\", \"second_item\", \"second_orders\", \"total_orders_all\", \"ts_date\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        95,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        110,
+                        3,
+                        "Item B",
+                        1,
+                        4,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [],
+            "result": {
+                "dates": 2,
+                "pages": 4,
+                "rows_upserted": 4,
+                "ties_resolved": 1,
+                "prices_backfilled": 0
+            },
+            "table": [
+                {
+                    "ts_date": "2026-11-30",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 100,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 95,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 3,
+                    "total_orders_all": 4,
+                    "primary_mode_cod": 110,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 0
+                }
+            ]
+        },
+        "items": {
+            "sql": [
+                [
+                    "select distinct \"ts_date\" from \"macro_output\" where \"ts_date\" >= ? and LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`ITEM_NAME`,'')),' ',''),'-',''),'_','')) in (?)",
+                    [
+                        "2026-11-28",
+                        "itema"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \n                mo.ts_date            AS ts_date,\n                MIN(TRIM(COALESCE(mo.`PAGE`,'')))      AS page_label,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))             AS page_key,\n                MIN(TRIM(COALESCE(mo.`ITEM_NAME`,'')))      AS item_label,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))             AS item_key,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))            AS cod_val,\n                COUNT(*)             AS n,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS p\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) <> '' and TRIM(COALESCE(mo.`ITEM_NAME`,'')) <> '' and mo.ts_date in (?, ?, ?) group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')), CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))",
+                    [
+                        "2026-12-01",
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" in (?)",
+                    [
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "delete from \"daily_page_primary_item\" where \"ts_date\" in (?, ?, ?)",
+                    [
+                        "2026-12-01",
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "insert into \"daily_page_primary_item\" (\"computed_at\", \"created_at\", \"is_tie\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\", \"primary_orders\", \"second_item\", \"second_orders\", \"total_orders_all\", \"ts_date\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-01",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-01",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        95,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        110,
+                        3,
+                        "Item B",
+                        1,
+                        4,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [],
+            "result": {
+                "dates": 3,
+                "pages": 6,
+                "rows_upserted": 6,
+                "ties_resolved": 2,
+                "prices_backfilled": 0
+            },
+            "table": [
+                {
+                    "ts_date": "2026-11-30",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 100,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 95,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 3,
+                    "total_orders_all": 4,
+                    "primary_mode_cod": 110,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 0
+                }
+            ]
+        }
+    },
+    "rows": {
+        "range": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \n                mo.ts_date            AS ts_date,\n                MIN(TRIM(COALESCE(mo.`PAGE`,'')))      AS page_label,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))             AS page_key,\n                MIN(TRIM(COALESCE(mo.`ITEM_NAME`,'')))      AS item_label,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))             AS item_key,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))            AS cod_val,\n                COUNT(*)             AS n,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS p\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) <> '' and TRIM(COALESCE(mo.`ITEM_NAME`,'')) <> '' and mo.ts_date BETWEEN ? AND ? group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')), CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))",
+                    [
+                        "2026-12-01",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" in (?)",
+                    [
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "delete from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "insert into \"daily_page_primary_item\" (\"computed_at\", \"created_at\", \"is_tie\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\", \"primary_orders\", \"second_item\", \"second_orders\", \"total_orders_all\", \"ts_date\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-01",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-01",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        95,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        110,
+                        3,
+                        "Item B",
+                        1,
+                        4,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [],
+            "result": {
+                "dates": 3,
+                "pages": 6,
+                "rows_upserted": 6,
+                "ties_resolved": 2,
+                "prices_backfilled": 0
+            },
+            "table": [
+                {
+                    "ts_date": "2026-11-30",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 100,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 95,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 3,
+                    "total_orders_all": 4,
+                    "primary_mode_cod": 110,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 0
+                }
+            ]
+        },
+        "dates": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \n                mo.ts_date            AS ts_date,\n                MIN(TRIM(COALESCE(mo.`PAGE`,'')))      AS page_label,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))             AS page_key,\n                MIN(TRIM(COALESCE(mo.`ITEM_NAME`,'')))      AS item_label,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))             AS item_key,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))            AS cod_val,\n                COUNT(*)             AS n,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS p\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) <> '' and TRIM(COALESCE(mo.`ITEM_NAME`,'')) <> '' and mo.ts_date in (?, ?) group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')), CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))",
+                    [
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" in (?)",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "delete from \"daily_page_primary_item\" where \"ts_date\" in (?, ?)",
+                    [
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "insert into \"daily_page_primary_item\" (\"computed_at\", \"created_at\", \"is_tie\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\", \"primary_orders\", \"second_item\", \"second_orders\", \"total_orders_all\", \"ts_date\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        95,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        110,
+                        3,
+                        "Item B",
+                        1,
+                        4,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [],
+            "result": {
+                "dates": 2,
+                "pages": 4,
+                "rows_upserted": 4,
+                "ties_resolved": 1,
+                "prices_backfilled": 0
+            },
+            "table": [
+                {
+                    "ts_date": "2026-11-30",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 100,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 95,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 3,
+                    "total_orders_all": 4,
+                    "primary_mode_cod": 110,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 0
+                }
+            ]
+        },
+        "items": {
+            "sql": [
+                [
+                    "select distinct \"ts_date\" from \"macro_output\" where \"ts_date\" >= ? and LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(`ITEM_NAME`,'')),' ',''),'-',''),'_','')) in (?)",
+                    [
+                        "2026-11-28",
+                        "itema"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \n                mo.ts_date            AS ts_date,\n                MIN(TRIM(COALESCE(mo.`PAGE`,'')))      AS page_label,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))             AS page_key,\n                MIN(TRIM(COALESCE(mo.`ITEM_NAME`,'')))      AS item_label,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))             AS item_key,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))            AS cod_val,\n                COUNT(*)             AS n,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS p\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) <> '' and TRIM(COALESCE(mo.`ITEM_NAME`,'')) <> '' and mo.ts_date in (?, ?, ?) group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')), CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))",
+                    [
+                        "2026-12-01",
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" in (?)",
+                    [
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "delete from \"daily_page_primary_item\" where \"ts_date\" in (?, ?, ?)",
+                    [
+                        "2026-12-01",
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "insert into \"daily_page_primary_item\" (\"computed_at\", \"created_at\", \"is_tie\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\", \"primary_orders\", \"second_item\", \"second_orders\", \"total_orders_all\", \"ts_date\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-01",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-01",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        90,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        1,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        100,
+                        1,
+                        "Item B",
+                        1,
+                        2,
+                        "2026-12-02",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        95,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        "2026-12-04 12:00:00",
+                        0,
+                        "tele 1",
+                        "TELE 1",
+                        "Item A",
+                        "itema",
+                        110,
+                        3,
+                        "Item B",
+                        1,
+                        4,
+                        "2026-12-03",
+                        "2026-12-04 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [],
+            "result": {
+                "dates": 3,
+                "pages": 6,
+                "rows_upserted": 6,
+                "ties_resolved": 2,
+                "prices_backfilled": 0
+            },
+            "table": [
+                {
+                    "ts_date": "2026-11-30",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 100,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-01",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 90,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-02",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 1,
+                    "total_orders_all": 2,
+                    "primary_mode_cod": 100,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 1
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "Shop L",
+                    "page_key": "shop l",
+                    "primary_item": "Item L",
+                    "primary_item_key": "iteml",
+                    "primary_orders": 1,
+                    "total_orders_all": 1,
+                    "primary_mode_cod": 95,
+                    "second_item": null,
+                    "second_orders": null,
+                    "is_tie": 0
+                },
+                {
+                    "ts_date": "2026-12-03",
+                    "page_label": "TELE 1",
+                    "page_key": "tele 1",
+                    "primary_item": "Item A",
+                    "primary_item_key": "itema",
+                    "primary_orders": 3,
+                    "total_orders_all": 4,
+                    "primary_mode_cod": 110,
+                    "second_item": "Item B",
+                    "second_orders": 1,
+                    "is_tie": 0
+                }
+            ]
+        }
+    }
+}

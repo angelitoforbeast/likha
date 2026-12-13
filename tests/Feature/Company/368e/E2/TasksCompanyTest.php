@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Spec 368e E2.2 (review proof Review2HelpersLeakTest, tasks part): /task/index and /task/team-tasks listed every
  * company's tasks, and /task/update-team-task and /task/update-creator-remarks changed any task by id. Now a task is seen
- * when its owner (user_id) or creator is of the viewer's company; the owner sees all; another company's task id is 404.
+ * when its owner (user_id) or creator is of the viewer's company; everyone, the owner too (spec 368l), sees only their own; another company's task id is 404.
  */
 class TasksCompanyTest extends SliceE2TestCase
 {
@@ -68,17 +68,18 @@ class TasksCompanyTest extends SliceE2TestCase
         $this->assertSame('pending', DB::table('tasks')->where('id', $likha)->value('status'));
     }
 
-    public function test_owner_sees_and_changes_every_company_task(): void
+    /** Spec 368l (iii), "sariling company lang": the owner sees and changes only his own company's tasks. */
+    public function test_owner_sees_and_changes_only_his_own_company_tasks(): void
     {
         $iCeo = $this->person('incepxion', 'CEO');
         $taskId = $this->teamTask($iCeo, $iCeo, 'Incepxion task for the owner');
 
         $this->signIn('likha');
-        $this->get('/task/team-tasks')->assertOk()->assertSee('Incepxion task for the owner');
-        $this->get('/task/index')->assertOk()->assertSee('Incepxion task for the owner');
-        $this->post('/task/update-team-task', ['statuses' => [$taskId => 'completed']])->assertRedirect();
+        $this->get('/task/team-tasks')->assertOk()->assertDontSee('Incepxion task for the owner');
+        $this->get('/task/index')->assertOk()->assertDontSee('Incepxion task for the owner');
+        $this->post('/task/update-team-task', ['statuses' => [$taskId => 'completed']])->assertNotFound();
 
-        $this->assertSame('completed', DB::table('tasks')->where('id', $taskId)->value('status'));
+        $this->assertNotSame('completed', DB::table('tasks')->where('id', $taskId)->value('status'));
     }
 
     public function test_server_company_staff_who_are_not_the_owner_do_not_see_the_second_company_tasks(): void

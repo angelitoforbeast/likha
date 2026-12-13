@@ -58,7 +58,12 @@ class UsersAccessTest extends JntCompanyTestCase
         $this->assertSame([], array_values(array_filter($ids, fn ($id) => Company::ofUser($id) !== 'incepxion')));
     }
 
-    public function test_item1_the_owner_sees_every_user_with_their_company(): void
+    /**
+     * Spec 368l (iii), "sariling company lang": the owner's list shows only his own company's users (the server's company:
+     * every user without another company's row), as ViewerRows scopes; no company column. His password reset of any user
+     * is not changed (test_item1_a_reset_of_another_company_s_user_is_404_and_changes_nothing).
+     */
+    public function test_item1_the_owner_sees_only_his_own_company_s_users(): void
     {
         $l = $this->staff('likha', 'Marketing', 'likha-secret-2');
         $i = $this->staff('incepxion', 'Marketing', 'incepxion-secret-2');
@@ -67,10 +72,10 @@ class UsersAccessTest extends JntCompanyTestCase
 
         $res = $this->get('/owner/users')->assertOk();
         $ids = collect($res->viewData('users'))->pluck('id')->map(fn ($v) => (int) $v)->all();
-        foreach ([$l->id, $i->id, $untagged->id] as $id) $this->assertContains($id, $ids);
-        $res->assertSee('likha-secret-2')->assertSee('incepxion-secret-2');
-        $res->assertSee('data-user-company', false);
-        $this->assertSame('incepxion', collect($res->viewData('users'))->firstWhere('id', $i->id)->company);
+        foreach ([$l->id, $untagged->id] as $id) $this->assertContains($id, $ids);
+        $this->assertNotContains($i->id, $ids, 'an incepxion user is not listed for the owner');
+        $res->assertSee('likha-secret-2')->assertDontSee('incepxion-secret-2');
+        $res->assertDontSee('data-user-company', false);
     }
 
     public function test_item1_a_reset_of_another_company_s_user_is_404_and_changes_nothing(): void

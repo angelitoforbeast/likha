@@ -102,6 +102,9 @@ abstract class AdsDailyOutputTestCase extends TestCase
             $t->string('waybill')->nullable();
             $t->date('ts_date')->nullable();
             $t->string('botcake_ad_id', 64)->nullable();
+            // Spec 368l (ii): with two companies the page's main item is the viewer's own roster, resolved from the orders.
+            $t->string('ITEM_NAME')->nullable();
+            $t->string('COD')->nullable();
             $t->index('ts_date');
             $t->index('botcake_ad_id', 'macro_output_botcake_ad_id_idx');
         });

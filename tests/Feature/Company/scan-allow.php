@@ -217,6 +217,8 @@ return [
     'app/Jobs/SyncJntOrderQueryByDate.php::handle' => 'by row: the run by id; shipments through baseQuery (company filtered)',
     'app/Services/AdDeliveryStatus.php::adMap' => 'by row: ad ids come from statusGroups, the orders of the company pages',
     'app/Services/AstraEncoder.php::entries' => 'no read: jnt_address.txt is the shared address list file (resource path)',
+    'app/Services/DailyPrimaryItemService.php::sliceRows' => 'by row: every read goes through the caller\'s $scope (spec 368k): Company::scope for the stored table\'s recompute (as before), OrderPages::scope for a company\'s own roster (SummaryDays)',
+    'app/Services/DailyPrimaryItemService.php::slices' => 'no read: aggregates the rows sliceRows() gave; ItemAliasResolver is the alias map',
     'app/Services/AstraEncoder.php::lineInput' => 'by row: the last encode of the row being processed (macro_output_id)',
     'app/Services/AstraEncoder.php::listCrc' => 'no read: checksum of the shared jnt_address.txt file',
     'app/Services/AstraEncoder.php::placeUntouched' => 'by row: re-reads the row being processed by its key',
@@ -519,4 +521,9 @@ return [
     // Spec 368c-5: orders kept to the company by OrderPages::scope (macro_output_pages row, else Company::scope on PAGE).
     'app/Services/OrderEncode/OrderPages.php::create' => 'no read: creates one order and its macro_output_pages row (spec 368c-5)',
     'app/Services/OrderEncode/OrderPages.php::whereSql' => 'no read: the SQL text of self::scope() on macro_output (the company filter of hand-built order statements, spec 368g)',
+    // Spec 368l (i): item settings and their log are read by their company column (host_scope), not by page name.
+    'app/Http/Controllers/OwnerPrivateController.php::rtsSetByMap' => 'company column: ItemSettingsLog::scope (host_scope of the log, spec 368c #12, 368l)',
+    'app/Services/AnalystRts.php::save' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',
+    'app/Services/RtsProjection.php::lastSetBy' => 'company column: ItemSettingsLog::scope (host_scope of the log, spec 368c #12, 368l)',
+    'app/Services/RtsProjection.php::setRts' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',
 ];

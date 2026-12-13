@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\AllowedIp;
 use App\Support\Company;
 use App\Support\CompanyNoOwner;
-use App\Support\ViewerRows;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -87,14 +86,27 @@ class AllowedIpController extends Controller
     /** The viewer's company's IPs; one company or the owner: every IP (no clause). */
     private static function ofViewer($query)
     {
-        $co = ViewerRows::companyOf(auth()->user());
+        $co = self::companyOfViewer();
 
         return $co === null ? $query : Company::scopeHost($query, 'host_scope', $co);
     }
 
+    /**
+     * The viewer's company, or null for every IP: one company on the server, or the owner. Spec 368l: ViewerRows::companyOf()
+     * no longer gives the owner every row ("sariling company lang"); the allowed IPs keep the owner's view of every
+     * company's list until the owner decides (listed in the 368l result), so the rule of before is kept here.
+     */
+    private static function companyOfViewer(): ?string
+    {
+        $viewer = auth()->user();
+        if (Company::single() || CompanyNoOwner::isOwner($viewer)) return null;
+
+        return Company::ofUser($viewer);
+    }
+
     private static function sees(AllowedIp $ip): bool
     {
-        $co = ViewerRows::companyOf(auth()->user());
+        $co = self::companyOfViewer();
 
         return $co === null || self::companyOfRow($ip) === $co;
     }

@@ -280,6 +280,10 @@
                   <a href="{{ route('owner.private.breakdown') }}?page_key={{ urlencode($p['page_key']) }}&start_date={{ $startDate }}&end_date={{ $endDate }}"
                      class="text-slate-900 hover:text-blue-600"
                      target="_blank">{{ $p['page_label'] }}</a>
+                  @if(!empty($p['streak_computing']))
+                    {{-- Spec 368k re-review: the streak walk stopped at a day not computed yet; the warm finishes it. --}}
+                    <div class="text-[10px] font-normal text-amber-600" data-streak-computing>Streak still computing</div>
+                  @endif
                 </th>
                 @foreach($dates as $d)
                   @php

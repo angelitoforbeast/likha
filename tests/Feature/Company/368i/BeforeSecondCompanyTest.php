@@ -19,7 +19,8 @@ use Tests\Feature\Company\Slice368dC\SliceCTestCase;
  * Shop L 50 (no company: the server's), Shop I 70 (incepxion), TELE 1 20 (the server's) and 30 (incepxion). J&T on
  * 2026-11-30: Sender L (Shop L) and Sender I (Shop I).
  *
- * The owner (a CEO of likha) sees every company on /owner/private in every part; anyone else sees their own company.
+ * Everyone sees their own company on /owner/private in every part (spec 368k: no all-companies view); the owner, a CEO
+ * of likha, sees likha.
  * The screens that cannot run to the end on sqlite (MySQL temporary tables) are checked on the read they send: the
  * statement is taken from the query log and run again, and its rows are what the screen counted.
  */
@@ -154,11 +155,11 @@ class BeforeSecondCompanyTest extends SliceCTestCase
 
         $this->actAs('likha');
         $this->assertSame([
-            'orders' => ['shop i' => 1.0, 'shop l' => 1.0, 'tele 1' => 2.0],
-            'ads' => ['shop i' => 70.0, 'shop l' => 50.0, 'tele 1' => 50.0],
-            'jnt' => ['shop i', 'shop l'],
-            'projection' => ['Shop I' => 1, 'Shop L' => 1, 'TELE 1' => 2],
-        ], $parts(), 'the owner: every company');
+            'orders' => ['shop l' => 1.0, 'tele 1' => 1.0],
+            'ads' => ['shop l' => 50.0, 'tele 1' => 20.0],
+            'jnt' => ['shop l'],
+            'projection' => ['Shop L' => 1, 'TELE 1' => 1],
+        ], $parts(), 'the owner: his own company (spec 368k)');
 
         $this->actAs('incepxion');
         $this->assertSame([
@@ -183,9 +184,10 @@ class BeforeSecondCompanyTest extends SliceCTestCase
 
         $this->actAs('likha');
         $this->getJson($q)->assertOk();
-        $owner = Cache::get('owner_private:day:v1:*:orders:2026-12-01');
-        $this->assertIsArray($owner, "the owner's day entry has its own key");
-        $this->assertEqualsCanonicalizing(['shop l', 'shop i', 'tele 1'], array_unique(array_column($owner['rows'], 0)));
+        $owner = Cache::get('owner_private:day:v1:orders:2026-12-01');
+        $this->assertIsArray($owner, "the owner's day entry is likha's (spec 368k), under the server company's key");
+        $this->assertEqualsCanonicalizing(['shop l', 'tele 1'], array_unique(array_column($owner['rows'], 0)));
+        $this->assertNull(Cache::get('owner_private:day:v1:*:orders:2026-12-01'), 'no all-companies entry');
 
         // incepxion's CEO right after (no cache flush): its own entry, not the owner's.
         $this->actAs('incepxion', 'CEO', false);
@@ -193,7 +195,6 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $this->assertNotEmpty(array_filter($sent, fn ($l) => str_contains($l['query'], 'orders_live')), 'read again for incepxion');
         $inc = Cache::get('owner_private:day:v1:incepxion:orders:2026-12-01');
         $this->assertEqualsCanonicalizing(['shop i', 'tele 1'], array_unique(array_column($inc['rows'], 0)));
-        $this->assertNull(Cache::get('owner_private:day:v1:orders:2026-12-01'), "nobody here sees only likha's orders");
     }
 
     public function test_i1_warm_finishes_the_owner_s_and_each_company_s_ranges(): void
@@ -208,7 +209,7 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         Artisan::call('owner-private:warm');
 
         $pages = fn (string $key) => array_values(array_unique(array_column(Cache::get($key)['rows'] ?? [], 0)));
-        $this->assertEqualsCanonicalizing(['shop l', 'shop i', 'tele 1'], $pages('owner_private:day:v1:*:orders:2026-12-01'));
+        $this->assertEqualsCanonicalizing(['shop l', 'tele 1'], $pages('owner_private:day:v1:orders:2026-12-01'), "the owner's: likha's");
         $this->assertEqualsCanonicalizing(['shop i', 'tele 1'], $pages('owner_private:day:v1:incepxion:orders:2026-12-01'));
         $this->assertEqualsCanonicalizing(['shop i', 'tele 1'], array_keys(Cache::get('owner_private:day:v1:incepxion:ads:2026-12-01')['rows'] ?? []));
     }
@@ -223,7 +224,7 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $this->actAs('likha');
         $owner = $shipped();
         ksort($owner);
-        $this->assertSame(['Shop I' => 1, 'Shop L' => 1, 'TELE 1' => 2], $owner, 'the owner: every company');
+        $this->assertSame(['Shop L' => 1, 'TELE 1' => 1], $owner, 'the owner: his own company (spec 368k)');
 
         $this->actAs('incepxion', 'CEO', false); // no flush: the owner's answer is not served to incepxion
         $inc = $shipped();
@@ -276,13 +277,13 @@ class BeforeSecondCompanyTest extends SliceCTestCase
 
         $this->actAs('likha');
         $this->assertSame([
-            'data' => ['shop i' => 70.0, 'shop l' => 50.0, 'tele 1' => 50.0],
-            'daily' => ['shop i' => 70.0, 'shop l' => 50.0, 'tele 1' => 50.0],
-            'daily_total' => ['2026-12-01' => 170.0],
-            'matrix' => ['shop i' => 70.0, 'shop l' => 50.0, 'tele 1' => 50.0],
-            'range' => ['2026-12-01' => 50.0],
-            'picker' => ['Shop I', 'Shop L', 'TELE 1'],
-        ], $spend(), 'the owner: every company');
+            'data' => ['shop l' => 50.0, 'tele 1' => 20.0],
+            'daily' => ['shop l' => 50.0, 'tele 1' => 20.0],
+            'daily_total' => ['2026-12-01' => 70.0],
+            'matrix' => ['shop l' => 50.0, 'tele 1' => 20.0],
+            'range' => ['2026-12-01' => 20.0],
+            'picker' => ['Shop L', 'TELE 1'],
+        ], $spend(), 'the owner: his own company (spec 368k)');
     }
 
     // ---- I3: /summary/overall reads the range's order ids in batches ----
@@ -354,14 +355,14 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         };
 
         $this->actAs('incepxion');
-        // TELE 1's roster item (Item TL) is likha's: incepxion has none of it, so 0, not the stored 2.
-        $this->assertSame(['Shop I' => 1, 'TELE 1' => 0], $rows(), "another company's CEO: its own pages only");
+        // Spec 368k: TELE 1's stored roster item (Item TL) is likha's; incepxion's own roster has its own Item TI (1).
+        $this->assertSame(['Shop I' => 1, 'TELE 1' => 1], $rows(), "another company's CEO: its own pages and roster only");
 
         $this->actAs('likha', 'Marketing - OIC');
         $this->assertSame(['Shop L' => 1, 'TELE 1' => 1], $rows(), "the server company's staff: its own pages only");
 
         $this->actAs('likha');
-        $this->assertSame(['Shop I' => 1, 'Shop L' => 1, 'Shop X' => 5, 'TELE 1' => 1], $rows(), 'the owner: every roster row, as before');
+        $this->assertSame(['Shop L' => 1, 'TELE 1' => 1], $rows(), 'the owner: his own company (spec 368k)');
     }
 
     public function test_r1_breakdown_matrix_and_page_range_keep_the_view_s_pages(): void
@@ -379,21 +380,20 @@ class BeforeSecondCompanyTest extends SliceCTestCase
             ->assertOk()->json();
 
         $this->actAs('incepxion');
-        $this->assertSame(['shop i' => 1, 'tele 1' => 0], $matrix(), "another company's CEO: its own pages, live counts only");
+        $this->assertSame(['shop i' => 1, 'tele 1' => 1], $matrix(), "another company's CEO: its own pages and roster (spec 368k)");
         $shopL = $range('shop l');
         $this->assertNull($shopL['anchor_item'], "likha's page: no roster for incepxion");
         $this->assertFalse($shopL['rows'][0]['has_data']);
         $this->assertSame(0, $shopL['rows'][0]['primary_orders']);
         $tele = $range('tele 1')['rows'][0];
         $this->assertTrue($tele['has_data'], 'TELE 1 has incepxion orders and ads');
-        $this->assertSame(0, $tele['primary_orders'], 'not the stored count of both companies');
-        $this->assertSame(1, $tele['total_orders'], "incepxion's own order that day");
-        $this->assertNull($tele['second_orders']);
+        $this->assertSame(['Item TI', 1, 1], [$tele['primary_item'], $tele['primary_orders'], $tele['total_orders']], "incepxion's own roster (spec 368k), not the stored count of both companies");
+        $this->assertNull($tele['second_orders'], 'no second item of its own');
 
         $this->actAs('likha');
-        $this->assertSame(['shop i' => 1, 'shop l' => 1, 'shop x' => 5, 'tele 1' => 1], $matrix(), 'the owner: every roster row, as before');
+        $this->assertSame(['shop l' => 1, 'tele 1' => 1], $matrix(), 'the owner: his own company (spec 368k)');
         $x = $range('shop x')['rows'][0];
-        $this->assertSame([true, 5, 5, 1], [$x['has_data'], $x['primary_orders'], $x['total_orders'], $x['second_orders']], 'stored counts, as before');
+        $this->assertSame([false, 0], [$x['has_data'], $x['primary_orders']], 'a page with none of his orders or ads: no roster (spec 368k)');
     }
 
     public function test_r2_data_cogs_are_read_through_the_company_table(): void
@@ -436,8 +436,8 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $this->assertSame(['Camp TI' => 30.0], $batch());
 
         $this->actAs('likha');
-        $this->assertSame(['Camp I' => 70.0, 'Camp L' => 50.0, 'Camp TI' => 30.0, 'Camp TL' => 20.0], $data(), 'the owner: every company');
-        $this->assertSame(['Camp TI' => 30.0, 'Camp TL' => 20.0], $batch());
+        $this->assertSame(['Camp L' => 50.0, 'Camp TL' => 20.0], $data(), 'the owner: his own company (spec 368k)');
+        $this->assertSame(['Camp TL' => 20.0], $batch());
     }
 
     public function test_r4_activating_a_company_renews_the_day_entries_kept_with_one_company(): void
@@ -485,6 +485,5 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         $this->assertSame(1, $code, $said); // spec 368j: a failed view fails the run, after the others ran
         $this->assertStringContainsString('view likha: failed', $said, "likha's failure is reported");
         $this->assertIsArray(Cache::get('owner_private:day:v1:incepxion:orders:2026-12-01'), "incepxion's range is still read");
-        $this->assertIsArray(Cache::get('owner_private:day:v1:*:orders:2026-12-01'), "the owner's range is still read");
     }
 }

@@ -220,7 +220,7 @@ class ReviewFixesCompanyTest extends SliceCTestCase
         $this->actAs('likha', 'Marketing - OIC');
         $this->assertSame(['shop l' => 1, 'tele 1' => 1], $orders(), "the server company's staff: its own orders");
         $this->actAs('likha');
-        $this->assertSame(['shop i' => 1, 'shop l' => 1, 'tele 1' => 2], $orders(), 'the owner: every order');
+        $this->assertSame(['shop l' => 1, 'tele 1' => 1], $orders(), 'the owner: his own company (spec 368k)');
     }
 
     public function test_h2_owner_private_daily_data_orders_and_proceed(): void
@@ -231,7 +231,7 @@ class ReviewFixesCompanyTest extends SliceCTestCase
         $this->assertSame(2, (int) ($this->readRows(fn () => $this->getJson($q), 'AS orders,')[0]['orders'] ?? 0));
         $this->assertSame(['shop i' => 1, 'tele 1' => 1], $this->pairs($this->readRows(fn () => $this->getJson($q), 'proceed_orders'), 'page_key', 'proceed_orders'));
         $this->actAs('likha');
-        $this->assertSame(4, (int) ($this->readRows(fn () => $this->getJson($q), 'AS orders,')[0]['orders'] ?? 0), 'the owner: every order');
+        $this->assertSame(2, (int) ($this->readRows(fn () => $this->getJson($q), 'AS orders,')[0]['orders'] ?? 0), 'the owner: his own company (spec 368k)');
     }
 
     public function test_h2_owner_private_page_range_breakdown_orders_and_hold(): void
@@ -243,7 +243,7 @@ class ReviewFixesCompanyTest extends SliceCTestCase
         $this->assertSame(['Item TL' => 1], $this->pairs($this->readRows(fn () => $this->getJson($q), 'AS proceed'), 'item_raw', 'orders'));
         $this->assertSame(['Item TL' => 1], $this->pairs($this->readRows(fn () => $this->getJson($q), 'hold_orders'), 'item_raw', 'hold_orders'));
         $this->actAs('likha');
-        $this->assertSame(['Item TI' => 1, 'Item TL' => 1], $this->pairs($this->readRows(fn () => $this->getJson($q), 'hold_orders'), 'item_raw', 'hold_orders'));
+        $this->assertSame(['Item TL' => 1], $this->pairs($this->readRows(fn () => $this->getJson($q), 'hold_orders'), 'item_raw', 'hold_orders'), 'the owner: his own company (spec 368k)');
     }
 
     public function test_h2_owner_private_breakdown_matrix_orders(): void

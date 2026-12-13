@@ -155,14 +155,25 @@ class CPPController extends Controller
 
         // page_key => date => [primary_item, primary_item_key]
         $byPage = [];
-        $rows = DB::table('daily_page_primary_item')
-            ->whereBetween('ts_date', [end($days), $end])
-            ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key'])
-            ->get();
-        foreach ($rows as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = [(string) $r->primary_item, (string) $r->primary_item_key];
-        if (!$byPage) return [];
-
         $bare = fn ($s) => mb_strtolower(preg_replace('/\s+/u', '', (string) $s));
+        $roster = \App\Services\OwnerPrivate\OwnRoster::forViewer();
+        $gap = null; // two companies: the first day (back from End) the open's budget left uncomputed
+        if ($roster === null) {
+            $rows = DB::table('daily_page_primary_item')
+                ->whereBetween('ts_date', [end($days), $end])
+                ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key'])
+                ->get();
+            foreach ($rows as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = [(string) $r->primary_item, (string) $r->primary_item_key];
+        } else {
+            [$byPage, $gap] = $this->ownDaysRunningRows($roster, $days, $at, $pageNames, $bare);
+            if ($gap !== null) {
+                // The rest of the window goes to the warm at once (as owner private's streak walk, spec 368k).
+                $rest = array_values(array_filter(array_slice($days, $at[$gap]), fn ($d) => !$roster->has($d)));
+                \App\Services\OwnerPrivate\SummaryDays::want('cpp|' . $end, ['roster' => $rest], $roster->co);
+            }
+        }
+        if (!$byPage && $gap === null) return [];
+
         $loose = []; // page_key without whitespace => [page_key, ...]
         foreach (array_keys($byPage) as $key) $loose[$bare($key)][] = (string) $key;
 
@@ -174,7 +185,10 @@ class CPPController extends Controller
                 // The same name but for its spaces; of two such page_keys, the one with the latest day.
                 foreach ($loose[$bare($name)] ?? [] as $k) if ($key === null || max(array_keys($byPage[$k])) > max(array_keys($byPage[$key]))) $key = $k;
             }
-            if ($key === null) continue;
+            if ($key === null) {
+                if ($gap !== null) $out[(string) $name] = self::computingCell(0, '', '', null, null);
+                continue;
+            }
 
             $mine = $byPage[$key];
             $i = $at[max(array_keys($mine))] ?? null;
@@ -184,6 +198,11 @@ class CPPController extends Controller
             $n = 0;
             for ($j = $i; $j <= self::DAYS_RUNNING_WINDOW && isset($mine[$days[$j]]) && $mine[$days[$j]][1] === $itemKey; $j++) $n++;
             $since = $days[$i + $n - 1];
+            if ($gap !== null && $i + $n === $at[$gap]) {
+                // The streak reaches the first day not computed: the days counted so far, still computing.
+                $out[(string) $name] = self::computingCell($n, $item, $itemKey, $since, $anchor);
+                continue;
+            }
             $plus = $i + $n - 1 === self::DAYS_RUNNING_WINDOW;
             $out[(string) $name] = [
                 'days' => $n, 'plus' => $plus, 'text' => $plus ? min($n, self::DAYS_RUNNING_WINDOW) . '+' : (string) $n,
@@ -192,6 +211,70 @@ class CPPController extends Controller
         }
 
         return $out;
+    }
+
+    /** Review fix 3: a page whose days running the open's budget could not settle ($days counted so far). */
+    private static function computingCell(int $days, string $item, string $key, ?string $since, ?string $anchor): array
+    {
+        return ['days' => $days, 'plus' => false, 'text' => 'computing', 'item' => $item, 'key' => $key, 'since' => $since, 'anchor' => $anchor, 'computing' => true];
+    }
+
+    /**
+     * Spec 368l (ii): daysRunning()'s rows (page_key => date => [primary_item, primary_item_key]) from the viewer's own
+     * roster, with two or more companies. Read back from End in 31-day chunks, and further back (at most the window) only
+     * while a page of the table has no row yet or a streak reaches the first day read, so the answer is the one the whole
+     * window gives.
+     *
+     * Review fix 3: the days not kept yet are computed while owner_private.inline_seconds last (from the first chunk, as
+     * owner private's open). When the budget runs out the reading stops at the first day (back from End) not computed:
+     * only the days after it are returned, with that day as the gap (null: every day needed was read).
+     *
+     * @param list<string> $days the window's days, End first
+     * @param array<string, int> $at day => its index in $days
+     * @return array{0: array<string, array<string, array{0: string, 1: string}>>, 1: ?string}
+     */
+    private function ownDaysRunningRows(\App\Services\OwnerPrivate\OwnRoster $roster, array $days, array $at, array $pageNames, \Closure $bare): array
+    {
+        $byPage = [];
+        $first = end($days);
+        $to = $days[0];
+        $deadline = microtime(true) + (float) config('owner_private.inline_seconds', 5);
+        while (true) {
+            $from = max($first, date('Y-m-d', strtotime($to . ' -30 days')));
+            $missing = $roster->load(\App\Services\OwnerPrivate\SummaryDays::span($from, $to), max(0.0, $deadline - microtime(true)));
+            $gap = $missing ? max($missing) : null;
+            for ($d = $to; $d >= $from && ($gap === null || $d > $gap); $d = date('Y-m-d', strtotime($d . ' -1 day'))) {
+                foreach ($roster->days[$d] ?? [] as $r) $byPage[(string) $r->page_key][$d] = [(string) $r->primary_item, (string) $r->primary_item_key];
+            }
+            if ($gap !== null) return [$byPage, $gap];
+            if ($from <= $first) break;
+            $known = [];
+            foreach (array_keys($byPage) as $k) $known[(string) $k] = $known[$bare($k)] = true;
+            $more = false;
+            foreach ($pageNames as $name) {
+                if (!isset($known[mb_strtolower(trim((string) $name))]) && !isset($known[$bare($name)])) {
+                    $more = true;
+                    break;
+                }
+            }
+            if (!$more) {
+                foreach ($byPage as $mine) {
+                    $i = $at[max(array_keys($mine))] ?? null;
+                    if ($i === null) continue;
+                    $key = $mine[$days[$i]][1];
+                    for ($j = $i; isset($days[$j], $mine[$days[$j]]) && $mine[$days[$j]][1] === $key; $j++) {
+                        if ($days[$j] === $from) {
+                            $more = true;
+                            break 2;
+                        }
+                    }
+                }
+            }
+            if (!$more) break;
+            $to = date('Y-m-d', strtotime($from . ' -1 day'));
+        }
+
+        return [$byPage, null];
     }
 
     /**

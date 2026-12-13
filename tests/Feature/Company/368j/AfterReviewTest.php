@@ -88,7 +88,7 @@ class AfterReviewTest extends SliceCTestCase
             "another company's CEO: its own campaign on the shared TELE 1");
 
         $this->actAs('likha');
-        $this->assertSame([200, 200, 200, 200], [$status('cL'), $status('cTL'), $status('cTI'), $status('cI')], 'the owner: every company');
+        $this->assertSame([200, 200, 404, 404], [$status('cL'), $status('cTL'), $status('cTI'), $status('cI')], 'the owner: his own company (spec 368k)');
     }
 
     // ---- 2. The campaign list page and the history ----
@@ -107,8 +107,8 @@ class AfterReviewTest extends SliceCTestCase
         $this->assertSame(['Shop I', 'TELE 1'], $pages('/ads_manager/campaigns/history'));
 
         $this->actAs('likha');
-        $this->assertSame(['Shop I', 'Shop L', 'TELE 1'], $pages('/ads_manager/campaigns'), 'the owner: every company');
-        $this->assertSame(['Shop I', 'Shop L', 'TELE 1'], $pages('/ads_manager/campaigns/history'));
+        $this->assertSame(['Shop L', 'TELE 1'], $pages('/ads_manager/campaigns'), 'the owner: his own company (spec 368k)');
+        $this->assertSame(['Shop L', 'TELE 1'], $pages('/ads_manager/campaigns/history'));
     }
 
     public function test_j2_history_data_follows_the_row_s_company(): void
@@ -128,7 +128,7 @@ class AfterReviewTest extends SliceCTestCase
         $this->assertSame(['cI', 'cTI'], $campaigns());
 
         $this->actAs('likha');
-        $this->assertSame(['cI', 'cL', 'cTI', 'cTL'], $campaigns(), 'the owner: every company');
+        $this->assertSame(['cL', 'cTL'], $campaigns(), 'the owner: his own company (spec 368k)');
     }
 
     // ---- 3 and 4. The day entries follow the number of companies ----
@@ -279,8 +279,8 @@ class AfterReviewTest extends SliceCTestCase
 
         $this->actAs('likha');
         $d = $diag();
-        $this->assertSame([4, 4], [(int) $d['global']['total_rows'], (int) $d['global']['total_creative_rows']], 'the owner: every company');
-        $this->assertSame(['cI', 'cL', 'cTI', 'cTL'], collect($d['per_campaign'])->pluck('campaign_id')->sort()->values()->all());
+        $this->assertSame([2, 2], [(int) $d['global']['total_rows'], (int) $d['global']['total_creative_rows']], 'the owner: his own company (spec 368k)');
+        $this->assertSame(['cL', 'cTL'], collect($d['per_campaign'])->pluck('campaign_id')->sort()->values()->all());
     }
 
     // ---- 5. The warm's exit code ----

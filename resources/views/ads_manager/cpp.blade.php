@@ -346,6 +346,8 @@
     function daysRunningCell(page, lines) {
       const r = daysRunning[page];
       if (!r) return {text: '—', sort: null, title: `No main item in the ${CPP_DR_WINDOW} days up to ${fmtShort(srvEnd)}`};
+      // Spec 368l review fix 3 (two companies): the open's budget ran out before this page's streak was settled.
+      if (r.computing) return {text: 'computing', sort: null, title: r.days ? `${r.item} · at least ${r.days} day${r.days === 1 ? '' : 's'} so far, still computing; open the page again in a minute` : 'Still computing; open the page again in a minute'};
       const inLines = lines.some(l => l.items.some(i => { const k = cppDrKey(i); return k === r.key || k === cppDrKey(r.item); }));
       const since = r.plus ? `${fmtShort(r.since)} or earlier` : fmtShort(r.since);
       const span = `${r.text} day${r.days === 1 && !r.plus ? '' : 's'}${r.anchor !== srvEnd ? `, up to ${fmtShort(r.anchor)}` : ''}`;
