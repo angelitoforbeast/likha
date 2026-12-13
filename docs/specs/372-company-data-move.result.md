@@ -491,3 +491,21 @@ above 20,000 ids (and, in a second test, above 3,000). It fails on `0e5647e8` wi
 
 Runs (Herd PHP 8.4, sqlite): `tests/Feature/CompanyMove` OK, 44 tests, 1,457 assertions (7 new); `tests/Feature/Company`
 OK, 809 tests, 7,186 assertions, 1 skipped.
+
+### First rehearsal `--plan` refusals (2026-12-13, on `15a08343`)
+
+The plan finished in about 20 minutes with no read-cap error and 54 refusals: 2 schema, 4 source key, 1 setting,
+1 e-mail, 20 page ids and 26 page names.
+
+| Refusal | Cause | Done here / step | Owner |
+|---|---|---|---|
+| `roles.access_level` missing on the target | Added on Likha by two migrations of 2025-07-06 that were deleted from the code two days later (`9bdf91c4`); Incepxion was built after that. The Roles screen still writes the column (`RoleController`), so adding or editing a role fails on Incepxion today. | Migration `2026_12_13_372200_restore_access_level_on_roles` (nullable, default 1, nothing when the column is there). | Release, as part of 372 |
+| `from_jnts_2` lacks `address`, `sender_phone`, `item_weight`, `valuation_fee`, `payment_method` | The first version of `2026_09_25_100000` (`b969282b`) added them to four tables and Likha ran it; `0d8d2545` took them back to `from_jnts` only, so a later migrate never touches them. No code reads them on `from_jnts_2`. | Catalog `drop_empty`: left out while every source value is NULL (`--plan` counts them in id windows); a value refuses. | Only if the next plan counts values |
+| Source key missing (4) | Spec 371's key file is not on the target copy yet. | Put the file in place (mode 600, the app user's), run `--plan` again; values an older key encrypted are then counted (`--skip-undecryptable`). | No |
+| `nav.299_chat_before` | The 299 migration's undo note: this database's `nav_links` ids. | Marked `target`; a `target` key is now never copied, even when the target lacks it. | No |
+| `aiautomationking@gmail.com` on both | The code refuses; the spec's decision (Facts) is to rename it by hand on both sides (+likha / +incepxion). | Data step before the move. | Confirm the rename |
+| 20 page ids `990000000000001`–`020` | Ids of the fake Botcake stress-test pages (`botcake:stress-page`, prefix 99). Its `--cleanup` deletes the page's settings but not its `chatbot_reply_tags`, `chatbot_comment_events` or `botcake_send_requests` rows; most likely those rows are left (the next `--plan` names the table). | `--plan` now names the table.column of each id and marks 99… test ids. | Skip rule |
+| 26 page names | A page name is the key of page-level data; the target already has these names for Incepxion. | `--plan` now shows each side's Facebook page id (same page, or two pages with one name, active or not). | Per name |
+
+Tests: `RehearsalRefusalsTest` (7; 6 fail on `15a08343`). Runs: `tests/Feature/CompanyMove` OK, 51 tests, 1,474
+assertions; `tests/Feature/Company` OK, 809 tests, 7,186 assertions, 1 skipped.

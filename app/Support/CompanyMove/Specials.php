@@ -104,14 +104,14 @@ class Specials
                 $writes[] = [CompanySetting::companyKey($key, $co), $value, 'own'];
                 continue;
             }
+            $mark = Settings::mark($key, $marks);
+            if ($mark === 'target') continue; // this database's value only: the moved company's is never copied
             if (!array_key_exists($key, $target)) {
                 $writes[] = [$key, $value, 'absent'];
                 $notes[] = "app_settings $key is only in the source: copied as a shared key";
                 continue;
             }
             if ($this->samePlain($value, $target[$key])) continue;
-            $mark = Settings::mark($key, $marks);
-            if ($mark === 'target') continue;
             $blockers[] = $mark === 'company'
                 ? "app_settings $key is marked company but is not per company in the code"
                 : "app_settings $key differs and is not marked in database/company_move/settings.php";
@@ -251,6 +251,16 @@ class Specials
     /** Page ids used in the source's chat tables that have no botcake/page_id row (active or not) in the source. */
     public static function unmappedPageIds(Context $ctx): array
     {
+        return array_keys(self::unmappedPageIdUses($ctx));
+    }
+
+    /**
+     * The same page ids, each with the table.column values it is found in (so --plan can say where).
+     *
+     * @return array<string, array<int, string>>
+     */
+    public static function unmappedPageIdUses(Context $ctx): array
+    {
         $src = $ctx->source();
         $known = $src->table('page_settings')->where('provider', 'botcake')->where('key', 'page_id')->pluck('value')
             ->map(fn ($v) => trim((string) $v))->flip();
@@ -260,13 +270,13 @@ class Specials
             foreach ($o['page_ids'] as $col) {
                 foreach (self::distinct($src, $table, $col, Catalog::pk($table) ?? 'id', null) as $v) {
                     $v = trim((string) $v);
-                    if ($v !== '' && $v !== '0' && !$known->has($v)) $out[$v] = true;
+                    if ($v !== '' && $v !== '0' && !$known->has($v)) $out[$v][] = "$table.$col";
                 }
             }
         }
         ksort($out);
 
-        return array_keys($out);
+        return $out;
     }
 
     /** The id window distinct() starts with. */

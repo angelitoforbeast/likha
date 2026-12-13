@@ -137,7 +137,7 @@ class SharedChannelsTest extends MoveTestCase
 
         [$code, $out] = $this->run_('company:move', ['--from' => 'likha', '--plan' => true]);
         $this->assertSame(1, $code, $out);
-        $this->assertStringContainsString("- page Shop X already has rows of the target's own company\n", str_replace("\r", '', $out));
+        $this->assertStringContainsString("- page Shop X already has rows of the target's own company; likha has no Facebook page id for it, incepxion has no Facebook page id for it\n", str_replace("\r", '', $out));
         $this->assertStringContainsString("- page FF 1 already has rows of the target's own company (a channel of likha but not in incepxion's channel list)", $out);
         $this->assertStringNotContainsString('page TELE 2', $out);
         $this->assertStringContainsString('shared channel names (both companies keep them; no page company row is written, each order keeps its company row): TELE 2', $out);

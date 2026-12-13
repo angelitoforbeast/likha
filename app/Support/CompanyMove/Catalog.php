@@ -18,7 +18,8 @@ namespace App\Support\CompanyMove;
  *   they do not), keep_moved (only rows whose column points at a copied row), insert_only (rows are never updated),
  *   pages ([page name columns]), page_ids ([Facebook page id columns]), shared_pages ([page name columns]: page-level
  *   rows with no company column; a source row on a shared channel name (SharedChannels) is left out and the target's
- *   rows for that name stay).
+ *   rows for that name stay), drop_empty ([columns] only the source may have, that no code reads: left out when the
+ *   target has no such column, and only while every source value is NULL; --plan refuses otherwise).
  */
 class Catalog
 {
@@ -225,7 +226,10 @@ class Catalog
             'conversation_trackers' => ['copy', 'L', ['imported_run_id' => 'conversation_tracker_runs'], ['pages' => ['page_name']]],
             'downloaded_macro_output_logs' => ['host', 'M', [], ['pages' => ['page']]],
             'from_jnts' => ['host', 'L', [], ['skip_on' => ['waybill_number']]],
-            'from_jnts_2' => ['host', 'L', ['last_uploaded_by_user_id' => $u, 'last_upload_log_id' => 'upload_logs_v2'], ['skip_on' => ['waybill_number']]],
+            // drop_empty: the first version of 2026_09_25_100000 added these to from_jnts_2 too (Likha ran it); 0d8d2545 took
+            // them back to from_jnts only and no code reads them on from_jnts_2
+            'from_jnts_2' => ['host', 'L', ['last_uploaded_by_user_id' => $u, 'last_upload_log_id' => 'upload_logs_v2'], ['skip_on' => ['waybill_number'],
+                'drop_empty' => ['address', 'sender_phone', 'item_weight', 'valuation_fee', 'payment_method']]],
             'jnt_latest_scans' => ['copy', 'L', [], ['skip_on' => ['waybill']]],
             'jnt_return_scanned' => ['host', 'M', [], ['skip_on' => ['waybill_number']]],
             'page_sender_mappings' => ['host', 'S', [], ['pages' => ['PAGE']]],

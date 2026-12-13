@@ -67,4 +67,8 @@ return [
     'ai_followups.input_usd_per_1m' => 'company',
     'ai_followups.output_usd_per_1m' => 'company',
     'meta_ads.app.*' => 'company',
+
+    // A migration's own undo note (2026_11_29_299100): this database's nav_links ids and their old places. The
+    // source's value names the source's ids, so it is never copied (rehearsal 2026-12-13).
+    'nav.299_chat_before' => 'target',
 ];

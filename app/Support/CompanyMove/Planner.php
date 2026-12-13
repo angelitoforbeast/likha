@@ -33,7 +33,15 @@ class Planner
             $columns[$table] = collect($ctx->target()->getSchemaBuilder()->getColumns($table))->keyBy('name')->all();
             $srcCols = collect($ctx->source()->getSchemaBuilder()->getColumns($table))->pluck('name')->all();
             $missing = array_diff($srcCols, array_keys($columns[$table]));
+            // columns only the source has that no code reads (Catalog drop_empty): left out while every value is NULL
+            $drop = array_values(array_intersect($missing, Catalog::get($table)[3]['drop_empty'] ?? []));
+            $missing = array_diff($missing, $drop);
             if ($missing !== []) $blockers[] = "$table: the target has no column " . implode(', ', $missing) . ' (migrate the target first)';
+            if ($drop !== []) {
+                $n = $this->nonNull($table, $drop);
+                if ($n > 0) $blockers[] = "$table: $n source row(s) have a value in " . implode(', ', $drop) . ', which the target does not have and no code reads (decide: drop the values or add the columns)';
+                else $notes[] = "$table: " . implode(', ', $drop) . ' are only in the source and empty there: left out';
+            }
             if ($pk === null) {
                 $rows[] = ['table' => $table, 'phase' => Phases::of($table), 'strategy' => $strategy, 'rows' => $this->estimate($table), 'recent' => null,
                     'target_max' => null, 'auto_increment' => null, 'status' => 'pivot'];
@@ -99,14 +107,20 @@ class Planner
         foreach (array_chunk($emails, 500) as $chunk) {
             foreach ($ctx->own('users')->whereIn('email', $chunk)->pluck('email') as $e) $blockers[] = "users: $e is on both servers (rename it on one side first)";
         }
-        foreach (Specials::unmappedPageIds($ctx) as $id) $blockers[] = "page id $id is used in the chat tables but has no botcake/page_id row in the source";
+        foreach (Specials::unmappedPageIdUses($ctx) as $id => $where) {
+            $blockers[] = "page id $id is used in " . implode(', ', array_unique($where)) . ' but has no botcake/page_id row in the source'
+                . (\App\Services\BotcakeMock::isTestId((string) $id) ? ' (a 99... test page id: botcake:stress-page)' : '');
+        }
         // Owner's ruling (2026-12-13): a channel name of both companies stays shared (each order's company row decides);
         // any other name both use still refuses (SharedChannels).
         $shared = SharedChannels::scan($ctx);
-        foreach ($shared['both'] as $e) {
+        $srcIds = $shared['both'] === [] ? [] : $this->botcakePageIds($ctx->source());
+        $tgtIds = $shared['both'] === [] ? [] : $this->botcakePageIds($ctx->target());
+        foreach ($shared['both'] as $k => $e) {
             if ($e['channel']) continue;
             $why = $e['source_channel'] ? " (a channel of {$ctx->co} but not in " . Company::default() . "'s channel list)"
                 : ($e['target_channel'] ? " (a channel of " . Company::default() . " but not in {$ctx->co}'s channel list)" : '');
+            $why .= $this->pageIdText($srcIds[$k] ?? null, $tgtIds[$k] ?? null);
             $blockers[] = $e['theirs'] !== null ? "page {$e['name']} belongs to {$e['theirs']} on the target$why"
                 : "page {$e['name']} already has rows of the target's own company$why";
         }
@@ -215,6 +229,53 @@ class Planner
         if ($add === []) return null;
 
         return 'allowed_ips: not moved (owner adds them by hand as ' . $co . '): ' . count($add) . ' IP(s): ' . implode(', ', $add);
+    }
+
+    /**
+     * page key => ['id' => the botcake page id, 'active' => bool] of a database: the active row first, else the newest
+     * inactive one (page_settings is small).
+     *
+     * @return array<string, array{id: string, active: bool}>
+     */
+    private function botcakePageIds(\Illuminate\Database\Connection $db): array
+    {
+        $out = [];
+        foreach ($db->table('page_settings')->where('provider', 'botcake')->where('key', 'page_id')->orderByDesc('active')->orderByDesc('id')
+            ->get(['page_name', 'value', 'active']) as $r) {
+            $out[Company::pageKey($r->page_name)] ??= ['id' => trim((string) $r->value), 'active' => (bool) $r->active];
+        }
+
+        return $out;
+    }
+
+    /** What a colliding page name is on each side, for the owner's decision per name. */
+    private function pageIdText(?array $src, ?array $tgt): string
+    {
+        $side = fn (?array $x, string $co) => $x === null ? "$co has no Facebook page id for it"
+            : "$co page id {$x['id']}" . ($x['active'] ? '' : ' (inactive)');
+        if ($src !== null && $tgt !== null && $src['id'] === $tgt['id']) {
+            return "; the same Facebook page on both (page id {$src['id']}" . ($src['active'] ? '' : ', inactive on ' . $this->ctx->co) . ')';
+        }
+
+        return '; ' . $side($src, $this->ctx->co) . ', ' . $side($tgt, Company::default());
+    }
+
+    /** Source rows of $table with a value in any of $cols (counts only), in id windows. */
+    private function nonNull(string $table, array $cols): int
+    {
+        $pk = Catalog::pk($table) ?? 'id';
+        $src = $this->ctx->source();
+        $n = 0;
+        Windows::walk($table, implode('|', $cols), (int) $src->table($table)->min($pk), (int) $src->table($table)->max($pk), self::ENC_WINDOW,
+            fn (int $lo, int $hi) => $src->table($table)->whereBetween($pk, [$lo, $hi])
+                ->where(function ($q) use ($cols) {
+                    foreach ($cols as $c) $q->orWhereNotNull($c);
+                })->count(),
+            function (int $c) use (&$n) {
+                $n += $c;
+            });
+
+        return $n;
     }
 
     /** Rows of a source table: the server's estimate on MySQL (no count scan), count(*) elsewhere. */
