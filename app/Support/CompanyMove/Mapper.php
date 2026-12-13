@@ -21,11 +21,13 @@ class Mapper
         $ctx = $this->ctx;
         $row = $src;
 
-        if ($strategy === 'host' || ($ctx->hasColumn($table, 'host_scope') && array_key_exists('host_scope', $src))) {
+        // every table with host_scope on the target (368c-368e host tables, and 368l/368m's page-level tables, which the
+        // Catalog copies): a moved row says the moved company, never NULL (NULL is the target's own company)
+        if ($strategy === 'host' || $ctx->hasColumn($table, 'host_scope')) {
             $scope = $src['host_scope'] ?? null;
             // a row of another company in the source database is not ours to move (its own database has it)
             if ($scope !== null && $scope !== '' && $scope !== $ctx->co) return null;
-            if ($strategy === 'host' || $scope !== null) $row['host_scope'] = $ctx->co;
+            $row['host_scope'] = $ctx->co;
         }
         if (isset($o['keep_moved'])) {
             $col = $o['keep_moved'];

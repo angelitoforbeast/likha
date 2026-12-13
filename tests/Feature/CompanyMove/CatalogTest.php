@@ -61,14 +61,27 @@ class CatalogTest extends MoveTestCase
      * moved company, so every such table is a host table, except the ones the tool never copies and macro_output_pages
      * (OrderRows writes it with the orders, always with the company).
      */
-    public function test_every_table_with_host_scope_is_a_host_table(): void
+    public function test_every_table_with_host_scope_gets_the_moved_company_on_a_moved_row(): void
     {
+        // 368l/368m gave the page-level tables host_scope (page_item_settings, page_day_*, cpp_snapshots, ...); the Catalog
+        // copies them, and the mapper stamps every table that has the column, whatever its strategy
+        $ctx = new \App\Support\CompanyMove\Context('likha');
+        $mapper = new \App\Support\CompanyMove\Mapper($ctx);
         $wrong = [];
+        $n = 0;
         foreach (Catalog::tables() as $table => [$strategy]) {
             $cols = collect($this->tgt()->select('pragma table_xinfo("' . $table . '")'))->pluck('name')->all();
-            if (!in_array('host_scope', $cols, true) || in_array($strategy, ['host', 'skip'], true) || $table === 'macro_output_pages') continue;
-            $wrong[] = "$table ($strategy)";
+            if (!in_array('host_scope', $cols, true) || $strategy === 'skip' || $table === 'macro_output_pages' || Catalog::mapped($table)
+                || isset(Catalog::get($table)[3]['keep_moved'])) continue;
+            $n++;
+            $src = array_fill_keys(array_diff($cols, ['host_scope']), null);
+            $pk = Catalog::pk($table);
+            if ($pk !== null) $src[$pk] = 7;
+            $own = $mapper->map($table, ['host_scope' => null] + $src);
+            $other = $mapper->map($table, ['host_scope' => 'incepxion'] + $src);
+            if (($own['host_scope'] ?? null) !== 'likha' || $other !== null) $wrong[] = "$table ($strategy)";
         }
+        $this->assertGreaterThan(20, $n);
         $this->assertSame([], $wrong);
     }
 
