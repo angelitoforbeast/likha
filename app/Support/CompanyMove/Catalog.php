@@ -16,7 +16,9 @@ namespace App\Support\CompanyMove;
  *   J&T, counters), skip_on ([columns]: a source row whose value already exists on the target is skipped, the
  *   target's row stays), key / same / differ (map tables: natural key, the columns that must match, what to do when
  *   they do not), keep_moved (only rows whose column points at a copied row), insert_only (rows are never updated),
- *   pages ([page name columns]), page_ids ([Facebook page id columns]).
+ *   pages ([page name columns]), page_ids ([Facebook page id columns]), shared_pages ([page name columns]: page-level
+ *   rows with no company column; a source row on a shared channel name (SharedChannels) is left out and the target's
+ *   rows for that name stay).
  */
 class Catalog
 {
@@ -71,7 +73,7 @@ class Catalog
             'chatbot_sequence_steps' => ['copy', 'S', ['sequence_id' => 'chatbot_sequences', 'flow_id' => 'chatbot_flows'], []],
 
             // ---- page settings
-            'page_settings' => ['special', 'M', ['created_by' => $u, 'replaced_by' => $u], ['rows' => ['pageSettingValue'], 'enc' => ['value'], 'pages' => ['page_name']]],
+            'page_settings' => ['special', 'M', ['created_by' => $u, 'replaced_by' => $u], ['rows' => ['pageSettingValue'], 'enc' => ['value'], 'pages' => ['page_name'], 'shared_pages' => ['page_name']]],
 
             // ---- per-company small tables (host_scope)
             'suppliers' => ['host', 'S', ['created_by' => $u], []],
@@ -82,7 +84,7 @@ class Catalog
             'supply_finance_logs' => ['host', 'S', ['user_id' => $u, 'supplier_id' => 'suppliers', 'entity_id' => 'supply_orders'], []], // entity_id: a supply row of any kind, all + offset
             'supply_item_settings' => ['host', 'S', [], ['keep' => ['palugit_override']]],
             'supply_settings' => ['host', 'S', [], []],
-            'supply_excluded_pages' => ['copy', 'S', [], ['pages' => ['page_name']]],
+            'supply_excluded_pages' => ['copy', 'S', [], ['pages' => ['page_name'], 'shared_pages' => ['page_name']]],
             'item_categories' => ['host', 'S', [], []],
             'item_category_assignments' => ['host', 'S', ['category_id' => 'item_categories', 'updated_by' => $u], []],
             'item_class_rules' => ['host', 'S', [], []],
@@ -242,8 +244,8 @@ class Catalog
             'chatbot_comment_events' => ['copy', 'M', [], ['keep' => ['page_id'], 'page_ids' => ['page_id']]],
             'chatbot_content_answers' => ['copy', 'M', [], ['keep' => ['tokens_in', 'tokens_out'], 'skip_on' => ['cache_key'], 'pages' => ['page_name']]],
             'botcake_psids' => ['copy', 'XL', ['setting_id' => 'botcake_psid_settings'], ['keep' => ['matched_rows'], 'pages' => ['page']]],
-            'conversation_flow_contents' => ['copy', 'S', [], ['pages' => ['page_name']]],
-            'pancake_id' => ['copy', 'S', [], []],
+            'conversation_flow_contents' => ['copy', 'S', [], ['pages' => ['page_name'], 'shared_pages' => ['page_name']]],
+            'pancake_id' => ['copy', 'S', [], ['shared_pages' => ['pancake_page_name']]],
             'pancake_conversations' => ['copy', 'M', [], []],
 
             // ---- ads and page reports
@@ -251,15 +253,15 @@ class Catalog
             'ad_campaign_creatives' => ['host', 'M', [], ['pages' => ['page_name']]],
             'ad_catalog' => ['host', 'M', [], ['pages' => ['page_name']]],
             'ads_managers' => ['copy', 'M', [], ['pages' => ['page']]],
-            'page_day_actions' => ['copy', 'M', ['created_by' => $u, 'updated_by' => $u], []],
-            'page_day_action_logs' => ['copy', 'M', ['edited_by' => $u], []],
-            'page_day_ceo_actions' => ['copy', 'M', [], []],
-            'page_day_ceo_action_logs' => ['copy', 'M', [], []],
-            'page_day_claude_actions' => ['copy', 'M', [], []],
-            'page_day_claude_action_logs' => ['copy', 'M', [], []],
-            'cpp_snapshots' => ['copy', 'M', ['saved_by_user_id' => $u], ['keep' => ['orders', 'proceed_orders'], 'pages' => ['page_name']]],
-            'daily_page_primary_item' => ['copy', 'M', [], ['keep' => ['primary_orders', 'total_orders_all', 'second_orders']]],
-            'page_item_settings' => ['copy', 'M', [], ['keep' => ['mode_cod_int'], 'pages' => ['page_name']]],
+            'page_day_actions' => ['copy', 'M', ['created_by' => $u, 'updated_by' => $u], ['shared_pages' => ['page_key']]],
+            'page_day_action_logs' => ['copy', 'M', ['edited_by' => $u], ['shared_pages' => ['page_key']]],
+            'page_day_ceo_actions' => ['copy', 'M', [], ['shared_pages' => ['page_key']]],
+            'page_day_ceo_action_logs' => ['copy', 'M', [], ['shared_pages' => ['page_key']]],
+            'page_day_claude_actions' => ['copy', 'M', [], ['shared_pages' => ['page_key']]],
+            'page_day_claude_action_logs' => ['copy', 'M', [], ['shared_pages' => ['page_key']]],
+            'cpp_snapshots' => ['copy', 'M', ['saved_by_user_id' => $u], ['keep' => ['orders', 'proceed_orders'], 'pages' => ['page_name'], 'shared_pages' => ['page_name']]],
+            'daily_page_primary_item' => ['copy', 'M', [], ['keep' => ['primary_orders', 'total_orders_all', 'second_orders'], 'shared_pages' => ['page_key']]],
+            'page_item_settings' => ['copy', 'M', [], ['keep' => ['mode_cod_int'], 'pages' => ['page_name'], 'shared_pages' => ['page_name']]],
             'page_item_settings_log' => ['host', 'M', [], ['pages' => ['page_name']]],
 
             // ---- the shared address library, last

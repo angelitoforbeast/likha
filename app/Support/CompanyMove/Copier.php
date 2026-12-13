@@ -2,6 +2,7 @@
 
 namespace App\Support\CompanyMove;
 
+use App\Support\Company;
 use Illuminate\Database\QueryException;
 use RuntimeException;
 
@@ -234,17 +235,42 @@ class Copier
             $m = $this->mapper->map($table, $r);
             if ($m !== null) $mapped[] = $m;
         }
-        foreach (Catalog::get($table)[3]['skip_on'] ?? [] as $col) {
+        $o = Catalog::get($table)[3];
+        // Owner's ruling (2026-12-13): a shared channel name's page-level rows stay the target's (SharedChannels)
+        if (!empty($o['shared_pages']) && $mapped !== [] && ($channels = SharedChannels::names($this->ctx)) !== []) {
+            foreach ($o['shared_pages'] as $col) {
+                $before = count($mapped);
+                $mapped = array_values(array_filter($mapped, fn ($r) => !isset($channels[Company::pageKey((string) ($r[$col] ?? ''))])));
+                $this->count($table, 'shared', $before - count($mapped));
+            }
+        }
+        foreach ($o['skip_on'] ?? [] as $col) {
             $values = array_values(array_unique(array_filter(array_column($mapped, $col), fn ($v) => $v !== null && $v !== '')));
             if ($values === []) continue;
             $taken = [];
             foreach (array_chunk($values, 500) as $chunk) {
                 foreach ($this->ctx->own($table)->whereIn($col, $chunk)->pluck($col) as $v) $taken[mb_strtolower((string) $v)] = true;
             }
+            $before = count($mapped);
             $mapped = array_values(array_filter($mapped, fn ($r) => !isset($taken[mb_strtolower((string) ($r[$col] ?? ''))])));
+            $this->count($table, 'skip_on', $before - count($mapped));
         }
 
         return $mapped;
+    }
+
+    /**
+     * Rows expected() left out since the last reset, per table: skip_on (the target holds the value) and shared (a shared
+     * channel name). --verify reports them.
+     *
+     * @var array<string, array{skip_on: int, shared: int}>
+     */
+    public array $leftOut = [];
+
+    private function count(string $table, string $why, int $n): void
+    {
+        $this->leftOut[$table] ??= ['skip_on' => 0, 'shared' => 0];
+        $this->leftOut[$table][$why] += $n;
     }
 
     // ---- resync ------------------------------------------------------------------------------------------------------

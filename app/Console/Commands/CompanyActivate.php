@@ -21,6 +21,9 @@ use Illuminate\Console\Command;
  * company (CompanyOwnTags::sharedOrderPages, a bounded walk by order id): the reports count orders by order id, but other
  * tables (ads, Botcake chats, RTS) still key on page name, so the names are listed with the order count per company and
  * the owner decides.
+ *
+ * Spec 372, owner's ruling (2026-12-13): a channel name of both companies (OrderChannels) whose orders all have their
+ * macro_output_pages row is accepted: each order's row decides its company, both companies keep the name.
  */
 class CompanyActivate extends Command
 {
@@ -39,7 +42,7 @@ class CompanyActivate extends Command
 
             return self::FAILURE;
         }
-        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($shared = CompanyOwnTags::sharedOrderPages($co)) !== []) {
+        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($shared = CompanyOwnTags::sharedOrderPages($co, $channels)) !== []) {
             $this->refuseShared($co, $shared);
 
             return self::FAILURE;
@@ -58,6 +61,9 @@ class CompanyActivate extends Command
             $this->renewDayEntries();
         }
         $this->info($co . (Company::isActive($co) ? ' is active' : ' is inactive') . ' on this server. Active: ' . implode(', ', Company::active()) . '.');
+        if (!empty($channels)) {
+            $this->line('Shared channel names (each order\'s company row decides who sees it): ' . implode(', ', $channels) . '.');
+        }
         if (!config('company.rows')) {
             $this->warn('APP_COMPANY_ROWS is off: this server serves only ' . Company::default() . ' until it is turned on.');
         }
@@ -105,6 +111,7 @@ class CompanyActivate extends Command
             foreach ($entry['counts'] as $c => $n) $parts[] = "{$c} {$n}";
             $this->line('  ' . $entry['name'] . ': ' . implode(', ', $parts));
         }
+        $this->line('A channel name of both companies (their order channel lists) is accepted once every order of it has its company row (company:tag-own).');
         $this->line("Decide per name (rename one company's orders, or keep the name with one company), then run php artisan company:activate {$co} again.");
     }
 }

@@ -100,14 +100,21 @@ class Planner
             foreach ($ctx->own('users')->whereIn('email', $chunk)->pluck('email') as $e) $blockers[] = "users: $e is on both servers (rename it on one side first)";
         }
         foreach (Specials::unmappedPageIds($ctx) as $id) $blockers[] = "page id $id is used in the chat tables but has no botcake/page_id row in the source";
-        $theirs = $ctx->target()->table('page_settings')->where('provider', Company::PROVIDER)->where('key', Company::KEY)->where('active', true)
-            ->pluck('value', 'page_name')->mapWithKeys(fn ($v, $k) => [mb_strtolower((string) $k) => (string) $v])->all();
-        $targetPages = array_flip(array_map('mb_strtolower', Specials::pageNames($ctx->target(), $ctx, true)));
-        foreach (Specials::pageNames($ctx->source(), $ctx) as $page) {
-            $k = mb_strtolower($page);
-            if (isset($theirs[$k]) && $theirs[$k] !== $ctx->co) $blockers[] = "page $page belongs to {$theirs[$k]} on the target";
-            elseif (!isset($theirs[$k]) && isset($targetPages[$k])) $blockers[] = "page $page already has rows of the target's own company";
+        // Owner's ruling (2026-12-13): a channel name of both companies stays shared (each order's company row decides);
+        // any other name both use still refuses (SharedChannels).
+        $shared = SharedChannels::scan($ctx);
+        foreach ($shared['both'] as $e) {
+            if ($e['channel']) continue;
+            $why = $e['source_channel'] ? " (a channel of {$ctx->co} but not in " . Company::default() . "'s channel list)"
+                : ($e['target_channel'] ? " (a channel of " . Company::default() . " but not in {$ctx->co}'s channel list)" : '');
+            $blockers[] = $e['theirs'] !== null ? "page {$e['name']} belongs to {$e['theirs']} on the target$why"
+                : "page {$e['name']} already has rows of the target's own company$why";
         }
+        if ($shared['channels'] !== []) {
+            $notes[] = 'shared channel names (both companies keep them; no page company row is written, each order keeps its company row): '
+                . implode(', ', $shared['channels']);
+        }
+        array_push($notes, ...$this->leftOut());
         foreach ($this->uniqueRefusals() as $b) $blockers[] = $b;
         if (($ips = $this->allowedIps()) !== null) $notes[] = $ips;
 
@@ -129,6 +136,62 @@ class Planner
 
         return $out;
     }
+
+    /**
+     * The source rows the move leaves out, per table (owner's rulings Q5 and channel names, 2026-12-13): skip_on (the
+     * target already holds the value, e.g. a waybill: the target's row stays) and shared_pages (a shared channel name:
+     * the target's page-level rows stay). Read in primary key ranges of CHUNK rows, the target by those values only.
+     *
+     * @return array<int, string>
+     */
+    private function leftOut(): array
+    {
+        $ctx = $this->ctx;
+        $channels = SharedChannels::names($ctx);
+        $out = [];
+        foreach (Catalog::tables() as $table => [$strategy, , , $o]) {
+            if ($strategy === 'skip' || (empty($o['skip_on']) && empty($o['shared_pages']))) continue;
+            $pk = Catalog::pk($table) ?? 'id';
+            $shared = [];
+            foreach ($channels === [] ? [] : $o['shared_pages'] ?? [] as $col) $shared[$col] = 0;
+            $taken = array_fill_keys($o['skip_on'] ?? [], 0);
+            if ($shared === [] && $taken === []) continue;
+            $hasScope = $ctx->hasColumn($table, 'host_scope');
+            $src = $ctx->source();
+            $max = (int) $src->table($table)->max($pk);
+            for ($lo = (int) $src->table($table)->min($pk); $lo <= $max; $lo += self::CHUNK) {
+                $rows = $src->table($table)->whereBetween($pk, [$lo, $lo + self::CHUNK - 1])->get()->map(fn ($r) => (array) $r)->all();
+                // another company's row in the source is not moved at all (Mapper)
+                if ($hasScope) $rows = array_filter($rows, fn ($r) => in_array((string) ($r['host_scope'] ?? ''), ['', $ctx->co], true));
+                foreach ($shared as $col => $_) {
+                    $before = count($rows);
+                    $rows = array_filter($rows, fn ($r) => !isset($channels[Company::pageKey((string) ($r[$col] ?? ''))]));
+                    $shared[$col] += $before - count($rows);
+                }
+                foreach ($taken as $col => $_) {
+                    $values = array_values(array_unique(array_filter(array_map(fn ($r) => $r[$col] ?? null, $rows), fn ($v) => $v !== null && $v !== '')));
+                    if ($values === []) continue;
+                    $held = [];
+                    foreach (array_chunk($values, 500) as $chunk) {
+                        foreach ($ctx->own($table)->whereIn($col, $chunk)->pluck($col) as $v) $held[mb_strtolower((string) $v)] = true;
+                    }
+                    $before = count($rows);
+                    $rows = array_filter($rows, fn ($r) => !isset($held[mb_strtolower((string) ($r[$col] ?? ''))]));
+                    $taken[$col] += $before - count($rows);
+                }
+            }
+            foreach ($taken as $col => $n) {
+                $out[] = "$table: $n row(s) left out, the target already holds their $col (the target's row stays" . ($hasScope ? ', as ' . Company::default() . "'s" : '') . ')';
+            }
+            foreach ($shared as $col => $n) {
+                if ($n > 0) $out[] = "$table: $n row(s) left out on shared channel names ($col; the target's rows for those names stay)";
+            }
+        }
+
+        return $out;
+    }
+
+    private const CHUNK = 5000;
 
     /**
      * allowed_ips is never written by the tool (owner's rule; spec 368e-1 made it per company): the moved company's IPs that

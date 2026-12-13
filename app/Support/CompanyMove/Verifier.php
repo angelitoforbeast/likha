@@ -30,6 +30,7 @@ class Verifier
             if ($p === null) continue;
             $r = ['expected' => 0, 'found' => 0, 'missing' => 0, 'extra' => 0, 'differ' => 0, 'kept' => 0, 'columns' => [], 'first' => []];
             $w = (int) $p['w'];
+            $copier->leftOut[$table] = ['skip_on' => 0, 'shared' => 0];
             $chunk = 5000;
             for ($lo = max(0, (int) $p['min']); $lo <= $w; $lo += $chunk) {
                 $hi = min($w, $lo + $chunk - 1);
@@ -60,6 +61,8 @@ class Verifier
                     if (!$want->has($id)) $r['extra']++;
                 }
             }
+            // owner's rulings Q5 and channel names: the source rows the copy leaves out, counted so they are visible
+            $r += $copier->leftOut[$table];
             $out[$table] = $r;
         }
 

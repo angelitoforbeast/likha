@@ -82,6 +82,45 @@ class SharedOrderNamesActivationTest extends SliceCTestCase
         $this->assertTrue(Company::isActive('incepxion'));
     }
 
+    /**
+     * Spec 372, owner's ruling (2026-12-13): a channel name of both companies (each one's order channel list) is accepted
+     * once every order of it has its company row; each company keeps the name. A name that is a channel of one company
+     * only still refuses.
+     */
+    public function test_g3_accepts_a_channel_name_of_both_companies_once_every_order_has_its_company_row(): void
+    {
+        DB::table('app_settings')->updateOrInsert(['key' => 'company.likha.orders.channel_prefixes'], ['value' => '4ro,tele']);
+        DB::table('app_settings')->updateOrInsert(['key' => 'company.incepxion.orders.channel_prefixes'], ['value' => 'tele']);
+        $this->order('TELE 1');
+        $this->order('TELE 1', 'incepxion');
+        $this->order('4RO 1');                 // a channel of likha only
+        $this->order('4RO 1', 'incepxion');
+        $bare = $this->order('TELE 1');        // no company row yet
+
+        $shared = CompanyOwnTags::sharedOrderPages('incepxion', $channels);
+        $this->assertSame(['tele 1', '4ro 1'], array_keys($shared), 'an order with no row keeps the channel name listed');
+        $this->assertSame([], $channels);
+
+        [$code] = $this->artisan_('company:tag-own'); // writes the orders' rows (likha's own)
+        $this->assertSame(0, $code);
+        $this->assertSame(1, DB::table('macro_output_pages')->where('macro_output_id', $bare)->count());
+        $shared = CompanyOwnTags::sharedOrderPages('incepxion', $channels);
+        $this->assertSame(['4ro 1'], array_keys($shared));
+        $this->assertSame(['tele 1' => 'TELE 1'], $channels);
+
+        [$code, $out] = $this->artisan_('company:activate', ['company' => 'incepxion']);
+        $this->assertSame(1, $code, $out);
+        $this->assertMatchesRegularExpression('/4RO 1: likha 1, incepxion 1/', $out);
+        $this->assertStringNotContainsString('TELE 1', $out);
+        $this->assertStringContainsString('A channel name of both companies (their order channel lists) is accepted', $out);
+
+        DB::table('app_settings')->where('key', 'company.incepxion.orders.channel_prefixes')->update(['value' => 'tele,4ro']);
+        [$code, $out] = $this->artisan_('company:activate', ['company' => 'incepxion']);
+        $this->assertSame(0, $code, $out);
+        $this->assertTrue(Company::isActive('incepxion'));
+        $this->assertStringContainsString("Shared channel names (each order's company row decides who sees it): TELE 1, 4RO 1.", $out);
+    }
+
     public function test_g4_tag_own_from_id_skips_and_lists_a_name_another_company_s_earlier_order_uses(): void
     {
         $first = $this->order('TELE 1', 'incepxion'); // before the id the run starts after

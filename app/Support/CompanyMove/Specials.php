@@ -213,7 +213,10 @@ class Specials
     private function pageCompanies(): void
     {
         $w = $this->copier->writer();
-        foreach (self::pageNames($this->ctx->source(), $this->ctx) as $page) $w->pageCompany($page);
+        foreach (self::pageNames($this->ctx->source(), $this->ctx) as $page) {
+            // owner's ruling (2026-12-13): a shared channel name gets no page company row; each order keeps its company row
+            if (!SharedChannels::has($this->ctx, $page)) $w->pageCompany($page);
+        }
         Company::flush();
     }
 

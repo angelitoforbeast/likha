@@ -98,6 +98,7 @@ abstract class MoveTestCase extends TestCase
         SourceAppKey::flush('likha');
         \App\Support\CompanyMove\Copier::$sleeper = null;
         \App\Support\CompanyMove\MovedOrders::flush();
+        \App\Support\CompanyMove\SharedChannels::flush();
         parent::tearDown();
     }
 

@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\PageSetting;
 use App\Services\OrderEncode\OrderPages;
+use App\Services\OrderEncode\OrderChannels;
 use App\Services\PageSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -235,10 +236,17 @@ final class CompanyOwnTags
      * Bounded: every order is read ORDER_BATCH ids at a time on the primary key (`id > last ORDER BY id LIMIT`), then the
      * side table by primary key for those ids; nothing is written. One entry per distinct page name is kept in memory.
      *
+     * Spec 372, owner's ruling (2026-12-13): a channel name of every company that uses it (OrderChannels, each company's
+     * `company.<slug>.orders.channel_prefixes`) is accepted when every order of that name has its own macro_output_pages
+     * row: the row decides the order's company, so both companies keep the name. Those names are returned in $channels
+     * (page key => name), not in the list.
+     *
+     * @param array<string, string> $channels set to the accepted shared channel names
      * @return array<string, array{name: string, counts: array<string, int>}>
      */
-    public static function sharedOrderPages(string $co): array
+    public static function sharedOrderPages(string $co, ?array &$channels = null): array
     {
+        $channels = [];
         if (!Schema::hasTable('macro_output') || !OrderPages::hasTable()) return [];
         $own = Company::default();
         $byName = [];
@@ -256,7 +264,8 @@ final class CompanyOwnTags
                 if ($k === '' || self::reserved($k)) continue;
                 $id = (int) $r->id;
                 $orderCo = array_key_exists($id, $have) ? ($have[$id] !== '' ? $have[$id] : $own) : (Company::tagOf($r->PAGE) ?? $own);
-                $byName[$k] ??= ['name' => (string) $r->PAGE, 'counts' => []];
+                $byName[$k] ??= ['name' => (string) $r->PAGE, 'counts' => [], 'bare' => 0];
+                if (!array_key_exists($id, $have)) $byName[$k]['bare']++;
                 $byName[$k]['counts'][$orderCo] = ($byName[$k]['counts'][$orderCo] ?? 0) + 1;
             }
         } while ($rows->count() === self::ORDER_BATCH);
@@ -265,11 +274,25 @@ final class CompanyOwnTags
         foreach ($byName as $k => $entry) {
             $counts = $entry['counts'];
             if (!isset($counts[$co]) || count($counts) < 2) continue;
+            if ($entry['bare'] === 0 && self::channelOfAll($entry['name'], array_keys($counts))) {
+                $channels[$k] = $entry['name'];
+                continue;
+            }
             uksort($counts, fn ($a, $b) => [$a !== $own, $a !== $co, $a] <=> [$b !== $own, $b !== $co, $b]);
             $out[$k] = ['name' => $entry['name'], 'counts' => $counts];
         }
 
         return $out;
+    }
+
+    /** Whether $page is an order channel of every company in $companies (OrderChannels, 368c-6). */
+    private static function channelOfAll(string $page, array $companies): bool
+    {
+        foreach ($companies as $c) {
+            if (!OrderChannels::is($page, (string) $c)) return false;
+        }
+
+        return true;
     }
 
     /** How many of the server company's orders have no macro_output_pages row (bounded reads, see walkOrders()). */

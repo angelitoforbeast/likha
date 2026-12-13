@@ -73,8 +73,8 @@ final class OrderChannels
         return false;
     }
 
-    /** @return array<int, string> */
-    private static function parse(string $text): array
+    /** A list as written (comma-separated) to its prefixes: normalised, no blanks, no repeats. @return array<int, string> */
+    public static function parse(string $text): array
     {
         $out = [];
         foreach (explode(',', $text) as $p) {
