@@ -320,4 +320,52 @@ class OwnPrimaryItemTest extends SliceCTestCase
             'start_date' => '2026-12-02', 'end_date' => '2026-12-03']))->assertOk()->json();
         $this->assertSame(['tele 1', ['2026-12-02', '2026-12-03']], [$j['page_label'], array_column($j['rows'], 'date')]);
     }
+    /** [anchor_first_date, anchor_included_days, streak_computing] of "Page 1" on the matrix of $range. */
+    private function matrixStreak(array $range): array
+    {
+        $res = $this->get('/owner/private/breakdown?' . http_build_query($range))->assertOk();
+        $p = collect($res->viewData('pages'))->firstWhere('page_key', 'page 1');
+        $this->assertNotNull($p, 'Page 1 is on the matrix');
+
+        return [$p['anchor_first_date'], $p['anchor_included_days'], $p['streak_computing'] ?? null];
+    }
+
+    public function test_k13_a_matrix_open_whose_budget_runs_out_mid_walk_walks_the_days_read_and_says_it_is_computing(): void
+    {
+        $this->longStreaks(2);
+        $this->actAs('incepxion');
+        config(['owner_private.inline_seconds' => 0]);
+        // The range's days are read; the walk stops at Nov 30, the first day not computed: the start reached so far.
+        $this->assertSame(['2026-12-01', 3, true], $this->matrixStreak(['start_date' => '2026-12-01', 'end_date' => '2026-12-03']));
+        $this->get('/owner/private/breakdown?start_date=2026-12-01&end_date=2026-12-03')->assertSee('Streak still computing');
+        // A range over 31 days: the walk goes through every range day (two chunks), not only the first chunk's.
+        $this->assertSame(['2026-11-01', 33, true], $this->matrixStreak(['start_date' => '2026-11-01', 'end_date' => '2026-12-03']));
+
+        // The warm computes the days asked for: the streak is final.
+        \Illuminate\Support\Facades\Artisan::call('owner-private:warm');
+        $this->assertSame(['2026-10-20', 3, false], $this->matrixStreak(['start_date' => '2026-12-01', 'end_date' => '2026-12-03']));
+        $this->get('/owner/private/breakdown?start_date=2026-12-01&end_date=2026-12-03')->assertDontSee('Streak still computing');
+    }
+
+    public function test_k14_an_item_summary_open_whose_budget_runs_out_mid_walk_reports_a_stable_total_and_then_the_streak(): void
+    {
+        $this->longStreaks(2);
+        $this->actAs('incepxion');
+        config(['owner_private.inline_seconds' => 0]);
+        $q = '/owner/private/item-summary?' . http_build_query(['start_date' => '2026-12-02', 'end_date' => '2026-12-03', 'async' => 1]);
+        $compute = fn (array $need) => Company::as('incepxion', fn () => (new \App\Services\OwnerPrivate\SummaryDays('incepxion'))->load($need, null));
+        // The range's own days computed (as the warm does first): the walk is what runs out of budget.
+        $compute(\App\Services\OwnerPrivate\SummaryDays::need('2026-12-02', '2026-12-03', null, true));
+        $first = $this->getJson($q)->assertStatus(202);
+        // Some streak days computed meanwhile (November): the total stays, ready grows.
+        $compute(['roster' => \App\Services\OwnerPrivate\SummaryDays::span('2026-11-01', '2026-11-30')]);
+        $second = $this->getJson($q)->assertStatus(202);
+        $this->assertSame($first->json('total'), $second->json('total'), 'the total does not shrink as days are computed');
+        $this->assertGreaterThan($first->json('ready'), $second->json('ready'));
+        $this->assertLessThan($second->json('total'), $second->json('ready'));
+
+        for ($i = 0; $i < 4 && $this->getJson($q)->status() === 202; $i++) \Illuminate\Support\Facades\Artisan::call('owner-private:warm');
+        $row = collect($this->getJson($q)->assertOk()->json('rows'))->firstWhere('page_key', 'page 1');
+        $this->assertSame('2026-10-20', $row['anchor_first_date']);
+    }
 }
