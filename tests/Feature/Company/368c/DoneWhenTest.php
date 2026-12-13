@@ -84,8 +84,8 @@ class DoneWhenTest extends JntCompanyTestCase
                 'ad_set_id' => "s{$s}", 'ad_set_name' => "Set {$s}", 'ad_set_delivery' => 'active', 'campaign_delivery' => 'active', 'ad_id' => "a{$s}",
                 'amount_spent_php' => 100, 'impressions' => 1000, 'reach' => 900, 'purchases' => 2, 'host_scope' => Company::hostValue($co)]);
         }
-        // likha's staff (a CEO of likha is the owner: every company's, spec 368i review Q4).
-        foreach ([['likha', 'Marketing', ['Camp L']], ['incepxion', 'CEO', ['Camp I']], ['likha', 'CEO', ['Camp I', 'Camp L']]] as [$co, $role, $camps]) {
+        // Each company's staff and CEO, the owner (a CEO of likha) included, see their own company's (spec 368k).
+        foreach ([['likha', 'Marketing', ['Camp L']], ['incepxion', 'CEO', ['Camp I']], ['likha', 'CEO', ['Camp L']]] as [$co, $role, $camps]) {
             $this->user($co, $role);
             $rows = $this->getJson('/ads_manager/campaigns/data?level=campaigns&start_date=2026-12-01&end_date=2026-12-10')->assertOk()->json('rows');
             $names = array_column($rows, 'campaign_name');
