@@ -19,6 +19,10 @@ class ChatbotFlow extends Model
     {
         static::saved(fn (self $m) => \App\Services\Chatbot\BotConfigCache::forgetFlow((int) $m->id));
         static::deleted(fn (self $m) => \App\Services\Chatbot\BotConfigCache::forgetFlow((int) $m->id));
+        // Spec 377: a published graph decides which prompt each loop runs (Promo (AI) sweep, debounced).
+        static::saved(function (self $m) {
+            if ($m->wasChanged('graph') || $m->wasRecentlyCreated) \App\Services\Chatbot\PromoAi::markChanged();
+        });
     }
 
     /** Ang mga titik ng template code: walang 0/O at 1/I/L, para hindi magkamali sa pagbasa at pag-type. */

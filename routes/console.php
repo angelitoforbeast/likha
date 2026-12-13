@@ -120,6 +120,19 @@ Schedule::command('chatbot:content-check')
     ->dailyAt('02:40')
     ->withoutOverlapping();
 
+// Spec 377, Promo (AI) of /chatbot/pages: where each page first shows the shipping fee. Daily 03:10 Manila (queued; every
+// page with the bot On, ad copy included; same text = no AI call), and every 2 minutes the save sweep, which does nothing
+// unless a botfield, an ad group or a flow was saved (debounced, PromoAi::DEBOUNCE).
+Schedule::command('chatbot:promo-analyse')
+    ->timezone('Asia/Manila')
+    ->dailyAt('03:10')
+    ->withoutOverlapping();
+Schedule::command('chatbot:promo-analyse --changed')
+    ->everyTwoMinutes()
+    ->withoutOverlapping(15)
+    ->onOneServer()
+    ->runInBackground();
+
 // Chatbot Results (spec 278): ang kopya ng /chatbot/results ay dito binubuo, hindi sa web request. Kada minuto: ang default
 // na view kapag lampas 15 minuto na, saka hanggang 3 hiling na walang kopya pa. Isang takbo lang sa isang server.
 Schedule::command('chatbot:results-warm')
