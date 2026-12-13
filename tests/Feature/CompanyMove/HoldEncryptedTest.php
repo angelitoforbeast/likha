@@ -1,0 +1,115 @@
+<?php
+
+namespace Tests\Feature\CompanyMove;
+
+use App\Support\CompanyMove\SourceAppKey;
+use Illuminate\Support\Facades\Artisan;
+
+/**
+ * Spec 372, rehearsal only: --hold-encrypted lets a rehearsal on a copy run without the source key (no copy of Likha's
+ * APP_KEY on a throwaway box): encrypted values are written as NULL ('' where NOT NULL), app_settings ones not written,
+ * and counted. Refused without --target-is-copy or without the target's company_move.is_copy = 1. Without the flag the
+ * missing key refuses as before.
+ */
+class HoldEncryptedTest extends MoveTestCase
+{
+    private const O = self::OFFSET;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->user($this->src(), 1, 'one@likha.test', ['password_plain' => $this->sourceEncrypt('pw-1')]);
+        $this->user($this->src(), 2, 'two@likha.test');
+        $this->page($this->src(), 'Likha Shop', 'botcake', 'page_id', '111');
+        $this->page($this->src(), 'Likha Shop', 'botcake', 'api_key', $this->sourceEncrypt('k-1'), ['is_secret' => true]);
+        $this->setting($this->src(), 'company.likha.some_token', $this->sourceEncrypt('t-1'));
+        $this->setting($this->src(), 'company.likha.plain_one', 'x');
+        $agent = $this->src()->table('br_agents')->orderBy('id')->value('id')
+            ?? $this->src()->table('br_agents')->insertGetId(['handle' => 'CTO', 'display_name' => 'CTO']);
+        $this->src()->table('br_credentials')->insert(['id' => 1, 'agent_id' => $agent, 'provider' => 'openai', 'label' => 'main', 'secret_encrypted' => $this->sourceEncrypt('sk-1'), 'last4' => 'ab12']);
+        // the rehearsal box: no 371 key file
+        unlink($this->keyFile);
+        SourceAppKey::flush('likha');
+    }
+
+    private function run_(array $args): array
+    {
+        $code = Artisan::call('company:move', ['--from' => 'likha'] + $args);
+
+        return [$code, str_replace("\r", '', Artisan::output())];
+    }
+
+    public function test_the_flag_is_refused_without_target_is_copy_and_without_the_copy_marker(): void
+    {
+        [$code, $out] = $this->run_(['--plan' => true, '--hold-encrypted' => true]);
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('Refused: --hold-encrypted is for a rehearsal on a copy only; give it with --target-is-copy.', $out);
+
+        [$code, $out] = $this->run_(['--phase' => 'setup', '--hold-encrypted' => true, '--confirm-live' => 'abc']);
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('give it with --target-is-copy', $out);
+
+        $this->tgt()->table('app_settings')->where('key', 'company_move.is_copy')->delete();
+        [$code, $out] = $this->run_(['--phase' => 'setup', '--target-is-copy' => true, '--hold-encrypted' => true]);
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('Refused: --hold-encrypted, but the target has no app_settings company_move.is_copy = 1', $out);
+        $this->assertSame(0, $this->tgt()->table('users')->where('id', '>', self::O)->count());
+    }
+
+    public function test_without_the_flag_the_missing_key_still_refuses(): void
+    {
+        [$code, $out] = $this->run_(['--plan' => true]);
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('users.password_plain holds 1 encrypted values and the source app key of likha is missing', $out);
+        $this->assertStringContainsString('page_settings.value holds 1 encrypted values and the source app key of likha is missing', $out);
+        $this->assertStringContainsString('br_credentials.secret_encrypted holds 1 encrypted values and the source app key of likha is missing', $out);
+        $this->assertStringContainsString('app_settings.value holds 1 encrypted values and the source app key of likha is missing', $out);
+
+        [$code, $out] = $this->run_(['--phase' => 'setup', '--target-is-copy' => true]);
+        $this->assertSame(1, $code);
+        $this->assertSame(0, $this->tgt()->table('users')->where('id', '>', self::O)->count());
+    }
+
+    public function test_with_the_flag_encrypted_values_are_held_and_counted_and_everything_else_is_copied(): void
+    {
+        [$code, $out] = $this->run_(['--plan' => true, '--target-is-copy' => true, '--hold-encrypted' => true]);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString('note: users.password_plain: 1 encrypted value(s) held (no source key, rehearsal): written as NULL', $out);
+        $this->assertStringContainsString('note: br_credentials.secret_encrypted: 1 encrypted value(s) held', $out);
+        $this->assertStringContainsString('note: app_settings.value: 1 encrypted value(s) held (no source key, rehearsal): those settings are not written', $out);
+
+        $all = '';
+        foreach (['setup', 'recent', 'history'] as $phase) {
+            [$code, $out] = $this->run_(['--phase' => $phase, '--target-is-copy' => true, '--hold-encrypted' => true]);
+            $this->assertSame(0, $code, $phase . ': ' . $out);
+            $all .= $out;
+        }
+        $this->assertStringContainsString('users.password_plain: 1 encrypted value(s) held (no source key, rehearsal)', $all);
+        $this->assertStringContainsString('page_settings.value: 1 encrypted value(s) held (no source key, rehearsal)', $all);
+        $this->assertStringContainsString('br_credentials.secret_encrypted: 1 encrypted value(s) held (no source key, rehearsal)', $all);
+        $this->assertStringContainsString('app_settings.value: 1 encrypted value(s) held (no source key, rehearsal)', $all);
+        foreach (['pw-1', 'k-1', 't-1', 'sk-1'] as $secret) $this->assertStringNotContainsString($secret, $all);
+
+        $t = $this->tgt();
+        // held: NULL, '' where the column takes no NULL, the setting not written
+        $this->assertNull($t->table('users')->where('id', self::O + 1)->value('password_plain'));
+        $this->assertNull($t->table('page_settings')->where('page_name', 'Likha Shop')->where('key', 'api_key')->value('value'));
+        $this->assertSame('', $t->table('br_credentials')->where('id', self::O + 1)->value('secret_encrypted'));
+        $this->assertSame(0, $t->table('app_settings')->where('key', 'company.likha.some_token')->count());
+        // everything else as in a real move
+        $this->assertSame(['one@likha.test', 'two@likha.test'], $t->table('users')->where('id', '>', self::O)->orderBy('id')->pluck('email')->all());
+        $this->assertSame('111', $t->table('page_settings')->where('page_name', 'Likha Shop')->where('key', 'page_id')->value('value'));
+        $this->assertSame(['openai', 'main', 'ab12'], array_values((array) $t->table('br_credentials')->where('id', self::O + 1)->first(['provider', 'label', 'last4'])));
+        $this->assertSame('x', $t->table('app_settings')->where('key', 'company.likha.plain_one')->value('value'));
+
+        [$code, $out] = $this->run_(['--verify' => true, '--target-is-copy' => true, '--hold-encrypted' => true]);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString('Verify: every copied table matches.', $out);
+        $this->assertStringContainsString('users.password_plain: 1 encrypted value(s) held (no source key, rehearsal)', $out);
+        $this->assertStringContainsString('br_credentials.secret_encrypted: 1 encrypted value(s) held (no source key, rehearsal)', $out);
+        $this->assertStringContainsString('page_settings.value: 1 encrypted value(s) held (no source key, rehearsal)', $out);
+        $this->assertStringContainsString('app_settings.value: 1 encrypted value(s) held (no source key, rehearsal)', $out);
+        $this->assertMatchesRegularExpression('/^users\s+OK /m', $out);
+        $this->assertMatchesRegularExpression('/^br_credentials\s+OK /m', $out);
+    }
+}

@@ -90,7 +90,10 @@ class Planner
         foreach ($columns as [$table, $col]) {
             [$encrypted, $bad] = $this->encryptedCounts($table, $col, $keyProblem === null);
             if ($encrypted === 0) continue;
-            if ($keyProblem !== null) {
+            if ($keyProblem !== null && $ctx->holdEncrypted) {
+                $notes[] = "$table.$col: $encrypted encrypted value(s) held (no source key, rehearsal): "
+                    . ($table === 'app_settings' ? 'those settings are not written' : 'written as NULL, or empty where the column takes no NULL');
+            } elseif ($keyProblem !== null) {
                 $blockers[] = "$table.$col holds $encrypted encrypted values and " . $keyProblem;
             } elseif ($bad > 0) {
                 $line = "$table.$col: $bad of $encrypted encrypted values do not decrypt with the source key (an older key?)";

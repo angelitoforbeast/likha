@@ -196,6 +196,39 @@ class Context
         return is_array($j) && isset($j['iv'], $j['value'], $j['mac']);
     }
 
+    /**
+     * --hold-encrypted (rehearsal only: --target-is-copy and the target's company_move.is_copy = 1, checked by the
+     * command): with no usable source key, encrypted values are not refused but held: written as NULL ('' where the
+     * column is NOT NULL), app_settings rows not written, and counted per "table.column". With a usable key it changes
+     * nothing. Without the flag the missing key refuses, as always.
+     */
+    public bool $holdEncrypted = false;
+
+    /** @var array<string, int> "table.column" => encrypted values held (counts only) */
+    public array $held = [];
+
+    /** Whether the encrypted value $v is held instead of re-encrypted (--hold-encrypted and no usable source key). */
+    public function holds(mixed $v): bool
+    {
+        return $this->holdEncrypted && self::looksEncrypted($v) && SourceAppKey::problem($this->co) !== null;
+    }
+
+    public function hold(string $where): void
+    {
+        $this->held[$where] = ($this->held[$where] ?? 0) + 1;
+    }
+
+    /** @var array<string, array<string, bool>> */
+    private array $nullable = [];
+
+    /** Whether a target column takes NULL (from the schema; unknown columns: yes). */
+    public function nullable(string $table, string $column): bool
+    {
+        $this->nullable[$table] ??= collect($this->target()->getSchemaBuilder()->getColumns($table))->mapWithKeys(fn ($c) => [$c['name'] => (bool) $c['nullable']])->all();
+
+        return $this->nullable[$table][$column] ?? true;
+    }
+
     /** --skip-undecryptable: a value the source key cannot decrypt is copied as it is (and counted) instead of refused. */
     public bool $skipUndecryptable = false;
 
@@ -210,6 +243,13 @@ class Context
     public function reencrypt(mixed $v, string $where = ''): mixed
     {
         if (!self::looksEncrypted($v)) return $v;
+        if ($this->holds($v)) {
+            // --hold-encrypted (rehearsal on a copy, no source key): NULL, or '' where the column is NOT NULL; counted
+            $this->hold($where);
+            [$table, $col] = array_pad(explode('.', $where, 2), 2, '');
+
+            return $table !== '' && $col !== '' && !$this->nullable($table, $col) ? '' : null;
+        }
         $problem = SourceAppKey::problem($this->co);
         if ($problem !== null) throw new RuntimeException('Refused: an encrypted value cannot be copied: ' . $problem . '.');
         try {

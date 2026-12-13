@@ -53,7 +53,7 @@ class Specials
      *
      * @return array{writes: array<int, array{0: string, 1: ?string, 2: string}>, blockers: array<int, string>, notes: array<int, string>}
      */
-    public function settingsPlan(): array
+    public function settingsPlan(bool $countHeld = false): array
     {
         $co = $this->ctx->co;
         $o = $this->ctx->offset;
@@ -72,6 +72,11 @@ class Specials
             $seen[$key] = true;
             $value = $r->value === null ? null : (string) $r->value;
             if (str_starts_with($key, Context::PROGRESS_PREFIX) || str_starts_with($key, Company::USER_PREFIX)) continue;
+            // --hold-encrypted (rehearsal, no source key): an encrypted value is neither compared nor written, only counted
+            if ($this->ctx->holds($value)) {
+                if ($countHeld) $this->ctx->hold('app_settings.value');
+                continue;
+            }
             // a company's on/off row is this server's decision (spec 368c): setup writes 0 when it is missing, never 1
             if (preg_match('/^company\.[a-z0-9_-]+\.active$/', $key)) continue;
 
@@ -131,7 +136,7 @@ class Specials
 
     private function appSettings(bool $live = false): int
     {
-        $plan = $this->settingsPlan();
+        $plan = $this->settingsPlan(true);
         if ($live) $plan['writes'] = array_values(array_filter($plan['writes'], fn ($w) => $w[2] !== 'union'));
         if ($plan['blockers'] !== []) throw new RuntimeException("Refused (app_settings):\n- " . implode("\n- ", $plan['blockers']));
         $w = $this->copier->writer();

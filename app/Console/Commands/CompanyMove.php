@@ -34,6 +34,7 @@ class CompanyMove extends Command
         {--offset= : The id offset (default config company_move.offset, 1,000,000,000)}
         {--verify : Compare every copied table with the source}
         {--skip-undecryptable : Copy values an older source key encrypted unchanged (counted per table and column) instead of refusing}
+        {--hold-encrypted : Rehearsal on a copy only (with --target-is-copy): without the source key, write encrypted values as NULL (counted) instead of refusing}
         {--stop : Ask a running copy to stop after its current batch}
         {--target-is-copy : The target is a copy, not the live database}
         {--confirm-live= : The token from --plan, to write to the live target}';
@@ -51,6 +52,20 @@ class CompanyMove extends Command
             return self::FAILURE;
         }
         $ctx->skipUndecryptable = (bool) $this->option('skip-undecryptable');
+        if ($this->option('hold-encrypted')) {
+            if (!$this->option('target-is-copy')) {
+                $this->error('Refused: --hold-encrypted is for a rehearsal on a copy only; give it with --target-is-copy.');
+
+                return self::FAILURE;
+            }
+            if ($ctx->target()->table('app_settings')->where('key', 'company_move.is_copy')->value('value') !== '1') {
+                $this->error('Refused: --hold-encrypted, but the target has no app_settings company_move.is_copy = 1 (it is not a copy).');
+
+                return self::FAILURE;
+            }
+            $ctx->holdEncrypted = true;
+            $this->warn('Rehearsal: encrypted values are held (written as NULL, counted) while the source key is missing.');
+        }
         $only = array_values(array_filter((array) $this->option('table')));
         foreach ($only as $t) {
             if (!array_key_exists($t, Catalog::tables())) {
@@ -136,6 +151,7 @@ class CompanyMove extends Command
             foreach ($ctx->undecryptable as $where => $n) $this->warn("$where: $n values the source key cannot decrypt were copied unchanged");
             \Illuminate\Support\Facades\Log::warning('COMPANY_MOVE_UNDECRYPTABLE', ['company' => $ctx->co, 'phase' => $phase, 'counts' => $ctx->undecryptable]);
         }
+        $this->printHeld($ctx);
         if ($phase === 'setup') {
             Company::flush();
             $this->info("Setup done. The company is on this server but inactive (company.{$ctx->co}.active = 0 unless the row was already there) until php artisan company:activate {$ctx->co}.");
@@ -181,6 +197,9 @@ class CompanyMove extends Command
                 $r['kept'], $this->leftOutText($table) === null ? '' : sprintf($this->leftOutText($table), $r['skip_on'] ?? 0, $r['shared'] ?? 0, $r['stress'] ?? 0),
                 $r['first'] ? ' first ' . implode(', ', $r['first']) : ''));
         }
+        // app_settings is not in the table pass: count its held values (read only, nothing written)
+        if ($ctx->holdEncrypted) (new \App\Support\CompanyMove\Specials($ctx, new Copier($ctx)))->settingsPlan(true);
+        $this->printHeld($ctx);
         $bad === 0 ? $this->info('Verify: every copied table matches.') : $this->error("Verify: $bad tables differ.");
 
         return $bad === 0 ? self::SUCCESS : self::FAILURE;
@@ -215,6 +234,12 @@ class CompanyMove extends Command
         if ($token === '') return 'Refused: give --target-is-copy (a copy) or --confirm-live=<token from --plan> (the live target).';
 
         return hash_equals((new Planner($ctx))->token(), $token) ? null : 'Refused: the --confirm-live token does not match these databases, offset and day; run --plan again.';
+    }
+
+    /** --hold-encrypted: the encrypted values held per table and column (counts only, never a value). */
+    private function printHeld(Context $ctx): void
+    {
+        foreach ($ctx->held as $where => $n) $this->warn("$where: $n encrypted value(s) held (no source key, rehearsal)");
     }
 
     private function validTime(string $t): bool

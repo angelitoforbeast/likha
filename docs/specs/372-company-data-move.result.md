@@ -22,6 +22,7 @@ read-only with `max_execution_time` 15 s on MySQL).
 | `… --stop` | the running copy ends after its current batch (rerun the same command to resume) |
 | `… --verify [--table=…]` | read-only: per table expected, found, missing, extra, differ (columns), kept |
 | `… --skip-undecryptable` (with --plan or a phase) | values an older source key encrypted: a note instead of a blocker, copied unchanged, counted per table and column |
+| `… --target-is-copy --hold-encrypted` (rehearsal on a copy only) | without the source key: encrypted values held (NULL, or empty where NOT NULL; encrypted app_settings not written), counted, not refused; see below |
 
 `--offset` defaults to `config('company_move.offset')` = `COMPANY_MOVE_OFFSET`, 1,000,000,000.
 
@@ -549,3 +550,25 @@ assertions; `tests/Feature/Company` OK, 809 tests, 7,186 assertions, 1 skipped.
 Tests: `AssignedPagesTest` (6). Runs: `tests/Feature/CompanyMove` OK, 57 tests, 1,518 assertions; `tests/Feature/Company`
 808 of 809 pass, 1 skipped; the one failure, `Review2MinorsTest::test_r2_the_followup_command_fails_when_a_company_s_pass_failed_and_still_runs_the_others`,
 fails the same way on `9eb85e30`: it depends on the clock (AiFollowups::LATEST_MINUTES, 21:00; run after 21:00). Not from this change.
+
+### Rehearsal without the source key: `--hold-encrypted` (2026-12-13)
+
+A rehearsal box must not get Likha's APP_KEY, and spec 371's sealed transfer would write on Likha production for a
+throwaway box. So a rehearsal can run without the key file:
+
+- `--hold-encrypted` is refused unless `--target-is-copy` is given too and the target's app_settings
+  `company_move.is_copy` is `1` (checked before anything, for `--plan` and `--verify` as well as the phases).
+- With the key file missing (or unusable), the plan and the phases do not refuse on encrypted values. Every value the
+  move would encrypt again (`Context::reencrypt`: the Catalog `enc` columns and app_settings values) is held: written
+  as NULL, or empty where the column takes no NULL (`br_credentials.secret_encrypted`); an encrypted app_settings value
+  is not written at all (its key stays absent on the target). `--plan` prints one note per column
+  (`… N encrypted value(s) held (no source key, rehearsal)`), the phases and `--verify` print the counts.
+  The rehearsal's four columns: app_settings.value (1), users.password_plain (3), page_settings.value (865),
+  br_credentials.secret_encrypted (4).
+- Everything else runs as in a real move (same reads, windows, writes), so the timings hold.
+- `--verify`: a held value (source encrypted, target NULL or empty) is not a difference; it is counted as held.
+- With the key in place the flag changes nothing. Without the flag the missing key refuses exactly as before.
+
+Rehearsal run order: add `--hold-encrypted` to every `company:move` line (with `--target-is-copy`); skip step 1's key file.
+Tests: `HoldEncryptedTest` (3). Runs: `tests/Feature/CompanyMove` OK, 60 tests, 1,563 assertions; `tests/Feature/Company` 807
+of 809 pass, 1 skipped, 1 failure: the clock-dependent `Review2MinorsTest` (after 21:00), pinned on `feat/368i` (`a2377ca5`).
