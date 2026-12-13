@@ -23,6 +23,8 @@ use Tests\Feature\Company\Slice368dC\SliceCTestCase;
 class OneCompanySqlTest extends SliceCTestCase
 {
     private const FIXTURE = __DIR__ . '/fixtures/one-company-sql.json';
+    /** The day the fixture was recorded (Manila): the "today" of /owner/private with no dates. */
+    private const FIXTURE_DAY = '2026-12-13';
 
     protected function tearDown(): void
     {
@@ -120,6 +122,15 @@ class OneCompanySqlTest extends SliceCTestCase
             // Schema reads (hasColumn, hasTable) are left out: some classes keep them per process, so they depend on the tests run
             // before this one, not on the code.
             $log = array_values(array_filter(DB::getQueryLog(), fn ($l) => !preg_match('/pragma_table_xinfo|sqlite_master/', $l['query'])));
+            // /owner/private with no dates rates its fees as of today, read with PHP's own clock (new \DateTime('now')),
+            // which Carbon::setTestNow can't pin. Its fee_settings date is pinned here to the fixture's day (2026-12-13,
+            // Manila), so the test passes on any day; app code is unchanged.
+            if ($name === 'owner_index') {
+                $today = (new \DateTime('now', new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
+                foreach ($log as $i => $l) {
+                    if (str_contains($l['query'], '"fee_settings"')) $log[$i]['bindings'] = array_map(fn ($b) => $b === $today ? self::FIXTURE_DAY : $b, $l['bindings']);
+                }
+            }
             $out[$name] = [
                 'sql' => array_map(fn ($l) => [$l['query'], array_map(fn ($b) => is_object($b) ? (string) $b : $b, $l['bindings'])], $log),
                 'cache' => array_values(array_diff($this->cacheKeys(), $before)),
