@@ -50,9 +50,12 @@ class OwnPrimaryItemTest extends SliceCTestCase
                     'host_scope' => $host, 'created_at' => now(), 'updated_at' => now()]);
             }
         }
-        foreach ([['Item A', 100], ['Item B', 150]] as [$item, $cod]) {
-            DB::table('page_item_settings')->insert(['page_name' => 'TELE 1', 'item_name' => $item, 'effective_date' => '2026-11-01',
-                'rts_pct' => 10, 'mode_cod_int' => $cod, 'created_at' => now(), 'updated_at' => now()]);
+        // Spec 368l (i): item settings are per company (host_scope): each company has its own rows.
+        foreach (['likha', 'incepxion'] as $host) {
+            foreach ([['Item A', 100], ['Item B', 150]] as [$item, $cod]) {
+                DB::table('page_item_settings')->insert(['page_name' => 'TELE 1', 'item_name' => $item, 'effective_date' => '2026-11-01',
+                    'rts_pct' => 10, 'mode_cod_int' => $cod, 'created_at' => now(), 'updated_at' => now()] + Company::hostColumns($host));
+            }
         }
         // The stored roster, as the 03:50 recompute writes it for the server's company: every order on its page names.
         Company::as('likha', fn () => (new DailyPrimaryItemService())->recomputeRange('2026-11-30', '2026-12-03'));
