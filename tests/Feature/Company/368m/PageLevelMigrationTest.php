@@ -156,4 +156,23 @@ class PageLevelMigrationTest extends SliceCTestCase
         foreach ($updates as $q) $this->assertMatchesRegularExpression('/"id" between \? and \?/i', $q);
         $this->assertSame([$a => 'incepxion', $far => 'incepxion', $l => null], DB::table('cpp_snapshots')->orderBy('id')->pluck('host_scope', 'id')->all());
     }
+
+    /** Re-review fix 2: a row inserted while the tag loop runs (past the max id it read) is tagged by one more pass. */
+    public function test_m13_rows_inserted_during_the_tag_loop_are_tagged(): void
+    {
+        $this->twoCompanies();
+        $m = $this->migration();
+        $m->down();
+        $a = $this->snapshot('Shop I');
+        $late = null;
+        DB::listen(function ($q) use (&$late) {
+            if ($late !== null || stripos($q->sql, 'update "cpp_snapshots"') !== 0) return;
+            $late = 0;
+            $late = (int) DB::table('cpp_snapshots')->insertGetId(['id' => 90000, 'snapshot_date' => '2026-12-02', 'snapshot_bucket' => '10AM',
+                'snapshot_at' => now(), 'page_name' => 'Shop I', 'page_key' => 'shopi', 'created_at' => now(), 'updated_at' => now()]);
+        });
+        $m->up();
+        $this->assertSame(90000, $late);
+        $this->assertSame([$a => 'incepxion', 90000 => 'incepxion'], DB::table('cpp_snapshots')->orderBy('id')->pluck('host_scope', 'id')->all());
+    }
 }

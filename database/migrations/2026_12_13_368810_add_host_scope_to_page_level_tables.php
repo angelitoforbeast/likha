@@ -105,16 +105,23 @@ return new class extends Migration
             if (!$byCompany) continue;
             // Review fix 6: by primary key ranges of ID_STEP ids, so no UPDATE scans or locks the whole table (cpp_snapshots
             // grows every hour); each statement locks at most ID_STEP rows of the range.
-            $ids = DB::table($table)->selectRaw('min(id) as lo, max(id) as hi')->first(); // the primary key only
+            $maxId = fn () => DB::table($table)->selectRaw('min(id) as lo, max(id) as hi')->first(); // the primary key only
+            $ids = $maxId();
             if ($ids === null || $ids->lo === null) continue;
-            for ($lo = (int) $ids->lo; $lo <= (int) $ids->hi; $lo += self::ID_STEP) {
-                foreach ($byCompany as $co => $names) {
-                    foreach (array_chunk($names, 200) as $chunk) {
-                        DB::table($table)->whereBetween('id', [$lo, $lo + self::ID_STEP - 1])->whereNull('host_scope')->whereIn($page, $chunk)
-                            ->update(['host_scope' => Company::hostValue($co)]);
+            $lo = (int) $ids->lo;
+            $tag = function (int $hi) use ($table, $page, $byCompany, &$lo) {
+                for (; $lo <= $hi; $lo += self::ID_STEP) {
+                    foreach ($byCompany as $co => $names) {
+                        foreach (array_chunk($names, 200) as $chunk) {
+                            DB::table($table)->whereBetween('id', [$lo, $lo + self::ID_STEP - 1])->whereNull('host_scope')->whereIn($page, $chunk)
+                                ->update(['host_scope' => Company::hostValue($co)]);
+                        }
                     }
                 }
-            }
+            };
+            $tag((int) $ids->hi);
+            // Re-review fix 2: rows an old process inserted while the loop ran (past the max id read first): one more pass.
+            $tag((int) ($maxId()->hi ?? 0));
         }
     }
 

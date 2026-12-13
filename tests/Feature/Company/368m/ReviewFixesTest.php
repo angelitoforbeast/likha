@@ -179,4 +179,29 @@ class ReviewFixesTest extends SliceCTestCase
         $values = Company::as('likha', fn () => $grid->values('TELE'));
         $this->assertSame('likha only', $values['cells']['chatbot.note']['value'] ?? null);
     }
+
+    /**
+     * Re-review fix 1: with two companies every page_settings row carries its company, not only while the name is shared.
+     * TELE 2 is incepxion's page and a channel in its list only; incepxion saves a token. When likha adds the name to its
+     * list (now a shared channel), likha does not read incepxion's token as its own (NULL = the server's company, likha).
+     */
+    public function test_r6_a_row_saved_before_the_name_is_shared_stays_its_company_s(): void
+    {
+        $this->pageOf('TELE 2', 'incepxion');
+        AppSetting::set(OrderChannels::settingKey('incepxion'), 'tele');
+        AppSetting::set(OrderChannels::settingKey('likha'), 'tcp');
+        Company::flush();
+        $settings = fn () => app(\App\Services\PageSettings::class);
+        $this->assertFalse(Company::sharedChannel('TELE 2'));
+        Company::as('incepxion', fn () => $settings()->set('TELE 2', 'botcake', 'token', 'incepxion-token'));
+        $this->assertSame('incepxion', PageSetting::where('page_name', 'TELE 2')->where('key', 'token')->value('host_scope'));
+        $this->assertNull(PageSetting::where('page_name', 'TELE 2')->where('provider', Company::PROVIDER)->value('host_scope'), 'the company row as before');
+
+        OrderChannels::set('tele,tcp', 'likha');
+        Company::flush();
+        Cache::flush();
+        $this->assertTrue(Company::sharedChannel('TELE 2'));
+        $this->assertNull(Company::as('likha', fn () => $settings()->get('TELE 2', 'botcake', 'token')));
+        $this->assertSame('incepxion-token', Company::as('incepxion', fn () => $settings()->get('TELE 2', 'botcake', 'token')));
+    }
 }

@@ -403,7 +403,13 @@ class PageSettings
             // Spec 368m: a shared channel's own rows of the current company only, and its company on the new row. Read once,
             // before any write (a write of a page id or company row resets the company map). The page's company row itself
             // (site/company) is the name's owner tag, read by Company for every company: never kept per company.
-            $host = $provider === \App\Support\Company::PROVIDER && $key === \App\Support\Company::KEY ? null : self::hostOf($page);
+            $companyRow = $provider === \App\Support\Company::PROVIDER && $key === \App\Support\Company::KEY;
+            $host = $companyRow ? null : self::hostOf($page);
+            // Re-review fix 1: with two or more companies (and the column) every other row carries its company, not only
+            // while the name is shared, so a name that becomes shared later keeps each company's rows apart. The company:
+            // hostOf() on a shared channel, else the page's company (tagOf), else the current one. One company: nothing.
+            $stamp = $companyRow || \App\Support\Company::single() || !\App\Support\PageRows::hasHost('page_settings') ? []
+                : \App\Support\Company::hostColumns($host ?? \App\Support\Company::tagOf($page) ?? \App\Support\Company::current());
             $current = ($host === null ? PageSetting::whereIn('page_name', $names) : \App\Support\Company::scopeHost(PageSetting::whereIn('page_name', $names), 'host_scope', $host))
                 ->where('provider', $provider)->where('key', $key)
                 ->where('active', true)->lockForUpdate()->orderByDesc('id')->get();
@@ -431,7 +437,7 @@ class PageSettings
                 'active'     => true,
                 'created_by' => $userId,
             ] + ($source !== null && \Illuminate\Support\Facades\Schema::hasColumn('page_settings', 'source') ? ['source' => $source] : [])
-              + ($host !== null ? \App\Support\Company::hostColumns($host) : []));
+              + $stamp);
 
             // Walang value sa log: sino, kailan at aling key lang.
             $status = $current->isEmpty() ? 'created' : 'replaced';
