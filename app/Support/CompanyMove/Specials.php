@@ -59,7 +59,8 @@ class Specials
         $o = $this->ctx->offset;
         $marks = Settings::classified();
         $target = $this->ctx->target()->table('app_settings')->pluck('value', 'key')->all();
-        $writes = [['company.' . $co . '.active', '0', 'absent']];
+        // Q2 (2026-12-13): the moved company reads only its own per-company rows, never the target's plain value
+        $writes = [['company.' . $co . '.active', '0', 'absent'], [CompanySetting::ownOnlyKey($co), '1', 'absent']];
         $blockers = $notes = [];
         foreach ($marks as $k => $m) {
             if ($m === 'company' && !CompanySetting::scoped(rtrim($k, '*'))) $blockers[] = "settings file: $k is marked company but is not per company in the code (CompanySetting::KEYS)";
@@ -116,12 +117,12 @@ class Specials
                 : "app_settings $key differs and is not marked in database/company_move/settings.php";
         }
 
-        // A per-company key the source never saved: the moved company reads the target's plain value (CompanySetting::readKey
-        // falls back to it) until it saves its own. Listed for the owner (open question in the 372 result).
+        // A per-company key the source never saved: with the own-only row (CompanySetting::ownOnlyKey) the moved company reads
+        // its code default, as on its own server, not the target's plain value. Listed so the rehearsal shows them.
         foreach (CompanySetting::KEYS as $k) {
             if (str_starts_with($k, 'ai_followups.')) continue; // AiFollowups reads only the company's own rows
             if (!isset($seen[$k]) && array_key_exists($k, $target) && !array_key_exists(CompanySetting::companyKey($k, $co), $target)) {
-                $notes[] = "app_settings $k is not on the source: $co reads the target's value until it saves its own";
+                $notes[] = "app_settings $k is not on the source: $co reads its code default, not the target's value";
             }
         }
 

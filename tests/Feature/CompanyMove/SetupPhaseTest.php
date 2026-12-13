@@ -36,7 +36,7 @@ class SetupPhaseTest extends MoveTestCase
     }
 
     /** The plan's notes for the owner: allowed IPs are never moved, and per-company keys the source never saved. */
-    public function test_the_plan_lists_the_allowed_ips_and_the_per_company_keys_the_moved_company_would_inherit(): void
+    public function test_the_plan_lists_the_allowed_ips_and_the_per_company_keys_the_source_never_saved(): void
     {
         $this->likhaData();
         $this->src()->table('allowed_ips')->insert([['id' => 1, 'ip_address' => '203.0.113.7'], ['id' => 2, 'ip_address' => '203.0.113.8']]);
@@ -46,7 +46,7 @@ class SetupPhaseTest extends MoveTestCase
         $out = $this->moveOutput(['--plan' => true]);
 
         $this->assertStringContainsString('note: allowed_ips: not moved (owner adds them by hand as likha): 1 IP(s): 203.0.113.7', $out);
-        $this->assertStringContainsString('note: app_settings chatblast.paused is not on the source: likha reads the target', $out);
+        $this->assertStringContainsString('note: app_settings chatblast.paused is not on the source: likha reads its code default, not the target\'s value', $out);
         $this->assertStringContainsString('No blockers.', $out);
         $this->assertSame(0, $this->tgt()->table('allowed_ips')->where('ip_address', '203.0.113.7')->count());
     }
@@ -158,5 +158,27 @@ class SetupPhaseTest extends MoveTestCase
         $token = (new \App\Support\CompanyMove\Planner(new \App\Support\CompanyMove\Context('likha')))->token();
         $this->assertStringContainsString('Setup done', $this->moveOutput(['--phase' => 'setup', '--confirm-live' => $token]));
         $this->assertSame($sourceBefore, $this->src()->table('app_settings')->count() . '/' . $this->src()->table('users')->count());
+    }
+
+    /**
+     * Q2 (2026-12-13): setup writes the own-only row, so a per-company key Likha never saved reads its code default on the
+     * target, not Incepxion's plain value; Incepxion still reads its own.
+     */
+    public function test_setup_writes_the_own_only_row_so_likha_reads_its_code_default(): void
+    {
+        $this->likhaData();
+        $this->setting($this->tgt(), 'chatblast.paused', '1');
+        $this->setting($this->tgt(), 'night_astra_time', '02:00');
+        $this->setting($this->src(), 'night_astra_time', '03:30'); // saved on Likha's server: its own row
+
+        $this->assertSame(0, $this->move(['--phase' => 'setup']));
+
+        Company::flush();
+        $this->assertSame('1', $this->targetValue('company.likha.settings.own_only'));
+        $read = fn (string $k) => Company::as('likha', fn () => \App\Models\AppSetting::get($k, 'code default'));
+        $this->assertSame('code default', $read('chatblast.paused'));
+        $this->assertSame('03:30', $read('night_astra_time'));
+        $this->assertSame('1', \App\Models\AppSetting::get('chatblast.paused', 'code default'));
+        $this->assertSame('02:00', \App\Models\AppSetting::get('night_astra_time', 'code default'));
     }
 }

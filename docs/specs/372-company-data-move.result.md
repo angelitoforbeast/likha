@@ -367,10 +367,16 @@ Consequence for Likha: on the target its view of a shared channel's page-level d
 page-day notes, CPP snapshots, the roster's primary item) is the target's. The left-out counts in `--plan` show how
 much that is.
 
-**Q2 (per-company keys Likha never saved).** Not built: a design point. The ruling asks the move to write
-`company.likha.<key>` with the code default, but the defaults live inline in about 25 readers (no list), and for many
-keys the default is "no row" (`nexus_stock_last_synced_at`, `meta_ads.first_seen`, `order_encode_import_skipped`, …),
-which a written row cannot express. `--plan` still lists each such key. See question 1.
+**Q2 (per-company keys Likha never saved).** Second ruling: option (a). Setup writes `company.likha.settings.own_only = 1`
+(`absent` mode: never overwritten), and `CompanySetting::readKey` no longer falls back to the plain key for a company
+with that row: Likha reads its own saved row or, without one, the code default, exactly as on its own server, for
+every per-company key (the "no row" ones included). The server's own company never reads the row (the check runs only
+for another company, after its company row was not found), so a one-company server and Incepxion run the same queries
+as before. `--plan` still lists each key Likha never saved ("likha reads its code default, not the target's value").
+Tests: `CompanySettingTest::test_a_company_with_the_own_only_row_never_falls_back_to_the_plain_key` and
+`SetupPhaseTest::test_setup_writes_the_own_only_row_so_likha_reads_its_code_default` fail before, pass after.
+After it: `tests/Feature/CompanyMove` OK, 37 tests, 1,386 assertions; `tests/Feature/Company` OK, 809 tests, 7,186 assertions,
+1 skipped (full suite not run for this step, as asked).
 
 **Q3 (address notes).** Built as ruled: Likha's notes start as its own, separate library on the target, under the
 owner's "own company only" rule. This replaces the plan's merge (plan 4.4 / Q4).
@@ -393,20 +399,53 @@ and `--verify` prints "left out: held by the target N" on those tables.
 |---|---|
 | new tests before the change (app code reverted) | 4 of 7 fail (the 4 new ones) |
 | new tests after | OK, 7 tests, 76 assertions |
-| `tests/Feature/CompanyMove` | OK, 36 tests, 1,380 assertions |
-| `tests/Feature/Company` | OK, 808 tests, 7,176 assertions, 1 skipped |
-| Full suite on `d13dedbb`, 37 groups, 6 at a time | 10,009 tests, 300,463 assertions, 15 failing, 28 skipped: the 3 known ones (`ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`) and 12 parallel flakes that pass alone (`MessagesTest` 12 OK, `JntLabelsAheadTest` 20 OK, `AstraReplayCommandTest` 19 OK, and 9 in MetaAds: the whole MetaAds group alone is OK, 352 tests) |
+### Second rulings (2026-12-13)
 
-### Open questions for the owner
+1. Q2: option (a), built (above).
+2. The roster row of a shared channel (`daily_page_primary_item`): the target's row stays, as built. With two companies
+   368k/368l compute each company's roster from its orders.
+3. Channel lists: the coordinator checks them on the rehearsal copies.
 
-1. **Per-company keys Likha never saved (Q2).** Options: (a) the move writes one row (`company.likha.settings_own = 1`)
-   and `CompanySetting::readKey` stops falling back to the plain key for a company with that row: Likha then reads its
-   saved value or, without one, the code default, for every key including the "no row" ones (a small 368 change);
-   (b) a hand-kept list of defaults in `database/company_move/settings.php`, written as `company.likha.<key>`, with
-   `--plan` refusing a needed key that has no listed default (cannot express "no row" keys); (c) leave the fallback
-   (Likha reads Incepxion's value). I recommend (a).
-2. **The roster row of a shared channel** (`daily_page_primary_item`): keep the target's row as it is (built), or run
-   `supply:refresh-primary-items` on the target over the moved days after the history phase so the row counts both
-   companies' orders (368i M2's meaning).
-3. **Channel lists.** A shared name must be in both companies' lists. Check Likha's and Incepxion's lists on the two copies
-   before the rehearsal (`FF`, `manual` came in with 368540); a name in one list only refuses until the owner adds it.
+### Report: where a Likha viewer would meet Incepxion's row on a shared channel name (no build)
+
+After the move a shared channel name (e.g. `TELE Ana`) has Incepxion's `site/company` row on the target (tag-own), and
+the page-level tables hold only Incepxion's rows for it. Read on this branch (`main 970bb220` + 372); 368l (`feat/368l`,
+`bada524a`) touches none of these reads (its diff only shows them as context), so none is scoped by 368l.
+
+**Shown to a Likha viewer (leaks):**
+
+| Table | Read | What Likha sees |
+|---|---|---|
+| page_day_actions | `OwnerPrivateController::itemSummary` (`app/Http/Controllers/OwnerPrivateController.php:2465`) | Incepxion's end-date action note on the TELE row of Likha's `/owner/private` (unscoped `where ts_date`; the row shows because Likha has its own TELE orders) |
+| page_day_actions | `OwnerPrivateController::pageRangeBreakdown` (`:4627`) | Incepxion's per-date notes for TELE (no `ensurePage` in this method) |
+| page_day_claude_actions | `claudeNotesFor` → `PageDayClaudeActionService::forDate` (`OwnerPrivateController.php:1794`, `app/Services/PageDayClaudeActionService.php:132`) | Incepxion's Claude action/reason for TELE (CEO, or a role the CEO ticked) |
+| page_day_claude_actions | `pageRangeBreakdown` → `forPage` (`OwnerPrivateController.php:4647`, `PageDayClaudeActionService.php:157`) | the same, per date |
+| page_day_ceo_actions | `itemSummary` → `PageDayCeoActionService::forDate` (`OwnerPrivateController.php:2486`) and `pageRangeBreakdown` → `forPage` (`:4651`); the service extends `PageDayClaudeActionService` | Incepxion's CEO action for TELE |
+| supply_excluded_pages | `SupplyExcludedPage::excludedSet()` (unscoped model) in `JntSupplyController::index` (`app/Http/Controllers/JntSupplyController.php:410`), `OwnerPrivateController::itemSummary` (`:1924`), `renderBreakdownMatrix` (`:3812`), `dailyDataImpl` (`:5382`) | not a row on screen, but Incepxion's exclusion of TELE is applied to Likha's Proj Profit% |
+| pancake_id | `PancakeChat::pageId` (`app/Services/PancakeChat.php:71`) via `MacroOutputController.php:68` (an order's chat lookup) | Incepxion's Pancake page id for the name (a channel has no Pancake page in practice) |
+| pancake_id | `PancakeConversationIndexController.php:68` (page dropdown) | every company's Pancake page names, not only shared ones (an older 368 gap) |
+| page_settings | every read by page name: `PageSettings::get` / `all` / `allWithIds` (`app/Services/PageSettings.php:399`, `:410`, `:419`) | any setting Incepxion keeps on the TELE name |
+
+**Hidden from Likha instead (no leak, but Likha loses its own view of the name):** the `site/company = incepxion` row
+makes `Company::ofPage(TELE)` Incepxion's, so the page-tag scopes leave TELE out for Likha and `Company::ensurePage`
+(36 call sites) answers 404:
+- `cpp_snapshots`: `CPPController.php:667`, `:1086`, `HourlyTimeline.php:64` (`Company::scope` on `page_name`);
+- `conversation_flow_contents`: `BelongsToCompanyPage` global scope (`ConversationTrackerImportController.php:440`, `:660`), `flowsSave` 404 (`:691`);
+- `supply_excluded_pages` list `JntSupplyController.php:1452` (scoped), store/destroy 404 (`:1487`, `:1499`);
+- `pancake_id` mapping screen `PancakePageIdMappingController.php:16` (scoped);
+- writes: `saveAction` / `actionLogs` 404 (`OwnerPrivateController.php:4861`, `:4943`), Claude/CEO notes refused by
+  `PageDayClaudeActionService::pageKeyKnown` (`:176`, the current company's roster keys).
+Order reads through `OrderPages::scope` (by each order's row) do show Likha its own TELE orders.
+
+**Size of a fix (host_scope, the 368l way).** An additive `host_scope` + `host_key` with the unique keys widened to
+`host_key` on 11 tables (`page_day_actions`, `page_day_ceo_actions`, `page_day_claude_actions`, their 3 logs,
+`cpp_snapshots`, `supply_excluded_pages`, `conversation_flow_contents`, `pancake_id`; one migration), reads through
+`Company::scopeHost` and writes stamped with the company at about 25 sites in 9 files (`OwnerPrivateController`,
+`PageDayClaudeActionService`, `SupplyExcludedPage`, `JntSupplyController`, `CPPController`, `HourlySpend`,
+`HourlyTimeline`, `PancakeChat`, `PancakeConversationIndexController`, plus `ConversationFlowContent` from the page-tag
+trait to host), one-company SQL pinned byte-identical as 368l did, and in 372 those tables become `host` (stamped
+`likha`) instead of `shared_pages`. About the size of 368l (roughly 1,000 to 1,500 lines with tests). `page_settings`
+is not in that estimate: it is the page registry itself (`site/company` decides `ofPage`, `ensurePage`, every page-tag
+scope), so a per-company row there is a separate 368 design: for example, treat a channel name of both companies as
+"each company's" in `Company::ofPage`/`ensurePage` and let `OrderPages` decide per order. Larger than the host_scope
+part.
