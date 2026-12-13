@@ -44,9 +44,11 @@ class AdsManagerCampaignsController extends Controller
     public function diag(Request $request)
     {
         $q = trim((string)$request->input('q', ''));
+        // Spec 368j: the viewer's ad rows, by the row's company (CompanyView, as data()); the owner every company's.
+        $view = CompanyView::of(\Illuminate\Support\Facades\Auth::user());
 
         // Global stats from facts table
-        $global = Company::scope(DB::table('ads_manager_reports'), 'page_name')->selectRaw("
+        $global = CompanyView::ads(DB::table('ads_manager_reports'), $view)->selectRaw("
             MIN(`day`)              AS earliest_day,
             MAX(`day`)              AS latest_day,
             MIN(DATE(`starts`))     AS earliest_starts,
@@ -61,7 +63,7 @@ class AdsManagerCampaignsController extends Controller
         $hasAccountIdInCreatives = Schema::hasColumn('ad_campaign_creatives', 'account_id');
         $global['account_id_column_exists_in_creatives'] = $hasAccountIdInCreatives;
         if ($hasAccountIdInCreatives) {
-            $crStats = Company::scope(DB::table('ad_campaign_creatives'), 'page_name')->selectRaw("
+            $crStats = CompanyView::ads(DB::table('ad_campaign_creatives'), $view, '', 'ad_campaign_creatives')->selectRaw("
                 COUNT(*) AS total_creative_rows,
                 SUM(CASE WHEN account_id IS NULL OR account_id = '' THEN 1 ELSE 0 END) AS creatives_with_null_account_id,
                 COUNT(DISTINCT NULLIF(TRIM(COALESCE(account_id,'')),'')) AS distinct_account_ids
@@ -75,7 +77,7 @@ class AdsManagerCampaignsController extends Controller
         $perCampaign = collect();
         if ($q !== '') {
             $like = '%' . $q . '%';
-            $perCampaign = Company::scope(DB::table('ads_manager_reports'), 'page_name')
+            $perCampaign = CompanyView::ads(DB::table('ads_manager_reports'), $view)
                 ->selectRaw('
                     campaign_id,
                     MAX(campaign_name)        AS campaign_name,
@@ -100,7 +102,7 @@ class AdsManagerCampaignsController extends Controller
         }
 
         // Distribution of `starts` values across all rows
-        $startsHistogram = Company::scope(DB::table('ads_manager_reports'), 'page_name')
+        $startsHistogram = CompanyView::ads(DB::table('ads_manager_reports'), $view)
             ->selectRaw('DATE(`starts`) AS d, COUNT(*) AS n')
             ->whereNotNull('starts')
             ->groupBy(DB::raw('DATE(`starts`)'))
