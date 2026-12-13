@@ -678,14 +678,16 @@ class CPPController extends Controller
                 'saved_by_user_email' => $userEmail,
                 'updated_at'          => now(),
             ];
-            $existing = DB::table('cpp_snapshots')->where($whereKeys)->first();
+            // Spec 368m: the company's own snapshot row (a shared channel name has one per company).
+            $existing = \App\Support\PageRows::table('cpp_snapshots')->where($whereKeys)->first();
             if ($existing) {
-                DB::table('cpp_snapshots')->where($whereKeys)->update($values);
+                \App\Support\PageRows::table('cpp_snapshots')->where($whereKeys)->update($values);
             } else {
                 DB::table('cpp_snapshots')->insert(array_merge(
                     $whereKeys,
                     $values,
-                    ['created_at' => now()]
+                    ['created_at' => now()],
+                    \App\Support\PageRows::hostColumns('cpp_snapshots')
                 ));
             }
             $saved++;
@@ -746,8 +748,8 @@ class CPPController extends Controller
         // FILTER: amount_spent > 0 — rows with 0 adspent (organic / non-ad
         // pages) should not dilute the cell totals. Their orders are not
         // attributable to ad spend, so excluding them keeps CPP accurate.
-        // Spec 368b: the snapshots, spend and orders of the signed-in company's pages only.
-        $rows = Company::scope(DB::table('cpp_snapshots'), 'page_name')
+        // Spec 368b: the snapshots, spend and orders of the signed-in company's pages only (368m: its own snapshot rows).
+        $rows = \App\Support\PageRows::table('cpp_snapshots')
             ->whereBetween('snapshot_date', [$start, $end])
             ->whereIn('snapshot_bucket', self::BUCKETS)
             ->where('amount_spent', '>', 0)
@@ -1166,7 +1168,7 @@ class CPPController extends Controller
             return response()->json(['ok' => false, 'message' => 'Unknown bucket'], 422);
         }
 
-        $rows = Company::scope(DB::table('cpp_snapshots'), 'page_name')
+        $rows = \App\Support\PageRows::table('cpp_snapshots') // spec 368m: the company's own snapshot rows
             ->where('snapshot_date',   $date)
             ->where('snapshot_bucket', $bucket)
             ->orderBy('page_name')
