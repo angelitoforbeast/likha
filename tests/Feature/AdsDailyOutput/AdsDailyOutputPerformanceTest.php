@@ -203,13 +203,11 @@ class AdsDailyOutputPerformanceTest extends AdsDailyOutputTestCase
         $this->assertSame(66, $response->viewData('tiles')['running_pages']);
         $campaigns = 0;
         foreach ($response->viewData('lists') as $pages) {
-            foreach ($pages as $page => $byCampaign) {
+            foreach ($pages as $byCampaign) {
                 foreach ($byCampaign as $name => $c) {
                     $campaigns++;
-                    // Spec 376: the promo at the item's main-item price; an item that was never the page's main item
-                    // (Page p sells ITEM p%5) has no price, so no promo.
-                    $n = (int) preg_replace('/^.*\| ITEM(\d) \|.*$/', '$1', $name);
-                    $this->assertSame($n === (int) substr((string) $page, 5) % 5 ? 'PROMO '.$n : null, $c['promo']);
+                    // Spec 376: the main item at its day price; another item at its only price (owner-approved, 376e).
+                    $this->assertSame('PROMO '.preg_replace('/^.*\| ITEM(\d) \|.*$/', '$1', $name), $c['promo']);
                     $this->assertMatchesRegularExpression('#^https://botcake\.pro/i/\d+-[23]\.jpg$#', (string) $c['picture']);
                 }
             }

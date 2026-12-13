@@ -127,13 +127,13 @@ class AdsDailyOutputItemTest extends AdsDailyOutputTestCase
         $this->assertNull($this->entry($r, 'new', 'Faye Navarro', self::FAYE[1])['promo']);
         $this->assertSame('99+100(SF)= 199', $this->entry($r, 'on', 'Karla Chavez', self::KARLA[1])['promo']);
         $this->assertSame('99+100(SF)= 199', $this->entry($r, 'off', 'Patricia Mercado', self::PATRICIA[1])['promo']);
-        // Spec 376: the Fan page's campaign item (1 x FAN) was never its main item, so it has no price and no promo
-        // (its main item is 1 x TUMBLER; the latest-effective rule at an exact price is in test_376_*).
-        $this->assertNull($this->entry($r, 'budget_up', 'Page Fan', self::FAN[1])['promo']);
+        // The latest effective_date <= the day used. Spec 376 (owner-approved, 376e): 1 x FAN is not the page's main
+        // item (1 x TUMBLER), so its promo is read at its only price (₱199).
+        $this->assertSame('399', $this->entry($r, 'budget_up', 'Page Fan', self::FAN[1])['promo']);
         $this->assertNull($this->entry($r, 'off', 'Page None', self::NONE[1])['promo']);
 
         $html = $r->getContent();
-        $this->assertSame(3, substr_count($html, 'walang promo na naka-set')); // Chloe, Faye and (spec 376) Page Fan
+        $this->assertSame(2, substr_count($html, 'walang promo na naka-set')); // Chloe and Faye
         $r->assertDontSee('149 FREE SF'); // Chloe's other item
         $r->assertDontSee('299 FREE SF'); // Patricia's item of today
         $r->assertDontSee('449');
@@ -200,18 +200,38 @@ class AdsDailyOutputItemTest extends AdsDailyOutputTestCase
         $this->assertSame('249 PROMO', $karla());
     }
 
-    /** Spec 376: a campaign's own item takes the price of the latest day (on or before the list's day) it was the main item. */
-    public function test_376_a_campaign_item_takes_the_price_of_its_last_main_item_day(): void
+    /**
+     * Spec 376, owner-approved exception (376e): a campaign's own item that is not the page's main item has no day
+     * price, so its promo is read at its only price among its settings; two or more prices → no promo.
+     */
+    public function test_376_a_non_main_item_with_one_price_shows_its_promo(): void
     {
         $this->seedLive();
         $fan = fn () => $this->entry($this->open(), 'budget_up', 'Page Fan', self::FAN[1])['promo'];
-        $this->assertNull($fan(), 'never the main item: no price');
+        DB::table('page_item_settings')->where('page_name', 'Page Fan')->where('item_name', '1 x FAN')->update(['mode_cod_int' => 249]);
 
-        $this->primary('2026-11-10', 'Page Fan', '1 x FAN', 199.0);
+        // The main item 1 x TUMBLER sells at ₱199; 1 x FAN's only price is ₱249: its promo there.
         $this->assertSame('399', $fan());
+        // A row without a price does not count as a second price.
+        $this->item('Page Fan', '1 x FAN', 'NO PRICE', '2026-11-05', null);
+        $this->assertSame('399', $fan());
+    }
 
-        // Its last main-item day sold at ₱219: no setting at ₱219.
-        $this->primary('2026-11-11', 'Page Fan', '1 x FAN', 219.0);
-        $this->assertNull($fan());
+    public function test_376_a_non_main_item_with_two_prices_shows_no_promo(): void
+    {
+        $this->seedLive();
+        $this->item('Page Fan', '1 x FAN', '499 BUNDLE', '2026-10-01', 499);
+
+        $this->assertNull($this->entry($this->open(), 'budget_up', 'Page Fan', self::FAN[1])['promo']);
+    }
+
+    /** Spec 376: the main item still reads its day price (the exception is only for a non-main item). */
+    public function test_376_the_main_item_with_one_other_price_shows_no_promo(): void
+    {
+        $this->seedLive();
+        // Karla's main item sells at ₱199 that day; her only setting is moved to ₱249: no promo, not the one-price rule.
+        DB::table('page_item_settings')->where('page_name', 'Karla Chavez')->update(['mode_cod_int' => 249]);
+
+        $this->assertNull($this->entry($this->open(), 'on', 'Karla Chavez', self::KARLA[1])['promo']);
     }
 }

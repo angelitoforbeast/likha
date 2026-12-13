@@ -191,9 +191,8 @@ class AdsDailyOutputPageTest extends AdsDailyOutputTestCase
         // on 11-12 (not the 11-13 one).
         $this->assertSame('2 x SIDE MIRROR', $this->list($response, 'new')['Page Mirror'][self::MIRROR[1]]['item']);
         $this->assertSame('99+100(SF)= 199', $this->list($response, 'new')['Page Mirror'][self::MIRROR[1]]['promo']);
-        // "1000-Body Lotion - F" → "1 x BODY LOTION"; spec 376: the page has no main-item day, so no price and no promo.
-        $this->assertSame('1 x BODY LOTION', $this->list($response, 'new')['Page Lotion'][self::LOTION[1]]['item']);
-        $this->assertNull($this->list($response, 'new')['Page Lotion'][self::LOTION[1]]['promo']);
+        // "1000-Body Lotion - F" → "1 x BODY LOTION".
+        $this->assertSame('149 FREE SF', $this->list($response, 'new')['Page Lotion'][self::LOTION[1]]['promo']);
         // TUMBLER matches two items with different promos and the page has no main item: never guessed.
         $this->assertNull($this->list($response, 'off')['Page Tumbler'][self::TUMBLER1[1]]['item']);
         $this->assertNull($this->list($response, 'off')['Page Tumbler'][self::TUMBLER1[1]]['promo']);
