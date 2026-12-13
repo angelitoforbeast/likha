@@ -4443,9 +4443,11 @@ class OwnerPrivateController extends Controller
             // RTS) ay huwag hayaang mag-shadow sa later na totoong RTS. Kapag ganito,
             // mag-back-fill nang tama mula sa earliest na may aktwal na RTS.
             // Spec 376 / 376b: RTS and promo only from settings at the day's EXACT price,
-            // back-fill included (no ±1, no any-price fallback).
+            // back-fill included (no ±1, no any-price fallback). An empty promo row is passed
+            // over like a null-RTS row, as the main view's picker does (promo !== '').
             $all = array_values(array_filter($all, fn ($e) => $codInt !== null && $e['cod'] === $codInt
-                && ($field !== 'rts' || $e['rts'] !== null)));
+                && ($field !== 'rts' || $e['rts'] !== null)
+                && ($field !== 'promo' || ($e['promo'] !== null && $e['promo'] !== ''))));
             if (empty($all)) return ['val' => null, 'eff' => null, 'backfilled' => false];
             $cands = array_values(array_filter($all, fn ($e) => $e['eff'] <= $asOf));
             if (!empty($cands)) {

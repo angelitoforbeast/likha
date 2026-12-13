@@ -132,7 +132,9 @@ class RtsProjection
      * p(edad) ay natutunan mula sa alam noon (learnTable). Walang $asOf = ngayon, kasalukuyang status at naka-save na rate.
      *
      * $price: null = lahat ng presyo; 'latest' = ang mga order lang sa pinakabagong presyo ng page+item (latestPrice(),
-     * hanggang $to); [itemKey => presyo] = ang presyong iyon lang para sa mga key na nakalista, lahat para sa iba. Kapag
+     * hanggang $to); 'latest_complete' (spec 376, /owner/rts-check) = gaya ng 'latest' pero ang presyo ay mula sa
+     * pinakabagong BUONG araw: hindi binibilang ang araw ng $now (bahagya pa), maliban kung iyon lang ang araw ng key;
+     * [itemKey => presyo] = ang presyong iyon lang para sa mga key na nakalista, lahat para sa iba. Kapag
      * sinala, kasama ang mga order na buong multiple ng presyo (2×, 3× = ilang piraso), at may "price" (buong piso, o
      * null) ang row.
      */
@@ -214,8 +216,8 @@ class RtsProjection
                 $rows[$key] = $labels[$key] + self::sumCounts($byPrice);
                 continue;
             }
-            $pick = $price === 'latest'
-                ? (isset($daily[$key]) ? self::latestPrice($daily[$key], $lastAt[$key]) : null)
+            $pick = ($price === 'latest' || $price === 'latest_complete')
+                ? (isset($daily[$key]) ? self::latestPrice($price === 'latest_complete' ? self::completeDays($daily[$key], $now) : $daily[$key], $lastAt[$key]) : null)
                 : (array_key_exists($key, $price) ? $price[$key] : false);
             if ($pick === false) {
                 // Walang naitalang presyo para sa key na ito (hal. day row bago nagkaroon ng presyo): lahat, gaya noon.
@@ -375,6 +377,17 @@ class RtsProjection
         usort($cands, fn ($a, $b) => $lastAt[$b] <=> $lastAt[$a]);
 
         return (int) $cands[0];
+    }
+
+    /**
+     * Spec 376: the days of $daily before $now's day (today is still partial: a morning of 2-piece orders must not
+     * decide the price). Only today's orders: today, as there is no earlier day to read.
+     */
+    private static function completeDays(array $daily, Carbon $now): array
+    {
+        $done = array_filter($daily, fn ($day) => (string) $day < $now->toDateString(), ARRAY_FILTER_USE_KEY);
+
+        return $done ?: $daily;
     }
 
     /** Bilang ng mga order sa presyong iyon at sa mga buong multiple nito (2×, 3×: ilang piraso sa isang order). */
