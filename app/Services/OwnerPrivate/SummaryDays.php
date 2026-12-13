@@ -62,6 +62,8 @@ class SummaryDays
     /** Spec 368j: held by the one load that renews for a change in the number of companies (followCompanies()). */
     private const RENEWING = 'owner_private:days:renewing';
     private const RENEWING_SECONDS = 60;
+    /** Spec 368k review: days read before a roster run when the day before it has no current entry. */
+    private const ROSTER_LOOKBACK = 7;
     // A failure of these leaves their columns empty instead of failing the page, as before spec 326.
     private const BEST_EFFORT = ['jnt', 'projection'];
 
@@ -137,7 +139,8 @@ class SummaryDays
             return false;
         }
 
-        return self::touchAll(self::PARTS);
+        // Spec 368k review: the roster is kept only with two or more companies; back to one, its key is not written.
+        return self::touchAll(Company::single() ? array_values(array_diff(self::PARTS, ['roster'])) : self::PARTS);
     }
 
     /**
@@ -326,26 +329,43 @@ class SummaryDays
 
     // ── The parts (the queries of itemSummary before spec 326, per day) ──
 
+    /** Spec 368k review: roster row objects built in this process (the per-request cost test reads it). */
+    public static int $rosterRowsBuilt = 0;
+
+    /** Spec 368k: one roster part row of $day as daily_page_primary_item's row (an object with its column names). */
+    public static function rosterRow(string $day, array $row): object
+    {
+        self::$rosterRowsBuilt++;
+        [$label, $pk, $item, $itemKey, $orders, $all, $cod, $second, $secondOrders, $tie] = $row;
+
+        return (object) ['ts_date' => $day, 'page_label' => $label, 'page_key' => $pk, 'primary_item' => $item,
+            'primary_item_key' => $itemKey, 'primary_orders' => $orders, 'total_orders_all' => $all, 'primary_mode_cod' => $cod,
+            'second_item' => $second, 'second_orders' => $secondOrders, 'is_tie' => $tie];
+    }
+
     /**
      * Spec 368k: the view's own roster of a run of days: its orders (OrderPages::scope, by order id) read as the stored
      * table's recompute reads (DailyPrimaryItemService::sliceRows) and resolved by its resolver. The tie rule's previous
-     * day is the view's own pick: inside the run the pick made here, for the day before the run its kept entry (any age),
-     * else that day resolved here too. Each row: [page_label, page_key, primary_item, primary_item_key, primary_orders,
+     * day is the view's own pick: inside the run the pick made here, for the day before the run its kept entry when its
+     * token is current, else the picks of the ROSTER_LOOKBACK days before the run, resolved here. Each row: [page_label, page_key, primary_item, primary_item_key, primary_orders,
      * total_orders_all, primary_mode_cod, second_item, second_orders, is_tie] (rosterRows() names them).
      */
     private function roster(array $run): array
     {
         $view = $this->view();
         $before = self::dayBefore($run[0]);
-        $rows = DailyPrimaryItemService::sliceRows(['range' => [$before, $run[count($run) - 1]]],
-            fn ($query, string $pageColumn) => OrderPages::scope($query, $pageColumn, $view));
-        $slice = DailyPrimaryItemService::slices($rows, new ItemAliasResolver());
-        $kept = [];
+        // The day before the run: its kept entry when it is current (its token), else the days before the run are read
+        // too, back to ROSTER_LOOKBACK days, and resolved oldest first (a day without a tie needs no earlier pick).
+        $kept = null;
         $entry = Cache::get(self::entryKey('roster', $before, $this->view));
-        if (is_array($entry) && is_array($entry['rows'] ?? null)) {
-            unset($slice[$before]);
+        if (is_array($entry) && is_array($entry['rows'] ?? null) && ($entry['t'] ?? null) === $this->tokens(['roster' => [$before]])['roster'][$before]) {
+            $kept = [];
             foreach ($entry['rows'] as $r) $kept[(string) $r[1]] = (string) $r[3];
         }
+        $from = $kept !== null ? $run[0] : date('Y-m-d', strtotime($run[0] . ' -' . self::ROSTER_LOOKBACK . ' days'));
+        $rows = DailyPrimaryItemService::sliceRows(['range' => [$from, $run[count($run) - 1]]],
+            fn ($query, string $pageColumn) => OrderPages::scope($query, $pageColumn, $view));
+        $slice = DailyPrimaryItemService::slices($rows, new ItemAliasResolver());
         $resolved = DailyPrimaryItemService::resolveSlices($slice, fn (string $prevD, string $pk, array $picked) => $picked[$prevD][$pk]
             ?? ($prevD === $before ? ($kept[$pk] ?? null) : null));
 
@@ -369,11 +389,7 @@ class SummaryDays
     {
         $out = [];
         foreach ($byDay as $d => $rows) {
-            foreach ($rows as [$label, $pk, $item, $itemKey, $orders, $all, $cod, $second, $secondOrders, $tie]) {
-                $out[] = (object) ['ts_date' => (string) $d, 'page_label' => $label, 'page_key' => $pk, 'primary_item' => $item,
-                    'primary_item_key' => $itemKey, 'primary_orders' => $orders, 'total_orders_all' => $all, 'primary_mode_cod' => $cod,
-                    'second_item' => $second, 'second_orders' => $secondOrders, 'is_tie' => $tie];
-            }
+            foreach ($rows as $row) $out[] = self::rosterRow((string) $d, $row);
         }
         usort($out, fn ($a, $b) => [$a->page_label, $a->ts_date] <=> [$b->page_label, $b->ts_date]);
 
