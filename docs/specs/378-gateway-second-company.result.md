@@ -15,7 +15,7 @@ Rounds:
   the webhooks.
 - **4. The Botcake chat-block repoint.** A command points each Likha page's "Chat to site" card at incepxion.pro and
   keeps each page's On/Off.
-- **5. The reviewer's fixes at `8bb637a2`.** Adopt refuses any name of another company, both commands touch only this
+- **5. The reviewer's fixes at `8bb637a2`.** Adopt and the values import refuse any name of another company, both commands touch only this
   app's pages and stop on a 429 or a published-flag change, the site read actor list is per company, and
   `company:check` fails on a shared site secret.
 
@@ -186,6 +186,20 @@ address. No code change was needed. See the ops note below for the one-address m
   - Any other company reads only its own row. No row means its reads are off (404 `not_enabled`), never another
     company's list. A malformed row makes only that company's reads 503 `unavailable`.
 - One company: the same row and the same query at step 3, as before.
+- Confirmed by the reviewer: no fallback. A company without its own row has its signed reads off.
+
+**5. The values import of a new page** (`app/Services/Chatbot/PageTransfers.php:76-92` `companyTag()`, used by adopt
+`:112` and the values import `:311`)
+- The values import (`POST .../import?part=values`, the first step of a transfer) creates a page by name for an
+  unknown page id. It had only the page-id clash check. It now uses the same rule as adopt, which moved into
+  `companyTag()`:
+  - a name tagged to another company: 409 `name_taken`, nothing written;
+  - an untagged name that already has rows: 409;
+  - a name with no rows: tagged with the signer, in the same transaction as the values.
+- The tag matters for the transfer itself: values come before adopt (spec 164). Without it, a new page moved to Likha
+  was untagged after its values import, so the adopt that follows was refused (404 `unknown_page` in the controller,
+  then 409 under the round 5 adopt rule).
+- One company: unchanged, nothing read.
 
 **Minors**
 - `company:check` (`app/Console/Commands/CompanyCheck.php`): with two or more active companies, each linked gateway's
@@ -243,6 +257,10 @@ All of them are in `tests/Feature/Company/378/`.
   - `SiteReadSecondCompanyTest`, 1: Likha's own row allows only its actors, Incepxion's plain row only its own;
     without its row Likha's reads are off; a malformed Likha row affects only Likha.
   - `CompanyCheckSecretsTest`, 1 of 2: a shared site secret (Incepxion's incepxionbot = Likha's forbeast) fails.
+  - `AdoptAndValuesSecondCompanyTest`, 3 (the values import): another company's name is 409 with nothing written; an
+    untagged name with rows is 409; a new page moved to Likha is tagged by its values import and the adopt then passes.
+  - `AdoptOneCompanyTest`, 1 more that passes before and after: a one-company values import reads and writes no
+    company row.
 
 ### Existing tests changed (two-company cases only; the one-company tests are unchanged)
 
@@ -255,7 +273,16 @@ All of them are in `tests/Feature/Company/378/`.
 
 ### Runs
 
-**Round 5 at `76cef6b7` (final code)**
+**Round 5 with the values fix, at `8ae2b9c1` (final code)**
+- `tests/Feature/Company` (the whole folder): 915 tests OK, 1 skipped.
+- Full suite (`likha-prun.sh`, 12 jobs): 10160 tests, 8 failures, 0 errors, 28 skipped.
+  - 3 are the known base failures: ExampleTest, ItemTableFitScriptTest, SharedPagesBasePinTest `/owner/private`.
+  - 5 fail under parallel load only, and each file passes on its own:
+    - `Company/368c/S4/AdPagesUploadTest` (2; 16 OK alone, and it passed in the Company folder run);
+    - `Jnt/JntLabelsAheadTest` (2; 20 OK);
+    - `Chatblast/SequencePoolThroughputTest` (1; 18 OK).
+
+**Round 5 at `76cef6b7` (before the values fix)**
 - `tests/Feature/Company` (the whole folder): 911 tests OK, 1 skipped.
 - Full suite (`likha-prun.sh`, 12 jobs): 10156 tests, 13 failures, 0 errors, 28 skipped.
   - 3 are the known base failures: ExampleTest, ItemTableFitScriptTest, SharedPagesBasePinTest `/owner/private`.
@@ -341,7 +368,3 @@ All of them are in `tests/Feature/Company/378/`.
   captured request (any path, the same company's secret) can be replayed within the 5-minute skew. The site reads
   (`SiteReadGuard`) already sign the method, path, query and actor and keep a one-time nonce; the page calls could do
   the same. This was there before 378 and needs a Forbeast change too.
-- **Found in round 5, not changed:** `PageTransfers` values (`:290-296`) creates a page by name for an unknown page id
-  with only the page-id clash check, the same check adopt had. With two companies, a Likha-signed values call naming an
-  untagged page, or a page of another company that has no Botcake page id, writes values onto it. The adopt rule could
-  be applied there too; that needs a go.
