@@ -30,6 +30,8 @@ use Illuminate\Support\Facades\Schema;
  * Spec 368d item 1 (D12): the owner (a CEO of the server's own company, CompanyNoOwner::isOwner) sees and resets every
  * user; a CEO of another company sees and resets only their own company's users (404 for any other user). With one
  * company every CEO is the owner: the SQL is today's.
+ * Spec 368l (iii), "sariling company lang": the list shows only the signed-in CEO's own company's users, the owner too;
+ * the reset is not changed.
  */
 class OwnerUsersController extends Controller
 {
@@ -41,8 +43,9 @@ class OwnerUsersController extends Controller
     }
 
     /**
-     * Spec 368d item 1: null for the owner (sees every user), else the signed-in CEO's company (sees only its users). With
-     * one company nothing is read: every CEO is the owner.
+     * Spec 368d item 1: the password reset: null for the owner (resets any user), else the signed-in CEO's company (only
+     * its users). With one company nothing is read: every CEO is the owner. Spec 368l (iii): the list no longer uses it
+     * (ViewerRows); the reset is not changed.
      */
     private function ownCompany(): ?string
     {
@@ -86,12 +89,10 @@ class OwnerUsersController extends Controller
             $query->addSelect(DB::raw('NULL as created_by_email'), DB::raw('NULL as created_by_name'));
         }
 
-        // Spec 368d item 1: another company's CEO lists only their company's users (each of them has a company row).
-        $co = $this->ownCompany();
-        if ($co !== null) {
-            $ids = Company::users($co);
-            $ids === [] ? $query->whereRaw('1 = 0') : $query->whereIn('u.id', $ids);
-        }
+        // Spec 368d item 1, 368l (iii) "sariling company lang": every CEO, the owner too, lists only their own company's
+        // users, scoped as ViewerRows scopes (the server's company: every user without another company's row). One
+        // company: no clause.
+        \App\Support\ViewerRows::scope($query, ['u.id'], Auth::user());
 
         $rows = $query
             ->orderBy('ep.role')
@@ -107,15 +108,10 @@ class OwnerUsersController extends Controller
             $row->password_unreadable = $stored !== null && $stored !== '' && $row->password_plain === null;
         }
 
-        // The owner sees which company each user is in, once the server has more than one (one company: as today).
-        $showCompany = $co === null && !Company::single();
-        if ($showCompany) {
-            foreach ($rows as $row) $row->company = Company::ofUser((int) $row->id);
-        }
-
+        // Spec 368l (iii): every row is the viewer's company, so the company column is not shown.
         return view('owner.users', [
             'users' => $rows,
-            'showCompany' => $showCompany,
+            'showCompany' => false,
         ]);
     }
 

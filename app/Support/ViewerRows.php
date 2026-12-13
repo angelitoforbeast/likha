@@ -4,24 +4,28 @@ namespace App\Support;
 
 /**
  * Spec 368e slice E2 (D12): rows kept by the company of the people on them (a task's owner and creator, a checklist task's
- * creator and assignees, a playbook problem's creator), seen by a viewer. The owner (CompanyNoOwner::isOwner) sees every
- * row; anyone else sees a row when one of its people is a user of their company. A row with no person at all is the
+ * creator and assignees, a playbook problem's creator), seen by a viewer: a row when one of its people is a user of the
+ * viewer's company (spec 368l, "sariling company lang": the owner too, who sees the server's company). A row with no person at all is the
  * server's own company's (as UserCompanies counts a row without a user). With one company on the server
  * (Company::single()) nothing is read and no clause is added, as UserCompanies::forViewer.
  */
 final class ViewerRows
 {
-    /** Null when $viewer sees every row (one company, or the owner); else the viewer's company. */
+    /**
+     * Null when $viewer sees every row (one company on the server: nothing read, no clause); else the viewer's company
+     * (spec 368l: the owner too). The one place these screens decide what a viewer sees: a later narrowing (by role or
+     * team) belongs here.
+     */
     public static function companyOf(mixed $viewer): ?string
     {
-        if (Company::single() || CompanyNoOwner::isOwner($viewer)) return null;
+        if (Company::single()) return null;
 
         return Company::ofUser($viewer);
     }
 
     /**
      * Keeps the rows of $query that $viewer sees: a user id in one of $columns, or (Eloquent) a user of $relation (a
-     * relation to users), is a user of the viewer's company. One company or the owner: $query as it is.
+     * relation to users), is a user of the viewer's company. One company: $query as it is.
      *
      * @param array<int, string> $columns columns holding a user id
      */
@@ -72,7 +76,7 @@ final class ViewerRows
 
     /**
      * True when $viewer sees a row whose people are $userIds (a list, or a callable returning it, called only when a check
-     * is needed: one company and the owner read nothing). Same rule as scope().
+     * is needed: one company reads nothing). Same rule as scope().
      *
      * @param iterable<mixed>|callable $userIds
      */

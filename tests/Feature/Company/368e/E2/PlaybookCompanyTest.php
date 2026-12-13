@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Spec 368e E2.3 (review proof PlaybookRolesCrossCompanyTest, playbook part): /playbook had no company check. A problem
- * now belongs to the company of the one who wrote it: the owner sees every company's; anyone else only their own, and
+ * now belongs to the company of the one who wrote it: everyone, the owner too (spec 368l), sees only their own, and
  * another company's problem is 404 and unchanged.
  */
 class PlaybookCompanyTest extends SliceE2TestCase
@@ -61,13 +61,16 @@ class PlaybookCompanyTest extends SliceE2TestCase
         $this->assertNull(PlaybookProblem::find($p->id));
     }
 
-    public function test_owner_sees_every_company_problem(): void
+    /** Spec 368l (iii), "sariling company lang": the owner sees only his own company's problems. */
+    public function test_owner_sees_only_his_own_company_problems(): void
     {
         $i = $this->person('incepxion', 'CEO');
         $p = $this->problem($i, 'Incepxion problem for the owner');
+        $own = $this->problem($this->person('likha', 'Marketing'), 'Likha problem for the owner');
 
         $this->signIn('likha');
-        $this->get('/playbook')->assertOk()->assertSee('Incepxion problem for the owner');
-        $this->get('/playbook/' . $p->id)->assertOk();
+        $this->get('/playbook')->assertOk()->assertDontSee('Incepxion problem for the owner')->assertSee('Likha problem for the owner');
+        $this->get('/playbook/' . $p->id)->assertNotFound();
+        $this->get('/playbook/' . $own->id)->assertOk();
     }
 }
