@@ -87,8 +87,18 @@ class PageTransfers
             $page = ForbeastSite::squash($name);
         }
         $source = $mode === 'take' ? 'taken by ' . ($actor ?? 'Forbeast (transfer ' . $transferId . ')') : $this->from($transferId, $name);
+        // Spec 378: a page without a company row is tagged with the company that signed the adopt (the call runs as it,
+        // GatewaySiteController), the same company row as + Page (ChatbotController::addPage). One company: nothing new.
+        // A name whose row says another company is never written as this one.
+        $tag = null;
+        if (!(\App\Support\Company::single() && \App\Support\Company::isDefault())) {
+            $own = \App\Support\Company::tagOf($page);
+            if ($own !== null && $own !== \App\Support\Company::current() && !\App\Support\Company::sharedChannel($page, \App\Support\Company::current())) return self::error(409, 'name_taken', 'Another page here already uses this name.');
+            $tag = $own === null ? \App\Support\Company::current() : null;
+        }
 
-        DB::transaction(function () use ($page, $metaPageId, $token, $mode, $source, $transferId, $gateway) {
+        DB::transaction(function () use ($page, $metaPageId, $token, $mode, $source, $transferId, $gateway, $tag) {
+            if ($tag !== null) $this->settings->set($page, \App\Support\Company::PROVIDER, \App\Support\Company::KEY, $tag, false, null, true, $source);
             $this->settings->set($page, 'botcake', 'page_id', $metaPageId, false, null, true, $source);
             $this->settings->set($page, ChatbotFields::PROVIDER, 'provider', ChatbotProvider::GATEWAY, false, null, true, $source);
             $this->settings->set($page, $gateway, 'token', $token, true, null, true, $source);

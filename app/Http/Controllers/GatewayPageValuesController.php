@@ -10,6 +10,7 @@ use App\Services\Chatbot\Gateways;
 use App\Services\Chatbot\PageValues;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -41,6 +42,23 @@ class GatewayPageValuesController extends Controller
 
     public function __construct(private PageSettings $settings, private PageValues $values, private FlowFields $flowFields, private ChatbotFields $fields)
     {
+    }
+
+    /**
+     * Spec 378: with two or more active companies every action (the signature check included) runs as the company of the
+     * page it names (the route's page id, or ?page= for a flow code). A page of no company or of an inactive company runs
+     * as before. One company: the action as before, nothing read here. Laravel's ControllerDispatcher calls this.
+     */
+    public function callAction(string $method, array $parameters): mixed
+    {
+        $run = fn () => $this->{$method}(...array_values($parameters));
+        if (!Company::several()) return $run();
+        $request = app('request');
+        $id = $method === 'flowCode' ? $request->query('page') : $request->route('metaPageId');
+        $page = $this->page(is_string($id) ? $id : '');
+        $co = $page === null ? null : Company::ofPage($page);
+
+        return $co !== null && Company::isActive($co) ? Company::as($co, $run) : $run();
     }
 
     public function show(Request $request, string $metaPageId): JsonResponse
