@@ -157,9 +157,11 @@ class MetaAdsSyncTest extends MetaAdsTestCase
         // Spec 374: an app-level limit is not asked again (it kept the app at the limit): one call, no wait.
         Sleep::assertNeverSlept();
         $this->assertSame(1, count(array_filter($this->graphCalls, fn ($p) => $p === 'act_111/insights')));
-        $this->assertSame(['b1'], array_column($this->reportRows(), 'ad_id'));
+        // Spec 374: the app-level limit also pauses the app's calls for 5 minutes, so Ben's account is not asked in this run.
+        $this->assertNotContains('act_222/insights', $this->graphCalls);
+        $this->assertSame([], $this->reportRows());
         $log = DB::table('upload_logs')->where('type', 'ads_manager_api')->first();
-        $this->assertSame(['partial', 'act_111: rate limited, skipped'], [$log->status, $log->error_message]);
+        $this->assertSame(['partial', "act_111: rate limited, skipped\nact_222: rate limited, skipped"], [$log->status, $log->error_message]);
         $this->assertSame('ok', app(Connections::class)->get($ana->id)['status']);
     }
 

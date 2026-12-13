@@ -333,7 +333,6 @@ class AdPageLookupTest extends MetaAdsTestCase
     {
         return [
             'expired token 190' => [['error' => ['message' => 'Session has expired', 'code' => 190]], 400],
-            'rate limit 17'     => [['error' => ['message' => 'User request limit reached', 'code' => 17]], 400],
             'transient 2'       => [['error' => ['message' => 'Service temporarily unavailable', 'code' => 2, 'is_transient' => true]], 500],
             'server 500'        => [[], 500],
         ];
@@ -357,6 +356,27 @@ class AdPageLookupTest extends MetaAdsTestCase
         $this->assertSame(AdPages::NOT_ASKED . ': 1 ad, 2 rows (saved under: ' . AdPages::NO_PAGE_ID_NAME . ')', $log->error_message);
         $this->assertStringNotContainsString(AdPages::NO_PAGE_ID, (string) $log->error_message);
         $this->assertCount(1, $this->lookups, 'a failed ad is not asked again in the same run');
+    }
+
+    /**
+     * Spec 374: a rate limit (17) on the lookup no longer only fails the lookup: it pauses the app's Graph calls for 5
+     * minutes, so the rest of the run is not asked and the run is partial. The rows already read are saved.
+     */
+    public function test_374_a_rate_limit_on_the_lookup_pauses_the_rest_of_the_run(): void
+    {
+        Sync::setAccounts(['111']);
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->fake(['111' => [self::insight('111', '1001', self::DAY, 10), self::insight('111', '1007', self::DAY, 20)]],
+            ['111' => [self::adDetail('1001')]], [], [['error' => ['message' => 'User request limit reached', 'code' => 17]], 400]);
+
+        $log = $this->sync('2026-12-09', self::DAY);
+
+        $this->assertSame('partial', $log->status);
+        $this->assertSame(2, DB::table('ads_manager_reports')->count(), 'the rows read before the pause are saved');
+        $this->assertStringContainsString('act_111: ', (string) $log->error_message);
+        $this->assertStringContainsString('rate limited, skipped', (string) $log->error_message);
+        $this->assertStringNotContainsString(AdPages::NO_PAGE_ID, (string) $log->error_message);
+        $this->assertCount(1, $this->lookups);
     }
 
     public function test_review_m1_an_ad_not_asked_is_counted_apart_in_the_fill_command(): void

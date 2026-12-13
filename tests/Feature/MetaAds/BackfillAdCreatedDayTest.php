@@ -177,6 +177,7 @@ class BackfillAdCreatedDayTest extends MetaAdsTestCase
 
         $this->failOn = [];
         $this->asked = [];
+        $this->travel(6)->minutes(); // spec 374: the rate limit (17) paused the app's Graph calls for 5 minutes
         [$code2] = $this->run352(['--write' => true, '--pause' => 0, '--after' => $lastId]);
 
         $this->assertSame(0, $code2);

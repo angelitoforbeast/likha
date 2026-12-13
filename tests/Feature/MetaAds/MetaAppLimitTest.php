@@ -158,6 +158,7 @@ class MetaAppLimitTest extends MetaAdsTestCase
         Sleep::assertNeverSlept();
 
         // Unchanged: an ad-account limit (80004) still waits and asks again, and a transient error is retried on a retrying() copy.
+        Carbon::setTestNow(Carbon::parse(self::DATE . ' 13:40', 'Asia/Manila')); // after the 5-minute pause the limit started
         $this->graphCalls = [];
         $this->fakeAnswers([self::error(80004, 'too many calls to this ad account'), 400], [['data' => []]]);
         $this->assertSame(['data' => []], $this->graph()->get('act_111/insights', [], self::TOKEN_ANA));
@@ -187,6 +188,50 @@ class MetaAppLimitTest extends MetaAdsTestCase
         Carbon::setTestNow(Carbon::parse(self::DATE . ' 13:39:11', 'Asia/Manila'));
         $this->assertSame(['data' => []], $this->graph()->get('act_111/insights', [], self::TOKEN_ANA));
         $this->assertCount(2, $this->graphCalls);
+    }
+
+    #[DataProvider('appLimits')]
+    public function test_374_2_an_app_level_error_without_a_usage_header_pauses_the_app_for_5_minutes(int $code): void
+    {
+        // No usage header at all: the error code alone starts the pause.
+        $this->fakeAnswers([self::error($code, 'Application request limit reached'), 400], [['data' => []]]);
+
+        try {
+            $this->graph()->get('act_111/insights', [], self::TOKEN_ANA);
+            $this->fail('the limit is thrown');
+        } catch (GraphException $e) {
+            $this->assertSame($code, $e->graphCode);
+        }
+
+        // Another token of the same app is refused without a call: the pause is per app.
+        try {
+            $this->graph()->get('act_222/insights', [], self::TOKEN_BEN);
+            $this->fail('refused while paused');
+        } catch (GraphException $e) {
+            $this->assertTrue($e->rateLimited());
+            $this->assertStringContainsString('calls paused until 1:39 PM', $e->getMessage());
+        }
+        $this->assertCount(1, $this->graphCalls);
+
+        Carbon::setTestNow(Carbon::parse(self::DATE . ' 13:39:11', 'Asia/Manila'));
+        $this->assertSame(['data' => []], $this->graph()->get('act_222/insights', [], self::TOKEN_BEN));
+        $this->assertCount(2, $this->graphCalls);
+    }
+
+    public function test_374_2_a_per_ad_account_limit_does_not_pause_the_app(): void
+    {
+        // 80004 on one ad account, its retries included, then another account is asked at once.
+        $this->fakeAnswers(...array_merge(array_fill(0, Graph::TRIES, [self::error(80004, 'There have been too many calls to this ad-account'), 400]), [[['data' => []]]]));
+
+        try {
+            $this->graph()->get('act_111/insights', [], self::TOKEN_ANA);
+            $this->fail('the limit is thrown after its retries');
+        } catch (GraphException $e) {
+            $this->assertSame(80004, $e->graphCode);
+        }
+        $this->assertNull(Graph::pausedUntil(), 'one ad account at its limit does not pause the app');
+        $this->assertSame(['data' => []], $this->graph()->get('act_222/insights', [], self::TOKEN_ANA));
+        $this->assertCount(Graph::TRIES + 1, $this->graphCalls);
     }
 
     // ---- Item 3: Sync now guard ----

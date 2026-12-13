@@ -165,6 +165,7 @@ class MetaAdsHourlyTest extends MetaAdsTestCase
         $before = $this->stored();
 
         foreach ([17, 368] as $code) {
+            $this->travel(6)->minutes(); // spec 374: the 17 pauses the app's Graph calls for 5 minutes
             $this->calls = [];
             $this->graph(['111' => $code, '222' => []]);
             Artisan::call('meta-ads:hourly', ['--date' => self::DAY, '--pause' => 0]);
