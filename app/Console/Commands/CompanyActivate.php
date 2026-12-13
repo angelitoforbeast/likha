@@ -53,8 +53,7 @@ class CompanyActivate extends Command
             // Spec 368i review (Q6): the /owner/private day entries kept with one company hold every order under the server
             // company's key; with a second company that key is the server company's own view. A new generation for every
             // part, so no entry kept before is served again (each day is read again on its next open or warm).
-            SummaryDays::touchAll(SummaryDays::PARTS);
-            $this->line('The /owner/private day entries were renewed (read again on the next open or warm).');
+            $this->renewed(SummaryDays::renewForCompanies());
         }
         $this->info($co . (Company::isActive($co) ? ' is active' : ' is inactive') . ' on this server. Active: ' . implode(', ', Company::active()) . '.');
         if (!config('company.rows')) {
@@ -62,6 +61,16 @@ class CompanyActivate extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /** Spec 368j: whether the /owner/private day entries were renewed; a warning when the cache could not be written. */
+    private function renewed(bool $ok): void
+    {
+        if ($ok) {
+            $this->line('The /owner/private day entries were renewed (read again on the next open or warm).');
+        } else {
+            $this->warn('The /owner/private day entries could not be renewed (the cache could not be written). Once the cache works, open the screens with ?refresh=1.');
+        }
     }
 
     /** @param array{pages: list<string>, users: array<int, string>, page_count: int, user_count: int, order_count: int, order_pages: list<string>, order_page_count: int} $missing */
