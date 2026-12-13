@@ -4,6 +4,8 @@ namespace Tests\Feature\MetaAds;
 
 use App\Models\UploadLog;
 use App\Services\MetaAds\AdPages;
+use App\Services\MetaAds\Connections;
+use App\Services\MetaAds\Graph;
 use App\Services\MetaAds\Sync;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request;
@@ -11,6 +13,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Company\C368b\TwoCompanies;
 
@@ -46,24 +49,56 @@ class AdPageLookupTest extends MetaAdsTestCase
         $this->travelTo(\Carbon\Carbon::parse('2026-12-13 10:00', 'Asia/Manila'));
     }
 
+    /** @var int requests that still used the `?ids=` lookup (spec 373b: Meta v26+ refuses it) */
+    private int $idsRequests = 0;
+
+    /** @var list<array{method: string, form: array}> every page-lookup request, as sent */
+    private array $lookupRequests = [];
+
+    /** @var list<string|null> the `fields` of every batch sub-request */
+    private array $batchFields = [];
+
     /**
      * The fake Graph: $insights / $ads per account (the ads list answers only the ads given, as Meta leaves archived
-     * ads out), and the page lookup (`?ids=`) answers $pages (ad id => page id); an ad not in $pages has no page.
+     * ads out), and the page lookup answers $pages (ad id => page id); an ad not in $pages has no page.
+     * Spec 373b: the lookup is a batch POST to the Graph root (`batch=[{method, relative_url: "<ad>?fields=..."}]`),
+     * recorded in $lookups as before (the ad ids joined by commas, and the token). The old `?ids=` lookup is refused
+     * with error 100, as Meta v26+ refuses it. $lookupError answers the whole batch call; $subError(ad, token) may
+     * answer one sub-request with [error, http code].
      */
-    private function fake(array $insights, array $ads, array $pages, ?array $lookupError = null): void
+    private function fake(array $insights, array $ads, array $pages, ?array $lookupError = null, ?\Closure $subError = null): void
     {
-        Http::fake(function (Request $req) use ($insights, $ads, $pages, $lookupError) {
+        Http::fake(function (Request $req) use ($insights, $ads, $pages, $lookupError, $subError) {
             $path = trim(preg_replace('#^/v25\.0#', '', (string) parse_url($req->url(), PHP_URL_PATH)), '/');
             parse_str((string) parse_url($req->url(), PHP_URL_QUERY), $q);
             $token = trim(str_replace('Bearer', '', $req->header('Authorization')[0] ?? ''));
             if (preg_match('#^act_(\d+)/insights$#', $path, $m)) return Http::response(['data' => $insights[$m[1]] ?? []]);
             if (preg_match('#^act_(\d+)/ads$#', $path, $m)) return Http::response(['data' => $ads[$m[1]] ?? []]);
             if ($path === '' && isset($q['ids'])) {
-                $this->lookups[] = ['ids' => $q['ids'], 'token' => $token];
+                $this->idsRequests++;
+                $this->lookupRequests[] = ['method' => $req->method(), 'form' => $q];
+
+                return Http::response(['error' => ['message' => 'The ids query parameter is deprecated in v26.0+.', 'type' => 'OAuthException', 'code' => 100]], 400);
+            }
+            if ($path === '' && $req->method() === 'POST' && isset($req->data()['batch'])) {
+                $this->lookupRequests[] = ['method' => 'POST', 'form' => $req->data()];
+                $ids = [];
+                foreach ((array) json_decode((string) $req->data()['batch'], true) as $call) {
+                    $u = parse_url((string) ($call['relative_url'] ?? ''));
+                    parse_str((string) ($u['query'] ?? ''), $cq);
+                    $ids[] = (string) ($u['path'] ?? '');
+                    $this->batchFields[] = $cq['fields'] ?? null;
+                }
+                $this->lookups[] = ['ids' => implode(',', $ids), 'token' => $token];
                 if ($lookupError !== null) return Http::response($lookupError[0], $lookupError[1]);
                 $out = [];
-                foreach (explode(',', $q['ids']) as $id) {
-                    $out[$id] = ['id' => $id] + (isset($pages[$id]) ? ['creative' => ['id' => 'cr' . $id, 'actor_id' => $pages[$id]]] : ['creative' => ['id' => 'cr' . $id]]);
+                foreach ($ids as $id) {
+                    if ($subError !== null && ($err = $subError($id, $token)) !== null) {
+                        $out[] = ['code' => $err[1], 'body' => json_encode(['error' => $err[0]])];
+                        continue;
+                    }
+                    $out[] = ['code' => 200, 'body' => json_encode(['id' => $id] + (isset($pages[$id])
+                        ? ['creative' => ['id' => 'cr' . $id, 'actor_id' => $pages[$id]]] : ['creative' => ['id' => 'cr' . $id]]))];
                 }
 
                 return Http::response($out);
@@ -373,5 +408,136 @@ class AdPageLookupTest extends MetaAdsTestCase
         $this->assertSame([['ids' => '1007', 'token' => self::TOKEN_ANA], ['ids' => '2007', 'token' => self::TOKEN_BEN]], $this->lookups);
         $rows = DB::table('ads_manager_reports')->orderBy('ad_id')->get(['ad_id', 'page_id', 'page_name', 'host_scope'])->map(fn ($r) => array_values((array) $r))->all();
         $this->assertSame([['1007', 'p1', 'Page P1', null], ['2007', 'p2', 'Page I1', 'incepxion']], $rows);
+    }
+
+    private function lookup(): AdPages
+    {
+        return new AdPages(app(Graph::class), app(Connections::class));
+    }
+
+    public function test_373b_the_lookup_never_sends_ids_and_reads_the_pages_from_one_batch_call(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        // 1009 already has its page id: it is never asked.
+        DB::table('ad_catalog')->insert(['ad_id' => '1009', 'page_id' => 'p1', 'account_id' => null, 'first_started' => '2026-12-01',
+            'created_at' => now(), 'updated_at' => now()]);
+        $this->report(self::DAY, '1007', null, 'A');
+        $this->report(self::DAY, '1008', null, 'B');
+        $this->report(self::DAY, '1009', null, 'C');
+        $this->fake([], [], ['1007' => 'p1', '1008' => 'p1']);
+
+        $this->assertSame(0, Artisan::call('ads:fill-page-ids'));
+        $out = Artisan::output();
+
+        $this->assertSame(0, $this->idsRequests, 'the ids parameter is refused by Meta v26+: never sent');
+        $this->assertStringContainsString('page p1 (Page P1): 3 rows', $out);
+        $this->assertStringNotContainsString(AdPages::NOT_ASKED, $out);
+        $this->assertSame([['ids' => '1007,1008', 'token' => self::TOKEN_ANA]], $this->lookups, 'one batch call; the stored ad is not asked');
+        $this->assertSame([AdPages::API_FIELDS, AdPages::API_FIELDS], $this->batchFields);
+        $this->assertSame('POST', $this->lookupRequests[0]['method']);
+        $this->assertArrayNotHasKey('ids', $this->lookupRequests[0]['form']);
+        $this->assertSame([['method' => 'GET', 'relative_url' => '1007?fields=' . rawurlencode(AdPages::API_FIELDS)],
+            ['method' => 'GET', 'relative_url' => '1008?fields=' . rawurlencode(AdPages::API_FIELDS)]],
+            json_decode($this->lookupRequests[0]['form']['batch'], true));
+        $this->assertStringNotContainsString(self::TOKEN_ANA, json_encode($this->lookupRequests), 'the token is in the header only');
+    }
+
+    public function test_373b_one_failed_sub_response_marks_only_its_ad(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->fake([], [], ['1007' => 'p1', '1008' => 'p1'], null, fn (string $ad) => $ad === '1008'
+            ? [['message' => 'Unsupported get request. Object with ID 1008 does not exist', 'type' => 'GraphMethodException', 'code' => 100, 'error_subcode' => 33], 400]
+            : null);
+        $p = $this->lookup();
+
+        $this->assertSame(['1007' => 'p1'], $p->pageIds(['1007', '1008']), '1008 failed: unknown, not "no page"');
+        $this->assertSame(['1008' => 100], $p->failures());
+        $this->assertSame(['code' => 100, 'class' => 'invalid parameter'], $p->lastError());
+
+        // The failed ad is not asked again in the same run; the filled one needs no call.
+        $this->assertSame(['1007' => 'p1'], $p->pageIds(['1007', '1008']));
+        $this->assertCount(1, $this->lookups);
+    }
+
+    public function test_373b_more_than_50_ads_are_split_into_batches_of_at_most_50(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $ads = array_map(fn ($i) => (string) (5000 + $i), range(1, 120));
+        $this->fake([], [], array_fill_keys($ads, 'p1'));
+
+        $found = $this->lookup()->pageIds($ads);
+
+        $this->assertCount(120, array_filter($found, fn ($p) => $p === 'p1'));
+        $this->assertSame([50, 50, 20], array_map(fn ($l) => count(explode(',', $l['ids'])), $this->lookups));
+        $this->assertSame(0, $this->idsRequests);
+    }
+
+    public static function subResponseErrors(): array
+    {
+        return [
+            'expired token 190' => [['message' => 'Error validating access token: Session has expired', 'type' => 'OAuthException', 'code' => 190], 400, true],
+            'rate limit 17'     => [['message' => 'User request limit reached', 'type' => 'OAuthException', 'code' => 17], 400, true],
+            'invalid 100'       => [['message' => 'Unsupported get request.', 'type' => 'GraphMethodException', 'code' => 100], 400, false],
+        ];
+    }
+
+    /** @dataProvider subResponseErrors */
+    #[\PHPUnit\Framework\Attributes\DataProvider('subResponseErrors')]
+    public function test_373b_a_token_error_inside_a_sub_response_retires_the_token_as_a_whole_call_error_does(array $error, int $status, bool $retired): void
+    {
+        // No known account: every connection is asked, Ana's first.
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->connect($this->user('Marketing', 'ben@example.test'), self::TOKEN_BEN, ['222']);
+        $this->fake([], [], ['1007' => 'p1', '1008' => 'p1'], null,
+            fn (string $ad, string $token) => $ad === '1007' && $token === self::TOKEN_ANA ? [$error, $status] : null);
+        Log::spy();
+        $p = $this->lookup();
+
+        $this->assertSame(['1007' => 'p1'], $p->pageIds(['1007']), 'the next connection reads the ad');
+        $this->assertSame(['1008' => 'p1'], $p->pageIds(['1008']));
+
+        $this->assertSame(array_merge(
+            [['ids' => '1007', 'token' => self::TOKEN_ANA], ['ids' => '1007', 'token' => self::TOKEN_BEN]],
+            [['ids' => '1008', 'token' => $retired ? self::TOKEN_BEN : self::TOKEN_ANA]],
+        ), $this->lookups, $retired ? 'the token is not used again in this run' : 'a bad request for one ad keeps the token');
+        $this->assertSame($error['code'], $p->lastError()['code']);
+        Log::shouldHaveReceived('info')->withArgs(fn ($m) => str_contains($m, 'Graph error ' . $error['code'])
+            && !str_contains($m, self::TOKEN_ANA) && !str_contains($m, self::TOKEN_BEN));
+    }
+
+    public function test_373b_the_fill_command_counts_a_meta_error_apart_and_a_request_level_100_stops_the_other_connections(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->connect($this->user('Marketing', 'ben@example.test'), self::TOKEN_BEN, ['222']);
+        $this->report(self::DAY, '1007', null, 'A');
+        $this->report('2026-12-09', '1007', null, 'A');
+        $this->report(self::DAY, '1008', null, 'B');
+        $this->fake([], [], ['1007' => 'p1', '1008' => 'p1'],
+            [['error' => ['message' => 'Invalid parameter', 'type' => 'OAuthException', 'code' => 100]], 400]);
+
+        $this->assertSame(0, Artisan::call('ads:fill-page-ids'));
+        $out = Artisan::output();
+
+        $this->assertStringContainsString('Meta error 100: 2 ads, 3 rows', $out);
+        $this->assertStringNotContainsString(AdPages::NOT_ASKED, $out, 'asked and failed is not "not asked"');
+        $this->assertCount(1, $this->lookups, 'the request itself is wrong: the other connection is not tried');
+    }
+
+    public function test_373b_the_fill_command_keeps_not_asked_apart_from_meta_errors(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->report(self::DAY, '1007', null, 'A');
+        $this->report(self::DAY, '1008', null, 'B');
+        $this->report(self::DAY, 'x1', null, 'C'); // not an ad id: never asked
+        $this->fake([], [], ['1007' => 'p1'], null, fn (string $ad) => $ad === '1008'
+            ? [['message' => 'An unknown error occurred', 'type' => 'OAuthException', 'code' => 1, 'is_transient' => true], 500] : null);
+
+        $this->assertSame(0, Artisan::call('ads:fill-page-ids', ['--apply' => true]));
+        $out = Artisan::output();
+
+        $this->assertStringContainsString('page p1 (Page P1): 1 row', $out);
+        $this->assertStringContainsString('Meta error 1: 1 ad, 1 row', $out);
+        $this->assertStringContainsString(AdPages::NOT_ASKED . ': 1 ad, 1 row', $out);
+        $this->assertSame(['1007' => 'p1', '1008' => null, 'x1' => null], $this->pageIds());
     }
 }
