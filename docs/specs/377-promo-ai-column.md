@@ -88,3 +88,44 @@ ItemTableFitScriptTest, SharedPagesBasePinTest `/owner/private`).
 - Never open `.env`; never print keys.
 - Page labels, buttons and errors in English.
 - Commits: no attribution lines, no person names.
+
+## Amendment: the owner's rulings after Phase 1
+
+These replace the stage list, the colours and the Promo (AI) sort order above.
+
+### Stages (7, in journey order)
+
+1. **Ad**: the copy of the page's ads active on the latest report day (spend or both deliveries active), from the
+   ad creatives (by ad, else the campaign's), else the report's own headline and text.
+2. **Main flow**: `main_flow` and `main_flow_2`, with `{{variables}}` filled from the page's botfields.
+3. **Fill-up form**: `fill_up_form`, its own line between Main flow and Loop 1.
+4. **Loop 1, Loop 2, Loop 3**: the prompt that runs in each `CHAT STATUS = LOOP N` branch of the page's published flow
+   graph (the first AI step after the branch names a Prompt botfield). When the graph cannot be resolved, Prompt N
+   is taken for Loop N and the hover says "(assumed)".
+5. **Loop 3 form**: `loop_3_form`. This **is** the order confirmation (hover: "order confirmation"); there is no
+   separate Confirmation stage.
+
+### Colours and order
+
+- Green: Ad, Main flow. Amber: Fill-up form, Loop 1, Loop 2. Red: Loop 3, Loop 3 form, or never shown.
+- Promo (AI) sorts by the first-SF stage in that order (ascending: never, Loop 3 form, Loop 3, Loop 2, Loop 1,
+  Fill-up form, Main flow, Ad). Pages not analysed yet, or failed, are last both ways.
+- "Price differs" counts any difference (298 vs 299), totals first, else prices.
+
+### Ad groups (Ad-based pages)
+
+The cell shows the page's own values, and the sort uses them. Each active ad group whose values change a non-ad
+stage is analysed too (with its own ads), and the cell gets one more line, "+N ad groups: SF first shown …", with
+each group's first-SF stage in the hover. The line is red when a group shows the SF later than the page.
+
+### Storage and runs (as approved)
+
+- One `page_settings` row per page: provider `analyst`, key `promo_ai`, a JSON value (status, hashes, first stage,
+  promo, stages with quotes, groups, time). The AI answers are logged with their cost in `chatbot_content_answers`
+  (kind `promo`); the same text is answered from that log, not asked again.
+- AI: the existing content-check client (`ContentAi`, gpt-4o-mini, JSON mode), with the page's company's key.
+- `chatbot:promo-analyse`: daily at 03:10 Manila for pages with the bot On (ads included); every 2 minutes a save
+  sweep that does nothing unless a botfield, an ad group or a flow graph was saved at least 90 s earlier, and then
+  only re-asks pages whose non-ad text changed.
+- Re-analyse (CEO only): per row, or "Re-analyse promos" for every page of the viewer's company; queued, and it
+  asks again even when nothing changed.
