@@ -481,10 +481,13 @@ and a `still reading` line every 60 s while one read runs longer.
 `macro_output_pages`, both their primary key). One is not a plain primary-key read: `Planner::plan` reads the
 target's highest own id as `$ctx->own($table)->max($pk)`, which is `max(id) where (id < offset + 1 or id > top)`. MySQL
 does not answer a MAX with an OR from the index end, so it walks the target's whole primary key per table. It is on the
-target (no cap), so it does not stop the plan, but on the live target's big tables it is a long read. Not changed here.
+target (no cap), so it does not stop the plan, but on the live target's big tables it is a long read. Fixed:
+`Context::ownMax` reads `max(id) where id > top` and, when that is empty, `max(id) where id < offset + 1` (two reads
+from the end of the key). No `min` used that pattern. Test: `ReadWindowsTest`, ids only above top, only below the
+offset, both, none, and no ` or ` in the max reads.
 
 Test: `tests/Feature/CompanyMove/ReadWindowsTest.php` makes the source answer 3024 to every `chatbot_replies` window
 above 20,000 ids (and, in a second test, above 3,000). It fails on `0e5647e8` with the rehearsal's error and passes now.
 
-Runs (Herd PHP 8.4, sqlite): `tests/Feature/CompanyMove` OK, 43 tests, 1,441 assertions (6 new); `tests/Feature/Company`
+Runs (Herd PHP 8.4, sqlite): `tests/Feature/CompanyMove` OK, 44 tests, 1,457 assertions (7 new); `tests/Feature/Company`
 OK, 809 tests, 7,186 assertions, 1 skipped.

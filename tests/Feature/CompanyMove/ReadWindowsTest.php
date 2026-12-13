@@ -145,6 +145,35 @@ class ReadWindowsTest extends MoveTestCase
         $this->assertSame([20000, 20000, 20000, 40000, 40000, 40000, 40000], $seen);
     }
 
+    public function test_the_targets_highest_own_id_is_read_from_the_key_ends_without_an_or(): void
+    {
+        $ctx = new Context('likha');
+        [$lo, $hi] = $ctx->range('chatbot_replies');
+        $this->assertSame([self::OFFSET + 1, self::OFFSET + 2100000], [$lo, $hi]);
+        $row = fn (int $id) => ['id' => $id, 'page_id' => 1, 'psid' => 1, 'status' => 'sent', 'sent_at' => now()];
+        $t = $this->tgt()->table('chatbot_replies');
+        $sql = [];
+        $this->tgt()->listen(function ($q) use (&$sql) {
+            if (str_contains($q->sql, 'max(')) $sql[] = $q->sql;
+        });
+
+        $this->assertSame(0, $ctx->ownMax('chatbot_replies'), 'no own rows');
+
+        $t->insert([$row(5), $row(90)]);
+        $t->insert($row($lo + 7)); // a moved row: never the target's own
+        $this->assertSame(90, $ctx->ownMax('chatbot_replies'), 'only below the offset');
+
+        $t->insert($row($hi + 3));
+        $t->insert($row($hi + 40));
+        $this->assertSame($hi + 40, $ctx->ownMax('chatbot_replies'), 'both: the one above top');
+
+        $t->whereIn('id', [5, 90])->delete();
+        $this->assertSame($hi + 40, $ctx->ownMax('chatbot_replies'), 'only above top');
+
+        $this->assertNotEmpty($sql);
+        foreach ($sql as $s) $this->assertStringNotContainsString(' or ', strtolower($s), 'one plain range per read: ' . $s);
+    }
+
     public function test_the_plan_prints_a_progress_line_per_table_with_the_window(): void
     {
         $this->capAbove(20000);

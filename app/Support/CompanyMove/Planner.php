@@ -44,7 +44,7 @@ class Planner
         foreach (Catalog::tables() as $table => [$strategy, , $ids]) {
             if ($strategy === 'skip' || ($pk = Catalog::pk($table)) === null) continue;
             $top = $tops[$table];
-            $tmax = (int) $ctx->own($table)->max($pk);
+            $tmax = $ctx->ownMax($table);
             $status = 'ok';
             // macro_output_pages is written with the orders (OrderRows): its range is free until macro_output started
             if ($ctx->progress($table === OrderRows::TABLE ? 'macro_output' : $table) === null) {

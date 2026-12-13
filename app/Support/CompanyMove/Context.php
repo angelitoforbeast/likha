@@ -121,6 +121,19 @@ class Context
         return $this->target()->table($table)->where(fn ($q) => $q->where($pk, '<', $lo)->orWhere($pk, '>', $hi));
     }
 
+    /**
+     * The target's highest own id of $table (outside the moved range), 0 when it has none. Two reads from the end of the
+     * primary key, not own()->max(): MySQL walks the whole key for a MAX under an OR (the target is live production).
+     */
+    public function ownMax(string $table): int
+    {
+        $pk = Catalog::pk($table) ?? 'id';
+        [$lo, $hi] = $this->range($table);
+        $above = $this->target()->table($table)->where($pk, '>', $hi)->max($pk);
+
+        return (int) ($above ?? $this->target()->table($table)->where($pk, '<', $lo)->max($pk));
+    }
+
     // ---- progress ----------------------------------------------------------------------------------------------------
 
     public function progressKey(string $table): string
