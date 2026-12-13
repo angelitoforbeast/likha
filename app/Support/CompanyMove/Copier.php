@@ -322,6 +322,8 @@ class Copier
         }
         $p = $this->ctx->progress($table);
         if ($p === null) throw new RuntimeException("Refused: $table was never copied; run --phase=setup and --phase=recent first.");
+        // 372k review A: never after activation (the company's rows on the target are its own by then)
+        if (\App\Support\Company::isActive($this->ctx->co)) throw new RuntimeException("Refused: {$this->ctx->co} is active; catchup runs only before company:activate.");
         $pk = Catalog::pk($table);
         $insertOnly = !empty(Catalog::get($table)[3]['insert_only']);
         $scope = $this->scopeOf($table, $p);
@@ -427,7 +429,7 @@ class Copier
                 }
                 $this->throttle($written, microtime(true) - $tb);
             };
-            $this->ctx->cappedTarget(fn () => Windows::walk($table, $pk, $lo, $walkHi, self::CATCHUP_WINDOW, $read, $level));
+            $this->ctx->cappedTarget(fn () => Windows::walk($table, $pk, $lo, $walkHi, self::CATCHUP_WINDOW, $read, $level, Checksums::block(), Checksums::block()));
             if ($sums) Checksums::save($this->ctx, 'catchup', $table, $record);
         }
         $specials->after($table);
@@ -767,6 +769,7 @@ class Copier
     /** `company:move --stop`: the running copy ends after its current batch. */
     private function checkStop(): void
     {
+        $this->ctx->keepLock();
         $v = $this->ctx->target()->table('app_settings')->where('key', $this->ctx->stopKey())->value('value');
         if ($v === '1') throw new StopRequested('Stopped on request after the last committed batch; run the same command again to resume.');
     }

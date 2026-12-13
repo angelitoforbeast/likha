@@ -94,6 +94,20 @@ class CompanyMove extends Command
 
             return self::FAILURE;
         }
+        // 372k review B: on the live target history waits for the freeze: a warm history run would copy rows the source
+        // still changes, and neither catchup (setup and recent only) nor resync brings those changes
+        if ($phase === 'history' && $this->option('confirm-live') && !$this->option('target-is-copy') && $ctx->frozenAt() === null) {
+            $this->error("Refused: --phase=history on the live target runs after the freeze (company:move --from={$ctx->co} --freeze-mark); before it, the source still changes rows history copies.");
+
+            return self::FAILURE;
+        }
+        // 372k review A: after activation the target's rows are the company's own; a catchup would put them back to the frozen source's
+        Company::flush();
+        if ($phase === 'catchup' && Company::isActive($ctx->co)) {
+            $this->error("Refused: {$ctx->co} is active on this server; catchup runs only between the freeze and company:activate (it would put the company's rows back to the source's).");
+
+            return self::FAILURE;
+        }
         if (($refusal = $this->childRefusal($ctx, $phase, $only)) !== null) {
             $this->error($refusal);
 
@@ -112,7 +126,11 @@ class CompanyMove extends Command
         }
         if ($this->option('freeze-mark')) {
             $at = now()->toDateTimeString();
-            (new Copier($ctx))->writer()->setting($ctx->frozenKey(), $at);
+            $writer = (new Copier($ctx))->writer();
+            // 372k review C: the source's sentinel (GTID set, max id and max updated_at per table), read again after catchup and at activate
+            \App\Support\CompanyMove\Freeze::record($ctx);
+            $writer->setting($ctx->frozenKey(), $at);
+            $writer->setting(\App\Support\CompanyMove\Freeze::verifyKey($ctx), null);
             $this->info("Freeze recorded at $at. Run --phase=catchup now; company:activate {$ctx->co} waits for a full catchup that starts after this.");
 
             return self::SUCCESS;
@@ -185,6 +203,9 @@ class CompanyMove extends Command
                 if (!empty($s['no_updated_at'])) $notCompared[] = $table;
                 unset($s['no_updated_at']);
                 $this->line(sprintf('%-34s %s', $table, collect($s)->map(fn ($v, $k) => "$k " . (is_float($v) ? round($v, 1) : var_export($v, true)))->implode(', ')));
+                // owner, 2026-12-14: the boardroom stays global; a credential of a shared agent is left out, not held, not refused
+                if (!empty(Catalog::get($table)[3]['report_unmoved']) && in_array($phase, ['setup', 'catchup', 'history'], true)
+                    && ($line = Planner::unmovedLine($ctx, $table)) !== null) $this->line($line);
             }
         } catch (StopRequested $e) {
             $this->warn($e->getMessage());
@@ -197,6 +218,12 @@ class CompanyMove extends Command
         }
         if ($notCompared !== []) {
             $this->warn('Not compared (no updated_at; new rows and deletes only): ' . implode(', ', $notCompared) . '.');
+        }
+        if ($full && $ctx->frozenAt() !== null && ($leak = \App\Support\CompanyMove\Freeze::refusal($ctx)) !== null) {
+            // 372k review C: the source changed while catchup ran: this catchup does not count
+            $this->error('Stopped: ' . $leak);
+
+            return self::FAILURE;
         }
         if ($full) {
             $c = json_decode((string) $ctx->target()->table('app_settings')->where('key', $ctx->catchupKey())->value('value'), true) ?: [];
@@ -332,6 +359,12 @@ class CompanyMove extends Command
             $c = $verifier->companyRows();
             foreach ($c['lines'] as $l) $this->line($l);
             $bad += $c['bad'];
+            // 372k: company:activate needs a clean freeze-set verify after the last catchup (only a whole one counts)
+            if ($only === Phases::FREEZE_VERIFY) {
+                $catchup = json_decode((string) $ctx->target()->table('app_settings')->where('key', $ctx->catchupKey())->value('value'), true) ?: [];
+                (new Copier($ctx))->writer()->setting(\App\Support\CompanyMove\Freeze::verifyKey($ctx), json_encode(['at' => now()->toDateTimeString(),
+                    'clean' => $bad === 0, 'catchup_finished_at' => $catchup['finished_at'] ?? null]));
+            }
         }
         // app_settings is not in the table pass: count its held values (read only, nothing written)
         if ($ctx->holdEncrypted) (new \App\Support\CompanyMove\Specials($ctx, new Copier($ctx)))->settingsPlan(true);

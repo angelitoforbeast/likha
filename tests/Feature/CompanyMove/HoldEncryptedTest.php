@@ -26,7 +26,7 @@ class HoldEncryptedTest extends MoveTestCase
         $this->page($this->src(), 'Likha Shop', 'botcake', 'api_key', $this->sourceEncrypt('k-1'), ['is_secret' => true]);
         $this->setting($this->src(), 'company.likha.some_token', $this->sourceEncrypt('t-1'));
         $this->setting($this->src(), 'company.likha.plain_one', 'x');
-        // an agent only Likha has (a credential of an agent the target shares is refused: BoardroomCredentialsTest)
+        // an agent only Likha has (a credential of an agent the target shares is left out: see below)
         $agent = $this->src()->table('br_agents')->insertGetId(['handle' => 'LIKHA-OPS', 'display_name' => 'Likha Ops']);
         $this->agent = $agent;
         $this->src()->table('br_credentials')->insert(['id' => 1, 'agent_id' => $agent, 'provider' => 'openai', 'label' => 'main', 'secret_encrypted' => $this->sourceEncrypt('sk-1'), 'last4' => 'ab12']);
@@ -86,6 +86,31 @@ class HoldEncryptedTest extends MoveTestCase
         [$code, $out] = $this->run_(['--phase' => 'setup', '--target-is-copy' => true]);
         $this->assertSame(1, $code);
         $this->assertSame(0, $this->tgt()->table('users')->where('id', '>', self::O)->count());
+    }
+
+    public function test_a_credential_of_a_shared_agent_is_left_out_not_held_and_not_refused(): void
+    {
+        // owner, 2026-12-14 ("1 muna"): the boardroom stays global; Likha's CEO/CTO/COO/REVIEWER map onto the target's
+        $shared = $this->src()->table('br_agents')->orderBy('id')->limit(4)->get(['id', 'handle']);
+        $this->assertCount(4, $shared, 'the template has agents on both sides');
+        foreach ($shared as $i => $a) {
+            $this->src()->table('br_credentials')->insert(['id' => 10 + $i, 'agent_id' => $a->id, 'provider' => 'openai', 'secret_encrypted' => $this->sourceEncrypt('sk-shared-' . $i)]);
+        }
+
+        [$code, $out] = $this->run_(['--plan' => true, '--target-is-copy' => true, '--hold-encrypted' => true]);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString('note: br_credentials: 4 left out (agent shared with incepxion)', $out);
+        // the Likha-only agent's credential is still held; the 4 left out are not counted as held
+        $this->assertStringContainsString('note: br_credentials.secret_encrypted: 1 encrypted value(s) held', $out);
+        $this->assertStringNotContainsString('- br_credentials', $out);
+
+        [$code, $out] = $this->run_(['--phase' => 'setup', '--target-is-copy' => true, '--hold-encrypted' => true]);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString("\nbr_credentials: 4 left out (agent shared with incepxion)\n", $out);
+        $this->assertStringContainsString('br_credentials.secret_encrypted: 1 encrypted value(s) held', $out);
+        // only the Likha-only agent's credential is moved, under Likha's own agent; the target's agents keep theirs
+        $this->assertSame([self::O + 1], $this->tgt()->table('br_credentials')->where('id', '>', self::O)->pluck('id')->map(fn ($v) => (int) $v)->all());
+        $this->assertSame(0, $this->tgt()->table('br_credentials')->whereIn('agent_id', $shared->pluck('id')->all())->where('id', '>', self::O)->count());
     }
 
     public function test_with_the_flag_encrypted_values_are_held_and_counted_and_everything_else_is_copied(): void

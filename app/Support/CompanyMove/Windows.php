@@ -47,21 +47,27 @@ final class Windows
 
     private float $beatAt;
 
-    public function __construct(private string $table, private string $col, int $start)
+    /** Halving keeps the window a multiple of this (catchup and verify: one checksum block). */
+    private int $step;
+
+    public function __construct(private string $table, private string $col, int $start, ?int $floor = null, int $step = 1)
     {
         $this->start = max(1, $start);
-        $this->floor = min(self::FLOOR, $this->start);
+        $this->floor = min($floor ?? self::FLOOR, $this->start);
+        $this->step = max(1, $step);
         $this->size = $this->smallest = $this->start;
         $this->t0 = $this->beatAt = microtime(true);
     }
 
     /**
      * Walk the ids $lo..$hi in windows: $read($a, $b) is the read (run again with a smaller window after a 3024; it must
-     * only read), $use($result, $a, $b) handles what it read (not retried).
+     * only read), $use($result, $a, $b) handles what it read (not retried). $floor: the smallest window (default FLOOR);
+     * $step: halving keeps the window a multiple of it (372k: catchup and verify halve down to one checksum block, so a
+     * 3024 in the freeze makes the windows smaller instead of stopping the run).
      */
-    public static function walk(string $table, string $col, int $lo, int $hi, int $start, Closure $read, ?Closure $use = null): void
+    public static function walk(string $table, string $col, int $lo, int $hi, int $start, Closure $read, ?Closure $use = null, ?int $floor = null, int $step = 1): void
     {
-        $w = new self($table, $col, $start);
+        $w = new self($table, $col, $start, $floor, $step);
         for ($a = $lo; $a <= $hi;) {
             $data = $w->attempt(fn (int $n) => $read($a, $a + $n - 1), fn (int $n) => "ids $a.." . ($a + $n - 1));
             $b = $a + $w->used - 1;
@@ -88,7 +94,7 @@ final class Windows
                         . 'even at the smallest window of %s; the cap stays. Run it again (a warmer disk reads faster).',
                         $this->table, $this->col, $range($this->size), (int) config('company_move.source_read_ms', 15000), number_format($this->floor)), 0, $e);
                 }
-                $this->size = max($this->floor, intdiv($this->size, 2));
+                $this->size = max($this->floor, intdiv(intdiv($this->size, 2), $this->step) * $this->step);
                 $this->smallest = min($this->smallest, $this->size);
                 $this->streak = 0;
                 continue;

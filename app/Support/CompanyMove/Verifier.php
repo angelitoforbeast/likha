@@ -115,7 +115,7 @@ class Verifier
                 }
                 if ($todo !== [] && ++$windows % 20 === 0) Checksums::save($this->ctx, 'verify', $table, $record);
             };
-            $this->ctx->cappedTarget(fn () => Windows::walk($table, $pk, $scope['lo'], $w, self::WINDOW, $read, $use));
+            $this->ctx->cappedTarget(fn () => Windows::walk($table, $pk, $scope['lo'], $w, self::WINDOW, $read, $use, Checksums::block(), Checksums::block()));
             if ($sums) Checksums::save($this->ctx, 'verify', $table, $record);
             // owner's rulings Q5 and channel names: the source rows the copy leaves out, counted so they are visible
             $r += $copier->leftOut[$table];

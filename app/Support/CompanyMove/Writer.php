@@ -154,10 +154,15 @@ class Writer
         }
     }
 
-    /** Tries of the reservation's ALTER when it waits on a table lock (each waits at most RESERVE_LOCK_WAIT s). */
-    public const RESERVE_TRIES = 4;
+    /**
+     * Tries of the reservation's ALTER when it waits on a table lock: each waits at most RESERVE_LOCK_WAIT s, so the
+     * statements queued behind the ALTER's metadata lock wait at most that long too (372k: 1 s, 8 tries, RESERVE_PAUSE_MS apart).
+     */
+    public const RESERVE_TRIES = 8;
 
-    public const RESERVE_LOCK_WAIT = 5;
+    public const RESERVE_LOCK_WAIT = 1;
+
+    public const RESERVE_PAUSE_MS = 500;
 
     /** Set by tests: the pause between tries of the reservation. */
     public static ?\Closure $sleeper = null;
@@ -169,9 +174,9 @@ class Writer
     }
 
     /**
-     * MySQL: the ALTER with a short lock_wait_timeout (RESERVE_LOCK_WAIT s) on this session, tried again after 1, 2, 4 s
-     * when it waits on the table's metadata lock (a long read or write holding it), then the run stops. The session's
-     * own timeout is put back after each try.
+     * MySQL: the ALTER with a short lock_wait_timeout (RESERVE_LOCK_WAIT s) on this session, tried again RESERVE_PAUSE_MS
+     * later when it waits on the table's metadata lock (a long read or write holding it), RESERVE_TRIES times in all,
+     * then the run stops. The session's own timeout is put back after each try.
      */
     public static function reserveMysql(\Illuminate\Database\Connection $db, string $table, int $top): void
     {
@@ -191,8 +196,8 @@ class Writer
             } finally {
                 $db->statement('SET SESSION lock_wait_timeout = ' . $before);
             }
-            $pause = 2 ** ($try - 1);
-            self::$sleeper ? (self::$sleeper)($pause) : sleep($pause);
+            $pause = self::RESERVE_PAUSE_MS;
+            self::$sleeper ? (self::$sleeper)($pause) : usleep($pause * 1000);
         }
     }
     private function assertMoved(string $table, mixed $id): void

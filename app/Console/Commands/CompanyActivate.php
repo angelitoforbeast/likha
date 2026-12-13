@@ -130,9 +130,16 @@ class CompanyActivate extends Command
         if (($c['started_at'] ?? '') < $frozen || empty($c['finished_at'])) {
             return "{$co} was not activated: no full company:move --phase=catchup has finished since the freeze mark ({$frozen}). Run it (and --verify) first.";
         }
+        // 372k review C: a clean --verify --freeze-set after the last catchup, and the source still as frozen
+        $v = json_decode((string) ($keys[$prefix . 'freeze_verify'] ?? ''), true) ?: [];
+        if (empty($v['clean']) || ($v['catchup_finished_at'] ?? null) !== $c['finished_at']) {
+            return "{$co} was not activated: no clean company:move --from={$co} --verify --freeze-set after the last catchup ({$c['finished_at']}). Run it first.";
+        }
+        $leak = \App\Support\CompanyMove\Freeze::refusal(new \App\Support\CompanyMove\Context($co));
 
-        return null;
+        return $leak === null ? null : "{$co} was not activated: " . $leak;
     }
+
     private function refuseShared(string $co, array $shared): void
     {
         $this->error("{$co} was not activated: " . count($shared) . " page name(s) are used by orders of {$co} and of another company."

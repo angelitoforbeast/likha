@@ -41,9 +41,8 @@ class Context
         if ($db->getDriverName() === 'mysql') {
             self::$hooked ??= new \WeakMap();
             if (!isset(self::$hooked[$db])) {
-                // before every query: a new PDO (Laravel reconnects after a lost connection) gets the settings again
                 self::$hooked[$db] = true;
-                $db->beforeExecuting(fn () => self::prepareSource($db));
+                self::hookSource($db);
             }
             self::prepareSource($db);
         }
@@ -53,6 +52,23 @@ class Context
 
     /** @var \WeakMap<Connection, true>|null */
     private static ?\WeakMap $hooked = null;
+
+    /**
+     * A new source PDO gets the session settings again: before every query (beforeExecuting), and right after a
+     * reconnect. Laravel's retry after a lost connection (tryAgainIfCausedByLostConnection) reconnects and runs the query
+     * again without the beforeExecuting callbacks, so the reconnector is wrapped too (372k minor).
+     */
+    public static function hookSource(Connection $db): void
+    {
+        $db->beforeExecuting(fn () => self::prepareSource($db));
+        $previous = (fn () => $this->reconnector)->call($db);
+        $db->setReconnector(function (Connection $c) use ($previous) {
+            $out = is_callable($previous) ? $previous($c) : null;
+            self::prepareSource($c);
+
+            return $out;
+        });
+    }
 
     /** @var \WeakMap<\PDO, true>|null the source PDOs that have the session settings */
     private static ?\WeakMap $prepared = null;
@@ -111,14 +127,34 @@ class Context
     {
         $name = 'company_move.' . $this->co;
         $db = $this->target();
-        if ($db->getDriverName() === 'mysql') return (int) ($db->selectOne('SELECT GET_LOCK(?, 0) AS v', [$name])->v ?? 0) === 1;
+        if ($db->getDriverName() === 'mysql') return $this->locked = (int) ($db->selectOne('SELECT GET_LOCK(?, 0) AS v', [$name])->v ?? 0) === 1;
         if (isset(self::$localLocks[$name])) return false;
 
-        return self::$localLocks[$name] = true;
+        return $this->locked = self::$localLocks[$name] = true;
+    }
+
+    /** Whether this run took the lock (lock() returned true). */
+    private bool $locked = false;
+
+    /**
+     * Per batch (Copier::checkStop): the run still holds its lock. After a target reconnect the new session does not
+     * hold it (GET_LOCK is per session): it is taken again when free, else the run stops (372k minor).
+     */
+    public function keepLock(?Connection $db = null): void
+    {
+        if (!$this->locked) return;
+        $db ??= $this->target();
+        if ($db->getDriverName() !== 'mysql') return;
+        $name = 'company_move.' . $this->co;
+        $r = $db->selectOne('SELECT IS_USED_LOCK(?) AS o, CONNECTION_ID() AS c', [$name]);
+        if ($r !== null && $r->o !== null && (string) $r->o === (string) $r->c) return;
+        if (($r->o ?? null) === null && (int) ($db->selectOne('SELECT GET_LOCK(?, 0) AS v', [$name])->v ?? 0) === 1) return;
+        throw new \RuntimeException("Stopped: the run lock company_move.{$this->co} was lost (target reconnect) and another session holds it.");
     }
 
     public function unlock(): void
     {
+        $this->locked = false;
         $name = 'company_move.' . $this->co;
         $db = $this->target();
         if ($db->getDriverName() === 'mysql') {

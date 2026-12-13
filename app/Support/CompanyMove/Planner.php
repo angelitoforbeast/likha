@@ -166,7 +166,10 @@ class Planner
             }
         }
         if ($scope === null) array_push($notes, ...$this->leftOut());
-        foreach ($this->unmovedRefusals($in) as $line) $blockers[] = $line;
+        foreach (Catalog::tables() as $table => [$strategy, , , $o]) {
+            if ($strategy === 'skip' || empty($o['report_unmoved']) || !$in($table)) continue;
+            if (($line = self::unmovedLine($this->ctx, $table)) !== null) $notes[] = $line;
+        }
         foreach ($this->uniqueRefusals() as $b) $blockers[] = $b;
         if (($ips = $this->allowedIps()) !== null) $notes[] = $ips;
 
@@ -174,30 +177,34 @@ class Planner
     }
 
     /**
-     * Catalog refuse_unmoved (br_credentials): source rows whose keep_moved column points at a row the target shares
-     * (Maps: same natural key and content), which the copy would otherwise leave out or tie to the target's row.
+     * Catalog report_unmoved (br_credentials; owner, 2026-12-14: the boardroom stays global for the move): the source rows
+     * whose keep_moved column points at a row the target shares (Maps: same natural key and content) are left out, the
+     * target's row serves both companies. Ids of the shared rows => source rows under each.
      *
-     * @return array<int, string>
+     * @return array<int, int>
      */
-    private function unmovedRefusals(\Closure $in): array
+    public static function unmoved(Context $ctx, string $table): array
     {
-        $out = [];
-        foreach (Catalog::tables() as $table => [$strategy, , $ids, $o]) {
-            if ($strategy === 'skip' || empty($o['refuse_unmoved']) || !isset($o['keep_moved']) || !$in($table)) continue;
-            $col = $o['keep_moved'];
-            $ref = $ids[$col];
-            $shared = [];
-            foreach ($this->ctx->source()->table($table)->orderBy(Catalog::pk($table) ?? 'id')->pluck($col) as $v) {
-                if ($v !== null && !Maps::copied($ref, $this->ctx, (int) $v)) $shared[(int) $v] = ($shared[(int) $v] ?? 0) + 1;
-            }
-            if ($shared === []) continue;
-            $names = $ref === 'br_agents' ? $this->ctx->source()->table($ref)->whereIn('id', array_keys($shared))->pluck('handle', 'id')->all() : [];
-            $out[] = "$table: " . array_sum($shared) . " row(s) belong to $ref the target shares ("
-                . implode(', ', array_map(fn ($id) => isset($names[$id]) ? "{$names[$id]} #$id" : "#$id", array_keys($shared)))
-                . "): they would tie to " . Company::default() . "'s row; give the source row its own name first, or decide";
+        [, , $ids, $o] = Catalog::get($table);
+        if (!isset($o['keep_moved'])) return [];
+        $col = $o['keep_moved'];
+        $shared = [];
+        foreach ($ctx->source()->table($table)->orderBy(Catalog::pk($table) ?? 'id')->pluck($col) as $v) {
+            if ($v !== null && !Maps::copied($ids[$col], $ctx, (int) $v)) $shared[(int) $v] = ($shared[(int) $v] ?? 0) + 1;
         }
 
-        return $out;
+        return $shared;
+    }
+
+    /** "br_credentials: 4 left out (agent shared with incepxion)", or null when none is. */
+    public static function unmovedLine(Context $ctx, string $table): ?string
+    {
+        $shared = self::unmoved($ctx, $table);
+        if ($shared === []) return null;
+        $ref = Catalog::get($table)[2][Catalog::get($table)[3]['keep_moved']];
+        $what = $ref === 'br_agents' ? 'agent' : $ref . ' row';
+
+        return "$table: " . array_sum($shared) . " left out ($what shared with " . Company::default() . ')';
     }
     /** Unique keys that still hold one value per server instead of per company (the copy would collide). */
     private function uniqueRefusals(): array
@@ -362,8 +369,12 @@ class Planner
         $max = (int) $src->table($table)->max($pk);
         $min = (int) $src->table($table)->min($pk);
         // id windows, not chunkById: a mostly-null column would make each "next 2,000 non-null rows" read scan far
+        // rows report_unmoved leaves out are never written: their values are neither held nor a blocker
+        $skip = empty(Catalog::get($table)[3]['report_unmoved']) ? [] : self::unmoved($this->ctx, $table);
+        $keep = $skip === [] ? null : Catalog::get($table)[3]['keep_moved'];
         Windows::walk($table, $col, $min, $max, self::ENC_WINDOW,
-            fn (int $lo, int $hi) => $src->table($table)->whereBetween($pk, [$lo, $hi])->whereNotNull($col)->pluck($col),
+            fn (int $lo, int $hi) => $src->table($table)->whereBetween($pk, [$lo, $hi])->whereNotNull($col)
+                ->when($keep !== null, fn ($q) => $q->where(fn ($w) => $w->whereNull($keep)->orWhereNotIn($keep, array_keys($skip))))->pluck($col),
             function ($values) use ($tryKey, &$encrypted, &$bad) {
                 foreach ($values as $v) {
                     if (!Context::looksEncrypted($v)) continue;

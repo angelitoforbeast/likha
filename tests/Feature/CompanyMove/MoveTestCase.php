@@ -170,10 +170,10 @@ abstract class MoveTestCase extends TestCase
         return $this->artisan('company:move', ['--from' => 'likha', '--target-is-copy' => true] + $args)->run();
     }
 
-    /** The switch of the run order (spec 372 review 1): the freeze mark, then a full catchup (what company:activate waits for). */
+    /** The switch of the run order (spec 372 review 1): the freeze mark, a full catchup and a clean --verify --freeze-set (what company:activate waits for). */
     protected function freezeAndCatchUp(): void
     {
-        foreach ([['--freeze-mark' => true], ['--phase' => 'catchup']] as $args) {
+        foreach ([['--freeze-mark' => true], ['--phase' => 'catchup'], ['--verify' => true, '--freeze-set' => true]] as $args) {
             $code = \Illuminate\Support\Facades\Artisan::call('company:move', ['--from' => 'likha', '--target-is-copy' => true] + $args);
             $this->assertSame(0, $code, \Illuminate\Support\Facades\Artisan::output());
         }

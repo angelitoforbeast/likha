@@ -19,8 +19,9 @@ namespace App\Support\CompanyMove;
  *   pages ([page name columns]), page_ids ([Facebook page id columns]), shared_pages ([page name columns]: page-level
  *   rows with no company column; a source row on a shared channel name (SharedChannels) is left out and the target's
  *   rows for that name stay), drop_empty ([columns] only the source may have, that no code reads: left out when the
- *   target has no such column, and only while every source value is NULL; --plan refuses otherwise), refuse_unmoved
- *   (with keep_moved: a source row whose column points at a row the target shares is a --plan blocker, not left out).
+ *   target has no such column, and only while every source value is NULL; --plan refuses otherwise), report_unmoved
+ *   (with keep_moved: the source rows whose column points at a row the target shares are left out and counted in --plan
+ *   and in the phase output: "<table>: N left out (<ref> shared with <target company>)").
  */
 class Catalog
 {
@@ -131,8 +132,9 @@ class Catalog
             'br_groups' => ['special', 'S', [], ['rows' => ['brGroupDefault']]],
             'br_group_agents' => ['copy', 'S', ['group_id' => 'br_groups', 'agent_id' => 'br_agents'], ['keep' => ['sort_order']]],
             // a credential never attaches to an agent shared with the target (the target's agent keeps its own keys);
-            // refuse_unmoved: --plan refuses instead of leaving such a row out (spec 372 review 2)
-            'br_credentials' => ['copy', 'S', ['agent_id' => 'br_agents', 'updated_by' => $u], ['enc' => ['secret_encrypted'], 'keep_moved' => 'agent_id', 'refuse_unmoved' => true]],
+            // report_unmoved (owner, 2026-12-14, "1 muna": the boardroom stays global for the move): such a row is left out
+            // and counted, the target's agent and its credentials serve both companies; a per-company boardroom is its own spec
+            'br_credentials' => ['copy', 'S', ['agent_id' => 'br_agents', 'updated_by' => $u], ['enc' => ['secret_encrypted'], 'keep_moved' => 'agent_id', 'report_unmoved' => true]],
             'br_projects' => ['copy', 'S', ['user_id' => $u], []],
             'br_meetings' => ['copy', 'S', ['project_id' => 'br_projects', 'user_id' => $u, 'group_id' => 'br_groups'], ['json' => ['agents_snapshot' => 'agentsSnapshot'], 'keep' => ['cycle', 'max_cycles', 'max_calls', 'calls_used', 'reserved_calls', 'max_total_output_tokens', 'tokens_in', 'tokens_out', 'unpriced_calls', 'question_calls', 'question_tokens_in', 'question_tokens_out', 'question_unpriced_calls']]],
             'br_meeting_agents' => ['copy', 'S', ['meeting_id' => 'br_meetings', 'agent_id' => 'br_agents'], ['keep' => ['sort_order']]],

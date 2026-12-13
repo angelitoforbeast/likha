@@ -7,8 +7,9 @@ use Illuminate\Database\Connection;
 /**
  * Spec 372 (372j): window checksums, so the freeze is short. Catchup and verify walk a table in id windows; each window
  * is split in blocks of BLOCK source ids, and for every block one aggregate per side is read on the server:
- * COUNT(*), BIT_XOR(CRC32(row)) and SUM(CRC32(row)), where row = every column (sorted by name) as 'v' . value, or 'N'
- * for NULL (so NULL and '' differ), joined with '|'.
+ * COUNT(*), and the BIT_XOR and SUM of the two 64-bit halves of each row's MD5 over every column (sorted by name), each
+ * column as its byte length, ':' and its bytes, or 'N' for NULL (so NULL and '' differ and no value runs into the
+ * next; sql()).
  *
  * Each side is compared with ITSELF, not with the other side: a block is skipped when both its source checksum and its
  * target checksum are the ones recorded when this same step last left the block level (catchup: after writing it;
@@ -24,7 +25,8 @@ use Illuminate\Database\Connection;
  */
 final class Checksums
 {
-    public const VERSION = 1;
+    /** 2: MD5 row hash, length-prefixed values (372k). */
+    public const VERSION = 2;
 
     /** Rows per block (source ids). Windows are at least Windows::FLOOR (5,000) ids, so a window holds whole blocks. */
     public static function block(): int
@@ -68,24 +70,39 @@ final class Checksums
      */
     public static function sums(Connection $db, string $table, string $pk, int $a, int $b, int $shift = 0): array
     {
-        $n = self::block();
         $mysql = in_array($db->getDriverName(), ['mysql', 'mariadb'], true);
         if (!$mysql) self::register($db);
-        $q = fn (string $c) => $mysql ? '`' . str_replace('`', '``', $c) . '`' : '"' . str_replace('"', '""', $c) . '"';
-        $parts = [];
-        foreach (self::columns($db, $table) as $c) {
-            $parts[] = $mysql ? "COALESCE(CONCAT('v', {$q($c)}), 'N')" : "COALESCE('v' || {$q($c)}, 'N')";
-        }
-        $row = $mysql ? "CRC32(CONCAT_WS('|', " . implode(', ', $parts) . '))' : 'crc32(' . implode(" || '|' || ", $parts) . ')';
-        $blk = $mysql ? "({$q($pk)} - $shift) DIV $n" : "(({$q($pk)} - $shift) / $n)";
-        $sql = "SELECT blk, COUNT(*) AS n, BIT_XOR(c) AS x, SUM(c) AS s FROM (SELECT $blk AS blk, $row AS c FROM {$q($table)}"
-            . " WHERE {$q($pk)} BETWEEN ? AND ?) z GROUP BY blk";
         $out = [];
-        foreach ($db->select($sql, [$a + $shift, $b + $shift]) as $r) {
+        foreach ($db->select(self::sql($mysql, $table, $pk, self::columns($db, $table), $shift), [$a + $shift, $b + $shift]) as $r) {
             $out[(int) $r->blk] = (int) $r->n . ':' . (string) $r->x . ':' . (string) $r->s;
         }
 
         return $out;
+    }
+
+    /**
+     * The checksum query (372k, review D): per row the MD5 of every column, each as its byte length, ':' and its bytes
+     * (NULL: 'N'), so no value can run into the next one; per block COUNT(*), the BIT_XOR of the first 64 bits and the
+     * SUM (DECIMAL, no overflow) of the last 64 bits. MySQL: CAST(... AS BINARY) so columns of different collations join.
+     */
+    public static function sql(bool $mysql, string $table, string $pk, array $columns, int $shift): string
+    {
+        $n = self::block();
+        $q = fn (string $c) => $mysql ? '`' . str_replace('`', '``', $c) . '`' : '"' . str_replace('"', '""', $c) . '"';
+        $parts = [];
+        foreach ($columns as $c) {
+            $parts[] = $mysql
+                ? "IF({$q($c)} IS NULL, 'N', CONCAT(LENGTH(CAST({$q($c)} AS BINARY)), ':', CAST({$q($c)} AS BINARY)))"
+                : "CASE WHEN {$q($c)} IS NULL THEN 'N' ELSE LENGTH(CAST({$q($c)} AS BLOB)) || ':' || {$q($c)} END";
+        }
+        $row = $mysql ? 'MD5(CONCAT(' . implode(', ', $parts) . '))' : 'md5(' . implode(' || ', $parts) . ')';
+        $blk = $mysql ? "({$q($pk)} - $shift) DIV $n" : "(({$q($pk)} - $shift) / $n)";
+        $agg = $mysql
+            ? 'BIT_XOR(CAST(CONV(SUBSTR(h, 1, 16), 16, 10) AS UNSIGNED)) AS x, SUM(CAST(CONV(SUBSTR(h, 17, 16), 16, 10) AS UNSIGNED)) AS s'
+            : 'hxor(h) AS x, hsum(h) AS s';
+
+        return "SELECT blk, COUNT(*) AS n, $agg FROM (SELECT $blk AS blk, $row AS h FROM {$q($table)}"
+            . " WHERE {$q($pk)} BETWEEN ? AND ?) z GROUP BY blk";
     }
 
     // ---- records -------------------------------------------------------------------------------------------------------
@@ -93,10 +110,12 @@ final class Checksums
     /** @return array<int, array<int, mixed>> block => [first, last, source sum, target sum, ...the step's own counts] */
     public static function load(Context $ctx, string $step, string $table): array
     {
+        // the column lists are read again at each table's start (a migration between runs changes the fingerprint)
+        self::$columns = [];
         $file = self::file($ctx, $step, $table);
         if (!is_file($file)) return [];
         $data = json_decode((string) file_get_contents($file), true);
-        if (!is_array($data) || ($data['fp'] ?? null) !== self::fingerprint($ctx)) return [];
+        if (!is_array($data) || ($data['fp'] ?? null) !== self::fingerprint($ctx, $table)) return [];
         $out = [];
         foreach ($data['blocks'] ?? [] as $k => $v) $out[(int) $k] = $v;
 
@@ -107,7 +126,7 @@ final class Checksums
     {
         $file = self::file($ctx, $step, $table);
         @mkdir(dirname($file), 0700, true);
-        file_put_contents($file . '.tmp', json_encode(['fp' => self::fingerprint($ctx), 'blocks' => (object) $blocks]));
+        file_put_contents($file . '.tmp', json_encode(['fp' => self::fingerprint($ctx, $table), 'blocks' => (object) $blocks]));
         rename($file . '.tmp', $file);
     }
 
@@ -132,10 +151,39 @@ final class Checksums
         return self::dir() . DIRECTORY_SEPARATOR . $ctx->co . '.' . $table . '.' . $step . '.json';
     }
 
-    private static function fingerprint(Context $ctx): string
+    /**
+     * What a block's level state depends on outside its rows: the code (checksum version, git commit, the catalog, the
+     * settings marking), the run (company, offset, block size), the rows the target shares (Mapper's maps), the shared
+     * channel names, stress page ids, assigned names, and the table's columns on both sides. Any change drops the records.
+     */
+    public static function fingerprint(Context $ctx, string $table): string
     {
-        return md5(json_encode([self::VERSION, $ctx->co, $ctx->offset, self::block(), SharedChannels::names($ctx),
-            config('company_move.stress_page_ids'), AssignedPages::of($ctx->co)]));
+        $maps = [];
+        foreach (array_keys(Catalog::tables()) as $t) {
+            if (Catalog::mapped($t)) $maps[$t] = $ctx->map($t);
+        }
+
+        return md5(json_encode([self::VERSION, self::commit(), md5(serialize(Catalog::tables())), Settings::classified(),
+            $ctx->co, $ctx->offset, self::block(), $maps, SharedChannels::names($ctx), config('company_move.stress_page_ids'),
+            AssignedPages::of($ctx->co), self::columns($ctx->source(), $table), self::columns($ctx->target(), $table)]));
+    }
+
+    /** The checked-out commit (.git/HEAD, a worktree's gitdir followed); '' when there is none. */
+    public static function commit(): string
+    {
+        $git = base_path('.git');
+        if (is_file($git) && preg_match('/^gitdir:\s*(.+)$/m', (string) file_get_contents($git), $m)) $git = trim($m[1]);
+        $head = @file_get_contents($git . '/HEAD');
+        if (!is_string($head)) return '';
+        $head = trim($head);
+        if (!str_starts_with($head, 'ref: ')) return $head;
+        $ref = substr($head, 5);
+        foreach ([$git, is_file($git . '/commondir') ? $git . '/' . trim((string) file_get_contents($git . '/commondir')) : null] as $dir) {
+            if ($dir !== null && is_file($dir . '/' . $ref)) return trim((string) file_get_contents($dir . '/' . $ref));
+            if ($dir !== null && is_file($dir . '/packed-refs') && preg_match('/^([0-9a-f]{40}) ' . preg_quote($ref, '/') . '$/m', (string) file_get_contents($dir . '/packed-refs'), $m)) return $m[1];
+        }
+
+        return $ref;
     }
 
     // ---- columns and SQLite functions ----------------------------------------------------------------------------------
@@ -155,21 +203,28 @@ final class Checksums
     /** @var \WeakMap<\PDO, true>|null */
     private static ?\WeakMap $registered = null;
 
-    /** CRC32 and BIT_XOR on SQLite (the tests): MySQL has both. */
+    /**
+     * MD5 and the two aggregates on SQLite (the tests; MySQL has MD5, CONV, BIT_XOR and SUM): hxor XORs the first 64 bits
+     * (as two 32-bit halves, PHP ints are signed), hsum adds the last 64 bits (as two 32-bit sums).
+     */
     private static function register(Connection $db): void
     {
         $pdo = $db->getPdo();
         self::$registered ??= new \WeakMap();
         if (isset(self::$registered[$pdo])) return;
-        $crc = fn ($s) => $s === null ? null : crc32((string) $s);
-        $step = fn ($acc, $n, $v) => (int) ($acc ?? 0) ^ (int) $v;
-        $fin = fn ($acc) => (int) ($acc ?? 0);
+        $md5 = fn ($s) => $s === null ? null : md5((string) $s);
+        $xs = fn ($acc, $n, $h) => [($acc[0] ?? 0) ^ hexdec(substr($h, 0, 8)), ($acc[1] ?? 0) ^ hexdec(substr($h, 8, 8))];
+        $xf = fn ($acc) => sprintf('%08x%08x', $acc[0] ?? 0, $acc[1] ?? 0);
+        $ss = fn ($acc, $n, $h) => [($acc[0] ?? 0) + hexdec(substr($h, 16, 8)), ($acc[1] ?? 0) + hexdec(substr($h, 24, 8))];
+        $sf = fn ($acc) => ($acc[0] ?? 0) . '.' . ($acc[1] ?? 0);
         if (class_exists(\Pdo\Sqlite::class) && $pdo instanceof \Pdo\Sqlite) {
-            $pdo->createFunction('crc32', $crc, 1);
-            $pdo->createAggregate('bit_xor', $step, $fin, 1);
+            $pdo->createFunction('md5', $md5, 1);
+            $pdo->createAggregate('hxor', $xs, $xf, 1);
+            $pdo->createAggregate('hsum', $ss, $sf, 1);
         } else {
-            $pdo->sqliteCreateFunction('crc32', $crc, 1);
-            $pdo->sqliteCreateAggregate('bit_xor', $step, $fin, 1);
+            $pdo->sqliteCreateFunction('md5', $md5, 1);
+            $pdo->sqliteCreateAggregate('hxor', $xs, $xf, 1);
+            $pdo->sqliteCreateAggregate('hsum', $ss, $sf, 1);
         }
         self::$registered[$pdo] = true;
     }

@@ -106,6 +106,11 @@ class FreezeCatchupTest extends MoveTestCase
 
         [$code, $out] = $this->run_(['--phase' => 'catchup']);
         $this->assertSame(0, $code, $out);
+        // 372k: and a clean --verify --freeze-set after that catchup
+        [$code, $out] = $this->run_(['company' => 'likha'], 'company:activate');
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('no clean company:move --from=likha --verify --freeze-set after the last catchup', $out);
+        $this->assertSame(0, $this->run_(['--verify' => true, '--freeze-set' => true])[0]);
         [, $out] = $this->run_(['company' => 'likha'], 'company:activate');
         $this->assertStringNotContainsString('freeze', $out);
         $this->assertStringNotContainsString('catchup', $out);
@@ -123,19 +128,21 @@ class FreezeCatchupTest extends MoveTestCase
 
     // ---- 2: br_credentials -------------------------------------------------------------------------------------------
 
-    public function test_2_a_credential_of_an_agent_the_target_shares_is_a_plan_blocker(): void
+    public function test_2_a_credential_never_attaches_to_an_agent_the_target_shares(): void
     {
+        // owner, 2026-12-14: left out and counted (no longer a blocker); keep_moved still keeps it off the shared agent
         $this->likhaData();
         $shared = $this->src()->table('br_agents')->orderBy('id')->first();
         $this->assertNotNull($shared, 'the template has agents on both sides');
         $this->src()->table('br_credentials')->insert(['id' => 1, 'agent_id' => $shared->id, 'provider' => 'openai', 'secret_encrypted' => $this->sourceEncrypt('sk-1')]);
 
         [$code, $out] = $this->run_(['--plan' => true]);
-        $this->assertSame(1, $code);
-        $this->assertStringContainsString("- br_credentials: 1 row(s) belong to br_agents the target shares ({$shared->handle} #{$shared->id})", $out);
-        [$code] = $this->run_(['--phase' => 'setup']);
-        $this->assertSame(1, $code);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString('note: br_credentials: 1 left out (agent shared with incepxion)', $out);
+        [$code, $out] = $this->run_(['--phase' => 'setup']);
+        $this->assertSame(0, $code, $out);
         $this->assertSame(0, $this->tgt()->table('br_credentials')->where('id', '>', self::O)->count());
+        $this->assertStringContainsString("\nbr_credentials: 1 left out (agent shared with incepxion)\n", str_replace("\r", '', $out));
     }
 
     // ---- 3: deadlocks ------------------------------------------------------------------------------------------------

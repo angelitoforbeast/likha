@@ -828,3 +828,38 @@ that copy:
 
 The 15–25% is an assumption. The next rehearsal measures it: the last warm catchup and `--verify --freeze-set` before
 the freeze print seconds and blocks per table, and their time is the frozen run's time.
+
+### Re-review at 69b6e1ac (372k, 2026-12-14)
+
+| # | Fix | Test |
+|---|---|---|
+| A | `--phase=catchup` (and `Copier::catchup`) refuses once `company.<co>.active` is on: after activation the target's rows are the company's own. | `FreezeSentinelTest::test_A_*` |
+| B | On the live target, `--phase=history` refuses until `--freeze-mark`. Before it the source still changes rows history copies, and catchup (setup and recent) and resync would not bring those changes. A copy target is not affected. | `test_B_*` |
+| C | `--freeze-mark` records a sentinel: the source's `@@GLOBAL.gtid_executed` (any user may read it) and, per moved table, max(primary key) plus max(`updated_at`) where it is cheap (size S/M, or an index starting on `updated_at`). The end of a full catchup and `company:activate` read it again and refuse when anything moved ("the freeze of likha leaked … macro_output: max id 12, now 13"). A read past the 15 s cap is no evidence either way. Activation also needs a clean `--verify --freeze-set` after the last catchup. Way out of a leak: stop the writer, `--freeze-mark` again, catchup, verify. | `test_C_*` (3), `FreezeCatchupTest::test_1c_*` |
+| D | Row hash = MD5 over every column as `<byte length>:<bytes>` (NULL: `N`; MySQL `CAST(… AS BINARY)`, so collations never clash). Per block: COUNT, `BIT_XOR` of the first 64 bits, `SUM` (DECIMAL) of the last 64 bits. Checksum version 2, so the old records are dropped. | `test_D_*` (a value running into the next column, equal bit flips in two rows, the MySQL SQL) |
+| E | Catchup and verify windows halve in whole blocks down to one block (1,000 ids) after a 3024, instead of stopping at 5,000. | `test_E_*` |
+| minor | The records' fingerprint also covers the git commit, the Catalog, the settings marking, the maps of the shared tables and both sides' column lists. Columns are read again at each table's start. | `test_the_checksum_records_are_dropped_*` |
+| minor | Reservation ALTER: `lock_wait_timeout` 1 s, 8 tries, 0.5 s apart. | `MysqlSessionTest::test_6_*` |
+| minor | The run lock is checked per batch (`IS_USED_LOCK` = `CONNECTION_ID()`), taken again after a reconnect when free; the run stops when another session holds it. | `MysqlSessionTest::test_the_run_lock_*` |
+| minor | Laravel's retry after a lost connection skips `beforeExecuting`, so the source connection's reconnector is wrapped too: the new session gets read-only and the 15 s cap before the query runs again. | `MysqlSessionTest::test_13_the_retry_*` |
+
+**Boardroom (owner, 2026-12-14, "1 muna", option a).** After 368 the boardroom is global: no `br_*` table has a company or `host_scope` column, and nothing in app/Boardroom filters by company (only `EnsureCeo` gates the screens). Likha's CEO, CTO, COO and REVIEWER map onto Incepxion's as the plan says. Their 4 `br_credentials` rows are **left out**: `report_unmoved` replaces `refuse_unmoved`, and `keep_moved` stays, so a credential never attaches to a shared agent. `--plan` notes and setup prints `br_credentials: 4 left out (agent shared with incepxion)`. Those rows are not counted as held and are not a blocker. Incepxion's agents and keys serve both companies. A per-company boardroom is its own spec later. Test: `HoldEncryptedTest::test_a_credential_of_a_shared_agent_*`, `FreezeCatchupTest::test_2_*`.
+
+**Old-order callbacks (not built; reported).** No inbound endpoint looks up an order today. J&T status is pulled (`jnt:track-sync-auto`, the sync jobs). Forbeast and TeleSMS orders are only sent out, and their failed sends are retried by our own jobs. `ForbeastOrders::rowIdOfRef` is called only by tests. The Botcake chat and gateway events key on page and psid, never on an order. If the order-core tables were moved whole in the warm phases, using the rehearsal's rows and rates:
+
+| Table | Source rows (plan) | Recent copied | Extra | Warm rate | Extra warm |
+|---|---|---|---|---|---|
+| macro_output | 1,125,491 | 156,628 | ~968,900 | 2,290/s | ~7.1 min |
+| jnt_shipments | 458,023 | 150,423 | ~307,600 | 2,796/s | ~1.8 min |
+| from_jnts | 936,919 | 143,477 | ~793,400 | 4,348/s | ~3.0 min |
+| order_encodes | 94,615 (estimate) | 147,299 (from id 1) | 0 | | 0 |
+| macro_output_telesms | 41,372 | 41,391 | ~0 | | 0 |
+| macro_output_pages | written with each order | | | | |
+
+That is about 12 more minutes warm. Frozen, it would add about 4.5 to 8 minutes:
+- macro_output checksums, in catchup and in `--freeze-set`: 2 × 1–1.8 min.
+- jnt_shipments checksums: 0.3–0.5 min.
+- from_jnts, which has `skip_on`, so no checksum skip: a full compare, 1.5–3 min.
+- macro_output_pages over every moved order: 0.5–1 min.
+
+That is over the 5 minutes, so it is reported before building.
