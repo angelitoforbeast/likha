@@ -7,6 +7,7 @@ use App\Services\PageSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /**
  * Spec 377: the "Promo (AI)" analysis of a page: where in the customer's journey the shipping fee (SF) is first shown,
@@ -52,6 +53,8 @@ TXT;
 
     public const CHANGED = 'chatbot:promo-ai:changed'; // cache: when a botfield, an ad group or a flow was last saved
     public const DEBOUNCE = 90; // seconds after the last save before the sweep runs (a burst of edits is one analysis)
+    public const CALL_SECONDS = 45; // the longest one AI call can take (ContentAi: 5 s to connect, 40 s to answer)
+    public const NO_QUOTE = '(quote not found in text)'; // the hover when the AI's quote is not in the stage text
 
     public function __construct(private PageSettings $settings, private PromoStages $stages, private AdGroups $groups, private ContentAi $ai)
     {
@@ -99,31 +102,31 @@ TXT;
      * Analyse the page (run as the page's company: the caller's PageCompany::run). $mode: 'changed' (the save sweep: only
      * when a non-ad stage changed), 'daily' (when any stage changed, ads included, or the last run failed), 'force' (always,
      * no reused answer). $ads: PromoStages::activeAds() for this page (null = read now).
-     * @return string what happened: skipped | saved | unchanged | no_key
+     * $deadline (microtime): no new AI call starts after it.
+     * @return string what happened: skipped | saved | unchanged | no_key | deferred (the deadline came first; nothing written)
      */
-    public function run(string $page, string $mode = 'daily', ?array $ads = null): string
+    public function run(string $page, string $mode = 'daily', ?array $ads = null, ?float $deadline = null): string
     {
         $force = $mode === 'force';
+        // The save sweep never backfills: a page with no result waits for the daily run or a Re-analyse.
+        if ($mode === 'changed' && $this->stored($page) === null) return 'skipped';
         $ads ??= $this->stages->activeAds([$page])[$this->settings->pageKey($page)] ?? [];
-        $stored = $this->stored($page);
-        $stages = $this->stages->forPage($page, null, $ads);
-        [$hash, $base] = self::hashes($stages);
-
-        $pageSame = $stored !== null && ($stored['v'] ?? null) === self::VERSION
-            && ($mode === 'changed' ? ($stored['base'] ?? null) === $base : (($stored['hash'] ?? null) === $hash && ($stored['status'] ?? '') === 'ok'));
-        $groups = $this->groupStages($page, $stages, $ads);
-        $oldGroups = [];
-        foreach ((array) ($stored['groups'] ?? []) as $g) if (is_array($g) && isset($g['id'])) $oldGroups[(int) $g['id']] = $g;
-        $groupsSame = array_keys($groups) === array_keys($oldGroups) && !array_filter($groups, fn ($g, $id) => !self::same($oldGroups[$id] ?? null, $g['hash'], $g['base'], $mode), ARRAY_FILTER_USE_BOTH);
-        if (!$force && $pageSame && $groupsSame) return 'skipped';
+        ['stored' => $stored, 'stages' => $stages, 'hash' => $hash, 'base' => $base, 'groups' => $groups, 'old' => $oldGroups, 'page_same' => $pageSame, 'same' => $same]
+            = $this->plan($page, $mode, $ads);
+        if (!$force && $same) return 'skipped';
         if ((string) config('services.openai.key') === '') return 'no_key';
+        // Past the caller's deadline no new AI call starts (each call is at most CALL_SECONDS); what was asked is logged,
+        // so the next run goes on from there.
+        $late = fn () => $deadline !== null && microtime(true) > $deadline;
 
+        if (!($pageSame && !$force) && $late()) return 'deferred';
         $out = $pageSame && !$force ? array_diff_key($stored, ['groups' => true]) : $this->analyse($page, $page, $stages, $hash, $base, $force);
         $list = [];
         foreach ($groups as $id => $g) {
             $old = $oldGroups[$id] ?? null;
-            $res = !$force && self::same($old, $g['hash'], $g['base'], $mode) ? $old
-                : $this->analyse($page, 'Ad group: ' . $g['name'], $g['stages'], $g['hash'], $g['base'], $force);
+            $keep = !$force && self::same($old, $g['hash'], $g['base'], $mode);
+            if (!$keep && $late()) return 'deferred';
+            $res = $keep ? $old : $this->analyse($page, 'Ad group: ' . $g['name'], $g['stages'], $g['hash'], $g['base'], $force);
             $list[] = ['id' => $id, 'name' => $g['name']] + array_intersect_key($res, array_flip(['status', 'error', 'first', 'hash', 'base', 'at', 'promo']));
         }
         if ($list) $out['groups'] = $list;
@@ -132,6 +135,34 @@ TXT;
         $res = $this->settings->set($page, self::PROVIDER, self::KEY, $json, false, null, true, 'auto');
 
         return $res['status'] === 'unchanged' ? 'unchanged' : 'saved';
+    }
+
+    /**
+     * The save sweep's first look: did a non-ad stage of the page (or of one of its ad groups) change since the stored
+     * result? No ad read and no AI call (the ad stage is not part of that comparison). A page with no result: false.
+     */
+    public function changedText(string $page): bool
+    {
+        if ($this->stored($page) === null) return false;
+
+        return !$this->plan($page, 'changed', [])['same'];
+    }
+
+    /** What run() compares: the stages and hashes of the page and its ad groups against the stored result. */
+    private function plan(string $page, string $mode, array $ads): array
+    {
+        $stored = $this->stored($page);
+        $stages = $this->stages->forPage($page, null, $ads);
+        [$hash, $base] = self::hashes($stages);
+        $pageSame = $stored !== null && ($stored['v'] ?? null) === self::VERSION
+            && ($mode === 'changed' ? ($stored['base'] ?? null) === $base : (($stored['hash'] ?? null) === $hash && ($stored['status'] ?? '') === 'ok'));
+        $groups = $this->groupStages($page, $stages, $ads);
+        $oldGroups = [];
+        foreach ((array) ($stored['groups'] ?? []) as $g) if (is_array($g) && isset($g['id'])) $oldGroups[(int) $g['id']] = $g;
+        $groupsSame = array_keys($groups) === array_keys($oldGroups) && !array_filter($groups, fn ($g, $id) => !self::same($oldGroups[$id] ?? null, $g['hash'], $g['base'], $mode), ARRAY_FILTER_USE_BOTH);
+
+        return ['stored' => $stored, 'stages' => $stages, 'hash' => $hash, 'base' => $base, 'groups' => $groups, 'old' => $oldGroups,
+            'page_same' => $pageSame, 'same' => $pageSame && $groupsSame];
     }
 
     private static function same(?array $old, string $hash, string $base, string $mode): bool
@@ -189,6 +220,9 @@ TXT;
                 return $common + ['status' => 'failed', 'error' => $res === null ? 'The AI did not answer.' : 'The AI answer was not in the expected shape.'];
             }
             if (Schema::hasTable('chatbot_content_answers')) {
+                // Re-analyse (force) never overwrites the shared answer of this text: its answer is a row of its own (and
+                // the shared one only when there is none yet).
+                if ($force && DB::table('chatbot_content_answers')->where('cache_key', $cacheKey)->exists()) $cacheKey = sha1(self::KIND . "\0" . $hash . "\0force\0" . Str::uuid());
                 DB::table('chatbot_content_answers')->upsert([[
                     'cache_key' => $cacheKey, 'kind' => self::KIND, 'page_name' => mb_substr($page, 0, 255), 'field' => mb_substr($field, 0, 60),
                     'expected_item' => null, 'answer' => json_encode(['stages' => $answer], JSON_UNESCAPED_UNICODE), 'model' => $res['model'],
@@ -257,11 +291,22 @@ TXT;
             $mark = !PromoStages::hasText($s) ? 'empty'
                 : ($a === null ? 'none' : ($a['sf_shown'] || $a['sf'] !== null || $a['total'] !== null ? 'sf' : ($a['price'] !== null ? 'price' : 'none')));
             if ($mark === 'sf' && $first === 'never') $first = $key;
+            // A quote that is not in the stage text (case and spacing aside) is not shown as one; the marks stay.
+            $quote = (string) ($a['quote'] ?? '');
+            if ($quote !== '' && !self::quoted($quote, (string) $s['text'])) $quote = self::NO_QUOTE;
             $out[$key] = ['mark' => $mark, 'price' => $a['price'] ?? null, 'sf' => $a['sf'] ?? null, 'total' => $a['total'] ?? null,
-                'quote' => $a['quote'] ?? '', 'source' => mb_substr((string) $s['source'], 0, 120)] + (!empty($s['assumed']) ? ['assumed' => true] : []);
+                'quote' => $quote, 'source' => mb_substr((string) $s['source'], 0, 120)] + (!empty($s['assumed']) ? ['assumed' => true] : []);
         }
 
         return ['first' => $first, 'promo' => self::promo($out), 'stages' => $out];
+    }
+
+    /** Is $quote in $text, case-insensitive, with every run of spaces and line breaks as one space? */
+    public static function quoted(string $quote, string $text): bool
+    {
+        $norm = fn (string $t) => trim(preg_replace('/\s+/u', ' ', mb_strtolower($t)));
+
+        return $norm($quote) === '' || str_contains($norm($text), $norm($quote));
     }
 
     private static function peso(?float $v): string
@@ -285,20 +330,24 @@ TXT;
         return $text;
     }
 
-    /** "Price differs: Main flow 298 / Loop 3 299": totals first (stated, or price + SF), else prices; any difference counts (298 vs 299 is the case to catch). */
+    /** "Price differs: Main flow 298 / Loop 3 299": totals first (stated, or price + SF): two or more agreeing totals = no line; prices only when fewer than two totals; any difference counts (298 vs 299). */
     public static function differs(array $stages): ?string
     {
         foreach (['total', 'price'] as $what) {
             $seen = [];
+            $stated = 0;
             foreach (PromoStages::STAGES as $key => $label) {
                 $s = $stages[$key] ?? null;
                 if ($s === null) continue;
                 $v = $what === 'price' ? $s['price'] : ($s['total'] ?? ($s['price'] !== null && $s['sf'] !== null ? $s['price'] + $s['sf'] : null));
                 if ($v === null) continue;
+                $stated++;
                 foreach ($seen as [$x]) if (abs($x - $v) < 0.01) continue 2;
                 $seen[] = [$v, $label];
             }
             if (count($seen) > 1) return 'Price differs: ' . implode(' / ', array_map(fn ($p) => $p[1] . ' ' . self::peso($p[0]), $seen));
+            // Totals first (ruling): two or more stages with a total that all agree = no line, whatever the prices say.
+            if ($what === 'total' && $stated >= 2) return null;
         }
 
         return null;

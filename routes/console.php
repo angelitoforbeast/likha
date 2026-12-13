@@ -129,7 +129,7 @@ Schedule::command('chatbot:promo-analyse')
     ->withoutOverlapping();
 Schedule::command('chatbot:promo-analyse --changed')
     ->everyTwoMinutes()
-    ->withoutOverlapping(15)
+    ->withoutOverlapping(\App\Jobs\RunPromoAnalysis::SWEEP_LOCK_MINUTES) // the sweep stops starting AI calls after SWEEP_BUDGET_SECONDS
     ->onOneServer()
     ->runInBackground();
 

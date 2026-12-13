@@ -180,7 +180,9 @@ class PromoStages
         if (!$pages || !Schema::hasTable('ads_manager_reports')) return [];
         $has = fn (string $t, string $c) => Schema::hasColumn($t, $c);
         $base = fn () => Company::scope(DB::table('ads_manager_reports'), 'page_name');
-        $last = $base()->max('day');
+        // The latest day by the (day, ...) index: newest first, one row, no MAX over the company's rows; then only that day
+        // is read, scoped.
+        $last = $base()->whereNotNull('day')->orderByDesc('day')->limit(1)->value('day');
         if ($last === null) return [];
 
         $byId = [];

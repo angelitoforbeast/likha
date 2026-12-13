@@ -1106,7 +1106,8 @@
             if (key === 'active') return r.active ? 1 : 0;
             if (key === 'bot') return ctx.bot(r);
             if (key === 'connected') return (r.connected || []).join(', ');
-            if (key === 'flow') return r.cells.flow || null;
+            // Flow (the one dropdown botfield): the label the cell shows; "No flow" is the empty value (last).
+            if (key === 'flow') return r.cells.flow || (r.flow_text ? 'Not linked: ' + r.flow_text : null);
             if (key === 'check') { const k = ctx.check(r); return k in PagesSort.CHECK_RANK ? PagesSort.CHECK_RANK[k] : null; }
             if (key === 'today') return 'today' in r ? Number(r.today) : null;
             if (key === 'last_chat') return r.last_chat || null;

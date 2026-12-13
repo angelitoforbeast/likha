@@ -401,6 +401,8 @@ class PromoAiTest extends ChatblastTestCase
 
         $this->fullPage();
         $this->answer = self::answer();
+        app(PromoAi::class)->run('Page Uno'); // the sweep only looks at pages that have a result
+        $this->asked = [];
         Cache::forget(PromoAi::CHANGED);
         $this->s()->set('Page Uno', 'botcake', 'token_status', 'ok', false, null, true);
         $this->assertNull(Cache::get(PromoAi::CHANGED), 'a non-stage setting does not mark');
@@ -521,5 +523,125 @@ class PromoAiTest extends ChatblastTestCase
         @unlink($file);
         $this->assertTrue($check->isSuccessful(), $check->getErrorOutput());
         $this->assertStringContainsString('Promo (AI)', $html);
+    }
+    // Review fixes
+
+    public function test_S_377_16_the_sweep_ends_well_inside_its_lock_and_starts_no_call_after_its_deadline(): void
+    {
+        $sweep = collect(app(Schedule::class)->events())->first(fn ($e) => str_contains((string) $e->command, 'chatbot:promo-analyse --changed'));
+        $this->assertTrue($sweep->withoutOverlapping);
+        // Worst case: the budget, one AI call started just before it, and a margin of 2 minutes for the reads.
+        $this->assertLessThanOrEqual($sweep->expiresAt * 60, RunPromoAnalysis::budget('changed') + PromoAi::CALL_SECONDS + 120);
+        $this->assertLessThanOrEqual((new RunPromoAnalysis())->timeout, RunPromoAnalysis::budget('daily') + PromoAi::CALL_SECONDS + 120);
+        $ai = new \ReflectionClass(\App\Services\Chatbot\ContentAi::class);
+        $this->assertSame(PromoAi::CALL_SECONDS, $ai->getConstant('CONNECT_TIMEOUT') + $ai->getConstant('TIMEOUT'));
+
+        $this->fullPage();
+        $this->answer = self::answer();
+        $this->assertSame('deferred', app(PromoAi::class)->run('Page Uno', 'daily', null, microtime(true) - 1));
+        $this->assertSame(0, $this->aiCalls());
+        $this->assertNull(app(PromoAi::class)->stored('Page Uno'));
+    }
+
+    public function test_S_377_17_the_sweep_takes_bot_on_pages_with_a_result_only_and_queue_starts_the_daily_run(): void
+    {
+        $this->fullPage();
+        $this->answer = self::answer();
+        // No result yet: the sweep does not backfill.
+        $this->assertSame(['skipped' => 1], (new RunPromoAnalysis(null, 'changed'))->handle($this->s()));
+        $this->assertSame(0, $this->aiCalls());
+
+        app(PromoAi::class)->run('Page Uno');
+        $this->values('Page Uno', ['prompt_2' => 'Price 199 SF 99.']);
+        $this->s()->set('Page Uno', 'chatbot', 'active', '0', false, null, true);
+        $this->assertSame([], (new RunPromoAnalysis(null, 'changed'))->handle($this->s()), 'bot Off: not in the sweep');
+        $this->assertSame(1, $this->aiCalls());
+        $this->s()->set('Page Uno', 'chatbot', 'active', '1', false, null, true);
+        $this->assertSame(['saved' => 1], (new RunPromoAnalysis(null, 'changed'))->handle($this->s()));
+
+        \Illuminate\Support\Facades\Queue::fake();
+        $this->artisan('chatbot:promo-analyse', ['--queue' => true])->assertExitCode(0);
+        \Illuminate\Support\Facades\Queue::assertPushed(RunPromoAnalysis::class, fn ($j) => $j->page === null && $j->mode === 'daily' && $j->company === null);
+        $this->artisan('chatbot:promo-analyse', ['--queue' => true, '--force' => true])->assertExitCode(1);
+    }
+
+    public function test_S_377_18_the_ads_are_read_by_the_newest_day_and_not_at_all_when_the_sweep_has_no_text_change(): void
+    {
+        $this->fullPage();
+        $this->answer = self::answer();
+        $sql = [];
+        DB::listen(function ($e) use (&$sql) { $sql[] = $e->sql; });
+        app(PromoAi::class)->run('Page Uno');
+        $ads = array_values(array_filter($sql, fn ($q) => str_contains($q, '"ads_manager_reports"')));
+        $this->assertNotEmpty($ads);
+        $this->assertSame([], array_values(array_filter($ads, fn ($q) => stripos($q, 'max(') !== false)), 'no MAX over the rows');
+        $this->assertStringContainsString('order by "day" desc limit 1', $ads[0]);
+
+        // The sweep with nothing changed: no ad read.
+        $sql = [];
+        $this->assertSame(['skipped' => 1], (new RunPromoAnalysis(null, 'changed'))->handle($this->s()));
+        $this->assertSame([], array_values(array_filter($sql, fn ($q) => str_contains($q, 'ads_manager_reports') || str_contains($q, 'ad_campaign_creatives'))));
+    }
+
+    public function test_S_377_19_promo_answers_do_not_change_the_check_fingerprint(): void
+    {
+        $this->fullPage();
+        $check = app(\App\Services\Chatbot\ChatbotPageCheck::class);
+        $before = $check->prints('Page Uno');
+        $this->answer = self::answer();
+        app(PromoAi::class)->run('Page Uno');
+        $this->assertSame(1, DB::table('chatbot_content_answers')->where('kind', 'promo')->count());
+        $after = $check->prints('Page Uno');
+        $this->assertSame([$before['answers'], $before['answers_max']], [$after['answers'], $after['answers_max']]);
+    }
+
+    public function test_S_377_20_a_quote_that_is_not_in_the_stage_text_is_not_shown(): void
+    {
+        $stages = ['main_flow' => ['text' => "Hello!  Our SERUM\nis only 199.", 'source' => 'Main Flow']];
+        $a = fn ($q) => ['main_flow' => ['price' => 199.0, 'sf' => null, 'total' => null, 'sf_shown' => false, 'quote' => $q]];
+        $this->assertSame('our serum is only 199.', PromoAi::result($stages, $a('our serum is only 199.'))['stages']['main_flow']['quote']);
+        $r = PromoAi::result($stages, $a('Our serum is only 149 with free shipping.'));
+        $this->assertSame([PromoAi::NO_QUOTE, 'price', 199.0], [$r['stages']['main_flow']['quote'], $r['stages']['main_flow']['mark'], $r['stages']['main_flow']['price']]);
+        $this->assertSame('', PromoAi::result($stages, $a(''))['stages']['main_flow']['quote']);
+    }
+
+    public function test_S_377_21_price_differs_goes_by_totals_first(): void
+    {
+        $s = fn ($price, $sf, $total) => ['price' => $price, 'sf' => $sf, 'total' => $total];
+        // Two totals that agree: no line, even with different prices.
+        $this->assertNull(PromoAi::differs(['ad' => $s(199.0, null, 298.0), 'loop_1' => $s(249.0, 49.0, null), 'loop_2' => $s(149.0, null, null)]));
+        // Two totals that differ: the totals.
+        $this->assertSame('Price differs: Ad 298 / Loop 1 299', PromoAi::differs(['ad' => $s(199.0, null, 298.0), 'loop_1' => $s(null, null, 299.0)]));
+        // Fewer than two totals: the prices.
+        $this->assertSame('Price differs: Ad 199 / Loop 2 149', PromoAi::differs(['ad' => $s(199.0, null, 298.0), 'loop_2' => $s(149.0, null, null)]));
+        $this->assertNull(PromoAi::differs(['ad' => $s(199.0, null, null), 'loop_2' => $s(199.0, null, null)]));
+    }
+
+    public function test_S_377_22_reanalyse_adds_its_own_answer_row_and_keeps_the_shared_one(): void
+    {
+        $this->fullPage();
+        $this->answer = self::answer();
+        app(PromoAi::class)->run('Page Uno');
+        $shared = DB::table('chatbot_content_answers')->where('kind', 'promo')->first();
+        $this->answer = self::answer(['loop_2' => ['price' => null, 'sf' => null, 'total' => 300, 'sf_shown' => true, 'quote' => 'x']]);
+        app(PromoAi::class)->run('Page Uno', 'force');
+        $this->assertSame(2, DB::table('chatbot_content_answers')->where('kind', 'promo')->count());
+        $this->assertSame($shared->answer, DB::table('chatbot_content_answers')->where('cache_key', $shared->cache_key)->value('answer'));
+    }
+
+    public function test_S_377_23_flow_sorts_by_the_label_the_cell_shows(): void
+    {
+        $out = $this->runHelper('pages-sort', <<<'JS'
+            const rows = [
+                {page: 'A', cells: {flow: 'Zeta flow'}},
+                {page: 'B', cells: {}, flow_text: 'Alpha old text'},
+                {page: 'C', cells: {}},
+                {page: 'D', cells: {flow: 'Main'}},
+            ];
+            const by = dir => PagesSort.apply(rows, {key: 'flow', dir}, (r, k) => PagesSort.value(r, k, {bot: () => '', check: () => ''})).map(r => r.page);
+            console.log(JSON.stringify([by('asc'), by('desc')]));
+            JS);
+
+        $this->assertSame([['D', 'B', 'A', 'C'], ['A', 'B', 'D', 'C']], $out);
     }
 }

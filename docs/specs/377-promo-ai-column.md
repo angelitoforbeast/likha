@@ -110,7 +110,9 @@ These replace the stage list, the colours and the Promo (AI) sort order above.
 - Green: Ad, Main flow. Amber: Fill-up form, Loop 1, Loop 2. Red: Loop 3, Loop 3 form, or never shown.
 - Promo (AI) sorts by the first-SF stage in that order (ascending: never, Loop 3 form, Loop 3, Loop 2, Loop 1,
   Fill-up form, Main flow, Ad). Pages not analysed yet, or failed, are last both ways.
-- "Price differs" counts any difference (298 vs 299), totals first, else prices.
+- "Price differs" counts any difference (298 vs 299). Ruling (review): totals first. When two or more stages state a
+  total (or a price and an SF) and they all agree, there is no line, whatever the prices say; prices are compared only
+  when fewer than two stages have a total.
 
 ### Ad groups (Ad-based pages)
 
@@ -129,3 +131,16 @@ each group's first-SF stage in the hover. The line is red when a group shows the
   only re-asks pages whose non-ad text changed.
 - Re-analyse (CEO only): per row, or "Re-analyse promos" for every page of the viewer's company; queued, and it
   asks again even when nothing changed.
+
+### Review fixes
+
+- A quote that is not in its stage's text (case-insensitive, spaces collapsed) is not shown: the hover says "(quote not
+  found in text)"; the stage's marks and numbers stay.
+- The save sweep takes pages with the bot On that already have a result (no backfill: a new page waits for the daily
+  run or a Re-analyse), reads the ads only when some page's non-ad text changed, and starts no AI call after 600 s, so
+  it always ends inside its 15-minute lock (one call is at most 45 s). Queued runs stop starting calls after 1300 s.
+- The latest ad day is read newest-first with one row, not with MAX over the company's rows.
+- Promo answers are not inputs of the page Check. A Re-analyse writes its answer as a row of its own and never
+  overwrites the shared answer of the same text.
+- Flow sorts by the label its cell shows ("Not linked: …"; "No flow" is empty, last).
+- After a deploy: `php artisan chatbot:promo-analyse --queue` queues one full analysis (the daily run).

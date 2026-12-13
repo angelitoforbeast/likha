@@ -27,7 +27,9 @@ class RunPromoAnalysis implements ShouldQueue, ShouldBeUnique
     public int $timeout = 1800;
     public int $tries = 1;
     public int $uniqueFor = 1800;
-    private const BUDGET_SECONDS = 1300; // the rest is the next run's (same text = no AI call, so the next run goes on from there)
+    public const BUDGET_SECONDS = 1300; // queued runs (timeout 1800): the rest is the next run's (same text = no AI call)
+    public const SWEEP_BUDGET_SECONDS = 600; // the save sweep, well inside its 15-minute schedule lock
+    public const SWEEP_LOCK_MINUTES = 15;
 
     /** @param string $mode PromoAi::run(): changed | daily | force */
     public function __construct(public ?string $page = null, public string $mode = 'daily', public ?string $company = null)
@@ -44,19 +46,28 @@ class RunPromoAnalysis implements ShouldQueue, ShouldBeUnique
     public function handle(PageSettings $settings): array
     {
         $started = microtime(true);
-        $pages = $this->page !== null ? [$this->page] : self::pages($settings, $this->mode === 'daily');
+        $deadline = $started + self::budget($this->mode);
+        // The daily run and the save sweep: pages with the bot On. One page (Re-analyse) or all of a company: as asked.
+        $pages = $this->page !== null ? [$this->page] : self::pages($settings, $this->mode !== 'force');
         if ($this->company !== null) $pages = array_values(array_filter($pages, fn ($p) => Company::ofPage((string) $p) === $this->company));
         $count = [];
         $byCompany = [];
         foreach (PageCompany::each($pages) as $page => $co) $byCompany[$co][] = (string) $page;
         foreach ($byCompany as $co => $list) {
-            PageCompany::run($co, function () use ($list, $settings, $started, &$count) {
+            PageCompany::run($co, function () use ($list, $settings, $deadline, &$count) {
                 $ai = app(PromoAi::class);
+                // The sweep reads the ads only for pages whose non-ad text changed (none: no ads read at all).
+                if ($this->mode === 'changed') {
+                    $skipped = count($list);
+                    $list = array_values(array_filter($list, fn ($p) => $ai->changedText($p)));
+                    if ($skipped -= count($list)) $count['skipped'] = ($count['skipped'] ?? 0) + $skipped;
+                    if (!$list) return;
+                }
                 $ads = app(PromoStages::class)->activeAds($list); // one read of the ads for the company's pages
                 foreach ($list as $page) {
-                    if (microtime(true) - $started > self::BUDGET_SECONDS) break;
+                    if (microtime(true) > $deadline) { $count['deferred'] = ($count['deferred'] ?? 0) + 1; continue; }
                     try {
-                        $what = $ai->run($page, $this->mode, $ads[$settings->pageKey($page)] ?? []);
+                        $what = $ai->run($page, $this->mode, $ads[$settings->pageKey($page)] ?? [], $deadline);
                     } catch (Throwable $e) {
                         report($e);
                         $what = 'error';
@@ -67,6 +78,15 @@ class RunPromoAnalysis implements ShouldQueue, ShouldBeUnique
         }
 
         return $count;
+    }
+
+    /**
+     * Seconds a run may start new AI calls; one started call can add PromoAi::CALL_SECONDS. The sweep runs inside its
+     * schedule lock (SWEEP_LOCK_MINUTES), the queued runs inside $timeout and $uniqueFor.
+     */
+    public static function budget(string $mode): int
+    {
+        return $mode === 'changed' ? self::SWEEP_BUDGET_SECONDS : self::BUDGET_SECONDS;
     }
 
     /**
