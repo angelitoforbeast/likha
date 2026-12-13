@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/E2/SliceE2TestCase.php';
 
 use App\Services\AiFollowups;
 use App\Support\Company;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Company\S368e\E2\SliceE2TestCase;
 
@@ -40,6 +41,8 @@ class Review2MinorsTest extends SliceE2TestCase
 
     public function test_r2_the_followup_command_fails_when_a_company_s_pass_failed_and_still_runs_the_others(): void
     {
+        // pinned before AiFollowups::LATEST_MINUTES (21:00): after it the pass has no window left and runs nothing to fail
+        Carbon::setTestNow(Carbon::today()->setTime(10, 0));
         $this->person('likha', 'Marketing');
         $this->person('incepxion', 'Marketing');
         foreach (['likha', 'incepxion'] as $co) Company::as($co, fn () => AiFollowups::saveSettings(['enabled' => true]));
