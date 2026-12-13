@@ -35,6 +35,22 @@ class SetupPhaseTest extends MoveTestCase
         $this->assertSame(0, $this->tgt()->table('users')->where('id', '>', self::OFFSET)->count());
     }
 
+    /** The plan's notes for the owner: allowed IPs are never moved, and per-company keys the source never saved. */
+    public function test_the_plan_lists_the_allowed_ips_and_the_per_company_keys_the_moved_company_would_inherit(): void
+    {
+        $this->likhaData();
+        $this->src()->table('allowed_ips')->insert([['id' => 1, 'ip_address' => '203.0.113.7'], ['id' => 2, 'ip_address' => '203.0.113.8']]);
+        $this->tgt()->table('allowed_ips')->insert(['id' => 1, 'ip_address' => '203.0.113.8', 'host_scope' => 'likha']);
+        $this->setting($this->tgt(), 'chatblast.paused', '1');
+
+        $out = $this->moveOutput(['--plan' => true]);
+
+        $this->assertStringContainsString('note: allowed_ips: not moved (owner adds them by hand as likha): 1 IP(s): 203.0.113.7', $out);
+        $this->assertStringContainsString('note: app_settings chatblast.paused is not on the source: likha reads the target', $out);
+        $this->assertStringContainsString('No blockers.', $out);
+        $this->assertSame(0, $this->tgt()->table('allowed_ips')->where('ip_address', '203.0.113.7')->count());
+    }
+
     public function test_S_372_A_the_plan_refuses_an_offset_collision_a_shared_email_and_an_old_unique_key(): void
     {
         $this->likhaData();

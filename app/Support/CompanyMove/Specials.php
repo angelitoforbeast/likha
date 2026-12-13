@@ -65,8 +65,10 @@ class Specials
             if ($m === 'company' && !CompanySetting::scoped(rtrim($k, '*'))) $blockers[] = "settings file: $k is marked company but is not per company in the code (CompanySetting::KEYS)";
         }
 
+        $seen = [];
         foreach ($this->ctx->source()->table('app_settings')->orderBy('id')->get(['key', 'value']) as $r) {
             $key = (string) $r->key;
+            $seen[$key] = true;
             $value = $r->value === null ? null : (string) $r->value;
             if (str_starts_with($key, Context::PROGRESS_PREFIX) || str_starts_with($key, Company::USER_PREFIX)) continue;
             // a company's on/off row is this server's decision (spec 368c): setup writes 0 when it is missing, never 1
@@ -112,6 +114,15 @@ class Specials
             $blockers[] = $mark === 'company'
                 ? "app_settings $key is marked company but is not per company in the code"
                 : "app_settings $key differs and is not marked in database/company_move/settings.php";
+        }
+
+        // A per-company key the source never saved: the moved company reads the target's plain value (CompanySetting::readKey
+        // falls back to it) until it saves its own. Listed for the owner (open question in the 372 result).
+        foreach (CompanySetting::KEYS as $k) {
+            if (str_starts_with($k, 'ai_followups.')) continue; // AiFollowups reads only the company's own rows
+            if (!isset($seen[$k]) && array_key_exists($k, $target) && !array_key_exists(CompanySetting::companyKey($k, $co), $target)) {
+                $notes[] = "app_settings $k is not on the source: $co reads the target's value until it saves its own";
+            }
         }
 
         return ['writes' => $writes, 'blockers' => $blockers, 'notes' => $notes];
