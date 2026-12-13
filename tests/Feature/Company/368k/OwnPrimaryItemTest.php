@@ -251,18 +251,8 @@ class OwnPrimaryItemTest extends SliceCTestCase
     {
         $this->longStreaks();
         $this->actAs('incepxion');
-
-        // A waiting open: the 20 pages have no break before Oct 20 (a day with no row is passed over), so they walk the
-        // 400 days back, in 31-day chunks. Each chunk is read once for all pages and each roster row built once.
-        \App\Services\OwnerPrivate\SummaryDays::$rosterRowsBuilt = 0;
-        $reads = $this->rosterReads(fn () => $this->summaryRow(self::DAY));
-        $this->assertLessThanOrEqual(14, $reads, 'one read per chunk of 31 days (400 days) and the load range, not per page');
-        // The roster has 20 x 45 rows of Item S, 4 of TELE 1: each built for the index, the load range's once more.
-        $this->assertLessThanOrEqual(20 * 45 + 4 + 21, \App\Services\OwnerPrivate\SummaryDays::$rosterRowsBuilt, 'each row built once per request');
-
         // An async open with no inline budget: the days outside the load range are left to the warm ("calculating"), and
         // the open that answers reads no roster from the orders.
-        $this->actAs('incepxion');
         config(['owner_private.inline_seconds' => 0]);
         $q = '/owner/private/item-summary?' . http_build_query(['start_date' => '2026-12-02', 'end_date' => '2026-12-03', 'async' => 1]);
         $status = null;
@@ -279,6 +269,16 @@ class OwnPrimaryItemTest extends SliceCTestCase
         $this->assertSame(0, $reads, 'the final open read no roster from the orders');
         $row = collect($this->getJson($q)->json('rows'))->firstWhere('page_key', 'page 1');
         $this->assertSame('2026-10-20', $row['anchor_first_date']);
+
+        $this->actAs('incepxion');
+        config(['owner_private.inline_seconds' => 5]);
+        // A waiting open (cache emptied): the 20 pages have no break before Oct 20 (a day with no row is passed over), so
+        // they walk the 400 days back, in 31-day chunks. Each chunk is read once for all pages and each roster row built once.
+        \App\Services\OwnerPrivate\SummaryDays::$rosterRowsBuilt = 0;
+        $reads = $this->rosterReads(fn () => $this->summaryRow(self::DAY));
+        $this->assertLessThanOrEqual(14, $reads, 'one read per chunk of 31 days (400 days) and the load range, not per page');
+        // The roster has 20 x 45 rows of Item S, 4 of TELE 1: each built for the index, the load range's once more.
+        $this->assertLessThanOrEqual(20 * 45 + 4 + 21, \App\Services\OwnerPrivate\SummaryDays::$rosterRowsBuilt, 'each row built once per request');
     }
 
     public function test_k10_a_stale_kept_entry_of_the_day_before_is_not_the_previous_pick(): void
