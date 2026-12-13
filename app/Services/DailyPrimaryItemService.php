@@ -99,15 +99,99 @@ class DailyPrimaryItemService
 
     private function recomputeWhere(array $filter): array
     {
-        $driver = DB::getDriverName();
-        $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
-        $quote  = fn(string $col) => $driver === 'pgsql' ? '"' . $col . '"' : '`' . $col . '`';
-
         // Alias resolver — collapses item_name variants under a canonical
         // item_type (one row per alias-family per slice). On hosts with zero
         // mappings (e.g. likha), canonicalKey() returns the raw key → behavior
         // identical to pre-aliasing.
         $aliases = new ItemAliasResolver();
+
+        // ---- Load (date, page, item) -> count + cod histogram -----------
+        // Spec 368b: the current company's pages only; its rows are the only ones deleted and written below.
+        $co = null;
+        $rows = self::sliceRows($filter, function ($query, string $pageColumn) use (&$co) {
+            $co = \App\Support\Company::current();
+
+            return \App\Support\Company::scope($query, $pageColumn, $co);
+        });
+        $slice = self::slices($rows, $aliases);
+
+        // ---- Resolve primary per slice (resolveSlices) -------------------
+        // Previous-day main item per page — the tie rule's second step. A day inside this
+        // recompute's scope uses the pick made in this run (dates go oldest first); a day
+        // outside it uses the stored row.
+        $inScope = isset($filter['range'])
+            ? fn(string $d) => $d >= $filter['range'][0] && $d <= $filter['range'][1]
+            : fn(string $d) => in_array($d, $filter['dates'] ?? [], true);
+        $prevOf = fn(string $d) => date('Y-m-d', strtotime($d . ' -1 day'));
+        $storedPrev = [];
+        $prevDates = array_values(array_filter(array_map($prevOf, array_keys($slice)), fn($d) => !$inScope($d)));
+        if (!empty($prevDates)) {
+            foreach (self::scopeKeys(DB::table('daily_page_primary_item'), 'page_key', $co)->whereIn('ts_date', array_unique($prevDates))
+                         ->get(['ts_date', 'page_key', 'primary_item_key']) as $pr) {
+                $storedPrev[substr((string)$pr->ts_date, 0, 10)][(string)$pr->page_key] = (string)$pr->primary_item_key;
+            }
+        }
+        $resolved = self::resolveSlices($slice, fn (string $prevD, string $pk, array $picked) => $inScope($prevD)
+            ? ($picked[$prevD][$pk] ?? null)
+            : ($storedPrev[$prevD][$pk] ?? null));
+        $now = now();
+        $toUpsert = array_map(fn (array $r) => $r + ['computed_at' => $now, 'created_at' => $now, 'updated_at' => $now], $resolved['rows']);
+        $tiesResolved = $resolved['ties'];
+        $pageCount = $resolved['pages'];
+
+        // Before the is_tie migration has run, write rows without the flag.
+        if (!Schema::hasColumn('daily_page_primary_item', 'is_tie')) {
+            foreach ($toUpsert as &$u) unset($u['is_tie']);
+            unset($u);
+        }
+
+        // ---- Persist: delete the scope + insert the resolved primaries ---
+        DB::transaction(function () use ($filter, $toUpsert, $co) {
+            // 1) Wipe everything that falls inside our scope first — then re-insert
+            //    only the resolved slices. This guarantees vanished slices (no orders
+            //    left on that page-day) leave no stale row behind. Spec 368b: the company's pages only.
+            $del = self::scopeKeys(DB::table('daily_page_primary_item'), 'page_key', $co);
+            if (isset($filter['range'])) {
+                [$from, $to] = $filter['range'];
+                $del->whereBetween('ts_date', [$from, $to]);
+            } elseif (isset($filter['dates'])) {
+                $del->whereIn('ts_date', $filter['dates']);
+            }
+            $del->delete();
+
+            if (!empty($toUpsert)) {
+                foreach (array_chunk($toUpsert, 500) as $chunk) {
+                    DB::table('daily_page_primary_item')->insert($chunk);
+                }
+            }
+        });
+
+        // ---- Backfill page_item_settings.mode_cod_int for NULL rows --------
+        // Uses freshly-computed daily_page_primary_item.primary_mode_cod as the
+        // price reference. Only NULLs sa same date range are touched — already-
+        // tagged rows stay as-is. Rows whose (page, item, date) doesn't match
+        // any primary stay NULL → orphaned (won't apply sa lookups).
+        $backfilled = $this->backfillSettingsPrices($filter, $co);
+
+        return [
+            'dates'         => $resolved['dates'],
+            'pages'         => $pageCount,
+            'rows_upserted' => count($toUpsert),
+            'ties_resolved' => $tiesResolved,
+            'prices_backfilled' => $backfilled,
+        ];
+    }
+
+    /**
+     * Spec 368k: the (day, page, item, COD) counts of macro_output that the roster is resolved from, kept to the rows of
+     * $scope($query, $pageColumn): the stored table's recompute keeps a company's pages (Company::scope), a company's own
+     * roster its orders by order id (OrderPages::scope). The SQL is the recompute's of before.
+     */
+    public static function sliceRows(array $filter, callable $scope): \Illuminate\Support\Collection
+    {
+        $driver = DB::getDriverName();
+        $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
+        $quote  = fn(string $col) => $driver === 'pgsql' ? '"' . $col . '"' : '`' . $col . '`';
 
         // ---- Column detection (mirrors OwnerPrivateController) ------------
         $pickCol = function (string $table, array $candidates) use ($driver) {
@@ -180,9 +264,7 @@ class DailyPrimaryItemService
         }
 
         // ---- Load (date, page, item) -> count + cod histogram -----------
-        // Spec 368b: the current company's pages only; its rows are the only ones deleted and written below.
-        $co = \App\Support\Company::current();
-        $q = \App\Support\Company::scope(DB::table('macro_output as mo'), 'mo.' . $pageColName, $co)
+        $q = $scope(DB::table('macro_output as mo'), 'mo.' . $pageColName)
             ->selectRaw("
                 $dateExpr            AS ts_date,
                 MIN($pageLabel)      AS page_label,
@@ -204,8 +286,16 @@ class DailyPrimaryItemService
             $q->whereIn(DB::raw($dateExpr), $filter['dates']);
         }
 
-        $rows = $q->get();
 
+        return $q->get();
+    }
+
+    /**
+     * Spec 368k: sliceRows() aggregated per (day, page_key): the items by canonical key (ItemAliasResolver), with their
+     * counts, proceed counts and COD histogram, and the most representative variant label.
+     */
+    public static function slices(iterable $rows, ItemAliasResolver $aliases): array
+    {
         // ---- Aggregate in PHP: per (date, page_key) -----------------------
         // slice[date][page_key] = [
         //   'page_label' => ..,
@@ -284,33 +374,31 @@ class DailyPrimaryItemService
         }
         unset($pgInfo);
 
-        // ---- Resolve primary per slice -----------------------------------
-        // Mode COD per item (most-frequent COD among that item's rows).
-        $modeOf = function (array $it): ?float {
-            if (empty($it['cods'])) return null;
-            arsort($it['cods']);
-            return (float) array_key_first($it['cods']);
-        };
+        return $slice;
+    }
 
-        // Previous-day main item per page — the tie rule's second step. A day inside this
-        // recompute's scope uses the pick made in this run (dates go oldest first); a day
-        // outside it uses the stored row.
-        $inScope = isset($filter['range'])
-            ? fn(string $d) => $d >= $filter['range'][0] && $d <= $filter['range'][1]
-            : fn(string $d) => in_array($d, $filter['dates'] ?? [], true);
+    /** Mode COD of an item of a slice (the most frequent COD among its rows). */
+    public static function modeOf(array $it): ?float
+    {
+        if (empty($it['cods'])) return null;
+        arsort($it['cods']);
+        return (float) array_key_first($it['cods']);
+    }
+
+    /**
+     * Spec 368k: the primary item of every slice (day, page) of slices(), days oldest first: the top count; a tie goes to
+     * more proceed, then the previous day's pick ($prevKey(previous day, page_key, the picks made so far)), then the
+     * higher mode COD, then the item key. Rows as daily_page_primary_item has them (no timestamps).
+     *
+     * @return array{rows: list<array>, ties: int, pages: int, dates: int}
+     */
+    public static function resolveSlices(array $slice, callable $prevKeyOf): array
+    {
+        $modeOf = fn (array $it): ?float => self::modeOf($it);
         $prevOf = fn(string $d) => date('Y-m-d', strtotime($d . ' -1 day'));
-        $storedPrev = [];
-        $prevDates = array_values(array_filter(array_map($prevOf, array_keys($slice)), fn($d) => !$inScope($d)));
-        if (!empty($prevDates)) {
-            foreach (self::scopeKeys(DB::table('daily_page_primary_item'), 'page_key', $co)->whereIn('ts_date', array_unique($prevDates))
-                         ->get(['ts_date', 'page_key', 'primary_item_key']) as $pr) {
-                $storedPrev[substr((string)$pr->ts_date, 0, 10)][(string)$pr->page_key] = (string)$pr->primary_item_key;
-            }
-        }
         ksort($slice);
         $picked = []; // [date][page_key] => item key chosen in this run
 
-        $now = now();
         $toUpsert = [];
         $tiesResolved = 0;
         $pageCount = 0;
@@ -330,9 +418,7 @@ class DailyPrimaryItemService
 
                 if ($isTie) {
                     $tiesResolved++;
-                    $prevKey = $inScope($prevD)
-                        ? ($picked[$prevD][$pk] ?? null)
-                        : ($storedPrev[$prevD][$pk] ?? null);
+                    $prevKey = $prevKeyOf($prevD, (string) $pk, $picked);
                     usort($tied, function ($a, $b) use ($items, $prevKey, $modeOf) {
                         return [$items[$b]['proceed'], $b === $prevKey, $modeOf($items[$b]) ?? 0.0, $a]
                            <=> [$items[$a]['proceed'], $a === $prevKey, $modeOf($items[$a]) ?? 0.0, $b];
@@ -363,54 +449,11 @@ class DailyPrimaryItemService
                     'second_item'      => $second['label'] ?? null,
                     'second_orders'    => $second['count'] ?? null,
                     'is_tie'           => $isTie,
-                    'computed_at'      => $now,
-                    'created_at'       => $now,
-                    'updated_at'       => $now,
                 ];
             }
         }
 
-        // Before the is_tie migration has run, write rows without the flag.
-        if (!Schema::hasColumn('daily_page_primary_item', 'is_tie')) {
-            foreach ($toUpsert as &$u) unset($u['is_tie']);
-            unset($u);
-        }
-
-        // ---- Persist: delete the scope + insert the resolved primaries ---
-        DB::transaction(function () use ($filter, $toUpsert, $co) {
-            // 1) Wipe everything that falls inside our scope first — then re-insert
-            //    only the resolved slices. This guarantees vanished slices (no orders
-            //    left on that page-day) leave no stale row behind. Spec 368b: the company's pages only.
-            $del = self::scopeKeys(DB::table('daily_page_primary_item'), 'page_key', $co);
-            if (isset($filter['range'])) {
-                [$from, $to] = $filter['range'];
-                $del->whereBetween('ts_date', [$from, $to]);
-            } elseif (isset($filter['dates'])) {
-                $del->whereIn('ts_date', $filter['dates']);
-            }
-            $del->delete();
-
-            if (!empty($toUpsert)) {
-                foreach (array_chunk($toUpsert, 500) as $chunk) {
-                    DB::table('daily_page_primary_item')->insert($chunk);
-                }
-            }
-        });
-
-        // ---- Backfill page_item_settings.mode_cod_int for NULL rows --------
-        // Uses freshly-computed daily_page_primary_item.primary_mode_cod as the
-        // price reference. Only NULLs sa same date range are touched — already-
-        // tagged rows stay as-is. Rows whose (page, item, date) doesn't match
-        // any primary stay NULL → orphaned (won't apply sa lookups).
-        $backfilled = $this->backfillSettingsPrices($filter, $co);
-
-        return [
-            'dates'         => count($dateSet),
-            'pages'         => $pageCount,
-            'rows_upserted' => count($toUpsert),
-            'ties_resolved' => $tiesResolved,
-            'prices_backfilled' => $backfilled,
-        ];
+        return ['rows' => $toUpsert, 'ties' => $tiesResolved, 'pages' => $pageCount, 'dates' => count($dateSet)];
     }
 
     /**

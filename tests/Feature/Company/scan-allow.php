@@ -216,6 +216,8 @@ return [
     'app/Jobs/SyncJntOrderQueryByDate.php::handle' => 'by row: the run by id; shipments through baseQuery (company filtered)',
     'app/Services/AdDeliveryStatus.php::adMap' => 'by row: ad ids come from statusGroups, the orders of the company pages',
     'app/Services/AstraEncoder.php::entries' => 'no read: jnt_address.txt is the shared address list file (resource path)',
+    'app/Services/DailyPrimaryItemService.php::sliceRows' => 'by row: every read goes through the caller\'s $scope (spec 368k): Company::scope for the stored table\'s recompute (as before), OrderPages::scope for a company\'s own roster (SummaryDays)',
+    'app/Services/DailyPrimaryItemService.php::slices' => 'no read: aggregates the rows sliceRows() gave; ItemAliasResolver is the alias map',
     'app/Services/AstraEncoder.php::lineInput' => 'by row: the last encode of the row being processed (macro_output_id)',
     'app/Services/AstraEncoder.php::listCrc' => 'no read: checksum of the shared jnt_address.txt file',
     'app/Services/AstraEncoder.php::placeUntouched' => 'by row: re-reads the row being processed by its key',
