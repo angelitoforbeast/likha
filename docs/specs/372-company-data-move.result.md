@@ -244,7 +244,8 @@ Other rule changes:
    the target's own company", or "belongs to incepxion" after tag-own). `company:activate likha` refuses on the same names
    (368g G3, `CompanyOwnTags::sharedOrderPages`, the owner decides). Page-keyed unique tables without the company
    (`daily_page_primary_item`, `page_day_*`, `cpp_snapshots`, `supply_excluded_pages`, `conversation_flow_contents`,
-   `pancake_id`) would also collide on such a name. **Decision needed** (options below).
+   `pancake_id`) would also collide on such a name. **Settled** by the owner's ruling (option 1, see "Owner's rulings"
+   below): a channel name of both companies no longer refuses; any other name both use still does.
 2. **tag-own before the move.** `company:activate` refuses until every target page, user and order has a company row.
    Run `company:tag-own` on the target before setup (Incepxion's rows stamped before Likha's arrive) and again just
    before activation. Every moved order already has its `likha` row, so tag-own never takes one.
@@ -254,7 +255,8 @@ Other rule changes:
    (live) leaves Likha's row out and counts it as `kept`; `campaign_assignments` (setup) stops. Check `meta_ads.accounts` of
    both copies, and `--verify` must show `kept 0` on these tables.
 4. **Per-company keys the source never saved** (`chatblast.paused`, `night_*`, `order_encode_*`, …): Likha reads the
-   target's plain value (`CompanySetting::readKey` falls back to it). `--plan` lists them as notes; open question below.
+   target's plain value (`CompanySetting::readKey` falls back to it). `--plan` lists them as notes. The owner ruled that
+   Likha must keep its code default; not built yet, a mechanism is needed (open question 1).
 5. **`company.likha.orders.channel_prefixes`** must not be saved on the target before setup with another value (setup
    refuses on a differing `company.likha.*` row).
 6. **After setup the target is no longer `Company::single()`** (rows name an inactive company, 368c): every company scope
@@ -283,18 +285,21 @@ Other rule changes:
    (mode 600).
 3. Target copy: `php artisan company:tag-own --dry-run`, then `company:tag-own`.
 4. `php artisan company:move --from=likha --plan` until it has no blockers (blockers 1, 3–5 above and the old ones). Save the
-   notes: the allowed IPs to add, the inherited per-company keys.
+   notes: the allowed IPs to add, the inherited per-company keys, the shared channel names, and the rows left out per
+   table (waybills the target holds; page-level rows on shared channel names).
 5. `--phase=setup --target-is-copy`, then `--phase=recent --days=60 --target-is-copy`, timing each. Check: users have
    `company.user.<id> = likha`; Likha pages have `site/company = likha`; `company.likha.active = 0`;
    `--verify --table=macro_output --table=macro_output_pages` OK; a moved order's ref is `likha-mo-<old id>`.
 6. Before activation: `php artisan migrate --path=database/migrations/later/2026_12_11_369440_add_host_scope_index_to_jnt_waybill_tables.php`;
    `company:tag-own` again; `company:sender-check`.
-7. `php artisan company:activate likha` (refuses while blocker 1 or 2 is open). Then the owner adds Likha's IPs from
+7. `php artisan company:activate likha` (refuses while blocker 2 is open, or on a shared name that is not a channel of both;
+   it lists the shared channel names it accepted). Then the owner adds Likha's IPs from
    the `--plan` note with the company picker set to Likha. Check: `schedule:list` shows the `--company=likha` lines; a
    Likha user signs in; a test message on a Likha page gets the bot's reply; `/owner/private` per company.
 8. `--phase=history --max-rows-per-second=N --target-is-copy`; `--stop` once and run it again to see the resume.
 9. Change rows on the source copy, then `--phase=resync --since=<step 8 start> --target-is-copy`.
 10. `--verify`: every table OK; `kept` only on tables the target's bot writes after the switch, and 0 on the ad tables.
+    The waybill tables and the page-level tables also print their left-out counts; they must equal the `--plan` notes.
 
 Live: the same order with `--confirm-live=<token>`. The switch (incepxionbot, DNS) goes with step 7.
 
@@ -316,21 +321,92 @@ The 6 failures:
 
 No new failure. Every PHP file the branch changes passes `php -l`.
 
-Note: 368j went live on 2026-12-13 15:38 as `970bb220` on main. This branch has 368j's code (`1cf3aba9`); merge main again
-before the build is released.
+Note: 368j went live on 2026-12-13 15:38 as `970bb220` on main. Merged into this branch as `8ebf4bb7` (see
+"Owner's rulings" below).
+
+### Owner's rulings (2026-12-13) and what was built on them
+
+Merged main `970bb220` (368j live) into this branch: `8ebf4bb7`, no conflict and no file change (the branch already had
+`aa30903f` and 368j's `1cf3aba9`).
+
+**Channel names (option 1, no renaming).** Both companies keep the same channel names (TELE, 4RO, FF, …); the company
+recorded on each order (`macro_output_pages.host_scope`) decides who sees it.
+- A source page name is a **shared channel** when the target uses it too (its own rows, or another company's page
+  company row) and it matches **both** companies' channel lists: the source's `company.likha.orders.channel_prefixes` and
+  the target's `company.incepxion.orders.channel_prefixes` (368c-6 `OrderChannels`). New class `SharedChannels`.
+- `--plan` no longer refuses a shared channel; it prints them in one note. Any other name both use still refuses. A name
+  that is a channel of one company only gets a hint in its blocker ("a channel of likha but not in incepxion's channel
+  list"): adding the prefix to the other list is the owner's choice.
+- The move writes no `site/company = likha` row for a shared channel (the target's own row stays the only one); Likha's
+  orders of that name get their `likha` row as before (`OrderRows`).
+- `company:activate` (368g G3, `CompanyOwnTags::sharedOrderPages`): a name used by both companies' orders is accepted
+  when it is a channel in the list of every company that uses it **and** every order of the name has its
+  `macro_output_pages` row; the accepted names are printed after activation. Anything else refuses as before (the
+  existing 368g test, where incepxion has no channel list, still refuses `TELE 1`).
+
+**Page-keyed tables.** The smallest safe option: the source rows on a shared channel name are left out of the
+page-level tables that have no company column (new catalog option `shared_pages`), so the target's rows keep their
+meaning for Incepxion. The left-out rows are counted by `--plan` (note per table) and `--verify` ("left out: shared
+channel names N"). 368k does not cover it: it changes only `/owner/private`'s reads, and 368k is not on this branch.
+
+| Table | Unique key | What the move does on a shared channel name |
+|---|---|---|
+| daily_page_primary_item | (ts_date, page_key) | left out; the target's row stays. It is a roster of every company's orders (368i M2): a recompute on the target (`supply:refresh-primary-items` over the moved days) would fold Likha's orders in. Not run by the move (question 2). |
+| page_day_actions, page_day_ceo_actions, page_day_claude_actions | (page_key, ts_date) | left out; the target's notes stay |
+| page_day_action_logs, page_day_ceo_action_logs, page_day_claude_action_logs | none | left out with their actions |
+| cpp_snapshots | (snapshot_date, snapshot_bucket, page_name) | left out; the target's snapshots stay |
+| supply_excluded_pages | (page_name) | left out (a Likha exclusion would hide the name from Incepxion's supply too) |
+| conversation_flow_contents | (page_name, flow_name) | left out |
+| pancake_id | (pancake_page_name), (pancake_page_id) | left out |
+| page_settings | none on the page | left out, Likha's `site/company` row included (it would give the name a second company) |
+| page_item_settings | none | left out (Likha's item prices on the name would apply to Incepxion's). 368l makes it a host table; then the option goes. |
+| page_jnt_mappings | (page, host_key) | host: copied, stamped `likha` (already per company) |
+| macro_output, order_encodes, ai_checker_logs, jnt_checker_run_items, jnt_orderquery_runs, likha_orders, cancel_detectors, conversation_trackers, botcake_* chat tables, ads_managers | none | copied as before: each row belongs to an order, run or chat, not to the page |
+
+Consequence for Likha: on the target its view of a shared channel's page-level data (item prices, supply exclusion,
+page-day notes, CPP snapshots, the roster's primary item) is the target's. The left-out counts in `--plan` show how
+much that is.
+
+**Q2 (per-company keys Likha never saved).** Not built: a design point. The ruling asks the move to write
+`company.likha.<key>` with the code default, but the defaults live inline in about 25 readers (no list), and for many
+keys the default is "no row" (`nexus_stock_last_synced_at`, `meta_ads.first_seen`, `order_encode_import_skipped`, …),
+which a written row cannot express. `--plan` still lists each such key. See question 1.
+
+**Q3 (address notes).** Built as ruled: Likha's notes start as its own, separate library on the target, under the
+owner's "own company only" rule. This replaces the plan's merge (plan 4.4 / Q4).
+
+**Q4 (allowed IPs).** Stay out of the tool; the owner adds them himself. `--plan` lists Likha's IPs as a note.
+
+**Q5 (waybills on both servers).** The target's row stays. `--plan` prints per `skip_on` table how many source rows the
+target already holds (`from_jnts`, `from_jnts_2`, `jnt_latest_scans`, `jnt_return_scanned`, `chatbot_content_answers`),
+and `--verify` prints "left out: held by the target N" on those tables.
+
+**Tests** (each new test fails on the code before this change, and passes after):
+- `SharedChannelsTest` (CompanyMove): TELE in both companies → tag-own, `--plan` has no blockers, the phases run, no
+  Likha page company row, the target's page-level rows stay, `--verify` OK with the counts, `company:activate likha` OK,
+  Likha sees only its 2 TELE orders and Incepxion only its 1; a non-channel name, and a name in one channel list only,
+  still refuse; the waybill counts in `--plan` and `--verify`.
+- `SharedOrderNamesActivationTest` (368g): G3 accepts a channel of both once every order has its row, and refuses a name
+  in one list only until the owner adds it.
+
+| Run | Result |
+|---|---|
+| new tests before the change (app code reverted) | 4 of 7 fail (the 4 new ones) |
+| new tests after | OK, 7 tests, 76 assertions |
+| `tests/Feature/CompanyMove` | OK, 36 tests, 1,380 assertions |
+| `tests/Feature/Company` | OK, 808 tests, 7,176 assertions, 1 skipped |
+| Full suite on `d13dedbb`, 37 groups, 6 at a time | 10,009 tests, 300,463 assertions, 15 failing, 28 skipped: the 3 known ones (`ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`) and 12 parallel flakes that pass alone (`MessagesTest` 12 OK, `JntLabelsAheadTest` 20 OK, `AstraReplayCommandTest` 19 OK, and 9 in MetaAds: the whole MetaAds group alone is OK, 352 tests) |
 
 ### Open questions for the owner
 
-1. **Shared channel names (blocker 1).** Options: (a) rename Likha's channel orders on the move (`TELE x` → `LIKHA TELE x`,
-   one rule per prefix) so every name has one company; (b) leave channel names without a page company row (the orders carry
-   `likha` in `macro_output_pages`) and let 368's G3 accept names that are channels of both companies, with the page-keyed
-   tables (`daily_page_primary_item`, `page_day_*`, `cpp_snapshots`) left out or keyed per company; (c) rename the
-   channels on Likha's server before the move. (a) is the smallest change in 372; (b) needs a 368 change.
-2. **Per-company keys Likha never saved** (blocker 4): leave the fallback to Incepxion's value, or have the move write
-   `company.likha.<key>` with Incepxion's current value (a snapshot) or with the code's default for each one.
-3. **Address notes per company** (368c D4) replace the reviewed merge of plan 4.4 / Q4. Confirm that Likha's notes start
-   as a separate library on the target (no shared evidence).
-4. **Allowed IPs**: keep them out of the tool (the owner adds them after activation), or let the move write them as
-   `likha` now that the table is per company (368630 was written "so spec 372 moves a company's IPs in").
-5. **Waybills on both servers** (`from_jnts_2`, `jnt_return_scanned` unique per server): the target's row stays and is
-   Incepxion's now that rows carry a company. Accept, or move them to Likha when Likha's sender owns the waybill.
+1. **Per-company keys Likha never saved (Q2).** Options: (a) the move writes one row (`company.likha.settings_own = 1`)
+   and `CompanySetting::readKey` stops falling back to the plain key for a company with that row: Likha then reads its
+   saved value or, without one, the code default, for every key including the "no row" ones (a small 368 change);
+   (b) a hand-kept list of defaults in `database/company_move/settings.php`, written as `company.likha.<key>`, with
+   `--plan` refusing a needed key that has no listed default (cannot express "no row" keys); (c) leave the fallback
+   (Likha reads Incepxion's value). I recommend (a).
+2. **The roster row of a shared channel** (`daily_page_primary_item`): keep the target's row as it is (built), or run
+   `supply:refresh-primary-items` on the target over the moved days after the history phase so the row counts both
+   companies' orders (368i M2's meaning).
+3. **Channel lists.** A shared name must be in both companies' lists. Check Likha's and Incepxion's lists on the two copies
+   before the rehearsal (`FF`, `manual` came in with 368540); a name in one list only refuses until the owner adds it.
