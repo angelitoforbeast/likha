@@ -470,7 +470,7 @@
                     []
                 ],
                 [
-                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    "select \"page_name\", \"item_name\", \"rts_pct\", \"mode_cod_int\" from \"page_item_settings\" where \"rts_pct\" is not null and \"mode_cod_int\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
                     [
                         "2026-12-02"
                     ]
@@ -1507,7 +1507,7 @@
                     []
                 ],
                 [
-                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    "select \"page_name\", \"item_name\", \"rts_pct\", \"mode_cod_int\" from \"page_item_settings\" where \"rts_pct\" is not null and \"mode_cod_int\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
                     [
                         "2026-12-02"
                     ]
