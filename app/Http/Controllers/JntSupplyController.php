@@ -1451,9 +1451,9 @@ class JntSupplyController extends Controller
     {
         $this->ensureCeo();
 
-        // Spec 368b: the user's company's pages only (supply_excluded_pages has no company column: by page; one company: no clause).
+        // Spec 368m: the user's company's rows (the model's host_scope scope; one company: no clause).
         $co = \App\Support\Company::current();
-        $excluded = \App\Support\Company::scope(SupplyExcludedPage::query(), 'page_name', $co)->orderBy('page_name')->get();
+        $excluded = SupplyExcludedPage::query()->orderBy('page_name')->get();
 
         $driver  = DB::getDriverName();
         $pageCol = $driver === 'pgsql' ? '"PAGE"' : '`PAGE`';
