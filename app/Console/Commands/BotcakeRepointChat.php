@@ -25,7 +25,9 @@ use Throwable;
  * page's On/Off here (chatbot.active '0' = Off). Review fix 3: a page whose published flag can't be read before the write
  * is "failed" and not written; the first page whose flag reads back changed (or unreadable) stops the whole run, so one
  * bad write can't flip every page. A 429 from Botcake (after the client's retries) stops the run too. A stopped run
- * prints the --page list to resume with and exits 1.
+ * prints the --page list to resume with and exits 1. 378b: once a page is written, any stop on it (a published change,
+ * a 429 on the read back, an exception) resumes from the next page and says to verify that page by hand; a 429 before
+ * the write resumes from the page itself.
  *
  * Runs as --company (RunsForCompany). --page (repeatable, a page name or its Botcake page ID) limits the run to those
  * pages. A short sleep between pages (--sleep-ms, at least 200). A failed page is reported and the others go on; the exit code is a
@@ -74,6 +76,7 @@ class BotcakeRepointChat extends Command
             if ($i > 0) usleep($sleep * 1000);
             $label = $page . ' [' . ($settings->get($page, 'chatbot', 'active') === '0' ? 'Off' : 'On') . ']';
             $this->limited = false;
+            $this->written = false;
             try {
                 [$key, $text, $halt] = $this->one($settings, $page, $pageId, $dry) + [2 => null];
                 $count[$key]++;
@@ -82,14 +85,18 @@ class BotcakeRepointChat extends Command
                 report($e);
                 $count['failed']++;
                 $this->line("{$label}: failed (" . class_basename($e) . ')');
-                $halt = null;
+                // 378b fix 2: an exception once the page is written stops the run (its state is not known).
+                $halt = $this->written ? 'an error after the write (' . class_basename($e) . ')' : null;
             }
-            // Review fixes: a 429 stops the run at this page (not done: resume from it); a change of the published flag
-            // stops it after this page (written: resume from the next one), so one bad write can't flip every page.
-            if ($this->limited) {
+            // Review fixes: a 429 before the write stops the run at this page (not written: resume from it). Once the page
+            // is written, a change of the published flag, a 429 (378b fix 1) or an exception stops it after this page
+            // (resume from the next one) and asks for the page to be checked by hand, so one bad write can't flip every page.
+            if ($this->written && ($halt !== null || $this->limited)) {
+                $stop = $this->stopLine($halt ?? 'Botcake answered 429 (too many requests) after the write', $page, array_map(fn ($p) => $p[0], array_slice($pages, $i + 1)), true);
+            } elseif ($this->limited) {
                 $stop = $this->stopLine('Botcake answered 429 (too many requests)', $page, array_map(fn ($p) => $p[0], array_slice($pages, $i)));
             } elseif ($halt !== null) {
-                $stop = $this->stopLine($halt, $page, array_map(fn ($p) => $p[0], array_slice($pages, $i + 1)));
+                $stop = $this->stopLine($halt, $page, array_map(fn ($p) => $p[0], array_slice($pages, $i + 1)), true);
             }
             if ($stop !== null) break;
         }
@@ -103,6 +110,9 @@ class BotcakeRepointChat extends Command
 
     /** A 429 (after the client's own retries) was met on the page being done. */
     private bool $limited = false;
+
+    /** 378b: the content of the page being done was written (a stop after it resumes from the next page). */
+    private bool $written = false;
 
     /**
      * One page. @return array{0: string, 1: string, 2?: string} [count key, the rest of the line, why the run stops after
@@ -143,14 +153,17 @@ class BotcakeRepointChat extends Command
         $new = self::rewrite($blocks, $hosts, $target);
         $w = $call('POST', $path . '/default_reply/content', ['name' => (string) ($r['body']['name'] ?? 'Default reply'), 'blocks' => $new]);
         if (!self::ok($w)) return ['failed', "{$arrow}: failed (" . self::why('write the Default Reply', $w) . ')'];
+        $this->written = true;
 
         // Read back: Botcake's published flag did not move (else the run stops), and every chat card is the target with
         // the key as written.
         $now = self::publishedFrom($call('GET', $path . '/default_reply'));
+        if ($this->limited) return ['mismatch', "{$arrow}: mismatch (Botcake answered 429 on the read back)", 'Botcake answered 429 (too many requests) after the write'];
         if ($now !== $published) {
             return ['mismatch', "{$arrow}: mismatch (Botcake published changed from " . self::onOff($published) . ' to ' . self::onOff($now) . ')', "Botcake's published flag changed"];
         }
         $back = $call('GET', $path . '/default_reply/content');
+        if ($this->limited) return ['mismatch', "{$arrow}: mismatch (Botcake answered 429 on the read back)", 'Botcake answered 429 (too many requests) after the write'];
         if (!self::ok($back) || !is_array($back['body']['blocks'] ?? null)) return ['mismatch', "{$arrow}: mismatch (read back failed: " . self::why('read the Default Reply', $back) . ')'];
         $want = array_map(fn ($c) => [$target, self::chatKey($c)], self::chatCards($new, $hosts));
         $got = array_map(fn ($c) => [$c['config']['url'], self::chatKey($c)], self::chatCards($back['body']['blocks'], $hosts));

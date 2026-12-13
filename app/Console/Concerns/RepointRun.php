@@ -18,14 +18,15 @@ trait RepointRun
 
     /**
      * "Stopped: <why> at <page>. Resume with: --page="A" --page="B"" ($left: the page names not yet done, in order, the
-     * page it stopped at first; each name once).
+     * page it stopped at first; each name once). $verify (378b): the page was written before the stop, so it is not in
+     * $left and the line asks for it to be checked by hand.
      * @param array<int, string> $left
      */
-    protected function stopLine(string $why, string $page, array $left): string
+    protected function stopLine(string $why, string $page, array $left, bool $verify = false): string
     {
         $pages = array_map(fn (string $p) => '--page="' . str_replace('"', '\"', $p) . '"', array_values(array_unique($left)));
 
-        return "Stopped: {$why} at {$page}." . ($pages !== [] ? ' Resume with: ' . implode(' ', $pages) : '');
+        return "Stopped: {$why} at {$page}" . ($verify ? "; verify {$page} by hand." : '.') . ($pages !== [] ? ' Resume with: ' . implode(' ', $pages) : '');
     }
 
     /** The host of $url without `www.`, lower case ('' when none). */
