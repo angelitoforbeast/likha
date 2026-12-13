@@ -222,7 +222,9 @@ class PageSettings
                 $pk = mb_strtolower(trim((string) $r->page_name, ' '), 'UTF-8');
                 $shared[$pk] ??= \App\Support\Company::sharedChannel((string) $r->page_name);
 
-                return !$shared[$pk] || (string) ($r->host_scope ?? '') === $own;
+                // The company row (site/company) is the name's owner tag: every company reads it.
+                return !$shared[$pk] || (string) ($r->host_scope ?? '') === $own
+                    || ($r->provider === \App\Support\Company::PROVIDER && $r->key === \App\Support\Company::KEY);
             });
         }
 
@@ -372,8 +374,9 @@ class PageSettings
 
         $res = $this->oneWriter($page, $provider, $key, fn (array $names) => DB::transaction(function () use ($names, $page, $provider, $key, $value, $secret, $userId, $source) {
             // Spec 368m: a shared channel's own rows of the current company only, and its company on the new row. Read once,
-            // before any write (a write of a page id or company row resets the company map).
-            $host = self::hostOf($page);
+            // before any write (a write of a page id or company row resets the company map). The page's company row itself
+            // (site/company) is the name's owner tag, read by Company for every company: never kept per company.
+            $host = $provider === \App\Support\Company::PROVIDER && $key === \App\Support\Company::KEY ? null : self::hostOf($page);
             $current = ($host === null ? PageSetting::whereIn('page_name', $names) : \App\Support\Company::scopeHost(PageSetting::whereIn('page_name', $names), 'host_scope', $host))
                 ->where('provider', $provider)->where('key', $key)
                 ->where('active', true)->lockForUpdate()->orderByDesc('id')->get();
