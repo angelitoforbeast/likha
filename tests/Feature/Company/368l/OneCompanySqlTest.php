@@ -53,7 +53,9 @@ class OneCompanySqlTest extends SliceCTestCase
             file_put_contents(self::FIXTURE, json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
             $this->markTestSkipped('fixture recorded');
         }
-        $this->assertSame(json_decode((string) file_get_contents(self::FIXTURE), true), $out);
+        // Compared after a JSON round trip, as the fixture was written (a float binding 25.0 reads back as 25).
+        $this->assertSame(json_decode((string) file_get_contents(self::FIXTURE), true),
+            json_decode(json_encode($out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), true));
     }
 
     /** @return array<string, array{sql: array<int, array{0: string, 1: array}>, cache: list<string>}> */
