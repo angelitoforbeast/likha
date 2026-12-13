@@ -355,8 +355,8 @@ class BeforeSecondCompanyTest extends SliceCTestCase
         };
 
         $this->actAs('incepxion');
-        // TELE 1's roster item (Item TL) is likha's: incepxion has none of it, so 0, not the stored 2.
-        $this->assertSame(['Shop I' => 1, 'TELE 1' => 0], $rows(), "another company's CEO: its own pages only");
+        // Spec 368k: TELE 1's stored roster item (Item TL) is likha's; incepxion's own roster has its own Item TI (1).
+        $this->assertSame(['Shop I' => 1, 'TELE 1' => 1], $rows(), "another company's CEO: its own pages and roster only");
 
         $this->actAs('likha', 'Marketing - OIC');
         $this->assertSame(['Shop L' => 1, 'TELE 1' => 1], $rows(), "the server company's staff: its own pages only");
@@ -380,16 +380,15 @@ class BeforeSecondCompanyTest extends SliceCTestCase
             ->assertOk()->json();
 
         $this->actAs('incepxion');
-        $this->assertSame(['shop i' => 1, 'tele 1' => 0], $matrix(), "another company's CEO: its own pages, live counts only");
+        $this->assertSame(['shop i' => 1, 'tele 1' => 1], $matrix(), "another company's CEO: its own pages and roster (spec 368k)");
         $shopL = $range('shop l');
         $this->assertNull($shopL['anchor_item'], "likha's page: no roster for incepxion");
         $this->assertFalse($shopL['rows'][0]['has_data']);
         $this->assertSame(0, $shopL['rows'][0]['primary_orders']);
         $tele = $range('tele 1')['rows'][0];
         $this->assertTrue($tele['has_data'], 'TELE 1 has incepxion orders and ads');
-        $this->assertSame(0, $tele['primary_orders'], 'not the stored count of both companies');
-        $this->assertSame(1, $tele['total_orders'], "incepxion's own order that day");
-        $this->assertNull($tele['second_orders']);
+        $this->assertSame(['Item TI', 1, 1], [$tele['primary_item'], $tele['primary_orders'], $tele['total_orders']], "incepxion's own roster (spec 368k), not the stored count of both companies");
+        $this->assertNull($tele['second_orders'], 'no second item of its own');
 
         $this->actAs('likha');
         $this->assertSame(['shop l' => 1, 'tele 1' => 1], $matrix(), 'the owner: his own company (spec 368k)');

@@ -1,0 +1,188 @@
+<?php
+
+namespace Tests\Feature\Company\S368k;
+
+require_once dirname(__DIR__) . '/368d/C/SliceCTestCase.php';
+
+use App\Services\DailyPrimaryItemService;
+use App\Support\Company;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Tests\Feature\Company\Slice368dC\SliceCTestCase;
+
+/**
+ * Spec 368k: with two companies each view works out the primary item, its price (mode COD), the second item, the tie flag
+ * and the end-date anchor from its own orders only. "TELE 1" is a channel name likha tagged; incepxion's orders use it too
+ * (told apart by order id). Nov 30 to Dec 3, every day likha sells Item A at 100 four times on TELE 1, so the stored
+ * roster (every order on the name) says Item A. incepxion's own orders on TELE 1: Nov 30 Item C at 200 three times; Dec 1
+ * and Dec 2 Item B at 150 twice and Item C at 200 once; Dec 3 Item B twice and Item C twice, a tie its own Dec 2 pick
+ * (Item B) decides (Item C's higher price would win without it). So incepxion's anchor on Dec 3 is Item B at 150, a tie,
+ * second Item C (2), its streak from Dec 1.
+ */
+class OwnPrimaryItemTest extends SliceCTestCase
+{
+    private const DAY = ['start_date' => '2026-12-03', 'end_date' => '2026-12-03'];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->twoCompanies();
+        $this->pageOf('TELE 1', 'likha');
+        $this->mysqlFunctions();
+        Carbon::setTestNow(Carbon::parse('2026-12-04 12:00:00', 'Asia/Manila'));
+        $n = 0;
+        $order = function (string $day, string $item, string $cod, ?string $co) use (&$n) {
+            $id = $this->macro('TELE 1', ['ITEM_NAME' => $item, 'ts_date' => $day, 'COD' => $cod, 'waybill' => 'W' . (++$n), 'fb_name' => 'Buyer ' . $n]);
+            if ($co !== null) $this->stamp($id, $co);
+        };
+        foreach (['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'] as $d) {
+            for ($i = 0; $i < 4; $i++) $order($d, 'Item A', '100', null);
+        }
+        for ($i = 0; $i < 3; $i++) $order('2026-11-30', 'Item C', '200', 'incepxion');
+        foreach (['2026-12-01' => 1, '2026-12-02' => 1, '2026-12-03' => 2] as $d => $c) {
+            for ($i = 0; $i < 2; $i++) $order($d, 'Item B', '150', 'incepxion');
+            for ($i = 0; $i < $c; $i++) $order($d, 'Item C', '200', 'incepxion');
+        }
+        foreach (['likha', 'incepxion'] as $host) {
+            foreach ([['cod_fee_rate', 0.015], ['cod_fee_vat_rate', 0.12], ['shipping_fee_per_order', 33]] as [$key, $value]) {
+                DB::table('fee_settings')->insert(['setting_key' => $key, 'setting_value' => $value, 'effective_date' => '2025-01-01',
+                    'host_scope' => $host, 'created_at' => now(), 'updated_at' => now()]);
+            }
+        }
+        foreach ([['Item A', 100], ['Item B', 150]] as [$item, $cod]) {
+            DB::table('page_item_settings')->insert(['page_name' => 'TELE 1', 'item_name' => $item, 'effective_date' => '2026-11-01',
+                'rts_pct' => 10, 'mode_cod_int' => $cod, 'created_at' => now(), 'updated_at' => now()]);
+        }
+        // The stored roster, as the 03:50 recompute writes it for the server's company: every order on its page names.
+        Company::as('likha', fn () => (new DailyPrimaryItemService())->recomputeRange('2026-11-30', '2026-12-03'));
+        $this->assertSame('itema', DB::table('daily_page_primary_item')->where('ts_date', '2026-12-03')->where('page_key', 'tele 1')->value('primary_item_key'));
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    private function actAs(string $co, string $role = 'CEO'): void
+    {
+        $this->signIn($co, $role);
+        Company::flush();
+        Cache::flush();
+    }
+
+    private function summaryRow(array $range = self::DAY): array
+    {
+        $row = collect($this->getJson('/owner/private/item-summary?' . http_build_query($range + ['refresh' => 1]))->assertOk()->json('rows'))
+            ->firstWhere('page_key', 'tele 1');
+        $this->assertNotNull($row, 'TELE 1 is on the item summary');
+
+        return $row;
+    }
+
+    public function test_k1_item_summary_uses_the_view_s_own_primary_item_price_tie_and_streak(): void
+    {
+        foreach ([['incepxion', 'CEO'], ['incepxion', 'Marketing']] as [$co, $role]) {
+            $this->actAs($co, $role);
+            $r = $this->summaryRow();
+            $this->assertSame(['Item B', true, 150, '2026-12-01', 2], [$r['item_name'], $r['item_is_tie'], (int) $r['price'], $r['anchor_first_date'], $r['orders']],
+                "$co $role: its own primary item, price, tie and streak");
+        }
+
+        foreach ([['likha', 'CEO'], ['likha', 'Marketing - OIC']] as [$co, $role]) {
+            $this->actAs($co, $role);
+            $r = $this->summaryRow();
+            $this->assertSame(['Item A', false, 100, '2026-11-30', 4], [$r['item_name'], $r['item_is_tie'], (int) $r['price'], $r['anchor_first_date'], $r['orders']],
+                "$co $role (the owner too): likha's own");
+        }
+    }
+
+    public function test_k2_breakdown_matrix_uses_the_view_s_own_roster(): void
+    {
+        $range = ['start_date' => '2026-12-01', 'end_date' => '2026-12-03'];
+        $page = function () use ($range) {
+            $pages = $this->get('/owner/private/breakdown?' . http_build_query($range))->assertOk()->viewData('pages');
+            $p = collect($pages)->firstWhere('page_key', 'tele 1');
+            $this->assertNotNull($p);
+
+            return [$p['anchor_item'], $p['anchor_first_date'], array_map(fn ($c) => [$c['item_key'], $c['mode_cod'], $c['is_tie'], $c['orders']], $p['cells'])];
+        };
+
+        $this->actAs('incepxion');
+        $this->assertEquals(['Item B', '2026-12-01', [
+            '2026-12-01' => ['itemb', 150, false, 2], '2026-12-02' => ['itemb', 150, false, 2], '2026-12-03' => ['itemb', 150, true, 2],
+        ]], $page(), "incepxion's own roster");
+
+        $this->actAs('likha');
+        $this->assertEquals(['Item A', '2026-11-30', [
+            '2026-12-01' => ['itema', 100, false, 4], '2026-12-02' => ['itema', 100, false, 4], '2026-12-03' => ['itema', 100, false, 4],
+        ]], $page(), "the owner: likha's own");
+    }
+
+    public function test_k3_page_range_uses_the_view_s_own_anchor_and_rows(): void
+    {
+        $range = fn () => $this->getJson('/owner/private/page-range-breakdown?' . http_build_query(['page_key' => 'tele 1',
+            'start_date' => '2026-12-02', 'end_date' => '2026-12-03']))->assertOk()->json();
+        $pick = fn (array $j) => [$j['anchor_item'], array_map(fn ($r) => [$r['date'], $r['primary_item'], $r['mode_cod'], $r['is_tie'],
+            $r['second_item'], $r['second_orders'], $r['primary_orders'], $r['total_orders']], $j['rows'])];
+
+        $this->actAs('incepxion');
+        $this->assertEquals(['Item B', [
+            ['2026-12-02', 'Item B', 150, false, 'Item C', 1, 2, 3],
+            ['2026-12-03', 'Item B', 150, true, 'Item C', 2, 2, 4],
+        ]], $pick($range()), "incepxion's own anchor, price, second item and tie");
+
+        $this->actAs('likha', 'Marketing');
+        $this->assertEquals(['Item A', [
+            ['2026-12-02', 'Item A', 100, false, null, null, 4, 4],
+            ['2026-12-03', 'Item A', 100, false, null, null, 4, 4],
+        ]], $pick($range()), "likha's staff: likha's own");
+    }
+
+    public function test_k4_daily_projection_prices_the_view_s_own_primary_item(): void
+    {
+        $gross = function () {
+            $rows = $this->getJson('/owner/private/daily/data?' . http_build_query(self::DAY))->assertOk()->json('rows');
+
+            return (float) (collect($rows)->firstWhere('date', '2026-12-03')['proj_gross'] ?? 0);
+        };
+
+        $this->actAs('incepxion');
+        // Item B at 150, 2 proceed, RTS 10%: 2 x 150 x 0.9.
+        $this->assertEqualsWithDelta(270.0, $gross(), 0.001, "incepxion: its own primary item and price");
+
+        $this->actAs('likha');
+        // Item A at 100, 4 proceed: 4 x 100 x 0.9.
+        $this->assertEqualsWithDelta(360.0, $gross(), 0.001, "the owner: likha's own");
+    }
+
+    public function test_k5_one_company_reads_the_stored_roster_and_keeps_no_roster_entry(): void
+    {
+        DB::table('macro_output_pages')->where('host_scope', 'incepxion')->delete();
+        \App\Models\PageSetting::query()->where('value', 'incepxion')->delete();
+        \Tests\Feature\Company\ActiveCompanies::onlyDefault();
+        $this->actAs('likha');
+        $this->assertTrue(Company::single());
+
+        $r = $this->summaryRow();
+        $this->assertSame(['Item A', 4], [$r['item_name'], $r['orders']], 'the stored roster (every order is the one company\'s)');
+        $keys = array_keys((new \ReflectionProperty($s = Cache::store()->getStore(), 'storage'))->getValue($s));
+        $this->assertSame([], array_values(array_filter($keys, fn ($k) => str_contains($k, 'roster'))), 'no roster entry or token with one company');
+    }
+
+    public function test_k6_an_order_change_renews_the_own_roster(): void
+    {
+        $this->actAs('incepxion');
+        $this->assertSame('Item B', $this->summaryRow()['item_name']);
+
+        // Three more Item C orders on Dec 3 for incepxion, as an import would write them.
+        foreach ([1, 2, 3] as $i) {
+            $id = $this->macro('TELE 1', ['ITEM_NAME' => 'Item C', 'ts_date' => '2026-12-03', 'COD' => '200', 'waybill' => 'WX' . $i, 'fb_name' => 'New ' . $i]);
+            $this->stamp($id, 'incepxion');
+        }
+        \App\Services\OwnerPrivate\SummaryDays::ordersChanged(['2026-12-03']);
+        $r = collect($this->getJson('/owner/private/item-summary?' . http_build_query(self::DAY))->assertOk()->json('rows'))->firstWhere('page_key', 'tele 1');
+        $this->assertSame(['Item C', 200], [$r['item_name'], (int) $r['price']], 'read again from its own orders');
+    }
+}
