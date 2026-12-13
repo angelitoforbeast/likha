@@ -141,7 +141,7 @@ class Copier
     /** @return array{inserted: int, skipped: int, kept: int, seconds: float} */
     public function copyRows(string $table, ?int $upTo = null): array
     {
-        $t0 = microtime(true);
+        $t0 = $runStart = microtime(true);
         $p = $this->start($table);
         if ($upTo !== null && $upTo > $p['w']) {
             if ($this->ctx->offset + $upTo > $p['top']) {
@@ -175,6 +175,10 @@ class Copier
             // by value, so rows, skipped, kept and secs were saved per batch, not summed: the run's rows per second were
             // wrong); a retried batch starts again from the committed progress
             [$k, $p] = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh, $p, $skip, $t0) {
+                // 372p review C1: the session that commits must hold the run's lock. A silent reconnect (Laravel retries a
+                // lost connection on a read outside a transaction, e.g. prepare's existence check) gives a new session
+                // without it: taken again here when free, else the batch rolls back and the run stops
+                $this->ctx->keepLock();
                 $k = $this->insertLive($table, $fresh);
                 $this->orderRows($table, $fresh);
                 $this->userRows($table, $fresh);
@@ -205,7 +209,10 @@ class Copier
             $this->save($table, $p);
         }
 
-        return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => $kept, 'seconds' => (float) ($p['secs'] ?? 0)] + array_map(fn ($v) => round($v, 3), $timing);
+        // 372p review C3: seconds is this run's time, like inserted and the timings; table_secs is the table's total over
+        // every run (the progress row's secs)
+        return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => $kept, 'seconds' => round(microtime(true) - $runStart, 3),
+            'table_secs' => (float) ($p['secs'] ?? 0)] + array_map(fn ($v) => round($v, 3), $timing);
     }
 
     /** 372p: set by the command with -v: one line per copyRows batch (table, counts and seconds only). */

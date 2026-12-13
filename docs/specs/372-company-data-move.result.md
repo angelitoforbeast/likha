@@ -794,8 +794,9 @@ cannot hide behind a skipped block. Blocks catchup wrote have a new target check
   `macro_output_pages`, then the company rows: every moved user has its `company.user.<id>` row, every source page name
   has the moved company's row (shared channel names: none), the 25 assigned names are the moved company's and none of
   the target's orders under them lacks a row, and `app_settings` holds what setup writes. Every check must be clean.
-- Step 13, right after activation: `--verify --full` over every table. Rows the target changed after the freeze are
-  counted as `changed on the target after the freeze`.
+- Step 13, after both history workers, the final history run (without `--table`) and the resync have finished (372p:
+  verify is refused while a history worker runs): `--verify --full` over every table. Rows the target changed after the
+  freeze are counted as `changed on the target after the freeze`.
 
 #### Tests (`WindowChecksumsTest`, blocks of 2 ids in the tests)
 
@@ -1175,3 +1176,14 @@ Test: `test_a_history_batch_of_2500_orders_sends_no_read_with_more_than_1000_ids
 - When both are done: `--phase=history` once without `--table` (it finds nothing left), then the last resync and the full `--verify` as in step 13.
 
 Tests (Herd PHP 8.4, sqlite): `php artisan test tests/Feature/CompanyMove` 127 passed (115 before + 10 `HistorySpeedTest` + 2 `MysqlSessionTest`), `tests/Feature/Company/378` 54 passed.
+
+#### Review fixes (372p, the reviewer's verdict: release)
+
+| # | Fix | Test |
+|---|---|---|
+| S1 | The 372j run order line "Step 13, right after activation: `--verify --full`" now says: after both history workers, the final history run and the resync have finished (verify is refused while a worker runs). | (doc) |
+| C1 | `keepLock()` was checked only at the start of a batch. A silent reconnect on a read outside the transaction (prepare's existence check: Laravel retries a lost connection) gave a session without the lock, and the batch committed on it. `keepLock()` is now the first statement inside the batch transaction: a lock that is free is taken again on the new session; one another run holds rolls the batch back and stops the run. | `HistorySpeedTest::test_C1_a_batch_whose_session_lost_the_run_lock_mid_batch_does_not_commit` (the lock taken by another run during the existence check: no row, progress unchanged; only lost: taken again, the batch commits). Fails without the fix. |
+| C2 | A stop time later than now (a host clock ahead, or set by hand) would stop every new run. At its start a run that finds one warns ("The stop time … is in the future … this run ignores it") and ignores that value; a `--stop` written later with a real time still stops it. | `test_C2_a_stop_time_in_the_future_is_ignored_with_a_warning_and_a_later_stop_still_stops` |
+| C3 | The table line's `seconds` was the table's total over every run, beside this run's `inserted` and timings. Now `seconds` is this run's time, and `table_secs` is the table's total (the progress row's `secs`). | `test_C3_seconds_is_this_runs_time_and_table_secs_the_tables_total` |
+
+Tests: `php artisan test tests/Feature/CompanyMove` 130 passed (127 + 3).

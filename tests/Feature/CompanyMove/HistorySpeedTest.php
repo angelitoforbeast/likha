@@ -152,7 +152,7 @@ class HistorySpeedTest extends MoveTestCase
 
         [$code, $out] = $this->run_(['--phase' => 'history', '--table' => ['chatbot_replies'], '--max-rows-per-second' => 1]);
         $this->assertSame(0, $code, $out);
-        $this->assertMatchesRegularExpression('/chatbot_replies\s+inserted 7, skipped 0, kept 0, seconds [\d.]+, read_s [\d.]+, prepare_s [\d.]+, insert_s [\d.]+, sleep_s [\d.]+/', $out);
+        $this->assertMatchesRegularExpression('/chatbot_replies\s+inserted 7, skipped 0, kept 0, seconds [\d.]+, table_secs [\d.]+, read_s [\d.]+, prepare_s [\d.]+, insert_s [\d.]+, sleep_s [\d.]+/', $out);
         $this->assertStringNotContainsString('batch ', $out, 'per-batch lines only with -v');
         $this->assertMatchesRegularExpression('/sleep_s (6\.\d|7(\.0)?)\b/', $out); // 7 rows at 1 row/s, what the throttle asked for
 
@@ -328,5 +328,98 @@ class HistorySpeedTest extends MoveTestCase
         $this->assertSame([2.0, 4.0], array_map('floatval', $this->slept));
         $this->assertSame(range(1, 7), $this->ids('chatbot_replies'));
         $this->assertTrue(json_decode($this->targetValue('company_move.likha.chatbot_replies'), true)['done']);
+    }
+
+    // ---- review fixes (C1, C2, C3) -------------------------------------------------------------------------------------
+
+    public function test_C1_a_batch_whose_session_lost_the_run_lock_mid_batch_does_not_commit(): void
+    {
+        $this->data();
+        $this->warm();
+        $ctx = new Context('likha');
+        $this->assertTrue($ctx->lock(['chatbot_replies']));
+        $name = $ctx->lockName('chatbot_replies');
+        $locks = fn (?int $holder) => (function () use ($name, $holder) {
+            if ($holder === null) unset(self::$localLocks[$name]);
+            else self::$localLocks[$name] = $holder;
+        })->bindTo(null, Context::class)();
+        $stolen = false;
+        // the batch's existence check (a read outside the transaction) runs on a new session; meanwhile another run holds the lock
+        DB::connection('sqlite')->listen(function ($q) use (&$stolen, $locks) {
+            if (!$stolen && preg_match('/^select "id" from "chatbot_replies" where "id" between/', $q->sql)) {
+                $stolen = true;
+                $locks(PHP_INT_MAX);
+            }
+        });
+        try {
+            (new Copier($ctx))->live(true)->copy('chatbot_replies');
+            $this->fail('the batch went on without the lock');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Stopped: the run lock company_move.likha.t.chatbot_replies was lost', $e->getMessage());
+        } finally {
+            $locks(null);
+            $ctx->unlock();
+        }
+        $this->assertTrue($stolen);
+        $this->assertSame([], $this->ids('chatbot_replies'));
+        $this->assertSame(0, json_decode($this->targetValue('company_move.likha.chatbot_replies'), true)['last']);
+
+        // lost but free (only the session changed): taken again inside the transaction, and the batch commits
+        $this->assertTrue($ctx->lock(['chatbot_replies']));
+        $freed = false;
+        DB::connection('sqlite')->listen(function ($q) use (&$freed, $locks) {
+            if (!$freed && preg_match('/^select "id" from "chatbot_replies" where "id" between/', $q->sql)) {
+                $freed = true;
+                $locks(null);
+            }
+        });
+        try {
+            (new Copier($ctx))->live(true)->copy('chatbot_replies');
+        } finally {
+            $ctx->unlock();
+        }
+        $this->assertSame(range(1, 7), $this->ids('chatbot_replies'));
+    }
+
+    public function test_C2_a_stop_time_in_the_future_is_ignored_with_a_warning_and_a_later_stop_still_stops(): void
+    {
+        $this->data();
+        $this->warm();
+        $future = now()->addHour()->format('Y-m-d H:i:s.u');
+        $this->setting($this->tgt(), 'company_move.likha.stop', $future);
+
+        [$code, $out] = $this->run_(['--phase' => 'history', '--table' => ['chatbot_replies']]);
+
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString("The stop time $future is in the future", $out);
+        $this->assertStringNotContainsString('Stopped on request', $out);
+        $this->assertSame(range(1, 7), $this->ids('chatbot_replies'));
+
+        // a run that ignores it still obeys a --stop written after its start
+        $ctx = new Context('likha');
+        $this->assertSame($future, $ctx->ignoreFutureStop($future));
+        $this->assertFalse($ctx->stopRequested($future));
+        usleep(2000);
+        $this->assertTrue($ctx->stopRequested(now()->format('Y-m-d H:i:s.u')));
+        $this->assertNull((new Context('likha'))->ignoreFutureStop(now()->subMinute()->format('Y-m-d H:i:s.u')));
+    }
+
+    public function test_C3_seconds_is_this_runs_time_and_table_secs_the_tables_total(): void
+    {
+        $this->data();
+        $this->warm();
+        $this->assertSame(0, $this->run_(['--phase' => 'history', '--table' => ['chatbot_replies']])[0]);
+        $this->tgt()->table('chatbot_replies')->where('id', self::OFFSET + 7)->delete();
+        $key = 'company_move.likha.chatbot_replies';
+        $p = json_decode($this->targetValue($key), true);
+        $p = ['last' => 6, 'done' => false, 'secs' => 500.0] + $p;
+        $this->setting($this->tgt(), $key, json_encode($p));
+
+        [$code, $out] = $this->run_(['--phase' => 'history', '--table' => ['chatbot_replies']]);
+
+        $this->assertSame(0, $code, $out);
+        $this->assertMatchesRegularExpression('/chatbot_replies\s+inserted 1, skipped 0, kept 0, seconds (\d+(\.\d+)?), table_secs 50\d(\.\d+)?,/', $out);
+        preg_match('/chatbot_replies\s+inserted 1, skipped 0, kept 0, seconds ([\d.]+)/', $out, $m);
+        $this->assertLessThan(100, (float) $m[1]);
     }
 }

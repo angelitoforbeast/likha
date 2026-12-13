@@ -219,6 +219,9 @@ class CompanyMove extends Command
         // 372p: no reset of the stop flag here (a worker started after a --stop would cancel it for the others): a run obeys
         // only a stop written after its own start (Context::stopRequested)
         if ($this->output->isVerbose()) $copier->reporter = fn (string $line) => $this->line($line);
+        if (($future = $ctx->ignoreFutureStop($ctx->target()->table('app_settings')->where('key', $ctx->stopKey())->value('value'))) !== null) {
+            $this->warn("The stop time $future is in the future (a host clock ahead, or set by hand): this run ignores it. --stop writes a new one.");
+        }
         $live = in_array($phase, ['history', 'resync', 'catchup'], true);
         $copier->live($live, (int) $this->option('max-rows-per-second'));
         $copier->liveTarget = $live && !$this->option('target-is-copy'); // history, catchup, resync on the live target: batches of 1,000

@@ -283,8 +283,24 @@ class Context
     public function stopRequested(?string $value): bool
     {
         if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}$/', $value)) return false;
+        if ($this->ignoredStop !== null && $value === $this->ignoredStop) return false;
 
         return strcmp($value, $this->startedAt) > 0;
+    }
+
+    /** 372p review C2: a stop time later than this run's start clock, found when the run started: ignored by this run. */
+    private ?string $ignoredStop = null;
+
+    /**
+     * 372p review C2: at the start of a run, a stop time in the future (a host with a fast clock, or edited by hand) would
+     * stop every new run; this run ignores that value (a --stop written after it, with a real time, still stops it).
+     * Returns the ignored value, or null.
+     */
+    public function ignoreFutureStop(?string $value): ?string
+    {
+        if (!$this->stopRequested($value) || strcmp((string) $value, now()->format(self::STOP_FORMAT)) <= 0) return null;
+
+        return $this->ignoredStop = $value;
     }
 
     public function target(): Connection
