@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Storage;
 
 // OpenSpout (compat v3/v4)
 use OpenSpout\Reader\Common\Creator\ReaderEntityFactory; // v3
+use OpenSpout\Reader\CSV\Options as CsvOptionsV4;       // v4
 use OpenSpout\Reader\CSV\Reader as CsvReaderV4;          // v4
 use OpenSpout\Reader\XLSX\Reader as XlsxReaderV4;        // v4
 
@@ -292,12 +293,12 @@ class ProcessPaymentActivityUpload implements ShouldQueue
             return new XlsxReaderV4();
         }
         if (in_array($ext, ['csv','txt']) && class_exists(CsvReaderV4::class)) {
-            $r = new CsvReaderV4();
-            if (method_exists($r, 'setFieldDelimiter')) $r->setFieldDelimiter(',');
-            if (method_exists($r, 'setFieldEnclosure'))  $r->setFieldEnclosure('"');
-            if (method_exists($r, 'setEndOfLineCharacter')) $r->setEndOfLineCharacter("\n");
-            if (method_exists($r, 'setEncoding')) $r->setEncoding('UTF-8');
-            return $r;
+            // Spec 374: OpenSpout v4 takes the CSV settings through an Options object (the v3 setters are gone).
+            $o = new CsvOptionsV4();
+            $o->FIELD_DELIMITER = ',';
+            $o->FIELD_ENCLOSURE = '"';
+            $o->ENCODING = 'UTF-8';
+            return new CsvReaderV4($o);
         }
 
         return null;

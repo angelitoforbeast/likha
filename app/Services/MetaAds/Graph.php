@@ -25,7 +25,7 @@ class Graph
      */
     public const APP_LIMIT_CODES = [4, 17, 32, 613];
 
-    /** Spec 374: Meta's usage headers, read on every answer; the highest percentage per header per minute is kept. */
+    /** Spec 374: Meta's usage headers, read on every answer; per header the latest %, and the highest % of the current minute. */
     public const USAGE_HEADERS = ['x-app-usage' => 'app', 'x-business-use-case-usage' => 'business', 'x-ad-account-usage' => 'ad_account'];
 
     /** Spec 374: at this app usage (%) new calls of the app are refused for PAUSE_SECONDS, so the window can cool. */
@@ -33,15 +33,25 @@ class Graph
     public const PAUSE_SECONDS = 300;
 
     /**
-     * Spec 374: these app-level limit errors start the same pause, with or without a usage header. Not 32 (one page) and
-     * not 80000/80003/80004 (one ad account): those limit one object, not the app.
+     * Spec 374: only the app-wide limit (4) starts the same pause, with or without a usage header. 17 (one user's token),
+     * 32 (one page), 613 (often one ad account) and 80000/80003/80004 (one ad account) limit one object, not the app:
+     * no pause (17 and 613 are still not retried, and AdPages retires that token for the run).
      */
-    public const PAUSE_CODES = [4, 17, 613];
+    public const PAUSE_CODES = [4];
 
-    /** Spec 374 cache keys, each followed by the App ID: the usage per minute (+ ".Y-m-d H:i"), the latest minute, the last error, the pause. */
-    public const USAGE_KEY = 'meta_ads.graph.usage.';
-    public const USAGE_LATEST = 'meta_ads.graph.usage_latest.';
-    public const LAST_ERROR = 'meta_ads.graph.last_error.';
+    /**
+     * Spec 374: calls that never wait for the pause: the OAuth code exchange and debug_token. A Reconnect during a pause
+     * must not spend its one-time code on a refused call.
+     */
+    public const PAUSE_EXEMPT = ['oauth/access_token', 'debug_token'];
+
+    /**
+     * Spec 374 cache keys, each followed by the App ID. STATE_KEY: one fixed key per app with the usage per header
+     * ({latest, max, minute}, max reset when the minute changes) and the last error, written at most once per answer
+     * (the default cache store is the database, whose expired rows are removed only when read: no key per minute).
+     * PAUSE_KEY: the pause, written only when a pause starts.
+     */
+    public const STATE_KEY = 'meta_ads.graph.state.';
     public const PAUSE_KEY = 'meta_ads.graph.paused_until.';
 
     /** @var array<string, string> spec 374: sha256 of a token => its connection ref, for the error line (never the token) */
@@ -52,6 +62,21 @@ class Graph
 
     /** How many times this client tries a transient error; 1 = not retried (every caller but the ones using retrying()). */
     private int $transientTries = 1;
+
+    /** Spec 374: true on an ignoringPause() copy (Connections::connect). */
+    private bool $ignorePause = false;
+
+    /**
+     * Spec 374: a copy whose calls are sent even while the app is paused: Connections::connect, so a Reconnect does not
+     * spend its one-time code and then fail on a refused call. A copy, as retrying() is.
+     */
+    public function ignoringPause(): static
+    {
+        $copy = clone $this;
+        $copy->ignorePause = true;
+
+        return $copy;
+    }
 
     /**
      * A copy that tries a transient error (code 1/2, 5xx, no answer) $tries times, waiting 2 s, then 8 s. A copy, not
@@ -114,10 +139,11 @@ class Graph
         }
 
         $app = self::appKey();
+        $exempt = $this->ignorePause || (!$full && in_array(trim($pathOrUrl, '/'), self::PAUSE_EXEMPT, true));
         $rateTry = $transientTry = 0;
         while (true) {
             // Spec 374: the app reported PAUSE_AT % or more, or an app-level limit error, a moment ago; asking now only keeps it at the limit.
-            if (($until = self::pausedUntil($app)) !== null) {
+            if (!$exempt && ($until = self::pausedUntil($app)) !== null) {
                 throw new GraphException('Graph error 4: Meta app limit reached: calls paused until '
                     . $until->copy()->timezone('Asia/Manila')->format('g:i A') . '.', 4);
             }
@@ -133,17 +159,19 @@ class Graph
             }
 
             if ($res !== null) {
-                self::recordUsage($res, $app);
                 $json = $res->json();
-                if ($res->successful() && is_array($json) && !isset($json['error'])) return $json;
+                if ($res->successful() && is_array($json) && !isset($json['error'])) {
+                    self::record($app, $res, null);
+                    return $json;
+                }
 
                 $code = (int) ($json['error']['code'] ?? 0);
                 $err  = new GraphException('Graph error ' . $code . ': ' . self::clean((string) ($json['error']['message'] ?? ('HTTP ' . $res->status()))),
                     $code, (bool) ($json['error']['is_transient'] ?? false), $res->status());
-                self::recordError($code, $json['error']['error_subcode'] ?? null, $url, $token, $app);
+                self::record($app, $res, self::errorLine($code, $json['error']['error_subcode'] ?? null, $url, $token));
                 if (in_array($code, self::PAUSE_CODES, true)) self::pause($app);
             } else {
-                self::recordError(0, null, $url, $token, $app);
+                self::record($app, null, self::errorLine(0, null, $url, $token));
             }
 
             if ($err->rateLimited() && !in_array($err->graphCode, self::APP_LIMIT_CODES, true) && ++$rateTry < $tries) {
@@ -205,21 +233,29 @@ class Graph
     }
 
     /**
-     * Spec 374, for the Ad Accounts page: the latest minute's highest usage per header (app, business, ad_account, with
-     * minute and at), and the last Graph error (code, subcode, path, connection, at).
+     * Spec 374, for the Ad Accounts page: the latest % per header (app, business, ad_account, with the minute and time of
+     * the latest answer that carried one), and the last Graph error (code, subcode, path, connection, at).
      * @return array{usage: ?array, error: ?array}
      */
     public static function status(): array
     {
-        $app = self::appKey();
-        try {
-            return ['usage' => Cache::get(self::USAGE_LATEST . $app), 'error' => Cache::get(self::LAST_ERROR . $app)];
-        } catch (Throwable) {
-            return ['usage' => null, 'error' => null];
+        $state = self::state(self::appKey());
+        $usage = null;
+        foreach ($state['usage'] ?? [] as $name => $u) {
+            $usage ??= ['minute' => $state['usage_minute'] ?? null, 'at' => $state['usage_at'] ?? null];
+            $usage[$name] = $u['latest'];
         }
+
+        return ['usage' => $usage, 'error' => $state['error'] ?? null];
     }
 
-    /** Spec 374: while the app is paused (usage at PAUSE_AT % or more), the time new calls are allowed again. */
+    /** Spec 374: per header {latest, max, minute}: the latest %, and the highest % of that minute. */
+    public static function usage(): array
+    {
+        return self::state(self::appKey())['usage'] ?? [];
+    }
+
+    /** Spec 374: while the app is paused (usage at PAUSE_AT % or more, or error 4), the time new calls are allowed again. */
     public static function pausedUntil(?string $app = null): ?Carbon
     {
         try {
@@ -237,29 +273,50 @@ class Graph
         return (string) (AppConfig::appId() ?? 'none');
     }
 
-    /** Spec 374: the highest percentage of each usage header of this answer, kept per header per minute in the cache. */
-    private static function recordUsage(object $res, string $app): void
+    private static function state(string $app): array
+    {
+        try {
+            return (array) Cache::get(self::STATE_KEY . $app, []);
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * Spec 374: one answer's usage headers and error (if any) into the app's one state key: at most one cache write per
+     * answer, none when the answer carries neither. Usage at PAUSE_AT % or more starts the pause.
+     */
+    private static function record(string $app, ?object $res, ?array $error): void
     {
         $seen = [];
-        foreach (self::USAGE_HEADERS as $header => $name) {
+        foreach ($res ? self::USAGE_HEADERS : [] as $header => $name) {
             $raw = (string) $res->header($header);
             if ($raw === '') continue;
             $pct = self::highest(json_decode($raw, true), $header === 'x-ad-account-usage' ? ['acc_id_util_pct'] : ['call_count', 'total_cputime', 'total_time']);
             if ($pct !== null) $seen[$name] = $pct;
         }
-        if (!$seen) return;
+        if (!$seen && $error === null) return;
+
+        $state = self::state($app);
+        if ($seen) {
+            $minute = now()->format('Y-m-d H:i');
+            foreach ($seen as $name => $pct) {
+                $old = $state['usage'][$name] ?? null;
+                // The highest % of the minute: reset when the minute changes.
+                $max = $old !== null && ($old['minute'] ?? null) === $minute ? max($pct, (float) $old['max']) : $pct;
+                $state['usage'][$name] = ['latest' => $pct, 'max' => $max, 'minute' => $minute];
+            }
+            $state['usage_minute'] = $minute;
+            $state['usage_at'] = now()->timestamp;
+        }
+        if ($error !== null) $state['error'] = $error;
 
         try {
-            $minute = now()->format('Y-m-d H:i');
-            $key = self::USAGE_KEY . $app . '.' . $minute;
-            $kept = (array) Cache::get($key, []);
-            foreach ($seen as $name => $pct) $kept[$name] = max($pct, (float) ($kept[$name] ?? 0));
-            Cache::put($key, $kept, 86400);
-            Cache::put(self::USAGE_LATEST . $app, ['minute' => $minute, 'at' => now()->timestamp] + $kept, 86400);
-            if (($seen['app'] ?? 0) >= self::PAUSE_AT) self::pause($app);
+            Cache::put(self::STATE_KEY . $app, $state, 7 * 86400);
         } catch (Throwable) {
             // A cache that cannot be written must not fail the Graph call.
         }
+        if (($seen['app'] ?? 0) >= self::PAUSE_AT) self::pause($app);
     }
 
     /** Spec 374: new calls of this app are refused for PAUSE_SECONDS (a later trigger starts the 5 minutes again). */
@@ -287,20 +344,17 @@ class Graph
     }
 
     /**
-     * Spec 374: one short line per Graph error: code, subcode, the path (no query, so no token or appsecret_proof) and
-     * the connection when known. The last one is kept for the Ad Accounts page.
+     * Spec 374: one short log line per Graph error: code, subcode, the path (no query, so no token or appsecret_proof)
+     * and the connection when known. Returns it as the last error to keep for the Ad Accounts page.
      */
-    private static function recordError(int $code, mixed $subcode, string $url, ?string $token, string $app): void
+    private static function errorLine(int $code, mixed $subcode, string $url, ?string $token): array
     {
         $path = preg_replace('#^/v\d+\.\d+(?=/|$)#', '', (string) parse_url($url, PHP_URL_PATH)) ?: '/';
         $conn = $token !== null ? (self::$connectionOf[hash('sha256', $token)] ?? null) : null;
         $sub  = is_numeric($subcode) ? (int) $subcode : null;
         Log::warning('[MetaGraph] error code=' . $code . ' subcode=' . ($sub ?? '-') . ' path=' . $path . ' connection=' . ($conn ?? '-'));
 
-        try {
-            Cache::put(self::LAST_ERROR . $app, ['code' => $code, 'subcode' => $sub, 'path' => $path, 'connection' => $conn, 'at' => now()->timestamp], 7 * 86400);
-        } catch (Throwable) {
-        }
+        return ['code' => $code, 'subcode' => $sub, 'path' => $path, 'connection' => $conn, 'at' => now()->timestamp];
     }
 
     /** Ang token, secret at code ay tinatanggal sa anumang mensahe. */
