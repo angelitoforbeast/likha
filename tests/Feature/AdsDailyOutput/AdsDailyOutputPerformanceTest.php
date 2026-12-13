@@ -206,7 +206,7 @@ class AdsDailyOutputPerformanceTest extends AdsDailyOutputTestCase
             foreach ($pages as $byCampaign) {
                 foreach ($byCampaign as $name => $c) {
                     $campaigns++;
-                    // Spec 376: the main item at its day price; another item at its only price (owner-approved, 376e).
+                    // Spec 376: the main item at its day price; another item at its active setting (owner-approved, 376f).
                     $this->assertSame('PROMO '.preg_replace('/^.*\| ITEM(\d) \|.*$/', '$1', $name), $c['promo']);
                     $this->assertMatchesRegularExpression('#^https://botcake\.pro/i/\d+-[23]\.jpg$#', (string) $c['picture']);
                 }
