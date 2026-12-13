@@ -180,3 +180,157 @@ The base was `ab532e9b`, run the same way.
   - 7 parallel flakes that pass alone: MetaAds 4 (the whole group passes, 326 tests), `JntLabelsAheadTest` 2 and
     `VoiceTest` 1.
 - **3 base failures pass on head:** `VoiceTest` 2 and `ChatbotButtonsGraphTest` 1, both parallel flakes.
+
+## Rehearsal prep (2026-12-13)
+
+### Merges
+
+| Commit | What |
+|---|---|
+| `611b57b0` | main `aa30903f` (live: 368b–368h, 370, 368i, 373, 373b) merged. Two conflicts: `NightRunStep` takes main's docblock (368c-s3 carries the same `372100` migration byte for byte); `ForbeastOrders` keeps 372's `rowIdOfRef` next to 368c's `companyOfRow` (macro_output_pages first). |
+| `e6118b24` | `feat/368j` (`1cf3aba9`, reviewed, next release) merged, no conflict. 368j has no migration; its company-count mark is a cache key (the `cache` table is skipped). |
+| `90bb564b` | the move follows the company code of 368c–368j (table below). |
+| `37eeec4c` | `--plan` lists the per-company keys the moved company would read from the target. |
+
+The branch's own files outside `app/Support/CompanyMove/` are now: `ForbeastOrders` (old refs), `config/database.php`
+(`source`), `NightRunStep` (main's). `NotesBuilder` is back to main (the shared-note merge is gone, see below).
+
+### Catalog changes (210 tables: 112 copy, 68 host, 5 map, 13 special, 12 skip)
+
+From `git diff 10a240ed aa30903f -- database/migrations` (17 files) and 368j (none):
+
+| Migration | Table(s) | Was | Now | Rule |
+|---|---|---|---|---|
+| 368210 | chatblast_campaigns | host | host | unique `(kind, host_key)`: the old blocker "kind unique per server" is gone once the target is migrated |
+| 368310 | address_notes | special (merge into the target's note) | **host**, recent (all) | 368c-s3 D4: one note per written place per company, unique `(written_key, host_key)`. Likha's notes are copied as its own with `order_ids` and `ledger` + offset; the target's notes are not touched. Replaces plan 4.4 / Q4 (the merge would put Likha's evidence into Incepxion's notes). |
+| 368310 | card_statements, downloaded_macro_output_logs | copy | host, history | stamped `likha` |
+| 368320 | **macro_output_pages** (new) | – | special, with macro_output | every moved order gets its row in the same transaction as the order batch (`OrderRows`): `macro_output_id` + offset, `page_id` = the source's row, else the source's botcake page id of the PAGE name (active first, then the newest inactive, as tag-own), else NULL; `host_scope = likha` always; `created_at` = the source row's, else NULL. Deleted with its order on resync; `--verify` checks every moved order has a `likha` row. Never copied on its own. |
+| 368330, 368540 | app_settings `company.<co>.orders.channel_prefixes` | – | own key | Likha's server seeded `company.likha.orders.channel_prefixes`; it is copied as Likha's own row. If the owner already saved Likha's channels on the target with another value, setup refuses (blocker). |
+| 369410 | sender_addresses, campaign_assignments | copy (setup) | host, setup | stamped `likha` |
+| 369410 | upload_logs, gpt_prompts, gpt_ad_generations, campaign_assignments_log, page_item_settings_log | copy (history) | host, history | stamped `likha` |
+| 369410 | gpt_video_analyses | map by `file_sha256` | host, setup | unique `(file_sha256, host_key)`: Likha keeps its own row even when the target has the same video; `gpt_ad_generations.video_analysis_id` + offset |
+| 369420 | jnt_track_sync_runs.kind (VARCHAR 40) | copy | copy + `Rows::trackSyncKind` | 368b: another company's runs are `auto@likha` / `manual@likha`; Likha's `auto` → `auto@likha`, NULL → `manual@likha` |
+| 369430 | from_jnts (recent), from_jnts_2 (history) | copy | host | stamped `likha`; `skip_on waybill_number` kept (from_jnts_2 is unique per server): a waybill the target already holds stays the target's |
+| 369430 | from_jnts_2_staging, from_jnts_2_winners | skip | skip | work tables |
+| 369450 | ads_manager_reports, ad_campaign_creatives, ad_catalog | copy | host, history | stamped `likha`; new `page_id` is a Facebook id (copied as is). Unique keys on `ad_id` stay per server (see blockers) |
+| 368440 | gsheet_groups, checker_2_settings, botcake_psid_settings, jnt_chatblast_gsheet_settings, cancel_detector_settings, conversation_tracker_settings | copy (setup) | host, setup | stamped `likha` |
+| 368440 | gsheet_deletion_runs, cancel_detector_runs, conversation_tracker_runs | copy (history) | host, history | stamped `likha` |
+| 368530 | jnt_return_scanned | copy | host, history | stamped `likha`; `skip_on waybill_number` kept |
+| 368550 | page_sender_mappings, page_jnt_mappings | copy (setup) | host, setup | stamped `likha`; `page_jnt_mappings` unique `(page, host_key)`, so both companies may map the same channel name |
+| 368610 | macro_import_runs | copy | host, history | stamped `likha` |
+| 368620, 368630 | allowed_ips | skip | skip | still never written (owner's rule). `--plan` now prints the moved company's IPs the target does not list for it (note line); the owner adds them with the company picker of the allowed-IP screen, which appears once two companies are active (after `company:activate likha`) |
+| 372100 | night_run_steps | host | host | now on main (368c-s3); the old blocker is gone once the target is migrated |
+| later/369440 | from_jnts, from_jnts_2 index `(host_scope, submission_time)` | – | – | not in a plain `migrate`; run it on the target before activation |
+
+Other rule changes:
+- **Page company rows** are claimed only from tables whose company follows the page name. Host tables (the J&T mappings,
+  ad rows, item logs, download log) carry the company in `host_scope`, so a name there (a channel such as `TELE` in
+  `page_jnt_mappings`) is not written as a Likha page and no longer blocks.
+- `Phases`: every table keeps the phase it had; a host table listed in `RECENT` (from_jnts, address_notes) is recent.
+- `database/company_move/settings.php`: the 15 keys made per company since the first marking (`chatblast.paused`, the 8
+  `order_encode_*` keys of 368d, the 6 `ai_followups.*` keys of 368e) are marked `company`. A new test keeps the file equal
+  to `CompanySetting::KEYS` and `PREFIXES`. Per-company keys are written as `company.likha.<key>` whatever the marking.
+- Checked and unchanged: Likha Chat (368f) needs no stamp, a conversation is its creator's company's, so the moved users'
+  `company.user.<id>` rows are enough. 370, 373 and 373b add no table, column or setting with our ids. 368i/368j
+  (`CompanyView`, `/owner/private` day entries) keep their state in the cache.
+- New guard test: every table with a `host_scope` column is a host table (except skipped ones and `macro_output_pages`),
+  so a later migration that adds `host_scope` fails `CatalogTest` until the catalog follows (368l will trip it, as intended).
+
+### New blockers on today's code
+
+1. **Shared order page names (channels).** Likha's orders use channel names (`TELE …`, `4RO`, `TCP`, `RID`, `FF`, `manual`,
+   368c-6 / 368d D11). The move writes a `site/company = likha` row for every page name in Likha's non-host page columns
+   (macro_output.PAGE included), and `--plan` refuses any name the target's own company uses ("page X already has rows of
+   the target's own company", or "belongs to incepxion" after tag-own). `company:activate likha` refuses on the same names
+   (368g G3, `CompanyOwnTags::sharedOrderPages`, the owner decides). Page-keyed unique tables without the company
+   (`daily_page_primary_item`, `page_day_*`, `cpp_snapshots`, `supply_excluded_pages`, `conversation_flow_contents`,
+   `pancake_id`) would also collide on such a name. **Decision needed** (options below).
+2. **tag-own before the move.** `company:activate` refuses until every target page, user and order has a company row.
+   Run `company:tag-own` on the target before setup (Incepxion's rows stamped before Likha's arrive) and again just
+   before activation. Every moved order already has its `likha` row, so tag-own never takes one.
+3. **Ad and payment rows unique per server.** `ad_catalog.ad_id`, `ad_campaign_creatives.ad_id`,
+   `ads_manager_reports (day, campaign_id, ad_set_id, ad_id)`, `payment_activity_ads_manager (transaction_id, ad_account)`
+   and `campaign_assignments.campaign_id` have no company in the key. If both servers synced the same ad account, history
+   (live) leaves Likha's row out and counts it as `kept`; `campaign_assignments` (setup) stops. Check `meta_ads.accounts` of
+   both copies, and `--verify` must show `kept 0` on these tables.
+4. **Per-company keys the source never saved** (`chatblast.paused`, `night_*`, `order_encode_*`, …): Likha reads the
+   target's plain value (`CompanySetting::readKey` falls back to it). `--plan` lists them as notes; open question below.
+5. **`company.likha.orders.channel_prefixes`** must not be saved on the target before setup with another value (setup
+   refuses on a differing `company.likha.*` row).
+6. **After setup the target is no longer `Company::single()`** (rows name an inactive company, 368c): every company scope
+   adds its SQL from then on, before activation. Watch the slow query log after setup on the rehearsal.
+7. Gone on today's code (target migrated): `chatblast_campaigns.kind` and `night_run_steps (night_date, kind)` unique per
+   server. The rest of the earlier list stands: a shared e-mail (Ai1, renamed by hand), differing unmarked settings,
+   page ids without a `botcake/page_id` row, values an older source key encrypted (`--skip-undecryptable`).
+
+### What 368k and 368l will still change (read from their branches)
+
+- **368k** (`f547c301`, on 368j): no migration, no setting. With two or more companies `/owner/private` reads each view's
+  own roster from its orders (by order id, `SummaryDays` part `roster`, cache) instead of `daily_page_primary_item`. The
+  move's copy of `daily_page_primary_item` is unchanged (setup); its shared-name collisions (blocker 1) stay.
+- **368l** (`533c69e2`, wip): `page_item_settings.host_scope` (migration `368710`). When 368l is merged here,
+  `page_item_settings` becomes a host table (setup; its `pages` column then stops claiming names); `CatalogTest` fails until
+  it is. `ViewerRows`: the owner sees only his own company on tasks, checklists, playbooks, AI follow-ups and users (no data
+  change). `AllowedIpController` keeps the owner's view of every company's IPs.
+
+### Rehearsal run order (today's code: main `aa30903f` + 368j + this branch)
+
+1. Restore the two copies (snapshots taken close together; MySQL 8, a server like the live target). Source copy: a
+   SELECT-only user. Target copy env: `APP_COMPANY=incepxion`, `APP_COMPANY_ROWS=true`, outbound calls off, `SOURCE_DB_*`
+   to the source copy.
+2. Target copy: `php artisan migrate` (both copies are on the same code, so nothing new on the source); add
+   `company_move.is_copy = 1`; put the 371 key file `storage/app/company-transfer/source-app-key-likha` in place
+   (mode 600).
+3. Target copy: `php artisan company:tag-own --dry-run`, then `company:tag-own`.
+4. `php artisan company:move --from=likha --plan` until it has no blockers (blockers 1, 3–5 above and the old ones). Save the
+   notes: the allowed IPs to add, the inherited per-company keys.
+5. `--phase=setup --target-is-copy`, then `--phase=recent --days=60 --target-is-copy`, timing each. Check: users have
+   `company.user.<id> = likha`; Likha pages have `site/company = likha`; `company.likha.active = 0`;
+   `--verify --table=macro_output --table=macro_output_pages` OK; a moved order's ref is `likha-mo-<old id>`.
+6. Before activation: `php artisan migrate --path=database/migrations/later/2026_12_11_369440_add_host_scope_index_to_jnt_waybill_tables.php`;
+   `company:tag-own` again; `company:sender-check`.
+7. `php artisan company:activate likha` (refuses while blocker 1 or 2 is open). Then the owner adds Likha's IPs from
+   the `--plan` note with the company picker set to Likha. Check: `schedule:list` shows the `--company=likha` lines; a
+   Likha user signs in; a test message on a Likha page gets the bot's reply; `/owner/private` per company.
+8. `--phase=history --max-rows-per-second=N --target-is-copy`; `--stop` once and run it again to see the resume.
+9. Change rows on the source copy, then `--phase=resync --since=<step 8 start> --target-is-copy`.
+10. `--verify`: every table OK; `kept` only on tables the target's bot writes after the switch, and 0 on the ad tables.
+
+Live: the same order with `--confirm-live=<token>`. The switch (incepxionbot, DNS) goes with step 7.
+
+### Tests (Herd PHP 8, sqlite)
+
+The output of each run is kept outside the repository (scratchpad folder `372b-out`).
+
+| Run | Result |
+|---|---|
+| `tests/Feature/CompanyMove` on `37eeec4c` | OK, 33 tests, 1,334 assertions (27 before; new: the host_scope guard, the settings marking, address notes per company, order company rows, stamped host tables, track-sync kinds, the plan notes) |
+| `tests/Feature/Company` (in the full run) | OK, 807 tests, 7,163 assertions, 1 skipped |
+| Full suite on `90bb564b`, 37 groups, 6 at a time | 10,004 tests, 300,458 assertions, 6 failing, 28 skipped |
+
+The 6 failures:
+- the 3 known ones: `ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`;
+- 3 parallel flakes that pass alone: `ItemEditLogTest` (6 tests OK), `QuotePhotoTest` (5 OK) and `AstraReplayCommandTest`
+  (19 OK). The two Item tests list files on the shared fake disk that another group wrote at the same time
+  (`supply_receipts/test-receipt.png`).
+
+No new failure. Every PHP file the branch changes passes `php -l`.
+
+Note: 368j went live on 2026-12-13 15:38 as `970bb220` on main. This branch has 368j's code (`1cf3aba9`); merge main again
+before the build is released.
+
+### Open questions for the owner
+
+1. **Shared channel names (blocker 1).** Options: (a) rename Likha's channel orders on the move (`TELE x` → `LIKHA TELE x`,
+   one rule per prefix) so every name has one company; (b) leave channel names without a page company row (the orders carry
+   `likha` in `macro_output_pages`) and let 368's G3 accept names that are channels of both companies, with the page-keyed
+   tables (`daily_page_primary_item`, `page_day_*`, `cpp_snapshots`) left out or keyed per company; (c) rename the
+   channels on Likha's server before the move. (a) is the smallest change in 372; (b) needs a 368 change.
+2. **Per-company keys Likha never saved** (blocker 4): leave the fallback to Incepxion's value, or have the move write
+   `company.likha.<key>` with Incepxion's current value (a snapshot) or with the code's default for each one.
+3. **Address notes per company** (368c D4) replace the reviewed merge of plan 4.4 / Q4. Confirm that Likha's notes start
+   as a separate library on the target (no shared evidence).
+4. **Allowed IPs**: keep them out of the tool (the owner adds them after activation), or let the move write them as
+   `likha` now that the table is per company (368630 was written "so spec 372 moves a company's IPs in").
+5. **Waybills on both servers** (`from_jnts_2`, `jnt_return_scanned` unique per server): the target's row stays and is
+   Incepxion's now that rows carry a company. Accept, or move them to Likha when Likha's sender owns the waybill.
