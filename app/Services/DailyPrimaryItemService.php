@@ -166,6 +166,14 @@ class DailyPrimaryItemService
             }
         });
 
+        // Spec 368k: with two or more companies each view keeps its own roster of these days (SummaryDays 'roster'): an
+        // alias change or a manual refresh renews it too. One company: nothing (the keys of before).
+        if (!\App\Support\Company::single()) {
+            \App\Services\OwnerPrivate\SummaryDays::touch(['roster'], isset($filter['range'])
+                ? \App\Services\OwnerPrivate\SummaryDays::span($filter['range'][0], $filter['range'][1])
+                : ($filter['dates'] ?? []));
+        }
+
         // ---- Backfill page_item_settings.mode_cod_int for NULL rows --------
         // Uses freshly-computed daily_page_primary_item.primary_mode_cod as the
         // price reference. Only NULLs sa same date range are touched — already-
