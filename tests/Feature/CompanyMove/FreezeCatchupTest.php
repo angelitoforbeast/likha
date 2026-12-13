@@ -238,8 +238,8 @@ class FreezeCatchupTest extends MoveTestCase
         $this->user($this->src(), 2, 'two@likha.test');
         Event::listen(QueryExecuted::class, function (QueryExecuted $q) {
             if ($q->connectionName === $this->tgt()->getName() && str_contains($q->sql, 'insert into "app_settings"')
-                && in_array(Company::USER_PREFIX . (self::O + 2), $q->bindings, true)) {
-                throw new \RuntimeException('stop after the first company row');
+                && in_array(Company::USER_PREFIX . (self::O + 1), $q->bindings, true)) {
+                throw new \RuntimeException('crash right after the first user company row, before the second');
             }
         });
         [$code] = $this->run_(['--phase' => 'setup']);
