@@ -3,6 +3,8 @@
 namespace App\Services\OwnerPrivate;
 
 use App\Services\RtsProjection;
+use App\Support\Company;
+use App\Support\CompanyView;
 use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -29,6 +31,15 @@ use Illuminate\Support\Str;
  * of today is served from its entry; when an open finds it older than `fresh_minutes`, it is read again in the
  * background (owner-private:warm), which covers the writers that do not touch (the J&T status tracker, the encoders).
  * Older days are kept until touched. With no page open nothing is read (spec 332).
+ *
+ * Spec 368b: the parts read the current company's pages, so a day's entry, the wanted ranges and the range lock are
+ * per company (the server's own company keeps today's keys). The tokens stay shared: a writer's touch renews the day
+ * for every company, which only reads it again.
+ *
+ * Spec 368i (I1, I2): the parts are read for a view (CompanyView): one company (its orders by order id, its ad rows by
+ * their company, its J&T pages), or CompanyView::ALL for the owner (every row, no clause). The entries, wanted ranges and
+ * locks are per view (CompanyView::cacheSuffix); a null view is the current company, as before. The warm takes the
+ * ranges of every view. With one company on the server the view is that company: the SQL and keys are today's.
  */
 class SummaryDays
 {
@@ -42,6 +53,11 @@ class SummaryDays
     private const BEST_EFFORT = ['jnt', 'projection'];
 
     private array $memo = [];
+
+    /** @param string|null $view CompanyView::ALL, a company, or null for the current company */
+    public function __construct(private ?string $view = null)
+    {
+    }
 
     // ── Writers ──────────────────────────────────────────────────────────
 
@@ -127,7 +143,7 @@ class SummaryDays
 
         $tokens = $this->tokens($need);
         $keys = [];
-        foreach ($need as $p => $days) foreach ($days as $d) $keys[] = self::entryKey($p, $d);
+        foreach ($need as $p => $days) foreach ($days as $d) $keys[] = self::entryKey($p, $d, $this->view);
         $entries = $keys ? Cache::many($keys) : [];
 
         $parts = array_fill_keys(array_keys($need), []);
@@ -138,7 +154,7 @@ class SummaryDays
         foreach ($need as $p => $days) {
             foreach ($days as $d) {
                 $total++;
-                $e = $entries[self::entryKey($p, $d)] ?? null;
+                $e = $entries[self::entryKey($p, $d, $this->view)] ?? null;
                 $valid = is_array($e) && ($e['t'] ?? null) === $tokens[$p][$d];
                 $age = $valid ? $now->timestamp - (int) $e['at'] : null;
                 if ($d >= $today) {
@@ -210,7 +226,7 @@ class SummaryDays
             foreach ($run as $d) {
                 $parts[$part][$d] = $rows[$d] ?? [];
                 if ($rows === null) continue;   // no tables: nothing was read and nothing is kept
-                $put[self::entryKey($part, $d)] = ['t' => $tokens[$d], 'at' => $at, 'rows' => $parts[$part][$d]];
+                $put[self::entryKey($part, $d, $this->view)] = ['t' => $tokens[$d], 'at' => $at, 'rows' => $parts[$part][$d]];
                 $n++;
             }
             if ($put) Cache::putMany($put);
@@ -273,7 +289,7 @@ class SummaryDays
                 : "DATE(COALESCE(TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI DD-MM-YYYY'),TO_TIMESTAMP(NULLIF($tsRef,''),'HH24:MI MM-DD-YYYY'),mo.\"created_at\"))";
         }
 
-        $rows = DB::table('macro_output as mo')
+        $rows = CompanyView::orders(DB::table('macro_output as mo'), 'mo.' . $pageCol, $this->view()) // spec 368b, 368i: the view's orders
             ->where(fn ($q) => $hasTsDate
                 ? self::whereDayIn($q, 'mo.ts_date', $dateExpr, $from, $to)
                 : $q->whereRaw("$dateExpr BETWEEN ? AND ?", [$from, $to]))
@@ -303,7 +319,10 @@ class SummaryDays
     {
         $trimFn = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
         $castSpend = self::castMoney('amount_spent_php');
-        $rows = DB::table('ads_manager_reports')
+        // Spec 368i (I2): the view's ad rows by their company (host_scope); one company on the server: Company::scope as
+        // before (no clause).
+        $ads = DB::table('ads_manager_reports');
+        $rows = (Company::single() ? Company::scope($ads, 'page_name', $this->view()) : CompanyView::ads($ads, $this->view()))
             ->where(fn ($q) => self::whereDayIn($q, 'day', 'DATE(day)', $from, $to))
             ->selectRaw("
                 DATE(day) AS d,
@@ -327,8 +346,9 @@ class SummaryDays
      * the ones of the plain join. The sender is from_jnts.sender_norm when the column is there, else the same value
      * LOWER(TRIM(COALESCE(sender,''))). submission_time is a datetime, so the range needs no DATE() check.
      */
-    public static function jntQuery(string $from, string $to): Builder
+    public static function jntQuery(string $from, string $to, ?string $view = null): Builder
     {
+        $view ??= Company::current();
         $sender = Schema::hasColumn('from_jnts', 'sender_norm') ? 'fj.sender_norm' : "LOWER(TRIM(COALESCE(fj.sender,'')))";
         $jntCodClean = "CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
 
@@ -355,7 +375,11 @@ class SummaryDays
             ")
             ->groupByRaw("DATE(fj.submission_time), $sender, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND($jntCodClean)");
 
-        return DB::query()->fromSub($parcels, 'j')
+        // Spec 368b: the counts go to the company's pages only (a sender maps to pages; pages have a company). Spec 368i:
+        // the owner's view (CompanyView::ALL) has every page.
+        $base = DB::query()->fromSub($parcels, 'j');
+
+        return ($view === CompanyView::ALL ? $base : Company::scope($base, 'psm.PAGE', $view))
             ->join('page_sender_mappings as psm', 'j.sender_key', '=', DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))"))
             ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
             ->selectRaw("
@@ -375,7 +399,7 @@ class SummaryDays
     private function jnt(string $from, string $to): array
     {
         $out = [];
-        foreach (self::jntQuery($from, $to)->get() as $r) {
+        foreach (self::jntQuery($from, $to, $this->view())->get() as $r) {
             $out[substr((string) $r->d, 0, 10)][] = [$r->page_key, $r->item_key, $r->cod_val, $r->total, $r->rts_cnt, $r->del_cnt, $r->transit_cnt];
         }
 
@@ -387,29 +411,29 @@ class SummaryDays
     {
         $p = new RtsProjection();
         $out = [];
-        foreach ($run as $d) $out[$d] = $p->dayPart($d);
+        foreach ($run as $d) $out[$d] = $p->dayPart($d, $this->view());
 
         return $out;
     }
 
     // ── Background ───────────────────────────────────────────────────────
 
-    /** A page opened this range and found a missing or old day: the warm takes it. */
-    public static function want(string $label, array $need): void
+    /** A page opened this range and found a missing or old day: the warm takes it (per view, as the entries). */
+    public static function want(string $label, array $need, ?string $view = null): void
     {
         try {
-            $w = self::wanted();
+            $w = self::wanted($view);
             $w[$label] = ['need' => $need, 'at' => Carbon::now(self::TZ)->timestamp];
-            Cache::forever(self::WANTED, $w);
+            Cache::forever(self::WANTED . self::suffix($view), $w);
         } catch (\Throwable $e) {
             Log::warning('owner_private days want failed: ' . $e->getMessage());
         }
     }
 
     /** The ranges asked for in the last wanted_minutes, newest first: label => ['need' => ..., 'at' => ...]. */
-    public static function wanted(): array
+    public static function wanted(?string $view = null): array
     {
-        $w = Cache::get(self::WANTED, []);
+        $w = Cache::get(self::WANTED . self::suffix($view), []);
         if (!is_array($w)) return [];
         $since = Carbon::now(self::TZ)->timestamp - 60 * (int) config('owner_private.wanted_minutes', 10);
         $w = array_filter($w, fn ($e) => is_array($e) && ($e['at'] ?? 0) >= $since);
@@ -428,29 +452,70 @@ class SummaryDays
     {
         $deadline = microtime(true) + $seconds;
         $out = [];
-        foreach (self::wanted() as $label => $entry) {
-            $left = $deadline - microtime(true);
-            if ($left <= 0) break;
-            $lock = self::lock($label);
-            if (!$lock->get()) {
-                $out[$label] = 'busy';
+        foreach (self::views() as $view) {
+            // Spec 368i: a company's ranges are read as that company (its settings), the owner's (ALL) as the server's.
+            $days = $view === $this->view ? $this : new self($view);
+            $run = function () use ($days, $view, $deadline, &$out) {
+                foreach (self::wanted($view) as $label => $entry) {
+                    $left = $deadline - microtime(true);
+                    if ($left <= 0) return false;
+                    $name = $label . ($view === null ? '' : self::suffix($view));
+                    $lock = self::lock($label, $view);
+                    if (!$lock->get()) {
+                        $out[$name] = 'busy';
+                        continue;
+                    }
+                    try {
+                        $r = $days->load((array) $entry['need'], $left, true);
+                        $out[$name] = ['computed' => $r['computed'], 'missing' => $r['total'] - $r['ready']];
+                    } finally {
+                        $lock->release();
+                    }
+                }
+
+                return true;
+            };
+            // Spec 368i review (m1): one view's failure is logged and the next views still run, in the same order. One
+            // company on the server: it fails the run as before.
+            try {
+                $go = ($view === null || $view === CompanyView::ALL) ? $run() : Company::runAs($view, $run);
+            } catch (\Throwable $e) {
+                if ($view === null) throw $e;
+                Log::warning('owner-private:warm view ' . $view . ' failed: ' . mb_substr($e->getMessage(), 0, 300));
+                $out['view ' . $view] = 'failed: ' . mb_substr($e->getMessage(), 0, 120);
                 continue;
             }
-            try {
-                $r = $this->load((array) $entry['need'], $left, true);
-                $out[$label] = ['computed' => $r['computed'], 'missing' => $r['total'] - $r['ready']];
-            } finally {
-                $lock->release();
-            }
+            if ($go === false) break;
         }
 
         return $out;
     }
 
-    /** One computation per range at a time (the request's inline part and the warm). */
-    public static function lock(string $label): \Illuminate\Contracts\Cache\Lock
+    /**
+     * Spec 368i: the views whose ranges the warm takes. One company on the server: the current company only (null, as
+     * before: one wanted list, today's key). More: every active company, then the owner's view (CompanyView::ALL).
+     *
+     * @return list<string|null>
+     */
+    public static function views(): array
     {
-        return Cache::lock('owner_private:days:lock:' . md5($label), 900);
+        return Company::single() ? [null] : [...Company::active(), CompanyView::ALL];
+    }
+
+    /** Whether any view has a range wanted (the warm's "nothing to do" check). */
+    public static function anyWanted(): bool
+    {
+        foreach (self::views() as $view) {
+            if (self::wanted($view)) return true;
+        }
+
+        return false;
+    }
+
+    /** One computation per range at a time (the request's inline part and the warm), per view. */
+    public static function lock(string $label, ?string $view = null): \Illuminate\Contracts\Cache\Lock
+    {
+        return Cache::lock('owner_private:days:lock:' . md5($label) . self::suffix($view), 900);
     }
 
     public static function label(string $start, string $end, ?string $partial): string
@@ -566,9 +631,21 @@ class SummaryDays
         return Str::random(10);
     }
 
-    private static function entryKey(string $part, string $day): string
+    private static function entryKey(string $part, string $day, ?string $view = null): string
     {
-        return 'owner_private:day:' . self::VERSION . ':' . $part . ':' . $day;
+        return 'owner_private:day:' . self::VERSION . self::suffix($view) . ':' . $part . ':' . $day;
+    }
+
+    /** The cache key part of a view (null: the current company, Company::cacheSuffix() as before). */
+    private static function suffix(?string $view): string
+    {
+        return CompanyView::cacheSuffix($view ?? Company::current());
+    }
+
+    /** The view the parts are read for: the one given, else the current company. */
+    private function view(): string
+    {
+        return $this->view ?? Company::current();
     }
 
     private static function tokKey(string $part, string $day): string

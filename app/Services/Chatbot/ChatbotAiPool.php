@@ -75,9 +75,20 @@ class ChatbotAiPool extends TicketPool
     {
         $id = (string) $row->request_id;
         $this->inflight[$id] = true;
+        // Spec 368c #21: as the page's company (its AI keys; TicketPool::takeCompany); a page with no company here: no call.
+        if ($this->takeCompany($id, (string) $row->page_name) === null) {
+            $this->done($row, self::failure(self::NO_COMPANY), null);
+            return;
+        }
+        $this->asTicket($id, fn () => $this->sendNow($row));
+    }
+
+    private function sendNow(object $row): void
+    {
+        $id = (string) $row->request_id;
         $ms = ChatbotMockAi::latency((string) $row->page_id);
         if ($ms !== null) {
-            $this->after($id, $ms, fn () => $this->done($row, ['ok' => true, 'text' => ChatbotMockAi::text($row->psid, $row->chat_id), 'error' => null], 200));
+            $this->after($id, $ms, fn () => $this->asTicket($id, fn () => $this->done($row, ['ok' => true, 'text' => ChatbotMockAi::text($row->psid, $row->chat_id), 'error' => null], 200)));
             return;
         }
         // Ang chain ng page; pagkatapos ng 429 ng OpenAI, itinutuloy mula sa provider na iyon (hindi inuulit ang pumalya na).
@@ -150,13 +161,14 @@ class ChatbotAiPool extends TicketPool
         // sariling oras ay binabantayan din ng pool (lumilipat kahit hindi pa sumusuko ang koneksyon; ang huling sagot ay hindi na binibilang).
         if ($p !== ChatbotAiProviders::OPENAI) {
             $opts = ['connect_timeout' => min(5, $timeout), 'allow_redirects' => false] + $opts;
-            $this->after($id, (int) ($timeout * 1000) + 250, fn () => $this->current($id, $token)
-                && $this->safely($row, $step, $model, self::failure(ChatbotAiProviders::noAnswer($p, true)), null));
+            $this->after($id, (int) ($timeout * 1000) + 250, fn () => $this->asTicket($id, fn () => $this->current($id, $token)
+                && $this->safely($row, $step, $model, self::failure(ChatbotAiProviders::noAnswer($p, true)), null)));
         }
         $this->http->postAsync($r['url'], $opts)->then(
-            fn (ResponseInterface $res) => $this->answered($row, $step, $model, $token, $res),
-            fn ($e) => $this->current($id, $token)
-                && $this->safely($row, $step, $model, self::failure(ChatbotAiProviders::noAnswer($p, $e instanceof Throwable && ChatbotAiChain::timedOut($e->getMessage()))), null),
+            // Spec 368c #21: the answer is handled as the ticket's company (TicketPool::asTicket).
+            fn (ResponseInterface $res) => $this->asTicket($id, fn () => $this->answered($row, $step, $model, $token, $res)),
+            fn ($e) => $this->asTicket($id, fn () => $this->current($id, $token)
+                && $this->safely($row, $step, $model, self::failure(ChatbotAiProviders::noAnswer($p, $e instanceof Throwable && ChatbotAiChain::timedOut($e->getMessage()))), null)),
         );
     }
 
@@ -251,6 +263,7 @@ class ChatbotAiPool extends TicketPool
         ($this->chains[$id]['slot'] ?? null)?->release();
         ($this->chains[$id]['keySlot'] ?? null)?->release();
         unset($this->chains[$id], $this->inflight[$id]);
+        $this->dropCompany($id);
     }
 
     private function done(object $row, array $res, ?int $http): void

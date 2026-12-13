@@ -28,6 +28,9 @@ class ChatPresenter
             ->addSelect('me.id as my_member_id', 'me.left_at as my_left_at');
         $join = fn ($j) => $j->on('me.conversation_id', '=', 'chat_conversations.id')->where('me.user_id', '=', $viewer->id);
         $all ? $q->leftJoin('chat_members as me', $join) : $q->join('chat_members as me', $join);
+        if ($all) {
+            ChatAccess::scopeAll($q, $viewer); // spec 368f item 2: another company's CEO, their own and their company's
+        }
         // Ang umalis na ay walang bagong activity: ang oras ng pag-alis niya ang activity ng row niya.
         $activity = 'CASE WHEN me.left_at IS NOT NULL THEN me.left_at'
             . ' ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END';

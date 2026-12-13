@@ -32,12 +32,15 @@ class NavSettingsController extends Controller
     /**
      * Strict CEO-only access. Aborts 403 for any other role / anonymous user.
      */
-    private function checkAccess(): void
+    private function checkAccess(bool $ownerOnly = true): void
     {
         $role = Auth::user()?->employeeProfile?->role ?? null;
         if ($role !== 'CEO') {
             abort(403, 'Nav Settings is CEO-only.');
         }
+        // Spec 368d (D12, reviewer's ruling): the nav is the server's; only the owner changes it. Another company's
+        // CEO gets 404. One company: every CEO is the owner, nothing is read.
+        if ($ownerOnly && !\App\Support\Company::single() && !\App\Support\CompanyNoOwner::isOwner(Auth::user())) abort(404);
     }
 
     public function index()
@@ -260,7 +263,7 @@ class NavSettingsController extends Controller
      */
     public function setViewAs(Request $request)
     {
-        $this->checkAccess();
+        $this->checkAccess(false);
         $role = (string) $request->input('role', '');
         if ($role === '' || $role === 'CEO') {
             // Clear → revert to actual role view.

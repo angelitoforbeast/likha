@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Jobs\SyncAllBotcakeCustomersJob;
 use App\Models\BotcakePsidImportRun;
 use App\Models\User;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Database\QueryException;
@@ -55,7 +56,8 @@ class BotcakeSyncAll
     {
         if (!$this->ready()) return ['status' => 'not_ready', 'sync_all' => null];
 
-        $lock = Cache::lock(self::LEGACY_STATE . ':start', 10);
+        // Spec 368b: one Sync all per company (its own run, lock and pages); the default company's lock key is today's.
+        $lock = Cache::lock(self::LEGACY_STATE . ':start' . Company::cacheSuffix(), 10);
         if (!$lock->get()) return ['status' => 'running', 'sync_all' => $this->panel()];
 
         try {
@@ -68,7 +70,8 @@ class BotcakeSyncAll
             $run = BotcakePsidImportRun::create([
                 'source' => self::SOURCE, 'status' => $pages ? 'running' : 'done', 'run_key' => (string) Str::uuid(),
                 'page_index' => 0, 'current_page' => $pages[0] ?? null, 'started_by' => $userId,
-                'sync_state' => ['pages' => $pages, 'ok' => 0, 'failed' => 0, 'skipped' => $skipped, 'waiting' => false],
+                'sync_state' => ['pages' => $pages, 'ok' => 0, 'failed' => 0, 'skipped' => $skipped, 'waiting' => false]
+                    + (Company::single() ? [] : ['company' => Company::current()]),
                 'finished_at' => $pages ? null : now(), 'last_message' => 'Sync lahat',
                 'customers_new' => 0, 'customers_updated' => 0, 'matched_by_name' => 0, 'matched_by_phone' => 0, 'ad_filled' => 0,
             ]);
@@ -112,7 +115,20 @@ class BotcakeSyncAll
 
     public function active(): ?BotcakePsidImportRun
     {
-        return BotcakePsidImportRun::where('source', self::SOURCE)->whereIn('status', ['running', 'paused'])->orderByDesc('id')->first();
+        return $this->ofCompany(BotcakePsidImportRun::where('source', self::SOURCE)->whereIn('status', ['running', 'paused']), Company::current())->orderByDesc('id')->first();
+    }
+
+    /**
+     * Spec 368b: the Sync all runs of company $co. A run keeps its company in sync_state.company; a run without it (every
+     * run made while the server had one company) is the server's default company's. No clause with one company.
+     */
+    private function ofCompany($q, string $co)
+    {
+        if (Company::single()) return $q;
+
+        return Company::isDefault($co)
+            ? $q->where(fn ($w) => $w->whereNull('sync_state->company')->orWhere('sync_state->company', $co))
+            : $q->where('sync_state->company', $co);
     }
 
     /** Ang run ng job. Inaampon muna ang lumang run sa cache kung mayroon; ang bagong code na ang may hawak mula rito. */
@@ -313,10 +329,10 @@ class BotcakeSyncAll
     private function buildPanel(): ?array
     {
         $this->adoptLegacy(false);
-        $runs = BotcakePsidImportRun::where('source', self::SOURCE)->orderByDesc('id')->limit(self::HISTORY)->get();
+        $runs = $this->ofCompany(BotcakePsidImportRun::where('source', self::SOURCE), Company::current())->orderByDesc('id')->limit(self::HISTORY)->get();
         if ($runs->isEmpty()) return null;
         if ($this->closeIfOrphan($runs->first())) {
-            $runs = BotcakePsidImportRun::where('source', self::SOURCE)->orderByDesc('id')->limit(self::HISTORY)->get();
+            $runs = $this->ofCompany(BotcakePsidImportRun::where('source', self::SOURCE), Company::current())->orderByDesc('id')->limit(self::HISTORY)->get();
         }
 
         $ids   = $runs->pluck('started_by')->filter()->unique()->values();
@@ -430,7 +446,8 @@ class BotcakeSyncAll
      */
     private function plannedPages(): array
     {
-        $botcake = collect($this->sync->pages())->keyBy(fn ($p) => $this->settings->pageKey($p));
+        // Spec 368b: the current company's pages only.
+        $botcake = collect($this->sync->pages())->filter(fn ($p) => Company::ofPage($p) === Company::current())->keyBy(fn ($p) => $this->settings->pageKey($p));
         // Ang grid ay kinukuha rito, hindi sa constructor: ginagamit din ng grid ang klaseng ito.
         $rows = collect(app(PageSettingsGrid::class)->build()['rows']);
 

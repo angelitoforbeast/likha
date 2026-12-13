@@ -82,7 +82,7 @@ class BotcakeCustomerMatcher
         $hasAdCol = Schema::hasColumn('macro_output', 'botcake_ad_id');
         $noName = [];
 
-        MacroOutput::query()
+        \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE') // spec 368h: the run's company's orders, by order id (one company: no clause)
             ->whereRaw('LOWER(' . $trim . '(' . $this->col('PAGE') . ')) = ?', [$key])
             ->where('ts_date', '>=', $since)
             ->where(fn ($w) => $w->whereNull('botcake_psid')->orWhere('botcake_psid', ''))
@@ -127,7 +127,7 @@ class BotcakeCustomerMatcher
         if ($hasAdCol) {
             [$adSql, $pageArgs] = $this->adQuery($key, $pageId, 'macro_output.botcake_psid');
 
-            MacroOutput::query()
+            \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE') // spec 368h: by order id, as above
                 ->whereRaw('LOWER(' . $trim . '(' . $this->col('PAGE') . ')) = ?', [$key])
                 ->where('ts_date', '>=', $since)
                 ->whereNotNull('botcake_psid')->where('botcake_psid', '<>', '')
@@ -295,6 +295,8 @@ class BotcakeCustomerMatcher
     {
         $total = ['by_name' => 0, 'by_phone' => 0, 'ambiguous' => 0, 'no_match' => 0, 'ad_filled' => 0];
         foreach ($this->settings->pagesWith('botcake', ['page_id', 'token']) as $page) {
+            // Spec 368b: the pages of the company the run is for (the import job runs as its dispatcher's company).
+            if (\App\Support\Company::ofPage($page) !== \App\Support\Company::current()) continue;
             $r = $this->matchPage($page);
             foreach ($total as $k => $_) $total[$k] += $r[$k];
         }

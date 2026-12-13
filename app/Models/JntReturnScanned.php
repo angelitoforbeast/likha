@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 class JntReturnScanned extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\BelongsToCompany; // spec 368d (slice C): the scanning user's company; host_scope NULL = the server's company
 
     // Table name (optional kasi Laravel auto-detects plural -> jnt_return_scanneds,
     // so we define it explicitly para walang issue)

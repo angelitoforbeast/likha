@@ -41,6 +41,7 @@ abstract class CompanyTestCase extends TestCase
                 $t->string('PAGE');
                 $t->string('SENDER_NAME');
                 $t->string('item_name')->nullable();
+                $t->string('host_scope', 20)->nullable(); // spec 368d amendment C1 (migration 368550)
                 $t->timestamps();
             });
         }
@@ -49,6 +50,7 @@ abstract class CompanyTestCase extends TestCase
 
     protected function pageOf(string $page, string $co): void
     {
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         PageSetting::create(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co, 'active' => true]);
     }
 
@@ -59,6 +61,7 @@ abstract class CompanyTestCase extends TestCase
 
     protected function userOf(int $id, string $co): void
     {
+        \Tests\Feature\Company\ActiveCompanies::activate($co);
         AppSetting::set(Company::USER_PREFIX . $id, $co);
     }
 

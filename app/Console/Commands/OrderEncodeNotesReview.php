@@ -13,6 +13,8 @@ use InvalidArgumentException;
  */
 class OrderEncodeNotesReview extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368c: --company; approves that company's address notes only
+
     protected $signature = 'order-encode:notes-review
         {--approve-where= : filter, e.g. "source=staff_fix,conflict=no,delivered>=2"}
         {--reviewer= : who approves (saved on every note)}

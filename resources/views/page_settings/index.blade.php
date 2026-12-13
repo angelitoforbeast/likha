@@ -7,6 +7,7 @@
 @section('actions')
     <button id="setup-help" type="button" class="text-blue-700 hover:underline">How to set up a new page</button>
     <a href="{{ route('page-settings.psid-coverage') }}" class="text-blue-700 hover:underline">PSID coverage (orders without a PSID)</a>
+    <a href="{{ route('page-settings.without-page-id') }}" class="text-blue-700 hover:underline">Pages without a page ID</a>
 @endsection
 
 @push('styles')

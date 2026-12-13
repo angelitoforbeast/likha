@@ -8,6 +8,7 @@ use App\Models\ChatbotSequence;
 use App\Models\ChatbotSequenceStep;
 use App\Models\ChatbotSequenceSubscription;
 use App\Services\Chatbot\BotcakeOutbox;
+use App\Support\Company;
 use App\Support\NavAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -32,7 +33,8 @@ class ChatbotSequenceController extends Controller
     {
         $this->checkAccess();
         $sequences = ChatbotSequence::withCount('steps')->orderBy('name')->get();
-        $counts = DB::table('chatbot_sequence_subscriptions')->whereIn('sequence_id', $sequences->pluck('id'))->whereIn('status', ['active', 'completed'])
+        // Spec 368b: the sequences are shared; their subscriber counts are the user's company's pages only.
+        $counts = Company::scope(DB::table('chatbot_sequence_subscriptions'), 'page_id', null, 'id')->whereIn('sequence_id', $sequences->pluck('id'))->whereIn('status', ['active', 'completed'])
             ->selectRaw('sequence_id, status, COUNT(*) AS n')->groupBy('sequence_id', 'status')->get()
             ->groupBy('sequence_id')->map(fn ($rows) => $rows->pluck('n', 'status'));
 
@@ -100,7 +102,8 @@ class ChatbotSequenceController extends Controller
         $pageId = ctype_digit((string) $request->query('page_id')) ? (string) $request->query('page_id') : '';
         $before = ctype_digit((string) $request->query('before')) ? (int) $request->query('before') : 0;
 
-        $rows = ChatbotSequenceSubscription::where('sequence_id', $seq->id)->when($status, fn ($q) => $q->where('status', $status))
+        // Spec 368b: the user's company's pages only (another company's page_id shows nothing).
+        $rows = Company::scope(ChatbotSequenceSubscription::where('sequence_id', $seq->id), 'page_id', null, 'id')->when($status, fn ($q) => $q->where('status', $status))
             ->when($pageId !== '', fn ($q) => $q->where('page_id', (int) $pageId))->when($before, fn ($q) => $q->where('id', '<', $before))
             ->orderByDesc('id')->limit(self::PER_PAGE + 1)->get();
         $more = $rows->count() > self::PER_PAGE;

@@ -172,14 +172,15 @@ class BotcakeCustomerSync
     public function plans(): array
     {
         $trim  = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
-        $inner = DB::table('botcake_psid_import_runs')->where('source', 'api')->whereNotNull('page_name')
+        // Spec 368b: the runs of the current company's pages only.
+        $inner = \App\Support\Company::scope(DB::table('botcake_psid_import_runs'), 'page_name')->where('source', 'api')->whereNotNull('page_name')
             ->where(fn ($w) => $this->notAllTime($w))
             ->where(fn ($w) => $w->whereIn('stop_reason', self::DECIDING_STOPS)->orWhereIn('read_kind', ['window', 'by_date']))
             ->selectRaw("id, page_name, status, stop_reason, read_kind, start_batch, batches_read, stop_date, subscribed_newest, ROW_NUMBER() OVER (PARTITION BY LOWER($trim(page_name)) ORDER BY id DESC) AS rn");
         $byPage = DB::query()->fromSub($inner, 'r')->where('rn', '<=', 2)->orderByDesc('id')->get()
             ->groupBy(fn ($r) => $this->settings->pageKey((string) $r->page_name));
 
-        $cleanInner = DB::table('botcake_psid_import_runs')->where('source', 'api')->whereNotNull('page_name')
+        $cleanInner = \App\Support\Company::scope(DB::table('botcake_psid_import_runs'), 'page_name')->where('source', 'api')->whereNotNull('page_name')
             ->where(fn ($w) => $this->clean($w))
             ->selectRaw("page_name, subscribed_newest, created_at, ROW_NUMBER() OVER (PARTITION BY LOWER($trim(page_name)) ORDER BY id DESC) AS rn");
         $clean = DB::query()->fromSub($cleanInner, 'c')->where('rn', 1)->get()

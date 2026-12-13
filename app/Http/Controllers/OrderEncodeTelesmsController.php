@@ -58,6 +58,11 @@ class OrderEncodeTelesmsController extends Controller
     public function resend(int $row)
     {
         $this->checkAccess();
+        // Spec 368d B6: another company's order (or one of no company, D9) is not found. One company: no query added.
+        if (!\App\Support\Company::single()
+            && \App\Services\OrderEncode\OrderPages::companyOf($row, (string) DB::table('macro_output')->where('id', $row)->value('PAGE')) !== \App\Support\Company::current()) {
+            abort(404);
+        }
         $ref = \App\Services\OrderEncode\ForbeastOrders::ref($row);
         $r = DB::table(TelesmsOrders::TABLE)->where('macro_output_id', $row)->first(['state', 'updated_at']);
         if (!$r) return redirect()->route('order-encode.telesms')->with('error', 'Order ' . $ref . ' was never sent to TeleSMS.');

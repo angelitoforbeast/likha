@@ -1,0 +1,186 @@
+{
+    "no_rows": {
+        "oic_store": [
+            "select count(*) as aggregate from \"allowed_ips\" where \"ip_address\" = ?",
+            "insert into \"allowed_ips\" (\"ip_address\", \"label\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "oic_index": [
+            "select * from \"allowed_ips\" where \"created_by\" = ? order by \"id\" desc",
+            "select * from \"users\" where \"users\".\"id\" in (2)",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\" from \"app_settings\" where \"key\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_tasks' and type = 'table') as \"exists\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_task_users' and type = 'table') as \"exists\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_submissions' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_tasks', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_tasks'",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_analysis_logs' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_analysis_logs', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_analysis_logs'",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_analysis_logs', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_analysis_logs'",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_tasks' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_tasks', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_tasks'",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+            "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))"
+        ],
+        "ceo_index": [
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select * from \"allowed_ips\" order by \"id\" desc",
+            "select * from \"users\" where \"users\".\"id\" in (2)",
+            "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+            "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+            "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?, ?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?"
+        ],
+        "ceo_update": [
+            "select * from \"allowed_ips\" where \"id\" = ? limit 1",
+            "select count(*) as aggregate from \"allowed_ips\" where \"ip_address\" = ? and \"id\" <> ?",
+            "update \"allowed_ips\" set \"ip_address\" = ?, \"label\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "gate_in": [
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_login_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+            "select * from \"everyday_tasks\" where \"user_id\" = ?",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select exists(select * from \"allowed_ips\" where \"ip_address\" = ?) as \"exists\""
+        ],
+        "gate_in_answer": 200,
+        "gate_out": [
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_login_at\" = ? where \"id\" = ?",
+            "select * from \"everyday_tasks\" where \"user_id\" = ?",
+            "select exists(select * from \"allowed_ips\" where \"ip_address\" = ?) as \"exists\""
+        ],
+        "gate_out_answer": 403,
+        "gate_oic": [
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_login_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+            "select * from \"everyday_tasks\" where \"user_id\" = ?",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select exists(select * from \"allowed_ips\" where \"ip_address\" = ?) as \"exists\""
+        ],
+        "gate_oic_answer": 200,
+        "ceo_delete": [
+            "select * from \"allowed_ips\" where \"id\" = ? limit 1",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "delete from \"allowed_ips\" where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ]
+    },
+    "rows": {
+        "oic_store": [
+            "select count(*) as aggregate from \"allowed_ips\" where \"ip_address\" = ?",
+            "insert into \"allowed_ips\" (\"ip_address\", \"label\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "oic_index": [
+            "select * from \"allowed_ips\" where \"created_by\" = ? order by \"id\" desc",
+            "select * from \"users\" where \"users\".\"id\" in (5)",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\" from \"app_settings\" where \"key\" = ?",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+            "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc"
+        ],
+        "ceo_index": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+            "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
+            "select distinct \"page_name\" from \"page_settings\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+            "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select * from \"allowed_ips\" order by \"id\" desc",
+            "select * from \"users\" where \"users\".\"id\" in (5)",
+            "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+            "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+            "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?, ?, ?, ?, ?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?"
+        ],
+        "ceo_update": [
+            "select * from \"allowed_ips\" where \"id\" = ? limit 1",
+            "select count(*) as aggregate from \"allowed_ips\" where \"ip_address\" = ? and \"id\" <> ?",
+            "update \"allowed_ips\" set \"ip_address\" = ?, \"label\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "gate_in": [
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_login_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+            "select * from \"everyday_tasks\" where \"user_id\" = ?",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select exists(select * from \"allowed_ips\" where \"ip_address\" = ?) as \"exists\""
+        ],
+        "gate_in_answer": 200,
+        "gate_out": [
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_login_at\" = ? where \"id\" = ?",
+            "select * from \"everyday_tasks\" where \"user_id\" = ?",
+            "select exists(select * from \"allowed_ips\" where \"ip_address\" = ?) as \"exists\""
+        ],
+        "gate_out_answer": 403,
+        "gate_oic": [
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_login_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+            "select * from \"everyday_tasks\" where \"user_id\" = ?",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select exists(select * from \"allowed_ips\" where \"ip_address\" = ?) as \"exists\""
+        ],
+        "gate_oic_answer": 200,
+        "ceo_delete": [
+            "select * from \"allowed_ips\" where \"id\" = ? limit 1",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "delete from \"allowed_ips\" where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ]
+    }
+}

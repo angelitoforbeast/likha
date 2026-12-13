@@ -12,6 +12,8 @@ use Illuminate\Console\Command;
  */
 class TelesmsOrdersRecheckSkipped extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368c: --company; (#14) re-checks that company's skipped orders only
+
     protected $signature = 'telesms:orders-recheck-skipped {--hours=24 : Only orders whose row was made within this many hours} {--apply : Re-queue them (without it, a dry run)}';
     protected $description = 'Re-queue skipped:invalid_phone TeleSMS order sends whose phone is valid now and whose order is still fresh (spec 320); dry run unless --apply';
 

@@ -33,12 +33,12 @@ class AdsUpdatedOnlyOnChangeTest extends MetaAdsTestCase
         Storage::disk('local')->makeDirectory('uploads/ads_manager_reports');
         $writer = new \OpenSpout\Writer\XLSX\Writer();
         $writer->openToFile(Storage::disk('local')->path($path));
-        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Campaign name',
+        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Page ID', 'Campaign name',
             'Ad set name', 'Amount spent (PHP)', 'Impressions', 'Reach', 'Results', 'Result type', 'Link clicks', 'Cost per result',
             'Reporting starts', 'Reporting ends', 'Ad set budget', '3-second video plays', 'ThruPlays', 'Video plays at 50%']));
-        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([self::DAY, 'a1', '111', 'c1', 'as1', 'Page P1', $campaign, 'Adset', $spend,
+        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([self::DAY, 'a1', '111', 'c1', 'as1', 'Page P1', 'p1', $campaign, 'Adset', $spend,
             $impressions, '900', '12', 'Messaging conversations started', '33', '8.33', self::DAY, self::DAY, '500', '', '', '']));
-        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([self::DAY, 'a2', '111', 'c1', 'as1', 'Page P1', 'Other camp', 'Adset', '250.50',
+        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([self::DAY, 'a2', '111', 'c1', 'as1', 'Page P1', 'p1', 'Other camp', 'Adset', '250.50',
             '3000', '1800', '20', 'Messaging conversations started', '40', '12.53', self::DAY, self::DAY, '500', '', '', '']));
         $writer->close();
         $log = UploadLog::create(['type' => 'ads_manager_reports', 'disk' => 'local', 'path' => $path, 'original_name' => 't.xlsx', 'status' => 'queued']);
@@ -161,7 +161,7 @@ class AdsUpdatedOnlyOnChangeTest extends MetaAdsTestCase
         // Isang chunk: a1 = 120 (nagbago) at a1 = 100 ulit (ang luma). Gaya ng dati, ang huli ang naiiwan, at nagbago ang row.
         $this->at(self::T2);
         $importer = new ProcessAdsManagerReportsUpload('');
-        $row = ['day' => self::DAY, 'ad_id' => 'a1', 'page_name' => 'Page P1', 'amount_spent_php' => 120.0];
+        $row = ['day' => self::DAY, 'ad_id' => 'a1', 'page_name' => 'Page P1', 'page_id' => 'p1', 'amount_spent_php' => 120.0];
         (fn () => $this->upsertChunk([$row, ['amount_spent_php' => 100.0] + $row]))->call($importer);
 
         $this->assertEquals(100.0, (float) DB::table('ads_manager_reports')->where('ad_id', 'a1')->value('amount_spent_php'));

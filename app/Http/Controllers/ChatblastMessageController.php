@@ -7,6 +7,7 @@ use App\Models\ChatblastCampaign;
 use App\Models\ChatblastMessage;
 use App\Services\Chatblast;
 use App\Services\PageSettings;
+use App\Support\Company;
 use App\Support\NavAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -58,7 +59,7 @@ class ChatblastMessageController extends Controller
         }
         // Ang naipadala ng bawat (sequence, step, bersyon) ay bilang ng mensaheng nasa step na iyon ngayon.
         $sent = [];
-        BotcakeMessage::where('sent_at', '>=', now()->subDays(self::SENT_DAYS))->where('is_test', false)->where('status', 'sent')
+        Company::scope(BotcakeMessage::where('sent_at', '>=', now()->subDays(self::SENT_DAYS)), 'page_name')->where('is_test', false)->where('status', 'sent') // spec 368b
             ->selectRaw('kind, day, version, COUNT(*) AS n')->groupBy('kind', 'day', 'version')->get()
             ->each(function ($r) use (&$sent) { $sent[$r->kind . '|' . $r->day][(string) $r->version] = (int) $r->n; });
 
@@ -74,7 +75,7 @@ class ChatblastMessageController extends Controller
         return response()->json([
             'messages'  => $messages,
             'campaigns' => $campaigns->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->all(),
-            'pages'     => $this->settings->pagesWith('botcake', Chatblast::REQUIRED),
+            'pages'     => array_values(array_filter($this->settings->pagesWith('botcake', Chatblast::REQUIRED), fn ($p) => Company::ofPage($p) === Company::current())), // spec 368b
             'sent_days' => self::SENT_DAYS,
         ]);
     }

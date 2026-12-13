@@ -27,6 +27,7 @@ class CompanyCheck extends Command
         }
         $co = Company::default();
         $this->info('APP_COMPANY ' . $co . ' (' . Company::name($co) . '). Companies: ' . implode(', ', array_keys(Company::companies())) . '.');
+        $this->line('Active on this server: ' . implode(', ', Company::active()) . '.'); // spec 368c D6
 
         return self::SUCCESS;
     }

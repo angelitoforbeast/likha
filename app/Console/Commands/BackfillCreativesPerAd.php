@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Schema;
  */
 class BackfillCreativesPerAd extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company (the company's pages)
+
     protected $signature = 'ads:backfill-creatives-per-ad {--dry-run : Count only, write nothing}';
 
     protected $description = 'Create the missing per-ad ad_campaign_creatives rows from each ad\'s latest Ads Manager report row';
@@ -33,7 +35,8 @@ class BackfillCreativesPerAd extends Command
         $reportAccount = Schema::hasColumn('ads_manager_reports', 'account_id');
         $creativeAccount = Schema::hasColumn('ad_campaign_creatives', 'account_id');
 
-        $missing = DB::table('ads_manager_reports as r')
+        // Spec 368b: the ads of the company's pages only; the reads below are by these ad and campaign ids.
+        $missing = \App\Support\Company::scope(DB::table('ads_manager_reports as r'), 'r.page_name')
             ->whereNotNull('r.ad_id')->where('r.ad_id', '!=', '')
             ->whereNotExists(fn ($q) => $q->from('ad_campaign_creatives as c')->whereColumn('c.ad_id', 'r.ad_id')->selectRaw('1'))
             ->distinct()->orderBy('r.ad_id')->pluck('r.ad_id')->map(fn ($v) => (string) $v)->all();

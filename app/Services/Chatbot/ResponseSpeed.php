@@ -4,6 +4,7 @@ namespace App\Services\Chatbot;
 
 use App\Models\ChatbotReply;
 use App\Services\BotcakeChatGuard;
+use App\Support\Company;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -24,9 +25,20 @@ use Illuminate\Support\Facades\Schema;
  * beses, at ang araw na hiniling ng page (wanted). Ang page ay nagbabasa lang ng cache (stored); kapag wala pa ang araw o
  * ang naunang araw nito: "computing" (idinadagdag sa wanted), hindi kinukuwenta rito. Bawat entry ay may built_at ("as of"
  * sa screen). Ang Sequences ay sariling cache at endpoint (sequencesOutput), gaya ng dati.
+ *
+ * Spec 368b: every read keeps the current company's pages (Company::scope on page_id; no clause with one company), the
+ * stored days are per company (key(): today's keys for the default company), and the warm builds each company's days.
  */
 class ResponseSpeed
 {
+    /** Spec 368b: a cache key of the current company (unchanged for the default company). */
+    private static function key(string $k): string
+    {
+        $suffix = Company::cacheSuffix();
+
+        return $suffix === '' ? $k : (str_ends_with($k, ':') ? $k . substr($suffix, 1) . ':' : $k . $suffix);
+    }
+
     public const TODAY_CACHE_SECONDS = 120;
     public const PAST_CACHE_SECONDS = 1800;
     /** Ang sagot na lampas dito mula sa mensahe ay hindi na sagot dito (unanswered). */
@@ -52,7 +64,7 @@ class ResponseSpeed
      * Ang dalawang cache: ang mga numero ng page (walang Sequences) at ang Sequences. Ang bersyon sa key ay pinapalitan
      * kapag nagbago ang hugis ng laman, para hindi mabasa ng bagong code ang lumang entry pagkatapos ng deploy.
      */
-    public const PAGE_KEY = 'response-speed:v6:';
+    public const PAGE_KEY = 'response-speed:v7:';
     /** Ang entry ng Sequences: {built_at, final, sequences}. */
     public const SEQUENCES_KEY = 'response-speed-seq:v3:';
     /**
@@ -60,9 +72,9 @@ class ResponseSpeed
      * may sariling entry (PAGE_KEY + petsa:page, '' = lahat ng page; bawat isa ay [bot o '' => numero]); blank: ang numero
      * ng page na walang kahit anong data sa araw (walang sariling entry). Isinusulat pagkatapos ng mga entry.
      */
-    public const DAY_KEY = 'response-speed-day:v1:';
+    public const DAY_KEY = 'response-speed-day:v2:';
     /** Ang mga listahan ng "Not sent" ng isang araw at page ('' = lahat): [bot o '' => listahan], kasabay ng entry ng page. */
-    public const NOT_SENT_KEY = 'response-speed-not-sent:v2:';
+    public const NOT_SENT_KEY = 'response-speed-not-sent:v3:';
     /** Spec 306: ang mga araw na hiniling ng page at wala pa (petsa => oras ng hiling), binubuo ng warm. */
     public const WANTED = 'response-speed:wanted:v1';
     private const WANTED_LOCK = 'response-speed:wanted-lock';
@@ -100,6 +112,13 @@ class ResponseSpeed
     /** The Sequences section is pre-warmed at most this often per day (and kept that long plus the grace). */
     public const SEQUENCES_WARM_SECONDS = 1800;
     public const SEQUENCES_WARM_STAMP_KEY = 'response-speed:seq-warmed:';
+    /**
+     * Spec 368c: with two or more companies on the server, one run of chatbot:speed-warm shares this many seconds across
+     * them (it runs every 2 minutes). Each company always builds its today (and its yesterday when due); its other parts
+     * wait for the next run once the time is used, and that company goes first then (WarmTurns). One company: no limit.
+     */
+    public const WARM_RUN_SECONDS = 90;
+    public const WARM_TURN_KEY = 'response-speed:warm-turn';
     /**
      * Ang tapos nang araw (lampas na ang palugit ng sagot, o ng huling step para sa Sequences): hindi na nagbabago ang
      * numero, kaya ang default na view nito ay isang beses kinukuwenta at itinatago nang 7 araw.
@@ -144,11 +163,11 @@ class ResponseSpeed
      */
     public function stored(array $f): ?array
     {
-        $day = Cache::get(self::DAY_KEY . $f['date']);
+        $day = Cache::get(self::key(self::DAY_KEY) . $f['date']);
         if (!is_array($day) || !is_array($day['pages'] ?? null)) return null;
         $scope = $f['page_id'] ?? '';
         if (!isset($day['pages'][$scope])) return ['filters' => $f] + $day['blank'];
-        $entry = self::unsqueeze(Cache::get(self::PAGE_KEY . $f['date'] . ':' . $scope));
+        $entry = self::unsqueeze(Cache::get(self::key(self::PAGE_KEY) . $f['date'] . ':' . $scope));
         $out = is_array($entry) ? ($entry[$f['bot'] ?? ''] ?? null) : null;
 
         return is_array($out) ? ['filters' => $f] + $out : null;
@@ -169,7 +188,7 @@ class ResponseSpeed
     /** @return array<string, int> petsa => oras ng hiling */
     public function wanted(): array
     {
-        $list = Cache::get(self::WANTED);
+        $list = Cache::get(self::key(self::WANTED));
 
         return is_array($list) ? $list : [];
     }
@@ -177,9 +196,9 @@ class ResponseSpeed
     /** Ang pagbago ng wanted sa ilalim ng maikling lock (sabay ang page at ang warm); kapag hindi makuha, isinusulat pa rin. */
     private function editWanted(callable $edit): void
     {
-        $write = fn () => Cache::put(self::WANTED, $edit($this->wanted()), self::WANTED_MAX_AGE * 2);
+        $write = fn () => Cache::put(self::key(self::WANTED), $edit($this->wanted()), self::WANTED_MAX_AGE * 2);
         try {
-            Cache::lock(self::WANTED_LOCK, 10)->block(3, $write);
+            Cache::lock(self::key(self::WANTED_LOCK), 10)->block(3, $write);
         } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
             $write();
         }
@@ -286,10 +305,10 @@ class ResponseSpeed
         [$entries, $lists, $blank] = $this->buildAll($date, now()->toDateString());
         $stamp = ['built_at' => $at, 'final' => $final];
         foreach ($entries as $scope => $byBot) {
-            Cache::put(self::NOT_SENT_KEY . $date . ':' . $scope, self::squeeze($lists[$scope]), $ttl);
-            Cache::put(self::PAGE_KEY . $date . ':' . $scope, self::squeeze(array_map(fn (array $o) => $o + $stamp, $byBot)), $ttl);
+            Cache::put(self::key(self::NOT_SENT_KEY) . $date . ':' . $scope, self::squeeze($lists[$scope]), $ttl);
+            Cache::put(self::key(self::PAGE_KEY) . $date . ':' . $scope, self::squeeze(array_map(fn (array $o) => $o + $stamp, $byBot)), $ttl);
         }
-        Cache::put(self::DAY_KEY . $date, $stamp + ['pages' => array_fill_keys(array_map('strval', array_keys($entries)), true), 'blank' => $blank + $stamp], $ttl);
+        Cache::put(self::key(self::DAY_KEY) . $date, $stamp + ['pages' => array_fill_keys(array_map('strval', array_keys($entries)), true), 'blank' => $blank + $stamp], $ttl);
 
         return ['pages' => count($entries) - 1];
     }
@@ -304,9 +323,9 @@ class ResponseSpeed
         $f = self::filters($q);
         $h = $q['hour'] ?? null;
         $hour = is_string($h) && ctype_digit($h) && strlen($h) <= 2 && (int) $h <= 23 ? (int) $h : null;
-        $day = Cache::get(self::DAY_KEY . $f['date']);
+        $day = Cache::get(self::key(self::DAY_KEY) . $f['date']);
         $scope = $f['page_id'] ?? '';
-        $lists = !is_array($day) ? null : (isset($day['pages'][$scope]) ? self::unsqueeze(Cache::get(self::NOT_SENT_KEY . $f['date'] . ':' . $scope)) : []);
+        $lists = !is_array($day) ? null : (isset($day['pages'][$scope]) ? self::unsqueeze(Cache::get(self::key(self::NOT_SENT_KEY) . $f['date'] . ':' . $scope)) : []);
         if (!is_array($lists)) {
             $this->want([$f['date']]);
 
@@ -355,7 +374,7 @@ class ResponseSpeed
      */
     private function sequencesDay(array $f, string $today, bool $fromWarm = false): array
     {
-        $key = self::SEQUENCES_KEY . md5(json_encode($f));
+        $key = self::key(self::SEQUENCES_KEY) . md5(json_encode($f));
         $hit = Cache::get($key);
         if (is_array($hit)) return $hit;
         if ($fromWarm && self::warmed($f, $today)) {
@@ -388,28 +407,68 @@ class ResponseSpeed
      * Hindi binabasa ang cache ng page. Bawat bahagi ay sariling try: ang pumalya ay ini-report at hindi isinusulat. Ang
      * kahapon muna: ito ang reference ng mga chart ng ngayon. Pagkalipas ng hatinggabi ay walang tala ang bagong kahapon,
      * kaya agad itong kinukuwenta ulit bilang buong araw.
-     * @return array{warmed: string[], failed: string[], too_large: string[], secs: array<string, float>}
+     * Spec 368c: two or more companies share WARM_RUN_SECONDS (see there); the parts left for the next run are `pending`
+     * (a key that is only there when something was left, so with one company the result is as before).
+     * @return array{warmed: string[], failed: string[], too_large: string[], secs: array<string, float>, pending?: string[]}
      */
     public function warmDefault(): array
+    {
+        return $this->warmWithin(self::WARM_RUN_SECONDS);
+    }
+
+    /** warmDefault() with another shared run time in seconds (tests). Same signature of warmDefault() as before 368c. */
+    public function warmWithin(float $budget): array
+    {
+        $out = ['warmed' => [], 'failed' => [], 'too_large' => [], 'secs' => []];
+        $order = WarmTurns::order(self::WARM_TURN_KEY);
+        $t0 = microtime(true);
+        // One company: no limit (null). Two or more: the shared run time.
+        $within = count($order) < 2 ? null : fn () => microtime(true) - $t0 < $budget;
+        $cut = [];
+        foreach ($order as $co) {
+            $r = Company::as($co, fn () => $this->warmCompany($within));
+            // Spec 368b: the default company's labels are today's; another company's carry its slug.
+            $tag = Company::isDefault($co) ? '' : $co . ' ';
+            foreach (['warmed', 'failed', 'too_large', 'pending'] as $k) foreach ($r[$k] ?? [] as $v) $out[$k][] = $tag . $v;
+            foreach ($r['secs'] as $k => $v) $out['secs'][$tag . $k] = $v;
+            if (!empty($r['pending'])) $cut[] = $co;
+        }
+        WarmTurns::next(self::WARM_TURN_KEY, $order, $cut);
+
+        return $out;
+    }
+
+    /**
+     * One company's warm (warmDefault runs it as each company on this server). $within (two or more companies): false once
+     * the shared run time is used; then the parts after the today (and the due yesterday) are left `pending`.
+     */
+    private function warmCompany(?\Closure $within = null): array
     {
         $today = now()->toDateString();
         $yesterday = CarbonImmutable::parse($today)->subDay()->toDateString();
         $out = ['warmed' => [], 'failed' => [], 'too_large' => [], 'secs' => []];
-        $day = Cache::get(self::DAY_KEY . $yesterday);
-        $at = self::stamp(Cache::get(self::WARM_STAMP_KEY . $yesterday));
+        $day = Cache::get(self::key(self::DAY_KEY) . $yesterday);
+        $at = self::stamp(Cache::get(self::key(self::WARM_STAMP_KEY) . $yesterday));
         if (!is_array($day) || (empty($day['final']) && ($at === null || now()->getTimestamp() - $at >= self::YESTERDAY_WARM_SECONDS))) {
             $ttl = self::isFinal($yesterday, self::MAX_WAIT_SECONDS) ? self::FINAL_KEEP_SECONDS : self::YESTERDAY_WARM_SECONDS + self::WARM_GRACE_SECONDS;
-            if ($this->warmPage($yesterday, $ttl, $out)) Cache::put(self::WARM_STAMP_KEY . $yesterday, now()->getTimestamp(), self::YESTERDAY_WARM_SECONDS + self::WARM_GRACE_SECONDS);
+            if ($this->warmPage($yesterday, $ttl, $out)) Cache::put(self::key(self::WARM_STAMP_KEY) . $yesterday, now()->getTimestamp(), self::YESTERDAY_WARM_SECONDS + self::WARM_GRACE_SECONDS);
         }
         $this->warmPage($today, self::TODAY_WARM_SECONDS, $out);
+        // Spec 368c: the rest only while the shared run time lasts (always with one company).
+        $more = function (string $part) use ($within, &$out): bool {
+            if ($within === null || $within()) return true;
+            $out['pending'][] = $part;
+
+            return false;
+        };
         // Ang reference ng mga chart ng kahapon: tapos na ito, kaya isang beses (pati pagkalipas ng hatinggabi, kapag ang
         // tala nito ay mula pa noong kahapon pa ito at hindi pa tapos).
         $before = CarbonImmutable::parse($yesterday)->subDay()->toDateString();
-        $day = Cache::get(self::DAY_KEY . $before);
-        if (!is_array($day) || empty($day['final'])) $this->warmPage($before, null, $out);
-        $this->warmWanted($out);
-        $this->warmSequences(self::filters(['date' => $yesterday]), $today, $out);
-        $this->warmSequences(self::filters(['date' => $today]), $today, $out);
+        $day = Cache::get(self::key(self::DAY_KEY) . $before);
+        if ((!is_array($day) || empty($day['final'])) && $more($before)) $this->warmPage($before, null, $out);
+        if ($more('wanted days')) $this->warmWanted($out);
+        if ($more($yesterday . ' sequences')) $this->warmSequences(self::filters(['date' => $yesterday]), $today, $out);
+        if ($more($today . ' sequences')) $this->warmSequences(self::filters(['date' => $today]), $today, $out);
 
         return $out;
     }
@@ -446,7 +505,7 @@ class ResponseSpeed
         $this->editWanted(function (array $list) use ($oldest, $today, &$due) {
             foreach ($list as $date => $at) {
                 $d = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $date);
-                if (!$d || $d->format('Y-m-d') !== (string) $date || (string) $date > $today || (int) $at < $oldest || is_array(Cache::get(self::DAY_KEY . $date))) unset($list[$date]);
+                if (!$d || $d->format('Y-m-d') !== (string) $date || (string) $date > $today || (int) $at < $oldest || is_array(Cache::get(self::key(self::DAY_KEY) . $date))) unset($list[$date]);
             }
             asort($list);
             $due = array_slice(array_map('strval', array_keys($list)), 0, self::WANTED_PER_RUN);
@@ -472,11 +531,11 @@ class ResponseSpeed
      */
     private function warmSequences(array $f, string $today, array &$out): void
     {
-        $key = self::SEQUENCES_KEY . md5(json_encode($f));
+        $key = self::key(self::SEQUENCES_KEY) . md5(json_encode($f));
         $entry = Cache::get($key);
         $complete = is_array($entry) && empty($entry['sequences']['too_large']);
         if ($complete && !empty($entry['final'])) return;
-        $stamp = self::SEQUENCES_WARM_STAMP_KEY . $f['date'];
+        $stamp = self::key(self::SEQUENCES_WARM_STAMP_KEY) . $f['date'];
         $at = self::stamp(Cache::get($stamp));
         if (is_array($entry) && $at !== null && now()->getTimestamp() - $at < self::SEQUENCES_WARM_SECONDS) return;
         Cache::put($stamp, now()->getTimestamp(), self::SEQUENCES_WARM_SECONDS + self::WARM_GRACE_SECONDS);
@@ -575,7 +634,8 @@ class ResponseSpeed
      */
     private function refusedOff(string $date): ?int
     {
-        $n = (app(BotcakeChatGuard::class)->counts($date)['bot_off'] ?? 0) + (int) Cache::get('gateway-events:' . $date . ':bot_off', 0);
+        // Spec 368c #21: the current company's counts (HandleGatewayEvent and BotcakeChatGuard count per company).
+        $n = (app(BotcakeChatGuard::class)->counts($date)['bot_off'] ?? 0) + (int) Cache::get('gateway-events:' . $date . ':bot_off' . Company::cacheSuffix(), 0);
 
         return $n > 0 ? $n : null;
     }
@@ -597,18 +657,21 @@ class ResponseSpeed
 
         // Ang mga mensahe muna (para ang sagot lang ng mga customer na ito ang babasahin), sa magkakahiwalay na listahan ng
         // scalar para magaan ang buong araw: page:PSID, oras, oras sa araw, bot (Botcake, o ang gateway ng page), nasa bot.
-        [$keys, $ats, $hrs, $fbs, $ons] = [[], [], [], [], []];
-        $names = \App\Models\BotcakeChat::pageMap();
+        // Spec 370: $ids, the highest botcake_chats.id of the message (its doubles included), for ownReply().
+        [$keys, $ats, $hrs, $fbs, $ons, $ids] = [[], [], [], [], [], []];
+        $co = Company::current();
+        $names = array_filter(\App\Models\BotcakeChat::pageMap(), fn ($n, $id) => Company::ofPageId((string) $id) === $co, ARRAY_FILTER_USE_BOTH);
         $gwOf = [];
         foreach (self::windows($start, $end) as [$a, $b]) {
             // Ang dobleng tala ng parehong mensahe ay parehong oras, kaya nasa iisang window: sapat ang tanda kada window.
             $seen = [];
-            foreach (DB::table('botcake_chats')->where('received_at', '>=', $a)->where('received_at', '<', $b)->select(['page_id', 'psid', 'received_at', 'payload'])->cursor() as $c) {
+            foreach (Company::scope(DB::table('botcake_chats'), 'page_id', null, 'id')->where('received_at', '>=', $a)->where('received_at', '<', $b)->select(['id', 'page_id', 'psid', 'received_at', 'payload'])->cursor() as $c) {
                 $payload = json_decode((string) $c->payload, true) ?: [];
                 // Ang attachment lang ay sadyang hindi sinasagot; ang standby ay kopya ng Botcake sa page na nasa Forbeast; ang
                 // pagbukas ng ad ay hindi mensahe (ang mensahe kasunod nito ang sinasagot). Bago ang tanda ng doble: ang pagbukas
                 // at ang mensahe sa parehong segundo ay hindi doble.
-                if (!empty($payload['_ignored']) || !empty($payload['_standby']) || !empty($payload[ChatbotInbound::AD_OPEN]) || self::seenTwice($seen, $c)) continue;
+                if (!empty($payload['_ignored']) || !empty($payload['_standby']) || !empty($payload[ChatbotInbound::AD_OPEN]) || self::seenTwice($seen, $c, $ids)) continue;
+                $ids[] = (int) $c->id;
                 $keys[] = $c->page_id . ':' . $c->psid;
                 $ats[] = strtotime($c->received_at);
                 $hrs[] = (int) substr($c->received_at, 11, 2);
@@ -681,8 +744,9 @@ class ResponseSpeed
         // Kada page ('' = lahat) at bot ('' = lahat): ang bilang kada oras at ng araw, at ang listahan ng Not sent.
         [$acc, $lists] = [[], []];
         foreach ($keys as $i => $key) {
-            [$secs, $confirmed, $chat] = $ons[$i] ? self::firstReply($replies, $key, $ats[$i]) : [null, true, null];
+            [$secs, $confirmed, $chat, $own] = $ons[$i] ? self::firstReply($replies, $key, $ats[$i]) : [null, true, null, null];
             [$tries, $err] = $ons[$i] ? self::failedBefore($replies, $key, $ats[$i], $secs !== null) : [0, null];
+            if (!self::ownReply($tries, $own, $ids[$i])) [$secs, $confirmed, $chat] = [null, true, null];
             [$page, $psid] = explode(':', $key, 2);
             $item = $tries === 0 ? null : ['at' => date('Y-m-d H:i:s', $ats[$i]), 'page' => $names[$page] ?? 'Page ' . $page, 'bot' => $fbs[$i], 'kind' => $secs === null ? 'never' : 'late',
                 'attempts' => $tries, 'wait' => $secs, 'code' => $err[0] ?? null, 'subcode' => $err[1] ?? null,
@@ -698,7 +762,7 @@ class ResponseSpeed
                 }
             }
         }
-        unset($keys, $ats, $hrs, $fbs, $ons, $replies, $ai);
+        unset($keys, $ats, $hrs, $fbs, $ons, $ids, $replies, $ai);
 
         $nowHour = $date === $today ? (int) now()->format('G') : 23;
         $seqs = $this->sequenceCounts($start, $end);
@@ -777,12 +841,12 @@ class ResponseSpeed
         foreach (self::windows($start, $end) as [$a, $b]) {
             if ($b > $now) $b = $end;
             $settled = strtotime($b) + self::SEQ_HOUR_SETTLE <= now()->getTimestamp();
-            $key = self::SEQ_HOUR_KEY . $a . '|' . $b;
+            $key = self::key(self::SEQ_HOUR_KEY) . $a . '|' . $b;
             $rows = $settled ? Cache::get($key) : null;
             if (!is_array($rows)) {
                 $rows = [];
                 foreach (array_chunk($ids, 1000) as $chunk) {
-                    foreach (DB::table('chatbot_replies')->whereIn('sequence_id', $chunk)->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
+                    foreach (Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->whereIn('sequence_id', $chunk)->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
                         ->selectRaw('page_id, substr(sent_at, 12, 2) as h, count(*) as n')->groupByRaw('page_id, substr(sent_at, 12, 2)')->get() as $r) $rows[] = [(string) $r->page_id, (int) $r->h, (int) $r->n];
                 }
                 if ($settled) Cache::put($key, $rows, self::FINAL_KEEP_SECONDS);
@@ -803,7 +867,7 @@ class ResponseSpeed
     {
         $out = [];
         if (!Schema::hasTable('botcake_messages')) return $out;
-        foreach (DB::table('botcake_messages')->where('is_test', false)->where('status', 'sent')->where('sent_at', '>=', $start)->where('sent_at', '<', $end)
+        foreach (Company::scope(DB::table('botcake_messages'), 'page_name')->where('is_test', false)->where('status', 'sent')->where('sent_at', '>=', $start)->where('sent_at', '<', $end)
             ->selectRaw('page_name, substr(sent_at, 12, 2) as h, kind, count(*) as n')->groupByRaw('page_name, substr(sent_at, 12, 2), kind')->get() as $r) {
             $out[(string) $r->page_name][(string) $r->kind][(int) $r->h] = ($out[(string) $r->page_name][(string) $r->kind][(int) $r->h] ?? 0) + (int) $r->n;
         }
@@ -924,20 +988,23 @@ class ResponseSpeed
     public function pageSeconds(string $from, string $to, string $until): array
     {
         $spans = BotHealth::flowSpans();
-        [$keys, $ats] = [[], []];
-        $chats = DB::table('botcake_chats')->where('received_at', '>=', $from)->where('received_at', '<', $to)->select(['page_id', 'psid', 'received_at', 'payload'])->cursor();
+        [$keys, $ats, $ids] = [[], [], []];
+        $chats = Company::scope(DB::table('botcake_chats'), 'page_id', null, 'id')->where('received_at', '>=', $from)->where('received_at', '<', $to)->select(['id', 'page_id', 'psid', 'received_at', 'payload'])->cursor();
         $seen = [];
         foreach ($chats as $c) {
             $payload = json_decode((string) $c->payload, true) ?: [];
-            if (!empty($payload['_ignored']) || !empty($payload['_standby']) || !empty($payload[ChatbotInbound::AD_OPEN]) || !self::hadFlow($spans, (string) $c->page_id, $c->received_at) || self::seenTwice($seen, $c)) continue;
+            if (!empty($payload['_ignored']) || !empty($payload['_standby']) || !empty($payload[ChatbotInbound::AD_OPEN]) || !self::hadFlow($spans, (string) $c->page_id, $c->received_at) || self::seenTwice($seen, $c, $ids)) continue;
+            $ids[] = (int) $c->id;
             $keys[] = [(string) $c->page_id, $c->page_id . ':' . $c->psid];
             $ats[] = strtotime($c->received_at);
         }
-        $replies = $this->replies($from, $until, null, array_fill_keys(array_column($keys, 1), true));
+        // Spec 370: the failed sends too (same query), so a failed message answered only for a later one is left out, as on the screen.
+        $replies = $this->replies($from, $until, null, array_fill_keys(array_column($keys, 1), true), null, true);
         $out = [];
         foreach ($keys as $i => [$page, $key]) {
-            [$secs] = self::firstReply($replies, $key, $ats[$i]);
-            if ($secs !== null) $out[$page][] = $secs;
+            [$secs, , , $own] = self::firstReply($replies, $key, $ats[$i]);
+            if ($secs === null || !self::ownReply(self::failedBefore($replies, $key, $ats[$i], true)[0], $own, $ids[$i])) continue;
+            $out[$page][] = $secs;
         }
 
         return $out;
@@ -946,14 +1013,30 @@ class ResponseSpeed
     /**
      * Ang parehong mensahe na naitala nang dalawang beses (parehong page, PSID at oras ng dating, karaniwang magkasunod na
      * ID) ay isang mensahe lang: ang doble ay dodoble rin ang bigat ng sagot nito sa average. true kapag nakita na.
+     * Spec 370: $ids (the kept messages' IDs, in order; the caller adds this message's next) keeps the highest ID of the
+     * message and its doubles, so a reply to a double is the message's own reply.
      */
-    private static function seenTwice(array &$seen, object $c): bool
+    private static function seenTwice(array &$seen, object $c, array &$ids): bool
     {
         $k = $c->page_id . ':' . $c->psid . ':' . $c->received_at;
-        if (isset($seen[$k])) return true;
-        $seen[$k] = true;
+        if (isset($seen[$k])) {
+            $ids[$seen[$k]] = max($ids[$seen[$k]], (int) $c->id);
+
+            return true;
+        }
+        $seen[$k] = count($ids);
 
         return false;
+    }
+
+    /**
+     * Spec 370: false when a message had a failed send ($tries) and the first reply sent after it answers a later message
+     * of the same customer ($own, that reply's chat_id, is above the message's ID $id): the message was never answered,
+     * so it is "never sent", not a slow reply. A reply with no chat_id, or for an earlier message, keeps today's timing.
+     */
+    private static function ownReply(int $tries, ?int $own, int $id): bool
+    {
+        return $tries === 0 || $own === null || $own <= $id;
     }
 
     /**
@@ -1012,12 +1095,12 @@ class ResponseSpeed
      */
     private function replies(string $startAt, string $endAt, ?string $page, array $want, ?\Closure $each = null, bool $failed = false): array
     {
-        $out = ['at' => [], 'real' => [], 'confirmed' => [], 'chat' => [], 'failed_at' => [], 'failed_err' => [], 'failed_pos' => []];
+        $out = ['at' => [], 'real' => [], 'confirmed' => [], 'chat' => [], 'own' => [], 'failed_at' => [], 'failed_err' => [], 'failed_pos' => []];
         if (!$want && $each === null) return $out;
         $confirm = ChatbotReply::hasConfirm();
         $cols = array_merge(['page_id', 'psid', 'chat_id', 'sent_at'], $confirm ? ['confirmed_at', 'confirmed_status'] : [], ChatbotReply::hasVia() ? ['via'] : [], $failed ? ['status', 'error'] : []);
         $seqCol = Schema::hasColumn('chatbot_replies', 'sequence_id');
-        foreach (self::windows($startAt, $endAt) as [$a, $b]) foreach (DB::table('chatbot_replies')->where('kind', 'send')->whereIn('status', $failed ? [...SendStatus::DELIVERED, 'failed'] : SendStatus::DELIVERED)
+        foreach (self::windows($startAt, $endAt) as [$a, $b]) foreach (Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->where('kind', 'send')->whereIn('status', $failed ? [...SendStatus::DELIVERED, 'failed'] : SendStatus::DELIVERED)
             ->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
             ->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))
             ->when($seqCol, fn ($q) => $q->whereNull('sequence_id'))
@@ -1045,6 +1128,8 @@ class ResponseSpeed
                 if ($real[$i + 1] < $real[$i]) {
                     $real[$i] = $real[$i + 1];
                     $out['confirmed'][$k][$i] = $out['confirmed'][$k][$i + 1];
+                    // Spec 370: the reply's own chat_id, kept only where it is replaced (few rows), for ownReply().
+                    if ($out['chat'][$k][$i] !== $out['chat'][$k][$i + 1]) $out['own'][$k][$i] = $out['chat'][$k][$i];
                     $out['chat'][$k][$i] = $out['chat'][$k][$i + 1];
                 }
             }
@@ -1063,7 +1148,7 @@ class ResponseSpeed
     {
         if (!Schema::hasTable('chatbot_ai_requests')) return [];
         $out = [];
-        $rows = DB::table('chatbot_ai_requests')->where('created_at', '>=', $startAt)->where('created_at', '<', $endAt)->whereNotNull('chat_id')
+        $rows = Company::scope(DB::table('chatbot_ai_requests'), 'page_id', null, 'id')->where('created_at', '>=', $startAt)->where('created_at', '<', $endAt)->whereNotNull('chat_id')
             ->where('model', '<>', \App\Services\OrderEncode\FlowEncode::MODEL)->where('status', '<>', 'sync')
             ->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))->select(['chat_id', 'created_at', 'answered_at'])->cursor();
         foreach ($rows as $r) {
@@ -1075,7 +1160,10 @@ class ResponseSpeed
         return $out;
     }
 
-    /** Ang segundo hanggang sa unang naipadalang sagot pagkatapos ng $at, kung kumpirmado ang oras, at ang chat ng takbo nito. */
+    /**
+     * Ang segundo hanggang sa unang naipadalang sagot pagkatapos ng $at, kung kumpirmado ang oras, at ang chat ng takbo nito.
+     * Spec 370: and the chat_id of that reply itself (the first sent after $at, by sent_at), for ownReply().
+     */
     private static function firstReply(array $replies, string $key, int $at): array
     {
         $times = $replies['at'][$key] ?? [];
@@ -1084,10 +1172,12 @@ class ResponseSpeed
             $mid = intdiv($lo + $hi, 2);
             $times[$mid] >= $at ? $hi = $mid : $lo = $mid + 1;
         }
-        if ($lo === count($times)) return [null, true, null];
+        if ($lo === count($times)) return [null, true, null, null];
         $secs = max(0, $replies['real'][$key][$lo] - $at);
+        $chat = $replies['chat'][$key][$lo];
 
-        return $secs > self::MAX_WAIT_SECONDS ? [null, true, null] : [$secs, $replies['confirmed'][$key][$lo], $replies['chat'][$key][$lo]];
+        return $secs > self::MAX_WAIT_SECONDS ? [null, true, null, null]
+            : [$secs, $replies['confirmed'][$key][$lo], $chat, array_key_exists($lo, $replies['own'][$key] ?? []) ? $replies['own'][$key][$lo] : $chat];
     }
 
     /** Bilang, average, median, p90 at max ng mga segundo. */
@@ -1273,7 +1363,7 @@ class ResponseSpeed
     {
         $maxId = 0;
         foreach (self::windows($from, $to) as [$a, $b]) {
-            $rows = DB::table('chatbot_events')->where('type', 'sequence')->where('created_at', '>=', $a)->where('created_at', '<', $b)
+            $rows = Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('type', 'sequence')->where('created_at', '>=', $a)->where('created_at', '<', $b)
                 ->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))->when($upTo !== null, fn ($q) => $q->where('id', '<=', $upTo))
                 ->orderBy('created_at')->orderBy('id')->select(['id', 'page_id', 'psid', 'detail', 'created_at'])->cursor();
             foreach ($rows as $e) {
@@ -1404,7 +1494,7 @@ class ResponseSpeed
         $cols = array_merge(['page_id', 'psid', 'sequence_id', 'sequence_step', 'status', 'sent_at'], $confirm ? ['confirmed_at', 'confirmed_status'] : [], $via ? ['via'] : []);
         $out = [];
         foreach (self::windows($startAt, $endAt) as [$a, $b]) {
-            $rows = DB::table('chatbot_replies')->where('kind', 'send')->whereNotNull('sequence_id')->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
+            $rows = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->where('kind', 'send')->whereNotNull('sequence_id')->where('sent_at', '>=', $a)->where('sent_at', '<', $b)
                 ->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))->orderBy('sent_at')->orderBy('id')->select($cols)->cursor();
             foreach ($rows as $r) {
                 $real = $confirm && in_array($r->confirmed_status, SendStatus::DELIVERED, true) && $r->confirmed_at !== null;

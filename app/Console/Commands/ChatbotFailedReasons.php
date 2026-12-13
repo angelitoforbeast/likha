@@ -2,8 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\RunsForCompany;
 use App\Models\ChatbotReply;
 use App\Services\BotcakeClient;
+use App\Support\Company;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
@@ -15,6 +17,9 @@ use Illuminate\Support\Facades\Schema;
  */
 class ChatbotFailedReasons extends Command
 {
+    // Spec 368b: --company runs it as that company (its pages' replies only; without it the server's default company).
+    use RunsForCompany;
+
     public const UNKNOWN = 'unknown (before 098)';
 
     protected $signature   = 'chatbot:failed-reasons {--since=-7 days : From when (e.g. "-2 days" or 2026-10-20)}';
@@ -37,7 +42,7 @@ class ChatbotFailedReasons extends Command
         if (ChatbotReply::hasRaw()) $cols[] = 'raw';
         $groups = [];
         $total = 0;
-        ChatbotReply::where('status', 'failed')->where('sent_at', '>=', $since)->orderBy('id')->select($cols)
+        Company::scope(ChatbotReply::query(), 'page_id', null, 'id')->where('status', 'failed')->where('sent_at', '>=', $since)->orderBy('id')->select($cols)
             ->chunkById(1000, function ($rows) use (&$groups, &$total) {
                 foreach ($rows as $r) {
                     $total++;

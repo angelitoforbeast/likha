@@ -32,5 +32,6 @@
         </tbody>
     </table>
 </div>
-<p class="mt-2 text-xs text-slate-500">Message = when the customer's message arrived. Never sent = no reply went through within 24 hours; Sent late = a reply went through after the failed tries, Wait = how long the customer waited for it. Meta error = the code (and subcode) of the last failed try, when Meta gave one.</p>
+<p class="mt-2 text-xs text-slate-500" data-sp-notsent-never>Never sent: the bot's reply to that message never went out within 24 h, even if the customer was answered later for a newer message.</p>
+<p class="mt-1 text-xs text-slate-500">Message = when the customer's message arrived. Sent late = a reply went through after the failed tries, Wait = how long the customer waited for it. Meta error = the code (and subcode) of the last failed try, when Meta gave one.</p>
 @endif

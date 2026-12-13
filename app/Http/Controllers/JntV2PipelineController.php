@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\MaterializeWinnersV2Pipeline;
 use App\Jobs\MergeWinnersToFromJnts2Pipeline;
+use App\Services\Jnt\V2PipelineRuns;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -39,7 +40,7 @@ class JntV2PipelineController extends Controller
     public function dataStaging()
     {
         $this->checkAccess();
-        return response()->json($this->buildTableStats('from_jnts_2_staging', [
+        return response()->json($this->buildTableStats(\App\Support\Company::current(), 'from_jnts_2_staging', [
             'id', 'bulk_run_id', 'waybill_number', 'status', 'sender',
             'item_name', 'cod', 'submission_time', 'signingtime', 'parsed_at',
         ]));
@@ -49,7 +50,7 @@ class JntV2PipelineController extends Controller
     public function dataWinners()
     {
         $this->checkAccess();
-        return response()->json($this->buildTableStats('from_jnts_2_winners', [
+        return response()->json($this->buildTableStats(\App\Support\Company::current(), 'from_jnts_2_winners', [
             'id', 'bulk_run_id', 'waybill_number', 'status', 'sender',
             'item_name', 'cod', 'submission_time', 'signingtime',
         ]));
@@ -59,7 +60,7 @@ class JntV2PipelineController extends Controller
     public function dataFinal()
     {
         $this->checkAccess();
-        return response()->json($this->buildTableStats('from_jnts_2', [
+        return response()->json($this->buildTableStats(\App\Support\Company::current(), 'from_jnts_2', [
             'id', 'waybill_number', 'status', 'sender', 'item_name', 'cod',
             'submission_time', 'signingtime', 'updated_at',
         ]));
@@ -71,7 +72,7 @@ class JntV2PipelineController extends Controller
         $this->checkAccess();
 
         // Guard: don't dispatch if another phase is currently running.
-        $state = Cache::get('jnt_v2_pipeline_state');
+        $state = Cache::get(V2PipelineRuns::stateKey());
         if ($state && ($state['status'] ?? null) === 'running') {
             return response()->json([
                 'ok'      => false,
@@ -79,8 +80,9 @@ class JntV2PipelineController extends Controller
             ], 422);
         }
 
-        // Clear orphaned consolidate jobs (be defensive).
-        DB::table('jobs')->where('queue', 'jnt_v2_consolidate')->delete();
+        // Clear orphaned consolidate jobs (be defensive). Spec 368c (#19): only with one company on the server; the queue
+        // also holds the other companies' runs.
+        if (\App\Support\Company::single()) DB::table('jobs')->where('queue', 'jnt_v2_consolidate')->delete();
 
         MaterializeWinnersV2Pipeline::dispatch();
 
@@ -97,7 +99,7 @@ class JntV2PipelineController extends Controller
     {
         $this->checkAccess();
 
-        $state = Cache::get('jnt_v2_pipeline_state');
+        $state = Cache::get(V2PipelineRuns::stateKey());
         if ($state && ($state['status'] ?? null) === 'running') {
             return response()->json([
                 'ok'      => false,
@@ -105,8 +107,8 @@ class JntV2PipelineController extends Controller
             ], 422);
         }
 
-        // Sanity check: winners must have data
-        $winnersCount = (int) DB::table('from_jnts_2_winners')->count();
+        // Sanity check: winners must have data. Spec 368c (#19): the user's company's winners (one company: every row).
+        $winnersCount = (int) V2PipelineRuns::scope(DB::table('from_jnts_2_winners'), V2PipelineRuns::runIds(\App\Support\Company::current()))->count();
         if ($winnersCount === 0) {
             return response()->json([
                 'ok'      => false,
@@ -114,7 +116,7 @@ class JntV2PipelineController extends Controller
             ], 422);
         }
 
-        DB::table('jobs')->where('queue', 'jnt_v2_consolidate')->delete();
+        if (\App\Support\Company::single()) DB::table('jobs')->where('queue', 'jnt_v2_consolidate')->delete(); // spec 368c (#19)
 
         MergeWinnersToFromJnts2Pipeline::dispatch();
 
@@ -137,7 +139,7 @@ class JntV2PipelineController extends Controller
         }
 
         // Don't allow clearing while a phase is running
-        $state = Cache::get('jnt_v2_pipeline_state');
+        $state = Cache::get(V2PipelineRuns::stateKey());
         if ($state && ($state['status'] ?? null) === 'running') {
             return response()->json([
                 'ok'      => false,
@@ -168,27 +170,30 @@ class JntV2PipelineController extends Controller
     {
         $this->checkAccess();
 
-        $state = Cache::get('jnt_v2_pipeline_state', [
+        $state = Cache::get(V2PipelineRuns::stateKey(), [
             'phase'  => null,
             'status' => 'idle',
             'message'=> 'No active phase.',
         ]);
 
-        // Add live row counts (cheap)
-        $state['stagingCount'] = (int) DB::table('from_jnts_2_staging')->count();
-        $state['winnersCount'] = (int) DB::table('from_jnts_2_winners')->count();
-        $state['finalCount']   = (int) DB::table('from_jnts_2')->count();
+        // Add live row counts (cheap). Spec 368b, 368c amendment 1: the user's company's rows (by host_scope; one company: no clause).
+        $own = fn (string $t) => (int) \App\Support\Company::scopeHost(DB::table($t))->count();
+        $state['stagingCount'] = $own('from_jnts_2_staging');
+        $state['winnersCount'] = $own('from_jnts_2_winners');
+        $state['finalCount']   = $own('from_jnts_2');
         $state['fetched_at']   = now()->format('Y-m-d H:i:s');
 
         return response()->json($state);
     }
 
     /** Helper: count + top 5 sample rows for a table. */
-    private function buildTableStats(string $table, array $columns): array
+    private function buildTableStats(string $co, string $table, array $columns): array
     {
-        $count = (int) DB::table($table)->count();
+        // Spec 368b, 368c amendment 1: the rows of $co (by host_scope; one company: no clause).
+        $own = fn () => \App\Services\Jnt\JntRows::scope(DB::table($table), '', $co);
+        $count = (int) $own()->count();
 
-        $rows = DB::table($table)
+        $rows = $own()
             ->orderByDesc('id')
             ->limit(5)
             ->get($columns)
@@ -200,7 +205,7 @@ class JntV2PipelineController extends Controller
         // Per-bulk_run_id breakdown for staging + winners (helpful for users)
         $perRun = [];
         if (in_array($table, ['from_jnts_2_staging', 'from_jnts_2_winners'], true)) {
-            $perRun = DB::table($table)
+            $perRun = $own()
                 ->select('bulk_run_id', DB::raw('COUNT(*) AS rows_count'))
                 ->groupBy('bulk_run_id')
                 ->orderBy('bulk_run_id', 'desc')

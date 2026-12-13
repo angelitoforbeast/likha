@@ -30,6 +30,7 @@ abstract class OrderEncodeTestCase extends ChatblastTestCase
             'database/migrations/2026_10_20_100000_create_botcake_chats_table.php',
             'database/migrations/2026_10_23_100000_create_chatbot_tables.php',
             'database/migrations/2026_11_04_100000_create_order_encodes_table.php',
+            'database/migrations/2026_12_11_368320_create_macro_output_pages_table.php', // spec 368c-5: each new order's page id and company
         ]]);
         Schema::table('macro_output', function (Blueprint $t) {
             foreach (['TIMESTAMP', 'FULL NAME', 'ADDRESS', 'PROVINCE', 'CITY', 'BARANGAY', 'AI ANALYZE', 'APP SCRIPT CHECKER', 'STATUS'] as $c) $t->string($c)->nullable();

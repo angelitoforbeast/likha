@@ -6,6 +6,7 @@ use App\Jobs\SyncBotcakeCustomersJob;
 use App\Support\ChatblastNav;
 use App\Models\MacroOutput;
 use App\Models\PageSetting;
+use App\Support\Company;
 use App\Services\BotcakeCustomerSync;
 use App\Services\BotcakeFlowNames;
 use App\Services\BotcakePageSetup;
@@ -46,6 +47,45 @@ class PageSettingController extends Controller
     {
         // CEO, o ang role na naka-check sa /owner/nav-settings para sa Page Settings (404 sa iba).
         if (!ChatblastNav::allowsPageSettings($this->getNormalizedRole())) abort(404);
+    }
+
+    /**
+     * Spec 368c: a per-page action on another company's page is 404 (Company::ensurePage). The "for all pages" row is the
+     * company's own allPage() only. $adding: a page with no company yet ("+ Page", its first cells) is allowed. With two or
+     * more active companies (D9, reviewer's answer 2; the owner too since 368d) the first save tags it with the saver's
+     * company, as the chatbot "+ Page" does (#24): the company to tag is returned (tagPage() after the input checks). A
+     * page of another company is still 404. One company: every page is the server's; nothing is read.
+     */
+    private function ensurePage(string $page, bool $adding = false): ?string
+    {
+        $key = mb_strtolower(trim($page));
+        if ($key === '' || Company::single()) return null; // the input check answers a blank page
+        if (in_array($key, array_map('mb_strtolower', Company::allPages()), true)) {
+            if ($key !== mb_strtolower(Company::allPage())) abort(404);
+            return null;
+        }
+        if ($adding && Company::ofPage($page) === null) {
+            if (!Company::hidesUnowned()) return null;
+            if (Company::tagOf($page) !== null) {
+                // A row of a company not active here: the owner saves on it as it is; not staff's to take.
+                if (\App\Support\CompanyNoOwner::isOwner(Auth::user())) return null;
+                abort(404);
+            }
+
+            // Spec 368d (reviewer's ruling on slice A's open point 1): the owner's first save tags the page with the
+            // owner's company too, as a staff save does since 368c.
+            return Company::current();
+        }
+        Company::ensurePage($page);
+
+        return null;
+    }
+
+    /** Spec 368c (reviewer's answer 2): the company row of a new page, written by its first save in Page Settings. */
+    private function tagPage(string $page, ?string $co): void
+    {
+        if ($co === null) return;
+        $this->settings->set($page, Company::PROVIDER, Company::KEY, $co, false, Auth::id(), true);
     }
 
     /** Ang grid: isang row kada page, isang column kada provider + key. Ang JS ang nag-e-edit at nagpo-poll. */
@@ -112,7 +152,7 @@ class PageSettingController extends Controller
     private function queueCheckAll(bool $namesChanged = false): array
     {
         // Atomic: dalawang sabay na pindot ay isa lang ang nagpapadala ng job.
-        $lock = \Illuminate\Support\Facades\Cache::lock('chatblast:setup-check:queue', 10);
+        $lock = \Illuminate\Support\Facades\Cache::lock(RunChatblastSetupCheck::queueLockName(), 10);
         if (!$lock->get()) return ['queued' => false, 'progress' => RunChatblastSetupCheck::progress()];
         try {
             $p = RunChatblastSetupCheck::progress();
@@ -120,7 +160,7 @@ class PageSettingController extends Controller
             // takbo pagkatapos nito.
             if ($p && in_array($p['status'] ?? '', ['queued', 'running'], true)
                 && now()->diffInMinutes(\Illuminate\Support\Carbon::parse($p['started_at'] ?? $p['queued_at'] ?? now())) < 60) {
-                if ($namesChanged) \Illuminate\Support\Facades\Cache::put(RunChatblastSetupCheck::AGAIN, true, now()->addDay());
+                if ($namesChanged) \Illuminate\Support\Facades\Cache::put(RunChatblastSetupCheck::againKey(), true, now()->addDay());
                 return ['queued' => false, 'progress' => $p];
             }
             RunChatblastSetupCheck::queued(Auth::id());
@@ -168,6 +208,7 @@ class PageSettingController extends Controller
 
         $page = $request->query('page_name');
         if (!is_string($page) || !mb_check_encoding($page, 'UTF-8') || $this->settings->normPage($page) === '') return response()->json(['error' => 'The page is required.'], 422);
+        $this->ensurePage($page);
         $values = $grid->values($page);
 
         return $values === null ? response()->json(['error' => 'This page isn\'t in the grid. Reload the page.'], 404)
@@ -186,6 +227,9 @@ class PageSettingController extends Controller
         $provider = strtolower(trim((string) $request->input('provider', '')));
         $key      = strtolower(trim((string) $request->input('key', '')));
         $value    = trim((string) $request->input('value', ''));
+        // Spec 368d item 6: a page name another company uses is refused (page_settings is unique on page, provider, key).
+        if (Company::pageNameTaken($page)) return response()->json(['error' => Company::PAGE_NAME_TAKEN], 422);
+        $tag = $this->ensurePage($page, true);
 
         $errors = $this->settings->validate($page, $provider, $key, 'x');
         if ($errors && !isset($errors['value'])) {
@@ -240,6 +284,7 @@ class PageSettingController extends Controller
             return response()->json(['error' => \App\Services\ChatbotFields::COPY_ERROR], 422);
         }
 
+        $this->tagPage($page, $tag);
         $res = $this->settings->set($page, $provider, $key, $value, $secret, Auth::id());
         $out = ['status' => $res['status'], 'cell' => $grid->cell($res['setting'])];
 
@@ -296,6 +341,8 @@ class PageSettingController extends Controller
     {
         $this->checkAccess();
 
+        $this->ensurePage((string) $request->input('page_name', ''));
+
         return response()->json($this->forbeast((string) $request->input('page_name', ''), $grid));
     }
 
@@ -318,6 +365,7 @@ class PageSettingController extends Controller
 
         $page = $this->settings->normPage((string) $request->input('page_name', ''));
         if ($page === '') return response()->json(['status' => 'skipped', 'error' => 'No page', 'cell' => null], 422);
+        $this->ensurePage($page);
         $r = app(ImageFlow::class)->run($page);
 
         return response()->json(['status' => $r['status'], 'error' => $r['error'] ?? null, 'cell' => isset($r['row']) ? $grid->cell($r['row']) : null]);
@@ -333,6 +381,7 @@ class PageSettingController extends Controller
     public function history(Request $request, PageSettingsGrid $grid)
     {
         $this->checkAccess();
+        $this->ensurePage((string) $request->query('page_name', ''));
 
         return response()->json(['history' => $grid->history(
             (string) $request->query('page_name', ''),
@@ -355,7 +404,8 @@ class PageSettingController extends Controller
         return response()->json([
             'name'      => $name,
             'key'       => $this->settings->pageKey($name),
-            'in_orders' => MacroOutput::whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($name)])->exists(),
+            // Spec 368b: the orders of the signed-in user's company only.
+            'in_orders' => \App\Services\OrderEncode\OrderPages::scope(MacroOutput::whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($name)]), 'PAGE')->exists(),
         ]);
     }
 
@@ -368,6 +418,9 @@ class PageSettingController extends Controller
         $provider = (string) $request->input('provider', '');
         $key      = (string) $request->input('key', '');
         $value    = (string) $request->input('value', '');
+        // Spec 368d item 6: as saveCell.
+        if (Company::pageNameTaken($page)) return back()->withErrors(['page_name' => Company::PAGE_NAME_TAKEN])->withInput($request->except('value'));
+        $tag = $this->ensurePage($page, true);
 
         $errors = $this->settings->validate($page, $provider, $key, $value);
         if ($errors) {
@@ -379,6 +432,7 @@ class PageSettingController extends Controller
             return back()->withErrors(['value' => \App\Services\ChatbotFields::COPY_ERROR])->withInput($request->except('value'));
         }
 
+        $this->tagPage($page, $tag);
         $res = $this->settings->set($page, $provider, $key, $value, $request->boolean('is_secret'), Auth::id());
 
         $label = ['created' => 'Added', 'replaced' => 'Replaced', 'unchanged' => 'No change (same value)'][$res['status']];
@@ -394,6 +448,7 @@ class PageSettingController extends Controller
         $this->checkAccess();
 
         $page = (string) $request->input('page_name', '');
+        $this->ensurePage($page);
         $res  = app(BotcakePageSetup::class)->check($page);
         if ($res['status'] === 'skipped') {
             return redirect()->route('page-settings.index')->with('error', 'The page needs botcake.page_id and botcake.token first.');
@@ -418,6 +473,7 @@ class PageSettingController extends Controller
         $this->checkAccess();
 
         $page = (string) $request->input('page_name', '');
+        $this->ensurePage($page);
         $res  = app(BotcakePageSetup::class)->check($page);
         if ($res['status'] === 'skipped') return response()->json(['status' => 'skipped', 'cell' => null]);
         if ($res['status'] === 'error') {
@@ -443,6 +499,7 @@ class PageSettingController extends Controller
         $this->checkAccess();
 
         $page = $this->settings->normPage((string) $request->input('page_name', ''));
+        $this->ensurePage($page);
         foreach (Chatblast::REQUIRED as $key) {
             if (trim((string) $this->settings->get($page, 'botcake', $key)) === '') {
                 return response()->json(['error' => 'Complete the setup first (Botcake ID, token, Chatblast flow and message field).'], 422);
@@ -472,6 +529,7 @@ class PageSettingController extends Controller
         if ($this->getNormalizedRole() !== 'CEO') abort(403);
 
         $page = $this->settings->normPage((string) $request->input('page_name', ''));
+        $this->ensurePage($page);
         foreach (Chatblast::REQUIRED as $key) {
             if (trim((string) $this->settings->get($page, 'botcake', $key)) === '') {
                 return response()->json(['error' => 'Complete the setup first (Botcake ID, token, Chatblast flow and message field).'], 422);
@@ -488,6 +546,7 @@ class PageSettingController extends Controller
     {
         $this->checkAccess();
 
+        $this->ensurePage((string) $request->input('page_name', ''));
         $key  = $this->settings->pageKey((string) $request->input('page_name', ''));
         $page = collect($sync->pages())->first(fn ($p) => $this->settings->pageKey($p) === $key);
         // Ang row button ay fetch (JSON, walang reload); ang form post ay redirect gaya ng dati.
@@ -528,6 +587,7 @@ class PageSettingController extends Controller
         $this->checkAccess();
 
         $setting = PageSetting::findOrFail($id);
+        $this->ensurePage((string) $setting->page_name);
         // Ang ACTIVE ng chatbot ay sa On/Off ng /chatbot lang (CEO), hindi dito.
         if ($setting->fullKey() === 'chatbot.active') {
             return redirect()->route('page-settings.index')->withErrors(['value' => 'chatbot.active is changed with the On/Off switch on /chatbot.']);

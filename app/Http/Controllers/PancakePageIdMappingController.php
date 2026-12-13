@@ -12,28 +12,20 @@ class PancakePageIdMappingController extends Controller
 {
     public function index(Request $request)
     {
-        $mappings = PancakeId::query()
+        // Spec 368b: the signed-in user's company's pages only.
+        $mappings = \App\Support\Company::scope(PancakeId::query(), 'pancake_page_name')
             ->orderBy('pancake_page_name')
             ->orderBy('pancake_page_id')
             ->get();
 
-        // Distinct page_name list from ads_manager_reports.page_name
-        $pageNames = collect();
-        if (
-            Schema::hasTable('ads_manager_reports') &&
-            Schema::hasColumn('ads_manager_reports', 'page_name')
-        ) {
-            $pageNames = DB::table('ads_manager_reports')
-                ->whereNotNull('page_name')
-                ->whereRaw("TRIM(page_name) <> ''")
-                ->distinct()
-                ->orderBy('page_name')
-                ->pluck('page_name');
-        }
+        // Distinct page_name list from ads_manager_reports.page_name (the same query as getPageNames: one company filter)
+        $pageNames = $this->getPageNames();
 
         // Unmapped pancake_page_id list from pancake_conversations (IDs not in pancake_id table)
+        // An unmapped Pancake page id has no page, so it is the server's default company's (spec 368b).
         $unmapped = collect();
         if (
+            \App\Support\Company::isDefault() &&
             Schema::hasTable('pancake_conversations') &&
             Schema::hasColumn('pancake_conversations', 'pancake_page_id')
         ) {
@@ -72,6 +64,7 @@ class PancakePageIdMappingController extends Controller
 
     $data['pancake_page_id'] = trim($data['pancake_page_id']);
     $data['pancake_page_name'] = trim($data['pancake_page_name']);
+    \App\Support\Company::ensurePage($data['pancake_page_name']); // spec 368b: only a page of the user's company
 
     PancakeId::create($data);
 
@@ -101,6 +94,7 @@ class PancakePageIdMappingController extends Controller
 public function update(Request $request, $id)
 {
     $mapping = PancakeId::findOrFail($id);
+    \App\Support\Company::ensurePage($mapping->pancake_page_name); // spec 368b: another company's mapping is 404
     $pageNames = $this->getPageNames();
 
     $rules = [
@@ -118,6 +112,7 @@ public function update(Request $request, $id)
 
     $data['pancake_page_id'] = trim($data['pancake_page_id']);
     $data['pancake_page_name'] = trim($data['pancake_page_name']);
+    \App\Support\Company::ensurePage($data['pancake_page_name']);
 
     $mapping->update($data);
 
@@ -147,7 +142,9 @@ public function update(Request $request, $id)
 
     public function destroy($id)
     {
-        PancakeId::findOrFail($id)->delete();
+        $mapping = PancakeId::findOrFail($id);
+        \App\Support\Company::ensurePage($mapping->pancake_page_name); // spec 368b: another company's mapping is 404
+        $mapping->delete();
 
         return redirect()
             ->to('/pancake/page-id-mapping')
@@ -160,7 +157,8 @@ public function update(Request $request, $id)
             Schema::hasTable('ads_manager_reports') &&
             Schema::hasColumn('ads_manager_reports', 'page_name')
         ) {
-            return DB::table('ads_manager_reports')
+            // Spec 368b: the signed-in user's company's pages only.
+            return \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
                 ->whereNotNull('page_name')
                 ->whereRaw("TRIM(page_name) <> ''")
                 ->distinct()

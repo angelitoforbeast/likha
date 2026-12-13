@@ -7,6 +7,7 @@ use App\Models\AdsManagerReport;
 use App\Models\MacroOutput;
 use App\Services\Chatbot\AdGroups;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -186,8 +187,9 @@ class CPPController extends Controller
         $adBased = $withGroups ? $this->adBasedPages($normalize) : [];
         $orderAdCol = $adBased && Schema::hasColumn('macro_output', 'botcake_ad_id');
 
-        // 1) ADS (filtered)
-        $adsRows = AdsManagerReport::query()
+        // 1) ADS (filtered). Spec 368b: the spend and the orders of the signed-in company's pages only (also the
+        //    snapshot saved from this matrix).
+        $adsRows = Company::scope(AdsManagerReport::query(), 'page_name')
             ->whereBetween('day', [$start, $end])
             ->select(array_merge(['day', 'page_name', 'amount_spent_php', 'messaging_conversations_started', 'impressions'], $adBased ? ['ad_id', 'ad_set_id', 'campaign_id'] : []))
             ->get();
@@ -205,24 +207,24 @@ class CPPController extends Controller
 
         if ($tsCol) {
             $q = $driver === 'pgsql' ? '"' : '`';
-            $orderRows = MacroOutput::query()
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("{$q}ts_date{$q} AS ts_date, {$q}PAGE{$q}, {$q}ITEM_NAME{$q}, {$q}COD{$q}, {$q}STATUS{$q}" . ($orderAdCol ? ", {$q}botcake_ad_id{$q}" : '') . ($withFreshness ? ", {$q}TIMESTAMP{$q}" : ''))
                 ->whereBetween('ts_date', [$start, $end])
                 ->get()
                 ->each(function ($row) { $row->ts_date = substr((string) $row->ts_date, 0, 10); });
         } elseif ($driver === 'mysql') {
-            $orderRows = MacroOutput::query()
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) AS ts_date, `PAGE`, `ITEM_NAME`, `COD`, `STATUS`" . ($orderAdCol ? ', `botcake_ad_id`' : '') . ($withFreshness ? ', `TIMESTAMP`' : ''))
                 ->whereRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) BETWEEN ? AND ?", [$start, $end])
                 ->get();
         } elseif ($driver === 'pgsql') {
-            $orderRows = MacroOutput::query()
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date AS ts_date, \"PAGE\", \"ITEM_NAME\", \"COD\", \"STATUS\"" . ($orderAdCol ? ', "botcake_ad_id"' : '') . ($withFreshness ? ', "TIMESTAMP"' : ''))
                 ->whereRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date BETWEEN ? AND ?", [$start, $end])
                 ->get();
         } else {
             // Fallback: parse in PHP then filter
-            $orderRows = MacroOutput::query()
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->select(array_merge(['TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD', 'STATUS'], $orderAdCol ? ['botcake_ad_id'] : []))
                 ->get()
                 ->transform(function ($row) {
@@ -355,7 +357,7 @@ class CPPController extends Controller
 
         $adsAt = [];
         if (Schema::hasColumn('ads_manager_reports', 'updated_at')) {
-            $rows = AdsManagerReport::query()
+            $rows = Company::scope(AdsManagerReport::query(), 'page_name')
                 ->whereBetween('day', [$start, $end])
                 ->select(['day', 'page_name'])
                 ->selectRaw('MAX(updated_at) AS ads_at')
@@ -415,7 +417,7 @@ class CPPController extends Controller
 
         // A run covering a date in the view started on or after that date, so the runs since the view's first day.
         $runs = [];
-        $logs = DB::table('upload_logs')->where('type', \App\Services\MetaAds\Sync::LOG_TYPE)
+        $logs = \App\Support\Company::table('upload_logs')->where('type', \App\Services\MetaAds\Sync::LOG_TYPE) // spec 368c (#7): the company's runs
             ->whereIn('status', ['done', 'partial', 'failed'])->whereNotNull('finished_at')
             ->where('created_at', '>=', $start . ' 00:00:00')
             ->orderByDesc('created_at')->orderByDesc('id')->limit(self::SYNC_RUNS_READ)
@@ -661,7 +663,8 @@ class CPPController extends Controller
         // FILTER: amount_spent > 0 — rows with 0 adspent (organic / non-ad
         // pages) should not dilute the cell totals. Their orders are not
         // attributable to ad spend, so excluding them keeps CPP accurate.
-        $rows = DB::table('cpp_snapshots')
+        // Spec 368b: the snapshots, spend and orders of the signed-in company's pages only.
+        $rows = Company::scope(DB::table('cpp_snapshots'), 'page_name')
             ->whereBetween('snapshot_date', [$start, $end])
             ->whereIn('snapshot_bucket', self::BUCKETS)
             ->where('amount_spent', '>', 0)
@@ -686,7 +689,7 @@ class CPPController extends Controller
             ? "COALESCE(NULLIF(REGEXP_REPLACE(COALESCE((amount_spent_php)::text, ''), '[^0-9\\.\\-]', '', 'g'), '')::numeric, 0)"
             : "CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
 
-        $eodAdspentRows = DB::table('ads_manager_reports')
+        $eodAdspentRows = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->whereBetween(DB::raw('DATE(day)'), [$start, $end])
             ->selectRaw("DATE(day) AS d, SUM($castMoneyAds) AS spent")
             ->groupByRaw('DATE(day)')
@@ -699,7 +702,7 @@ class CPPController extends Controller
 
         // ── 2) Pull ads_manager_reports upload times within range. Used to
         //      compute per (date, bucket) upload-time cutoffs sa 'upload' mode.
-        $uploadRows = DB::table('upload_logs')
+        $uploadRows = \App\Support\Company::table('upload_logs') // spec 368c (#7): the company's uploads
             ->where('type', 'ads_manager_reports')
             ->whereBetween(DB::raw('DATE(created_at)'), [$start, $end])
             ->selectRaw("
@@ -731,7 +734,7 @@ class CPPController extends Controller
         //       pages na WALANG adspent that date are excluded from the CPP
         //       denominator. Without this, organic / non-ad pages dilute CPP
         //       (denominator grows pero numerator stays = artificially low CPP).
-        $adsPagesRows = DB::table('ads_manager_reports')
+        $adsPagesRows = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->whereBetween(DB::raw('DATE(day)'), [$start, $end])
             ->selectRaw("DATE(day) AS d, LOWER(TRIM(COALESCE(page_name,''))) AS pk, SUM($castMoneyAds) AS spent")
             ->groupByRaw("DATE(day), LOWER(TRIM(COALESCE(page_name,'')))")
@@ -767,7 +770,7 @@ class CPPController extends Controller
 
             // The range on the indexed ts_date (the same date as the TIMESTAMP's); the minute still comes from TIMESTAMP.
             $byTs = Schema::hasColumn('macro_output', 'ts_date');
-            $orderRows = DB::table('macro_output')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), $moPageCol ?? 'PAGE')
                 ->selectRaw("$tsDate AS ts_date, $moPageExpr AS pk, $tsMins AS ts_min, COUNT(*) AS n")
                 ->when($byTs, fn ($q) => $q->whereBetween('ts_date', [$start, $end]), fn ($q) => $q->whereRaw("$tsDate BETWEEN ? AND ?", [$start, $end]))
                 ->groupByRaw("$tsDate, $moPageExpr, $tsMins")
@@ -778,7 +781,7 @@ class CPPController extends Controller
             $tsMins = "(EXTRACT(HOUR FROM $tsExpr) * 60 + EXTRACT(MINUTE FROM $tsExpr))";
 
             $byTs = Schema::hasColumn('macro_output', 'ts_date');
-            $orderRows = DB::table('macro_output')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), $moPageCol ?? 'PAGE')
                 ->selectRaw("$tsDate AS ts_date, $moPageExpr AS pk, $tsMins AS ts_min, COUNT(*) AS n")
                 ->when($byTs, fn ($q) => $q->whereBetween('ts_date', [$start, $end]), fn ($q) => $q->whereRaw("$tsDate BETWEEN ? AND ?", [$start, $end]))
                 ->groupByRaw("$tsDate, $moPageExpr, $tsMins")
@@ -1080,7 +1083,7 @@ class CPPController extends Controller
             return response()->json(['ok' => false, 'message' => 'Unknown bucket'], 422);
         }
 
-        $rows = DB::table('cpp_snapshots')
+        $rows = Company::scope(DB::table('cpp_snapshots'), 'page_name')
             ->where('snapshot_date',   $date)
             ->where('snapshot_bucket', $bucket)
             ->orderBy('page_name')

@@ -13,6 +13,7 @@ use App\Services\Chatbot\Inbox;
 use App\Services\Chatbot\InboxFilters;
 use App\Services\Chatbot\InboxTooSlow;
 use App\Services\PageSettings;
+use App\Support\Company;
 use App\Support\NavAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,6 +25,8 @@ use Illuminate\Support\Facades\Log;
  * /chatbot/inbox: ang inbox na parang Pancake. Basa: access gaya ng /chatblast (NavAccess; 403 sa iba). Manual na
  * sagot at pag-pause ng bot: ang CEO at ang mga role sa chatbot.reply_roles (app_settings), sa loob lang ng 24 oras ng
  * Messenger. Ang pagpili ng mga role ay CEO lang. Walang token o key na ibinabalik.
+ *
+ * Spec 368b: only the pages of the user's company are listed; any call on another company's page answers 404 (target()).
  */
 class ChatbotInboxController extends Controller
 {
@@ -79,6 +82,7 @@ class ChatbotInboxController extends Controller
         $psid = $this->str($request, 'psid', 30);
         $page = $this->page($pageId);
         abort_if($page === null || ($needPsid && !ctype_digit($psid)), response()->json(['error' => 'Pick a page and a customer.'], 422));
+        Company::ensurePage($page); // spec 368b: another company's page is not found
 
         return [$pageId, $page, $psid];
     }
@@ -86,7 +90,8 @@ class ChatbotInboxController extends Controller
     public function index()
     {
         $this->checkAccess();
-        $pages = array_flip(BotcakeChat::pageMap());
+        // Spec 368b: the pages of the user's company only (every page with one company).
+        $pages = array_filter(array_flip(BotcakeChat::pageMap()), fn ($id, $name) => Company::ofPage((string) $name) === Company::current(), ARRAY_FILTER_USE_BOTH);
         ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
         $roles = $this->role() === 'CEO' ? DB::table('employee_profiles')->whereNotNull('role')->distinct()->orderBy('role')->pluck('role')
             ->map(fn ($r) => preg_replace('/\s+/u', ' ', trim((string) $r)))->filter()->unique()->values()->all() : [];

@@ -60,7 +60,8 @@ class Compare
 
         // Ang mga upload row ng account: ang ad na nasa API, o ang ad na naka-tala sa account na ito (ad_campaign_creatives).
         $adIds = array_values(array_unique(array_map(fn ($r) => $r['ad_id'], $apiRows)));
-        $q = DB::table('ads_manager_reports')->whereBetween('day', [$from, $to])
+        // Spec 368b: the current company's report rows only.
+        $q = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')->whereBetween('day', [$from, $to])
             ->where(function ($w) use ($adIds, $id) {
                 $w->whereIn('ad_id', DB::table('ad_campaign_creatives')->where('account_id', $id)->whereNotNull('ad_id')->select('ad_id'));
                 foreach (array_chunk($adIds, 500) as $chunk) $w->orWhereIn('ad_id', $chunk);

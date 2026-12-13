@@ -19,6 +19,7 @@ use App\Services\Chatbot\FlowGraph;
 use App\Services\Chatbot\ChatbotSheet;
 use App\Services\Chatbot\TestHistory;
 use App\Services\PageSettings;
+use App\Support\Company;
 use App\Support\NavAccess;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -28,6 +29,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Ang mga tab ng /chatbot: Replies (ang talaan ng padala), Test (ang flow para sa test customer, walang Botcake o
  * sheet), at ang customer fields (CEO lang ang nagbabago). Access gaya ng /chatblast (403 sa iba).
+ *
+ * Spec 368b: the lists and pickers show the user's company's pages only; a reply, a test run or a customer field of
+ * another company's page is not found (404).
  */
 class ChatbotTabsController extends Controller
 {
@@ -57,7 +61,7 @@ class ChatbotTabsController extends Controller
     /** Ang mga page na may Botcake ID (pangalan => ID), ayon sa pangalan. */
     private function pages(): array
     {
-        $pages = array_flip(BotcakeChat::pageMap());
+        $pages = array_filter(array_flip(BotcakeChat::pageMap()), fn ($id, $name) => Company::ofPage((string) $name) === Company::current(), ARRAY_FILTER_USE_BOTH);
         ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
 
         return $pages;
@@ -89,7 +93,7 @@ class ChatbotTabsController extends Controller
         $before = (int) $this->str($request, 'before', 20);
         if ($this->str($request, 'kind', 20) === 'comments') return $this->comments($date, $day, $pageId, $status, $q, $before);
 
-        $rows = ChatbotReply::where('sent_at', '>=', $day)->where('sent_at', '<', $day->copy()->addDay())
+        $rows = Company::scope(ChatbotReply::query(), 'page_id', null, 'id')->where('sent_at', '>=', $day)->where('sent_at', '<', $day->copy()->addDay())
             // Spec 366: the Replies tab lists our own sends; the rows of other senders show in the Inbox thread.
             ->when(ChatbotReply::hasLife(), fn ($w) => $w->where('sender', 'bot'))
             ->when(ctype_digit($pageId), fn ($w) => $w->where('page_id', (int) $pageId))
@@ -124,7 +128,7 @@ class ChatbotTabsController extends Controller
     private function comments(string $date, Carbon $day, string $pageId, string $status, string $q, int $before)
     {
         if (!\Illuminate\Support\Facades\Schema::hasTable('chatbot_comment_events')) return response()->json(['date' => $date, 'rows' => [], 'next' => null]);
-        $rows = ChatbotCommentEvent::where('received_at', '>=', $day)->where('received_at', '<', $day->copy()->addDay())
+        $rows = Company::scope(ChatbotCommentEvent::query(), 'page_id', null, 'id')->where('received_at', '>=', $day)->where('received_at', '<', $day->copy()->addDay())
             ->when(ctype_digit($pageId), fn ($w) => $w->where('page_id', (int) $pageId))
             ->when(in_array($status, ['sent', 'failed', 'skipped', 'unknown'], true), fn ($w) => $w->where('status', $status))
             ->when($q !== '', function ($w) use ($q) {
@@ -158,6 +162,7 @@ class ChatbotTabsController extends Controller
     {
         $this->checkAccess();
         $r = ChatbotReply::findOrFail($id);
+        if (Company::ofPageId((string) $r->page_id) !== Company::current()) abort(404); // spec 368b
 
         return response()->json([
             'id' => $r->id, 'time' => $r->sent_at?->timezone('Asia/Manila')->format('Y-m-d H:i:s'),
@@ -310,8 +315,13 @@ class ChatbotTabsController extends Controller
     private function testPage(Request $request): array
     {
         $key = $this->settings->pageKey($this->str($request, 'page_name'));
-        foreach ($this->pages() as $name => $id) {
-            if ($this->settings->pageKey((string) $name) === $key && ctype_digit((string) $id)) return [(string) $name, (string) $id];
+        $all = array_flip(BotcakeChat::pageMap()); // as pages() (same order), every company
+        ksort($all, SORT_NATURAL | SORT_FLAG_CASE);
+        foreach ($all as $name => $id) {
+            if ($this->settings->pageKey((string) $name) !== $key || !ctype_digit((string) $id)) continue;
+            Company::ensurePage((string) $name); // spec 368b: another company's page is not found
+
+            return [(string) $name, (string) $id];
         }
 
         return [null, null];
@@ -365,6 +375,7 @@ class ChatbotTabsController extends Controller
         $raw = $this->str($request, 'key', 100);
         $key = ChatbotVars::norm($raw);
         if (!ctype_digit($pageId) || !ctype_digit($psid)) return response()->json(['error' => 'Unknown customer.'], 422);
+        if (Company::ofPageId($pageId) !== Company::current()) abort(404); // spec 368b
         if ($key === '' || str_starts_with($raw, '__')) return response()->json(['error' => 'Use a field name with letters or numbers.'], 422);
 
         $fields = new CustomerFields((int) $pageId, (int) $psid);

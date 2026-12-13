@@ -15,6 +15,8 @@ use Illuminate\Console\Command;
  */
 class BackfillBotcakePsidWaiting extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368d: --company; that company's PSID sheet settings
+
     protected $signature   = 'botcake:psid-backfill {--apply : Isulat sa botcake_psids at sa sheet}';
     protected $description = 'Record old "not existing" Botcake PSID sheet rows as waiting and old "imported" rows as matched, then match once';
 

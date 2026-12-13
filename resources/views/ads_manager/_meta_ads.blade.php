@@ -288,7 +288,7 @@
                 <td class="p-1">{{ $l->type === 'ads_manager_api' ? strtoupper($l->status) . ' · +' . $l->inserted . ' / ~' . $l->updated . ' / skip ' . $l->skipped : '' }}</td>
                 @php
                   // One line per account; runs before spec 288 joined them with "; ". More than 3 lines collapse.
-                  $lines = preg_split('/\n|; (?=act_\d+:|No page name)/', (string) $l->error_message, -1, PREG_SPLIT_NO_EMPTY);
+                  $lines = preg_split('/\n|; (?=act_\d+:|No page name|Page not in your page list)/', (string) $l->error_message, -1, PREG_SPLIT_NO_EMPTY);
                 @endphp
                 <td class="p-1 text-red-700" data-log-errors>
                   @foreach (array_slice($lines, 0, 3) as $line)<div>{{ $line }}</div>@endforeach

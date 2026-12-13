@@ -16,6 +16,7 @@ use App\Services\Chatbot\Gateways;
 use App\Services\Chatbot\ReplyLife;
 use App\Services\Chatbot\SendStatus;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -169,10 +170,13 @@ class HandleGatewayEvent implements ShouldQueue
         return is_int($e[$what . '_try'] ?? null) ? $e[$what . '_try'] : 0;
     }
 
-    /** Bilang kada araw (Manila), 3 araw: ang type ng event, 'echo', 'botcake_page', 'duplicate', … */
+    /**
+     * Bilang kada araw (Manila), 3 araw: ang type ng event, 'echo', 'botcake_page', 'duplicate', … Spec 368c #21: per company
+     * (the current one: the page's company inside handle()); the default company keeps today's key.
+     */
     public static function count(string $what): void
     {
-        $key = 'gateway-events:' . now('Asia/Manila')->toDateString() . ':' . $what;
+        $key = 'gateway-events:' . now('Asia/Manila')->toDateString() . ':' . $what . Company::cacheSuffix();
         Cache::add($key, 0, now()->addDays(3));
         Cache::increment($key);
     }
@@ -181,6 +185,23 @@ class HandleGatewayEvent implements ShouldQueue
     {
         $e = $this->event;
         if (isset($e['queued_at'])) ForbeastWatch::ingested((int) $e['queued_at']);
+        // Spec 368c #21: the event is its page's company's work (its Botcake, Meta and AI keys, its counts), whoever queued
+        // it. One company: the page's company is the current one, nothing changes. A page with no company while two or more
+        // companies are active (D9), or whose company is not active here, is only counted.
+        $co = Company::ofPageId((string) ($e['page_id'] ?? ''));
+        if ($co === null || !Company::isActive($co)) {
+            self::count($co !== null ? 'inactive_company' : ((BotcakeChat::pageMap()[(string) ($e['page_id'] ?? '')] ?? null) === null ? 'unknown_page' : 'no_company'));
+            return;
+        }
+        if ($co !== Company::current()) {
+            Company::runAs($co, fn () => $this->work($e, $settings, $guard));
+            return;
+        }
+        $this->work($e, $settings, $guard);
+    }
+
+    private function work(array $e, PageSettings $settings, BotcakeChatGuard $guard): void
+    {
         // Ang totoong oras ng padala (para sa Bot Health): walang takbo ng bot.
         if ($e['kind'] === 'event' && $e['type'] === 'send_status' && isset($e['send'])) {
             $result = app(SendStatus::class)->receive($e);

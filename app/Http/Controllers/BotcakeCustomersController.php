@@ -42,6 +42,7 @@ class BotcakeCustomersController extends Controller
         $this->checkAccess();
 
         $page   = $this->settings->normPage($this->text($request->query('page')));
+        if ($page !== '') \App\Support\Company::ensurePage($page); // spec 368b: another company's page is 404
         $search = trim($this->text($request->query('q')));
         $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : 'all';
         // ad: all / with / without. Ang lumang ?has_ad=1 ay "with" pa rin, para gumana ang naka-save na link.
@@ -88,8 +89,9 @@ class BotcakeCustomersController extends Controller
         $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
         $col  = DB::getDriverName() === 'pgsql' ? '"PAGE"' : '`PAGE`';
 
-        return DB::table('macro_output')->whereIn('botcake_psid', $psids)
-            ->whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($page)])
+        // Spec 368h: the viewer's company's orders, by order id (one company: no clause).
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output')->whereIn('botcake_psid', $psids)
+            ->whereRaw("LOWER($trim($col)) = ?", [$this->settings->pageKey($page)]), 'PAGE')
             ->groupBy('botcake_psid')->selectRaw('botcake_psid, COUNT(*) AS c');
     }
 

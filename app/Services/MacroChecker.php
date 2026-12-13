@@ -1178,7 +1178,9 @@ class MacroChecker
     {
         try {
             // Pati ang lumang anyong 09… ng parehong numero.
-            $q = MacroOutput::query()->where('id', '<>', (int) $row->id)->whereIn('PHONE NUMBER', [$phone, '0' . $phone])
+            // Spec 368b: a duplicate is an order of the same company as the row (368d: the row's stamped company, else its page's).
+            $q = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE', \App\Services\OrderEncode\OrderPages::companyOf((int) ($row->id ?? 0), (string) ($row->PAGE ?? '')))
+                ->where('id', '<>', (int) $row->id)->whereIn('PHONE NUMBER', [$phone, '0' . $phone])
                 ->where(function ($s) { $s->whereNull('STATUS')->orWhere('STATUS', '<>', 'CANNOT PROCEED'); });
             $date = null;
             if (!empty($row->ts_date)) {

@@ -56,6 +56,78 @@ class OwnerPrivateController extends Controller
     }
 
     /**
+     * Spec 368i (I1): what the viewer sees on every part of these screens (orders, day parts, the Delivered / RTS% expand,
+     * ad spend), decided once per request (kept on the request): CompanyView::ALL for the owner (CompanyNoOwner::isOwner,
+     * a CEO of the server's company) while two or more companies are on the server; else the viewer's company (with one
+     * company on the server, that company: the SQL and cache keys of before).
+     */
+    private function view(): string
+    {
+        $r = request();
+        if (!$r->attributes->has(self::VIEW_ATTRIBUTE)) {
+            $r->attributes->set(self::VIEW_ATTRIBUTE, \App\Support\CompanyView::of(\Illuminate\Support\Facades\Auth::user()));
+        }
+
+        return $r->attributes->get(self::VIEW_ATTRIBUTE);
+    }
+
+    private const VIEW_ATTRIBUTE = 'owner_private.company_view';
+
+    /**
+     * Spec 368h: the company whose orders the viewer sees on these screens, or null for every order: one company on the
+     * server (no read, no clause), or the owner (CompanyNoOwner::isOwner, a CEO of the server's company). Another
+     * company's CEO, Marketing or Marketing - OIC, and the server company's non-CEO staff, see their own company's orders.
+     * Spec 368i: from view() (the one rule of the request).
+     */
+    private function orderCompany(): ?string
+    {
+        if (\App\Support\Company::single()) return null;
+
+        return \App\Support\CompanyView::company($this->view());
+    }
+
+    /**
+     * Spec 368i review (M2): the page keys a company's view has its own orders or ad spend on (from its already scoped
+     * reads), as a set: the roster rows (daily_page_primary_item) it keeps.
+     *
+     * @return array<string, true>
+     */
+    private function ownPageKeys(iterable ...$keyLists): array
+    {
+        $own = [];
+        foreach ($keyLists as $keys) {
+            foreach ($keys as $k) {
+                if ((string) $k !== '') $own[(string) $k] = true;
+            }
+        }
+
+        return $own;
+    }
+
+    /**
+     * Spec 368i (I2): the ad rows (ads_manager_reports) of view(): by the row's company (host_scope; NULL = the server's
+     * own), never every page for a company's viewer. The owner, or one company on the server: $query as it is (the SQL
+     * of before).
+     */
+    private function scopeAds($query, string $prefix = '')
+    {
+        return \App\Support\CompanyView::ads($query, $this->view(), $prefix);
+    }
+
+    /**
+     * Spec 368h: keeps the orders (macro_output) of orderCompany() by order id (OrderPages::scope). Null company: $query as
+     * it is (the SQL as before). $pageColumn: the PAGE column as the query names it ("mo.PAGE"), or a closure giving it
+     * (read only when a clause is added, so one company sends no extra column check).
+     */
+    private function scopeOrders($query, string|\Closure $pageColumn)
+    {
+        $co = $this->orderCompany();
+        if ($co === null) return $query;
+
+        return \App\Services\OrderEncode\OrderPages::scope($query, is_string($pageColumn) ? $pageColumn : $pageColumn(), $co);
+    }
+
+    /**
      * Auto-mirror missing (item_name, date) pairs from `cogs` → `cogs_ceo`.
      *
      * Called after Marketing's cogs upsert / cascade. Only inserts rows na wala
@@ -151,7 +223,8 @@ class OwnerPrivateController extends Controller
             $hasScope = Schema::hasColumn('page_item_settings_log', 'scope');
             if ($hasScope) $select[] = 'l.scope';
 
-            $rows = DB::table('page_item_settings_log as l')
+            // Spec 368b: the RTS rows of the company's pages.
+            $rows = \App\Support\Company::scope(DB::table('page_item_settings_log as l'), 'l.page_name')
                 ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->where('l.effective_date', '<=', $date)
@@ -236,7 +309,8 @@ class OwnerPrivateController extends Controller
 
         try {
             $dates = array_values(array_unique(array_merge(array_values($wanted), array_values($wantedCeo))));
-            $rows = DB::table('page_item_settings_log as l')
+            // Spec 368b: the company's rows (its pages' rows and its own COGS rows without a page).
+            $rows = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log as l'), 'l.page_name', \App\Support\Company::current())
                 ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->whereIn('l.effective_date', $dates)
@@ -344,6 +418,8 @@ class OwnerPrivateController extends Controller
             'page' => (string) $request->input('page_name', 'all'),
             'role' => $this->getNormalizedRole(),
         ];
+        // Spec 368i: the viewer's view (the owner: every company) in the key; one company: the key of before.
+        if (!\App\Support\Company::single()) $parts['view'] = $this->view();
         return 'owner_private:data:v' . $this->cacheVersion()
              . ':' . md5(json_encode($parts));
     }
@@ -355,7 +431,7 @@ class OwnerPrivateController extends Controller
         $driver = DB::getDriverName();
         $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
 
-        $pages = DB::table('ads_manager_reports')
+        $pages = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereNotNull('page_name')
             ->selectRaw("$trimFn(page_name) AS page_name")
             ->distinct()
@@ -658,7 +734,7 @@ class OwnerPrivateController extends Controller
         $adsPageLabelExpr = "$trimFn(COALESCE(page_name,''))";
         $adsPageKeyExpr   = "LOWER($adsPageLabelExpr)";
 
-        $adsBase = DB::table('ads_manager_reports');
+        $adsBase = $this->scopeAds(DB::table('ads_manager_reports')); // spec 368i: the viewer's ad rows
 
         if ($start && $end) {
             $adsBase->whereRaw('DATE(day) BETWEEN ? AND ?', [$start, $end]);
@@ -704,7 +780,7 @@ class OwnerPrivateController extends Controller
             }
         }
 
-        $mo = DB::table('macro_output as mo');
+        $mo = $this->scopeOrders(DB::table('macro_output as mo'), $moPageCol); // spec 368h: the viewer's company's orders, by order id
 
         if ($start && $end) {
             $mo->whereRaw("$dateExpr BETWEEN ? AND ?", [$start, $end]);
@@ -768,6 +844,8 @@ class OwnerPrivateController extends Controller
         }
 
         $dateWhere = !empty($dateFilterParts) ? 'WHERE ' . implode(' AND ', $dateFilterParts) . $pageFilterSql : ($pageFilterSql ? 'WHERE 1=1' . $pageFilterSql : '');
+        // Spec 368h: _jnt_agg keeps the J&T rows of every order's waybill in the range, with no company clause: it is only
+        // joined from $mo (the viewer's company's orders), and macro_output_pages is not read inside CREATE ... SELECT.
 
         if ($driver === 'mysql') {
             DB::statement("DROP TEMPORARY TABLE IF EXISTS _jnt_agg");
@@ -831,7 +909,7 @@ class OwnerPrivateController extends Controller
         // Profit aggregations downstream use $findUnitCost transparently.
         $cogsTable = ($this->isCEO() && Schema::hasTable('cogs_ceo')) ? 'cogs_ceo' : 'cogs';
 
-        $cogsAll = DB::table($cogsTable)
+        $cogsAll = \App\Support\Company::table($cogsTable) // spec 368i review (M3): the company's costs, as itemSummary and daily
             ->selectRaw("
                 LOWER(REPLACE(REPLACE(REPLACE($trimFn(COALESCE(" . $quote($cogsItemColName) . ",'')),' ',''),'-',''),'_','')) AS item_key,
                 DATE(" . $quote($cogsDateColName) . ") AS eff_date,
@@ -1692,9 +1770,12 @@ class OwnerPrivateController extends Controller
         // Cache 10 minuto kada (pages, range), kasama ang version ng /owner/private: bagong upload = bagong bilang.
         $pages = array_values(array_unique($v['pages']));
         sort($pages, SORT_STRING);
-        $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . ':'
+        // Spec 368b: AdDeliveryStatus keeps the company's pages, so the cache is per company too. Spec 368i: per view (the
+        // owner: every company's orders, its own key; one company: the key of before).
+        $view = $this->view();
+        $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . \App\Support\CompanyView::cacheSuffix($view) . ':'
              . md5(json_encode([$pages, $v['start_date'], $v['end_date']]));
-        $byPage = Cache::remember($key, 600, fn () => $status->forPages($pages, $v['start_date'], $v['end_date']));
+        $byPage = Cache::remember($key, 600, fn () => $status->forPages($pages, $v['start_date'], $v['end_date'], $view));
 
         return response()->json([
             'ok'      => true,
@@ -1884,10 +1965,12 @@ class OwnerPrivateController extends Controller
         if ($bypassCache) {
             foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
         }
-        $summaryDays = app(SummaryDays::class);
+        // Spec 368i (I1): the day parts of the viewer's view (the owner: every company), kept per view.
+        $view = $this->view();
+        $summaryDays = new SummaryDays($view);
         if ($async) {
             // One computation per range at a time: when the warm (or another open) is on it, just report.
-            $lock = SummaryDays::lock($rangeLabel);
+            $lock = SummaryDays::lock($rangeLabel, $view);
             $mine = $lock->get();
             try {
                 $loaded = $summaryDays->load($need, $mine ? (float) config('owner_private.inline_seconds', 5) : 0.0);
@@ -1901,7 +1984,7 @@ class OwnerPrivateController extends Controller
         // A day was missing, or is older than fresh_minutes (served now): the warm takes the range. A missing day read
         // above asks too, so a J&T or projection read that failed there is done by the next run. Asked only after the
         // reads, so the warm does not repeat the ones in progress. A complete, fresh open asks for nothing.
-        if ($loaded['cold'] || $loaded['stale']) SummaryDays::want($rangeLabel, $need);
+        if ($loaded['cold'] || $loaded['stale']) SummaryDays::want($rangeLabel, $need, $view);
         if ($async && $loaded['missing']) {
             return response()->json([
                 'status'     => 'calculating',
@@ -1982,6 +2065,18 @@ class OwnerPrivateController extends Controller
                 $adsByDate[(string)$pk][(string)$d] = (float)$spent;
             }
         }
+        // Spec 368i review (M2): daily_page_primary_item is one roster of every company's orders. A company's view keeps a
+        // roster row only when its own orders or ads (the day parts above, already scoped) have that page in the range,
+        // and counts 0 where it has no live row, never the stored count. The owner (ALL) and one company: as before.
+        $companyView = $this->orderCompany() !== null;
+        if ($companyView) {
+            $own = $this->ownPageKeys(array_map(fn ($r) => (string) $r->page_key, $statRows), array_keys($adsByDate));
+            $anchorByPage        = array_intersect_key($anchorByPage, $own);
+            $primaryByPage       = $anchorByPage;
+            $rangeByPage         = array_intersect_key($rangeByPage, $own);
+            $distinctItemsByPage = array_intersect_key($distinctItemsByPage, $own);
+        }
+
         // adsMap[page_key] = total adspent (used only in single-date back-compat paths below).
         $adsMap = [];
         foreach ($adsByDate as $pk => $byD) {
@@ -2028,7 +2123,7 @@ class OwnerPrivateController extends Controller
                 // Orders = live count sa macro_output, kasabay ng proceed (same page, item, date),
                 // para proceed ≤ orders lagi. Ang naka-store na primary_orders ay snapshot lang
                 // ng huling recompute — fallback lang kapag walang live row.
-                $dayOrders = $stat ? (int)$stat->orders : (int)$slice['orders'];
+                $dayOrders = $stat ? (int)$stat->orders : ($companyView ? 0 : (int)$slice['orders']);
                 $totalOrders += $dayOrders;
 
                 if ($stat) {
@@ -2717,7 +2812,7 @@ class OwnerPrivateController extends Controller
                 if ($pdAnchorMatch) {
                     // Live count (kasabay ng proceed); naka-store na count kapag walang live row.
                     $pdStat       = $statByKeyDate[$pdStatKey][$partialDate] ?? null;
-                    $pdOrders     = $pdStat ? (int) $pdStat->orders : (int) ($pdSlice['orders'] ?? 0);
+                    $pdOrders     = $pdStat ? (int) $pdStat->orders : ($companyView ? 0 : (int) ($pdSlice['orders'] ?? 0));
                     $pdAdspent    = (float) ($adsByDate[$pk][$partialDate] ?? 0);
                     $pdModeCod    = (float) ($pdSlice['mode_cod'] ?? 0);
 
@@ -3337,7 +3432,7 @@ class OwnerPrivateController extends Controller
             if (($validated['source'] ?? null) === 'mira_rts' && Schema::hasColumn('page_item_settings_log', 'source')) {
                 $logRow['source'] = 'mira_rts';
             }
-            DB::table('page_item_settings_log')->insert($logRow);
+            DB::table('page_item_settings_log')->insert($logRow + \App\Services\ItemSettingsLog::hostColumns()); // spec 368c (#12)
         } catch (\Throwable $e) {
             \Log::error('saveItemSetting audit log failed: ' . $e->getMessage());
         }
@@ -3489,8 +3584,10 @@ class OwnerPrivateController extends Controller
         $changedOnly = $request->boolean('changed_only', false);
 
         $hasScopeCol = Schema::hasColumn('page_item_settings_log', 'scope');
+        // Spec 368b: the company's rows (its pages' rows and its own COGS rows without a page).
+        $co = \App\Support\Company::current();
 
-        $query = DB::table('page_item_settings_log as l')
+        $query = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log as l'), 'l.page_name', $co)
             ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
             ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
             ->select([
@@ -3541,10 +3638,12 @@ class OwnerPrivateController extends Controller
 
         $rows = $query->paginate(50)->appends($request->query());
 
-        $allUsers = DB::table('page_item_settings_log')
+        $allUsers = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co)
             ->whereNotNull('user_email')->distinct()->orderBy('user_email')->pluck('user_email');
-        $allPages = DB::table('page_item_settings_log')
-            ->whereNotNull('page_name')->where('page_name', '<>', '')->distinct()->orderBy('page_name')->pluck('page_name');
+        $allPages = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co)
+            ->whereNotNull('page_name')->where('page_name', '<>', '')
+            ->when($co !== \App\Support\Company::default(), fn ($q) => $q->where('page_name', '<>', \App\Services\ItemSettingsLog::noPage($co)))
+            ->distinct()->orderBy('page_name')->pluck('page_name');
 
         return view('owner.edit_logs', [
             'rows'         => $rows,
@@ -3644,7 +3743,8 @@ class OwnerPrivateController extends Controller
             return $this->renderBreakdownMatrix($startDate, $endDate, $itemsFilter);
         }
 
-        // Single-page view: best-effort label lookup for <title>
+        // Single-page view: best-effort label lookup for <title>. Spec 368b: another company's page is 404.
+        \App\Support\Company::ensurePage($pageKey);
         $pageLabel = $pageKey;
         $row = DB::table('daily_page_primary_item')
             ->where('page_key', $pageKey)
@@ -3903,7 +4003,7 @@ class OwnerPrivateController extends Controller
         $moPageKey    = "LOWER($trimFn(COALESCE({$moPageCol},'')))";
         $moItemTrim   = "$trimFn(COALESCE({$moItemCol},''))";
 
-        $proceedRows = DB::table('macro_output')
+        $proceedRows = $this->scopeOrders(DB::table('macro_output'), str_replace('`', '', $moPageCol))
             ->whereRaw("$moDateExpr BETWEEN ? AND ?", [$startDate, $endDate])
             ->whereRaw("$moPageKey != ''")
             ->selectRaw("
@@ -3935,7 +4035,7 @@ class OwnerPrivateController extends Controller
         }
 
         // 2) Ads per (page_key, date)
-        $adsRows = DB::table('ads_manager_reports')
+        $adsRows = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereRaw('DATE(day) BETWEEN ? AND ?', [$startDate, $endDate])
             ->selectRaw("
                 DATE(day) AS d,
@@ -3964,11 +4064,17 @@ class OwnerPrivateController extends Controller
             abort(422, "Missing fee_settings for {$refDate} (host: {$host}): " . implode(', ', $missing) . ". Configure at /jnt/fee-settings.");
         }
 
+        // Spec 368i review (M2): a company's view keeps the roster rows of the pages its own orders or ads have in the
+        // range, and counts 0 where it has no live row (never the stored count of every company). Owner / one company: as before.
+        $companyView = $this->orderCompany() !== null;
+        $own = $companyView ? $this->ownPageKeys(array_keys($ordersMap), array_keys($adsMap)) : [];
+
         // Group by page
         $pages = []; // page_key => [label, matrix[date] => row, anchor_item_key, distinct_items set]
         foreach ($rows as $r) {
             $pk = (string)$r->page_key;
             if (isset($excludedSet[$pk])) continue;
+            if ($companyView && !isset($own[$pk])) continue;
             if (!isset($pages[$pk])) {
                 $pages[$pk] = [
                     'page_key'       => $pk,
@@ -3999,7 +4105,7 @@ class OwnerPrivateController extends Controller
             // Look up proceed by canonical key (matches alias-aware $proceedMap above).
             $proceedHere = (int) ($proceedMap[$pk][$cellDate][$ik] ?? 0);
             // Live orders ng main item (fallback: naka-store na snapshot kapag walang live row).
-            $ordersHere  = (int) ($ordersMap[$pk][$cellDate][$ik] ?? $r->primary_orders);
+            $ordersHere  = (int) ($ordersMap[$pk][$cellDate][$ik] ?? ($companyView ? 0 : $r->primary_orders));
             $adsHere     = (float) ($adsMap[$pk][$cellDate] ?? 0.0);
             $profitPct   = null;
             if ($cogsForProfit !== null
@@ -4396,7 +4502,7 @@ class OwnerPrivateController extends Controller
         // Adspent per date — ads_manager_reports by page_name.
         $adsByDate = [];
         $castSpend = $castMoney('amount_spent_php');
-        $adsRows = DB::table('ads_manager_reports')
+        $adsRows = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereRaw("LOWER($trimFn(COALESCE(page_name,''))) = ?", [$pageNameNorm])
             ->whereRaw('DATE(day) BETWEEN ? AND ?', [$startDate, $endDate])
             ->selectRaw("DATE(day) AS d, SUM($castSpend) AS spent")
@@ -4441,7 +4547,7 @@ class OwnerPrivateController extends Controller
         $moStatusNrm = "LOWER(REPLACE(REPLACE($trimFn(mo.".$quote($moStatusCol)."),' ',''),'_',''))";
 
         $proceedByDateItem = []; // [date][canonKey] = ['orders'=>int, 'proceed'=>int]
-        $statRows = DB::table('macro_output as mo')
+        $statRows = $this->scopeOrders(DB::table('macro_output as mo'), 'mo.' . $moPageCol)
             ->whereRaw("$moPageKey = ?", [$pageNameNorm])
             ->whereRaw("$moDateExpr BETWEEN ? AND ?", [$startDate, $endDate])
             ->selectRaw("
@@ -4462,6 +4568,16 @@ class OwnerPrivateController extends Controller
             $proceedByDateItem[$d2][$canonKey]['proceed'] += (int)$s->proceed;
         }
 
+        // Spec 368i review (M2): a company's view keeps this page's roster rows only when its own orders or ads have the
+        // page in the range; the stored counts (every company's) are not shown to it. Owner / one company: as before.
+        $companyView = $this->orderCompany() !== null;
+        if ($companyView && $proceedByDateItem === [] && $adsByDate === []) {
+            $byDate = [];
+            $anchor = null;
+            $anchorItemKey = null;
+            $anchorCodInt = null;
+        }
+
         // HOLD per (date, canonical item) — AKTWAL na bilang ng ORDERS (hindi units, hindi snapshot).
         // Parehong depinisyon ng HoldService / /jnt/hold: may waybill sa macro_output pero WALA pa
         // sa from_jnts. Current-state ito: bumababa habang napo-proseso ng J&T ang mga order.
@@ -4469,7 +4585,7 @@ class OwnerPrivateController extends Controller
         $holdByDate     = []; // [date] = int             (lahat ng item ng page — nasa tooltip)
         if (Schema::hasColumn('macro_output', 'waybill') && Schema::hasTable('from_jnts')) {
             $moWaybill = 'mo.' . $quote('waybill');
-            $holdRows = DB::table('macro_output as mo')
+            $holdRows = $this->scopeOrders(DB::table('macro_output as mo'), 'mo.' . $moPageCol)
                 ->leftJoin('from_jnts as fj', 'fj.waybill_number', '=', 'mo.waybill')
                 ->whereNull('fj.waybill_number')                              // wala pa sa J&T = HOLD
                 ->whereRaw("NULLIF($trimFn($moWaybill), '') IS NOT NULL")     // may waybill
@@ -4571,12 +4687,12 @@ class OwnerPrivateController extends Controller
                 $stat       = $proceedByDateItem[$d][$ik] ?? null;
                 $dayProceed = $stat ? (int)$stat['proceed'] : 0;
                 // Orders: live count kasabay ng proceed (snapshot fallback kapag walang live row).
-                $dayOrders  = $stat ? (int)$stat['orders'] : (int)$r->primary_orders;
+                $dayOrders  = $stat ? (int)$stat['orders'] : ($companyView ? 0 : (int)$r->primary_orders);
                 $dayAllOrders = 0;
                 foreach ($proceedByDateItem[$d] ?? [] as $ck => $st) {
                     if ($ck !== '') $dayAllOrders += (int)$st['orders'];
                 }
-                if ($dayAllOrders === 0) $dayAllOrders = (int)$r->total_orders_all;
+                if ($dayAllOrders === 0 && !$companyView) $dayAllOrders = (int)$r->total_orders_all;
                 $dayPrice   = $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : null;
                 $dayRts     = $rtsRes['rts'];   // may be null
                 $dayCost    = $ivRes['val'];    // may be null
@@ -4617,7 +4733,7 @@ class OwnerPrivateController extends Controller
                     'total_orders'     => $dayAllOrders,
                     'mode_cod'         => $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : null,
                     'second_item'      => $r->second_item ? (string)$r->second_item : null,
-                    'second_orders'    => $r->second_orders !== null ? (int)$r->second_orders : null,
+                    'second_orders'    => ($r->second_orders !== null && !$companyView) ? (int)$r->second_orders : null,
                     'rts_pct'          => $rtsRes['rts'],
                     'rts_basis'        => $rtsRes['basis'],   // spec 358 tag of the RTS shown (back-filled: its source row's)
                     'rts_eff_date'     => $rtsRes['eff'],
@@ -4742,6 +4858,7 @@ class OwnerPrivateController extends Controller
         ]);
 
         $pageKey = trim((string) $validated['page_key']);
+        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
         $tsDate  = substr((string) $validated['ts_date'], 0, 10);
         $comment = trim((string) ($validated['comment'] ?? ''));
 
@@ -4823,6 +4940,7 @@ class OwnerPrivateController extends Controller
         if ($pageKey === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tsDate)) {
             return response()->json(['ok' => false, 'message' => 'Invalid input'], 422);
         }
+        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
 
         $logs = DB::table('page_day_action_logs')
             ->where('page_key', $pageKey)
@@ -5011,8 +5129,13 @@ class OwnerPrivateController extends Controller
         $cogsDateColName = $pickCol('cogs', ['effective_date','date','valid_from','cogs_date']) ?? 'effective_date';
         $cogsUnitColName = $pickCol('cogs', ['unit_cost','cost','unitprice','unit_price','price']) ?? 'unit_cost';
 
+        // Spec 368h: the PAGE column for scopeOrders() (Q1, Q3, Q6b: the viewer's company's orders, by order id); read only
+        // when a company clause is added. The _jnt_agg_daily temporary table below stays on every order's waybills (no
+        // macro_output_pages read inside CREATE ... SELECT): Q3 joins it from the company's orders only.
+        $orderPageCol = fn () => 'mo.' . ($pickCol('macro_output', ['PAGE','page','page_name','Page','Page_Name']) ?? 'page_name');
+
         // Q1: per-date macro_output counts
-        $orderRows = DB::table('macro_output as mo')
+        $orderRows = $this->scopeOrders(DB::table('macro_output as mo'), $orderPageCol)
             ->whereRaw("$dateExpr BETWEEN ? AND ?", [$start, $end])
             ->selectRaw("$dateExpr AS d,
                 COUNT(*) AS orders,
@@ -5056,7 +5179,7 @@ class OwnerPrivateController extends Controller
             ", [$start, $end]);
             DB::statement("ALTER TABLE _jnt_agg_daily ADD PRIMARY KEY (wb)");
 
-            $shipRows = DB::table('macro_output as mo')
+            $shipRows = $this->scopeOrders(DB::table('macro_output as mo'), $orderPageCol)
                 ->whereRaw("$dateExpr BETWEEN ? AND ?", [$start, $end])
                 ->whereNotNull('mo.' . $wbColName)
                 ->where('mo.' . $wbColName, '!=', '')
@@ -5080,7 +5203,7 @@ class OwnerPrivateController extends Controller
         }
 
         // Q4: per-date adspent + messages
-        $adsRows = DB::table('ads_manager_reports')
+        $adsRows = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereRaw('DATE(day) BETWEEN ? AND ?', [$start, $end])
             ->selectRaw("DATE(day) AS d,
                 COALESCE(SUM(amount_spent_php),0) AS adspent,
@@ -5094,7 +5217,7 @@ class OwnerPrivateController extends Controller
         }
 
         // Q5: per (date, page_key) adspent for slice formula
-        $adsByPageRows = DB::table('ads_manager_reports')
+        $adsByPageRows = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
             ->whereRaw('DATE(day) BETWEEN ? AND ?', [$start, $end])
             ->selectRaw("DATE(day) AS d, LOWER($trimFn(COALESCE(page_name,''))) AS page_key,
                 COALESCE(SUM(amount_spent_php),0) AS adspent")
@@ -5122,7 +5245,7 @@ class OwnerPrivateController extends Controller
         $moPageQ     = 'mo.' . $quote($pageColName);
         $pageKeyExpr = "LOWER($trimFn(COALESCE($moPageQ,'')))";
 
-        $procStatRows = DB::table('macro_output as mo')
+        $procStatRows = $this->scopeOrders(DB::table('macro_output as mo'), $orderPageCol)
             ->whereRaw("$dateExpr BETWEEN ? AND ?", [$start, $end])
             ->selectRaw("$dateExpr AS d,
                 $pageKeyExpr AS page_key,
@@ -5257,6 +5380,14 @@ class OwnerPrivateController extends Controller
 
         // Excluded pages — never participate in profit (matches /owner/private)
         $excludedSet = array_flip(SupplyExcludedPage::excludedSet());
+
+        // Spec 368i review (M2): a company's view keeps the roster rows of the pages its own orders or ads have in the
+        // range. (Each slice below already needs its own proceed count, so this changes no total.) Owner / one company: as before.
+        if ($this->orderCompany() !== null) {
+            $own = $this->ownPageKeys(array_map(fn ($r) => (string) $r->page_key, $procStatRows->all()),
+                ...array_map(fn ($byPage) => array_keys($byPage), array_values($adsByDatePage)));
+            $primaryRows = $primaryRows->filter(fn ($pr) => isset($own[(string) $pr->page_key]))->values();
+        }
 
         // Compute per-date projections from primary rows (slice formula).
         // KEY: use $proceed_orders from macro_output (status='proceed' count),

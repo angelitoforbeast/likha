@@ -38,10 +38,10 @@ class AdsDataHealthAfterUploadTest extends MetaAdsTestCase
         Storage::disk('local')->makeDirectory('uploads/ads_manager_reports');
         $writer = new \OpenSpout\Writer\XLSX\Writer();
         $writer->openToFile(Storage::disk('local')->path($path));
-        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Campaign name',
+        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Page ID', 'Campaign name',
             'Ad set name', 'Amount spent (PHP)', 'Impressions', 'Reach', 'Results', 'Result type', 'Link clicks', '3-second video plays', 'ThruPlays', 'Video plays at 50%']));
         foreach ($rows as [$day, $ad, $account]) {
-            $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([$day, $ad, $account, 'c-' . $ad, 'as-' . $ad, 'Page P1', 'Camp', 'Adset', '25',
+            $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([$day, $ad, $account, 'c-' . $ad, 'as-' . $ad, 'Page P1', 'p1', 'Camp', 'Adset', '25',
                 '1000', '900', '3', 'Messaging conversations started', '10', '', '', '']));
         }
         $writer->close();

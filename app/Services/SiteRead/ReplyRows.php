@@ -74,7 +74,9 @@ final class ReplyRows
         $columns = ['id', 'page_id', 'psid', 'kind', 'status', 'content', 'error', 'sent_at'];
         if (ChatbotReply::hasVia()) $columns[] = 'via';
         if (ChatbotReply::hasRoute()) $columns[] = 'route';
-        $q = DB::table('chatbot_replies')->select($columns)
+        // Spec 368b: the current company's Pages only (none to leave out with one company: no clause). Only here, as with
+        // the sender: the bounds of all rows contain the bounds of ours.
+        $q = \App\Support\Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->select($columns)
             ->whereBetween('id', [(int) $bounds->lo, (int) $bounds->hi])
             ->where('sent_at', '>=', $day)->where('sent_at', '<', $next)
             ->when(ChatbotReply::hasLife(), fn ($w) => $w->where('sender', 'bot'))

@@ -18,6 +18,16 @@ use Illuminate\Support\Facades\Schema;
 
 class JntSupplyController extends Controller
 {
+    /**
+     * Spec 368h: the current company's orders (macro_output) by order id (OrderPages; one company: no clause, the SQL as
+     * before), for the hold, velocity, lifecycle, class and proceed counts. $pageColumn: the PAGE column as the query
+     * names it.
+     */
+    private function orders($query, string $pageColumn = 'PAGE')
+    {
+        return \App\Services\OrderEncode\OrderPages::scope($query, $pageColumn);
+    }
+
     // -----------------------------------------------------------------------
     // Helper: strip quantity prefix from item name
     // "2x SHOE CLEANER" → [2, "SHOE CLEANER"]
@@ -214,7 +224,7 @@ class JntSupplyController extends Controller
             ->subMonth()
             ->toDateString();
 
-        $holdBase = DB::table('macro_output as mo')
+        $holdBase = $this->orders(DB::table('macro_output as mo'), 'mo.PAGE')
             ->leftJoin('from_jnts as fj', 'fj.waybill_number', '=', 'mo.waybill')
             ->whereNull('fj.waybill_number')
             ->whereRaw("NULLIF(TRIM($moWaybill), '') IS NOT NULL")
@@ -239,7 +249,7 @@ class JntSupplyController extends Controller
         }
 
         // -- 2. Velocity ----------------------------------------------------
-        $velQuery = DB::table('macro_output')
+        $velQuery = $this->orders(DB::table('macro_output'))
             ->whereBetween('ts_date', [$velocityFrom, $asOfDate])
             ->selectRaw("$itemCol as item_name, COUNT(*) as order_count")
             ->groupByRaw($itemCol);
@@ -288,7 +298,7 @@ class JntSupplyController extends Controller
         // -- 3c. LAST ORDER DATE per base item (uses macro_output).
         //        Grouped by the same item_name column used for velocity, then
         //        parseItem-reduced to base so qty-variants collapse together.
-        $lastDateRows = DB::table('macro_output')
+        $lastDateRows = $this->orders(DB::table('macro_output'))
             ->selectRaw("$itemCol as item_name, MAX(ts_date) as last_date")
             ->groupByRaw($itemCol)
             ->get();
@@ -306,7 +316,7 @@ class JntSupplyController extends Controller
         $supplySettings = SupplyItemSetting::all()->keyBy('item_name');
 
         // -- 5. First order date (for lifecycle) ----------------------------
-        $firstDateRows = DB::table('macro_output')
+        $firstDateRows = $this->orders(DB::table('macro_output'))
             ->selectRaw("$itemCol as item_name, MIN(ts_date) as first_date")
             ->groupByRaw($itemCol)
             ->get();
@@ -321,7 +331,7 @@ class JntSupplyController extends Controller
         }
 
         // -- 6. Recent window velocity --------------------------------------
-        $recentVelRows = DB::table('macro_output')
+        $recentVelRows = $this->orders(DB::table('macro_output'))
             ->whereBetween('ts_date', [$recentFrom, $asOfDate])
             ->selectRaw("$itemCol as item_name, COUNT(*) as cnt")
             ->groupByRaw($itemCol)
@@ -334,7 +344,7 @@ class JntSupplyController extends Controller
         }
 
         // -- 7. Previous window velocity ------------------------------------
-        $prevVelRows = DB::table('macro_output')
+        $prevVelRows = $this->orders(DB::table('macro_output'))
             ->whereBetween('ts_date', [$prevFrom, $prevTo])
             ->selectRaw("$itemCol as item_name, COUNT(*) as cnt")
             ->groupByRaw($itemCol)
@@ -359,7 +369,7 @@ class JntSupplyController extends Controller
             ->subDays($maxClassWindow - 1)
             ->toDateString();
 
-        $classRows = DB::table('macro_output')
+        $classRows = $this->orders(DB::table('macro_output'))
             ->whereBetween('ts_date', [$classFromDate, $asOfDate])
             ->selectRaw("$itemCol as item_name, ts_date, COUNT(*) as cnt")
             ->groupByRaw("$itemCol, ts_date")
@@ -477,7 +487,7 @@ class JntSupplyController extends Controller
 
         // Pull raw (date, page_key, raw item name, proceed_count) — strip qty prefix in PHP
         // so the item_key matches $baseKey = $normItem(parseItem(...)[1]) used upstream.
-        $proceedRows = DB::table('macro_output as mo')
+        $proceedRows = $this->orders(DB::table('macro_output as mo'), 'mo.' . $moPageCol)
             ->whereRaw("$po_dateExpr BETWEEN ? AND ?", [$profitFrom, $asOfDate])
             ->whereRaw("$po_pageTrim != ''")
             ->selectRaw("
@@ -1437,14 +1447,16 @@ class JntSupplyController extends Controller
     {
         $this->ensureCeo();
 
-        $excluded = SupplyExcludedPage::orderBy('page_name')->get();
+        // Spec 368b: the user's company's pages only (supply_excluded_pages has no company column: by page; one company: no clause).
+        $co = \App\Support\Company::current();
+        $excluded = \App\Support\Company::scope(SupplyExcludedPage::query(), 'page_name', $co)->orderBy('page_name')->get();
 
         $driver  = DB::getDriverName();
         $pageCol = $driver === 'pgsql' ? '"PAGE"' : '`PAGE`';
 
         // Distinct pages from macro_output for the picker (recent 120 days)
         $since = Carbon::now('Asia/Manila')->subDays(120)->toDateString();
-        $pages = DB::table('macro_output')
+        $pages = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE', $co)
             ->where('ts_date', '>=', $since)
             ->selectRaw(($driver === 'pgsql'
                 ? "BTRIM(COALESCE({$pageCol}::text,'')) as page_name"
@@ -1470,6 +1482,8 @@ class JntSupplyController extends Controller
             'reason'    => 'nullable|string|max:255',
         ]);
 
+        \App\Support\Company::ensurePage(trim($validated['page_name'])); // spec 368b: another company's page is 404
+
         $row = SupplyExcludedPage::updateOrCreate(
             ['page_name' => trim($validated['page_name'])],
             ['reason'    => $validated['reason'] ?? null]
@@ -1483,6 +1497,7 @@ class JntSupplyController extends Controller
         $this->ensureCeo();
 
         $row = SupplyExcludedPage::findOrFail($id);
+        \App\Support\Company::ensurePage((string) $row->page_name); // spec 368b: another company's row is 404
         $row->delete();
 
         return response()->json(['success' => true]);

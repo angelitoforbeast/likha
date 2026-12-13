@@ -79,7 +79,8 @@ class LoadStagingV2 implements ShouldQueue
             // LOAD DATA LOCAL INFILE — single fast bulk operation.
             // Wrapped in DB::transaction with 5 attempts as safety net for the rare case
             // ng deadlock sa consolidator (kung umuubra siya kahit single loader).
-            $this->loadCsv($csvPath);
+            // Spec 368c amendment 1: the rows carry the company of the run's uploader (the default company: NULL, as today).
+            $this->loadCsv($csvPath, \App\Support\Company::hostValue($run && $run->user_id ? \App\Support\Company::ofUser((int) $run->user_id) : \App\Support\Company::default()));
 
             // Get actual row count na na-load (truth from DB, not parser estimate)
             $rowsLoaded = DB::table('from_jnts_2_staging')
@@ -142,8 +143,11 @@ class LoadStagingV2 implements ShouldQueue
      * (already set as part of this refactor). Server-side `local_infile=1` MySQL
      * variable din kailangan — verify sa: SHOW GLOBAL VARIABLES LIKE 'local_infile';
      */
-    private function loadCsv(string $csvPath): void
+    private function loadCsv(string $csvPath, ?string $hostScope = null): void
     {
+        // Spec 368c amendment 1: another company's upload stamps its rows (a slug: [a-z0-9_-] only); none for the default.
+        $hostSet = $hostScope === null ? '' : ",\n                host_scope          = '" . preg_replace('/[^a-z0-9_-]/', '', $hostScope) . "'";
+
         // Path is constructed server-side from upload_log_id (not user input),
         // pero ginagamit pa rin natin yung addslashes for defense in depth.
         $escapedPath = addslashes($csvPath);
@@ -179,7 +183,7 @@ class LoadStagingV2 implements ShouldQueue
                 barangay            = NULLIF(@barangay, ''),
                 total_shipping_cost = NULLIF(@total_shipping_cost, ''),
                 rts_reason          = NULLIF(@rts_reason, ''),
-                parsed_at           = NULLIF(@parsed_at, '')
+                parsed_at           = NULLIF(@parsed_at, ''){$hostSet}
         ";
 
         // 5 attempts on deadlock — Laravel retries automatically on serialization failure.

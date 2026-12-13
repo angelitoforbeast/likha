@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Schema;
  */
 class OrderEncodeForbeastResume extends Command
 {
+    use \App\Console\Concerns\RunsForCompany; // spec 368b: --company; probes that company's paused sends only
+
     protected $signature = 'order-encode:forbeast-resume';
     protected $description = 'Probe the gateways whose order sends to Forbeast are paused, and resume them when the site key works again (spec 211)';
 

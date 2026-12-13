@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Services\OwnerPrivate\SummaryDays;
+use App\Support\Company;
+use App\Support\CompanyOwnTags;
+use Illuminate\Console\Command;
+
+/**
+ * Spec 368c D6: writes the company's `company.<slug>.active` row. The change is logged (COMPANY_ACTIVE_SET). The
+ * server's own company (APP_COMPANY) is always active and cannot be deactivated.
+ *
+ * Spec 368d item 3: once a second company is active, a page with no company row belongs to no company (D9). So a company
+ * is not activated while any page or user of the server's own company has no company row: the command lists them
+ * (CompanyOwnTags::SHOW of each, with the counts) and says to run `company:tag-own` first. Spec 368e item 1: also while
+ * any order of the server's company has no macro_output_pages row (the count is shown). Review 2 of 368e: also while an order page
+ * name (a channel such as FF, or a retired page) has no company row (the reports that read orders by page name).
+ *
+ * Spec 368g G3: also while any page name (PAGE) is used by orders of the activating company and by orders of another
+ * company (CompanyOwnTags::sharedOrderPages, a bounded walk by order id): the reports count orders by order id, but other
+ * tables (ads, Botcake chats, RTS) still key on page name, so the names are listed with the order count per company and
+ * the owner decides.
+ */
+class CompanyActivate extends Command
+{
+    protected $signature = 'company:activate {company : The company slug}';
+
+    protected $description = 'Make a company active on this server: its schedule runs, its background work runs and its users can sign in (spec 368c D6). Run company:tag-own first (spec 368d)';
+
+    public function handle(): int
+    {
+        $co = mb_strtolower(trim((string) $this->argument('company')));
+        Company::flush();
+        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($missing = CompanyOwnTags::missing()) !== null) {
+            $this->refuse($co, $missing);
+
+            return self::FAILURE;
+        }
+        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($shared = CompanyOwnTags::sharedOrderPages($co)) !== []) {
+            $this->refuseShared($co, $shared);
+
+            return self::FAILURE;
+        }
+        $was = Company::valid($co) && Company::isActive($co);
+        $refused = Company::setActive($co, true);
+        if ($refused !== null) {
+            $this->error($refused);
+
+            return self::FAILURE;
+        }
+        if (!$was && Company::isActive($co)) {
+            // Spec 368i review (Q6): the /owner/private day entries kept with one company hold every order under the server
+            // company's key; with a second company that key is the server company's own view. A new generation for every
+            // part, so no entry kept before is served again (each day is read again on its next open or warm).
+            SummaryDays::touchAll(SummaryDays::PARTS);
+            $this->line('The /owner/private day entries were renewed (read again on the next open or warm).');
+        }
+        $this->info($co . (Company::isActive($co) ? ' is active' : ' is inactive') . ' on this server. Active: ' . implode(', ', Company::active()) . '.');
+        if (!config('company.rows')) {
+            $this->warn('APP_COMPANY_ROWS is off: this server serves only ' . Company::default() . ' until it is turned on.');
+        }
+
+        return self::SUCCESS;
+    }
+
+    /** @param array{pages: list<string>, users: array<int, string>, page_count: int, user_count: int, order_count: int, order_pages: list<string>, order_page_count: int} $missing */
+    private function refuse(string $co, array $missing): void
+    {
+        $own = Company::default();
+        $this->error("{$co} was not activated: {$missing['page_count']} page(s) and {$missing['user_count']} user(s) of {$own} have no company row."
+            . ($missing['order_count'] > 0 ? " {$missing['order_count']} order(s) of {$own} have no company row (macro_output_pages)." : '')
+            . ($missing['order_page_count'] > 0 ? " {$missing['order_page_count']} order page name(s) of {$own} have no company row." : '')
+            . " With a second company active they would belong to no company.");
+        if ($missing['pages'] !== []) {
+            $this->line('Pages' . ($missing['page_count'] > count($missing['pages']) ? ' (first ' . count($missing['pages']) . ')' : '') . ':');
+            foreach ($missing['pages'] as $page) $this->line('  ' . $page);
+        }
+        if ($missing['users'] !== []) {
+            $this->line('Users' . ($missing['user_count'] > count($missing['users']) ? ' (first ' . count($missing['users']) . ')' : '') . ':');
+            foreach ($missing['users'] as $id => $email) $this->line("  #{$id} {$email}");
+        }
+        if ($missing['order_pages'] !== []) {
+            $this->line('Order page names' . ($missing['order_page_count'] > count($missing['order_pages']) ? ' (first ' . count($missing['order_pages']) . ')' : '') . ':');
+            foreach ($missing['order_pages'] as $page) $this->line('  ' . $page);
+        }
+        $this->line("Run php artisan company:tag-own first (--dry-run lists them without writing), then php artisan company:activate {$co} again.");
+    }
+
+    /**
+     * Spec 368g G3: the page names both companies' orders use, at most CompanyOwnTags::SHOW, each with its order count per
+     * company.
+     *
+     * @param array<string, array{name: string, counts: array<string, int>}> $shared
+     */
+    private function refuseShared(string $co, array $shared): void
+    {
+        $this->error("{$co} was not activated: " . count($shared) . " page name(s) are used by orders of {$co} and of another company."
+            . ' Orders are counted per company by order id, but ads, Botcake chats and RTS still key on page name, so these would mix.');
+        $this->line('Page names' . (count($shared) > CompanyOwnTags::SHOW ? ' (first ' . CompanyOwnTags::SHOW . ')' : '') . ', orders per company:');
+        foreach (array_slice($shared, 0, CompanyOwnTags::SHOW) as $entry) {
+            $parts = [];
+            foreach ($entry['counts'] as $c => $n) $parts[] = "{$c} {$n}";
+            $this->line('  ' . $entry['name'] . ': ' . implode(', ', $parts));
+        }
+        $this->line("Decide per name (rename one company's orders, or keep the name with one company), then run php artisan company:activate {$co} again.");
+    }
+}

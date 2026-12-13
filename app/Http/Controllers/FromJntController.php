@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\FromJnt;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -168,7 +169,7 @@ class FromJntController extends Controller
     // Spec 350: start at the first id inside the window instead of id 1 (MySQL walked PRIMARY up to the window first).
     $idRange = $this->statusSummaryIdRange($windowStart, $windowEnd);
 
-    if ($idRange !== null) DB::table('from_jnts')
+    if ($idRange !== null) \App\Support\Company::scopeHost(DB::table('from_jnts'))
         ->whereNotNull('status_logs')
         ->whereBetween('submission_time', [$windowStart, $windowEnd])
         ->whereBetween('id', $idRange)
@@ -318,7 +319,7 @@ if (!$forReturnCounted && $isForReturnStatus($toRaw)) {
             $batches[$keys[$i]]['range_end']   = $rangeEnd->toDateTimeString();
         }
 
-        $deliveredTimes = DB::table('from_jnts')
+        $deliveredTimes = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereNotNull('signingtime')
             ->whereBetween('signingtime', [$dayStart, $dayEnd])
             ->whereBetween('submission_time', [$windowStart, $windowEnd])
@@ -377,7 +378,7 @@ if (!$forReturnCounted && $isForReturnStatus($toRaw)) {
 
         if ($macroWaybillCol && $macroProvinceCol && !empty($wbList)) {
             foreach (array_chunk($wbList, 1000) as $chunk) {
-                $rows = DB::table($macroTable)
+                $rows = \App\Services\OrderEncode\OrderPages::scope(DB::table($macroTable), 'PAGE')
                     ->whereIn($macroWaybillCol, $chunk)
                     ->select($macroWaybillCol, $macroProvinceCol)
                     ->get();
@@ -416,7 +417,7 @@ if (!$forReturnCounted && $isForReturnStatus($toRaw)) {
     // ==============================
     $rtsAgg = [];
 
-    $deliveredRows = DB::table('from_jnts')
+    $deliveredRows = \App\Support\Company::scopeHost(DB::table('from_jnts'))
         ->whereNotNull('signingtime')
         ->whereBetween('signingtime', [$dayStart, $dayEnd])
         ->whereBetween('submission_time', [$windowStart, $windowEnd])
@@ -613,7 +614,7 @@ public function statusSummaryRtsDetails(Request $request)
     // ✅ DELIVERED DETAILS
     // =========================
     if ($metric === 'delivered') {
-        $rows = DB::table('from_jnts')
+        $rows = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereNotNull('signingtime')
             ->whereBetween('signingtime', [$dayStart->toDateTimeString(), $dayEnd->toDateTimeString()])
             ->whereBetween('submission_time', [$windowStart->toDateTimeString(), $windowEnd->toDateTimeString()])
@@ -662,7 +663,7 @@ public function statusSummaryRtsDetails(Request $request)
     // Spec 350: start at the first id inside the window, not id 1.
     $idRange = $this->statusSummaryIdRange($windowStart->toDateTimeString(), $windowEnd->toDateTimeString());
 
-    if ($idRange !== null) DB::table('from_jnts')
+    if ($idRange !== null) \App\Support\Company::scopeHost(DB::table('from_jnts'))
         ->whereNotNull('status_logs')
         ->whereBetween('submission_time', [$windowStart->toDateTimeString(), $windowEnd->toDateTimeString()])
         ->whereBetween('id', $idRange)
@@ -801,7 +802,7 @@ public function statusSummaryDetails(Request $request)
         $rangeEnd   = $request->input('range_end');
         if (!$rangeStart || !$rangeEnd) return response("Missing range_start/range_end for delivered.", 422);
 
-        $rows = DB::table('from_jnts')
+        $rows = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereNotNull('signingtime')
             ->whereBetween('submission_time', [$windowStart->toDateTimeString(), $windowEnd->toDateTimeString()])
             ->whereRaw("LOWER(status) LIKE '%delivered%'")
@@ -842,7 +843,7 @@ public function statusSummaryDetails(Request $request)
     // Spec 350: only the ids inside the window, not the whole table.
     $idRange = $this->statusSummaryIdRange($windowStart->toDateTimeString(), $windowEnd->toDateTimeString());
 
-    $candidates = $idRange === null ? collect() : DB::table('from_jnts')
+    $candidates = $idRange === null ? collect() : \App\Support\Company::scopeHost(DB::table('from_jnts'))
         ->whereNotNull('status_logs')
         ->whereBetween('submission_time', [$windowStart->toDateTimeString(), $windowEnd->toDateTimeString()])
         ->whereBetween('id', $idRange)
@@ -977,9 +978,11 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
     public function store(Request $request)
     {
         $data = json_decode($request->jsonData, true);
+        // Spec 368c amendment 1: the rows carry the uploader's company (the default company: NULL, as today).
+        $stamp = \App\Services\Jnt\JntRows::stamp(Company::current());
 
         foreach ($data as $row) {
-            FromJnt::create([
+            FromJnt::create($stamp + [
                 'sender'             => $row['Sender'] ?? '',
                 'cod'                => $row['COD'] ?? '',
                 'status'             => $row['Status'] ?? '',
@@ -1003,7 +1006,8 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
     $q        = trim((string)$request->input('q', ''));
 
     // --- BASE QUERY: submission_time date filter lang ---
-    $baseDateQuery = FromJnt::query();
+    // Spec 368b, 368c amendment 1: the J&T rows of the user's company (by host_scope).
+    $baseDateQuery = \App\Support\Company::scopeHost(FromJnt::query());
 
     if ($dateFrom) {
         $baseDateQuery->whereDate('submission_time', '>=', $dateFrom);
@@ -1202,6 +1206,11 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
         }
 
         $batches = array_chunk($data, 1000);
+        // Spec 368c amendment 1: new rows carry the uploader's company (the default company: NULL, as today); a stored row
+        // of another company is left alone. One company on the server: nothing is checked.
+        $co    = Company::current();
+        $check = !Company::single();
+        $stamp = \App\Services\Jnt\JntRows::stamp($co);
 
         foreach ($batches as $batch) {
             $waybills = array_column($batch, 'Waybill Number');
@@ -1223,6 +1232,7 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
 
                 if (isset($existingRecords[$waybill])) {
                     $existing   = $existingRecords[$waybill];
+                    if ($check && !\App\Services\Jnt\JntRows::owns($existing->host_scope, $co)) continue;
                     $oldStatus  = $existing->status;
 
                     // wag nang galawin pag Delivered/Returned na
@@ -1263,7 +1273,7 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
                         'status_logs'        => json_encode($logsArray, JSON_UNESCAPED_UNICODE),
                         'created_at'         => now(),
                         'updated_at'         => now(),
-                    ];
+                    ] + $stamp;
                 }
             }
 
@@ -1347,7 +1357,8 @@ if ($firstForReturnBa === null && $isForReturnStatus($toRaw) && !$hasForReturnBe
 
     $buckets = $this->rtsBucketSums();
     $cover   = Schema::hasIndex('from_jnts', 'idx_from_jnts_rts_cover');
-    $range   = fn () => $this->rtsRange($fromDt, $toDt, $cover);
+    $co      = Company::current();
+    $range   = fn () => $this->rtsRange($fromDt, $toDt, $cover, $co);
 
     // helper for date range display
     $fmtDate = function ($v) {
@@ -1491,11 +1502,13 @@ private function rtsBucketSums(): array
  * with them it either scans the whole index or takes idx_from_jnts_submission_time and looks up every row, the
  * slowness this index is there to remove. Its first column is submission_time, so the range is still a range scan.
  */
-private function rtsRange(Carbon $fromDt, Carbon $toDt, bool $cover): \Illuminate\Database\Query\Builder
+private function rtsRange(Carbon $fromDt, Carbon $toDt, bool $cover, string $co): \Illuminate\Database\Query\Builder
 {
-    return DB::table('from_jnts')
+    // Spec 368c amendment 1: only $co's rows (host_scope); with one company no clause is added. With two companies the
+    // cover index still bounds the range, and each row of it is looked up for its host_scope.
+    return \App\Services\Jnt\JntRows::scope(DB::table('from_jnts')
         ->when($cover, fn ($q) => $q->forceIndex('idx_from_jnts_rts_cover'))
-        ->whereBetween('submission_time', [$fromDt, $toDt]);
+        ->whereBetween('submission_time', [$fromDt, $toDt]), '', $co);
 }
 
 /**

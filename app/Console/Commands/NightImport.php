@@ -97,7 +97,7 @@ class NightImport extends Command
             'trigger'    => 'schedule',
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ] + \App\Support\Company::hostColumns()); // spec 368c: unique per company, night and kind (--company)
 
         if (!$inserted) {
             return null;

@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
  */
 class AdsUploadLongHeadlineTest extends MetaAdsTestCase
 {
-    private const HEADER = ['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Campaign name', 'Ad set name',
+    private const HEADER = ['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Page ID', 'Campaign name', 'Ad set name',
         'Amount spent (PHP)', 'Impressions', 'Results', 'Result type', 'Link clicks', '3-second video plays', 'ThruPlays',
         'Video plays at 50%', 'Headline'];
 
@@ -44,7 +44,7 @@ class AdsUploadLongHeadlineTest extends MetaAdsTestCase
 
     private function row(string $adId, ?string $headline): array
     {
-        return ['2026-11-11', $adId, '111', 'c1', 'as1', 'Page P1', 'Francesca Lim - Eloria Cream 299 - 11.11.26 - ( 113 )', 'Adset',
+        return ['2026-11-11', $adId, '111', 'c1', 'as1', 'Page P1', 'p1', 'Francesca Lim - Eloria Cream 299 - 11.11.26 - ( 113 )', 'Adset',
             '100.50', '1500', '12', 'Messaging conversations started', '33', '', '', '', $headline ?? ''];
     }
 

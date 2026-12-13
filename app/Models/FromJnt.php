@@ -11,6 +11,7 @@ class FromJnt extends Model
 
     protected $fillable = [
         'waybill_number',
+        'host_scope', // spec 368c amendment 1: the company (NULL = the server's own company)
         'sender',
         'cod',
         'status',

@@ -3,6 +3,7 @@
 namespace App\Services\Chatbot;
 
 use App\Models\BotcakeChat;
+use App\Support\Company;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,9 @@ use Illuminate\Support\Facades\Schema;
  *   at ng sagot ng AI (ai), dahil ang dalawang iyon ay nangyayari pagkatapos maisulat ang row.
  * Ang event ay type, oras, pangalan ng page, id at bot lang: walang pangalan o mensahe ng customer. Bawat query ay may id o
  * oras na naka-index, sa huling 15 minuto lang; hanggang 200 event kada poll, ang sobra ay bilang lang ("+N more").
+ *
+ * Spec 368b: every count and event keeps the current company's pages (Company::scope on page_id; no clause with one
+ * company), and the running totals are per company (Company::cacheSuffix: today's keys for the default company).
  */
 class LiveFeed
 {
@@ -111,7 +115,7 @@ class LiveFeed
      */
     public function counts(?string $page): array
     {
-        return Cache::flexible('chatbot-live:v5:' . ($page ?? 'all'), [intdiv(self::CACHE_SECONDS, 2), self::CACHE_SECONDS], fn () => $this->buildCounts($page),
+        return Cache::flexible('chatbot-live:v5:' . ($page ?? 'all') . Company::cacheSuffix(), [intdiv(self::CACHE_SECONDS, 2), self::CACHE_SECONDS], fn () => $this->buildCounts($page),
             ['seconds' => 15]); // ang lock ng refresh ay may expiry: ang namatay na worker ay hindi humaharang nang habambuhay
     }
 
@@ -133,7 +137,7 @@ class LiveFeed
         $settle = max(self::SETTLE_SECONDS, (int) config('services.gateway.auto_switch.standby_minutes', 15) * 60 + 60);
         $edge = max($start, $f($now->copy()->setTimestamp(intdiv($now->getTimestamp() - $settle, self::BUCKET_SECONDS) * self::BUCKET_SECONDS)));
 
-        $key = 'chatbot-live:settled:v3:' . ($page ?? 'all');
+        $key = 'chatbot-live:settled:v3:' . ($page ?? 'all') . Company::cacheSuffix();
         $settled = Cache::get($key);
         if (!is_array($settled) || ($settled['day'] ?? null) !== $start || ($settled['to'] ?? '') > $edge || ($settled['full_at'] ?? 0) < $now->getTimestamp() - self::RECOUNT_SECONDS) {
             $settled = ['day' => $start, 'to' => $start, 'full_at' => $now->getTimestamp(), 'n' => self::tallyZero()];
@@ -246,12 +250,12 @@ class LiveFeed
      */
     private function customerState(?string $page, string $start, string $end, int $settle): array
     {
-        $key = 'chatbot-live:customers:v1:' . ($page ?? 'all');
+        $key = 'chatbot-live:customers:v1:' . ($page ?? 'all') . Company::cacheSuffix();
         $s = Cache::get($key);
         $fresh = !is_array($s) || ($s['day'] ?? null) !== $start;
         if ($fresh) $s = ['day' => $start, 'to' => $start, 'bots' => [], 'last' => []];
         $since = $fresh ? $start : max($start, date('Y-m-d H:i:s', strtotime($s['to']) - $settle - 60));
-        $pid = fn (Builder $q, string $col, bool $text = false) => $page === null ? $q : $q->where($col, $text ? $page : (int) $page);
+        $pid = fn (Builder $q, string $col, bool $text = false) => Company::scope($page === null ? $q : $q->where($col, $text ? $page : (int) $page), $col, null, 'id');
         $g = DB::connection()->getQueryGrammar();
         $rows = [];
 
@@ -380,7 +384,7 @@ class LiveFeed
 
         // Ang pumasok: hindi ang standby na kopya at hindi ang pagbukas ng ad (hindi mensahe); ang bot ay ang marka ng gateway na naghatid (chatVia).
         [$sql, $bind] = $marks('received_at');
-        foreach (DB::table('botcake_chats')->where('received_at', '>=', $lo)->where('received_at', '<', $hi)->whereNull('payload->_standby')->whereNull('payload->' . ChatbotInbound::AD_OPEN)
+        foreach (Company::scope(DB::table('botcake_chats'), 'page_id', null, 'id')->where('received_at', '>=', $lo)->where('received_at', '<', $hi)->whereNull('payload->_standby')->whereNull('payload->' . ChatbotInbound::AD_OPEN)
             ->when($page !== null, fn ($q) => $q->where('page_id', $page))
             ->selectRaw(self::chatVia() . ' AS bot, ' . $sql, $bind)->groupByRaw(self::chatVia())->get() as $r) {
             $out['today']['in'][$bot($r->bot)] += $int($r->today);
@@ -408,7 +412,7 @@ class LiveFeed
             $sql[] = "SUM(CASE WHEN {$cond} AND sent_at >= ? THEN 1 ELSE 0 END) AS {$k}_today, SUM(CASE WHEN {$cond} AND sent_at >= ? THEN 1 ELSE 0 END) AS {$k}_recent";
             array_push($bind, $today, $recent);
         }
-        $r = DB::table('chatbot_replies')->where('kind', 'send')->where('sent_at', '>=', $lo)->where('sent_at', '<', $hi)
+        $r = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->where('kind', 'send')->where('sent_at', '>=', $lo)->where('sent_at', '<', $hi)
             ->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))->selectRaw(implode(', ', $sql), $bind)->first();
         foreach (['today', 'recent'] as $part) {
             foreach ([...self::BOTS, 'unknown'] as $b) $out[$part]['out'][$b] = $int($r->{'out_' . $b . '_' . $part});
@@ -417,7 +421,7 @@ class LiveFeed
         }
 
         // Ang follow-up kada sequence (para sa top 3 ng araw): isang naka-grupong basa ng parehong range ng sent_at.
-        foreach (DB::table('chatbot_replies')->where('kind', 'send')->where('sent_at', '>=', $lo)->where('sent_at', '<', $hi)->whereNotNull('sequence_id')
+        foreach (Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->where('kind', 'send')->where('sent_at', '>=', $lo)->where('sent_at', '<', $hi)->whereNotNull('sequence_id')
             ->whereIn('status', SendStatus::DELIVERED)->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))
             ->selectRaw('sequence_id, SUM(CASE WHEN sent_at >= ? THEN 1 ELSE 0 END) AS today', [$today])->groupBy('sequence_id')->get() as $s) {
             if ($int($s->today) > 0) $out['today']['seqs'][(int) $s->sequence_id] = $int($s->today);
@@ -438,7 +442,7 @@ class LiveFeed
             array_push($mBind, date('Y-m-d H:i:s', $nowTs - 10 * ($i + 1)), date('Y-m-d H:i:s', $nowTs - 10 * $i));
         }
         $out['minute'] = array_fill(0, 6, 0);
-        foreach (DB::table('chatbot_ai_requests as a')->leftJoin('botcake_chats as c', 'c.id', '=', 'a.chat_id')
+        foreach (Company::scope(DB::table('chatbot_ai_requests as a'), 'a.page_id', null, 'id')->leftJoin('botcake_chats as c', 'c.id', '=', 'a.chat_id')
             ->where('a.created_at', '>=', $aiLo)->where('a.created_at', '<', $hi)->whereNotNull('a.answered_at')->whereNull('a.error')
             ->where('a.model', '<>', \App\Services\OrderEncode\FlowEncode::MODEL)->when($page !== null, fn ($q) => $q->where('a.page_id', (int) $page))
             ->selectRaw("{$cv} AS bot, SUM(CASE WHEN a.created_at >= ? THEN 1 ELSE 0 END) AS today, SUM(CASE WHEN a.answered_at >= ? THEN 1 ELSE 0 END) AS recent, "
@@ -452,7 +456,7 @@ class LiveFeed
 
         // Ang order na naitala ng bot ("Counts as an order"), gaya ng Results at Bot Health.
         [$sql, $bind] = $marks('created_at');
-        $o = DB::table('chatbot_events')->where('type', 'order')->where('created_at', '>=', $lo)->where('created_at', '<', $hi)
+        $o = Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('type', 'order')->where('created_at', '>=', $lo)->where('created_at', '<', $hi)
             ->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))->selectRaw($sql, $bind)->first();
         $out['today']['orders'] = $int($o->today);
         $out['recent']['orders'] = $int($o->recent);
@@ -504,7 +508,7 @@ class LiveFeed
         $all = [];
         $bots = [];
         $radar = [];
-        foreach (DB::table('botcake_chats as c')->where('c.received_at', '>=', $recent)->where('c.received_at', '<', $end)->whereNull('c.payload->_standby')
+        foreach (Company::scope(DB::table('botcake_chats as c'), 'c.page_id', null, 'id')->where('c.received_at', '>=', $recent)->where('c.received_at', '<', $end)->whereNull('c.payload->_standby')
             ->whereNull('c.payload->' . ChatbotInbound::AD_OPEN)
             ->when($page !== null, fn ($q) => $q->where('c.page_id', $page))
             ->selectRaw("{$via} AS bot, c.page_id AS page_id, c.psid AS psid, MAX(c.received_at) AS at, MAX(c.name) AS name, {$ai} AS ai, {$new} AS fresh",
@@ -549,7 +553,7 @@ class LiveFeed
     /** Ang huling order ngayong araw: page, oras (HH:MM) at bot. Walang halaga ang order ng bot, kaya wala rito. */
     private function lastOrder(?string $page, string $start, string $end): ?array
     {
-        $o = DB::table('chatbot_events')->where('type', 'order')->where('created_at', '>=', $start)->where('created_at', '<', $end)
+        $o = Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('type', 'order')->where('created_at', '>=', $start)->where('created_at', '<', $end)
             ->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))
             ->orderByDesc('created_at')->orderByDesc('id')->first(['page_id', 'created_at', 'detail->via as bot']);
         if ($o === null) return null;
@@ -582,13 +586,13 @@ class LiveFeed
         // Binabasa mula 15 minuto bago ang huling basa (to), hindi bago ngayon: kapag walang nanonood nang higit sa 15 minuto, ang
         // mga order sa pagitan ay naiiwan noon sa listahan (nasa kabuuan, pero wala sa kahit anong bot at sa piso). v3: ang lumang
         // listahan na may butas ay binubuo ulit.
-        $key = 'chatbot-live:order-value:v3:' . ($page ?? 'all');
+        $key = 'chatbot-live:order-value:v3:' . ($page ?? 'all') . Company::cacheSuffix();
         $s = Cache::get($key);
         $fresh = !is_array($s) || ($s['day'] ?? null) !== $start || !isset($s['to']);
         if ($fresh) $s = ['day' => $start, 'to' => $start, 'orders' => []];
         $since = $fresh ? $start : max($start, date('Y-m-d H:i:s', strtotime($s['to']) - self::WINDOW_SECONDS));
         $s['to'] = now()->format('Y-m-d H:i:s');
-        foreach (DB::table('chatbot_events')->where('type', 'order')->where('created_at', '>=', $since)->where('created_at', '<', $end)
+        foreach (Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('type', 'order')->where('created_at', '>=', $since)->where('created_at', '<', $end)
             ->when($page !== null, fn ($q) => $q->where('page_id', (int) $page))->get(['id', 'page_id', 'psid', 'created_at as at', 'detail->run as run', 'detail->via as bot']) as $o) {
             $s['orders'][(int) $o->id] ??= ['page_id' => (string) $o->page_id, 'psid' => (string) $o->psid, 'at' => (string) $o->at, 'run' => $o->run,
                 'bot' => in_array($o->bot, self::BOTS, true) ? $o->bot : null, 'amount' => null];
@@ -711,7 +715,7 @@ class LiveFeed
      */
     private function sources(?string $page, string $since): array
     {
-        $pid = fn (Builder $q) => $page === null ? $q : $q->where('page_id', $q->from === 'botcake_chats' ? $page : (int) $page);
+        $pid = fn (Builder $q) => Company::scope($page === null ? $q : $q->where('page_id', $q->from === 'botcake_chats' ? $page : (int) $page), 'page_id', null, 'id');
         $delivered = SendStatus::DELIVERED;
 
         return [

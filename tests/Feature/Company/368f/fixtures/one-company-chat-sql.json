@@ -1,0 +1,723 @@
+{
+    "no_rows": {
+        "index": [
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+            "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\" from \"app_settings\" where \"key\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_tasks' and type = 'table') as \"exists\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_task_users' and type = 'table') as \"exists\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_submissions' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_tasks', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_tasks'",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_analysis_logs' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_analysis_logs', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_analysis_logs'",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_analysis_logs', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_analysis_logs'",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_tasks' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_tasks', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_tasks'",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?"
+        ],
+        "member_list": [
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" inner join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"conversation_id\", \"muted_until\" from \"chat_members\" where \"conversation_id\" in (?, ?) and \"user_id\" = ?",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) and \"user_id\" != ?",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "member_show": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? order by \"id\" desc limit 51",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "update \"chat_members\" set \"last_read_message_id\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null order by \"id\" asc",
+            "select \"user_id\" from \"chat_members\" where \"conversation_id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)"
+        ],
+        "member_poll": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"id\" > ? and \"deleted_at\" is null order by \"id\" asc limit 200",
+            "select \"id\" from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is not null and \"deleted_at\" >= ?",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is null and \"id\" <= ? and \"updated_at\" >= ? order by \"id\" asc limit 200",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" inner join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END >= ? and \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"conversation_id\", \"muted_until\" from \"chat_members\" where \"conversation_id\" in (?, ?) and \"user_id\" = ?",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) and \"user_id\" != ?",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "member_send": [
+            "select min(\"id\") as aggregate from \"chat_messages\" where \"chat_messages\".\"conversation_id\" = ? and \"chat_messages\".\"conversation_id\" is not null and \"chat_messages\".\"deleted_at\" is null",
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select exists(select * from \"chat_messages\" where \"conversation_id\" = ? and \"id\" = ? and \"chat_messages\".\"deleted_at\" is null) as \"exists\"",
+            "insert into \"chat_messages\" (\"conversation_id\", \"sender_user_id\", \"body\", \"reply_to_id\", \"attachments\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+            "update \"chat_members\" set \"last_read_message_id\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chat_messages\" where \"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_edit": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? limit 1",
+            "update \"chat_messages\" set \"body\" = ?, \"edited_at\" = ?, \"edit_history\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chat_messages\" where \"id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_react": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"chat_messages\".\"id\" = ? and \"chat_messages\".\"deleted_at\" is null limit 1",
+            "update \"chat_messages\" set \"reactions\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chat_messages\" where \"id\" = ? limit 1",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_typing": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_mute": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_read": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_file": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is null and \"id\" = ? limit 1"
+        ],
+        "member_voice": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? and \"chat_messages\".\"deleted_at\" is null limit 1"
+        ],
+        "member_remove": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? and \"chat_messages\".\"deleted_at\" is null limit 1",
+            "update \"chat_messages\" set \"deleted_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_search": [
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" inner join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"chat_messages\".* from \"chat_messages\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"chat_messages\".\"conversation_id\" and \"cm\".\"user_id\" = ? where (\"cm\".\"left_at\" is null or \"chat_messages\".\"created_at\" <= \"cm\".\"left_at\") and (\"chat_messages\".\"sender_user_id\" is not null or \"chat_messages\".\"sender_ai\" is not null) and LOWER(chat_messages.body) LIKE ? ESCAPE '!' and \"chat_messages\".\"deleted_at\" is null order by \"chat_messages\".\"id\" desc limit 30",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)"
+        ],
+        "member_unread": [
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?"
+        ],
+        "member_alerts": [
+            "select \"m\".\"id\" from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?) and \"m\".\"id\" > ? order by \"m\".\"id\" desc limit 5",
+            "select * from \"chat_conversations\" where 0 = 1 and \"chat_conversations\".\"deleted_at\" is null",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "member_alerts_start": [
+            "select max(\"m\".\"id\") as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "non_member_show": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?"
+        ],
+        "non_member_post": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1"
+        ],
+        "ceo_list_all": [
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" left join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"conversation_id\", \"muted_until\" from \"chat_members\" where \"conversation_id\" in (?, ?) and \"user_id\" = ?",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) and \"user_id\" != ?",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "ceo_poll_all": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"id\" > ? and \"deleted_at\" is null order by \"id\" asc limit 200",
+            "select \"id\" from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is not null and \"deleted_at\" >= ?",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is null and \"id\" <= ? and \"updated_at\" >= ? order by \"id\" asc limit 200",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" left join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END >= ? and \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"conversation_id\", \"muted_until\" from \"chat_members\" where \"conversation_id\" in (?, ?) and \"user_id\" = ?",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) and \"user_id\" != ?",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "ceo_show_direct": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? order by \"id\" desc limit 51",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null order by \"id\" asc",
+            "select \"user_id\" from \"chat_members\" where \"conversation_id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select * from \"chat_messages\" where \"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)"
+        ],
+        "ceo_show_group": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? order by \"id\" desc limit 51",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null order by \"id\" asc",
+            "select \"user_id\" from \"chat_members\" where \"conversation_id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)"
+        ],
+        "ceo_file": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is null and \"id\" = ? limit 1"
+        ],
+        "ceo_voice": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? and \"chat_messages\".\"deleted_at\" is null limit 1"
+        ],
+        "ceo_rename": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "update \"chat_conversations\" set \"title\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_add": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "select \"user_id\" from \"employee_profiles\" where \"user_id\" in (?) and TRIM(role) = ?",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "insert into \"chat_members\" (\"left_at\", \"joined_at\", \"last_read_message_id\", \"role\", \"conversation_id\", \"user_id\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_remove_member": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? and \"left_at\" is null limit 1",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_members\" set \"left_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_join": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"left_at\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_members\" set \"last_read_message_id\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_leave": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_members\" set \"left_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_show_after_leave": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? order by \"id\" desc limit 51",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null order by \"id\" asc",
+            "select \"user_id\" from \"chat_members\" where \"conversation_id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)"
+        ],
+        "admin_add": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "select \"user_id\" from \"employee_profiles\" where \"user_id\" in (?) and TRIM(role) = ?",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "insert into \"chat_members\" (\"left_at\", \"joined_at\", \"last_read_message_id\", \"role\", \"conversation_id\", \"user_id\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_new_group": [
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?, ?)",
+            "insert into \"chat_conversations\" (\"kind\", \"title\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select \"user_id\" from \"employee_profiles\" where \"user_id\" in (?, ?) and TRIM(role) = ?",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"joined_at\", \"role\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"joined_at\", \"role\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_conversations\" set \"last_message_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_direct": [
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "select * from \"chat_conversations\" where \"direct_key\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "insert into \"chat_conversations\" (\"kind\", \"direct_key\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_search": [
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" inner join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"chat_messages\".* from \"chat_messages\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"chat_messages\".\"conversation_id\" and \"cm\".\"user_id\" = ? where (\"cm\".\"left_at\" is null or \"chat_messages\".\"created_at\" <= \"cm\".\"left_at\") and (\"chat_messages\".\"sender_user_id\" is not null or \"chat_messages\".\"sender_ai\" is not null) and LOWER(chat_messages.body) LIKE ? ESCAPE '!' and \"chat_messages\".\"deleted_at\" is null order by \"chat_messages\".\"id\" desc limit 30",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)"
+        ]
+    },
+    "rows": {
+        "index": [
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+            "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\" from \"app_settings\" where \"key\" = ?",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?"
+        ],
+        "member_list": [
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" inner join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"conversation_id\", \"muted_until\" from \"chat_members\" where \"conversation_id\" in (?, ?) and \"user_id\" = ?",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) and \"user_id\" != ?",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "member_show": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? order by \"id\" desc limit 51",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "update \"chat_members\" set \"last_read_message_id\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null order by \"id\" asc",
+            "select \"user_id\" from \"chat_members\" where \"conversation_id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)"
+        ],
+        "member_poll": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"id\" > ? and \"deleted_at\" is null order by \"id\" asc limit 200",
+            "select \"id\" from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is not null and \"deleted_at\" >= ?",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is null and \"id\" <= ? and \"updated_at\" >= ? order by \"id\" asc limit 200",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" inner join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END >= ? and \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"conversation_id\", \"muted_until\" from \"chat_members\" where \"conversation_id\" in (?, ?) and \"user_id\" = ?",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) and \"user_id\" != ?",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "member_send": [
+            "select min(\"id\") as aggregate from \"chat_messages\" where \"chat_messages\".\"conversation_id\" = ? and \"chat_messages\".\"conversation_id\" is not null and \"chat_messages\".\"deleted_at\" is null",
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select exists(select * from \"chat_messages\" where \"conversation_id\" = ? and \"id\" = ? and \"chat_messages\".\"deleted_at\" is null) as \"exists\"",
+            "insert into \"chat_messages\" (\"conversation_id\", \"sender_user_id\", \"body\", \"reply_to_id\", \"attachments\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+            "update \"chat_members\" set \"last_read_message_id\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chat_messages\" where \"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_edit": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? limit 1",
+            "update \"chat_messages\" set \"body\" = ?, \"edited_at\" = ?, \"edit_history\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chat_messages\" where \"id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_react": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"chat_messages\".\"id\" = ? and \"chat_messages\".\"deleted_at\" is null limit 1",
+            "update \"chat_messages\" set \"reactions\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select * from \"chat_messages\" where \"id\" = ? limit 1",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_typing": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_mute": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_read": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_file": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is null and \"id\" = ? limit 1"
+        ],
+        "member_voice": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? and \"chat_messages\".\"deleted_at\" is null limit 1"
+        ],
+        "member_remove": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? and \"chat_messages\".\"deleted_at\" is null limit 1",
+            "update \"chat_messages\" set \"deleted_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "member_search": [
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" inner join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"chat_messages\".* from \"chat_messages\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"chat_messages\".\"conversation_id\" and \"cm\".\"user_id\" = ? where (\"cm\".\"left_at\" is null or \"chat_messages\".\"created_at\" <= \"cm\".\"left_at\") and (\"chat_messages\".\"sender_user_id\" is not null or \"chat_messages\".\"sender_ai\" is not null) and LOWER(chat_messages.body) LIKE ? ESCAPE '!' and \"chat_messages\".\"deleted_at\" is null order by \"chat_messages\".\"id\" desc limit 30",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)"
+        ],
+        "member_unread": [
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?"
+        ],
+        "member_alerts": [
+            "select \"m\".\"id\" from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?) and \"m\".\"id\" > ? order by \"m\".\"id\" desc limit 5",
+            "select * from \"chat_conversations\" where 0 = 1 and \"chat_conversations\".\"deleted_at\" is null",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "member_alerts_start": [
+            "select max(\"m\".\"id\") as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "non_member_show": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('users', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'users'",
+            "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?"
+        ],
+        "non_member_post": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1"
+        ],
+        "ceo_list_all": [
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" left join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?, ?, ?, ?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?, ?, ?, ?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?, ?, ?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?, ?, ?, ?, ?)",
+            "select \"conversation_id\", \"muted_until\" from \"chat_members\" where \"conversation_id\" in (?, ?, ?, ?, ?, ?) and \"user_id\" = ?",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?, ?, ?) and \"user_id\" != ?",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "ceo_poll_all": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"id\" > ? and \"deleted_at\" is null order by \"id\" asc limit 200",
+            "select \"id\" from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is not null and \"deleted_at\" >= ?",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is null and \"id\" <= ? and \"updated_at\" >= ? order by \"id\" asc limit 200",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" left join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END >= ? and \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?, ?, ?, ?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?, ?, ?, ?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?, ?, ?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?, ?, ?, ?, ?)",
+            "select \"conversation_id\", \"muted_until\" from \"chat_members\" where \"conversation_id\" in (?, ?, ?, ?, ?, ?) and \"user_id\" = ?",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?, ?, ?) and \"user_id\" != ?",
+            "select count(*) as aggregate from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and (\"cm\".\"muted_until\" is null or \"cm\".\"muted_until\" <= ?)"
+        ],
+        "ceo_show_direct": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? order by \"id\" desc limit 51",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null order by \"id\" asc",
+            "select \"user_id\" from \"chat_members\" where \"conversation_id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select * from \"chat_messages\" where \"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)"
+        ],
+        "ceo_show_group": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? order by \"id\" desc limit 51",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null order by \"id\" asc",
+            "select \"user_id\" from \"chat_members\" where \"conversation_id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)"
+        ],
+        "ceo_file": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"deleted_at\" is null and \"id\" = ? limit 1"
+        ],
+        "ceo_voice": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? and \"chat_messages\".\"id\" = ? and \"chat_messages\".\"deleted_at\" is null limit 1"
+        ],
+        "ceo_rename": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "update \"chat_conversations\" set \"title\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_add": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "select \"user_id\" from \"employee_profiles\" where \"user_id\" in (?) and TRIM(role) = ?",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "insert into \"chat_members\" (\"left_at\", \"joined_at\", \"last_read_message_id\", \"role\", \"conversation_id\", \"user_id\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_remove_member": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? and \"left_at\" is null limit 1",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_members\" set \"left_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_join": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"left_at\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_members\" set \"last_read_message_id\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_leave": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_members\" set \"left_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_show_after_leave": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select * from \"chat_messages\" where \"conversation_id\" = ? order by \"id\" desc limit 51",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null order by \"id\" asc",
+            "select \"user_id\" from \"chat_members\" where \"conversation_id\" = ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"left_at\" is null and \"user_id\" != ?",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)"
+        ],
+        "admin_add": [
+            "select * from \"chat_conversations\" where \"chat_conversations\".\"id\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "select \"user_id\" from \"employee_profiles\" where \"user_id\" in (?) and TRIM(role) = ?",
+            "select max(\"id\") as aggregate from \"chat_messages\" where \"conversation_id\" = ?",
+            "select * from \"chat_members\" where \"conversation_id\" = ? and \"user_id\" = ? limit 1",
+            "insert into \"chat_members\" (\"left_at\", \"joined_at\", \"last_read_message_id\", \"role\", \"conversation_id\", \"user_id\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_new_group": [
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?, ?)",
+            "insert into \"chat_conversations\" (\"kind\", \"title\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select \"user_id\" from \"employee_profiles\" where \"user_id\" in (?, ?) and TRIM(role) = ?",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"joined_at\", \"role\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"joined_at\", \"role\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_conversations\" set \"last_message_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_direct": [
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "select * from \"chat_conversations\" where \"direct_key\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "insert into \"chat_conversations\" (\"kind\", \"direct_key\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "ceo_search": [
+            "select \"chat_conversations\".*, \"me\".\"id\" as \"my_member_id\", \"me\".\"left_at\" as \"my_left_at\" from \"chat_conversations\" inner join \"chat_members\" as \"me\" on \"me\".\"conversation_id\" = \"chat_conversations\".\"id\" and \"me\".\"user_id\" = ? where \"chat_conversations\".\"deleted_at\" is null order by CASE WHEN me.left_at IS NOT NULL THEN me.left_at ELSE COALESCE(chat_conversations.last_message_at, chat_conversations.created_at) END DESC, \"chat_conversations\".\"id\" desc limit 500",
+            "select * from \"chat_messages\" where \"id\" in (select MAX(id) from \"chat_messages\" where \"conversation_id\" in (?, ?, ?) group by \"conversation_id\")",
+            "select m.conversation_id, COUNT(*) as n from \"chat_messages\" as \"m\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"m\".\"conversation_id\" and \"cm\".\"user_id\" = ? and \"cm\".\"left_at\" is null where \"m\".\"deleted_at\" is null and m.id > COALESCE(cm.last_read_message_id, 0) and (\"m\".\"sender_ai\" is not null or (\"m\".\"sender_user_id\" is not null and \"m\".\"sender_user_id\" != ?)) and \"m\".\"conversation_id\" in (?, ?, ?) group by \"m\".\"conversation_id\"",
+            "select \"conversation_id\", \"user_id\" from \"chat_members\" where \"conversation_id\" in (?) order by \"id\" asc",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?, ?)",
+            "select \"chat_messages\".* from \"chat_messages\" inner join \"chat_members\" as \"cm\" on \"cm\".\"conversation_id\" = \"chat_messages\".\"conversation_id\" and \"cm\".\"user_id\" = ? where (\"cm\".\"left_at\" is null or \"chat_messages\".\"created_at\" <= \"cm\".\"left_at\") and (\"chat_messages\".\"sender_user_id\" is not null or \"chat_messages\".\"sender_ai\" is not null) and LOWER(chat_messages.body) LIKE ? ESCAPE '!' and \"chat_messages\".\"deleted_at\" is null order by \"chat_messages\".\"id\" desc limit 30",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)"
+        ]
+    }
+}

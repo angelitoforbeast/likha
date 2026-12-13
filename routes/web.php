@@ -486,6 +486,10 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatblast/page-setting
     // Spec 359: the send_flow tries on the pages_utility_messaging refusal (CEO saves).
     Route::post('/utility-tries', [PageSettingController::class, 'saveUtilityTries'])->middleware('throttle:10,1,page-settings-utility-tries')->name('utility-tries');
     Route::get('/history', [PageSettingController::class, 'history'])->name('history');
+    // Spec 368c merge (item 7): the company's order and ad page names with no active page id; mark a name as an order channel.
+    Route::get('/without-page-id', [\App\Http\Controllers\PagesWithoutPageIdController::class, 'index'])->name('without-page-id');
+    Route::post('/without-page-id/channels', [\App\Http\Controllers\PagesWithoutPageIdController::class, 'saveChannels'])->middleware('throttle:20,1')->name('without-page-id.channels');
+    Route::post('/without-page-id/channel', [\App\Http\Controllers\PagesWithoutPageIdController::class, 'markChannel'])->middleware('throttle:30,1')->name('without-page-id.channel');
     Route::get('/page-check', [PageSettingController::class, 'pageCheck'])->middleware('throttle:30,1')->name('page-check');
     // Spec 274: the SEND IMAGE setup check of one page (Check again).
     Route::post('/image-check', [PageSettingController::class, 'imageCheck'])->middleware('throttle:20,1,page-settings-image-check')->name('image-check');
@@ -814,6 +818,8 @@ Route::post('/item/cogs/delete', [ItemCogsController::class, 'delete'])->name('i
 Route::post('/item/cogs/clean-redundant', [ItemCogsController::class, 'cleanRedundant'])->name('item.cogs.clean-redundant'); // bulk-delete redundant anchors (same value as prior inheritance) sa visible month
 
 Route::get('/owner/private', [OwnerPrivateController::class, 'index'])->name('owner.private');
+// Spec 368c D9: the owner's list of rows that belong to no company (unmapped Pancake page ids and J&T senders).
+Route::get('/owner/no-company', [\App\Http\Controllers\OwnerNoCompanyController::class, 'index'])->middleware(['auth', 'allowed_ip'])->name('owner.no-company');
 
 // Order encode (spec 130): ang encode ng Likha laban sa DATABASE row ng Google Sheet. Parehong access ng /owner/private; read-only.
 Route::middleware(['web', 'auth'])->get('/order-encode', [\App\Http\Controllers\OrderEncodeController::class, 'index'])->name('order-encode.index');

@@ -358,7 +358,7 @@ class MetaAdsCreatedDayTest extends MetaAdsTestCase
         $this->assertSame(self::D1, substr((string) $this->catalogRow('a1')['ad_created_day'], 0, 10), 'still kept from the ad detail call');
     }
 
-    public function test_S_352_2_untrusted_answers_a_bad_id_a_bad_time_or_an_unknown_page_write_nothing(): void
+    public function test_S_352_2_untrusted_answers_a_bad_id_or_a_bad_time_write_nothing_and_an_unknown_page_is_kept(): void
     {
         $this->ready();
         $this->graph(ads: ['111' => [
@@ -370,7 +370,9 @@ class MetaAdsCreatedDayTest extends MetaAdsTestCase
 
         $this->sync();
 
-        $this->assertSame(['n1', 'n4'], DB::table('ad_catalog')->orderBy('ad_id')->pluck('ad_id')->all());
+        // Spec 368c amendment 4: an ad of a page not in the page list is kept, as "Page <page id>".
+        $this->assertSame(['n1', 'n3', 'n4'], DB::table('ad_catalog')->orderBy('ad_id')->pluck('ad_id')->all());
+        $this->assertSame('Page p-unknown', $this->catalogRow('n3')['page_name']);
         $this->assertSame(255, mb_strlen((string) $this->catalogRow('n4')['ad_set_name']), 'cut to the column');
     }
 }

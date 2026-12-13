@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Services\AiFollowups;
 use App\Services\ChecklistBadge;
 use App\Services\ChecklistDueToday;
+use App\Support\UserCompanies;
+use App\Support\ViewerRows;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -29,7 +31,8 @@ class ChecklistController extends Controller
     {
         $today = now()->toDateString();
 
-        $tasks = ChecklistTask::with('assignedUsers')
+        // Spec 368e E2.3: only tasks of the viewer's company (by creator or assignee); one company: no clause.
+        $tasks = $this->scopeCompany(ChecklistTask::with('assignedUsers'))
             ->where('is_active', true)
             ->orderBy('sort_order')
             ->orderBy('id')
@@ -233,7 +236,10 @@ class ChecklistController extends Controller
             ->withCount(['approvalLogs as approval_checks_count' => fn ($q) => \App\Services\ChecklistDueToday::schema()['override'] ? $q->where('is_override', false) : $q])
             ->where('date', $dateObj->toDateString());
 
-        if (!$isCEO && $userId) {
+        if ($isCEO && ViewerRows::companyOf(Auth::user()) !== null) {
+            // Spec 368e E2.3: a CEO who is not the owner: only submissions of their company's tasks.
+            $subQuery->whereIn('checklist_task_id', $this->scopeCompany(ChecklistTask::withoutGlobalScopes()->select('checklist_tasks.id')));
+        } elseif (!$isCEO && $userId) {
             // Non-CEO: only submissions for tasks they're assigned to.
             $allowedTaskIds = $tasks->pluck('id')->all();
             if (empty($allowedTaskIds)) {
@@ -580,7 +586,8 @@ class ChecklistController extends Controller
         $dept   = $this->oicDepartment();
         $userId = $user?->id;
 
-        $query = ChecklistTask::with(['assignedUsers', 'creator'])
+        // Spec 368e E2.3: only the viewer's company's tasks (the owner sees all).
+        $query = $this->scopeCompany(ChecklistTask::with(['assignedUsers', 'creator']))
             ->orderBy('sort_order')
             ->orderBy('id');
 
@@ -606,7 +613,8 @@ class ChecklistController extends Controller
         }
 
         $allTasks = $query->get();
-        $allUsers = User::with('employeeProfile')->orderBy('name')->get();
+        // Spec 368d (D12): the viewer's company's staff; the owner sees every company's. One company: no clause.
+        $allUsers = User::with('employeeProfile')->tap(fn ($q) => UserCompanies::forViewer($q, 'users.id', Auth::user()))->orderBy('name')->get();
         // "History" link: sa mga task lang na puwede mong i-edit
         $editableIds = $allTasks->filter(fn ($t) => $this->canEditTaskContent($t))->pluck('id')->all();
 
@@ -620,13 +628,14 @@ class ChecklistController extends Controller
      */
     public function history(Request $request)
     {
-        $visible = ChecklistTask::withTrashed()->get(['id', 'title', 'department', 'created_by'])
+        $visible = $this->scopeCompany(ChecklistTask::withTrashed())->get(['id', 'title', 'department', 'created_by'])
             ->filter(fn ($t) => $this->canEditTaskContent($t))
             ->keyBy('id');
 
         $task = null;
         if ($request->filled('task')) {
             $task = ChecklistTask::withTrashed()->findOrFail((int) $request->query('task'));
+            $this->abortUnlessSees($task);
             if (!$visible->has($task->id)) {
                 $this->refuse('Hindi mo puwedeng tingnan ang kasaysayan ng task na ito.');
             }
@@ -693,6 +702,7 @@ class ChecklistController extends Controller
 
     public function submit(Request $request, ChecklistTask $task)
     {
+        $this->abortUnlessSees($task);
         $today = now()->toDateString();
 
         // Check assignment — if task has assigned users, only they can submit
@@ -777,6 +787,7 @@ class ChecklistController extends Controller
 
     public function deleteSubmission(ChecklistSubmission $submission)
     {
+        $this->abortUnlessSeesSubmission($submission);
         if ($submission->user_id !== Auth::id() && !$this->isCeo()) {
             abort(403);
         }
@@ -797,6 +808,7 @@ class ChecklistController extends Controller
     public function deleteFile(ChecklistSubmissionFile $file)
     {
         $submission = $file->submission;
+        $this->abortUnlessSeesSubmission($submission);
 
         if ($submission->user_id !== Auth::id() && !$this->isCeo()) {
             abort(403);
@@ -832,7 +844,8 @@ class ChecklistController extends Controller
         ], self::EXTRACT_FIELD_MESSAGES);
         $validated = $this->cleanExtractFields($validated);
 
-        $userIds = array_filter((array) $request->input('assigned_users', []));
+        // Spec 368d (D12): a person of another company is skipped, as on the picker (the owner may pick anyone).
+        $userIds = UserCompanies::idsForViewer(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user());
 
         DB::transaction(function () use ($validated, $userIds) {
             $task = ChecklistTask::create([
@@ -863,6 +876,7 @@ class ChecklistController extends Controller
 
     public function updateTask(Request $request, ChecklistTask $task)
     {
+        $this->abortUnlessSees($task);
         if (!$this->canEditTaskContent($task)) {
             $this->refuse('Hindi mo puwedeng baguhin ang task na ito.');
         }
@@ -888,7 +902,7 @@ class ChecklistController extends Controller
         $validated = $this->cleanExtractFields($validated);
 
         // Sync assigned users (empty array = all users can submit)
-        $userIds = array_filter((array) $request->input('assigned_users', []));
+        $userIds = UserCompanies::idsForViewer(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user());
 
         DB::transaction(function () use ($task, $validated, $userIds) {
             $beforeIds = $this->idList($task->assignedUsers()->pluck('users.id')->all());
@@ -915,6 +929,7 @@ class ChecklistController extends Controller
 
     public function destroyTask(ChecklistTask $task)
     {
+        $this->abortUnlessSees($task);
         $this->authorizeEditTask($task);
 
         // Hard delete — cascades to submissions and assignments via FK
@@ -927,6 +942,7 @@ class ChecklistController extends Controller
 
     public function duplicateTask(ChecklistTask $task)
     {
+        $this->abortUnlessSees($task);
         $this->authorizeEditTask($task);
 
         DB::transaction(function () use ($task) {
@@ -974,7 +990,7 @@ class ChecklistController extends Controller
         // If "clear_assign" is checked, sync to empty (anyone can submit)
         $userIds = $request->boolean('clear_assign')
             ? []
-            : array_filter((array) $request->input('user_ids', []));
+            : UserCompanies::idsForViewer(array_values(array_filter((array) $request->input('user_ids', []))), Auth::user());
         $count   = 0;
         DB::transaction(function () use ($request, $userIds, &$count) {
             foreach ($request->input('task_ids') as $taskId) {
@@ -1043,6 +1059,7 @@ class ChecklistController extends Controller
 
     public function analyzeSubmission(Request $request, ChecklistSubmission $submission)
     {
+        $this->abortUnlessSeesSubmission($submission);
         $this->authorizeReviewSubmission($submission);
 
         $submission->load(['task', 'files']);
@@ -1124,6 +1141,7 @@ class ChecklistController extends Controller
 
     public function getAnalysisLogs(ChecklistSubmission $submission)
     {
+        $this->abortUnlessSeesSubmission($submission);
         $this->authorizeReviewSubmission($submission);
 
         $logs = $submission->analysisLogs()->with('user')->get()->map(fn($log) => [
@@ -1139,6 +1157,7 @@ class ChecklistController extends Controller
 
     public function approvalCheck(Request $request, ChecklistSubmission $submission)
     {
+        $this->abortUnlessSeesSubmission($submission);
         $this->authorizeReviewSubmission($submission);
 
         // May limit: isang check lang kada submission ang tumatakbo, para hindi malampasan ng sabay-sabay na
@@ -1237,6 +1256,7 @@ class ChecklistController extends Controller
      */
     public function approvalOverride(Request $request, ChecklistSubmission $submission)
     {
+        $this->abortUnlessSeesSubmission($submission);
         if (!$this->canBypassCheckLimit($submission)) {
             $this->refuse('CEO o OIC ng department ng nagsumite lang ang puwedeng mag-override.', true);
         }
@@ -1267,6 +1287,7 @@ class ChecklistController extends Controller
 
     public function getApprovalLogs(ChecklistSubmission $submission)
     {
+        $this->abortUnlessSeesSubmission($submission);
         $this->authorizeReviewSubmission($submission);
 
         $logs = $submission->approvalLogs()->with('user')->get()->map(fn($log) => [
@@ -1280,6 +1301,40 @@ class ChecklistController extends Controller
         ]);
 
         return response()->json(['logs' => $logs]);
+    }
+
+    // ── Company (spec 368e E2.3) ──────────────────────────────────────────────
+    // A checklist task belongs to the company of its creator or of an assignee (ViewerRows). The owner sees every
+    // company's; anyone else only their own, and another company's task or submission is not found (404). One company:
+    // no clause and no check.
+
+    /** Keeps the tasks of $query the viewer's company has. */
+    private function scopeCompany($query)
+    {
+        return ViewerRows::scope($query, [$query->qualifyColumn('created_by')], Auth::user(), 'assignedUsers');
+    }
+
+    /** 404 for a task of another company. */
+    private function abortUnlessSees(ChecklistTask $task): void
+    {
+        if (!ViewerRows::sees(fn () => [$task->created_by, ...$task->assignedUsers()->pluck('users.id')->all()], Auth::user())) {
+            abort(404);
+        }
+    }
+
+    /** 404 for a submission of another company's task (or of a task that is gone). */
+    private function abortUnlessSeesSubmission(?ChecklistSubmission $submission): void
+    {
+        if ($submission === null || ViewerRows::companyOf(Auth::user()) === null) {
+            return;
+        }
+        $task = ChecklistTask::withTrashed()->find($submission->checklist_task_id);
+        if ($task === null) {
+            if (!ViewerRows::sees([$submission->user_id], Auth::user())) abort(404);
+
+            return;
+        }
+        $this->abortUnlessSees($task);
     }
 
     // ── Access rules ──────────────────────────────────────────────────────────
@@ -1370,6 +1425,12 @@ class ChecklistController extends Controller
         if (!$this->isCeo() && !$this->isOic()) {
             $this->refuse($message, $json);
         }
+        // Spec 368e E2.3: another company's task is not found; nothing is changed then.
+        if (!empty($ids) && ViewerRows::companyOf(Auth::user()) !== null) {
+            foreach (ChecklistTask::whereIn('id', $ids)->get() as $task) {
+                $this->abortUnlessSees($task);
+            }
+        }
         if ($this->isCeo() || empty($ids)) {
             return;
         }
@@ -1386,6 +1447,7 @@ class ChecklistController extends Controller
      */
     private function scopeReportTasks($query): void
     {
+        $this->scopeCompany($query); // spec 368e E2.3: the viewer's company only, CEO too (the owner sees all)
         if ($this->isCeo()) {
             return;
         }

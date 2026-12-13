@@ -79,7 +79,8 @@ class AnalystRts
         $want = RtsProjection::itemKey($page, $item, $aliases);
         $today = Carbon::now(self::TZ)->toDateString();
 
-        $rows = DB::table('page_item_settings')
+        // Spec 368b: another company's page has no setting row here (same answer as an unknown page).
+        $rows = \App\Support\Company::scope(DB::table('page_item_settings'), 'page_name')
             ->whereRaw('LOWER(TRIM(page_name)) = ?', [strtolower(trim($page))])
             ->where('effective_date', '<=', $today)
             ->orderByDesc('effective_date')->orderByDesc('id')

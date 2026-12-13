@@ -74,6 +74,12 @@ class PageSettingsGrid
 
         // Ang page na may order pero walang settings: walang lamang cells, gaya ng row mula sa "+ Page".
         $orders = $this->orderCounts();
+        // Spec 368e merge (E1 open question 4): a name whose only setting is its company row (a channel or sheet-only name
+        // that company:tag-own tagged) is not a row of its own; it shows when it has orders, as before. It stays tagged.
+        $companyCell = \App\Support\Company::PROVIDER . '.' . \App\Support\Company::KEY;
+        foreach ($rows as $pk => $row) {
+            if (array_keys($row['cells']) === [$companyCell] && !isset($orders[$pk])) unset($rows[$pk]);
+        }
         foreach ($orders as $pk => $o) {
             $rows[$pk] ??= ['key' => $pk, 'name' => $o['name'], 'cells' => []];
         }
@@ -116,8 +122,9 @@ class PageSettingsGrid
     {
         $days = $this->orderDays();
 
-        return Cache::remember('page-settings-grid:orders:' . $days, self::ORDER_COUNT_TTL, function () use ($days) {
-            $counts = DB::table('macro_output')
+        // Spec 368b: the company's pages, one cache per company (the server's own company keeps today's key).
+        return Cache::remember('page-settings-grid:orders:' . $days . \App\Support\Company::cacheSuffix(), self::ORDER_COUNT_TTL, function () use ($days) {
+            $counts = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
                 ->where('ts_date', '>=', now('Asia/Manila')->subDays($days)->toDateString())
                 ->whereNotNull('PAGE')
                 ->select('PAGE')->selectRaw('COUNT(*) AS n')->groupBy('PAGE')->get();

@@ -9,6 +9,7 @@ use App\Models\BotcakePsidImportEvent;
 use App\Services\BotcakeCustomerMatcher;
 use App\Services\BotcakePsidMatcher;
 use App\Services\BotcakePsidSheet;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -41,9 +42,30 @@ class ImportBotcakePsidFromGoogleSheet implements ShouldQueue
         $this->onConnection('database')->onQueue('psid');
     }
 
+    /**
+     * Spec 368d: the company columns of a new sheet run. The run keeps its company in sync_state.company, as the Botcake
+     * "Sync all" runs do; nothing for the server's company (today's row).
+     */
+    public static function runCompany(): array
+    {
+        return Company::isDefault() ? [] : ['sync_state' => ['company' => Company::current()]];
+    }
+
+    /** Spec 368d: the runs the current company may see. One company: the query as it is (today's SQL). */
+    public static function ofCompany($query)
+    {
+        if (Company::single()) return $query;
+        $co = Company::current();
+
+        return Company::isDefault($co)
+            ? $query->where(fn ($w) => $w->whereNull('sync_state->company')->orWhere('sync_state->company', $co))
+            : $query->where('sync_state->company', $co);
+    }
+
     public function handle(): void
     {
-        $lock = Cache::lock(self::LOCK_KEY, self::LOCK_SECONDS);
+        // Spec 368d: one import at a time per company (the server's company keeps today's lock name).
+        $lock = Cache::lock(self::LOCK_KEY . Company::cacheSuffix(), self::LOCK_SECONDS);
         if (!$lock->get()) {
             $this->updateRun([
                 'status'       => 'done',
@@ -309,6 +331,13 @@ class ImportBotcakePsidFromGoogleSheet implements ShouldQueue
             if ($pageName === '' || $fullName === '' || $psid === '') {
                 $statuses[$rowNo] = 'not existing';
                 $notExisting++;
+                continue;
+            }
+
+            // Spec 368d: a row of another company's page is left alone (J stays blank), so this company never writes a PSID
+            // on that company's orders. One company: every page is its own.
+            if (Company::ofPage($pageName) !== Company::current()) {
+                $skipped++;
                 continue;
             }
 

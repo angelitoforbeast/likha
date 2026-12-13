@@ -80,6 +80,7 @@ class HostChecksTest extends CompanyTestCase
     public function test_S_368_I_one_company_server_refs_need_no_row_read(): void
     {
         DB::table('page_settings')->delete();
+        DB::table('app_settings')->where('key', Company::activeKey('incepxion'))->delete();
         Company::flush();
         config(['order_encode.forbeast.site' => null]);
         $this->assertTrue(Company::single());

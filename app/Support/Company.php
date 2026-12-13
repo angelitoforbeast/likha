@@ -18,7 +18,10 @@ use Illuminate\Support\Facades\Schema;
  *   names a company; the 368 seed migration writes the first two rows.
  * - The server's own company is APP_COMPANY (config company.default); problem() says when it is empty or unknown.
  * - A page's company is its page_settings row (page, provider `site`, key `company`), else the server's default
- *   (config company.default = APP_COMPANY).
+ *   (config company.default = APP_COMPANY). Spec 368c D9: with two or more active companies a page with no row has no
+ *   company (null).
+ * - Spec 368c D6: a company is active on this server when its `company.<slug>.active` row says so (the default company
+ *   always is); active() = served(). runAs() and forEachActive() run background work as an active company.
  * - A user's company is app_settings `company.user.<id>`, else the default.
  * - current(): the company set with as() (jobs, commands, row runs), else the signed-in user's, else the default.
  *   Never the request host, a query string or a form field.
@@ -38,6 +41,13 @@ final class Company
     /** The list fields of a company row: `company.<slug>.<field>`. A company is listed when it has a `name` row. */
     public const FIELDS = ['name', 'url', 'mail_from_address', 'mail_from_name', 'ref_prefix'];
     public const CONFIG_PREFIX = 'config.';
+    /**
+     * Spec 368c D6: `company.<slug>.active` says whether the company is active on this server. Missing: active for the
+     * server's default company, inactive for any other company.
+     */
+    public const ACTIVE = 'active';
+    /** Spec 368c D6: the sign-in error of a user of an inactive company. */
+    public const INACTIVE_SIGN_IN = 'Your company is not active on this site yet.';
     private const CACHE_SECONDS = 600;
     /** A long-running worker reads the map again after this many seconds. */
     private const MEMO_SECONDS = 30;
@@ -176,7 +186,11 @@ final class Company
             } catch (\Throwable) {
             }
         }
-        if ($rows === []) $rows = array_map(fn ($c) => (array) $c, (array) config('company.list', []));
+        // No `name` row (a database before the seed migration): the list of config company.list, with any rows found
+        // (an `active` switch, a config value) kept on top.
+        if (!array_filter($rows, fn ($c) => isset($c['name']))) {
+            $rows = array_replace_recursive(array_map(fn ($c) => (array) $c, (array) config('company.list', [])), $rows);
+        }
         self::$rowsAt = microtime(true);
 
         return self::$rows = $rows;
@@ -193,7 +207,7 @@ final class Company
         $out = [];
         foreach ($found as $r) {
             if (!preg_match('/^company\.([a-z0-9_-]+)\.(.+)$/', (string) $r->key, $m) || $m[1] === 'user') continue;
-            if (in_array($m[2], self::FIELDS, true)) {
+            if (in_array($m[2], self::FIELDS, true) || $m[2] === self::ACTIVE) {
                 $out[$m[1]][$m[2]] = (string) $r->value;
             } elseif (str_starts_with($m[2], self::CONFIG_PREFIX)) {
                 $out[$m[1]]['config'][substr($m[2], strlen(self::CONFIG_PREFIX))] = (string) $r->value;
@@ -268,22 +282,158 @@ final class Company
         }
     }
 
-    /** The companies this server serves: the default, plus any company named by a page or user row. */
+    /** Spec 368c D6: the companies this server serves are its active companies (inactive ones never count). */
     public static function served(): array
     {
+        return self::active();
+    }
+
+    /**
+     * True when the server has one company: only the default company is active and no page or user row names another
+     * company (today's servers). A row naming an inactive company (data moved in before activation) also makes it false,
+     * so those rows stay filtered out and "Delete all" never truncates them.
+     */
+    public static function single(): bool
+    {
+        if (self::active() !== [self::default()]) return false;
         $map = self::map();
-        $out = [self::default()];
-        foreach (array_unique([...array_values($map['names']), ...array_values($map['users'])]) as $co) {
-            if ($co !== self::default()) $out[] = $co;
+        foreach ([...array_values($map['names']), ...array_values($map['users'])] as $co) {
+            if ($co !== self::default()) return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Spec 368c D6: the slugs of the companies active on this server, the default company first, then the others in the
+     * order of the rows. The default company is always active; another company is active when its `company.<slug>.active`
+     * row says so. With APP_COMPANY_ROWS off (one company on the server) no row is read: only the default.
+     *
+     * @return array<int, string>
+     */
+    public static function active(): array
+    {
+        $default = self::default();
+        if (!config('company.rows')) return [$default];
+        $out = [$default];
+        foreach (self::rows() as $slug => $c) {
+            $slug = (string) $slug;
+            if ($slug === $default || !isset($c['name'])) continue;
+            if (self::truthy($c[self::ACTIVE] ?? null)) $out[] = $slug;
         }
 
         return $out;
     }
 
-    /** True when no page or user row names a company other than the default (today's servers): nothing to tell apart. */
-    public static function single(): bool
+    public static function isActive(string $slug): bool
     {
-        return self::served() === [self::default()];
+        return in_array(mb_strtolower(trim($slug)), self::active(), true);
+    }
+
+    /** The app_settings key of a company's active switch. */
+    public static function activeKey(string $slug): string
+    {
+        return 'company.' . $slug . '.' . self::ACTIVE;
+    }
+
+    /**
+     * Spec 368c D6: turns a listed company on or off on this server (company:activate / company:deactivate). Returns
+     * null when done, else why it was refused: an unknown company, or the server's own company (always active). Every
+     * change is logged (COMPANY_ACTIVE_SET: company, before, after, OS user, time).
+     */
+    public static function setActive(string $slug, bool $on): ?string
+    {
+        $slug = mb_strtolower(trim($slug));
+        if (!isset(self::rows()[$slug]['name'])) {
+            return "Unknown company: {$slug} (companies: " . implode(', ', array_keys(self::companies())) . ').';
+        }
+        if ($slug === self::default()) {
+            return $on ? null : "{$slug} is this server's own company (APP_COMPANY); it is always active.";
+        }
+        $before = self::isActive($slug);
+        DB::table('app_settings')->updateOrInsert(['key' => self::activeKey($slug)], ['value' => $on ? '1' : '0']);
+        self::flush();
+        try {
+            \Illuminate\Support\Facades\Log::notice('COMPANY_ACTIVE_SET', [
+                'company' => $slug, 'before' => $before, 'after' => $on, 'by' => get_current_user(), 'at' => now()->toDateTimeString(),
+            ]);
+        } catch (\Throwable) {
+        }
+
+        return null;
+    }
+
+    /**
+     * Spec 368c (review): a page or user is tagged only with a company active on this server, so single() and the
+     * served companies never change by accident. Throws CompanyInactive for any other value (an unknown or inactive
+     * company); an empty value (no company) passes. PageSetting and AppSetting call it before they save a tag.
+     */
+    public static function guardTag(?string $value): void
+    {
+        $co = mb_strtolower(trim((string) $value));
+        if ($co === '' || $co === self::default() || self::isActive($co)) return;
+
+        throw new CompanyInactive($co);
+    }
+
+    /** Spec 368c D6: may this user sign in? False for a user of a company that is not active on this server. */
+    public static function canSignIn(mixed $user): bool
+    {
+        return self::isActive(self::ofUser($user));
+    }
+
+    /**
+     * Spec 368c D9: true when two or more companies are active. Then rows with no owner (an unmapped page or page id, a
+     * J&T sender with no mapping) belong to no company: ofPage()/ofPageId() return null and staff queries leave them out.
+     */
+    public static function hidesUnowned(): bool
+    {
+        return count(self::active()) >= 2;
+    }
+
+    /**
+     * Runs $fn as company $slug (current company and its config), then restores the company and config before, also when
+     * $fn throws. Nestable. For background work: an unknown company is an InvalidArgumentException, an inactive one a
+     * CompanyInactive (D6: no background work for it).
+     */
+    public static function runAs(string $slug, callable $fn): mixed
+    {
+        $slug = mb_strtolower(trim($slug));
+        if (!self::valid($slug)) throw new \InvalidArgumentException("Unknown company: {$slug}");
+        if (!self::isActive($slug)) throw new CompanyInactive($slug);
+
+        return self::as($slug, $fn);
+    }
+
+    /**
+     * Calls $fn($slug) inside runAs() for each active company, in the order of active(). A failure is logged
+     * (COMPANY_RUN_FAILED) and the loop goes on with the next company. Returns the slugs whose pass failed (review 2 of
+     * 368e: a command can exit with a failure after every company had its turn).
+     *
+     * @return list<string>
+     */
+    public static function forEachActive(callable $fn): array
+    {
+        $failed = [];
+        foreach (self::active() as $slug) {
+            try {
+                self::runAs($slug, fn () => $fn($slug));
+            } catch (\Throwable $e) {
+                $failed[] = $slug;
+                try {
+                    \Illuminate\Support\Facades\Log::error('COMPANY_RUN_FAILED', ['company' => $slug, 'error' => get_class($e) . ': ' . $e->getMessage()]);
+                    report($e); // the stack trace (spec 368d release review); the loop still goes on
+                } catch (\Throwable) {
+                }
+            }
+        }
+
+        return $failed;
+    }
+
+    private static function truthy(mixed $v): bool
+    {
+        return in_array(mb_strtolower(trim((string) $v)), ['1', 'true', 'yes', 'on'], true);
     }
 
     public static function ofUser(mixed $user): string
@@ -296,19 +446,130 @@ final class Company
         return self::valid($co) ? $co : self::default();
     }
 
-    public static function ofPage(?string $pageName): string
+    /**
+     * The company of a page: its company row. A page with no row (or a row naming no known company) is the default
+     * company's while one company is active; with two or more active (hidesUnowned(), D9) it has no company: null.
+     */
+    public static function ofPage(?string $pageName): ?string
+    {
+        $co = self::map()['names'][self::pageKey($pageName)] ?? null;
+        if (self::valid($co)) return $co;
+
+        return self::hidesUnowned() ? null : self::default();
+    }
+
+    /** Spec 368d item 6: the refusal of "+ Page" and the Page Settings first save for a name another company uses. */
+    public const PAGE_NAME_TAKEN = 'This page name is used by another company';
+
+    /**
+     * Spec 368d item 6: true when $pageName (any case or spacing) has a company row of a company other than $co (default:
+     * the current one). page_settings is unique on (page, provider, key), so two companies can't share a page name. One
+     * company (no rows read): false.
+     *
+     * Spec 368e item 2 (E2): with two or more active companies, a name with no company row that already exists on the
+     * server (pageNameUsed: page settings in any state, or orders that are not $co's) is taken too, except for the owner:
+     * unowned rows are owner-only (D9), and the name's old orders would follow the page-name rule to whoever tags it.
+     */
+    public static function pageNameTaken(?string $pageName, ?string $co = null): bool
+    {
+        $co ??= self::current();
+        $tag = self::tagOf($pageName);
+        if ($tag !== null) return $tag !== $co;
+        if (!self::hidesUnowned() || self::pageKey($pageName) === '') return false; // one active company: no read, as before
+        try {
+            $user = Auth::user();
+        } catch (\Throwable) {
+            $user = null;
+        }
+        if (CompanyNoOwner::isOwner($user)) return false;
+
+        return self::pageNameUsed((string) $pageName, $co);
+    }
+
+    /**
+     * Spec 368e item 2: whether page name $pageName is already used on this server by anyone but $co: a page_settings row
+     * of any spelling in any state (active or not), or an order of that name that is not $co's (an order with no
+     * macro_output_pages row is the server's own company's, E1; else its row's company). Bounded: page_settings by its
+     * page_name index, macro_output by its (PAGE, fb_name) index, one EXISTS each, the side table by its primary key.
+     * Order names are matched trimmed: a stored name with trailing spaces counts too (review 2 of 368e: a NO PAD
+     * collation does not ignore them), still by the index (pageOrdersQuery()).
+     */
+    public static function pageNameUsed(string $pageName, string $co): bool
+    {
+        if (app(\App\Services\PageSettings::class)->pageQuery($pageName)->exists()) return true;
+        if (!Schema::hasTable('macro_output')) return false;
+        $orders = self::pageOrdersQuery($pageName, in_array(DB::getDriverName(), ['mysql', 'mariadb'], true));
+        $side = \App\Services\OrderEncode\OrderPages::TABLE;
+        if (!\App\Services\OrderEncode\OrderPages::hasTable()) {
+            // Before the side table: every order is one with no row, the server's own company's.
+            return $co !== self::default() && $orders->exists();
+        }
+        $row = fn ($s) => $s->selectRaw('1')->from($side . ' as mop')->whereColumn('mop.macro_output_id', 'mo.id');
+        if ($co === self::default()) {
+            // The server's company: only an order whose row names another company.
+            return $orders->whereExists(fn ($s) => $row($s)->whereNotNull('mop.host_scope')->where('mop.host_scope', '<>', $co))->exists();
+        }
+
+        // Another company: an order with no row (the server's), or with a row that is not $co's.
+        return $orders->whereNotExists(fn ($s) => $row($s)->where('mop.host_scope', $co))->exists();
+    }
+
+    /**
+     * The orders named $pageName (`macro_output as mo`), for pageNameUsed(). MySQL: each spelling (trimmed; inner spaces
+     * as written and single) as an index range `PAGE LIKE '<name>%'` on the (PAGE, fb_name) index plus `TRIM(PAGE) = <name>`,
+     * so a stored "FF " matches "FF" whatever the collation's PAD attribute; the collation ignores case. Other databases
+     * (tests) have no such collation: the lower-case trimmed key. Public for its test.
+     */
+    public static function pageOrdersQuery(string $pageName, bool $mysql): \Illuminate\Database\Query\Builder
+    {
+        $names = array_values(array_unique(array_filter([trim($pageName), preg_replace('/\s+/u', ' ', trim($pageName))], fn ($n) => $n !== '')));
+        if (!$mysql) {
+            return DB::table('macro_output as mo')->whereRaw('LOWER(TRIM(mo.PAGE)) = ?', [self::sqlKey(preg_replace('/\s+/u', ' ', trim($pageName)))]);
+        }
+
+        return DB::table('macro_output as mo')->where(function ($w) use ($names) {
+            foreach ($names as $n) {
+                $w->orWhere(fn ($x) => $x->where('mo.PAGE', 'like', addcslashes($n, '\\%_') . '%')->whereRaw('TRIM(mo.PAGE) = ?', [$n]));
+            }
+            if ($names === []) $w->whereRaw('1 = 0');
+        });
+    }
+
+    /**
+     * Spec 368d item 1: the ids of the users whose company row says $co. A user with no row is the default company's, so
+     * for the default company this lists only the tagged ones (callers that need "every user of the default company"
+     * leave out the other companies' ids instead: otherUsers()).
+     *
+     * @return array<int, int>
+     */
+    public static function users(string $co): array
+    {
+        return array_keys(array_filter(self::map()['users'], fn ($c) => $c === $co));
+    }
+
+    /** @return array<int, int> the ids of the users whose company row says another company than $co */
+    public static function otherUsers(string $co): array
+    {
+        return array_keys(array_filter(self::map()['users'], fn ($c) => $c !== $co));
+    }
+
+    /** Spec 368c #24: the company named by the page's own company row, or null when the page has none (whatever D9). */
+    public static function tagOf(?string $pageName): ?string
     {
         $co = self::map()['names'][self::pageKey($pageName)] ?? null;
 
-        return self::valid($co) ? $co : self::default();
+        return self::valid($co) ? $co : null;
     }
 
-    public static function ofPageId(?string $pageId): string
+    /** The company of a page id (through BotcakeChat::pageMap), as ofPage(): an unmapped id is null under D9. */
+    public static function ofPageId(?string $pageId): ?string
     {
-        if (self::map()['names'] === []) return self::default(); // no company rows: no page map read
+        $hides = self::hidesUnowned();
+        if (!$hides && self::map()['names'] === []) return self::default(); // no company rows: no page map read
         $name = BotcakeChat::pageMap()[trim((string) $pageId)] ?? null;
+        if ($name === null) return $hides ? null : self::default();
 
-        return $name === null ? self::default() : self::ofPage($name);
+        return self::ofPage($name);
     }
 
     /** @return array<int, string> the recorded spellings of the pages whose row says $co */
@@ -352,21 +613,74 @@ final class Company
 
     /**
      * Keeps the rows of $co's pages (default: the current company). $kind: `name` (a page name column), `id` (a page id
-     * column), `sender` (a J&T sender column, matched lower-trimmed).
+     * column), `sender` (a J&T sender column), `key` (a column holding LOWER(TRIM(page)), e.g. page_key).
+     *
+     * - One company (no row names another company): the query is returned as it is (no SQL added).
+     * - Page names and senders match whatever their case and surrounding spaces (spec 368c #2): the column is compared as
+     *   LOWER(TRIM(COALESCE(col,''))) with sqlKey() of every recorded spelling.
+     * - The default company keeps the rows with a NULL or empty page column (#1).
+     * - One active company: the default company has every row but the other companies' pages (as before). Two or more
+     *   active (hidesUnowned(), D9): every company, the default too, has only its own pages; a row of an unmapped page
+     *   or sender belongs to no company and only the owner's "No company" screen lists it.
      */
     public static function scope($query, string $column, ?string $co = null, string $kind = 'name')
     {
         $co ??= self::current();
-        $col = $kind === 'sender' ? DB::raw("LOWER(TRIM(COALESCE({$column},'')))") : $column;
-        if ($co === self::default()) {
-            $foreign = match ($kind) { 'id' => self::foreignPageIds($co), 'sender' => self::foreignSenders($co), default => self::foreignPages($co) };
+        $default = $co === self::default();
+        $plain = $kind === 'id' || $kind === 'key';
+        $col = $plain ? $column : DB::raw("LOWER(TRIM(COALESCE({$column},'')))");
+        if ($default && !self::hidesUnowned()) {
+            $foreign = self::matchList($kind, fn (string $c) => $c !== $co);
+            if ($foreign === []) return $query;
+            if (!$plain) return $query->whereNotIn($col, $foreign); // NULL is '' here: kept
 
-            return $foreign === [] ? $query : $query->whereNotIn($col, $foreign);
+            return $query->where(fn ($q) => $q->whereNotIn($column, $foreign)->orWhereNull($column));
         }
-        $own = match ($kind) { 'id' => self::pageIds($co), 'sender' => self::senders($co), default => self::pages($co) };
+        $own = self::matchList($kind, fn (string $c) => $c === $co, $co);
+        if (!$default) return $own === [] ? $query->whereRaw('1 = 0') : $query->whereIn($col, $own);
+        if (!$plain) return $query->whereIn($col, [...$own, '']);
 
-        return $own === [] ? $query->whereRaw('1 = 0') : $query->whereIn($col, $own);
+        return $query->where(function ($q) use ($column, $own) {
+            if ($own !== []) $q->whereIn($column, $own);
+            $q->orWhereNull($column)->orWhere($column, '');
+        });
     }
+
+    /**
+     * The key SQL makes of a page name or sender with LOWER(TRIM(…)): spaces trimmed (only spaces, as SQL TRIM), lower
+     * case. Written keys (page_key) and scope() compare with it, so PHP and SQL agree.
+     */
+    public static function sqlKey(?string $value): string
+    {
+        return mb_strtolower(trim((string) $value, ' '), 'UTF-8');
+    }
+
+    /**
+     * @return array<int, string> the values scope() compares for the companies matching $match; for page names, each
+     * company's reserved "all pages" page too ($own: the company asked for, listed even before it has a page row)
+     */
+    private static function matchList(string $kind, callable $match, ?string $own = null): array
+    {
+        if ($kind === 'id') return self::idsWhere($match);
+        if ($kind === 'sender') return self::sendersWhere($match);
+        $out = $own !== null ? [self::sqlKey(self::allPage($own))] : [];
+        foreach (self::map()['spell'] as $c => $names) {
+            if (!$match((string) $c)) continue;
+            $out[] = self::sqlKey(self::allPage((string) $c));
+            foreach ($names as $n) {
+                $out[] = self::sqlKey($n);
+                $out[] = self::pageKey($n);
+            }
+        }
+
+        return array_values(array_unique(array_filter($out, fn ($s) => $s !== '')));
+    }
+
+    // ---- Slot for spec 368c amendment 368c-1 (slice 4, J&T waybill tables with a nullable company column) ----
+    // The 368a helpers below already fit it: read with scopeHost($q, 'j.company'), write with hostColumns($co, 'company')
+    // (NULL = the server's own company, so one company writes and reads exactly as today). A J&T-specific method that
+    // slice 4 asks for goes here, after the coordinator forwards it.
+    // ---- end of the slot ----
 
     /** Keeps the rows of $co in a table with a nullable host_scope column (NULL = the server's default company). */
     public static function scopeHost($query, string $column = 'host_scope', ?string $co = null)
@@ -487,15 +801,38 @@ final class Company
 
     /** Queue jobs: the company of the dispatcher is restored while the job runs (keyed by the job id). */
     private static array $jobStack = [];
+    /** @var array<string, string> spec 368d item 4: job id => the inactive company enterJob() refused */
+    private static array $refusedJobs = [];
 
+    /**
+     * A queued job starts: it runs as the company that dispatched it. Spec 368d item 4: a company that is listed but not
+     * active on this server (made inactive after the dispatch) is refused with CompanyInactive. The refusal is kept until
+     * leaveJob(), so CompanyJobGuard (the Bus pipe around the job's handle) drops the job once with its log line, also when
+     * the caller (the JobProcessing listener, which runs outside the pipe) swallows the throw. leaveJob() restores as before.
+     * One company: the default company is always active (no row read with APP_COMPANY_ROWS off).
+     */
     public static function enterJob(string $jobId, ?string $co): void
     {
-        self::$jobStack[$jobId] = [self::$context, CompanyConfig::apply(self::valid($co) ? $co : self::default())];
-        self::$context = self::valid($co) ? $co : null;
+        $valid = self::valid($co);
+        self::$jobStack[$jobId] = [self::$context, CompanyConfig::apply($valid ? $co : self::default())];
+        self::$context = $valid ? $co : null;
+        if ($valid && $co !== self::default() && !self::isActive($co)) {
+            self::$refusedJobs[$jobId] = $co;
+
+            throw new CompanyInactive($co);
+        }
+    }
+
+    /** Spec 368d item 4: throws CompanyInactive when the job running now (the last one entered) was refused by enterJob(). */
+    public static function refuseJob(): void
+    {
+        $last = array_key_last(self::$jobStack);
+        if ($last !== null && isset(self::$refusedJobs[$last])) throw new CompanyInactive(self::$refusedJobs[$last]);
     }
 
     public static function leaveJob(string $jobId): void
     {
+        unset(self::$refusedJobs[$jobId]);
         if (!array_key_exists($jobId, self::$jobStack)) return;
         [self::$context, $config] = self::$jobStack[$jobId];
         unset(self::$jobStack[$jobId]);
@@ -529,6 +866,7 @@ final class Company
         self::$rows = null;
         self::$guess = null;
         self::$jobStack = [];
+        self::$refusedJobs = [];
         CompanyConfig::reset();
     }
 
@@ -592,13 +930,39 @@ final class Company
         return $out;
     }
 
+    /**
+     * The normalised senders of the J&T sender-name mappings whose company $match accepts.
+     * - One company (single()): today's rule and SQL: a mapping is the company's of its page.
+     * - Otherwise (spec 368d amendment C1, at the merge): a mapping is its own company's, the `host_scope` it was saved
+     *   with. Spec 368e item 4: a row with no stamp (NULL) is the server's own company's, whatever its page, as a J&T row
+     *   with no stamp is (scopeHost). A moved-in company's mappings must be stamped by the data move (spec 372).
+     */
     private static function sendersWhere(callable $match): array
     {
-        $names = array_filter(self::map()['names'], fn ($co) => $match($co));
+        // single() without its read when no row names another company (one company: today's SQL, in today's order).
+        $map = self::map();
+        $others = array_filter([...array_values($map['names']), ...array_values($map['users'])], fn ($co) => $co !== self::default());
+        if ($others !== [] && !self::single()) return self::mappingSendersWhere($match);
+        $names = array_filter($map['names'], fn ($co) => $match($co));
         if ($names === [] || !Schema::hasTable('page_sender_mappings')) return [];
         $out = [];
         foreach (DB::table('page_sender_mappings')->get(['PAGE', 'SENDER_NAME']) as $r) {
-            if (isset($names[self::pageKey($r->PAGE)])) $out[] = mb_strtolower(trim((string) $r->SENDER_NAME));
+            if (isset($names[self::pageKey($r->PAGE)])) $out[] = self::sqlKey($r->SENDER_NAME);
+        }
+
+        return array_values(array_unique(array_filter($out, fn ($s) => $s !== '')));
+    }
+
+    /** sendersWhere() with two or more companies on the server: each mapping row's own company (see there). */
+    private static function mappingSendersWhere(callable $match): array
+    {
+        if (!Schema::hasTable('page_sender_mappings')) return [];
+        $host = Schema::hasColumn('page_sender_mappings', 'host_scope'); // before `migrate`: every row is NULL
+        $out = [];
+        foreach (DB::table('page_sender_mappings')->get($host ? ['SENDER_NAME', 'host_scope'] : ['SENDER_NAME']) as $r) {
+            $co = $host ? mb_strtolower(trim((string) ($r->host_scope ?? ''))) : '';
+            if (!self::valid($co)) $co = self::default(); // spec 368e item 4: no stamp = the server's own company
+            if ($match($co)) $out[] = self::sqlKey($r->SENDER_NAME);
         }
 
         return array_values(array_unique(array_filter($out, fn ($s) => $s !== '')));

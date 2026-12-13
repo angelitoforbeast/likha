@@ -32,6 +32,9 @@ class AccessReportController extends Controller
         $roles = collect();
         if (Schema::hasTable('access_records')) {
             $base = DB::table('access_records')->where('day', '>=', $from);
+            // Spec 368d (D12, reviewer's ruling): the owner counts every company's people; another company's CEO only
+            // their own. One company: no clause, nothing read.
+            \App\Support\UserCompanies::forViewer($base, 'user_id', Auth::user());
             $roles = (clone $base)->distinct()->orderBy('role')->pluck('role');
 
             $rows = (clone $base)

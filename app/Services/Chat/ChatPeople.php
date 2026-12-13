@@ -2,6 +2,8 @@
 
 namespace App\Services\Chat;
 
+use App\Models\User;
+use App\Support\UserCompanies;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -29,18 +31,26 @@ class ChatPeople
             });
     }
 
-    /** @param  int[]  $ids  @return int[] ang mga aktibo sa kanila */
-    public static function activeIds(array $ids): array
+    /**
+     * @param  int[]  $ids  @return int[] ang mga aktibo sa kanila. Spec 368d (D12): with $viewer, only the people the viewer
+     * may pick (their company's; the owner every company's). One company: no clause.
+     */
+    public static function activeIds(array $ids, ?User $viewer = null): array
     {
         $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($viewer !== null) $ids = UserCompanies::idsForViewer($ids, $viewer);
 
         return $ids ? self::activeQuery()->whereIn('u.id', $ids)->distinct()->pluck('u.id')->map(fn ($id) => (int) $id)->all() : [];
     }
 
-    /** @return array<int, array{id:int,name:string,role:?string,initials:string,tone:int}> */
-    public static function search(string $q, int $exceptUserId, int $limit = 30): array
+    /**
+     * @return array<int, array{id:int,name:string,role:?string,initials:string,tone:int}>. Spec 368d (D12): with $viewer,
+     * only their company's people (the owner sees every company's). One company: no clause.
+     */
+    public static function search(string $q, int $exceptUserId, int $limit = 30, ?User $viewer = null): array
     {
         $query = self::activeQuery()->where('u.id', '!=', $exceptUserId);
+        if ($viewer !== null) UserCompanies::forViewer($query, 'u.id', $viewer);
         $q = trim($q);
         if ($q !== '') {
             $like = '%' . addcslashes(mb_strtolower($q), '%_!') . '%';

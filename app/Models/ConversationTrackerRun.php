@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ConversationTrackerRun extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368d slice D: one company's rows; host_scope NULL = the server's company
+
     protected $fillable = [
         'status',
         'total_settings',

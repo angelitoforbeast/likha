@@ -52,8 +52,10 @@ class AiCheckerRowRunner
                 if (isset($ctx['http_timeout']))            $svc->httpTimeout((int) $ctx['http_timeout']);
                 if (!empty($ctx['only_when_status_blank'])) $svc->onlyWhenStatusBlank();
             }
-            $company = \App\Support\Company::valid($company) ? $company : \App\Support\Company::ofPage($row->PAGE ?? null);
-            $result = \App\Support\Company::as($company, fn () => $svc->processRow($id, $maps, $company));
+            $company = \App\Support\Company::valid($company) ? $company : \App\Services\OrderEncode\OrderPages::companyOf((int) $id, $row->PAGE ?? null); // spec 368c-5: the order's macro_output_pages row first
+            // Spec 368c D9: a page with no company (two or more active) is checked with no company's keys or lists.
+            if ($company === null) throw new \RuntimeException('The page has no company: link it on the No company list first.');
+            $result =\App\Support\Company::as($company, fn () => $svc->processRow($id, $maps, $company));
             $durationMs = (int) round((microtime(true) - $t0) * 1000);
             // Re-read so frontend gets the actual updated values
             $row = MacroOutput::find($id);

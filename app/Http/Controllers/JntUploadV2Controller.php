@@ -65,13 +65,15 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
 
-        $recentRuns = BulkUploadRun::where('type', 'jnt_v2')
+        // Spec 368b: the runs of the user's company (by uploader; one company: no clause).
+        $co = \App\Support\Company::current();
+        $recentRuns = $this->madeByCompany(BulkUploadRun::query(), $co)->where('type', 'jnt_v2')
             ->orderByDesc('id')
             ->limit(5)
             ->get();
 
         // Active run (processing or queued) — used to render the cancel banner
-        $activeRun = BulkUploadRun::where('type', 'jnt_v2')
+        $activeRun = $this->madeByCompany(BulkUploadRun::query(), $co)->where('type', 'jnt_v2')
             ->whereIn('status', ['processing', 'queued', 'precheck'])
             ->orderByDesc('id')
             ->first();
@@ -106,7 +108,8 @@ class JntUploadV2Controller extends Controller
         return response()->json([
             'pending'    => (int) DB::table('jobs')->count(),
             'failed'     => (int) DB::table('failed_jobs')->count(),
-            'active_run' => BulkUploadRun::where('type', 'jnt_v2')
+            // Spec 368b: the active run of the user's company (by uploader; one company: no clause).
+            'active_run' => $this->madeByCompany(BulkUploadRun::query(), \App\Support\Company::current())->where('type', 'jnt_v2')
                 ->whereIn('status', ['processing', 'queued', 'precheck'])
                 ->orderByDesc('id')
                 ->first(['id', 'status', 'total_files', 'files_done', 'files_failed', 'files_skipped']),
@@ -123,6 +126,7 @@ class JntUploadV2Controller extends Controller
         $this->checkAccess();
 
         $run = BulkUploadRun::findOrFail($runId);
+        $this->ownRun($run, \App\Support\Company::current());
 
         if (in_array($run->status, ['done', 'partial', 'failed', 'cancelled'], true)) {
             return response()->json([
@@ -219,6 +223,8 @@ class JntUploadV2Controller extends Controller
     public function precheck(Request $request)
     {
         $this->checkAccess();
+        // Spec 368b: another company's run is 404 (checked before the try, which turns every error into a 500).
+        $this->ownRunId($request->input('run_id'));
 
         try {
             $request->validate([
@@ -359,6 +365,8 @@ class JntUploadV2Controller extends Controller
     public function start(Request $request)
     {
         $this->checkAccess();
+        // Spec 368b: another company's run is 404 (checked before the try, which turns every error into a 500).
+        $this->ownRunId($request->input('run_id'));
 
         try {
             $request->validate([
@@ -452,6 +460,7 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
         $run = BulkUploadRun::findOrFail($runId);
+        $this->ownRun($run, \App\Support\Company::current());
 
         $files = UploadLogV2::where('bulk_run_id', $run->id)
             ->orderBy('id')
@@ -623,7 +632,7 @@ class JntUploadV2Controller extends Controller
         $fromDate     = trim((string) $request->query('from_date', ''));
         $toDate       = trim((string) $request->query('to_date', ''));
 
-        $q = BulkUploadRun::query()
+        $q = $this->madeByCompany(BulkUploadRun::query(), \App\Support\Company::current(), 'bulk_upload_runs.user_id')
             ->where('type', 'jnt_v2')
             ->leftJoin('users', 'users.id', '=', 'bulk_upload_runs.user_id')
             ->select('bulk_upload_runs.*', 'users.name as user_name', 'users.email as user_email');
@@ -662,6 +671,7 @@ class JntUploadV2Controller extends Controller
         $this->checkAccess();
 
         $run = BulkUploadRun::with('user')->findOrFail($runId);
+        $this->ownRun($run, \App\Support\Company::current());
         $files = UploadLogV2::where('bulk_run_id', $run->id)->orderBy('id')->get();
 
         $canCancel = !in_array($run->status, ['done', 'partial', 'failed', 'cancelled'], true);
@@ -700,7 +710,8 @@ class JntUploadV2Controller extends Controller
         }
 
         // Get all distinct DATE(submission_time) sa range na may data
-        $datesWithData = DB::table('from_jnts_2')
+        // Spec 368b, 368c amendment 1: the J&T rows of the user's company (by host_scope; one company: no clause).
+        $datesWithData = \App\Support\Company::scopeHost(DB::table('from_jnts_2'))
             ->whereNotNull('submission_time')
             ->where('submission_time', '>=', $startDate->format('Y-m-d H:i:s'))
             ->where('submission_time', '<=', $endDate->format('Y-m-d H:i:s'))
@@ -749,9 +760,11 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
 
-        $distinct = Cache::remember('from_jnts_2.distinct.v1', 600, function () {
-            $distinctOf = function (string $col) {
-                return DB::table('from_jnts_2')
+        // Spec 368b, 368c amendment 1: the user's company's values (by host_scope), cached per company (the default company keeps today's key).
+        $co = \App\Support\Company::current();
+        $distinct = Cache::remember('from_jnts_2.distinct.v1' . \App\Support\Company::cacheSuffix($co), 600, function () use ($co) {
+            $distinctOf = function (string $col) use ($co) {
+                return \App\Services\Jnt\JntRows::scope(DB::table('from_jnts_2'), '', $co)
                     ->whereNotNull($col)->where($col, '!=', '')
                     ->distinct()->orderBy($col)
                     ->pluck($col)
@@ -781,7 +794,7 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
 
-        $q = DB::table('from_jnts_2');
+        $q = \App\Support\Company::scopeHost(DB::table('from_jnts_2')); // spec 368b: the user's company's rows
 
         // Global search across waybill + receiver + phone + item_name
         $search = trim((string) $request->input('search', ''));
@@ -874,6 +887,31 @@ class JntUploadV2Controller extends Controller
     // ========================
     // Helpers
     // ========================
+
+    /**
+     * Spec 368b: keeps the rows made by users of $co ($col = their user id; a row without a user is the server's default
+     * company's). An upload's company is its uploader's. With one company no clause is added.
+     */
+    private function madeByCompany($q, string $co, string $col = 'user_id')
+    {
+        // Spec 368c: the other companies' tagged users are left out (whereNotIn), not every user id listed.
+        return \App\Support\UserCompanies::scope($q, $col, $co);
+    }
+
+    /** Spec 368b: 404 when the run with this id (if any) was made by another company's user. One company: nothing read. */
+    private function ownRunId($runId): void
+    {
+        if (\App\Support\Company::single() || !is_numeric($runId)) return;
+        $run = BulkUploadRun::find((int) $runId);
+        if ($run) $this->ownRun($run, \App\Support\Company::current());
+    }
+
+    /** Spec 368b: 404 unless the run was made by a user of $co. With one company nothing is checked. */
+    private function ownRun(BulkUploadRun $run, string $co): void
+    {
+        if (\App\Support\Company::single()) return;
+        if (\App\Support\Company::ofUser((int) $run->user_id) !== $co) abort(404);
+    }
 
     private function parseBatchAt(?string $raw): ?string
     {
@@ -1144,6 +1182,7 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
         $run = BulkUploadRun::findOrFail($runId);
+        $this->ownRun($run, \App\Support\Company::current());
 
         if (in_array($run->status, ['done', 'cancelled'], true)) {
             return response()->json([
@@ -1196,6 +1235,7 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
         $run = BulkUploadRun::findOrFail($runId);
+        $this->ownRun($run, \App\Support\Company::current());
 
         if ($run->status !== 'consolidating') {
             return response()->json([
@@ -1223,6 +1263,7 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
         $run = BulkUploadRun::findOrFail($runId);
+        $this->ownRun($run, \App\Support\Company::current());
 
         if ($run->paused_at === null) {
             return response()->json([
@@ -1254,6 +1295,7 @@ class JntUploadV2Controller extends Controller
     {
         $this->checkAccess();
         $run = BulkUploadRun::findOrFail($runId);
+        $this->ownRun($run, \App\Support\Company::current());
 
         if (in_array($run->status, ['done', 'cancelled', 'failed'], true)) {
             return response()->json([

@@ -76,4 +76,102 @@ class BackgroundPerCompanyTest extends CompanyTestCase
         $this->assertSame('{"by":"incepxion"}', Company::as('incepxion', fn () => AppSetting::get(RtsProjection::KEY)), 'each company has its own rates');
         $this->assertSame(1, Artisan::call('test:company-seen', ['--company' => 'nope']));
     }
+    /** @return array<string, string> "command line without artisan" => cron expression, of the entries with --company=$co */
+    private function entriesOf(string $co): array
+    {
+        $out = [];
+        foreach ($this->events() as $e) {
+            if (!str_contains((string) $e->command, '--company=' . $co)) continue;
+            $name = preg_replace('/^.*artisan["\']? /', '', (string) $e->command);
+            $this->assertArrayNotHasKey($name, $out, 'one entry per command and company: ' . $name);
+            $out[$name] = $e->expression;
+        }
+
+        return $out;
+    }
+
+    public function test_D7_an_inactive_company_gets_no_schedule_entry(): void
+    {
+        $this->twoCompanies();
+        ActiveCompanies::onlyDefault(); // its pages are on the server, but it is not active
+        $this->assertSame([], array_values(array_filter($this->commands(), fn ($c) => str_contains($c, '--company'))));
+    }
+
+    public function test_D7_13_each_per_company_command_runs_once_per_other_active_company_on_its_base_schedule(): void
+    {
+        $this->twoCompanies();
+        $this->companyRow('acme', 'name', 'Acme');
+        ActiveCompanies::activate('acme');
+
+        $base = [];
+        foreach ($this->events() as $e) {
+            if (!str_contains((string) $e->command, '--company')) $base[preg_replace('/^.*artisan["\']? /', '', (string) $e->command)] = $e->expression;
+        }
+        foreach (['incepxion', 'acme'] as $co) {
+            $mine = $this->entriesOf($co);
+            foreach (['order-encode:compare', 'order-encode:compare-final', 'order-encode:forbeast-resume', 'order-encode:notes-build --days=3',
+                'jnt:track-sync-auto', 'telesms:orders-resume'] as $cmd) {
+                $this->assertArrayHasKey($cmd . ' --company=' . $co, $mine, $co . ': ' . $cmd);
+                $this->assertSame($base[$cmd], $mine[$cmd . ' --company=' . $co], $co . ': ' . $cmd . ' runs on its base schedule');
+            }
+        }
+        $this->assertSame([], $this->entriesOf('likha'), 'the server\'s own company keeps its plain entries');
+    }
+
+    /** Commands listed in the loop that do not take --company yet: added by the slice that owns them (spec 368c). */
+    private const WAITING_FOR_COMPANY_OPTION = [];
+
+    public function test_D7_every_per_company_command_takes_the_company_option(): void
+    {
+        $this->twoCompanies();
+        $all = \Illuminate\Support\Facades\Artisan::all();
+        $missing = [];
+        foreach (array_keys($this->entriesOf('incepxion')) as $line) {
+            $name = strtok($line, ' ');
+            $this->assertArrayHasKey($name, $all, $name);
+            if (!$all[$name]->getDefinition()->hasOption('company')) $missing[] = $name;
+        }
+        $this->assertSame(self::WAITING_FOR_COMPANY_OPTION, array_values(array_unique($missing)),
+            'a per-company command must accept --company (RunsForCompany); remove it from WAITING_FOR_COMPANY_OPTION once it does');
+    }
+
+    /**
+     * Spec 368c rule "one company changes nothing": with one active company, `schedule:list` and every entry's settings
+     * (expression, time zone, mutex name, overlap, background) equal the base. The fixture was recorded from the
+     * routes/console.php of 6eeed074 (the commit live on both servers) in this same database and at this same time.
+     */
+    public function test_368c_one_company_schedule_list_equals_the_base(): void
+    {
+        $this->assertSame(json_decode((string) file_get_contents(self::SCHEDULE_FIXTURE), true), self::scheduleDump(base_path('routes/console.php')));
+    }
+
+    public function test_368c_one_company_schedule_list_equals_the_base_with_an_inactive_second_company(): void
+    {
+        $this->twoCompanies();
+        ActiveCompanies::onlyDefault();
+        $this->assertSame(json_decode((string) file_get_contents(self::SCHEDULE_FIXTURE), true), self::scheduleDump(base_path('routes/console.php')));
+    }
+
+    public const SCHEDULE_FIXTURE = __DIR__ . '/fixtures/schedule-one-company.json';
+
+    /** @return array{list: list<string>, entries: list<array>} the `schedule:list` lines and each entry's settings, from $file */
+    public static function scheduleDump(string $file): array
+    {
+        \Illuminate\Support\Facades\Date::setTestNow(\Carbon\Carbon::parse('2026-12-11 01:00:00', 'UTC'));
+        \Illuminate\Support\Facades\Schedule::swap($schedule = new Schedule(config('app.schedule_timezone', config('app.timezone'))));
+        require $file;
+        $entries = [];
+        foreach ($schedule->events() as $e) {
+            $entries[] = ['command' => preg_replace('/^.*artisan["\']? /', '', (string) $e->command), 'expression' => $e->expression,
+                'timezone' => (string) ($e->timezone instanceof \DateTimeZone ? $e->timezone->getName() : $e->timezone),
+                'mutex' => $e->mutexName(), 'overlap' => $e->withoutOverlapping, 'expires' => $e->expiresAt,
+                'background' => $e->runInBackground, 'one_server' => $e->onOneServer];
+        }
+        putenv('COLUMNS=220');
+        Artisan::call('schedule:list', ['--timezone' => 'Asia/Manila']);
+        $list = array_values(array_filter(array_map('rtrim', preg_split('/\R/', Artisan::output())), fn ($l) => trim($l) !== ''));
+        putenv('COLUMNS');
+
+        return ['list' => $list, 'entries' => $entries];
+    }
 }

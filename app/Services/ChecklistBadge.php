@@ -123,7 +123,7 @@ class ChecklistBadge
             return [];
         }
 
-        return DB::table('employee_profiles as ep')
+        $ids = DB::table('employee_profiles as ep')
             ->where('ep.user_id', '!=', $user->id)
             ->where(function ($q) {
                 $q->whereNull('ep.status')
@@ -135,6 +135,10 @@ class ChecklistBadge
             ->unique()
             ->values()
             ->all();
+
+        // Spec 368e merge (E2 open question 2): the viewer's company's staff; the owner counts every company's. One
+        // company: the ids as they are, nothing read.
+        return \App\Support\UserCompanies::idsForViewer($ids, $user);
     }
 
     /**

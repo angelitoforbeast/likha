@@ -72,7 +72,8 @@ class ImportShadow
     /** Ilan na ang na-queue na import encode ngayong araw. */
     public function encodedToday(): int
     {
-        return OrderEncode::where('mode', self::MODE)->where('created_at', '>=', now()->startOfDay())->count();
+        // Spec 368b: the cap counts the company's own orders (the import runs as its company; the screen as the user's).
+        return \App\Support\Company::scope(OrderEncode::where('mode', self::MODE), 'page')->where('created_at', '>=', now()->startOfDay())->count();
     }
 
     /**

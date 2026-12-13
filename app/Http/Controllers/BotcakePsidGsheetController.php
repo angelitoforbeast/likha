@@ -16,7 +16,7 @@ class BotcakePsidGsheetController extends Controller
         $settings = BotcakePsidSetting::all();
 
         // If user refreshed, we can show latest run (optional)
-        $latestRun = BotcakePsidImportRun::where('source', 'sheet')->latest('id')->first(); // hindi ang Botcake API syncs
+        $latestRun = ImportBotcakePsidFromGoogleSheet::ofCompany(BotcakePsidImportRun::where('source', 'sheet'))->latest('id')->first(); // hindi ang Botcake API syncs
 
         return view('botcake.psid.import', [
             'settings'  => $settings,
@@ -38,7 +38,7 @@ class BotcakePsidGsheetController extends Controller
                 'status'         => 'running',
                 'cutoff_datetime'=> $cutoff,
                 'last_message'   => 'Queued...',
-            ]);
+            ] + ImportBotcakePsidFromGoogleSheet::runCompany()); // spec 368d: the run's company
 
             dispatch(
                 (new ImportBotcakePsidFromGoogleSheet($cutoff, $run->id))
@@ -62,9 +62,10 @@ class BotcakePsidGsheetController extends Controller
      */
     public function status($runId)
     {
-        $run = BotcakePsidImportRun::with(['events' => function ($q) {
+        // Spec 368d: 404 for a run of another company.
+        $run = ImportBotcakePsidFromGoogleSheet::ofCompany(BotcakePsidImportRun::with(['events' => function ($q) {
             $q->latest('id')->limit(30);
-        }])->findOrFail($runId);
+        }]))->findOrFail($runId);
 
         return response()->json([
             'id'               => $run->id,
@@ -160,6 +161,8 @@ class BotcakePsidGsheetController extends Controller
 
     public function update(Request $request, $id)
     {
+        $setting = BotcakePsidSetting::findOrFail($id); // spec 368d: 404 for another company's setting, before any sheet call
+
         $request->validate([
             'sheet_url'   => 'required|url',
             'sheet_range' => 'required|string',
@@ -182,7 +185,6 @@ class BotcakePsidGsheetController extends Controller
             return back()->with('error', 'Failed to fetch sheet name: ' . $e->getMessage());
         }
 
-        $setting = BotcakePsidSetting::findOrFail($id);
         $setting->update([
             'gsheet_name' => $actualName,
             'sheet_url'   => $request->sheet_url,

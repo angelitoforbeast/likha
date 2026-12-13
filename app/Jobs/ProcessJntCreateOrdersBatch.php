@@ -240,10 +240,8 @@ class ProcessJntCreateOrdersBatch implements ShouldQueue
         }
 
         // Sender address from sender_addresses table — no config fallback
-        $addr = null;
-        if (Schema::hasTable('sender_addresses')) {
-            $addr = DB::table('sender_addresses')->orderByDesc('id')->first();
-        }
+        // Spec 368c (#10): the latest row of the page's company; one company: the latest row, as before.
+        $addr = \App\Models\SenderAddress::latestForPage($page);
 
         return [
             'name'    => $senderName,

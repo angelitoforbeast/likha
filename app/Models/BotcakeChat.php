@@ -54,6 +54,20 @@ class BotcakeChat extends Model
     }
 
     /**
+     * Spec 368c (#22): a screen's page picker, name => page id, the current company's pages only, sorted by name. With one
+     * company this is every page of pageMap(), as before (no query beyond pageMap's cache).
+     * @return array<string, int|string> name => page id (an all-digit id is an int key of pageMap, so an int here)
+     */
+    public static function pickerPages(): array
+    {
+        $co = \App\Support\Company::current();
+        $pages = array_filter(array_flip(self::pageMap()), fn ($id, $name) => \App\Support\Company::ofPage((string) $name) === $co, ARRAY_FILTER_USE_BOTH);
+        ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return $pages;
+    }
+
+    /**
      * sha256 ng chat.key => pangalan ng page, para sa mabilis na pagtanggi bago basahin ang body (naka-cache 10 minuto;
      * hash lang ang nasa cache, hindi ang key).
      * @return array<string, string>

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Company;
+use App\Support\CompanyView;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -11,7 +13,8 @@ class AdsManagerCampaignsController extends Controller
 {
     public function index()
     {
-        $pages = DB::table('ads_manager_reports')
+        // Spec 368b: every list, total and lookup of this screen covers the signed-in company's pages only.
+        $pages = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->whereNotNull('page_name')
             ->selectRaw('TRIM(page_name) AS page_name')
             ->distinct()
@@ -42,7 +45,7 @@ class AdsManagerCampaignsController extends Controller
         $q = trim((string)$request->input('q', ''));
 
         // Global stats from facts table
-        $global = DB::table('ads_manager_reports')->selectRaw("
+        $global = Company::scope(DB::table('ads_manager_reports'), 'page_name')->selectRaw("
             MIN(`day`)              AS earliest_day,
             MAX(`day`)              AS latest_day,
             MIN(DATE(`starts`))     AS earliest_starts,
@@ -57,7 +60,7 @@ class AdsManagerCampaignsController extends Controller
         $hasAccountIdInCreatives = Schema::hasColumn('ad_campaign_creatives', 'account_id');
         $global['account_id_column_exists_in_creatives'] = $hasAccountIdInCreatives;
         if ($hasAccountIdInCreatives) {
-            $crStats = DB::table('ad_campaign_creatives')->selectRaw("
+            $crStats = Company::scope(DB::table('ad_campaign_creatives'), 'page_name')->selectRaw("
                 COUNT(*) AS total_creative_rows,
                 SUM(CASE WHEN account_id IS NULL OR account_id = '' THEN 1 ELSE 0 END) AS creatives_with_null_account_id,
                 COUNT(DISTINCT NULLIF(TRIM(COALESCE(account_id,'')),'')) AS distinct_account_ids
@@ -71,7 +74,7 @@ class AdsManagerCampaignsController extends Controller
         $perCampaign = collect();
         if ($q !== '') {
             $like = '%' . $q . '%';
-            $perCampaign = DB::table('ads_manager_reports')
+            $perCampaign = Company::scope(DB::table('ads_manager_reports'), 'page_name')
                 ->selectRaw('
                     campaign_id,
                     MAX(campaign_name)        AS campaign_name,
@@ -96,7 +99,7 @@ class AdsManagerCampaignsController extends Controller
         }
 
         // Distribution of `starts` values across all rows
-        $startsHistogram = DB::table('ads_manager_reports')
+        $startsHistogram = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->selectRaw('DATE(`starts`) AS d, COUNT(*) AS n')
             ->whereNotNull('starts')
             ->groupBy(DB::raw('DATE(`starts`)'))
@@ -131,7 +134,7 @@ class AdsManagerCampaignsController extends Controller
      */
     public function history(Request $request)
     {
-        $pages = DB::table('ads_manager_reports')
+        $pages = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->whereNotNull('page_name')
             ->selectRaw('TRIM(page_name) AS page_name')
             ->distinct()->orderBy('page_name')
@@ -174,7 +177,7 @@ class AdsManagerCampaignsController extends Controller
         // Granularity: ad_id (lowest level). Campaign/adset events derive from
         // aggregating the ad-level events upstream (e.g. campaign turned on
         // = its first ad started spending).
-        $base = DB::table('ads_manager_reports')
+        $base = Company::scope(DB::table('ads_manager_reports'), 'ads_manager_reports.page_name')
             ->whereNotNull('day');
         if ($pageName && $pageName !== 'all') {
             $base->whereRaw('LOWER(TRIM(page_name)) = LOWER(TRIM(?))', [$pageName]);
@@ -428,7 +431,7 @@ class AdsManagerCampaignsController extends Controller
             $idCol = $idColPerLevel[$lvl];
             // Pull daily metrics for those entities — no date range cap;
             // we want LIFETIME totals up to each event_day.
-            $rowsAll = DB::table('ads_manager_reports')
+            $rowsAll = Company::scope(DB::table('ads_manager_reports'), 'ads_manager_reports.page_name')
                 ->whereNotNull('day')
                 ->whereIn($idCol, $ids)
                 ->selectRaw("
@@ -604,6 +607,15 @@ class AdsManagerCampaignsController extends Controller
 
         if (!in_array($level, ['campaign', 'adset', 'ad'], true) || $id === '') {
             return response()->json(['ok' => false, 'message' => 'Invalid level or id'], 422);
+        }
+
+        // Spec 368b: another company's ad, ad set or campaign is not found (checked before the cache). The reads below
+        // are by this id. With one company on the server nothing is checked (no query added).
+        if (!Company::single()) {
+            $col = ['ad' => 'ad_id', 'adset' => 'ad_set_id', 'campaign' => 'campaign_id'][$level];
+            $mine = Company::scope(DB::table('ads_manager_reports'), 'page_name')->where($col, $id)->exists()
+                || ($level !== 'adset' && Company::scope(DB::table('ad_campaign_creatives'), 'page_name')->where($col, $id)->exists());
+            if (!$mine) return response()->json(['ok' => false, 'message' => 'Not found'], 404);
         }
 
         // Short cache — creative blobs rarely change; bumps along with owner cache.
@@ -856,7 +868,7 @@ class AdsManagerCampaignsController extends Controller
         // kailanman ang pinakahuling araw: ligtas silang laktawan.
         $ids = empty($groups)
             ? ['campaign_id' => [], 'ad_set_id' => []]
-            : self::idsIn(DB::table('ads_manager_reports')->where($pageFilter), ['campaign_id', 'ad_set_id']);
+            : self::idsIn($this->scopeAds(DB::table('ads_manager_reports'))->where($pageFilter), ['campaign_id', 'ad_set_id']);
         $statusSince = self::earliestDay(array_column($groups, 'start'));
 
         $latestCampaignDay = self::onlyLatestCandidates(DB::table('ads_manager_reports'), 'campaign_id', $ids['campaign_id'], $statusSince)
@@ -920,6 +932,7 @@ class AdsManagerCampaignsController extends Controller
                 $j->on('ads_manager_reports.ad_set_id', '=', 'asls.ad_set_id');
             })
             ->where($pageFilter)
+            ->where(fn ($q) => $this->scopeAds($q)) // spec 368i review (Q4): the viewer's ad rows
             ->selectRaw('
                 ads_manager_reports.page_name,
                 ads_manager_reports.campaign_id,
@@ -968,7 +981,7 @@ class AdsManagerCampaignsController extends Controller
             $endMinus2 = (clone $endObj)->modify('-2 days')->format('Y-m-d');
             $endMinus6 = (clone $endObj)->modify('-6 days')->format('Y-m-d');
 
-            $winQuery = DB::table('ads_manager_reports')
+            $winQuery = $this->scopeAds(DB::table('ads_manager_reports'))
                 ->where(function ($q) use ($windowNames, $endMinus6, $endStr) {
                     // For windowed, all pages share same 7-day window (end-6 .. end).
                     $q->whereIn('page_name', $windowNames)
@@ -1353,8 +1366,10 @@ class AdsManagerCampaignsController extends Controller
             ")
             ->groupBy('a.ad_set_id');
 
-        // Base (filtered) query for METRICS (date/page/search filters only)
-        $base = DB::table('ads_manager_reports');
+        // Base (filtered) query for METRICS (date/page/search filters only). Spec 368b: the signed-in company's pages.
+        // Spec 368i review (Q4): by the row's company (host_scope; NULL = the server's), not the page name, so a name two
+        // companies use (a channel) shows each company its own campaigns; the owner every company's.
+        $base = $this->scopeAds(DB::table('ads_manager_reports'));
 
         // Filters: date range
         if ($start) $base->whereRaw("$dayExpr >= ?", [$start]);
@@ -1745,7 +1760,7 @@ class AdsManagerCampaignsController extends Controller
 
             // Mirror the same NON-DATE filters as $base. Date filter overridden
             // to the trailing-7-day window.
-            $winQuery = DB::table('ads_manager_reports')
+            $winQuery = $this->scopeAds(DB::table('ads_manager_reports'))
                 ->whereRaw("$dayExpr BETWEEN ? AND ?", [$endMinus6, $endStr]);
 
             if ($storedPages !== null) {
@@ -2274,9 +2289,23 @@ class AdsManagerCampaignsController extends Controller
      * @param  string[]  $requested
      * @return array<int, string[]>  stored names per requested index (empty = no rows)
      */
+    /**
+     * Spec 368i review (Q4): the ad rows (ads_manager_reports) the viewer sees: by the row's company (host_scope; NULL =
+     * the server's own), the owner (a CEO of the server's company) every company's (CompanyView). One company on the
+     * server: $query as it is.
+     */
+    private function scopeAds($query)
+    {
+        return CompanyView::ads($query, CompanyView::of(\Illuminate\Support\Facades\Auth::user()), 'ads_manager_reports.');
+    }
+
     private function storedPageNames(array $requested, ?string $since): array
     {
-        $q = DB::table('ads_manager_reports')->whereNotNull('page_name')->groupBy('page_name')->select('page_name');
+        // Spec 368b: the signed-in company's stored page names only, so every page filter built on them (batchData's
+        // main, status and window queries) stays inside the company.
+        // Spec 368i review (Q4): the viewer's ad rows by the row's company (host_scope), as on /owner/private.
+        $q = CompanyView::ads(DB::table('ads_manager_reports'), CompanyView::of(\Illuminate\Support\Facades\Auth::user()), 'ads_manager_reports.')
+            ->whereNotNull('page_name')->groupBy('page_name')->select('page_name');
         if ($since !== null) $q->havingRaw('MAX(day) >= ?', [$since]);
 
         $byKey = [];

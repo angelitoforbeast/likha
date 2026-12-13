@@ -22,8 +22,10 @@ class BotcakeSetupDelivered extends Command
             ->filter(fn ($s) => in_array(json_decode((string) $s->value, true)['status'] ?? '', ['pending', 'not_delivered'], true))
             ->pluck('page_name')->unique()->values();
         $counts = [];
-        foreach ($pages as $page) {
-            $r = $check->deliveryCheck((string) $page);
+        // Spec 368d B2: each page is checked as its company; a page with no company (D9) or of an inactive company (D6) is
+        // skipped and counted (PageCompany). One company: every page, as today.
+        foreach (\App\Services\Chatbot\PageCompany::each($pages->map(fn ($p) => (string) $p)->all()) as $page => $co) {
+            $r = \App\Services\Chatbot\PageCompany::run($co, fn () => $check->deliveryCheck((string) $page));
             $counts[$r] = ($counts[$r] ?? 0) + 1;
         }
         $this->info('Delivered check: ' . ($counts ? implode(', ', array_map(fn ($k, $v) => "{$k} {$v}", array_keys($counts), $counts)) : 'no page to check'));

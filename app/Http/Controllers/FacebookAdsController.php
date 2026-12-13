@@ -14,7 +14,8 @@ class FacebookAdsController extends Controller
         $updated = 0;
 
         foreach ($rows as $r) {
-            $existing = OfflineAd::where('reporting_starts', $r['reporting_starts'])
+            // Spec 368b: only the signed-in company's row is updated; another company's same ad gets its own row.
+            $existing = \App\Support\Company::scopeHost(OfflineAd::query())->where('reporting_starts', $r['reporting_starts'])
                 ->where('campaign_id', $r['campaign_id'])
                 ->where('ad_id', $r['ad_id'])
                 ->first();
@@ -58,7 +59,8 @@ class FacebookAdsController extends Controller
 
     public function index()
     {
-        $ads = OfflineAd::orderBy('reporting_starts', 'desc')->paginate(25);
+        // Spec 368b: the signed-in company's rows only (host_scope; no clause with one company on the server).
+        $ads = \App\Support\Company::scopeHost(OfflineAd::query())->orderBy('reporting_starts', 'desc')->paginate(25);
         return view('ads_manager.campaign_view', compact('ads'));
     }
 

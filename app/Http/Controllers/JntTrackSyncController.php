@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use App\Support\Company;
 use Carbon\Carbon;
 
 /**
@@ -38,9 +39,9 @@ class JntTrackSyncController extends Controller
         // Default = simula ng NAKARAANG buwan → ngayon (gaya ng /jnt/hold).
         $first = Carbon::now($tz)->startOfMonth()->subMonth()->toDateString();
 
-        // Ang mga kusang track-sync kada oras (kind = auto), pinakabago muna.
+        // Ang mga kusang track-sync kada oras (kind = auto), pinakabago muna. Spec 368b: the user's company's ('auto@<co>').
         $hasKind = Schema::hasColumn('jnt_track_sync_runs', 'kind'); // hindi pa na-migrate: walang listahan
-        $autoRuns = !$hasKind ? collect() : DB::table('jnt_track_sync_runs')->where('kind', JntAutoTrackSync::KIND)->orderByDesc('id')->limit(12)->get()
+        $autoRuns = !$hasKind ? collect() : DB::table('jnt_track_sync_runs')->where('kind', JntAutoTrackSync::kindOf(true, Company::current()))->orderByDesc('id')->limit(12)->get()
             ->map(function ($r) { $r->sample = $r->result_sample ? (array) json_decode($r->result_sample, true) : []; return $r; });
 
         return view('jnt.track-sync.index', [
@@ -75,6 +76,8 @@ class JntTrackSyncController extends Controller
 
         $dryRun = $request->boolean('dry_run', true);
 
+        // Spec 368b: another company's run carries its company in kind ('manual@<co>'); the default company's row is as before.
+        $kind = JntAutoTrackSync::kindOf(false, Company::current());
         $runId = DB::table('jnt_track_sync_runs')->insertGetId([
             'date_from'  => $data['date_from'],
             'date_to'    => $data['date_to'],
@@ -82,7 +85,7 @@ class JntTrackSyncController extends Controller
             'status'     => 'queued',
             'created_at' => now('Asia/Manila'),
             'updated_at' => now('Asia/Manila'),
-        ]);
+        ] + ($kind !== null ? ['kind' => $kind] : []));
 
         SyncFromJntStatusByTrack::dispatch($runId, $data['date_from'], $data['date_to'], $dryRun);
 
@@ -94,6 +97,8 @@ class JntTrackSyncController extends Controller
     {
         $this->checkAccess();
         $row = DB::table('jnt_track_sync_runs')->where('id', $run)->first();
+        // Spec 368b: another company's run is not found (one company: nothing is checked).
+        if ($row && !Company::single() && JntAutoTrackSync::companyOfKind($row->kind ?? null) !== Company::current()) $row = null;
         if (!$row) return response()->json(['ok' => false, 'message' => 'Run not found'], 404);
 
         $row->result_sample = $row->result_sample ? json_decode($row->result_sample, true) : null;
@@ -104,7 +109,8 @@ class JntTrackSyncController extends Controller
     public function history()
     {
         $this->checkAccess();
-        $rows = DB::table('jnt_track_sync_runs')
+        // Spec 368b: the user's company's runs (one company: no clause).
+        $rows = JntAutoTrackSync::ownRuns(DB::table('jnt_track_sync_runs'), Company::current())
             ->select('id', 'date_from', 'date_to', 'dry_run', 'status', 'total', 'processed',
                      'updated', 'unchanged', 'skipped', 'unmapped', 'failed', 'created_at', 'finished_at')
             ->whereNotNull('date_from') // ang mga manual na run lang; ang awtomatiko ay nasa itaas ng page

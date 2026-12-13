@@ -8,6 +8,7 @@ use App\Models\ChatbotSequenceStep;
 use App\Models\PageSetting;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -100,7 +101,8 @@ class ChatbotPageCheck
      */
     public function prints(?string $page = null): array
     {
-        $base = $page === null ? PageSetting::query() : $this->settings->pageQuery($page);
+        // Spec 368b: without a page, the current company's pages (no clause with one company).
+        $base = $page === null ? Company::scope(PageSetting::query(), 'page_name') : $this->settings->pageQuery($page);
         $scoped = fn () => $base->clone();
         $pages = [];
         foreach ($scoped()->whereIn('provider', [ChatbotFields::PROVIDER, 'botcake', ForbeastPageSetup::PROVIDER])->selectRaw('page_name, MAX(id) AS max_id, MAX(replaced_at) AS max_replaced')->groupBy('page_name')->get() as $r) {
@@ -121,7 +123,7 @@ class ChatbotPageCheck
         $answers = [];
         $answersMax = 0;
         if (Schema::hasTable('chatbot_content_answers')) {
-            foreach (DB::table('chatbot_content_answers')->selectRaw('page_name, MAX(id) AS max_id, COUNT(*) AS n')->groupBy('page_name')->get() as $r) {
+            foreach (Company::scope(DB::table('chatbot_content_answers'), 'page_name')->selectRaw('page_name, MAX(id) AS max_id, COUNT(*) AS n')->groupBy('page_name')->get() as $r) {
                 $pk = $this->settings->pageKey((string) $r->page_name);
                 $answers[$pk] = ($answers[$pk] ?? '') . $r->max_id . '#' . $r->n . ';';
                 $answersMax = max($answersMax, (int) $r->max_id);
@@ -433,8 +435,9 @@ class ChatbotPageCheck
         if (!Schema::hasTable('chatbot_flows')) return $known;
 
         foreach (($flowPrints ?? $this->flowPrints())['saved'] as $field) $known[$field] = true;
-        $stored = Cache::remember('chatbot:page-check:customer-keys', self::CUSTOMER_KEYS_SECONDS, fn () => Schema::hasTable('chatbot_customer_values')
-            ? DB::table('chatbot_customer_values')->distinct()->limit(5000)->pluck('key')->all() : []);
+        // Spec 368b: the saved fields of the current company's pages, cached per company (today's key for the server's own).
+        $stored = Cache::remember('chatbot:page-check:customer-keys' . Company::cacheSuffix(), self::CUSTOMER_KEYS_SECONDS, fn () => Schema::hasTable('chatbot_customer_values')
+            ? Company::scope(DB::table('chatbot_customer_values'), 'page_id', null, 'id')->distinct()->limit(5000)->pluck('key')->all() : []);
         foreach ($stored as $k) if (!str_starts_with((string) $k, '__')) $known[ChatbotVars::norm((string) $k)] = true;
 
         return $known;

@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class ConversationTracker extends Model
 {
+    use \App\Models\Concerns\BelongsToCompanyPage; // spec 368d slice D: the rows of the current company's pages (page_name)
+
     protected $fillable = [
         'subscription_date',
         'subscription_date_raw',

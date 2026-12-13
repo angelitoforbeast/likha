@@ -1,0 +1,189 @@
+{
+    "no_rows": {
+        "followups_index": [
+            "update \"checklist_tasks\" set \"review_status\" = ?, \"updated_at\" = ? where \"review_status\" = ? and \"follows_date\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"follows_date\" >= ? and \"checklist_tasks\".\"origin\" = ?",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"checklist_tasks\".\"origin\" = ? order by \"created_at\" desc, \"id\" desc",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"checklist_tasks\".\"origin\" = ? order by \"reviewed_at\" desc, \"id\" desc limit 100",
+            "select * from \"checklist_tasks\" where \"review_status\" in (?, ?) and \"checklist_tasks\".\"origin\" = ? order by \"updated_at\" desc, \"id\" desc limit 100",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)",
+            "select sum(\"ai_cost_usd\") as aggregate from \"checklist_tasks\" where \"created_at\" >= ? and \"created_at\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "followups_off": [
+            "select * from \"app_settings\" where (\"key\" = ?) limit 1",
+            "insert into \"app_settings\" (\"key\", \"value\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "run_off": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_tasks' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_tasks', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_tasks'",
+            "update \"checklist_tasks\" set \"review_status\" = ?, \"updated_at\" = ? where \"review_status\" = ? and \"follows_date\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"follows_date\" >= ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)"
+        ],
+        "followups_on": [
+            "select * from \"app_settings\" where (\"key\" = ?) limit 1",
+            "update \"app_settings\" set \"value\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "run_on": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_tasks' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_tasks', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_tasks'",
+            "update \"checklist_tasks\" set \"review_status\" = ?, \"updated_at\" = ? where \"review_status\" = ? and \"follows_date\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"follows_date\" >= ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)",
+            "select \"ep\".\"user_id\", \"ep\".\"role\" from \"employee_profiles\" as \"ep\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) order by \"ep\".\"user_id\" asc",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select \"s\".\"id\", \"s\".\"checklist_task_id\", \"s\".\"user_id\", \"s\".\"created_at\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"checklist_task_id\" in (?) and \"s\".\"date\" >= ? and \"s\".\"date\" < ? order by \"s\".\"created_at\" asc, \"s\".\"id\" asc",
+            "select exists(select * from \"checklist_tasks\" where \"follows_task_id\" = ? and \"follows_date\" = ? and exists (select * from \"users\" inner join \"checklist_task_users\" on \"users\".\"id\" = \"checklist_task_users\".\"user_id\" where \"checklist_tasks\".\"id\" = \"checklist_task_users\".\"checklist_task_id\" and \"users\".\"id\" = ?) and \"checklist_tasks\".\"origin\" = ?) as \"exists\"",
+            "select count(*) as aggregate from \"checklist_tasks\" where \"follows_date\" = ? and \"review_status\" in (?, ?) and exists (select * from \"users\" inner join \"checklist_task_users\" on \"users\".\"id\" = \"checklist_task_users\".\"user_id\" where \"checklist_tasks\".\"id\" = \"checklist_task_users\".\"checklist_task_id\" and \"users\".\"id\" = ?) and \"checklist_tasks\".\"origin\" = ?",
+            "select sum(\"ai_cost_usd\") as aggregate from \"checklist_tasks\" where \"created_at\" >= ? and \"created_at\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select * from \"checklist_tasks\" where \"checklist_tasks\".\"id\" = ? and (\"checklist_tasks\".\"origin\" is null or \"checklist_tasks\".\"origin\" != ?) limit 1",
+            "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+            "select * from \"users\" where \"users\".\"id\" = ? limit 1",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" in (1)",
+            "select * from \"checklist_tasks\" where \"review_status\" in (?, ?) and \"reviewed_at\" is not null and \"reviewed_by\" is not null and \"checklist_tasks\".\"origin\" = ? order by \"reviewed_at\" desc, \"id\" desc limit 20",
+            "insert into \"checklist_tasks\" (\"origin\", \"type\", \"frequency\", \"submission_type\", \"is_active\", \"review_status\", \"sort_order\", \"title\", \"description\", \"deadline_time\", \"department\", \"follows_task_id\", \"follows_date\", \"follows_reason\", \"ai_draft\", \"ai_cost_usd\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select * from \"checklist_task_users\" where \"checklist_task_users\".\"checklist_task_id\" = ?",
+            "insert into \"checklist_task_users\" (\"checklist_task_id\", \"created_at\", \"updated_at\", \"user_id\") values (?, ?, ?, ?)"
+        ],
+        "badge": [
+            "select * from \"users\" where \"id\" = ? limit 1"
+        ],
+        "no_company": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'pancake_conversations' and type = 'table') as \"exists\"",
+            "select max(\"id\") as aggregate from \"pancake_conversations\"",
+            "select pancake_page_id as k, COUNT(*) as n, MAX(updated_at) as last_seen from pancake_conversations where id >= ? and pancake_page_id is not null group by pancake_page_id",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'pancake_id' and type = 'table') as \"exists\"",
+            "select \"pancake_page_name\", \"pancake_page_id\" from \"pancake_id\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'from_jnts' and type = 'table') as \"exists\"",
+            "select max(\"id\") as aggregate from \"from_jnts\"",
+            "select LOWER(TRIM(COALESCE(sender,''))) as k, MIN(sender) as sender, COUNT(*) as n, MAX(created_at) as last_seen from from_jnts where id >= ? group by LOWER(TRIM(COALESCE(sender,'')))",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'page_sender_mappings' and type = 'table') as \"exists\"",
+            "select \"PAGE\", \"SENDER_NAME\" from \"page_sender_mappings\"",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "grid": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'botcake_messages' and type = 'table') as \"exists\"",
+            "select page_name, status, reason, COUNT(*) AS n, MAX(created_at) AS latest from \"botcake_messages\" where \"created_at\" >= ? and \"status\" in (?, ?, ?) and \"is_test\" = ? and (\"status\" != ? or \"reason\" is null or not (\"reason\" like ? or \"reason\" like ?)) group by \"page_name\", \"status\", \"reason\"",
+            "select \"id\", \"page_name\", \"reason\", \"steps\", \"created_at\", \"updated_at\" from \"botcake_messages\" where \"status\" = ? and \"is_test\" = ? and \"created_at\" >= ? order by \"created_at\" asc, \"id\" asc limit 1000",
+            "select \"id\", \"page_name\", \"reason\", \"steps\", \"created_at\", \"updated_at\" from \"botcake_messages\" where \"status\" = ? and \"is_test\" = ? and \"created_at\" >= ? order by \"created_at\" asc, \"id\" asc limit 1000",
+            "select page_name, status, COUNT(*) AS d3, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS d1, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS h1, MAX(sent_at) AS last_sent from \"botcake_messages\" where \"created_at\" >= ? and \"is_test\" = ? and \"status\" in (?, ?) group by \"page_name\", \"status\"",
+            "select * from \"page_settings\" where \"active\" = ? and \"provider\" not in (?, ?) order by \"id\" asc",
+            "select \"PAGE\", COUNT(*) AS n from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null group by \"PAGE\"",
+            "select \"page_name\", \"key\", \"value\", \"created_at\", \"created_by\" from \"page_settings\" where \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?, ?, ?, ?) and \"page_name\" not in (?) order by \"id\" asc",
+            "select * from \"botcake_psid_import_runs\" where \"source\" = ? order by \"id\" desc limit 10",
+            "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")"
+        ]
+    },
+    "rows": {
+        "followups_index": [
+            "update \"checklist_tasks\" set \"review_status\" = ?, \"updated_at\" = ? where \"review_status\" = ? and \"follows_date\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"follows_date\" >= ? and \"checklist_tasks\".\"origin\" = ?",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"checklist_tasks\".\"origin\" = ? order by \"created_at\" desc, \"id\" desc",
+            "select \"users\".*, \"checklist_task_users\".\"checklist_task_id\" as \"pivot_checklist_task_id\", \"checklist_task_users\".\"user_id\" as \"pivot_user_id\", \"checklist_task_users\".\"created_at\" as \"pivot_created_at\", \"checklist_task_users\".\"updated_at\" as \"pivot_updated_at\" from \"users\" inner join \"checklist_task_users\" on \"users\".\"id\" = \"checklist_task_users\".\"user_id\" where \"checklist_task_users\".\"checklist_task_id\" in (2)",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" in (1)",
+            "select * from \"checklist_tasks\" where \"checklist_tasks\".\"id\" in (1) and (\"checklist_tasks\".\"origin\" is null or \"checklist_tasks\".\"origin\" != ?)",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"checklist_tasks\".\"origin\" = ? order by \"reviewed_at\" desc, \"id\" desc limit 100",
+            "select * from \"checklist_tasks\" where \"review_status\" in (?, ?) and \"checklist_tasks\".\"origin\" = ? order by \"updated_at\" desc, \"id\" desc limit 100",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)",
+            "select sum(\"ai_cost_usd\") as aggregate from \"checklist_tasks\" where \"created_at\" >= ? and \"created_at\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "followups_off": [
+            "select * from \"app_settings\" where (\"key\" = ?) limit 1",
+            "update \"app_settings\" set \"value\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "run_off": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_tasks' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_tasks', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_tasks'",
+            "update \"checklist_tasks\" set \"review_status\" = ?, \"updated_at\" = ? where \"review_status\" = ? and \"follows_date\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"follows_date\" >= ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)"
+        ],
+        "followups_on": [
+            "select * from \"app_settings\" where (\"key\" = ?) limit 1",
+            "update \"app_settings\" set \"value\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "run_on": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'checklist_tasks' and type = 'table') as \"exists\"",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('checklist_tasks', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'checklist_tasks'",
+            "update \"checklist_tasks\" set \"review_status\" = ?, \"updated_at\" = ? where \"review_status\" = ? and \"follows_date\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select * from \"checklist_tasks\" where \"review_status\" = ? and \"follows_date\" >= ? and \"checklist_tasks\".\"origin\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"value\", \"key\" from \"app_settings\" where \"key\" in (?, ?, ?, ?, ?, ?)",
+            "select \"ep\".\"user_id\", \"ep\".\"role\" from \"employee_profiles\" as \"ep\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) order by \"ep\".\"user_id\" asc",
+            "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?, ?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+            "select \"s\".\"id\", \"s\".\"checklist_task_id\", \"s\".\"user_id\", \"s\".\"created_at\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"checklist_task_id\" in (?, ?) and \"s\".\"date\" >= ? and \"s\".\"date\" < ? order by \"s\".\"created_at\" asc, \"s\".\"id\" asc",
+            "select exists(select * from \"checklist_tasks\" where \"follows_task_id\" = ? and \"follows_date\" = ? and exists (select * from \"users\" inner join \"checklist_task_users\" on \"users\".\"id\" = \"checklist_task_users\".\"user_id\" where \"checklist_tasks\".\"id\" = \"checklist_task_users\".\"checklist_task_id\" and \"users\".\"id\" = ?) and \"checklist_tasks\".\"origin\" = ?) as \"exists\"",
+            "select exists(select * from \"checklist_tasks\" where \"follows_task_id\" = ? and \"follows_date\" = ? and exists (select * from \"users\" inner join \"checklist_task_users\" on \"users\".\"id\" = \"checklist_task_users\".\"user_id\" where \"checklist_tasks\".\"id\" = \"checklist_task_users\".\"checklist_task_id\" and \"users\".\"id\" = ?) and \"checklist_tasks\".\"origin\" = ?) as \"exists\"",
+            "select count(*) as aggregate from \"checklist_tasks\" where \"follows_date\" = ? and \"review_status\" in (?, ?) and exists (select * from \"users\" inner join \"checklist_task_users\" on \"users\".\"id\" = \"checklist_task_users\".\"user_id\" where \"checklist_tasks\".\"id\" = \"checklist_task_users\".\"checklist_task_id\" and \"users\".\"id\" = ?) and \"checklist_tasks\".\"origin\" = ?",
+            "select sum(\"ai_cost_usd\") as aggregate from \"checklist_tasks\" where \"created_at\" >= ? and \"created_at\" < ? and \"checklist_tasks\".\"origin\" = ?",
+            "select * from \"checklist_tasks\" where \"checklist_tasks\".\"id\" = ? and (\"checklist_tasks\".\"origin\" is null or \"checklist_tasks\".\"origin\" != ?) limit 1",
+            "select * from \"users\" where \"users\".\"id\" = ? limit 1",
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" in (3)",
+            "select * from \"checklist_tasks\" where \"review_status\" in (?, ?) and \"reviewed_at\" is not null and \"reviewed_by\" is not null and \"checklist_tasks\".\"origin\" = ? order by \"reviewed_at\" desc, \"id\" desc limit 20",
+            "insert into \"checklist_tasks\" (\"origin\", \"type\", \"frequency\", \"submission_type\", \"is_active\", \"review_status\", \"sort_order\", \"title\", \"description\", \"deadline_time\", \"department\", \"follows_task_id\", \"follows_date\", \"follows_reason\", \"ai_draft\", \"ai_cost_usd\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select * from \"checklist_task_users\" where \"checklist_task_users\".\"checklist_task_id\" = ?",
+            "insert into \"checklist_task_users\" (\"checklist_task_id\", \"created_at\", \"updated_at\", \"user_id\") values (?, ?, ?, ?)"
+        ],
+        "badge": [
+            "select * from \"users\" where \"id\" = ? limit 1"
+        ],
+        "no_company": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'pancake_conversations' and type = 'table') as \"exists\"",
+            "select max(\"id\") as aggregate from \"pancake_conversations\"",
+            "select pancake_page_id as k, COUNT(*) as n, MAX(updated_at) as last_seen from pancake_conversations where id >= ? and pancake_page_id is not null group by pancake_page_id",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'pancake_id' and type = 'table') as \"exists\"",
+            "select \"pancake_page_name\", \"pancake_page_id\" from \"pancake_id\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'from_jnts' and type = 'table') as \"exists\"",
+            "select max(\"id\") as aggregate from \"from_jnts\"",
+            "select LOWER(TRIM(COALESCE(sender,''))) as k, MIN(sender) as sender, COUNT(*) as n, MAX(created_at) as last_seen from from_jnts where id >= ? group by LOWER(TRIM(COALESCE(sender,'')))",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'page_sender_mappings' and type = 'table') as \"exists\"",
+            "select \"PAGE\", \"SENDER_NAME\" from \"page_sender_mappings\"",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "grid": [
+            "select * from \"page_settings\" where \"active\" = ? and \"provider\" not in (?, ?) order by \"id\" asc",
+            "select * from \"botcake_psid_import_runs\" where \"id\" in (select MAX(id) from \"botcake_psid_import_runs\" where \"source\" = ? and \"page_name\" is not null group by LOWER(TRIM(page_name))) order by \"id\" asc",
+            "select \"page_name\", \"key\", \"value\", \"created_at\", \"created_by\" from \"page_settings\" where \"active\" = ? and \"provider\" = ? and \"key\" in (?, ?, ?, ?, ?, ?, ?) and \"page_name\" not in (?) order by \"id\" asc",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'botcake_messages' and type = 'table') as \"exists\"",
+            "select distinct \"page_name\" from \"botcake_messages\"",
+            "select * from \"botcake_psid_import_runs\" where \"source\" = ? order by \"id\" desc limit 10"
+        ]
+    }
+}

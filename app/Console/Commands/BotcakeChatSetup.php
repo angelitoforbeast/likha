@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\BotcakeChatBlock;
+use App\Services\Chatbot\PageCompany;
 use App\Services\PageSettings;
 use Illuminate\Console\Command;
 
@@ -50,28 +51,43 @@ class BotcakeChatSetup extends Command
         }
 
         $failed = 0;
+        // Spec 368d B2: each page is set up as its company (its site address and keys); a page with no company (D9) or of
+        // an inactive company (D6) is skipped and counted (PageCompany). One company: every page, as today.
+        $companies = PageCompany::each(array_map('strval', array_keys($targets)));
         foreach ($targets as $name => $pageId) {
-            // --all: ang page na in-Off ng CEO sa /chatbot ay hindi binubuhay ulit (ang isang page na tahasang pinangalanan ay oo).
-            if ($all && $settings->get($name, 'chatbot', 'active') === '0') {
-                $this->line("{$name} ({$pageId}): bot is Off, skipped");
+            $name = (string) $name;
+            if (!isset($companies[$name])) {
+                $this->line("{$name} ({$pageId}): skipped, " . PageCompany::skipReason($name));
                 continue;
             }
-            if ($dry) {
-                $this->line("{$name} ({$pageId}): would " . self::PLAN[$chatBlock->keyPlan($name, $rotate)] . ', write the Chat to site block and publish the Default Reply');
-                continue;
-            }
-
-            $r = $chatBlock->turnOn($name, $rotate);
-            if ($r['ok']) {
-                $this->line("{$name} ({$pageId}): " . self::DONE[$r['key']] . ', block written and published');
-                continue;
-            }
-            $failed++;
-            $this->line("{$name} ({$pageId}): " . ($r['step'] === 'publish'
-                ? 'block written and key saved, but publishing failed. ' . $r['error']
-                : 'failed. ' . $r['error'] . ' Key unchanged.'));
+            if (PageCompany::run($companies[$name], fn () => $this->one($chatBlock, $settings, $name, $pageId, $all, $dry, $rotate))) $failed++;
         }
 
         return $failed ? self::FAILURE : self::SUCCESS;
+    }
+
+    /** One page, as its company. @return bool true when it failed */
+    private function one(BotcakeChatBlock $chatBlock, PageSettings $settings, string $name, string $pageId, bool $all, bool $dry, bool $rotate): bool
+    {
+        // --all: ang page na in-Off ng CEO sa /chatbot ay hindi binubuhay ulit (ang isang page na tahasang pinangalanan ay oo).
+        if ($all && $settings->get($name, 'chatbot', 'active') === '0') {
+            $this->line("{$name} ({$pageId}): bot is Off, skipped");
+            return false;
+        }
+        if ($dry) {
+            $this->line("{$name} ({$pageId}): would " . self::PLAN[$chatBlock->keyPlan($name, $rotate)] . ', write the Chat to site block and publish the Default Reply');
+            return false;
+        }
+
+        $r = $chatBlock->turnOn($name, $rotate);
+        if ($r['ok']) {
+            $this->line("{$name} ({$pageId}): " . self::DONE[$r['key']] . ', block written and published');
+            return false;
+        }
+        $this->line("{$name} ({$pageId}): " . ($r['step'] === 'publish'
+            ? 'block written and key saved, but publishing failed. ' . $r['error']
+            : 'failed. ' . $r['error'] . ' Key unchanged.'));
+
+        return true;
     }
 }

@@ -31,7 +31,8 @@ class OrderEncodeForbeastController extends Controller
     public function index()
     {
         $this->checkAccess();
-        $rows = OrderEncode::where(fn ($q) => $q->whereIn('forbeast_state', [ForbeastOrders::FAILED, ForbeastOrders::PAUSED])
+        // Spec 368b: the orders of the user's company's pages.
+        $rows = \App\Support\Company::scope(OrderEncode::query(), 'page')->where(fn ($q) => $q->whereIn('forbeast_state', [ForbeastOrders::FAILED, ForbeastOrders::PAUSED])
                 ->orWhere(fn ($s) => $s->where('forbeast_state', ForbeastOrders::QUEUED)->where('updated_at', '<', self::stuckBefore())))
             ->orderByDesc('id')->limit(self::LIMIT)
             ->get(['id', 'page', 'macro_output_id', 'forbeast_state', 'forbeast', 'updated_at'])
@@ -57,6 +58,7 @@ class OrderEncodeForbeastController extends Controller
     public function resend(OrderEncode $orderEncode)
     {
         $this->checkAccess();
+        \App\Support\Company::ensurePage($orderEncode->page); // spec 368b: another company's order is not found
         $stuck = $orderEncode->forbeast_state === ForbeastOrders::QUEUED && $orderEncode->updated_at?->lt(self::stuckBefore());
         if (!$stuck && !in_array($orderEncode->forbeast_state, [ForbeastOrders::FAILED, ForbeastOrders::PAUSED], true)) {
             return redirect()->route('order-encode.forbeast')->with('status', 'That order is not failed or paused any more.');

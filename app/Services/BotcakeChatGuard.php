@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\BotcakeChat;
 use App\Models\BotcakePsid;
+use App\Support\Company;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -70,14 +71,15 @@ class BotcakeChatGuard
         return config('services.botcake.chat_ip_mode') === 'enforce';
     }
 
-    public function count(string $reason): void
+    /** Spec 368c #21: counted for $co (null: the current company); the default company keeps today's key. */
+    public function count(string $reason, ?string $co = null): void
     {
-        $key = $this->countKey(now('Asia/Manila')->toDateString(), $reason);
+        $key = $this->countKey(now('Asia/Manila')->toDateString(), $reason, $co);
         Cache::add($key, 0, now()->addDays(3));
         Cache::increment($key);
     }
 
-    /** @return array<string, int> dahilan => bilang ngayong araw (Manila) */
+    /** @return array<string, int> dahilan => bilang ngayong araw (Manila), ng kasalukuyang company (spec 368c #21) */
     public function counts(?string $date = null): array
     {
         $date ??= now('Asia/Manila')->toDateString();
@@ -87,9 +89,9 @@ class BotcakeChatGuard
         return $out;
     }
 
-    private function countKey(string $date, string $reason): string
+    private function countKey(string $date, string $reason, ?string $co = null): string
     {
-        return 'botcake-chat:refused:' . $date . ':' . $reason;
+        return 'botcake-chat:refused:' . $date . ':' . $reason . Company::cacheSuffix($co);
     }
 
     /** Kilala ba ang key (ang shared habang naka-on, o ang chat.key ng anumang page)? Bago pa basahin ang body. */

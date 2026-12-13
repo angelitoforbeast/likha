@@ -90,7 +90,7 @@ class StockInSync
         if ($guard !== null) return $guard;
         $start = (string) ItemStockService::startSetting();
 
-        $lock = Cache::lock(self::LOCK, 1800);
+        $lock = Cache::lock(self::LOCK . \App\Support\Company::cacheSuffix(), 1800); // spec 368b: one run at a time per company
         if (!$lock->get()) {
             if ($days !== null) {
                 // Ang araw-araw na pass ay hindi tahimik na nawawala: itinatala, at lumalabas sa /item.
@@ -128,7 +128,7 @@ class StockInSync
             return ['status' => 'bad_from', 'lines' => ["$day is outside the stock start ($start) to today. Nothing asked."]];
         }
 
-        $lock = Cache::lock(self::LOCK, 1800);
+        $lock = Cache::lock(self::LOCK . \App\Support\Company::cacheSuffix(), 1800); // spec 368b: one run at a time per company
         if (!$lock->get()) {
             return ['status' => 'locked', 'lines' => ['Another nexus:sync-stock is already running: nothing asked.']];
         }
@@ -181,7 +181,7 @@ class StockInSync
         $start = (string) ItemStockService::startSetting();
         $from  = self::historyFrom();
 
-        $lock = Cache::lock(self::LOCK, 1800);
+        $lock = Cache::lock(self::LOCK . \App\Support\Company::cacheSuffix(), 1800); // spec 368b: one run at a time per company
         if (!$lock->get()) {
             return ['status' => 'locked', 'lines' => ['Another nexus:sync-stock is already running: nothing asked.']];
         }

@@ -9,6 +9,7 @@ use App\Services\Chatbot\ForbeastPageSetup;
 use App\Services\Chatbot\Gateways;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -35,37 +36,43 @@ class ChatbotConnectionsCheck extends Command
         $lookups = []; // page => ang mga gateway na na-probe na sa run na ito
         foreach ($pages as $page) {
             $counts['pages']++;
-            try {
-                $test = $connections->testBotcake($page, null)['body'];
-                $counts[$test['status'] === 'ok' ? 'botcake_ok' : 'botcake_bad']++;
-                // Ibinabalik lang ang block na tinanggal: page na in-On dito (active = 1, hindi ang walang row) at nasa
-                // Botcake, at ang Default Reply ay walang block namin o luma ang key. Ibang site o hindi masuri: walang isinusulat.
-                if ($test['status'] === 'ok' && $settings->get($page, ChatbotFields::PROVIDER, 'active') === '1' && ChatbotProvider::name($page) === ChatbotProvider::BOTCAKE) {
-                    $state = $test['block_state'] ?? 'unknown';
-                    if (in_array($state, ['none', 'stale'], true)) $counts[$connections->chatBlock($page, null)['ok'] ? 'blocks' : 'block_failed']++;
-                    elseif ($state !== 'ours') $counts['not_checked_or_elsewhere']++;
-                }
-            } catch (Throwable $e) {
-                report($e);
-                $counts['errors']++;
-            }
-            $probed = [];
-            if ($forbeast->token($page) !== '') {
-                $probed[] = Gateways::FORBEAST;
+            // Spec 368b: each page is tested as its own company (its gateway keys and Meta app); one company: as today.
+            // Spec 368c D9/D6 (PageCompany): a page with no company, or of an inactive company, is not tested.
+            if (($co = \App\Services\Chatbot\PageCompany::of($page)) === null) continue;
+            $lookups[$page] = Company::as($co, function () use ($page, $settings, $forbeast, $connections, &$counts) {
                 try {
-                    $status = $forbeast->retest($page);
-                    if ($status !== 'skipped') $counts[$status === 'ok' ? 'forbeast_ok' : 'forbeast_bad']++;
+                    $test = $connections->testBotcake($page, null)['body'];
+                    $counts[$test['status'] === 'ok' ? 'botcake_ok' : 'botcake_bad']++;
+                    // Ibinabalik lang ang block na tinanggal: page na in-On dito (active = 1, hindi ang walang row) at nasa
+                    // Botcake, at ang Default Reply ay walang block namin o luma ang key. Ibang site o hindi masuri: walang isinusulat.
+                    if ($test['status'] === 'ok' && $settings->get($page, ChatbotFields::PROVIDER, 'active') === '1' && ChatbotProvider::name($page) === ChatbotProvider::BOTCAKE) {
+                        $state = $test['block_state'] ?? 'unknown';
+                        if (in_array($state, ['none', 'stale'], true)) $counts[$connections->chatBlock($page, null)['ok'] ? 'blocks' : 'block_failed']++;
+                        elseif ($state !== 'ours') $counts['not_checked_or_elsewhere']++;
+                    }
                 } catch (Throwable $e) {
                     report($e);
                     $counts['errors']++;
                 }
-            }
-            $lookups[$page] = $probed;
+                $probed = [];
+                if ($forbeast->token($page) !== '') {
+                    $probed[] = Gateways::FORBEAST;
+                    try {
+                        $status = $forbeast->retest($page);
+                        if ($status !== 'skipped') $counts[$status === 'ok' ? 'forbeast_ok' : 'forbeast_bad']++;
+                    } catch (Throwable $e) {
+                        report($e);
+                        $counts['errors']++;
+                    }
+                }
+
+                return $probed;
+            });
         }
         // Ang page na gateway lang (page ID at gateway token, walang Botcake token) ay nasa listahan din ng /chatbot/pages.
         $listed = array_map(fn ($p) => $settings->pageKey($p), $pages);
         foreach ($settings->pagesWith('botcake', ['page_id']) as $page) {
-            if (in_array($settings->pageKey($page), $listed, true)) continue;
+            if (in_array($settings->pageKey($page), $listed, true) || \App\Services\Chatbot\PageCompany::why($page) !== null) continue;
             foreach (Gateways::ALL as $gw) {
                 if ($forbeast->on($gw)->token($page) === '') continue;
                 $lookups[$page] = [];
@@ -73,7 +80,12 @@ class ChatbotConnectionsCheck extends Command
             }
         }
         // Pagkatapos ng lahat ng retest: ang doble ng page na nabasa na ng gateway ngayong run ay hindi na tumatawag sa Graph.
-        foreach ($lookups as $page => $probed) $this->facebookName($facebook, (string) $page, $probed, $started, $counts);
+        foreach ($lookups as $page => $probed) {
+            if (($co = \App\Services\Chatbot\PageCompany::of((string) $page)) === null) continue; // spec 368c D9/D6 (PageCompany)
+            Company::as($co, function () use ($facebook, $page, $probed, $started, &$counts) {
+                $this->facebookName($facebook, (string) $page, $probed, $started, $counts);
+            });
+        }
         Log::info('chatbot:connections-check', $counts);
         $this->line(json_encode($counts));
 

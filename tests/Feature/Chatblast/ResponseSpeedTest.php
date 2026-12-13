@@ -779,4 +779,182 @@ class ResponseSpeedTest extends ChatblastTestCase
         $this->assertMatchesRegularExpression('#max:\s*c\.top#', $res->getContent());
         $this->assertStringContainsString('Math.min(v, c.top)', $res->getContent());
     }
+
+    // ── Spec 370: a failed, unanswered message is never sent, not a slow reply ──────────────────────────────────────
+
+    /** A failed send of the Main Flow on Page Dos (Botcake), refused by Meta, for the chat $chat. */
+    private function fail370(string $psid, string $at, ?int $chat): void
+    {
+        $this->reply('1002', $psid, $at, ['status' => 'failed', 'error' => 'Meta refused the page (#2022)', 'chat_id' => $chat, 'confirmed_at' => null, 'confirmed_status' => null]);
+    }
+
+    /** The day 2026-10-20 of Page Dos, built fresh: [numbers, Not sent rows]. Page Dos also has 7007 (09:00, 3 s). */
+    private function day370(): array
+    {
+        $o = $this->out(['date' => '2026-10-20', 'page_id' => '1002']);
+
+        return [$o, app(ResponseSpeed::class)->notSentOutput(['date' => '2026-10-20', 'page_id' => '1002'])['items']];
+    }
+
+    /** The Not sent row of the message at $at: [kind, attempts, wait]. */
+    private static function row370(array $items, string $at): ?array
+    {
+        foreach ($items as $r) if ($r['at'] === $at) return [$r['kind'], $r['attempts'], $r['wait']];
+
+        return null;
+    }
+
+    public function test_S_370_A1_a_failed_message_answered_only_for_a_later_message_is_never_sent(): void
+    {
+        $m = $this->chat('1002', '8001', '2026-10-20 00:18:47');
+        $this->fail370('8001', '2026-10-20 00:18:48', $m);
+        $m2 = $this->chat('1002', '8001', '2026-10-20 14:53:33');
+        $this->reply('1002', '8001', '2026-10-20 14:53:33', ['chat_id' => $m2]);
+
+        [$o, $items] = $this->day370();
+        $h0 = $o['hours'][0];
+        // M is a message of hour 0, but not a reply time: not in the average, median, p90, With AI or No AI.
+        $this->assertSame([1, 0, 1], [$h0['messages'], $h0['answered'], $h0['unanswered']]);
+        $this->assertSame([null, null, null], [$h0['avg'], $h0['median'], $h0['p90']]);
+        $this->assertSame([0, 0], [$h0['with_ai']['n'], $h0['no_ai']['n']]);
+        $this->assertSame(['never' => 1, 'late' => 0, 'attempts' => 1, 'late_avg' => null], $h0['not_sent']);
+        // M2 counts 0 s in its own hour; the day is 7007 (3 s) and M2 (0 s), not 52,486 s.
+        $this->assertSame([1, 0.0], [$o['hours'][14]['answered'], $o['hours'][14]['avg']]);
+        $this->assertSame([3, 2, 1.5, 3], [$o['total']['messages'], $o['total']['answered'], $o['total']['avg'], $o['total']['max']]);
+        $this->assertSame([0, 2], [$o['total']['with_ai']['n'], $o['total']['no_ai']['n']]);
+        $this->assertSame(['never' => 1, 'late' => 0], array_intersect_key($o['total']['not_sent'], ['never' => 1, 'late' => 1]));
+        $this->assertSame(['never', 1, null], self::row370($items, '2026-10-20 00:18:47'));
+        $this->assertCount(1, $items);
+    }
+
+    public function test_S_370_A2_a_failed_send_then_a_sent_reply_to_the_same_message_stays_sent_late(): void
+    {
+        $m = $this->chat('1002', '8002', '2026-10-20 10:00:00');
+        $this->fail370('8002', '2026-10-20 10:00:01', $m);
+        $this->reply('1002', '8002', '2026-10-20 10:00:04', ['chat_id' => $m]);
+
+        [$o, $items] = $this->day370();
+        $this->assertSame([1, 4.0], [$o['hours'][10]['answered'], $o['hours'][10]['avg']]);
+        $this->assertSame(['never' => 0, 'late' => 1, 'attempts' => 1, 'late_avg' => 4.0], $o['hours'][10]['not_sent']);
+        $this->assertSame(['late', 1, 4], self::row370($items, '2026-10-20 10:00:00'));
+    }
+
+    public function test_S_370_A3_a_quick_double_with_no_failure_keeps_its_timing(): void
+    {
+        $this->chat('1002', '8003', '2026-10-20 10:20:00');
+        $m2 = $this->chat('1002', '8003', '2026-10-20 10:20:02');
+        $this->reply('1002', '8003', '2026-10-20 10:20:05', ['chat_id' => $m2]);
+
+        [$o, $items] = $this->day370();
+        // M1 waits 5 s for the reply to M2, as today; M2 waits 3 s. Nothing in Not sent.
+        $this->assertSame([2, 2, 4.0, 5], [$o['hours'][10]['messages'], $o['hours'][10]['answered'], $o['hours'][10]['avg'], $o['hours'][10]['max']]);
+        $this->assertSame(0, $o['hours'][10]['not_sent']['never']);
+        $this->assertSame([], $items);
+    }
+
+    public function test_S_370_A4_a_failed_message_whose_next_reply_has_no_chat_keeps_todays_timing(): void
+    {
+        $m = $this->chat('1002', '8004', '2026-10-20 10:00:00');
+        $this->fail370('8004', '2026-10-20 10:00:01', $m);
+        $this->chat('1002', '8004', '2026-10-20 15:00:00');
+        $this->reply('1002', '8004', '2026-10-20 15:00:02', ['chat_id' => null]);
+
+        [$o, $items] = $this->day370();
+        $this->assertSame([1, 18002.0], [$o['hours'][10]['answered'], $o['hours'][10]['avg']]);
+        $this->assertSame(['never' => 0, 'late' => 1, 'attempts' => 1, 'late_avg' => 18002.0], $o['hours'][10]['not_sent']);
+        $this->assertSame(['late', 1, 18002], self::row370($items, '2026-10-20 10:00:00'));
+    }
+
+    public function test_S_370_A5_a_failed_message_whose_next_reply_is_for_an_earlier_message_keeps_todays_timing(): void
+    {
+        $m0 = $this->chat('1002', '8005', '2026-10-20 09:30:00');
+        $m = $this->chat('1002', '8005', '2026-10-20 10:00:00');
+        $this->fail370('8005', '2026-10-20 10:00:01', $m);
+        $this->reply('1002', '8005', '2026-10-20 15:00:02', ['chat_id' => $m0]);
+
+        [$o, $items] = $this->day370();
+        $this->assertSame([1, 18002.0], [$o['hours'][10]['answered'], $o['hours'][10]['avg']]);
+        $this->assertSame(0, $o['total']['not_sent']['never']);
+        $this->assertSame(['late', 1, 18002], self::row370($items, '2026-10-20 10:00:00'));
+    }
+
+    public function test_S_370_A6_a_failed_message_with_no_sent_reply_within_24_hours_is_never_sent_as_today(): void
+    {
+        $m = $this->chat('1002', '8006', '2026-10-20 10:00:00');
+        $this->fail370('8006', '2026-10-20 10:00:01', $m);
+        $this->fail370('8006', '2026-10-20 10:00:30', $m);
+
+        [$o, $items] = $this->day370();
+        $this->assertSame([1, 0], [$o['hours'][10]['messages'], $o['hours'][10]['answered']]);
+        $this->assertSame(['never' => 1, 'late' => 0, 'attempts' => 2, 'late_avg' => null], $o['hours'][10]['not_sent']);
+        $this->assertSame(['never', 2, null], self::row370($items, '2026-10-20 10:00:00'));
+    }
+
+    public function test_S_370_A7_five_failed_messages_then_a_reply_to_the_sixth_are_five_never_and_one_own_time(): void
+    {
+        foreach (['00:18:47', '00:25:10', '01:02:00', '03:40:00', '09:15:00'] as $t) {
+            $m = $this->chat('1002', '8007', '2026-10-20 ' . $t);
+            $this->fail370('8007', date('Y-m-d H:i:s', strtotime('2026-10-20 ' . $t) + 1), $m);
+        }
+        $m6 = $this->chat('1002', '8007', '2026-10-20 14:53:33');
+        $this->reply('1002', '8007', '2026-10-20 14:53:35', ['chat_id' => $m6]);
+
+        [$o, $items] = $this->day370();
+        $this->assertSame(5, $o['total']['not_sent']['never']);
+        $this->assertSame(0, $o['total']['not_sent']['late']);
+        foreach ([0, 1, 3] as $h) $this->assertNull($o['hours'][$h]['avg'], "hour $h");
+        // Hour 9: only 7007 (3 s); the 09:15 message is not in it.
+        $this->assertSame([2, 1, 3.0], [$o['hours'][9]['messages'], $o['hours'][9]['answered'], $o['hours'][9]['avg']]);
+        $this->assertSame([1, 2.0], [$o['hours'][14]['answered'], $o['hours'][14]['avg']]);
+        $this->assertSame(['never', 'never', 'never', 'never', 'never'], array_column($items, 'kind'));
+    }
+
+    public function test_S_370_B1_the_problems_panel_seconds_leave_out_a_failed_message_answered_for_a_later_one(): void
+    {
+        // Now is 2026-10-21 12:30: the A1 pattern in the last hour.
+        $m = $this->chat('1002', '8008', '2026-10-21 11:40:00');
+        $this->fail370('8008', '2026-10-21 11:40:01', $m);
+        $m2 = $this->chat('1002', '8008', '2026-10-21 12:20:00');
+        $this->reply('1002', '8008', '2026-10-21 12:20:00', ['chat_id' => $m2]);
+
+        $secs = app(ResponseSpeed::class)->pageSeconds('2026-10-21 11:30:00', '2026-10-21 12:30:00', '2026-10-21 12:30:00');
+        $this->assertSame([0], $secs['1002']);
+    }
+
+    public function test_S_370_C1_a_day_stored_under_the_old_keys_is_rebuilt_not_served(): void
+    {
+        Cache::flush();
+        $s = app(ResponseSpeed::class);
+        // Days built by the code before 370, under the keys it wrote: they would be served as they are.
+        $old = [ResponseSpeed::DAY_KEY => 'response-speed-day:v1:', ResponseSpeed::PAGE_KEY => 'response-speed:v6:', ResponseSpeed::NOT_SENT_KEY => 'response-speed-not-sent:v2:'];
+        foreach (['2026-10-20', '2026-10-19', '2026-10-10', '2026-10-09'] as $d) {
+            $s->buildDay($d);
+            foreach (['', '1001', '1002', '1003'] as $scope) {
+                foreach ($old as $now => $was) {
+                    $key = $d . ($now === ResponseSpeed::DAY_KEY ? '' : ':' . $scope);
+                    $v = Cache::get($now . $key);
+                    if ($v === null) continue;
+                    Cache::forget($now . $key);
+                    Cache::put($was . $key, $v, 3600);
+                }
+            }
+        }
+        $this->assertTrue($s->output(['date' => '2026-10-20'])['computing'] ?? false);
+        $this->assertArrayHasKey('2026-10-20', $s->wanted());
+
+        // The warm builds today, yesterday, the day before and the wanted days, not every past day at once.
+        $warmed = $s->warmDefault()['warmed'];
+        $this->assertContains('2026-10-20', $warmed);
+        $this->assertNotContains('2026-10-10', $warmed);
+        $this->assertArrayHasKey('hours', $s->output(['date' => '2026-10-20']));
+        // An old day someone opens is rebuilt on request, not served from the old key.
+        $this->assertTrue($s->output(['date' => '2026-10-10'])['computing'] ?? false);
+    }
+
+    public function test_S_370_D1_the_not_sent_list_says_what_never_sent_means(): void
+    {
+        $this->actingAs($this->user('CEO', 'ceo-370@example.test'));
+        $html = $this->speedJson('/chatbot/speed/not-sent')->assertOk()->json('html');
+        $this->assertStringContainsString("Never sent: the bot's reply to that message never went out within 24 h, even if the customer was answered later for a newer message.", $html);
+    }
 }

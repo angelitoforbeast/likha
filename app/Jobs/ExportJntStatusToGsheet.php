@@ -94,6 +94,8 @@ class ExportJntStatusToGsheet implements ShouldQueue
         }
 
         $q->whereBetween('j.submission_time', [$startAt->toDateTimeString(), $endAt->toDateTimeString()]);
+        // Spec 368b, 368c amendment 1: the company's parcels, by host_scope (the job runs as the company that asked for the export).
+        \App\Support\Company::scopeHost($q, 'j.host_scope');
 
         // Status rules (same as yours)
         if ($status !== 'All') {

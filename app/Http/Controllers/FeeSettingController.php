@@ -58,6 +58,7 @@ class FeeSettingController extends Controller
 
     public function update(Request $request, FeeSetting $fee_setting)
     {
+        $this->ownSetting($fee_setting);
         $validated = $request->validate([
             'setting_value'  => 'required|numeric|min:0',
             'effective_date' => 'required|date',
@@ -88,9 +89,20 @@ class FeeSettingController extends Controller
 
     public function destroy(FeeSetting $fee_setting)
     {
+        $this->ownSetting($fee_setting);
         $fee_setting->delete();
         OwnerPrivateController::bumpCacheVersion();
 
         return redirect()->route('fee-settings.index')->with('success', 'Fee setting deleted successfully.');
+    }
+
+    /**
+     * Spec 368d (slice C, item 3): 404 for a fee setting of another company (its host_scope, the company slug index()
+     * lists). One company: nothing is checked, as today.
+     */
+    private function ownSetting(FeeSetting $setting): void
+    {
+        if (\App\Support\Company::single()) return;
+        if ((string) $setting->host_scope !== \App\Support\Company::current()) abort(404);
     }
 }

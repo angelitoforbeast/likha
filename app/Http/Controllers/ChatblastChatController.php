@@ -8,6 +8,7 @@ use App\Services\BotcakeChatBlock;
 use App\Services\BotcakeChatGuard;
 use App\Services\PageSettings;
 use App\Support\NavAccess;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -58,7 +59,12 @@ class ChatblastChatController extends Controller
         $chats = null;
         $pages = [];
         if ($ready) {
-            $chats = BotcakeChat::active()
+            // Spec 368b: the chats of the company's pages (no clause with one company). A chat without a page id is the default
+            // company's (as a page without a company row), so the default company keeps it.
+            $co = Company::current();
+            $foreign = Company::isDefault($co) ? Company::foreignPageIds($co) : null;
+            $chats = ($foreign === null ? Company::scope(BotcakeChat::active(), 'page_id', $co, 'id')
+                : BotcakeChat::active()->when($foreign !== [], fn ($w) => $w->where(fn ($x) => $x->whereNotIn('page_id', $foreign)->orWhereNull('page_id'))))
                 ->when($page !== '', fn ($w) => $w->where('page_id', $page))
                 ->when($date !== '', function ($w) use ($date) {
                     $day = Carbon::parse($date, config('app.timezone'))->startOfDay();
@@ -78,7 +84,7 @@ class ChatblastChatController extends Controller
             $byId = [];
             foreach (BotcakeChat::pageMap() as $id => $name) $byId[(string) $id] = (object) ['page_id' => (string) $id, 'page_name' => $name];
             foreach (BotcakeChat::pageIds() as $id) $byId[$id] ??= (object) ['page_id' => $id, 'page_name' => null];
-            $pages = collect($byId)->sortBy(fn ($p) => [$p->page_name === null ? 1 : 0, mb_strtolower($p->page_name ?? $p->page_id)])->values();
+            $pages = collect($byId)->filter(fn ($p) => Company::ofPageId($p->page_id) === Company::current())->sortBy(fn ($p) => [$p->page_name === null ? 1 : 0, mb_strtolower($p->page_name ?? $p->page_id)])->values();
         }
 
         return view('chatblast.chats', [
@@ -100,6 +106,7 @@ class ChatblastChatController extends Controller
         $pageId = $this->str($request, 'page_id', 64);
         $psid = $this->str($request, 'psid', 64);
         abort_if($psid === '' || !Schema::hasTable('botcake_chats'), 404);
+        abort_if(Company::ofPageId($pageId) !== Company::current(), 404); // spec 368b: another company's customer
 
         $chats = BotcakeChat::active()
             ->when($pageId !== '', fn ($w) => $w->where('page_id', $pageId), fn ($w) => $w->whereNull('page_id'))
@@ -129,6 +136,7 @@ class ChatblastChatController extends Controller
         }
         $pages = [];
         foreach (BotcakeChat::pageMap() as $id => $name) {
+            if (Company::ofPage($name) !== Company::current()) continue; // spec 368b: the company's pages
             $pages[] = ['name' => $name, 'page_id' => (string) $id, 'has_key' => isset($withKey[$this->settings->pageKey($name)])];
         }
         usort($pages, fn ($a, $b) => strcasecmp($a['name'], $b['name']));

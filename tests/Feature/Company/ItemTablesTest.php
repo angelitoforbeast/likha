@@ -77,8 +77,9 @@ class ItemTablesTest extends CompanyTestCase
     public function test_Q2_the_sender_check_lists_a_sender_of_both_companies(): void
     {
         $this->twoCompanies();
-        DB::table('page_sender_mappings')->insert([['PAGE' => 'Shop L', 'SENDER_NAME' => 'Shared Sender'], ['PAGE' => 'Shop I', 'SENDER_NAME' => 'shared sender '],
-            ['PAGE' => 'Shop I2', 'SENDER_NAME' => 'Only I']]);
+        // Spec 368e item 4: each mapping stamped with the company that saved it (an unstamped row is the server's).
+        DB::table('page_sender_mappings')->insert([['PAGE' => 'Shop L', 'SENDER_NAME' => 'Shared Sender', 'host_scope' => null], ['PAGE' => 'Shop I', 'SENDER_NAME' => 'shared sender ', 'host_scope' => 'incepxion'],
+            ['PAGE' => 'Shop I2', 'SENDER_NAME' => 'Only I', 'host_scope' => 'incepxion']]);
 
         $this->assertSame(1, Artisan::call('company:sender-check'));
         $out = Artisan::output();

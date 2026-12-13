@@ -18,8 +18,7 @@ class ChatbotLiveController extends Controller
     public function index(Request $request)
     {
         $this->allow();
-        $pages = array_flip(BotcakeChat::pageMap());
-        ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
+        $pages = BotcakeChat::pickerPages(); // spec 368c (#22): the company's pages only, sorted
         // Ang unang laman: ang mga bilang at ang cursor ngayon, para ang unang poll ay tuloy mula sa pagbukas ng page.
         $feed = $this->live->feed(['page_id' => $request->query('page_id'), 'bot' => $request->query('bot')]);
 

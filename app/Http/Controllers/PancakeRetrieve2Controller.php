@@ -178,6 +178,15 @@ class PancakeRetrieve2Controller extends Controller
             ->where('pc.created_at', '>=', $fromBound)
             ->where('pc.created_at', '<', $toBound);
 
+        // Spec 368b: the signed-in user's company's conversations. A Pancake page id without a mapping has no page, so it
+        // is the server's default company's (a page with no company row is APP_COMPANY's); no clause with one company.
+        if (\App\Support\Company::isDefault()) {
+            $foreign = \App\Support\Company::foreignPages(\App\Support\Company::current());
+            if ($foreign) $q->where(fn ($w) => $w->whereNull('pi.pancake_page_name')->orWhereNotIn('pi.pancake_page_name', $foreign));
+        } else {
+            \App\Support\Company::scope($q, 'pi.pancake_page_name');
+        }
+
         if ($pageContains !== '') {
             $q->whereRaw("LOWER($pageNameExpr) LIKE ?", ['%' . mb_strtolower($pageContains) . '%']);
         }

@@ -2,8 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Console\CompanyOption;
 use App\Models\PageSetting;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -13,6 +15,9 @@ use Illuminate\Support\Facades\Log;
  * page settings, pati ang history (ang lumang pangalan ng page na pinalitan na). Ang pangalang may iisang id lang ang
  * pinupunan; ang walang id o higit sa isang id ay naiiwang null at inililista. Kada chunk ayon sa id, may pahinga sa
  * pagitan para hindi maagawan ang live server; ligtas ulitin at ituloy (page_id IS NULL lang ang ginagalaw).
+ *
+ * Spec 368c (#15): --company (default: the server's own company) keeps the rows and the page ids to that company's pages,
+ * run as that company. With one company on the server every row is its own: the same reads as before.
  */
 class BackfillBotcakePsidPageId extends Command
 {
@@ -21,10 +26,19 @@ class BackfillBotcakePsidPageId extends Command
     protected $signature = 'botcake:psid-page-id-backfill
         {--chunk=5000 : Rows per chunk}
         {--sleep=200 : Milliseconds between chunks}
-        {--max-chunks=0 : Stop after this many chunks (0 = until done)}';
+        {--max-chunks=0 : Stop after this many chunks (0 = until done)}
+        {--company= : The company whose rows are filled (default: the server\'s own company)}';
     protected $description = 'Fill botcake_psids.page_id from the page name through the botcake.page_id page settings (resumable)';
 
     public function handle(PageSettings $settings): int
+    {
+        $co = CompanyOption::orDefault($this);
+        if ($co === false) return self::FAILURE;
+
+        return Company::as($co, fn () => $this->fill($settings, $co));
+    }
+
+    private function fill(PageSettings $settings, string $co): int
     {
         $chunk = max(1, (int) $this->option('chunk'));
         $sleep = max(0, (int) $this->option('sleep'));
@@ -36,7 +50,7 @@ class BackfillBotcakePsidPageId extends Command
         $ids = [];
         foreach (PageSetting::where('provider', 'botcake')->where('key', 'page_id')->orderBy('id')->get() as $s) {
             $id = trim((string) $s->plainValue());
-            if ($id === '') continue;
+            if ($id === '' || Company::ofPage((string) $s->page_name) !== $co) continue; // spec 368c: the company's own page ids only
             $key = $settings->pageKey((string) $s->page_name);
             $until = $s->active ? null : ($s->replaced_at ? (string) $s->replaced_at : '');
             if (!array_key_exists($id, $ids[$key] ?? [])) $ids[$key][$id] = $until;
@@ -48,7 +62,7 @@ class BackfillBotcakePsidPageId extends Command
         $last = 0;
         $chunks = 0;
         while (true) {
-            $rows = DB::table('botcake_psids')->whereNull('page_id')->where('id', '>', $last)
+            $rows = Company::scope(DB::table('botcake_psids'), 'page', $co)->whereNull('page_id')->where('id', '>', $last)
                 ->orderBy('id')->limit($chunk)->get(['id', 'page', 'created_at']);
             if ($rows->isEmpty()) break;
             $last = (int) $rows->last()->id;
@@ -80,7 +94,7 @@ class BackfillBotcakePsidPageId extends Command
             if ($sleep > 0) usleep($sleep * 1000);
         }
 
-        $left = DB::table('botcake_psids')->whereNull('page_id')->count();
+        $left = Company::scope(DB::table('botcake_psids'), 'page', $co)->whereNull('page_id')->count();
         $this->line('Filled: ' . $counts['filled']);
         $this->line('No matching page: ' . $counts['no_page']);
         $this->line('More than one page id: ' . $counts['ambiguous']);

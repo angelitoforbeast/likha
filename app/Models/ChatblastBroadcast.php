@@ -13,6 +13,10 @@ use Illuminate\Database\Eloquent\Model;
  */
 class ChatblastBroadcast extends Model
 {
+    // Spec 368c: host_scope = the company that made it (NULL = the server's default company). The owner pages see and act on
+    // their company's broadcasts only; the sender hooks and the feed read by id or for every company (withoutGlobalScope).
+    use \App\Models\Concerns\BelongsToCompany;
+
     public const MODE = 'broadcast';
 
     protected $table = 'chatblast_campaigns';

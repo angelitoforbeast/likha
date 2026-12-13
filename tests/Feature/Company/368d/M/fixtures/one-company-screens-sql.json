@@ -1,0 +1,232 @@
+{
+    "no_rows": {
+        "page_cell_new": [
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select exists(select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? and \"is_secret\" = ?) as \"exists\"",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select min(\"id\") as aggregate from \"page_settings\" where 0 = 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select \"name\", \"id\" from \"users\" where \"id\" in (?)",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"active\" = ? and \"key\" like ? order by \"id\" asc",
+            "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+            "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+            "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "page_store_new": [
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select min(\"id\") as aggregate from \"page_settings\" where 0 = 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "nav_settings": [
+            "select * from \"nav_links\" order by \"sort_order\" asc, \"id\" asc",
+            "select * from \"nav_link_role_visibility\" where \"nav_link_role_visibility\".\"nav_link_id\" in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52)",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('nav_links', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'nav_links'",
+            "select \"route_url\" from \"nav_links\"",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "access_report": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'access_records' and type = 'table') as \"exists\"",
+            "select distinct \"role\" from \"access_records\" where \"day\" >= ? order by \"role\" asc",
+            "select role, path_pattern, decision, SUM(hits) AS hits, COUNT(DISTINCT user_id) AS people, MAX(last_at) AS last_at from \"access_records\" where \"day\" >= ? group by \"role\", \"path_pattern\", \"decision\" order by \"hits\" desc, \"role\" asc, \"path_pattern\" asc",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "task_form": [
+            "select distinct \"role\" from \"employee_profiles\" where \"role\" is not null",
+            "select \"employee_profiles\".\"role\", \"employee_profiles\".\"name\", \"users\".\"id\" from \"employee_profiles\" inner join \"users\" on \"employee_profiles\".\"user_id\" = \"users\".\"id\" where \"role\" is not null",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "task_create": [
+            "select * from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"tasks\" (\"user_id\", \"name\", \"task_name\", \"role_target\", \"collaborators\", \"description\", \"type\", \"is_repeating\", \"due_date\", \"due_time\", \"reminder_at\", \"status\", \"created_by\", \"remarks\", \"priority_score\", \"parent_task_id\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "everyday_form": [
+            "select distinct \"role\" from \"employee_profiles\" where \"role\" is not null",
+            "select \"employee_profiles\".\"role\", \"employee_profiles\".\"name\", \"users\".\"id\" from \"employee_profiles\" inner join \"users\" on \"employee_profiles\".\"user_id\" = \"users\".\"id\" where \"role\" is not null",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "everyday_create": [
+            "select * from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"everyday_tasks\" (\"user_id\", \"name\", \"task_name\", \"collaborators\", \"description\", \"type\", \"due_time\", \"reminder_at\", \"status\", \"created_by\", \"remarks\", \"priority_score\", \"parent_task_id\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "chat_people": [
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" != ? and (LOWER(COALESCE(NULLIF(TRIM(ep.name), ''), u.name)) LIKE ? ESCAPE '!' or LOWER(u.name) LIKE ? ESCAPE '!') order by COALESCE(NULLIF(TRIM(ep.name), ''), u.name) limit 30"
+        ],
+        "chat_direct": [
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "select * from \"chat_conversations\" where \"direct_key\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "insert into \"chat_conversations\" (\"kind\", \"direct_key\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "chat_group": [
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "insert into \"chat_conversations\" (\"kind\", \"title\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select \"user_id\" from \"employee_profiles\" where \"user_id\" in (?) and TRIM(role) = ?",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"joined_at\", \"role\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_conversations\" set \"last_message_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "check_all": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "senders": [
+            "select count(*) as aggregate from \"from_jnts\"",
+            "select count(*) as aggregate from \"from_jnts\" where 1 = 0"
+        ]
+    },
+    "rows": {
+        "page_cell_new": [
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select exists(select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? and \"is_secret\" = ?) as \"exists\"",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select min(\"id\") as aggregate from \"page_settings\" where 0 = 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select \"name\", \"id\" from \"users\" where \"id\" in (?)",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"active\" = ? and \"key\" like ? order by \"id\" asc",
+            "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+            "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+            "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "page_store_new": [
+            "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+            "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+            "select min(\"id\") as aggregate from \"page_settings\" where 0 = 1",
+            "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "nav_settings": [
+            "select * from \"nav_links\" order by \"sort_order\" asc, \"id\" asc",
+            "select * from \"nav_link_role_visibility\" where \"nav_link_role_visibility\".\"nav_link_id\" in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52)",
+            "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('nav_links', 'main') order by cid asc",
+            "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'nav_links'",
+            "select \"route_url\" from \"nav_links\"",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "access_report": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'access_records' and type = 'table') as \"exists\"",
+            "select distinct \"role\" from \"access_records\" where \"day\" >= ? order by \"role\" asc",
+            "select role, path_pattern, decision, SUM(hits) AS hits, COUNT(DISTINCT user_id) AS people, MAX(last_at) AS last_at from \"access_records\" where \"day\" >= ? group by \"role\", \"path_pattern\", \"decision\" order by \"hits\" desc, \"role\" asc, \"path_pattern\" asc",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "task_form": [
+            "select distinct \"role\" from \"employee_profiles\" where \"role\" is not null",
+            "select \"employee_profiles\".\"role\", \"employee_profiles\".\"name\", \"users\".\"id\" from \"employee_profiles\" inner join \"users\" on \"employee_profiles\".\"user_id\" = \"users\".\"id\" where \"role\" is not null",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "task_create": [
+            "select * from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"tasks\" (\"user_id\", \"name\", \"task_name\", \"role_target\", \"collaborators\", \"description\", \"type\", \"is_repeating\", \"due_date\", \"due_time\", \"reminder_at\", \"status\", \"created_by\", \"remarks\", \"priority_score\", \"parent_task_id\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "everyday_form": [
+            "select distinct \"role\" from \"employee_profiles\" where \"role\" is not null",
+            "select \"employee_profiles\".\"role\", \"employee_profiles\".\"name\", \"users\".\"id\" from \"employee_profiles\" inner join \"users\" on \"employee_profiles\".\"user_id\" = \"users\".\"id\" where \"role\" is not null",
+            "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc"
+        ],
+        "everyday_create": [
+            "select * from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"everyday_tasks\" (\"user_id\", \"name\", \"task_name\", \"collaborators\", \"description\", \"type\", \"due_time\", \"reminder_at\", \"status\", \"created_by\", \"remarks\", \"priority_score\", \"parent_task_id\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "chat_people": [
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" != ? and (LOWER(COALESCE(NULLIF(TRIM(ep.name), ''), u.name)) LIKE ? ESCAPE '!' or LOWER(u.name) LIKE ? ESCAPE '!') order by COALESCE(NULLIF(TRIM(ep.name), ''), u.name) limit 30"
+        ],
+        "chat_direct": [
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "select * from \"chat_conversations\" where \"direct_key\" = ? and \"chat_conversations\".\"deleted_at\" is null limit 1",
+            "insert into \"chat_conversations\" (\"kind\", \"direct_key\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "chat_group": [
+            "select distinct \"u\".\"id\" from \"users\" as \"u\" inner join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?)) and \"u\".\"id\" in (?)",
+            "insert into \"chat_conversations\" (\"kind\", \"title\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"role\", \"joined_at\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select \"user_id\" from \"employee_profiles\" where \"user_id\" in (?) and TRIM(role) = ?",
+            "insert into \"chat_members\" (\"conversation_id\", \"user_id\", \"joined_at\", \"role\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
+            "select \"u\".\"id\", \"u\".\"name\" as \"user_name\", \"ep\".\"name\", \"ep\".\"role\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"u\".\"id\" in (?)",
+            "insert into \"chat_messages\" (\"conversation_id\", \"body\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+            "update \"chat_conversations\" set \"last_message_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "check_all": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'staff_events' and type = 'table') as \"exists\"",
+            "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+            "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
+        ],
+        "senders": [
+            "select exists (select 1 from \"main\".sqlite_master where name = 'page_settings' and type = 'table') as \"exists\"",
+            "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
+            "select distinct \"page_name\" from \"page_settings\"",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'app_settings' and type = 'table') as \"exists\"",
+            "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+            "select exists (select 1 from \"main\".sqlite_master where name = 'page_sender_mappings' and type = 'table') as \"exists\"",
+            "select \"PAGE\", \"SENDER_NAME\" from \"page_sender_mappings\"",
+            "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+            "select count(*) as aggregate from \"from_jnts\"",
+            "select count(*) as aggregate from \"from_jnts\" where 1 = 0"
+        ]
+    }
+}

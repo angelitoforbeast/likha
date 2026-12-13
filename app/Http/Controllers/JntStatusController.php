@@ -82,6 +82,9 @@ class JntStatusController extends Controller
             });
         }
 
+        // Spec 368b, 368c amendment 1: only the J&T rows of the user's company (by host_scope; one company: no clause).
+        \App\Support\Company::scopeHost($q, 'j.host_scope');
+
         // ===== Date filter =====
         $q->whereBetween('j.submission_time', [$startAt->toDateTimeString(), $endAt->toDateTimeString()]);
 

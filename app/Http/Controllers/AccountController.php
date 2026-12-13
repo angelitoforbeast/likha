@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AppSetting;
 use App\Models\User;
 use App\Support\AccountRoles;
+use App\Support\Company;
+use App\Support\CompanyNoOwner;
 use App\Support\PasswordCopy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -17,6 +20,11 @@ use Illuminate\Support\Facades\Schema;
  * The password is stored as /owner/users stores the passwords it sets (bcrypt in `password`, a copy encrypted with the
  * app key in `password_plain` for the CEO's oversight list, spec 369), and `users.created_by` keeps who made the account. The role the
  * actor may give is checked here against AccountRoles, whatever the form sent.
+ *
+ * Spec 368d item 2: the new user gets the creator's company row (`company.user.<id>`) in the same transaction. The owner
+ * (a CEO of the server's own company) picks the company when two or more companies are active (default: the owner's).
+ * Anyone else's account is their own company's, whatever the form sent. One active company: the server's company gets
+ * no row, as today (a user with no row is the server's company; company:tag-own writes them before an activation).
  */
 class AccountController extends Controller
 {
@@ -31,6 +39,8 @@ class AccountController extends Controller
         return view('accounts.create', [
             'roles'       => $roles,
             'passwordMin' => self::PASSWORD_MIN,
+            'companies'   => $this->companyChoices(),
+            'ownCompany'  => Company::current(),
         ]);
     }
 
@@ -38,6 +48,7 @@ class AccountController extends Controller
     public function store(Request $request)
     {
         $roles = $this->allowedRoles();
+        $choices = $this->companyChoices();
 
         $validated = $request->validate([
             'name'     => ['required', 'string', 'max:255'],
@@ -48,13 +59,16 @@ class AccountController extends Controller
                 }
             }],
             'password' => ['required', 'string', 'min:' . self::PASSWORD_MIN, 'max:255', 'confirmed'],
-        ]);
+        ] + ($choices === [] ? [] : ['company' => ['nullable', 'string', function (string $attribute, mixed $value, \Closure $fail) use ($choices) {
+            if (!array_key_exists((string) $value, $choices)) $fail('Choose one of the companies in the list.');
+        }]]));
 
         $role = AccountRoles::canonical($validated['role']);
         $creatorId = (int) Auth::id();
+        $company = $this->companyOfNewUser($choices, $validated['company'] ?? null);
 
-        // One transaction: an account is never left without its role, password copy or creator.
-        $user = DB::transaction(function () use ($validated, $role, $creatorId) {
+        // One transaction: an account is never left without its role, password copy, creator or company.
+        $user = DB::transaction(function () use ($validated, $role, $creatorId, $company) {
             // User::booted makes the employee profile (name, employee code, Active); the role is set on that profile.
             $user = User::create([
                 'name'     => $validated['name'],
@@ -73,6 +87,9 @@ class AccountController extends Controller
             if ($extra) {
                 DB::table('users')->where('id', $user->id)->update($extra);
             }
+            if ($company !== null) {
+                AppSetting::set(Company::USER_PREFIX . $user->id, $company);
+            }
 
             return $user;
         });
@@ -85,6 +102,29 @@ class AccountController extends Controller
             'role'          => $role,
             'employee_code' => $profile?->employee_code,
         ]);
+    }
+
+    /**
+     * Spec 368d item 2: the companies the owner may put a new account in (slug => name), when two or more companies are
+     * active; [] otherwise (no picker; one company reads nothing more than today).
+     *
+     * @return array<string, string>
+     */
+    private function companyChoices(): array
+    {
+        if (!Company::hidesUnowned() || !CompanyNoOwner::isOwner(Auth::user())) return [];
+        $out = [];
+        foreach (Company::active() as $co) $out[$co] = Company::name($co);
+
+        return $out;
+    }
+
+    /** The company row to write for a new account, or null for none (the server's company with one active company). */
+    private function companyOfNewUser(array $choices, ?string $chosen): ?string
+    {
+        $co = $chosen !== null && $chosen !== '' && array_key_exists($chosen, $choices) ? $chosen : Company::current();
+
+        return $co !== Company::default() || Company::hidesUnowned() ? $co : null;
     }
 
     /** The roles the signed-in user may give; 403 when they may not create accounts at all. */

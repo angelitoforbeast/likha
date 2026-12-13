@@ -14,7 +14,8 @@ class AdsAnalyzer
         // Use DATE(COALESCE(day, reporting_starts)) for portability
         $dateExpr = DB::raw("DATE(COALESCE(day, reporting_starts))");
 
-        $base = DB::table('ads_manager_reports')
+        // Spec 368b: the company's pages only.
+        $base = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->selectRaw("
                 TRIM(page_name)  AS page_name,
                 TRIM(campaign_name) AS campaign_name,
@@ -33,7 +34,7 @@ class AdsAnalyzer
         // Fallback for MySQL which doesn't have STRING_AGG
         $driver = DB::getDriverName();
         if ($driver === 'mysql') {
-            $base = DB::table('ads_manager_reports')
+            $base = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
                 ->selectRaw("
                     TRIM(page_name)  AS page_name,
                     TRIM(campaign_name) AS campaign_name,

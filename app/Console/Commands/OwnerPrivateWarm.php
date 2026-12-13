@@ -27,7 +27,7 @@ class OwnerPrivateWarm extends Command
 
     public function handle(SummaryDays $days): int
     {
-        if (!SummaryDays::wanted()) {
+        if (!SummaryDays::anyWanted()) { // spec 368i: the ranges of every view (one company: the one list, as before)
             $line = 'owner-private:warm: no page asked for a range, nothing to do';
             Log::info($line);
             $this->line($line);

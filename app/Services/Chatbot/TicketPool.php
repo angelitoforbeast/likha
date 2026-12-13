@@ -2,6 +2,7 @@
 
 namespace App\Services\Chatbot;
 
+use App\Support\Company;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\CurlMultiHandler;
 use GuzzleHttp\HandlerStack;
@@ -20,6 +21,8 @@ abstract class TicketPool
 {
     public const BEAT = '';
     public const BEAT_FRESH_SECONDS = 10;
+    /** Spec 368c D9/D6: the result of a ticket whose page has no company, or an inactive one, on this site. */
+    public const NO_COMPANY = 'The page has no active company on this site; nothing sent';
 
     public readonly string $owner;
     protected Client $http;
@@ -27,6 +30,8 @@ abstract class TicketPool
     protected array $inflight = [];
     /** @var array<string, array{0: int, 1: callable}> id => [oras (ms), gagawin] */
     private array $timers = [];
+    /** @var array<string, string> request_id => the company its ticket runs as (spec 368c #21) */
+    private array $companies = [];
 
     /** @param callable|null $handler Guzzle handler (para sa test); null = curl multi */
     public function __construct(protected mixed $handler = null)
@@ -102,6 +107,35 @@ abstract class TicketPool
     public function stop(): void
     {
         if ((Cache::get($this->ownBeatKey())['owner'] ?? null) === $this->owner) Cache::forget($this->ownBeatKey());
+    }
+
+    /**
+     * Spec 368c #21: one pool process serves every active company. A ticket runs as its page's company (its Botcake, Meta
+     * and AI keys and settings), looked up once when the pool takes it and kept for its answers. Null: the page has no
+     * company (D9: two or more companies active) or its company is not active on this site; nothing is sent for it.
+     * One company: always the current company, nothing changes.
+     */
+    protected function takeCompany(string $id, ?string $page): ?string
+    {
+        $co = PageCompany::of($page); // null (counted): no company, or an inactive one
+        if ($co === null) return null;
+
+        return $this->companies[$id] = $co;
+    }
+
+    /** Runs $fn as the ticket's company (takeCompany); as the current company when none is kept. */
+    protected function asTicket(string $id, callable $fn): mixed
+    {
+        $co = $this->companies[$id] ?? null;
+
+        // Active was checked when the ticket was taken: Company::as, so an answer is never lost to an exception mid-flight.
+        return $co === null || $co === Company::current() ? $fn() : Company::as($co, $fn);
+    }
+
+    /** The ticket is no longer held: its company is forgotten. */
+    protected function dropCompany(string $id): void
+    {
+        unset($this->companies[$id]);
     }
 
     /** Gawin ang $then pagkalipas ng $ms (ang sagot ng mock, o ang muling subok). */

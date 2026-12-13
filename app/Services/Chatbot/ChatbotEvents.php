@@ -2,6 +2,7 @@
 
 namespace App\Services\Chatbot;
 
+use App\Support\Company;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -53,11 +54,17 @@ class ChatbotEvents
     {
         if (!Schema::hasTable('chatbot_events')) return 0;
         $deleted = 0;
-        do {
-            // Ang order ay itinatago (kaunti lang; ang Results ay bumabalik nang lampas 30 araw).
-            $ids = DB::table('chatbot_events')->where('created_at', '<', now()->subDays(self::KEEP_DAYS))->where('type', '<>', 'order')->orderBy('id')->limit(5000)->pluck('id');
-            if ($ids->isNotEmpty()) $deleted += DB::table('chatbot_events')->whereIn('id', $ids)->delete();
-        } while ($ids->count() === 5000);
+        // Spec 368b: once per company, each over its own pages (one pass and today's SQL with one company).
+        foreach (Company::served() as $co) {
+            Company::as($co, function () use (&$deleted) {
+                do {
+                    // Ang order ay itinatago (kaunti lang; ang Results ay bumabalik nang lampas 30 araw).
+                    $ids = Company::scope(DB::table('chatbot_events'), 'page_id', null, 'id')->where('created_at', '<', now()->subDays(self::KEEP_DAYS))
+                        ->where('type', '<>', 'order')->orderBy('id')->limit(5000)->pluck('id');
+                    if ($ids->isNotEmpty()) $deleted += DB::table('chatbot_events')->whereIn('id', $ids)->delete();
+                } while ($ids->count() === 5000);
+            });
+        }
 
         return $deleted;
     }

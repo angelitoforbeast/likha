@@ -48,7 +48,8 @@ class GPTAdGeneratorController extends Controller
 
         // LEFT JOIN users to resolve display name (avoids needing a column).
         // Optional second JOIN to employee_profiles for the proper full name when set.
-        $query = DB::table('gpt_ad_generations as g')
+        // Spec 368c (#8): the company's generations (host_scope; one company: no clause).
+        $query = \App\Support\Company::table('gpt_ad_generations as g')
             ->leftJoin('users as u', 'u.email', '=', 'g.user_email')
             ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
             ->select([
@@ -76,9 +77,9 @@ class GPTAdGeneratorController extends Controller
         $rows = $query->paginate(50)->appends($request->query());
 
         // Distinct dropdown lists for filters
-        $allUsers  = DB::table('gpt_ad_generations')->whereNotNull('user_email')
+        $allUsers  = \App\Support\Company::table('gpt_ad_generations')->whereNotNull('user_email')
             ->distinct()->orderBy('user_email')->pluck('user_email')->toArray();
-        $allModels = DB::table('gpt_ad_generations')->whereNotNull('model')
+        $allModels = \App\Support\Company::table('gpt_ad_generations')->whereNotNull('model')
             ->distinct()->orderBy('model')->pluck('model')->toArray();
 
         return view('gpt.gpt_ad_history', [
@@ -116,7 +117,7 @@ class GPTAdGeneratorController extends Controller
                 'note'           => $request->input('note'),
                 'created_at'     => now(),
                 'updated_at'     => now(),
-            ]);
+            ] + \App\Support\Company::hostColumns()); // spec 368c (#8): the company's prompt
             return response()->json([
                 'ok'         => true,
                 'id'         => $id,
@@ -132,7 +133,7 @@ class GPTAdGeneratorController extends Controller
     /** GET /gpt-ad-generator/prompt-history — list all versions. */
     public function promptHistory()
     {
-        $rows = DB::table('gpt_prompts as p')
+        $rows = \App\Support\Company::table('gpt_prompts as p') // spec 368c (#8): the company's versions
             ->leftJoin('users as u', 'u.email', '=', 'p.saved_by_email')
             ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
             ->select([
@@ -151,7 +152,7 @@ class GPTAdGeneratorController extends Controller
      */
     public function promptVersion(int $id)
     {
-        $row = DB::table('gpt_prompts as p')
+        $row = \App\Support\Company::table('gpt_prompts as p') // spec 368c (#8): another company's version is not found
             ->leftJoin('users as u', 'u.email', '=', 'p.saved_by_email')
             ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
             ->select([
@@ -175,7 +176,7 @@ class GPTAdGeneratorController extends Controller
             return response()->json(['error' => 'Login required.'], 403);
         }
         try {
-            $src = DB::table('gpt_prompts')->where('id', $id)->first();
+            $src = \App\Support\Company::table('gpt_prompts')->where('id', $id)->first(); // spec 368c (#8)
             if (!$src) return response()->json(['error' => 'Source version not found'], 404);
 
             $newId = DB::table('gpt_prompts')->insertGetId([
@@ -184,7 +185,7 @@ class GPTAdGeneratorController extends Controller
                 'note'           => 'Restored from version #' . $id,
                 'created_at'     => now(),
                 'updated_at'     => now(),
-            ]);
+            ] + \App\Support\Company::hostColumns()); // spec 368c (#8): the company's prompt
 
             return response()->json([
                 'ok'           => true,
@@ -205,7 +206,7 @@ class GPTAdGeneratorController extends Controller
      */
     public function historyDetail(int $id)
     {
-        $row = DB::table('gpt_ad_generations as g')
+        $row = \App\Support\Company::table('gpt_ad_generations as g') // spec 368c (#8): another company's generation is not found
             ->leftJoin('users as u', 'u.email', '=', 'g.user_email')
             ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
             ->select([
@@ -463,7 +464,7 @@ class GPTAdGeneratorController extends Controller
             if (!empty($context['video_analysis_id']) && Schema::hasColumn('gpt_ad_generations', 'video_analysis_id')) {
                 $insert['video_analysis_id'] = (int) $context['video_analysis_id'];
             }
-            return DB::table('gpt_ad_generations')->insertGetId($insert);
+            return DB::table('gpt_ad_generations')->insertGetId($insert + \App\Support\Company::hostColumns()); // spec 368c (#8)
         } catch (\Throwable $e) {
             Log::error('logGeneration error: ' . $e->getMessage());
             return null;
@@ -480,7 +481,7 @@ class GPTAdGeneratorController extends Controller
     private function resolveActivePrompt(): string
     {
         if (Schema::hasTable('gpt_prompts')) {
-            $row = DB::table('gpt_prompts')->orderByDesc('id')->first();
+            $row = \App\Support\Company::table('gpt_prompts')->orderByDesc('id')->first(); // spec 368c (#8): the company's latest prompt
             if ($row && trim($row->prompt_text) !== '') return $row->prompt_text;
         }
         $path = resource_path('views/gpt/gpt_ad_prompts.txt');
@@ -495,7 +496,8 @@ class GPTAdGeneratorController extends Controller
         // Get raw page names, normalize in PHP (avoid SQL REPLACE/UNHEX).
         // DISTINCT sa SQL — kung hindi, lahat ng rows (milyon) papasok sa PHP
         // memory bago mag-unique → nag-o-OOM ang pluck+sort sa malaking table.
-        $rawPages = DB::table('ads_manager_reports')
+        // Spec 368b: the signed-in company's pages and their items only.
+        $rawPages = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->whereNotNull('page_name')
             ->distinct()
             ->pluck('page_name');
@@ -505,7 +507,7 @@ class GPTAdGeneratorController extends Controller
 
         // Distinct items from ads_manager_reports.item_name (for the new
         // item filter dropdown). Normalized + de-duped same as pages.
-        $rawItems = DB::table('ads_manager_reports')
+        $rawItems = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->whereNotNull('item_name')
             ->where('item_name', '<>', '')
             ->distinct()
@@ -631,7 +633,8 @@ class GPTAdGeneratorController extends Controller
             // Resolve raw page_name strings that normalize to any of the $pageNorms
             $rawMatches = null;
             if ($applyPage) {
-                $rawPages = DB::table('ads_manager_reports')
+                // Spec 368b: the signed-in company's pages only (here and in the report rows below).
+                $rawPages = \App\Support\Company::scope(DB::table('ads_manager_reports'), 'page_name')
                     ->whereNotNull('page_name')
                     ->select('page_name')->distinct()->pluck('page_name');
                 $rawMatches = [];
@@ -663,7 +666,7 @@ class GPTAdGeneratorController extends Controller
             }
 
             // 1) Aggregate reports — NOW WITH DATE FILTER + link_clicks
-            $reports = DB::table('ads_manager_reports as r')
+            $reports = \App\Support\Company::scope(DB::table('ads_manager_reports as r'), 'r.page_name')
                 ->when($applyPage, fn ($q) => $q->whereIn('r.page_name', $rawMatches))
                 ->when($applyItem, fn ($q) => $q->whereRaw(
                     'LOWER(COALESCE(r.item_name, \'\')) LIKE ?',

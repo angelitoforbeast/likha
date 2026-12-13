@@ -8,6 +8,7 @@ use App\Models\ChatbotReply;
 use App\Models\PageSetting;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -1297,7 +1298,8 @@ class ForbeastWatch
 
     /**
      * Binubura ang standby na mas luma sa standby_minutes + 5 (ang lipat ay hindi na ito kukuha): ang kopya ng chat na
-     * walang naipadalang sagot (hal. wait step) ay hindi mananatili habambuhay. @return int ilang row ang nabura
+     * walang naipadalang sagot (hal. wait step) ay hindi mananatili habambuhay. Spec 368b: once per company on this server,
+     * each reading its own pages only (one run without a page clause with one company). @return int ilang row ang nabura
      */
     public function prune(): int
     {
@@ -1306,9 +1308,21 @@ class ForbeastWatch
         // Sa isang araw lang ang saklaw (index ng received_at), at burahin ayon sa id: tumatakbo ito kada minuto, kaya hindi
         // dapat mag-scan at mag-lock ng 90 araw ng table. Ang mas luma pa ay kukunin ng 90-araw na prune (BotcakeChat::prune).
         $cutoff = now()->subMinutes(self::limit('standby_minutes') + 5);
-        $ids = BotcakeChat::whereNotNull('payload->_standby')->where('received_at', '<', $cutoff)->where('received_at', '>=', $cutoff->copy()->subDay())->pluck('id');
+        $deleted = 0;
+        foreach (Company::served() as $co) {
+            $deleted += Company::as($co, function () use ($cutoff, $co) {
+                // A standby row without a page id is the default company's (as a page without a company row).
+                $foreign = Company::isDefault($co) ? Company::foreignPageIds($co) : null;
+                $q = $foreign === null ? Company::scope(BotcakeChat::query(), 'page_id', $co, 'id')
+                    : BotcakeChat::query()->when($foreign !== [], fn ($w) => $w->where(fn ($x) => $x->whereNotIn('page_id', $foreign)->orWhereNull('page_id')));
+                $ids = $q->whereNotNull('payload->_standby')->where('received_at', '<', $cutoff)
+                    ->where('received_at', '>=', $cutoff->copy()->subDay())->pluck('id');
 
-        return $ids->isEmpty() ? 0 : BotcakeChat::whereIn('id', $ids)->delete();
+                return $ids->isEmpty() ? 0 : BotcakeChat::whereIn('id', $ids)->delete();
+            });
+        }
+
+        return $deleted;
     }
 
     /**

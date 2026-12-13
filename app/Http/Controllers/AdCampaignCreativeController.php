@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Company;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -31,14 +32,14 @@ class AdCampaignCreativeController extends Controller
         if ($pageName === 'all') $pageName = null;
         $delivery  = $request->get('ad_set_delivery'); // 'Active' | 'Inactive' | null
 
-        // earliest day with spend > 0
-        $sub = DB::table('ads_manager_reports')
+        // earliest day with spend > 0 (spec 368b: here and below, the signed-in company's pages only)
+        $sub = Company::scope(DB::table('ads_manager_reports'), 'page_name')
             ->select('campaign_id', DB::raw('MIN(day) as date_created'))
             ->whereNotNull('amount_spent_php')
             ->where('amount_spent_php', '>', 0)
             ->groupBy('campaign_id');
 
-        $query = DB::table($this->accTable.' as acc')
+        $query = Company::scope(DB::table($this->accTable.' as acc'), 'acc.page_name')
             ->leftJoinSub($sub, 'sub', function ($join) {
                 $join->on('acc.campaign_id', '=', 'sub.campaign_id');
             })
@@ -90,7 +91,7 @@ class AdCampaignCreativeController extends Controller
 
         $creatives = $query->simplePaginate($perPage)->appends($request->query());
 
-        $pageOptions = DB::table($this->accTable)
+        $pageOptions = Company::scope(DB::table($this->accTable), 'page_name')
             ->whereNotNull('page_name')->where('page_name', '<>', '')
             ->distinct()->orderBy('page_name')->pluck('page_name')->toArray();
 
@@ -119,7 +120,9 @@ class AdCampaignCreativeController extends Controller
             'feedback'         => ['nullable', 'in:0,1'],
         ]);
 
-        $row = DB::table($this->accTable)->where('id', $id)->first();
+        // Spec 368b: another company's row is not found (404) and never updated.
+        $mine = fn () => Company::scope(DB::table($this->accTable), 'page_name');
+        $row = $mine()->where('id', $id)->first();
         abort_if(!$row, 404);
 
         $update = [];
@@ -133,7 +136,7 @@ class AdCampaignCreativeController extends Controller
 
         if (!empty($update)) {
             $update['updated_at'] = now();
-            DB::table($this->accTable)->where('id', $id)->update($update);
+            $mine()->where('id', $id)->update($update);
         }
 
         if ($request->expectsJson()) {

@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class GptVideoAnalysis extends Model
 {
+    use \App\Models\Concerns\BelongsToCompany; // spec 368c (#8): host_scope = the company (NULL = the default company); the hash cache is per company
+
     protected $table = 'gpt_video_analyses';
 
     protected $fillable = [

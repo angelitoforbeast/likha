@@ -36,6 +36,7 @@ class ChatMessenger
         $reactorIds = $messages->flatMap(fn (ChatMessage $m) => array_keys($m->reactions ?? []))->all();
         $people = ChatPeople::lookup($reactorIds);
         $ceo = ChatAccess::isCeo($viewer);
+        $overseen = [];
         $editMinutes = (int) config('chat.edit_minutes', 15);
 
         foreach ($messages->values() as $i => $m) {
@@ -47,7 +48,7 @@ class ChatMessenger
             $mine = (int) $m->sender_user_id === $viewer->id && $m->sender_ai === null;
             $row['edit_until'] = $mine && ! $removed && trim((string) $m->body) !== '' && $m->created_at->copy()->addMinutes($editMinutes)->isFuture()
                 ? $m->created_at->copy()->addMinutes($editMinutes)->toIso8601String() : null;
-            if ($ceo && $m->edit_history) {
+            if ($ceo && $m->edit_history && self::overseen($viewer, (int) $m->conversation_id, $overseen)) {
                 $row['history'] = array_map(fn ($h) => ['text' => (string) ($h['body'] ?? ''), 'at' => $h['at'] ?? null], $m->edit_history);
             }
             if (! $removed) {
@@ -67,6 +68,23 @@ class ChatMessenger
         }
 
         return $out;
+    }
+
+    /**
+     * Spec 368f F2: the edit history is the CEO's, for the conversations they oversee (the owner: all; another company's
+     * CEO: their company's). One company or the owner: true without a read; else one read per conversation ($memo).
+     */
+    private static function overseen(User $viewer, int $conversationId, array &$memo): bool
+    {
+        if (ChatAccess::overseesAll($viewer)) {
+            return true;
+        }
+        if (! array_key_exists($conversationId, $memo)) {
+            $c = ChatConversation::withTrashed()->find($conversationId);
+            $memo[$conversationId] = $c !== null && ChatAccess::oversees($viewer, $c);
+        }
+
+        return $memo[$conversationId];
     }
 
     /** Sa ayos ng allowlist; bawat isa: emoji, ilan, kung akin, at sino. */

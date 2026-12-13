@@ -48,7 +48,8 @@ class SyncFromJntStatusByTrack implements ShouldQueue
         $now = now('Asia/Manila');
         $runs = fn () => DB::table('jnt_track_sync_runs')->where('id', $this->runId);
 
-        $base = DB::table('from_jnts')
+        // Spec 368b, 368c amendment 1: the company's parcels (host_scope), tracked with its J&T account (the job runs as that company).
+        $base = \App\Support\Company::scopeHost(DB::table('from_jnts'))
             ->whereNotIn('status', self::FINAL)
             ->whereNotNull('waybill_number')->where('waybill_number', '!=', '')
             ->whereBetween('submission_time', [$this->dateFrom . ' 00:00:00', $this->dateTo . ' 23:59:59']);

@@ -31,7 +31,7 @@ class ChatGroupController extends Controller
         $id = DB::transaction(function () use ($me, $data, $ids) {
             $c = ChatConversation::create(['kind' => ChatConversation::GROUP, 'title' => trim($data['title']), 'created_by' => $me->id]);
             ChatMember::create(['conversation_id' => $c->id, 'user_id' => $me->id, 'role' => ChatMember::ADMIN, 'joined_at' => now()]);
-            $ceoIds = $this->ceoIds($ids);
+            $ceoIds = $this->ceoIds($ids, $c);
             foreach ($ids as $uid) {
                 ChatMember::create([
                     'conversation_id' => $c->id, 'user_id' => $uid, 'joined_at' => now(),
@@ -62,9 +62,12 @@ class ChatGroupController extends Controller
     {
         [$c, $me] = $this->manageable($request, $conversation);
         $ids = $this->activeOthers($request->validate($this->groupRules())['user_ids'], $me);
+        if (! ChatAccess::fitsCompany($c, $me, $ids)) { // spec 368f item 4: the conversation's company (the owner: anyone)
+            throw ValidationException::withMessages(['user_ids' => "Pick people from this conversation's company only."]);
+        }
 
         DB::transaction(function () use ($c, $me, $ids) {
-            $ceoIds = $this->ceoIds($ids);
+            $ceoIds = $this->ceoIds($ids, $c);
             $lastId = (int) ChatMessage::withTrashed()->where('conversation_id', $c->id)->max('id');
             $added = [];
             foreach ($ids as $uid) {
@@ -126,7 +129,7 @@ class ChatGroupController extends Controller
     public function join(Request $request, int $conversation): JsonResponse
     {
         [$c, $me, $member] = $this->readable($request, $conversation);
-        abort_unless(ChatAccess::isCeo($me), 403);
+        abort_unless(ChatAccess::oversees($me, $c), 403); // spec 368f F2: another company's CEO joins their company's groups only
         if (! $c->isGroup()) {
             throw ValidationException::withMessages(['conversation' => 'Only groups can be joined.']);
         }
@@ -135,7 +138,7 @@ class ChatGroupController extends Controller
         }
 
         DB::transaction(function () use ($c, $me, $member) {
-            $fields = ['role' => ChatMember::ADMIN, 'left_at' => null, 'joined_at' => now()];
+            $fields = ['role' => (\App\Support\Company::single() || \App\Support\Company::ofUser($me) === ChatAccess::companyOf($c)) ? ChatMember::ADMIN : ChatMember::MEMBER, 'left_at' => null, 'joined_at' => now()]; // 368e merge, 368f Q2: the joiner is a CEO (oversees); another company's (the owner) joins as a plain member
             $row = $member ?? new ChatMember(['conversation_id' => $c->id, 'user_id' => $me->id]);
             $row->forceFill($fields)->save();
             $id = $this->systemLine($c, $this->name($me) . ' joined');
@@ -154,10 +157,8 @@ class ChatGroupController extends Controller
 
     private function readable(Request $request, int $id): array
     {
-        $c = ChatConversation::findOrFail($id);
         $me = $request->user();
-        $member = ChatAccess::membership($c, $me);
-        abort_unless(ChatAccess::mayRead($me, $member), 403);
+        [$c, $member] = ChatAccess::readable($id, $me);
 
         return [$c, $me, $member];
     }
@@ -178,7 +179,7 @@ class ChatGroupController extends Controller
     private function activeOthers(array $ids, User $me): array
     {
         $ids = array_values(array_diff(array_unique(array_map('intval', $ids)), [$me->id]));
-        $active = ChatPeople::activeIds($ids);
+        $active = ChatPeople::activeIds($ids, $me); // spec 368d (D12): the viewer's company's people (the owner: all)
         if (! $ids || count($active) !== count($ids)) {
             throw ValidationException::withMessages(['user_ids' => 'Pick active employees only.']);
         }
@@ -187,10 +188,18 @@ class ChatGroupController extends Controller
     }
 
     /** @return int[] */
-    private function ceoIds(array $ids): array
+    /**
+     * The CEOs among $ids who become admins of $c (spec 296). Spec 368e merge, ruling on 368f open question 2: only CEOs
+     * of the conversation's company; another company's CEO joins as a plain member. One company: every CEO (no read).
+     */
+    private function ceoIds(array $ids, ChatConversation $c): array
     {
-        return $ids ? DB::table('employee_profiles')->whereIn('user_id', $ids)->whereRaw('TRIM(role) = ?', ['CEO'])
+        $ceo = $ids ? DB::table('employee_profiles')->whereIn('user_id', $ids)->whereRaw('TRIM(role) = ?', ['CEO'])
             ->pluck('user_id')->map(fn ($id) => (int) $id)->all() : [];
+        if ($ceo === [] || \App\Support\Company::single()) return $ceo;
+        $co = ChatAccess::companyOf($c);
+
+        return array_values(array_filter($ceo, fn (int $id) => \App\Support\Company::ofUser($id) === $co));
     }
 
     private function name(User $user): string

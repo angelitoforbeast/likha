@@ -18,7 +18,12 @@ class BotcakeAccountsCheck extends Command
 
     public function handle(BotcakeAccounts $accounts): int
     {
-        $counts = $accounts->checkAll();
+        // Spec 368d: each active company checks its own saved accounts (they are stored per company); one company: one
+        // check, as before.
+        $counts = ['ok' => 0, 'failed' => 0];
+        \App\Support\Company::forEachActive(function () use ($accounts, &$counts) {
+            foreach ($accounts->checkAll() as $k => $n) $counts[$k] += $n;
+        });
         $this->info('Botcake accounts: '.$counts['ok'].' OK, '.$counts['failed'].' failed');
 
         return self::SUCCESS;

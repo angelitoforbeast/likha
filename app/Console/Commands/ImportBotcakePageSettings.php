@@ -2,9 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Console\CompanyOption;
 use App\Models\MacroOutput;
 use App\Services\BotcakePsidSheet;
 use App\Services\PageSettings;
+use App\Support\Company;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -12,13 +14,24 @@ use Illuminate\Support\Facades\DB;
  * Isang beses: ang "BOTCAKE API" tab (A Page Name, B API KEY, C BOTCAKE ID, D FLOW ID) papunta sa page_settings
  * (botcake.page_id, botcake.token, botcake.flow.shipping). Dry run ang default; --apply para sumulat.
  * Hindi kailanman ipinapakita ang token.
+ *
+ * Spec 368c (#15): --company (default: the server's own company) imports only the rows of that company's pages, written as
+ * that company; a row of another company's page is listed and skipped. With one company every page is its own.
  */
 class ImportBotcakePageSettings extends Command
 {
-    protected $signature = "page-settings:import-botcake {spreadsheetId} {--range='BOTCAKE API'!A2:D} {--apply : Isulat sa page_settings}";
+    protected $signature = "page-settings:import-botcake {spreadsheetId} {--range='BOTCAKE API'!A2:D} {--apply : Isulat sa page_settings} {--company= : The company whose pages are imported (default: the server's own company)}";
     protected $description = 'Import each page\'s Botcake page id, token and flow id from the settings sheet into page_settings';
 
     public function handle(BotcakePsidSheet $sheet, PageSettings $settings): int
+    {
+        $co = CompanyOption::orDefault($this);
+        if ($co === false) return self::FAILURE;
+
+        return Company::as($co, fn () => $this->import($sheet, $settings, $co));
+    }
+
+    private function import(BotcakePsidSheet $sheet, PageSettings $settings, string $co): int
     {
         $apply = (bool) $this->option('apply');
         $rows  = $sheet->readRange((string) $this->argument('spreadsheetId'), (string) $this->option('range'));
@@ -41,6 +54,12 @@ class ImportBotcakePageSettings extends Command
                     $this->line("Row {$rowNo}: walang page name, laktaw");
                     $skipped++;
                 }
+                continue;
+            }
+
+            if (Company::ofPage($page) !== $co) { // spec 368c (#15)
+                $this->line("Row {$rowNo}: {$page} | not a page of company {$co}, skipped");
+                $skipped++;
                 continue;
             }
 

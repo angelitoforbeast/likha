@@ -187,6 +187,17 @@
         "cache_control": "no-store, private"
     },
     {
+        "file": "error-404-company.json",
+        "request": {
+            "method": "GET",
+            "path": "/api/gateway/site/reads/nav",
+            "query": "company=nobody"
+        },
+        "status": 404,
+        "content_type": "application/json",
+        "cache_control": "no-store, private"
+    },
+    {
         "file": "error-404-not-enabled.json",
         "request": {
             "method": "GET",

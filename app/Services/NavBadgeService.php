@@ -28,7 +28,23 @@ class NavBadgeService
     public static function counts(): array
     {
         if (self::$cache !== null) return self::$cache;
+        // Spec 368h: with more than one company the order reads carry the order-id lookups per row (OrderPages), on every
+        // page load, so the counts are cached per company for CACHE_SECONDS. One company: no cache, the reads as before.
+        if (!\App\Support\Company::single()) {
+            return self::$cache = \Illuminate\Support\Facades\Cache::remember(self::CACHE_KEY . \App\Support\Company::cacheSuffix(),
+                self::CACHE_SECONDS, fn () => self::compute());
+        }
 
+        return self::$cache = self::compute();
+    }
+
+    /** Spec 368h: the cache of counts() with more than one company (one key per company, Company::cacheSuffix()). */
+    public const CACHE_KEY = 'nav_badges:counts';
+    public const CACHE_SECONDS = 60;
+
+    /** The counts, read now. */
+    private static function compute(): array
+    {
         $map = [
             'jnt_acct_mapping'   => self::unmappedPagesForJntAccount(),
             'jnt_sender_name'    => self::unmappedPagesForSender(),
@@ -44,21 +60,21 @@ class NavBadgeService
         $map['jnt_config'] = $jntTotal;
 
         // Strip zeros — view renders only when value > 0.
-        self::$cache = array_filter($map, fn ($v) => (int) $v > 0);
-        return self::$cache;
+        return array_filter($map, fn ($v) => (int) $v > 0);
     }
 
     /** Count of distinct `macro_output.PAGE` not in `page_jnt_mappings.page`. */
     private static function unmappedPagesForJntAccount(): int
     {
         if (!Schema::hasTable('page_jnt_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return DB::table('macro_output')
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->distinct()
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
                   ->from('page_jnt_mappings')
                   ->whereColumn('page_jnt_mappings.page', 'macro_output.PAGE');
+                \App\Support\Company::scopeHost($q, 'page_jnt_mappings.host_scope'); // spec 368d-C1: the company's own mappings (one company: no clause)
             })
             ->count('PAGE');
     }
@@ -67,13 +83,14 @@ class NavBadgeService
     private static function unmappedPagesForSender(): int
     {
         if (!Schema::hasTable('page_sender_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return DB::table('macro_output')
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
             ->distinct()
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
                   ->from('page_sender_mappings')
                   ->whereColumn('page_sender_mappings.PAGE', 'macro_output.PAGE');
+                \App\Support\Company::scopeHost($q, 'page_sender_mappings.host_scope'); // spec 368d-C1: the company's own mappings (one company: no clause)
             })
             ->count('PAGE');
     }
@@ -82,7 +99,7 @@ class NavBadgeService
     private static function unmappedItems(): int
     {
         if (!Schema::hasTable('item_type_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return DB::table('macro_output')
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
             ->whereNotNull('ITEM_NAME')->where('ITEM_NAME', '!=', '')
             ->distinct()
             ->whereNotExists(function ($q) {

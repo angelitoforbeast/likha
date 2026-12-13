@@ -11,9 +11,19 @@ use Carbon\Carbon;
 
 class TaskController extends Controller
 {
+    /** Spec 368e E2.2: a task's people: its owner (assignee) and its creator. */
+    private const PEOPLE = ['user_id', 'created_by'];
+
+    /** Spec 368e E2.2: 404 for a task whose owner and creator are of another company (the owner sees every task). */
+    private function abortUnlessSees(Task $task): void
+    {
+        if (!\App\Support\ViewerRows::sees([$task->user_id, $task->created_by], auth()->user())) abort(404);
+    }
+
     public function index()
 {
-    $tasks = Task::with(['creator.employeeProfile'])->latest()->get();
+    // Spec 368e E2.2: tasks whose owner or creator is of the viewer's company (the owner sees all). One company: no clause.
+    $tasks = \App\Support\ViewerRows::scope(Task::with(['creator.employeeProfile']), self::PEOPLE, auth()->user())->latest()->get();
     return view('tasks.index', compact('tasks'));
 }
 
@@ -26,6 +36,7 @@ class TaskController extends Controller
         ]);
 
         $task = Task::findOrFail($request->task_id);
+        $this->abortUnlessSees($task);
         $task->creator_remarks = $request->creator_remarks;
         $task->save();
 
@@ -42,6 +53,8 @@ class TaskController extends Controller
     $usersByRole = DB::table('employee_profiles')
         ->whereNotNull('role')
         ->join('users', 'employee_profiles.user_id', '=', 'users.id')
+        // Spec 368d (D12): the viewer's company's staff; the owner sees every company's. One company: no clause.
+        ->tap(fn ($q) => \App\Support\UserCompanies::forViewer($q, 'users.id', auth()->user()))
         ->select('employee_profiles.role', 'employee_profiles.name', 'users.id')
         ->get()
         ->groupBy('role');
@@ -61,7 +74,8 @@ class TaskController extends Controller
         'target_users' => 'required|array|min:1',
     ]);
 
-    foreach ($request->target_users as $userId) {
+    // Spec 368d (D12): a person of another company is skipped, as on the picker (the owner may pick anyone).
+    foreach (\App\Support\UserCompanies::idsForViewer((array) $request->target_users, auth()->user()) as $userId) {
         $employee = DB::table('employee_profiles')->where('user_id', $userId)->first();
         if (!$employee) continue;
 
@@ -167,7 +181,8 @@ class TaskController extends Controller
         $end = now()->format('Y-m-d');
     }
 
-    $query = Task::with(['creator.employeeProfile', 'creator']);
+    // Spec 368e E2.2: as index().
+    $query = \App\Support\ViewerRows::scope(Task::with(['creator.employeeProfile', 'creator']), self::PEOPLE, auth()->user());
 
     if ($start && $end) {
         $query->whereBetween('due_date', [$start, $end]);
@@ -234,6 +249,10 @@ class TaskController extends Controller
     $statuses = $request->input('statuses', []);
     $remarks = $request->input('creator_remarks', []);
 
+    // Spec 368e E2.2: another company's task is not found; nothing is changed then (one company or the owner: no check).
+    if (is_array($statuses) && \App\Support\ViewerRows::companyOf(auth()->user()) !== null) {
+        foreach (Task::whereIn('id', array_keys($statuses))->get() as $task) $this->abortUnlessSees($task);
+    }
 
     foreach ($statuses as $id => $status) {
         $task = Task::find($id);

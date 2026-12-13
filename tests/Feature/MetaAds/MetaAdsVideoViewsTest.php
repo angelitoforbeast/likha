@@ -168,9 +168,9 @@ class MetaAdsVideoViewsTest extends MetaAdsTestCase
         Storage::disk('local')->makeDirectory('uploads/ads_manager_reports');
         $writer = new \OpenSpout\Writer\XLSX\Writer();
         $writer->openToFile(Storage::disk('local')->path($path));
-        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Campaign name',
+        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Day', 'Ad ID', 'Account ID', 'Campaign ID', 'Ad set ID', 'Page name', 'Page ID', 'Campaign name',
             'Ad set name', 'Amount spent (PHP)', 'Impressions', 'Results', 'Result type', 'Link clicks', '3-second video plays', 'ThruPlays', 'Video plays at 50%']));
-        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(array_merge([self::DAY, 'a1', '111', 'ca1', 'asa1', 'Page P1', 'Camp', 'Adset', $spend, $impressions, $results,
+        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(array_merge([self::DAY, 'a1', '111', 'ca1', 'asa1', 'Page P1', 'p1', 'Camp', 'Adset', $spend, $impressions, $results,
             'Messaging conversations started', $clicks], $video)));
         $writer->close();
         $log = UploadLog::create(['type' => 'ads_manager_reports', 'disk' => 'local', 'path' => $path, 'original_name' => 't.xlsx', 'status' => 'queued']);

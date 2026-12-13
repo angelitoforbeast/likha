@@ -10,6 +10,7 @@ use App\Services\ChatblastSchedule;
 use App\Services\ChatblastSender;
 use App\Services\PageSettings;
 use App\Support\NavAccess;
+use App\Support\Company;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -61,7 +62,7 @@ class ChatblastCampaignController extends Controller
         $this->checkAccess();
 
         $start = Carbon::now('Asia/Manila')->startOfDay()->timezone(config('app.timezone'));
-        $real  = fn () => BotcakeMessage::where('is_test', false);
+        $real  = fn () => Company::scope(BotcakeMessage::where('is_test', false), 'page_name'); // spec 368b: the company's pages
         $built  = $real()->where('created_at', '>=', $start)->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind');
         $sent   = $real()->where('status', 'sent')->where('sent_at', '>=', $start)->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind');
         $ready  = $real()->where('status', 'ready')->selectRaw('kind, COUNT(*) AS n')->groupBy('kind')->pluck('n', 'kind'); // para sa kumpirmasyon ng auto
@@ -107,8 +108,14 @@ class ChatblastCampaignController extends Controller
             'messages' => $messages->map(fn ($m) => ['id' => $m->id, 'name' => $m->name, 'versions' => $m->versions])->values()->all(),
             'overlaps' => $this->overlaps($campaigns->where('active', true)->values()->all()),
             'statuses' => $this->jntStatuses(),
-            'pages'    => $this->settings->pagesWith('botcake', Chatblast::REQUIRED),
+            'pages'    => $this->ownPages(),
         ]);
+    }
+
+    /** Spec 368b: the pages with chatblast settings of the current company (all of them with one company). */
+    private function ownPages(): array
+    {
+        return array_values(array_filter($this->settings->pagesWith('botcake', Chatblast::REQUIRED), fn ($p) => Company::ofPage($p) === Company::current()));
     }
 
     /**
@@ -122,6 +129,7 @@ class ChatblastCampaignController extends Controller
         $pages = $this->settings->pagesWith('botcake', Chatblast::REQUIRED);
         $match = is_string($page) ? collect($pages)->first(fn ($p) => $this->settings->pageKey($p) === $this->settings->pageKey($page)) : null;
         if ($match === null) return response()->json(['error' => 'This page has no chatblast settings.'], 422);
+        Company::ensurePage($match); // spec 368b
         @set_time_limit(55); // tatlong tawag sa Botcake, tig-10 s
 
         return response()->json($info->forPage($match, $request->boolean('refresh')));
@@ -231,7 +239,8 @@ class ChatblastCampaignController extends Controller
                 $c->active = $active;
                 if (!$active) {
                     // Binibitawan ang key: ang pag-on ulit ay gagawa ng bagong row para sa mga waybill na ito.
-                    BotcakeMessage::where('kind', $c->kind)->where('status', 'queued')
+                    // Spec 368c (#4): a kind is unique per company only: the company's own pages (one company: today's SQL).
+                    Company::scope(BotcakeMessage::where('kind', $c->kind), 'page_name')->where('status', 'queued')
                         ->update(['status' => 'skipped', 'reason' => ChatblastSender::OFF, 'dedupe_key' => null]);
                 } elseif ($c->mode === 'auto') {
                     $c->auto_ran_at = now(); // gaya ng paglipat sa auto: ang lumipas na oras habang naka-off ay hindi hinahabol
@@ -246,7 +255,7 @@ class ChatblastCampaignController extends Controller
     {
         $this->checkAccess();
         $c = ChatblastCampaign::findOrFail($id);
-        if (BotcakeMessage::where('kind', $c->kind)->exists()) {
+        if (Company::scope(BotcakeMessage::where('kind', $c->kind), 'page_name')->exists()) { // spec 368c (#4): the company's pages
             return response()->json(['error' => 'This sequence already has messages; turn it off instead.'], 422);
         }
         $c->delete();
@@ -410,6 +419,7 @@ class ChatblastCampaignController extends Controller
             if (!is_array($pages) || count($pages) > self::MAX_PAGES) return [[], 'Pages: a list (empty = all).'];
             foreach ($pages as $p) {
                 if (!is_string($p) || trim($p) === '' || mb_strlen($p) > 255) return [[], 'Pages: page names only.'];
+                if (Company::ofPage($p) !== Company::current()) return [[], 'Pages: unknown page "' . trim($p) . '".']; // spec 368b
             }
             $data['pages'] = $pages ? array_values(array_unique(array_map('trim', $pages))) : null;
         }
@@ -487,10 +497,13 @@ class ChatblastCampaignController extends Controller
         return $out;
     }
 
-    /** Ang mga J&T status na nasa from_jnts (ang mapagpipilian ng trigger), naka-cache nang 10 minuto. */
+    /**
+     * Ang mga J&T status na nasa from_jnts (ang mapagpipilian ng trigger), naka-cache nang 10 minuto. Spec 368c amendment 1: the J&T
+     * rows of the company (host_scope, NULL = the server's own), cached per company (today's key and query with one company).
+     */
     private function jntStatuses(): array
     {
-        return Cache::remember('chatblast.jnt-statuses', 600, fn () => DB::table('from_jnts')->whereNotNull('status')->where('status', '<>', '')
+        return Cache::remember('chatblast.jnt-statuses' . Company::cacheSuffix(), 600, fn () => Company::scopeHost(DB::table('from_jnts'))->whereNotNull('status')->where('status', '<>', '')
             ->distinct()->orderBy('status')->pluck('status')->map(fn ($s) => (string) $s)->all());
     }
 

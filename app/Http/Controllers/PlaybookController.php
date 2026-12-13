@@ -10,6 +10,7 @@ use App\Models\PlaybookProblem;
 use App\Models\PlaybookChecklistItem;
 use App\Models\PlaybookAttachment;
 use App\Models\PlaybookRecurrence;
+use App\Support\ViewerRows;
 
 /**
  * PlaybookController — "Problem & Solution" knowledge base.
@@ -47,6 +48,15 @@ class PlaybookController extends Controller
         if (!in_array($this->role(), ['CEO', 'Marketing - OIC'], true)) abort(403);
     }
 
+    /** Spec 368e E2.3: a problem belongs to the company of the one who wrote it (created_by). */
+    private const PEOPLE = ['created_by'];
+
+    /** Spec 368e E2.3: 404 for another company's problem (the owner sees every one). One company: nothing is checked. */
+    private function abortUnlessSees(PlaybookProblem $p): void
+    {
+        if (!ViewerRows::sees([$p->created_by], Auth::user())) abort(404);
+    }
+
     // ───────────────────────── list ─────────────────────────
 
     public function index(Request $request)
@@ -58,7 +68,8 @@ class PlaybookController extends Controller
         $status   = trim((string) $request->query('status', ''));
         $severity = trim((string) $request->query('severity', ''));
 
-        $query = PlaybookProblem::query()->withCount('checklist')->with('attachments');
+        // Spec 368e E2.3: only the problems written by the viewer's company (the owner sees all). One company: no clause.
+        $query = ViewerRows::scope(PlaybookProblem::query(), self::PEOPLE, Auth::user())->withCount('checklist')->with('attachments');
 
         if ($q !== '') {
             $query->where(function ($w) use ($q) {
@@ -91,6 +102,7 @@ class PlaybookController extends Controller
         $p = PlaybookProblem::query()
             ->with(['checklist', 'attachments', 'recurrences'])
             ->findOrFail($problem);
+        $this->abortUnlessSees($p);
 
         $attachments = $p->attachments->map(fn ($a) => [
             'id' => $a->id, 'url' => Storage::disk('public')->url($a->path),
@@ -150,6 +162,7 @@ class PlaybookController extends Controller
     {
         $this->checkAccess();
         $p = PlaybookProblem::query()->with('checklist', 'attachments')->findOrFail($problem);
+        $this->abortUnlessSees($p);
         $attachments = $p->attachments->map(fn ($a) => [
             'id' => $a->id, 'url' => Storage::disk('public')->url($a->path),
         ])->all();
@@ -166,6 +179,7 @@ class PlaybookController extends Controller
     {
         $this->checkAccess();
         $p = PlaybookProblem::query()->with('checklist')->findOrFail($problem);
+        $this->abortUnlessSees($p);
         $data = $this->validateProblem($request);
 
         $wasResolved = $p->status === 'resolved';
@@ -216,6 +230,7 @@ class PlaybookController extends Controller
     {
         $this->checkDeleteAccess();
         $p = PlaybookProblem::query()->with('attachments')->findOrFail($problem);
+        $this->abortUnlessSees($p);
         foreach ($p->attachments as $a) {
             try { Storage::disk('public')->delete($a->path); } catch (\Throwable $e) {}
         }
@@ -228,6 +243,7 @@ class PlaybookController extends Controller
     {
         $this->checkAccess();
         $p = PlaybookProblem::query()->findOrFail($problem);
+        $this->abortUnlessSees($p);
         $done = array_map('intval', (array) $request->input('done_ids', []));
         PlaybookChecklistItem::query()->where('playbook_problem_id', $p->id)
             ->update(['is_done' => false]);
@@ -243,6 +259,7 @@ class PlaybookController extends Controller
     {
         $this->checkAccess();
         $p = PlaybookProblem::query()->findOrFail($problem);
+        $this->abortUnlessSees($p);
         $data = $request->validate([
             'occurred_at' => ['required', 'date'],
             'note'        => ['nullable', 'string'],

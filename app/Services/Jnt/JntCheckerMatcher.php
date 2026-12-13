@@ -38,8 +38,14 @@ class JntCheckerMatcher
         string $host,
         string $workDir
     ): array {
+        // Spec 368b: the company of the upload (the host it was made on); only its pages' orders and sender mappings are read.
+        $co = \App\Support\Company::ofHost($host);
+
         // Preload Sender -> Page mapping (NO N+1)
-        $mappings = PageSenderMapping::select('SENDER_NAME', 'PAGE')->get();
+        // Spec 368d-C1: the upload company's own mapping rows (host_scope NULL = the server's own; one company: no clause).
+        $mappings = (\App\Support\Company::single()
+            ? PageSenderMapping::select('SENDER_NAME', 'PAGE')
+            : \App\Support\Company::scopeHost(PageSenderMapping::select('SENDER_NAME', 'PAGE'), 'host_scope', $co))->get();
         $senderToPage = $mappings
             ->mapWithKeys(function ($m) {
                 $sender = strtolower($this->normText($m->SENDER_NAME));
@@ -171,7 +177,7 @@ class JntCheckerMatcher
         // =========================
         // Step B: Filter MacroOutput by date if provided
         // =========================
-        $query = MacroOutput::select('id', 'PAGE', 'PHONE NUMBER', 'ITEM_NAME', 'COD', 'TIMESTAMP', 'FULL NAME')
+        $query = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::select('id', 'PAGE', 'PHONE NUMBER', 'ITEM_NAME', 'COD', 'TIMESTAMP', 'FULL NAME'), 'PAGE', $co)
             ->where('STATUS', 'PROCEED');
 
         $driver = DB::getDriverName();

@@ -31,6 +31,13 @@ class OrderImportKeyTest extends TestCase
             $t->text('AI ANALYZE')->nullable();
             $t->timestamps();
         });
+        // Spec 368c-5: a new order writes its page id (through the page settings) and company in macro_output_pages.
+        \Illuminate\Support\Facades\Artisan::call('migrate', ['--path' => [
+            'database/migrations/2026_10_17_100000_create_page_settings_table.php',
+            'database/migrations/2026_11_03_100000_add_replaced_by_to_page_settings.php',
+            'database/migrations/2026_11_12_100000_add_source_to_page_settings.php',
+            'database/migrations/2026_12_11_368320_create_macro_output_pages_table.php',
+        ]]);
     }
 
     /** Isang row ng TO WEBSITE: A date, B page, C name, D phone, E input, F shop, G extracted. */

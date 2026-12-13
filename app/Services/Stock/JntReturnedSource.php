@@ -91,14 +91,14 @@ class JntReturnedSource implements ReturnedSource
             JOIN macro_output mo ON mo.waybill = fj.waybill_number
             WHERE fj.status = ? AND fj.signingtime >= ? AND fj.signingtime <= ?
               AND NOT EXISTS (SELECT 1 FROM from_jnts n WHERE n.waybill_number = fj.waybill_number AND n.id > fj.id)
-              AND " . ItemStockService::notCancelledSql() . "
-            GROUP BY $item, DATE(fj.signingtime)";
+              AND " . ItemStockService::rowSql(\App\Support\Company::current()) . "
+            GROUP BY $item, DATE(fj.signingtime)"; // spec 368b: the company's pages only (bindings: bindings())
     }
 
     /** @return array<int,mixed> */
     public static function bindings(string $start, string $until): array
     {
-        return array_merge([self::STATUS, $start . ' 00:00:00', $until], HoldService::CANCELLED_STATUSES);
+        return array_merge([self::STATUS, $start . ' 00:00:00', $until], ItemStockService::rowBindings(\App\Support\Company::current()));
     }
 
     /** Raw grouped rows: [[item_name, day, returned_cnt], ...] */
@@ -135,7 +135,7 @@ class JntReturnedSource implements ReturnedSource
                 JOIN macro_output mo ON mo.waybill = fj.waybill_number
                 WHERE $cond AND fj.status = ?
                   AND NOT EXISTS (SELECT 1 FROM from_jnts n WHERE n.waybill_number = fj.waybill_number AND n.id > fj.id)
-                  AND " . ItemStockService::notCancelledSql() . ')';
+                  AND " . ItemStockService::rowSql(\App\Support\Company::current()) . ')'; // spec 368b: the company's pages
 
         return 'SELECT ' . $one('fj.signingtime IS NULL') . ' AS unsigned_cnt, ' . $one('fj.signingtime > ?') . ' AS future_cnt';
     }
@@ -148,7 +148,7 @@ class JntReturnedSource implements ReturnedSource
      */
     public function flags(string $until): array
     {
-        $c = HoldService::CANCELLED_STATUSES;
+        $c = ItemStockService::rowBindings(\App\Support\Company::current()); // spec 368b: the bindings of rowSql() (flagsSql)
         $r = DB::selectOne(self::flagsSql(), array_merge([self::STATUS], $c, [$until, self::STATUS], $c));
         $flags = ['unsigned' => (int) ($r->unsigned_cnt ?? 0), 'future' => (int) ($r->future_cnt ?? 0)];
         if ($flags['unsigned'] > 0 || $flags['future'] > 0) {

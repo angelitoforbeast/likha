@@ -6,6 +6,7 @@ use App\Services\BotcakePageSetup;
 use App\Services\Chatblast;
 use App\Services\ChatblastReady;
 use App\Services\ChatblastSetupCheck;
+use App\Services\Chatbot\PageCompany;
 use App\Services\PageSettings;
 use Illuminate\Console\Command;
 
@@ -30,19 +31,29 @@ class BotcakeSetupCheck extends Command
         $this->line('Names: flow "' . $names['flow'] . '", field "' . $names['field'] . '", template "' . $names['template'] . '"' . ($this->option('dry-run') ? ' (dry run: nothing is written)' : ''));
 
         $rows = [];
+        // Spec 368d B2: each page is checked as its company (its setup names, keys and config); a page with no company
+        // (D9) or of an inactive company (D6) is skipped and counted (PageCompany). One company: every page, as today.
+        $companies = PageCompany::each($pages);
         foreach ($pages as $p) {
-            if ($this->option('dry-run')) {
-                $r = $check->run($p, null, null, true);
-                $before = $ready->tested($p);
-                $d = $check->delivery($p);
-                $blockedByDelivery = ($d['status'] ?? '') === 'not_delivered' && (string) ($d['flow_id'] ?? '') === (string) ($r['flow']['id'] ?? '');
-                $after = $r['status'] !== 'checked' ? $before : ($r['ok'] && !$blockedByDelivery && ($before || $this->systemWouldSet($settings, $p, $r)));
-                $rows[] = [$p, $this->id($r['flow'] ?? []), $this->id($r['field'] ?? []), $this->result($r), ($before ? 'Ready' : 'not Ready') . ($after !== $before ? ' → ' . ($after ? 'Ready' : 'not Ready') : '')];
+            if (!isset($companies[$p])) {
+                $rows[] = [$p, '', '', 'skipped: ' . PageCompany::skipReason($p), ''];
                 continue;
             }
-            $res = $setup->check($p, $quiet);
-            $r = $res['check'] ?? ['status' => $res['status'] === 'ok' ? 'error' : $res['status'], 'error' => $res['error'] ?? ('token ' . $res['status'])];
-            $rows[] = [$p, $this->id($r['flow'] ?? []), $this->id($r['field'] ?? []), $this->result($r), $ready->tested($p) ? 'Ready' : 'not Ready'];
+            $rows[] = PageCompany::run($companies[$p], function () use ($p, $settings, $check, $setup, $ready, $quiet) {
+                if ($this->option('dry-run')) {
+                    $r = $check->run($p, null, null, true);
+                    $before = $ready->tested($p);
+                    $d = $check->delivery($p);
+                    $blockedByDelivery = ($d['status'] ?? '') === 'not_delivered' && (string) ($d['flow_id'] ?? '') === (string) ($r['flow']['id'] ?? '');
+                    $after = $r['status'] !== 'checked' ? $before : ($r['ok'] && !$blockedByDelivery && ($before || $this->systemWouldSet($settings, $p, $r)));
+
+                    return [$p, $this->id($r['flow'] ?? []), $this->id($r['field'] ?? []), $this->result($r), ($before ? 'Ready' : 'not Ready') . ($after !== $before ? ' → ' . ($after ? 'Ready' : 'not Ready') : '')];
+                }
+                $res = $setup->check($p, $quiet);
+                $r = $res['check'] ?? ['status' => $res['status'] === 'ok' ? 'error' : $res['status'], 'error' => $res['error'] ?? ('token ' . $res['status'])];
+
+                return [$p, $this->id($r['flow'] ?? []), $this->id($r['field'] ?? []), $this->result($r), $ready->tested($p) ? 'Ready' : 'not Ready'];
+            });
         }
         $this->table(['Page', 'Flow (current → found)', 'Field (current → found)', 'Result', 'Ready'], $rows);
 

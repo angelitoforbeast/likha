@@ -8,6 +8,7 @@ use App\Services\Chatbot\ForbeastPageSetup;
 use App\Services\Chatbot\ForbeastSendHealth;
 use App\Services\Chatbot\ForbeastWatch;
 use App\Services\Chatbot\Gateways;
+use App\Services\Chatbot\PageCompany;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
 use Illuminate\Console\Command;
@@ -37,18 +38,22 @@ class ChatbotForbeastWatch extends Command
 
         $pages = PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'provider')->where('active', true)->orderBy('id')->get()
             ->filter(fn ($s) => $s->plainValue() === ChatbotProvider::GATEWAY)->pluck('page_name')->unique(fn ($p) => $settings->pageKey((string) $p));
-        foreach ($pages as $page) {
+        // Spec 368e E2.1: each page runs as its company (PageCompany::each / run); a page with no company (D9) or of an
+        // inactive company (D6) is skipped, counted and printed. One company: every page, as the server's own, no switch.
+        foreach ($this->runnable($pages) as $page => $co) {
             try {
-                $watch->health((string) $page);
-                // Ang kabilang gateway (naka-set up, may token ang page doon): sinusukat lang, para alam kung handa itong lipatan.
-                $active = Gateways::active((string) $page);
-                foreach (Gateways::setUpList() as $g) {
-                    if ($g !== $active && app(ForbeastPageSetup::class)->on($g)->token((string) $page) !== '') $watch->health((string) $page, $g);
-                }
-                $pageId = trim((string) $settings->get((string) $page, 'botcake', 'page_id'));
-                if ($pageId !== '') $watch->inbound((string) $page, $pageId);
-                // Pagkalipat sa kabilang gateway: ang pumalyang sagot na naitala pagkatapos ng lipat ay sinasagot nang isang beses.
-                $watch->rerunAfterSwitch((string) $page);
+                PageCompany::run($co, function () use ($watch, $settings, $page) {
+                    $watch->health($page);
+                    // Ang kabilang gateway (naka-set up, may token ang page doon): sinusukat lang, para alam kung handa itong lipatan.
+                    $active = Gateways::active($page);
+                    foreach (Gateways::setUpList() as $g) {
+                        if ($g !== $active && app(ForbeastPageSetup::class)->on($g)->token($page) !== '') $watch->health($page, $g);
+                    }
+                    $pageId = trim((string) $settings->get($page, 'botcake', 'page_id'));
+                    if ($pageId !== '') $watch->inbound($page, $pageId);
+                    // Pagkalipat sa kabilang gateway: ang pumalyang sagot na naitala pagkatapos ng lipat ay sinasagot nang isang beses.
+                    $watch->rerunAfterSwitch($page);
+                });
             } catch (Throwable $e) {
                 report($e); // isang page lang ang apektado
             }
@@ -71,9 +76,9 @@ class ChatbotForbeastWatch extends Command
             // Pati ang held at hindi makalipat: ang page sa kabilang gateway ay may lipat pa ring babalikan sa ilalim nito.
             ->filter(fn ($s) => ForbeastWatch::returnable($s) || ForbeastWatch::alarm($s)
                 || in_array(json_decode((string) $s->plainValue(), true)['result'] ?? null, [ForbeastWatch::HELD, ForbeastWatch::CANNOT], true))->pluck('page_name')->unique(fn ($p) => $settings->pageKey((string) $p));
-        foreach ($back as $page) {
+        foreach ($this->runnable($back) as $page => $co) {
             try {
-                $watch->switchBack((string) $page);
+                PageCompany::run($co, fn () => $watch->switchBack($page));
             } catch (Throwable $e) {
                 report($e);
             }
@@ -92,5 +97,24 @@ class ChatbotForbeastWatch extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Spec 368e E2.1: the pages of $pages the watch works on, each with the company it runs as (PageCompany::each: a page
+     * with no company or of an inactive company is left out and counted). A skipped page is printed.
+     *
+     * @param iterable<mixed> $pages
+     * @return array<string, string> page => company
+     */
+    private function runnable(iterable $pages): array
+    {
+        $names = [];
+        foreach ($pages as $p) $names[] = (string) $p;
+        $run = PageCompany::each($names);
+        foreach ($names as $p) {
+            if (!isset($run[$p])) $this->line("Skipped {$p}: " . PageCompany::skipReason($p));
+        }
+
+        return $run;
     }
 }
