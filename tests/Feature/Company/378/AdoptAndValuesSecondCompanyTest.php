@@ -131,4 +131,33 @@ class AdoptAndValuesSecondCompanyTest extends ChatblastTestCase
         $this->assertSame(['Shop L' => 'likha', 'Shop I' => 'incepxion'], $seen);
         $this->assertSame('incepxion', Company::current(), 'the company is restored after the call');
     }
+
+    /** Review fix 1: a shared channel name tagged to another company is no exemption; nothing of that page is written. */
+    public function test_378_a_shared_channel_name_of_another_company_is_refused(): void
+    {
+        \App\Models\AppSetting::set(\App\Services\OrderEncode\OrderChannels::settingKey('likha'), 'tele');
+        \App\Models\AppSetting::set(\App\Services\OrderEncode\OrderChannels::settingKey('incepxion'), 'tele');
+        $this->tagPage('TELE Shop', 'incepxion');
+        app(PageSettings::class)->set('TELE Shop', 'forbeast', 'token', 'fbp_incepxion_own', true, null, true);
+        $this->assertTrue(Company::sharedChannel('TELE Shop', 'likha'));
+        $rows = PageSetting::where('page_name', 'TELE Shop')->count();
+
+        $this->adopt('likhaaitech.com', '3009', 'TELE Shop', self::$likhaSecret)->assertStatus(409)->assertJson(['error' => 'name_taken']);
+
+        $this->assertSame($rows, PageSetting::where('page_name', 'TELE Shop')->count(), 'no row of the other company\'s page written');
+        $this->assertSame('fbp_incepxion_own', app(PageSettings::class)->get('TELE Shop', 'forbeast', 'token'));
+        $this->assertNull(app(PageSettings::class)->get('TELE Shop', 'botcake', 'page_id'));
+    }
+
+    /** Review fix 1 (minor): an untagged name that already has rows is refused; only a name with no rows is tagged. */
+    public function test_378_an_untagged_name_with_rows_is_refused(): void
+    {
+        app(PageSettings::class)->set('Shop U', 'chatbot', 'active', '1', false, null, true);
+        $rows = PageSetting::where('page_name', 'Shop U')->count();
+
+        $this->adopt('likhaaitech.com', '3010', 'Shop U', self::$likhaSecret)->assertStatus(409)->assertJson(['error' => 'name_taken']);
+
+        $this->assertSame($rows, PageSetting::where('page_name', 'Shop U')->count());
+        $this->assertNull($this->companyRow('Shop U'), 'not tagged with the signer');
+    }
 }
