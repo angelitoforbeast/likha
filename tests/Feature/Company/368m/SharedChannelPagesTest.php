@@ -49,18 +49,18 @@ class SharedChannelPagesTest extends SliceCTestCase
     public function test_m1_a_shared_channel_is_each_company_s_page_and_other_shared_names_are_still_refused(): void
     {
         $this->actAs('incepxion');
-        $this->assertTrue(Company::ownsPage('TELE'));
-        $this->assertTrue(Company::ownsPage(' tele '));
+        $this->assertTrue(Company::ownsPageRows('TELE'));
+        $this->assertTrue(Company::ownsPageRows(' tele '));
         $this->assertFalse(Company::pageNameTaken('TELE'));
-        $this->assertFalse(Company::ownsPage('Shop L'), 'not a channel');
+        $this->assertFalse(Company::ownsPageRows('Shop L'), 'not a channel');
         $this->assertTrue(Company::pageNameTaken('Shop L'));
-        $this->assertFalse(Company::ownsPage('TCP X'), 'a channel of likha only');
+        $this->assertFalse(Company::ownsPageRows('TCP X'), 'a channel of likha only');
         $this->assertTrue(Company::pageNameTaken('TCP X'));
         $this->assertSame('likha', Company::ofPage('TELE'), 'the page row is unchanged');
         $this->postJson('/owner/private/action', ['page_key' => 'shop l', 'ts_date' => '2026-12-01', 'comment' => 'x'])->assertNotFound();
         $this->actAs('likha');
-        $this->assertTrue(Company::ownsPage('TELE'));
-        $this->assertFalse(Company::ownsPage('Shop I'));
+        $this->assertTrue(Company::ownsPageRows('TELE'));
+        $this->assertFalse(Company::ownsPageRows('Shop I'));
     }
 
     public function test_m2_page_day_notes_are_each_company_s_own(): void

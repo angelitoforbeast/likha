@@ -137,4 +137,23 @@ class PageLevelMigrationTest extends SliceCTestCase
             $this->assertContains(strtolower($unique[2]), collect(Schema::getIndexes($t))->pluck('name')->map(fn ($n) => strtolower($n))->all(), $t);
         }
     }
+
+    /** Review fix 6: the tag UPDATEs go by id ranges (no statement scans and locks the whole table). */
+    public function test_m12_the_tag_updates_go_by_id_ranges(): void
+    {
+        $this->twoCompanies();
+        $m = $this->migration();
+        $m->down();
+        $a = $this->snapshot('Shop I');
+        $far = $this->snapshot('Shop I2', ['id' => 50000]);
+        $l = $this->snapshot('Shop L', ['snapshot_bucket' => '11AM']);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $m->up();
+        $updates = array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn ($q) => stripos($q, 'update') === 0));
+        DB::disableQueryLog();
+        $this->assertNotSame([], $updates);
+        foreach ($updates as $q) $this->assertMatchesRegularExpression('/"id" between \? and \?/i', $q);
+        $this->assertSame([$a => 'incepxion', $far => 'incepxion', $l => null], DB::table('cpp_snapshots')->orderBy('id')->pluck('host_scope', 'id')->all());
+    }
 }
