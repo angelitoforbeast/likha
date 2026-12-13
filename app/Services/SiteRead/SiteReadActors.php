@@ -3,6 +3,7 @@
 namespace App\Services\SiteRead;
 
 use App\Services\Chatbot\Gateways;
+use App\Support\Company;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -20,10 +21,29 @@ final class SiteReadActors
     public const MALFORMED = 'malformed';
     public const ON = 'on';
 
-    /** @return array{0: string, 1: array<string, true>} the state and the allowed "gateway:actor" pairs */
-    public static function read(): array
+    /**
+     * @param ?string $co spec 378 review fix 4: the signing company when two or more are active (null: one company, the
+     *   row of today)
+     * @return array{0: string, 1: array<string, true>} the state and the allowed "gateway:actor" pairs
+     */
+    public static function read(?string $co = null): array
     {
-        return self::parse(DB::table('app_settings')->where('key', self::KEY)->value('value'));
+        return self::parse(DB::table('app_settings')->where('key', self::rowKey($co))->value('value'));
+    }
+
+    /**
+     * The row of the list. One company (null): site_read.actors, as today. Two or more: each company its own list, as the
+     * per-company app_settings of spec 368 (company.<co>.site_read.actors). The server's default company keeps the plain
+     * row until its company row exists; any other company reads only its own row, so no row = off for it (never another
+     * company's list).
+     */
+    public static function rowKey(?string $co = null): string
+    {
+        if ($co === null) return self::KEY;
+        $own = 'company.' . $co . '.' . self::KEY;
+        if ($co !== Company::default()) return $own;
+
+        return DB::table('app_settings')->where('key', $own)->exists() ? $own : self::KEY;
     }
 
     /** @return array{0: string, 1: array<string, true>} */

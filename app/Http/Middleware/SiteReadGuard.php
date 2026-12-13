@@ -60,10 +60,15 @@ class SiteReadGuard
             $ipHits = RateLimiter::increment('site-read:ip:' . sha1((string) $request->server('REMOTE_ADDR')), 60);
             if ($ipHits > self::IP_PER_MINUTE) return $this->refuse('slow_down', $route, $ipHits === self::IP_PER_MINUTE + 1);
 
-            // 3. Feature on, and this site known.
-            [$state, $pairs] = SiteReadActors::read();
-            if ($state === SiteReadActors::OFF) return $this->refuse('not_enabled', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
-            if ($state === SiteReadActors::MALFORMED) return $this->refuse('unavailable', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
+            // 3. Feature on, and this site known. Spec 378 review fix 4: with two or more companies the actors row is the
+            // signing company's, so it is read after the signature (step 6); one company reads it here, as before.
+            $several = Company::several();
+            $pairs = [];
+            if (!$several) {
+                [$state, $pairs] = SiteReadActors::read();
+                if ($state === SiteReadActors::OFF) return $this->refuse('not_enabled', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
+                if ($state === SiteReadActors::MALFORMED) return $this->refuse('unavailable', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
+            }
             $site = SiteIdentity::current();
             if ($site === null) return $this->refuse('unavailable', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
 
@@ -79,6 +84,12 @@ class SiteReadGuard
             [$gateway, $k, $actor, $nonce, $params, $signer] = $signed;
             // Spec 378: with two or more companies the read is the signing company's: its site in the nonce key below.
             if ($signer !== null) $site = $signer;
+            // Spec 378 review fix 4: the signing company's own actors row (step 3 for it), read as that company.
+            if ($several) {
+                [$state, $pairs] = SiteReadActors::read((string) $signer);
+                if ($state === SiteReadActors::OFF) return $this->refuse('not_enabled', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
+                if ($state === SiteReadActors::MALFORMED) return $this->refuse('unavailable', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
+            }
 
             // 7. One-time nonce, in the cache shared by the site's web servers. A cache failure reads nothing.
             if (!Cache::add('site-read:nonce:v1:' . $site . ':' . $gateway . ':' . $nonce, 1, self::NONCE_SECONDS)) {
