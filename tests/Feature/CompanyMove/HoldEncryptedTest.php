@@ -56,6 +56,22 @@ class HoldEncryptedTest extends MoveTestCase
         $this->assertSame(0, $this->tgt()->table('users')->where('id', '>', self::O)->count());
     }
 
+    public function test_with_the_source_key_setup_moves_the_boardroom_credentials_encrypted_again(): void
+    {
+        file_put_contents($this->keyFile, $this->sourceKey . "\n");
+        SourceAppKey::flush('likha');
+
+        [$code, $out] = $this->run_(['--phase' => 'setup', '--target-is-copy' => true]);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringNotContainsString('held', $out);
+        $stored = $this->tgt()->table('br_credentials')->where('id', self::O + 1)->value('secret_encrypted');
+        $this->assertSame('sk-1', decrypt($stored, false)); // the target's key now
+        // its agent: the target's agent of the same handle (moved or shared, Maps)
+        $handle = $this->src()->table('br_agents')->where('id', $this->src()->table('br_credentials')->where('id', 1)->value('agent_id'))->value('handle');
+        $agent = $this->tgt()->table('br_credentials')->where('id', self::O + 1)->value('agent_id');
+        $this->assertStringStartsWith($handle, (string) $this->tgt()->table('br_agents')->where('id', $agent)->value('handle'));
+    }
+
     public function test_without_the_flag_the_missing_key_still_refuses(): void
     {
         [$code, $out] = $this->run_(['--plan' => true]);
@@ -83,10 +99,10 @@ class HoldEncryptedTest extends MoveTestCase
             [$code, $out] = $this->run_(['--phase' => $phase, '--target-is-copy' => true, '--hold-encrypted' => true]);
             $this->assertSame(0, $code, $phase . ': ' . $out);
             $all .= $out;
-            if ($phase === 'recent') {
-                // br_credentials is a history table (Phases): setup and recent never write it, so nothing is held yet
-                $this->assertSame(0, $this->tgt()->table('br_credentials')->where('id', '>', self::O)->count());
-                $this->assertStringNotContainsString('br_credentials', $all);
+            if ($phase === 'setup') {
+                // br_credentials is setup (owner, 2026-12-13): the boardroom agents work right after activation
+                $this->assertSame('', $this->tgt()->table('br_credentials')->where('id', self::O + 1)->value('secret_encrypted'));
+                $this->assertStringContainsString('br_credentials.secret_encrypted: 1 encrypted value(s) held (no source key, rehearsal)', $out);
             }
         }
         $this->assertStringContainsString('users.password_plain: 1 encrypted value(s) held (no source key, rehearsal)', $all);

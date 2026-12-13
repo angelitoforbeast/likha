@@ -298,6 +298,9 @@ Other rule changes:
    `company.user.<id> = likha`; Likha pages have `site/company = likha` (the 25 assigned names too); the target's
    older orders under those names have `macro_output_pages.host_scope = incepxion` (2,424 on the rehearsal); `company.likha.active = 0`;
    `--verify --table=macro_output --table=macro_output_pages` OK; a moved order's ref is `likha-mo-<old id>`.
+   Boardroom: Likha's `br_credentials` rows are on the target after setup (owner, 2026-12-13): 4 on the rehearsal,
+   held with `--hold-encrypted` (`br_credentials.secret_encrypted: 4 … held` in the setup output); on the real move
+   each secret decrypts with the target's key.
    5a. Site read actors (spec 378): setup writes `company.likha.site_read.actors` = Likha's `site_read.actors` row,
        unchanged (gateway account ids, not user ids). Check it matches the source row, and that the target's plain
        `site_read.actors` (Incepxion's own) is unchanged. No source row: no row is written and Likha's reads stay off.
@@ -636,6 +639,9 @@ encrypted values, whatever its phase.
   `--verify` counts them as held, not as a difference. A row of an agent the move shares with the target (same
   handle and fields) meets the target's (agent_id, provider) key and is kept as the target's, as in a real move.
 - Real move (371 key in place): history re-encrypts each secret with the target's key.
-- Open for the owner: between `company:activate likha` and the end of history, Likha's moved boardroom agents have no
-  credentials. If that matters, `br_credentials` can join `SETUP_COPY` (4 rows); not changed here.
-- `HoldEncryptedTest` now also checks that setup and recent write no `br_credentials` row and print no held line for it.
+- **Owner's ruling (2026-12-13): `br_credentials` is setup** (`Phases::SETUP_COPY`), so Likha's boardroom agents work
+  right after activation, not after history. Setup now writes its rows: held under `--hold-encrypted` (the 4 rehearsal
+  rows with '' and the held line in the setup output), re-encrypted with the 371 key on the real move. The lines above
+  about history describe the code before this ruling.
+- Tests (`HoldEncryptedTest`): setup writes the row and prints its held line under `--hold-encrypted`; with the key,
+  setup writes the secret encrypted with the target's key, under the target's agent of the same handle.

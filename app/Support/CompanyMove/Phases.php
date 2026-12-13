@@ -32,7 +32,7 @@ class Phases
     public const SETUP_COPY = ['nav_link_role_visibility', 'user_roles', 'employee_profiles', 'chatbot_flow_versions', 'chatbot_sequence_steps',
         'supply_order_items', 'supply_payments', 'supply_payment_receipts', 'supply_excluded_pages',
         'conversation_flow_contents', 'page_item_settings', 'daily_page_primary_item', 'hr_employee_schedules', 'pancake_id', 'br_groups',
-        'br_group_agents'];
+        'br_group_agents', 'br_credentials'];
     // (the sheet, checker, PSID and tracker setups, sender addresses, page J&T and sender mappings and campaign assignments are
     // host tables since 368c-368e: setup as every host table)
 
