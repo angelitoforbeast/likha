@@ -132,6 +132,9 @@ final class Company
     {
         $own = self::bareHost((string) config('app.url'));
         if ($own === '') return null;
+        // Spec 378: two companies served at one address: the server's own company is the site.
+        $default = self::rows()[self::default()] ?? [];
+        if (isset($default['name'], $default['url']) && self::bareHost((string) $default['url']) === $own) return self::default();
         foreach (self::rows() as $slug => $c) {
             if (isset($c['name'], $c['url']) && self::bareHost((string) $c['url']) === $own) return (string) $slug;
         }
@@ -145,6 +148,12 @@ final class Company
         $out = [];
         foreach (self::rows() as $c) {
             $h = isset($c['name'], $c['url']) ? self::bareHost((string) $c['url']) : '';
+            if ($h !== '') $out[] = $h;
+        }
+        // Spec 378: the first addresses of config company.list (database/companies.php) stay this app's hosts after a
+        // company's url row moves to another address, so old links written with them (checklist text) still open here.
+        foreach ((array) config('company.list', []) as $c) {
+            $h = is_array($c) ? self::bareHost((string) ($c['url'] ?? '')) : '';
             if ($h !== '') $out[] = $h;
         }
 
@@ -742,12 +751,21 @@ final class Company
         return rtrim($url, '/');
     }
 
-    /** The host of url($co), lower-case; `localhost` when the default company has no address, else the token. */
+    /**
+     * The host of url($co), lower-case; `localhost` when the default company has no address, else the token. Callers use
+     * it as the company's key (fee rates, cache keys, ofHost()), so it is one per company: spec 378, another company
+     * whose address is the same host as the server's own company (both served at one address) gets its token.
+     */
     public static function host(?string $co = null): string
     {
         $co ??= self::current();
         $host = parse_url(self::url($co), PHP_URL_HOST);
-        if (is_string($host) && $host !== '') return mb_strtolower($host);
+        if (is_string($host) && $host !== '') {
+            $host = mb_strtolower($host);
+            if ($co !== self::default() && self::bareHost(self::url($co)) === self::bareHost(self::url(self::default()))) return $co;
+
+            return $host;
+        }
 
         return $co === self::default() ? 'localhost' : $co;
     }
