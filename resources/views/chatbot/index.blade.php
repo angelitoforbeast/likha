@@ -90,7 +90,7 @@
      data-history-url="{{ route('chatbot.history') }}"
      data-restore-url="{{ route('chatbot.restore') }}"
      data-changes-url="{{ route('chatbot.changes') }}"
-     data-provider-url="{{ route('chatbot.provider') }}"
+     data-provider-url="{{ route('chatbot.provider') }}" data-promo-url="{{ route('chatbot.promo') }}"
      data-gateway-url="{{ route('chatbot.gateway') }}"
      data-gateway-app-url="{{ route('chatbot.gateway-app') }}"
      data-ag-url="{{ route('chatbot.ad-groups') }}" data-ag-add-url="{{ route('chatbot.ad-groups.add') }}" data-ag-delete-url="{{ route('chatbot.ad-groups.delete') }}"
@@ -122,6 +122,8 @@
         @if(\App\Http\Controllers\ChatbotWebhookController::allowed())<a href="{{ route('chatbot.webhooks') }}" class="cb-btn">Webhooks</a>@endif
         {{-- Ang mga setting ng table steps (spec 355): CEO lang din. --}}
         @if(\App\Http\Controllers\ChatbotTableStepsController::allowed())<a href="{{ route('chatbot.table-steps') }}" class="cb-btn">Table steps</a>@endif
+        {{-- Spec 377: ask the AI again for the Promo (AI) column of every page of the company: CEO only. --}}
+        @if(\App\Http\Controllers\ChatbotAiKeyController::allowed())<button id="promo-all" type="button" class="cb-btn" title="Ask the AI again where every page first shows the shipping fee">Re-analyse promos</button>@endif
         @if($canSetUp)<button id="add-page" type="button" class="cb-btn cb-btn-primary">+ Page</button>@endif
         {{-- Paste: ang Edit ng bawat page (may paste box), o Ctrl/Cmd+V sa napiling cell ng grid. --}}
         <label class="flex items-center gap-1 text-xs"><input id="f-blanks" type="checkbox"> Paste blanks as empty</label>
@@ -872,10 +874,11 @@
             if (part === 'hold' && parts.state.hold) queueNo++; // wala nang bagong Check mula sa tumatakbong pila
             if (part === 'new_ads') paintAds(pages);
             else if (part === 'loading') paintAds([...parts.state.ads.keys()]);
-            else if (part === 'stats') { if (parts.state.stats === 'failed') rows.forEach(dropStats); paintStats(); }
+            else if (part === 'stats') { if (parts.state.stats === 'failed') rows.forEach(dropStats); paintStats(); resortFor('stats'); }
             else {
                 paintChecks();
                 if (part === 'checks' && hfOn.check && parts.state.checks === 'ok') { lateChange = true; if (busy()) agStale = true; else render(); }
+                else if (part === 'checks') resortFor('checks');
             }
             paintParts();
         },
@@ -935,6 +938,7 @@
         // Ang huling alam na uri ng Check ng bawat page, para sa filter habang wala pa ang mga bagong Check (kinds).
         for (const r of rows) if (kindKnown(r)) kinds.set(r.page, checkKind(r));
         copyFields = Array.isArray(data.copy_fields) ? data.copy_fields : null;
+        promoAllowed = data.promo_reanalyse === true;
         listAt = n;
         for (const [k, at] of [...doubt]) if (at < n) doubt.delete(k);
         columns = data.columns; rows = RowCache.merge(rows, data.rows); flows = data.flows || []; gatewayReady = !!data.gateway_ready; gatewayApps = data.gateway_apps || {}; bots = data.bots || []; aiSite = data.ai_site || null;
@@ -1067,8 +1071,74 @@
 
     function visible() {
         const q = $('f-q').value.trim().toLowerCase(), st = $('f-state').value;
-        return rows.filter(r => (!q || r.page.toLowerCase().includes(q)) && (!st || (st === 'on') === r.active)
-            && Object.entries(hfOn).every(([k, on]) => passes(k, r, v => on.has(v), FILTERS)) && CF.match(r.connected || [], cf));
+        return sorted(rows.filter(r => (!q || r.page.toLowerCase().includes(q)) && (!st || (st === 'on') === r.active)
+            && Object.entries(hfOn).every(([k, on]) => passes(k, r, v => on.has(v), FILTERS)) && CF.match(r.connected || [], cf)));
+    }
+
+    // ---- Sort by a column header (spec 377): click = ascending, again = descending, a third time = the server's order. ----
+    // The sort is applied in render() to the rows (the server's list merged by RowCache), so it holds through every reload
+    // and through the late parts (Chats today, Last chat, Check), which sort again when they arrive. A value that is not
+    // known (empty, not loaded yet, not analysed) is always last.
+    // pages-sort:start
+    const PagesSort = {
+        collator: new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'}),
+        missing: v => v === null || v === undefined || v === '',
+        compare(a, b, dir) {
+            const ma = PagesSort.missing(a), mb = PagesSort.missing(b);
+            if (ma || mb) return ma === mb ? 0 : (ma ? 1 : -1);
+            const c = typeof a === 'number' && typeof b === 'number' ? a - b : PagesSort.collator.compare(String(a), String(b));
+            return dir === 'desc' ? -c : c;
+        },
+        /** The list in the sort's order (a copy); ties and no sort keep the given order. */
+        apply(list, sort, valueOf) {
+            if (!sort) return list;
+            const at = new Map(list.map((r, i) => [r, i])), v = new Map(list.map(r => [r, valueOf(r, sort.key)]));
+            return [...list].sort((a, b) => PagesSort.compare(v.get(a), v.get(b), sort.dir) || at.get(a) - at.get(b));
+        },
+        /** asc → desc → none. */
+        next: (sort, key) => !sort || sort.key !== key ? {key, dir: 'asc'} : (sort.dir === 'asc' ? {key, dir: 'desc'} : null),
+        // The Check from worst to best; a page without a Check yet has no value.
+        CHECK_RANK: {x: 0, 'No flow': 1, warn: 2, ok: 3},
+        /** The sort value of a row for a key: page, active, bot, connected, flow, check, today, last_chat, promo, or col:<botfield>. */
+        value(r, key, ctx) {
+            if (key === 'page') return r.page;
+            if (key === 'active') return r.active ? 1 : 0;
+            if (key === 'bot') return ctx.bot(r);
+            if (key === 'connected') return (r.connected || []).join(', ');
+            if (key === 'flow') return r.cells.flow || null;
+            if (key === 'check') { const k = ctx.check(r); return k in PagesSort.CHECK_RANK ? PagesSort.CHECK_RANK[k] : null; }
+            if (key === 'today') return 'today' in r ? Number(r.today) : null;
+            if (key === 'last_chat') return r.last_chat || null;
+            if (key === 'promo') return r.promo && typeof r.promo.rank === 'number' ? r.promo.rank : null;
+            if (key.startsWith('col:')) { const v = r.cells[key.slice(4)]; return v === undefined || v === null ? null : String(v).trim(); }
+            return null;
+        },
+    };
+    // pages-sort:end
+    const SORT_STORE = 'chatbot-pages-sort';
+    let sortBy = (() => { try { const s = JSON.parse(localStorage.getItem(SORT_STORE) || 'null'); return s && typeof s.key === 'string' && (s.dir === 'asc' || s.dir === 'desc') ? s : null; } catch (e) { return null; } })();
+    const sorted = list => PagesSort.apply(list, sortBy, (r, key) => PagesSort.value(r, key, {bot: botLabel, check: checkKind}));
+    /** A header label that sorts its column, with ▲ / ▼ when it is the sort. */
+    function sortLabel(key, text) {
+        const on = sortBy && sortBy.key === key;
+        const b = el('button', {type: 'button', 'data-sort': key, class: 'cb-sort hover:text-slate-900' + (key.startsWith('col:') ? '' : ' uppercase') + (on ? ' text-slate-900' : ''),
+            'aria-label': 'Sort by ' + text + (on ? (sortBy.dir === 'asc' ? ', now ascending' : ', now descending') : ''), title: 'Sort by ' + text},
+            [text, on ? el('span', {'aria-hidden': 'true', class: 'ml-0.5', text: sortBy.dir === 'asc' ? '▲' : '▼'}) : null]);
+        b.addEventListener('click', ev => {
+            ev.stopPropagation();
+            sortBy = PagesSort.next(sortBy, key);
+            try { if (sortBy) localStorage.setItem(SORT_STORE, JSON.stringify(sortBy)); else localStorage.removeItem(SORT_STORE); } catch (e) { /* private mode */ }
+            lateChange = true;
+            render();
+            table.querySelector('[data-sort="' + CSS.escape(key) + '"]')?.focus();
+        });
+        return b;
+    }
+    /** A late part arrived (stats or checks): the list sorts again when the sort is on its column. */
+    function resortFor(part) {
+        if (!sortBy || !((part === 'stats' && (sortBy.key === 'today' || sortBy.key === 'last_chat')) || (part === 'checks' && sortBy.key === 'check'))) return;
+        lateChange = true;
+        if (busy()) agStale = true; else render();
     }
 
     // ---- Ang Connected filter: isang row kada bot (Lahat | May | Wala), AND sa isa't isa at sa ibang column. ----
@@ -1186,18 +1256,20 @@
     /** Ang header ng table: binubuo ulit lang kapag nagbago ang mga column o ang mga filter (ang bagong header ay buong layout ng table). */
     let headKey = null;
     function header() {
-        const key = JSON.stringify([columns.map(c => c.key + ':' + c.label), Object.keys(hfOn).sort(), CF.active(cf)]);
+        const key = JSON.stringify([columns.map(c => c.key + ':' + c.label), Object.keys(hfOn).sort(), CF.active(cf), sortBy]);
         if (key === headKey && table.tHead) return;
         headKey = key;
         const head = el('tr', {}, [
-            el('th', {class: 'stick-1 border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500'}, [el('input', {type: 'checkbox', id: 'sel-all', class: 'mr-1 align-middle', 'aria-label': 'Select every page in the list', title: 'Select all in the list'}), 'Page', filterButton('page')]),
-            el('th', {class: 'stick-2 border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500'}, ['Active', filterButton('active'), ' Bot', filterButton('bot')]),
-            el('th', {class: 'stick-3 border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500'}, ['Flow', filterButton('flow')]),
-            el('th', {class: 'stick-4 border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500', title: 'Values the flow uses, image links, Seq pairs and unknown variables'}, ['Check', filterButton('check')]),
-            el('th', {class: 'min-w-[7rem] border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500', title: 'Bots that are fully connected'}, ['Connected', filterButton('connected')]),
-            el('th', {class: 'min-w-[5rem] border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500', text: 'Chats today'}),
-            el('th', {class: 'min-w-[8rem] border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500', text: 'Last chat'}),
-            ...columns.filter(c => c.key !== 'flow').map(c => el('th', {class: 'min-w-[12rem] border-b border-slate-200 px-3 py-2 text-left text-xs font-medium text-slate-500', text: c.label})),
+            el('th', {class: 'stick-1 border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500'}, [el('input', {type: 'checkbox', id: 'sel-all', class: 'mr-1 align-middle', 'aria-label': 'Select every page in the list', title: 'Select all in the list'}), sortLabel('page', 'Page'), filterButton('page')]),
+            el('th', {class: 'stick-2 border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500'}, [sortLabel('active', 'Active'), filterButton('active'), ' ', sortLabel('bot', 'Bot'), filterButton('bot')]),
+            el('th', {class: 'stick-3 border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500'}, [sortLabel('flow', 'Flow'), filterButton('flow')]),
+            el('th', {class: 'stick-4 border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500', title: 'Values the flow uses, image links, Seq pairs and unknown variables'}, [sortLabel('check', 'Check'), filterButton('check')]),
+            el('th', {class: 'min-w-[7rem] border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500', title: 'Bots that are fully connected'}, [sortLabel('connected', 'Connected'), filterButton('connected')]),
+            el('th', {class: 'min-w-[5rem] border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500'}, sortLabel('today', 'Chats today')),
+            el('th', {class: 'min-w-[8rem] border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500'}, sortLabel('last_chat', 'Last chat')),
+            el('th', {class: 'min-w-[14rem] border-b border-slate-200 px-3 py-2 text-left text-xs font-medium uppercase text-slate-500',
+                title: 'Where in the customer\'s journey the shipping fee (SF) is first shown, read by AI from the ad, the flow texts, the loop prompts and the Loop 3 form'}, sortLabel('promo', 'Promo (AI)')),
+            ...columns.filter(c => c.key !== 'flow').map(c => el('th', {class: 'min-w-[12rem] border-b border-slate-200 px-3 py-2 text-left text-xs font-medium text-slate-500'}, sortLabel('col:' + c.key, c.label))),
         ]);
         const thead = el('thead', {}, head);
         if (table.tHead) table.tHead.replaceWith(thead); else table.prepend(thead);
@@ -1226,8 +1298,8 @@
         // kaya ang filter ay nagpapakita at nagtatago lang, at ang Save ay ang row lang ng page na nagbago ang binubuo.
         // Ang row na bago o nagbago ay binubuo sa reveal (sa ibaba), at ang nakatago ay hindi binubuo hangga't hindi
         // ipinapakita; hanggang doon, ang dating row ng page (replacing) ay naiiwang nakikita, kaya walang row na nawawala.
-        const states = rowStates(), want = [], keep = new Set(), ops = [];
-        for (const r of rows) {
+        const states = rowStates(), want = [], keep = new Set(), ops = [], order = sorted(rows);
+        for (const r of order) {
             const st = states(r), sig = RowCache.signature(r, st), hit = rowCache.get(r.page), show = shown.has(r.page);
             let entry = hit;
             // Check lang ang nagbago (hal. bumalik sa Calculating... sa reload): ang cell lang nito.
@@ -1269,12 +1341,12 @@
         // Ang Check filter: ang mga page na wala pang Check ay kasama pa sa listahan, at sinasabi ito.
         const kept = keptForCheck(list).length;
         $('count').textContent = list.length + ' of ' + rows.length + ' page' + (rows.length === 1 ? '' : 's') + (kept ? ' (' + kept + ' shown because their Check is not known yet)' : '');
-        if (!rows.length) table.append(el('tbody', {class: 'cb-empty'}, el('tr', {}, el('td', {class: 'px-3 py-3 text-slate-500', colspan: '7', text: 'No page has a Botcake ID and token yet.'}))));
+        if (!rows.length) table.append(el('tbody', {class: 'cb-empty'}, el('tr', {}, el('td', {class: 'px-3 py-3 text-slate-500', colspan: '8', text: 'No page has a Botcake ID and token yet.'}))));
         for (const entry of rowCache.values()) if (entry.nodes) rowState(entry);
         paintSel();
         paintBar();
         paintPicked();
-        reveal(ops, rows.map(r => r.page));
+        reveal(ops, order.map(r => r.page));
     }
     const firstPages = new Set();
     /** Ang Chats today, Last chat at bagong ad ng row na mula sa cache (hindi bahagi ng signature). */
@@ -1445,7 +1517,7 @@
             check: checks.get(r.page) || null, checking: checking.has(r.page), ag: [AG.isOpen(r.page), agVersion.get(r.page) || 0]});
     }
     function subRowsOf(r) {
-        return r.reply === 'ad' && AG.isOpen(r.page) ? AG.subRows(r, {cols: 7 + botCols().length, botCols: botCols(), defaultRow: () => defaultRow(r), manage: () => manageAdGroups(r)}) : [];
+        return r.reply === 'ad' && AG.isOpen(r.page) ? AG.subRows(r, {cols: 8 + botCols().length, botCols: botCols(), defaultRow: () => defaultRow(r), manage: () => manageAdGroups(r)}) : [];
     }
     /** Ang row ng page at, kapag Ad-based at bukas, ang mga sub-row nito. */
     function rowNodes(r) {
@@ -1463,8 +1535,67 @@
                 .concat(r.botcake_keywords === 'on' ? [el('div', {class: 'break-words text-red-600', title: 'May naka-on na keyword sa Botcake: i-off doon, saka i-Test ulit', text: 'Botcake: keyword on'})] : [])),
             el('td', {class: 'border-b border-slate-100 px-3 py-2 align-top', 'data-today': '', text: todayText(r)}),
             el('td', {class: 'border-b border-slate-100 px-3 py-2 align-top text-xs text-slate-500', 'data-last-chat': '', text: lastText(r)}),
+            promoCell(r),
             ...columns.filter(c => c.key !== 'flow').map(c => cell(r, c)),
         ]), ...subs];
+    }
+
+    // ---- Promo (AI), spec 377: where the page first shows the shipping fee, as the server stored it (PromoAi::view). ----
+    // promo-cell:start
+    const PromoCell = {
+        COLOR: {green: 'text-emerald-700', amber: 'text-amber-700', red: 'text-red-600'},
+        MARK: {sf: '✓ SF', price: 'price only', none: '—', empty: '—'},
+        /** The hover of a stage line: the quoted sentence (or why there is none), then where the text came from. */
+        hover(s) {
+            const said = s.quote ? '"' + s.quote + '"' : (s.mark === 'empty' ? 'No text in this stage.' : 'No price or shipping fee in this stage.');
+            return said + (s.source ? '\nFrom: ' + s.source : '');
+        },
+        /** The cell's lines as plain data: [{text, cls, title, kind}] (kind: first | promo | stage | differs | groups | at | error). */
+        lines(p) {
+            if (!p || p.status === 'none') return [{kind: 'none', text: 'Not analysed yet', cls: 'text-slate-400'}];
+            if (p.status === 'failed') return [{kind: 'first', text: 'Analysis failed', cls: 'font-semibold text-red-600', title: p.error || ''},
+                {kind: 'at', text: p.at ? 'Tried ' + p.at : '', cls: 'text-[10px] text-slate-400'}];
+            const out = [{kind: 'first', text: 'SF first shown: ' + p.first_label, cls: 'font-semibold ' + (PromoCell.COLOR[p.color] || '')}];
+            if (p.promo) out.push({kind: 'promo', text: p.promo, cls: 'text-slate-800'});
+            for (const s of p.stages || []) out.push({kind: 'stage', label: s.label, text: PromoCell.MARK[s.mark] || '—', title: PromoCell.hover(s),
+                cls: s.mark === 'sf' ? 'text-emerald-700' : (s.mark === 'price' ? 'text-amber-700' : 'text-slate-400')});
+            if (p.differs) out.push({kind: 'differs', text: p.differs, cls: 'font-semibold text-red-600'});
+            if (p.groups) out.push({kind: 'groups', text: p.groups.text, title: p.groups.hover, cls: p.groups.red ? 'font-semibold text-red-600' : 'text-slate-600'});
+            if (p.at) out.push({kind: 'at', text: 'Analysed ' + p.at, cls: 'text-[10px] text-slate-400'});
+            return out;
+        },
+        /** The cell as text, one line per item (what a person reads; also the test's view). */
+        text: p => PromoCell.lines(p).filter(l => l.text).map(l => l.kind === 'stage' ? (l.label + ' ').padEnd(14) + l.text : l.text).join('\n'),
+    };
+    // promo-cell:end
+    function promoCell(r) {
+        const td = el('td', {class: 'border-b border-slate-100 px-3 py-2 align-top text-xs', 'data-promo': ''});
+        for (const l of PromoCell.lines(r.promo)) {
+            if (!l.text) continue;
+            if (l.kind === 'stage') {
+                td.append(el('div', {class: 'flex gap-2', title: l.title, tabindex: '0', 'aria-label': l.label + ': ' + l.text + '. ' + l.title},
+                    [el('span', {class: 'w-24 shrink-0 text-slate-500', text: l.label}), el('span', {class: l.cls, text: l.text})]));
+            } else {
+                td.append(el('div', {class: 'break-words ' + l.cls, text: l.text, title: l.title || null}));
+            }
+        }
+        if (promoAllowed) {
+            const b = el('button', {type: 'button', class: 'mt-1 cb-btn cb-btn-sm', text: r.promo && r.promo.status !== 'none' ? 'Re-analyse' : 'Analyse', 'aria-label': 'Re-analyse the promo of ' + r.page});
+            b.addEventListener('click', () => reanalyse(r.page, b));
+            td.append(b);
+        }
+        return td;
+    }
+    let promoAllowed = false;
+    $('promo-all')?.addEventListener('click', ev => { if (confirm('Ask the AI again for every page of this company? Pages whose text did not change are asked again too.')) reanalyse(null, ev.currentTarget); });
+    /** CEO: ask the AI again for one page (or every page of the company, page null); the list reloads when it is done. */
+    async function reanalyse(page, b) {
+        if (b) b.disabled = true;
+        const res = await post(url.promoUrl, page ? {page_name: page} : {});
+        if (b) b.disabled = false;
+        if (!res.ok) { notice(res.data.error || 'Could not start the analysis (' + res.status + ').', 'text-red-600'); return; }
+        notice(page ? 'Analysing the promo of ' + page + '. The column updates when it is done.' : 'Analysing the promo of ' + res.data.pages + ' pages. The column updates as they finish.');
+        setTimeout(() => load(), page ? 15000 : 60000);
     }
     /**
      * Inilalagay ang mga row sa ayos ng want, ginagalaw lang ang nagbago: inaalis muna ang wala na, saka isinisingit ang
@@ -1538,7 +1669,7 @@
             el('td', {class: 'stick-1 border-b border-slate-100 px-3 py-2 align-top text-xs break-words'}, [
                 el('div', {class: 'flex items-start gap-1 font-medium'}, [el('span', {'aria-hidden': 'true', class: 'text-slate-400', text: '↳'}), 'Default (page values)']),
                 el('div', {class: 'text-slate-500', text: 'The page values: customers whose ad is in no group, or with no ad.'})]),
-            td('stick-2'), cell(r, columns.find(c => c.key === 'flow'), 'stick-3'), td('stick-4'), td(), td(), td(),
+            td('stick-2'), cell(r, columns.find(c => c.key === 'flow'), 'stick-3'), td('stick-4'), td(), td(), td(), td(),
             ...botCols().map(c => cell(r, c)),
         ]);
     }
