@@ -157,13 +157,18 @@ class OwnerPrivateController extends Controller
      * row is passed over; another item, or a price more than 1 off, ends the streak; at most $maxDaysBack days). All pages
      * walk together, back from $endDate in 31-day chunks, each chunk read once (the index) and only while a page still
      * walks. The days outside what is kept are computed while $budget seconds last (null: all, for the callers that wait
-     * for one answer); when it runs out the walk stops: 'missing' holds the days still to compute back to the earliest
-     * day (for the warm) and the pages still walking keep the start reached so far.
+     * for one answer).
      *
-     * @return array{starts: array<string, ?string>, missing: list<string>}
+     * Spec 368k re-review: when the budget runs out the walk still goes through every day already read (the range's days
+     * are always read before), back to the first day not computed, and stops there: the pages still walking keep the
+     * start reached so far and are listed in 'computing'; 'missing' holds the days still to compute from there back to the
+     * earliest day (for the warm).
+     *
+     * @return array{starts: array<string, ?string>, missing: list<string>, computing: list<string>}
      */
     private function ownStreakStarts(array $anchors, string $endDate, ?float $budget, int $maxDaysBack = 400): array
     {
+        if (!$anchors) return ['starts' => [], 'missing' => [], 'computing' => []];
         $co = $this->orderCompany();
         $idx = $this->rosterIndex();
         $deadline = $budget === null ? null : microtime(true) + $budget;
@@ -172,16 +177,20 @@ class OwnerPrivateController extends Controller
         $walking = [];
         $chunkTo = $endDate;
         $first = true;
+        $blockedAt = null; // the first day (walking back) not computed, where the walk stopped
         while ($chunkTo >= $earliest && ($first || $walking)) {
             $chunkFrom = max($earliest, date('Y-m-d', strtotime($chunkTo . ' -30 days')));
-            $missing = $this->loadRoster(SummaryDays::span($chunkFrom, $chunkTo),
-                $deadline === null ? null : max(0.0, $deadline - microtime(true)));
-            // The rest of the walk (this chunk's missing days and every day back to $earliest) goes to the warm at once,
-            // so a long streak is not taken one chunk per open.
-            if ($missing) return ['starts' => $starts, 'missing' => array_values(array_unique([...$missing, ...($chunkFrom > $earliest
-                ? SummaryDays::span($earliest, date('Y-m-d', strtotime($chunkFrom . ' -1 day'))) : [])]))];
+            $this->loadRoster(SummaryDays::span($chunkFrom, $chunkTo), $deadline === null ? null : max(0.0, $deadline - microtime(true)));
             if ($first) {
                 // $endDate's primary must be the anchor.
+                if (!isset($idx->days[$co][$endDate])) {
+                    $blockedAt = $endDate;
+                    foreach (array_keys($anchors) as $pk) {
+                        $starts[(string) $pk] = null;
+                        $walking[(string) $pk] = true;
+                    }
+                    break;
+                }
                 foreach ($anchors as $pk => [$key]) {
                     $r = $idx->days[$co][$endDate][(string) $pk] ?? null;
                     $starts[(string) $pk] = ($r !== null && (string) $r->primary_item_key === (string) $key) ? $endDate : null;
@@ -191,6 +200,10 @@ class OwnerPrivateController extends Controller
             }
             for ($d = $chunkTo; $d >= $chunkFrom && $walking; $d = date('Y-m-d', strtotime($d . ' -1 day'))) {
                 if ($d === $endDate) continue;
+                if (!isset($idx->days[$co][$d])) {
+                    $blockedAt = $d;
+                    break 2;
+                }
                 foreach (array_keys($walking) as $pk) {
                     $r = $idx->days[$co][$d][$pk] ?? null;
                     if ($r === null) continue;
@@ -203,8 +216,13 @@ class OwnerPrivateController extends Controller
             }
             $chunkTo = date('Y-m-d', strtotime($chunkFrom . ' -1 day'));
         }
+        if ($blockedAt === null) return ['starts' => $starts, 'missing' => [], 'computing' => []];
 
-        return ['starts' => $starts, 'missing' => []];
+        // The rest of the walk (every day not computed from where it stopped back to $earliest) goes to the warm at once,
+        // so a long streak is not taken one chunk per open.
+        $missing = array_values(array_filter(SummaryDays::span($earliest, $blockedAt), fn ($d) => !isset($idx->days[$co][$d])));
+
+        return ['starts' => $starts, 'missing' => $missing, 'computing' => array_map('strval', array_keys($walking))];
     }
     /**
      * Spec 368i (I2): the ad rows (ads_manager_reports) of view(): by the row's company (host_scope; NULL = the server's
@@ -2208,15 +2226,28 @@ class OwnerPrivateController extends Controller
             foreach ($anchorByPage as $pk => $pr) {
                 $anchors[(string) $pk] = [(string) $pr->primary_item_key, $pr->primary_mode_cod !== null ? (int) round((float) $pr->primary_mode_cod) : null];
             }
-            $walk = $this->ownStreakStarts($anchors, $anchorDate, $async ? $streakBudget : null);
+            // Spec 368k re-review: an async walk computes days under the range's lock, as the load above (the warm or another
+            // open on it: no day is computed here, only the kept ones are read).
+            $walkLock = $async ? SummaryDays::lock($rangeLabel, $view) : null;
+            $walkMine = $walkLock !== null && $walkLock->get();
+            try {
+                $walk = $this->ownStreakStarts($anchors, $anchorDate, $async ? ($walkMine ? $streakBudget : 0.0) : null);
+            } finally {
+                if ($walkMine) $walkLock->release();
+            }
             if ($walk['missing']) {
-                $need['roster'] = array_values(array_unique([...($need['roster'] ?? []), ...$walk['missing']]));
+                $rangeRoster = $need['roster'] ?? [];
+                $need['roster'] = array_values(array_unique([...$rangeRoster, ...$walk['missing']]));
                 SummaryDays::want($rangeLabel, $need, $view);
+                // A total that stays the same while the warm works: every day the walk may read (back to 400 days before
+                // the anchor day) besides the range's; ready grows as those days are computed.
+                $walkDays = array_diff(SummaryDays::span(date('Y-m-d', strtotime($anchorDate . ' -400 days')), $anchorDate), $rangeRoster);
+                $walkLeft = array_diff($walk['missing'], $rangeRoster);
 
                 return response()->json([
                     'status'     => 'calculating',
-                    'ready'      => $loaded['ready'],
-                    'total'      => $loaded['total'] + count($walk['missing']),
+                    'ready'      => $loaded['ready'] + count($walkDays) - count($walkLeft),
+                    'total'      => $loaded['total'] + count($walkDays),
                     'start_date' => $startDate,
                     'end_date'   => $endDate,
                 ], 202);
@@ -4299,9 +4330,11 @@ class OwnerPrivateController extends Controller
         $pagesList = array_values($pages);
         usort($pagesList, fn($a, $b) => strcmp($a['page_label'], $b['page_label']));
         // Spec 368k: two or more companies: the streaks over the own roster, every page walked together under the open's
-        // budget. Days still to compute go to the warm; a page still walking shows the start reached so far (the counts
-        // below only use days of the range, which are read).
+        // budget. Days still to compute go to the warm. Re-review: the walk always goes through the days already read (the
+        // range's days included) and stops at the first day not computed: a page still walking there shows the start
+        // reached so far, marked "Streak still computing" (streak_computing).
         $ownStarts = null;
+        $computing = [];
         if ($this->orderCompany() !== null) {
             $anchors = [];
             foreach ($pagesList as $p) {
@@ -4311,6 +4344,7 @@ class OwnerPrivateController extends Controller
             $walk = $this->ownStreakStarts($anchors, $endDate, (float) config('owner_private.inline_seconds', 5));
             if ($walk['missing']) SummaryDays::want('breakdown|' . $startDate . '|' . $endDate, ['roster' => $walk['missing']], $this->view());
             $ownStarts = $walk['starts'];
+            foreach ($walk['computing'] as $pk) $computing[$pk] = true;
         }
         foreach ($pagesList as &$p) {
             $p['distinct_count'] = count($p['distinct_items']);
@@ -4321,6 +4355,7 @@ class OwnerPrivateController extends Controller
             // tie/missing days. May predate $startDate.
             $p['anchor_first_date'] = null;
             $p['anchor_included_days'] = 0;
+            $p['streak_computing'] = isset($computing[(string) $p['page_key']]); // spec 368k re-review
             if ($p['anchor_item_key'] !== null) {
                 $anchorCodInt = $p['anchor_mode_cod'] !== null
                     ? (int) round((float) $p['anchor_mode_cod'])
