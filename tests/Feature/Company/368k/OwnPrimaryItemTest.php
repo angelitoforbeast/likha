@@ -206,4 +206,18 @@ class OwnPrimaryItemTest extends SliceCTestCase
         sort($days);
         $this->assertSame(['2026-10-03', '2026-12-03'], [$days[0], end($days)]);
     }
+
+    public function test_k8_each_view_is_priced_with_its_own_company_s_costs_and_fees(): void
+    {
+        foreach ([['Item A', 40, 'likha'], ['Item B', 99, 'likha'], ['Item B', 60, 'incepxion']] as [$item, $cost, $host]) {
+            DB::table('cogs')->insert(['item_name' => $item, 'date' => '2026-11-01', 'unit_cost' => $cost, 'host_scope' => $host]);
+        }
+        DB::table('fee_settings')->where('host_scope', 'incepxion')->where('setting_key', 'shipping_fee_per_order')->update(['setting_value' => 45]);
+        $pick = fn () => [(float) $this->summaryRow()['item_value'], (float) $this->summaryRow()['shipping_fee']];
+
+        $this->actAs('incepxion');
+        $this->assertSame([60.0, 45.0], $pick(), "incepxion: its own cost of its own primary item, its own shipping fee");
+        $this->actAs('likha');
+        $this->assertSame([40.0, 33.0], $pick(), "the owner: likha's own");
+    }
 }
