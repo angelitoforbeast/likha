@@ -41,7 +41,7 @@ migration; no new table.
   - owner private: the settings reads of the item summary, the breakdown, the page range and daily, the save (old values,
     carry-forward, upsert, cascade, delete) and the field clear;
   - `PageExpectedItem` (the chat check runs as the page's company), `RtsProjection`, `AnalystRts`, the JNT supply RTS%,
-    the ads daily output promo and the campaigns RTS% lookup;
+    the ads daily output promo (the campaigns RTS% lookup is in the turned-off block, see (ii));
   - the `mode_cod_int` backfill of `DailyPrimaryItemService`: with two or more companies each company's NULL rows are filled
     from its own roster (one company: the SQL as before).
 - The log (`page_item_settings_log`) already carries `host_scope` (368c #12). Its readers that still use the page rule
@@ -53,7 +53,8 @@ With two or more companies these read the viewer's own roster (368k's `SummaryDa
 `daily_page_primary_item`; with one company the stored table, as before:
 
 - ads daily output: the main item of each page (the mini days);
-- campaigns: the primary item column (the latest primary on or before the end of the range);
+- campaigns: no change. Its primary item and RTS% reads sit in a block that is turned off (`if (false)`, the profit is
+  computed in the browser), so nothing reads them;
 - CPP "Days running": the streak, read back in 31-day chunks up to the 120-day window;
 - JNT supply: the projected profit slices.
 

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Support\Company;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Spec 368l (i): a row belongs to a company (host_scope; NULL = the server's own company), so two companies with the same
@@ -28,15 +29,26 @@ class PageItemSetting extends Model
         return self::keep($query, $co);
     }
 
-    /** The host_scope of a new row of $co (default: the current company): none for the server's company and with one company. */
+    /**
+     * The host_scope of a new row of $co (default: the current company): none for the server's company, with one company,
+     * and before the column is migrated.
+     */
     public static function hostColumns(?string $co = null): array
     {
-        return Company::single() ? [] : Company::hostColumns($co);
+        return Company::single() || !self::hasHost() ? [] : Company::hostColumns($co);
+    }
+
+    /** The column is there (a database before the 368l migration: read by page name, as spec 368b did). */
+    private static function hasHost(): bool
+    {
+        return Schema::hasColumn('page_item_settings', 'host_scope');
     }
 
     private static function keep($query, ?string $co)
     {
         if (Company::single()) return $query;
+        // Before the migration: the company's pages, as before 368l (spec 368b).
+        if (!self::hasHost()) return Company::scope($query, 'page_name', $co ?? Company::current());
 
         return Company::scopeHost($query, 'page_item_settings.host_scope', $co ?? Company::current());
     }
