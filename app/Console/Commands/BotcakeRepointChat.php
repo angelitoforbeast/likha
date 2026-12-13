@@ -22,23 +22,27 @@ use Throwable;
  *
  * On/Off is never changed: no publish call (POST /default_reply) and no chatbot.active row, so a page that is Off stays
  * Off (unlike BotcakeChatBlock::turnOn and botcake:chat-setup, which publish and turn the page On). Each line shows the
- * page's On/Off here (chatbot.active '0' = Off).
+ * page's On/Off here (chatbot.active '0' = Off). Review fix 3: a page whose published flag can't be read before the write
+ * is "failed" and not written; the first page whose flag reads back changed (or unreadable) stops the whole run, so one
+ * bad write can't flip every page. A 429 from Botcake (after the client's retries) stops the run too. A stopped run
+ * prints the --page list to resume with and exits 1.
  *
  * Runs as --company (RunsForCompany). --page (repeatable, a page name or its Botcake page ID) limits the run to those
- * pages. A short sleep between pages (--sleep-ms). A failed page is reported and the others go on; the exit code is a
+ * pages. A short sleep between pages (--sleep-ms, at least 200). A failed page is reported and the others go on; the exit code is a
  * failure when any page failed, did not read back (mismatch) or was named with --page but is no Botcake page of the
  * company. Safe to run again: pages already pointed are skipped.
  */
 class BotcakeRepointChat extends Command
 {
     use \App\Console\Concerns\RunsForCompany;
+    use \App\Console\Concerns\RepointRun;
 
     private const PATH = '/api/botcake/chat';
 
     protected $signature = 'botcake:repoint-chat
         {--page=* : Only this page (its name or Botcake page ID); repeat for more. Default: every Botcake page of the company}
         {--dry-run : List each page with its current and target host and its On/Off; write nothing}
-        {--sleep-ms=500 : Wait between pages, in milliseconds}';
+        {--sleep-ms=500 : Wait between pages, in milliseconds (at least 200)}';
 
     protected $description = 'Point the "Chat to site" card of each of the company\'s Botcake pages at the company\'s address, keeping On/Off (spec 378)';
 
@@ -46,7 +50,7 @@ class BotcakeRepointChat extends Command
     {
         $co = Company::current();
         $dry = (bool) $this->option('dry-run');
-        $sleep = max(0, (int) $this->option('sleep-ms'));
+        $sleep = $this->sleepMs();
         $count = ['ok' => 0, 'mismatch' => 0, 'already' => 0, 'skipped' => 0, 'failed' => 0, 'would' => 0];
         $pages = $this->pages($settings, $co);
         $named = array_values(array_filter(array_map(fn ($p) => trim((string) $p), (array) $this->option('page')), fn ($p) => $p !== ''));
@@ -63,39 +67,62 @@ class BotcakeRepointChat extends Command
             ksort($picked);
             $pages = $picked;
         }
-        $first = true;
+        $pages = array_values($pages);
+        $stop = null;
 
-        foreach ($pages as [$page, $pageId]) {
-            if (!$first && $sleep > 0) usleep($sleep * 1000);
-            $first = false;
+        foreach ($pages as $i => [$page, $pageId]) {
+            if ($i > 0) usleep($sleep * 1000);
             $label = $page . ' [' . ($settings->get($page, 'chatbot', 'active') === '0' ? 'Off' : 'On') . ']';
+            $this->limited = false;
             try {
-                $state = $this->one($settings, $page, $pageId, $dry);
-                $count[$state[0]]++;
-                $this->line("{$label}: " . $state[1]);
+                [$key, $text, $halt] = $this->one($settings, $page, $pageId, $dry) + [2 => null];
+                $count[$key]++;
+                $this->line("{$label}: {$text}");
             } catch (Throwable $e) {
                 report($e);
                 $count['failed']++;
                 $this->line("{$label}: failed (" . class_basename($e) . ')');
+                $halt = null;
             }
+            // Review fixes: a 429 stops the run at this page (not done: resume from it); a change of the published flag
+            // stops it after this page (written: resume from the next one), so one bad write can't flip every page.
+            if ($this->limited) {
+                $stop = $this->stopLine('Botcake answered 429 (too many requests)', $page, array_map(fn ($p) => $p[0], array_slice($pages, $i)));
+            } elseif ($halt !== null) {
+                $stop = $this->stopLine($halt, $page, array_map(fn ($p) => $p[0], array_slice($pages, $i + 1)));
+            }
+            if ($stop !== null) break;
         }
 
+        if ($stop !== null) $this->error($stop);
         $this->info($co . ': ' . ($dry ? $count['would'] . ' to repoint, ' : $count['ok'] . ' ok, ' . $count['mismatch'] . ' mismatch, ')
             . $count['already'] . ' already, ' . $count['skipped'] . ' skipped, ' . $count['failed'] . ' failed.');
 
-        return $count['failed'] + $count['mismatch'] > 0 ? self::FAILURE : self::SUCCESS;
+        return $stop !== null || $count['failed'] + $count['mismatch'] > 0 ? self::FAILURE : self::SUCCESS;
     }
 
-    /** One page. @return array{0: string, 1: string} [count key, the rest of the line] */
+    /** A 429 (after the client's own retries) was met on the page being done. */
+    private bool $limited = false;
+
+    /**
+     * One page. @return array{0: string, 1: string, 2?: string} [count key, the rest of the line, why the run stops after
+     * this page]
+     */
     private function one(PageSettings $settings, string $page, string $pageId, bool $dry): array
     {
         $token = trim((string) $settings->get($page, 'botcake', 'token'));
         $client = app(BotcakeClient::class); // new per page: its own rate and retry
+        $call = function (string $method, string $path, array $data = []) use ($client, $token): array {
+            $r = $client->call($method, $path, $data, $token);
+            if ($r['http'] === 429) $this->limited = true;
+
+            return $r;
+        };
         $path = '/pages/' . rawurlencode($pageId);
         $target = Company::siteUrlOf($page) . self::PATH;
         $hosts = array_values(array_unique([...Company::siteHosts(), self::bareHost($target)]));
 
-        $r = $client->call('GET', $path . '/default_reply/content', [], $token);
+        $r = $call('GET', $path . '/default_reply/content');
         if (!self::ok($r) || !is_array($r['body']['blocks'] ?? null)) return ['failed', 'failed (' . self::why('read the Default Reply', $r) . ')'];
         $blocks = $r['body']['blocks'];
         $cards = self::chatCards($blocks, $hosts);
@@ -109,13 +136,21 @@ class BotcakeRepointChat extends Command
         if ($old === null) return ['already', "{$arrow}: already"];
         if ($dry) return ['would', "{$arrow}: would repoint"];
 
-        $published = self::publishedFrom($client->call('GET', $path . '/default_reply', [], $token));
+        // Review fix 3: without the published flag before, a change could not be seen: the page is not written.
+        $p = $call('GET', $path . '/default_reply');
+        $published = self::publishedFrom($p);
+        if ($published === null) return ['failed', "{$arrow}: failed (" . self::why('read whether the Default Reply is published', $p) . ')'];
         $new = self::rewrite($blocks, $hosts, $target);
-        $w = $client->call('POST', $path . '/default_reply/content', ['name' => (string) ($r['body']['name'] ?? 'Default reply'), 'blocks' => $new], $token);
+        $w = $call('POST', $path . '/default_reply/content', ['name' => (string) ($r['body']['name'] ?? 'Default reply'), 'blocks' => $new]);
         if (!self::ok($w)) return ['failed', "{$arrow}: failed (" . self::why('write the Default Reply', $w) . ')'];
 
-        // Read back: every chat card is the target with the key as written, and Botcake's published flag did not move.
-        $back = $client->call('GET', $path . '/default_reply/content', [], $token);
+        // Read back: Botcake's published flag did not move (else the run stops), and every chat card is the target with
+        // the key as written.
+        $now = self::publishedFrom($call('GET', $path . '/default_reply'));
+        if ($now !== $published) {
+            return ['mismatch', "{$arrow}: mismatch (Botcake published changed from " . self::onOff($published) . ' to ' . self::onOff($now) . ')', "Botcake's published flag changed"];
+        }
+        $back = $call('GET', $path . '/default_reply/content');
         if (!self::ok($back) || !is_array($back['body']['blocks'] ?? null)) return ['mismatch', "{$arrow}: mismatch (read back failed: " . self::why('read the Default Reply', $back) . ')'];
         $want = array_map(fn ($c) => [$target, self::chatKey($c)], self::chatCards($new, $hosts));
         $got = array_map(fn ($c) => [$c['config']['url'], self::chatKey($c)], self::chatCards($back['body']['blocks'], $hosts));
@@ -123,10 +158,6 @@ class BotcakeRepointChat extends Command
             $stray = collect($got)->first(fn ($g) => $g[0] !== $target);
 
             return ['mismatch', "{$arrow}: mismatch (" . ($stray !== null ? 'block calls ' . self::host($stray[0]) : 'chat block changed') . ')'];
-        }
-        $now = self::publishedFrom($client->call('GET', $path . '/default_reply', [], $token));
-        if ($published !== null && $now !== $published) {
-            return ['mismatch', "{$arrow}: mismatch (Botcake published changed from " . self::onOff($published) . ' to ' . self::onOff($now) . ')'];
         }
 
         return ['ok', "{$arrow}: ok"];
@@ -222,13 +253,6 @@ class BotcakeRepointChat extends Command
         $msg = BotcakeClient::messageText($r['body']);
 
         return "could not {$what}: " . ($r['http'] === 0 ? 'Botcake did not answer' : ($msg !== '' ? 'Botcake said "' . mb_substr($msg, 0, 120) . '"' : 'Botcake refused it')) . " (HTTP {$r['http']})";
-    }
-
-    private static function bareHost(string $url): string
-    {
-        $h = mb_strtolower((string) parse_url($url, PHP_URL_HOST));
-
-        return str_starts_with($h, 'www.') ? substr($h, 4) : $h;
     }
 
     private static function host(string $url): string
