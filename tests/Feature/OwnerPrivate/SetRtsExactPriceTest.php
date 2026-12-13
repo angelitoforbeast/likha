@@ -181,8 +181,8 @@ class SetRtsExactPriceTest extends OwnerPrivateTestCase
         $this->assertNull($row['rts_basis'], 'no Updated tag from the 298 row');
         $this->assertNull($row['rts_set_by'], 'no Set by hover from the 298 row');
         $this->assertNull($row['settings_date']);
-        $this->assertNull($row['rts_comment']);
-        $this->assertSame(139, $row['rts_lookup_price']);
+        $this->assertEmpty($row['rts_comment'], 'no remark from the 298 row');
+        $this->assertEqualsWithDelta(139.0, $row['price'], 0.001, 'the cell names this price');
         $this->assertNoSetRtsProfit($row);
 
         // Someone sets 139's own RTS; the row then shows it and profit uses it.
@@ -230,7 +230,7 @@ class SetRtsExactPriceTest extends OwnerPrivateTestCase
         $src = file_get_contents(base_path('resources/views/owner/private.blade.php'));
         $cell = substr($src, strpos($src, "<template x-if=\"col.id==='rts_set'\">"), 3000);
 
-        $this->assertStringContainsString("'No setting for ₱' + row.rts_lookup_price", $cell);
+        $this->assertStringContainsString("'No setting for ₱' + Math.round(row.price)", $cell);
         $this->assertStringContainsString("@click=\"openEditModal(row, 'rts')\"", $cell);
     }
 
