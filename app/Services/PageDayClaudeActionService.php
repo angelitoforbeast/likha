@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Http\Controllers\OwnerPrivateController;
+use App\Support\PageRows;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
@@ -12,6 +13,8 @@ use InvalidArgumentException;
  * Artisan command lang ang sumusulat; ang /owner/private (CEO lang) ang bumabasa. Ang table names ay
  * properties para magamit ng PageDayCeoActionService (sariling note ng CEO) ang parehong logic.
  * Query builder lang (gaya ng controller); 'Y-m-d' strings ang petsa, walang date cast.
+ * Spec 368m: the notes and logs are the current company's (PageRows: host_scope), so a shared channel name has one note
+ * per company.
  */
 class PageDayClaudeActionService
 {
@@ -55,7 +58,7 @@ class PageDayClaudeActionService
             }
 
             if ($existing) {
-                DB::table($this->table)
+                PageRows::table($this->table)
                     ->where('page_key', $pageKey)
                     ->where('ts_date', $tsDate)
                     ->update(['action' => $newAction, 'reason' => $newReason, 'source' => $newSource, 'updated_at' => now()]);
@@ -68,7 +71,7 @@ class PageDayClaudeActionService
                     'source'     => $newSource,
                     'created_at' => now(),
                     'updated_at' => now(),
-                ]);
+                ] + PageRows::hostColumns($this->table));
             }
 
             $this->audit($pageKey, $tsDate, $existing->action ?? null, $newAction, $existing->reason ?? null, $newReason, $newSource);
@@ -99,7 +102,7 @@ class PageDayClaudeActionService
                 return 'nothing';
             }
 
-            DB::table($this->table)
+            PageRows::table($this->table)
                 ->where('page_key', $pageKey)
                 ->where('ts_date', $tsDate)
                 ->delete();
@@ -129,7 +132,7 @@ class PageDayClaudeActionService
         }
 
         $map = [];
-        $rows = DB::table($this->table)
+        $rows = PageRows::table($this->table)
             ->where('ts_date', $tsDate)
             ->get(['page_key', 'action', 'reason', 'source', 'updated_at']);
         foreach ($rows as $r) {
@@ -154,7 +157,7 @@ class PageDayClaudeActionService
         }
 
         $map = [];
-        $rows = DB::table($this->table)
+        $rows = PageRows::table($this->table)
             ->where('page_key', $pageKey)
             ->whereBetween('ts_date', [$startDate, $endDate])
             ->get(['ts_date', 'action', 'reason', 'source', 'updated_at']);
@@ -205,7 +208,7 @@ class PageDayClaudeActionService
 
     private function find(string $pageKey, string $tsDate): ?object
     {
-        return DB::table($this->table)
+        return PageRows::table($this->table)
             ->where('page_key', $pageKey)
             ->where('ts_date', $tsDate)
             ->first(['action', 'reason', 'source']);
@@ -224,7 +227,7 @@ class PageDayClaudeActionService
             'edited_at'  => now(),
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ] + PageRows::hostColumns($this->logTable));
     }
 
     /** @return array{0: string, 1: string} */

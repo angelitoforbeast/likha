@@ -474,7 +474,8 @@ final class Company
     {
         $co ??= self::current();
         $tag = self::tagOf($pageName);
-        if ($tag !== null) return $tag !== $co;
+        // Spec 368m: a shared channel (a channel of the page's company and of $co) is $co's name too.
+        if ($tag !== null) return $tag !== $co && !self::sharedChannel($pageName, $co);
         if (!self::hidesUnowned() || self::pageKey($pageName) === '') return false; // one active company: no read, as before
         try {
             $user = Auth::user();
@@ -839,17 +840,64 @@ final class Company
         CompanyConfig::apply($config);
     }
 
-    /** 404 when the page belongs to another company than the current one. */
+    /**
+     * 404 when the page belongs to another company than the current one. Strict: a shared channel is its tagged company's
+     * only here (spec 368m review); the page-level screens that keep rows per company use ensurePageRows().
+     */
     public static function ensurePage(?string $pageName): void
     {
         if (self::ofPage($pageName) !== self::current()) abort(404);
     }
 
+    /**
+     * Spec 368m: ensurePage() for the screens and writes whose rows carry their company (PageRows, the page settings of a
+     * shared channel): a shared channel of the current company passes too.
+     */
+    public static function ensurePageRows(?string $pageName): void
+    {
+        if (!self::ownsPageRows($pageName)) abort(404);
+    }
+
+    /**
+     * Spec 368m: whether $co (default: the current company) may read and write its own page-level rows of $pageName: its
+     * page (ofPage), or a shared channel of $co. Only for the host-scoped rows (PageRows, HasPageRows, page settings);
+     * every other check stays ofPage() (ensurePage, BelongsToCompanyPage). One company: ofPage() is always the current
+     * company, nothing more is read.
+     */
+    public static function ownsPageRows(?string $pageName, ?string $co = null): bool
+    {
+        $co ??= self::current();
+
+        return self::ofPage($pageName) === $co || self::sharedChannel($pageName, $co);
+    }
+
+    /**
+     * Spec 368m, owner's ruling (shared channel names keep the same name in both companies): a page name tagged to a
+     * company T (its site/company row) is a shared channel when it is a channel (OrderChannels, 368c-6: the
+     * `company.<slug>.orders.channel_prefixes` lists that spec 372 and the 368g G3 check use) in T's list and in the list
+     * of $co, another company (no $co: of any other active company). Such a name counts as each of those companies' own
+     * page, and its page-level rows are kept per company (host_scope, PageRows). Any other name keeps one owner. One
+     * company on the server: false, nothing read.
+     */
+    public static function sharedChannel(?string $pageName, ?string $co = null): bool
+    {
+        if (self::single()) return false;
+        $tag = self::tagOf($pageName);
+        // Review fix 4: each company's list is read once per app (OrderChannels::memoPrefixes), not once per page or row.
+        $is = fn (string $c) => \App\Services\OrderEncode\OrderChannels::matches(\App\Services\OrderEncode\OrderChannels::memoPrefixes($c), $pageName);
+        if ($tag === null || !$is($tag)) return false;
+        foreach ($co !== null ? [$co] : self::active() as $c) {
+            if ($c !== $tag && $is((string) $c)) return true;
+        }
+
+        return false;
+    }
     public static function flush(): void
     {
         self::$memo = null;
         self::$users = [];
         self::$rows = null;
+        app()->forgetInstance('order_channels.prefixes'); // spec 368m: OrderChannels::memoPrefixes
         try {
             Cache::forget(self::CACHE);
             Cache::forget(self::ROWS_CACHE);

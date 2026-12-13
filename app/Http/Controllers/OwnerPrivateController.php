@@ -2523,7 +2523,7 @@ class OwnerPrivateController extends Controller
         // comments are sa breakdown. Latest editor name resolved for hover tooltip.
         $pageActionMap = []; // page_key → ['comment','by','at']
         if (Schema::hasTable('page_day_actions')) {
-            $actionRows = DB::table('page_day_actions')
+            $actionRows = \App\Support\PageRows::table('page_day_actions') // spec 368m: the company's own notes
                 ->where('ts_date', $endDate)
                 ->get(['page_key', 'comment', 'updated_by', 'updated_at']);
             $editorIds = $actionRows->pluck('updated_by')->filter()->unique()->values()->all();
@@ -4693,7 +4693,7 @@ class OwnerPrivateController extends Controller
         // ── Action notes (page_day_actions) per date for THIS page ──────────
         $actionByDate = []; // 'Y-m-d' → ['comment','by','at']
         if (Schema::hasTable('page_day_actions')) {
-            $arows = DB::table('page_day_actions')
+            $arows = \App\Support\PageRows::table('page_day_actions') // spec 368m: the company's own notes
                 ->where('page_key', $pageKey)
                 ->whereBetween('ts_date', [$startDate, $endDate])
                 ->get(['ts_date', 'comment', 'updated_by', 'updated_at']);
@@ -4927,7 +4927,7 @@ class OwnerPrivateController extends Controller
         ]);
 
         $pageKey = trim((string) $validated['page_key']);
-        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
+        \App\Support\Company::ensurePageRows($pageKey); // spec 368b: another company's page is 404 (368m: its own notes of a shared channel)
         $tsDate  = substr((string) $validated['ts_date'], 0, 10);
         $comment = trim((string) ($validated['comment'] ?? ''));
 
@@ -4935,7 +4935,8 @@ class OwnerPrivateController extends Controller
         $userName = (string) (optional(auth()->user())->name ?? '');
 
         // Old value for the audit log.
-        $existing = DB::table('page_day_actions')
+        // Spec 368m: the company's own note (a shared channel name has one per company).
+        $existing = \App\Support\PageRows::table('page_day_actions')
             ->where('page_key', $pageKey)
             ->where('ts_date', $tsDate)
             ->first(['comment']);
@@ -4943,12 +4944,12 @@ class OwnerPrivateController extends Controller
 
         if ($comment === '') {
             // Empty → delete the note (clears the cell).
-            DB::table('page_day_actions')
+            \App\Support\PageRows::table('page_day_actions')
                 ->where('page_key', $pageKey)
                 ->where('ts_date', $tsDate)
                 ->delete();
         } elseif ($existing) {
-            DB::table('page_day_actions')
+            \App\Support\PageRows::table('page_day_actions')
                 ->where('page_key', $pageKey)
                 ->where('ts_date', $tsDate)
                 ->update([
@@ -4965,7 +4966,7 @@ class OwnerPrivateController extends Controller
                 'updated_by' => $userId,
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ] + \App\Support\PageRows::hostColumns('page_day_actions'));
         }
 
         // Audit trail — only kapag may aktwal na pagbabago.
@@ -4980,7 +4981,7 @@ class OwnerPrivateController extends Controller
                 'edited_at'      => now(),
                 'created_at'     => now(),
                 'updated_at'     => now(),
-            ]);
+            ] + \App\Support\PageRows::hostColumns('page_day_action_logs'));
         }
 
         // Invalidate owner_private cache so the main view shows the new note.
@@ -5009,9 +5010,9 @@ class OwnerPrivateController extends Controller
         if ($pageKey === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tsDate)) {
             return response()->json(['ok' => false, 'message' => 'Invalid input'], 422);
         }
-        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
+        \App\Support\Company::ensurePageRows($pageKey); // spec 368b: another company's page is 404 (368m: its own logs of a shared channel)
 
-        $logs = DB::table('page_day_action_logs')
+        $logs = \App\Support\PageRows::table('page_day_action_logs') // spec 368m: the company's own history
             ->where('page_key', $pageKey)
             ->where('ts_date', $tsDate)
             ->orderByDesc('id')

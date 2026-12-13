@@ -96,7 +96,80 @@ class PageSettings
 
     public function pageQuery(string $page)
     {
-        return PageSetting::whereIn('page_name', $this->spellings([$this->pageKey($page)]));
+        return self::ownRows(PageSetting::whereIn('page_name', $this->spellings([$this->pageKey($page)])), $page);
+    }
+
+    /**
+     * Spec 368m: the company whose rows of $page are read and written, for a shared channel (Company::sharedChannel: both
+     * companies keep the name, each with its own settings; host_scope, NULL = the server's company), or null: every row
+     * of the page, as before (one company, a page with one owner, or before the 368m migration).
+     */
+    private static function hostOf(string $page): ?string
+    {
+        if (\App\Support\Company::single() || !\App\Support\Company::sharedChannel($page) || !\App\Support\PageRows::hasHost('page_settings')) return null;
+
+        return \App\Support\Company::current();
+    }
+
+    /**
+     * Spec 368m: $rows (page_settings rows: page_name, provider, key, host_scope) without another company's rows of a shared
+     * channel. The company row (site/company) is the name's owner tag: every company reads it. One company, or before the
+     * 368m migration: $rows as they are, nothing read. Used by activeRows() and the page settings grid (review fix 5).
+     */
+    public static function visibleRows(Collection $rows): Collection
+    {
+        if (\App\Support\Company::single() || !\App\Support\PageRows::hasHost('page_settings')) return $rows;
+        $own = (string) (\App\Support\Company::hostValue() ?? '');
+        $shared = [];
+
+        return $rows->filter(function ($r) use ($own, &$shared) {
+            $pk = mb_strtolower(trim((string) $r->page_name, ' '), 'UTF-8');
+            $shared[$pk] ??= \App\Support\Company::sharedChannel((string) $r->page_name);
+
+            return !$shared[$pk] || (string) ($r->host_scope ?? '') === $own || self::isCompanyRow($r);
+        });
+    }
+
+    /**
+     * Spec 368m review fix 3: whether the current company may change row $s by its id (deactivate, restore): on a shared
+     * channel only its own rows (the hostOf() rule), and the company row (site/company) only of its own page. The caller
+     * checks the page itself (ensurePage / ensurePageRows). One company: always.
+     */
+    public static function ownsRow(PageSetting $s): bool
+    {
+        if (\App\Support\Company::single()) return true;
+        if (self::isCompanyRow($s)) return \App\Support\Company::ofPage((string) $s->page_name) === \App\Support\Company::current();
+        $co = self::hostOf((string) $s->page_name);
+
+        return $co === null || (string) ($s->host_scope ?? '') === (string) (\App\Support\Company::hostValue($co) ?? '');
+    }
+
+    private static function isCompanyRow(object $r): bool
+    {
+        return $r->provider === \App\Support\Company::PROVIDER && $r->key === \App\Support\Company::KEY;
+    }
+
+    /** $query kept to the current company's rows of $page when it is a shared channel (hostOf()). */
+    private static function ownRows($query, string $page)
+    {
+        $co = self::hostOf($page);
+
+        return $co === null ? $query : \App\Support\Company::scopeHost($query, 'host_scope', $co);
+    }
+
+    /**
+     * Spec 368m: the part of a page's cache and memo keys that names the company: for a shared channel the current
+     * company's (Company::cacheSuffix: '' for the server's company, so its keys stay today's), else none.
+     */
+    private static function viewSuffix(string $page): string
+    {
+        return \App\Support\Company::sharedChannel($page) ? \App\Support\Company::cacheSuffix() : '';
+    }
+
+    /** The memo key of a page: its page key, with viewSuffix(). */
+    private function memoKey(string $page): string
+    {
+        return $this->pageKey($page) . self::viewSuffix($page);
     }
 
     /**
@@ -169,6 +242,9 @@ class PageSettings
     private function activeRows(array $pages): Collection
     {
         $cols = ['id', 'provider', 'key', 'value', 'is_secret'];
+        // Spec 368m: with two or more companies the row's company is read too (a shared channel keeps the current company's).
+        $hosted = !\App\Support\Company::single() && \App\Support\PageRows::hasHost('page_settings');
+        if ($hosted) $cols[] = 'host_scope';
         $keys = array_map(fn ($p) => $this->pageKey($p), $pages);
         $likely = self::matching(self::collated() ? [] : array_unique(array_merge(array_map(fn ($p) => $this->normPage($p), $pages), $keys)), $keys);
         $read = fn (array $names) => DB::table('page_settings')->select([...$cols, 'page_name'])->whereIn('page_name', $names)->where('active', true);
@@ -177,6 +253,7 @@ class PageSettings
         [$stored, $rows] = $read($likely)->unionAll($names)->get()->partition(fn ($r) => $r->id === null);
         $more = array_values(array_diff(self::matching($stored->pluck('page_name')->all(), $keys), $likely));
         if ($more) $rows = $rows->concat($read($more)->get());
+        if ($hosted) $rows = self::visibleRows($rows);
 
         return $rows->sortBy(fn ($r) => (int) $r->id)->values();
     }
@@ -323,7 +400,12 @@ class PageSettings
         $secret   = $secret || in_array($provider . '.' . $key, self::SECRET_KEYS, true);
 
         $res = $this->oneWriter($page, $provider, $key, fn (array $names) => DB::transaction(function () use ($names, $page, $provider, $key, $value, $secret, $userId, $source) {
-            $current = PageSetting::whereIn('page_name', $names)->where('provider', $provider)->where('key', $key)
+            // Spec 368m: a shared channel's own rows of the current company only, and its company on the new row. Read once,
+            // before any write (a write of a page id or company row resets the company map). The page's company row itself
+            // (site/company) is the name's owner tag, read by Company for every company: never kept per company.
+            $host = $provider === \App\Support\Company::PROVIDER && $key === \App\Support\Company::KEY ? null : self::hostOf($page);
+            $current = ($host === null ? PageSetting::whereIn('page_name', $names) : \App\Support\Company::scopeHost(PageSetting::whereIn('page_name', $names), 'host_scope', $host))
+                ->where('provider', $provider)->where('key', $key)
                 ->where('active', true)->lockForUpdate()->orderByDesc('id')->get();
 
             $head = $current->first();
@@ -348,7 +430,8 @@ class PageSettings
                 'is_secret'  => $secret,
                 'active'     => true,
                 'created_by' => $userId,
-            ] + ($source !== null && \Illuminate\Support\Facades\Schema::hasColumn('page_settings', 'source') ? ['source' => $source] : []));
+            ] + ($source !== null && \Illuminate\Support\Facades\Schema::hasColumn('page_settings', 'source') ? ['source' => $source] : [])
+              + ($host !== null ? \App\Support\Company::hostColumns($host) : []));
 
             // Walang value sa log: sino, kailan at aling key lang.
             $status = $current->isEmpty() ? 'created' : 'replaced';
@@ -485,7 +568,7 @@ class PageSettings
      */
     public static function cacheKey(string $page): string
     {
-        return 'page-settings:v3:' . sha1((new self)->pageKey($page));
+        return 'page-settings:v3:' . sha1((new self)->pageKey($page)) . self::viewSuffix($page);
     }
 
     /**
@@ -495,6 +578,7 @@ class PageSettings
      */
     public static function genKey(string $page): string
     {
+        // Spec 368m: one generation per page for every company (a write makes every company's map of it stale).
         return 'page-settings:gen:' . sha1((new self)->pageKey($page));
     }
 
@@ -509,7 +593,7 @@ class PageSettings
      */
     private function map(string $page): array
     {
-        $pk = $this->pageKey($page);
+        $pk = $this->memoKey($page); // spec 368m: per company for a shared channel
         if (isset($this->kept[$pk])) return $this->kept[$pk];
         $hit = $this->memo[$pk] ?? null;
         if ($hit !== null && microtime(true) - $hit[0] < self::MEMO_TTL) return $hit[1];
@@ -591,7 +675,7 @@ class PageSettings
         $gens = [];
         $names = [];
         foreach ($pages as $p) {
-            if (isset($this->kept[$this->pageKey($p)])) continue; // nasa kopya na ng snapshot
+            if (isset($this->kept[$this->memoKey($p)])) continue; // nasa kopya na ng snapshot
             $byKey[self::cacheKey($p)] = $this->pageKey($p);
             $gens[self::cacheKey($p)] = self::genKey($p);
             $names[self::cacheKey($p)] ??= (string) $p;
@@ -602,7 +686,7 @@ class PageSettings
         $got = Cache::many(array_merge(array_keys($byKey), array_values($gens)));
         foreach ($byKey as $ck => $pk) {
             $map = self::entry($got[$ck] ?? null, (int) ($got[$gens[$ck]] ?? 0));
-            if ($map !== null) $this->loaded($pk, $map, $now);
+            if ($map !== null) $this->loaded($pk . self::viewSuffix($pk), $map, $now);
             else $missing[$pk] = $names[$ck];
         }
         if (!$missing) return;
@@ -614,7 +698,7 @@ class PageSettings
                 if (isset($missing[$pk])) $maps[$pk][strtolower($r->provider) . '.' . strtolower($r->key)] = self::cell($r);
             }
         }
-        foreach ($maps as $pk => $map) $this->loaded((string) $pk, $map, $now);
+        foreach ($maps as $pk => $map) $this->loaded((string) $pk . self::viewSuffix((string) $pk), $map, $now);
     }
 
     private function loaded(string $pk, array $map, float $now): void
@@ -639,7 +723,7 @@ class PageSettings
      */
     public static function forget(string $page): void
     {
-        $key = self::cacheKey($page);
+        $key = 'page-settings:v3:' . sha1((new self)->pageKey($page));
         $gen = self::genKey($page);
         $bump = function () use ($key, $gen) {
             // add muna: ang increment ng database store ay walang ginagawa sa wala pang key.
@@ -652,11 +736,14 @@ class PageSettings
         if (app()->resolved(self::class)) {
             $now = app(self::class);
             $pk = $now->pageKey($page);
-            unset($now->memo[$pk], $now->kept[$pk]);
+            // Spec 368m: a shared channel's map of another company (memo key "<page key>:<company>") goes too; its cache
+            // entry is stale through the page's one generation, so nothing about the companies is read here.
+            foreach ([...array_keys($now->memo), ...array_keys($now->kept)] as $k) {
+                if ($k === $pk || str_starts_with((string) $k, $pk . ':')) unset($now->memo[$k], $now->kept[$k]);
+            }
             $now->once = [];
         }
     }
-
     /**
      * Mga page na may active na lahat ng key na ito (pangalan gaya ng naitala).
      * @return array<int, string>

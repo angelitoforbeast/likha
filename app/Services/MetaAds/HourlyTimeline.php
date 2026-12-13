@@ -60,8 +60,9 @@ class HourlyTimeline
         $pages = [];    // date => page_key => ['page' => name, 'spend' => [h => row]]
         $storedAt = []; // date => latest snapshot_at
         $lastBucket = []; // date => the latest hour stored for any page
-        // Spec 368b: the current company's pages only, here and in the report and order reads below.
-        $hourly = \App\Support\Company::scope(DB::table('cpp_snapshots'), 'page_name')->whereBetween('snapshot_date', [$start, $end])
+        // Spec 368b: the current company's pages only, here and in the report and order reads below (368m: its own
+        // snapshot rows).
+        $hourly = \App\Support\PageRows::table('cpp_snapshots')->whereBetween('snapshot_date', [$start, $end])
             ->whereIn('snapshot_bucket', HourlySpend::buckets())
             ->get(['snapshot_date', 'snapshot_bucket', 'page_name', 'page_key', 'amount_spent', 'cpi', 'cpm', 'snapshot_at']);
         foreach ($hourly as $r) {

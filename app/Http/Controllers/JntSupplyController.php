@@ -1451,9 +1451,9 @@ class JntSupplyController extends Controller
     {
         $this->ensureCeo();
 
-        // Spec 368b: the user's company's pages only (supply_excluded_pages has no company column: by page; one company: no clause).
+        // Spec 368m: the user's company's rows (the model's host_scope scope; one company: no clause).
         $co = \App\Support\Company::current();
-        $excluded = \App\Support\Company::scope(SupplyExcludedPage::query(), 'page_name', $co)->orderBy('page_name')->get();
+        $excluded = SupplyExcludedPage::query()->orderBy('page_name')->get();
 
         $driver  = DB::getDriverName();
         $pageCol = $driver === 'pgsql' ? '"PAGE"' : '`PAGE`';
@@ -1486,7 +1486,7 @@ class JntSupplyController extends Controller
             'reason'    => 'nullable|string|max:255',
         ]);
 
-        \App\Support\Company::ensurePage(trim($validated['page_name'])); // spec 368b: another company's page is 404
+        \App\Support\Company::ensurePageRows(trim($validated['page_name'])); // spec 368b: another company's page is 404 (368m: rows per company)
 
         $row = SupplyExcludedPage::updateOrCreate(
             ['page_name' => trim($validated['page_name'])],
@@ -1501,7 +1501,7 @@ class JntSupplyController extends Controller
         $this->ensureCeo();
 
         $row = SupplyExcludedPage::findOrFail($id);
-        \App\Support\Company::ensurePage((string) $row->page_name); // spec 368b: another company's row is 404
+        \App\Support\Company::ensurePageRows((string) $row->page_name); // spec 368b; 368m: the row is the company's own (scoped find)
         $row->delete();
 
         return response()->json(['success' => true]);

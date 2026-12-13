@@ -58,7 +58,9 @@ class OrderEncodeForbeastController extends Controller
     public function resend(OrderEncode $orderEncode)
     {
         $this->checkAccess();
-        \App\Support\Company::ensurePage($orderEncode->page); // spec 368b: another company's order is not found
+        // Spec 368m review fix 2: the order's recorded company (macro_output_pages, OrderPages::companyOf), so a shared channel's
+        // order is its own company's only. One company: as Company::ensurePage, no SQL.
+        \App\Services\OrderEncode\OrderPages::ensure((int) $orderEncode->macro_output_id, $orderEncode->page);
         $stuck = $orderEncode->forbeast_state === ForbeastOrders::QUEUED && $orderEncode->updated_at?->lt(self::stuckBefore());
         if (!$stuck && !in_array($orderEncode->forbeast_state, [ForbeastOrders::FAILED, ForbeastOrders::PAUSED], true)) {
             return redirect()->route('order-encode.forbeast')->with('status', 'That order is not failed or paused any more.');

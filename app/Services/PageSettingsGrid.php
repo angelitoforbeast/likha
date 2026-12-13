@@ -59,7 +59,8 @@ class PageSettingsGrid
     {
         $now    = $this->now();
         // Ang "_all" (ang mga pangalan ng Setup box) ay hindi page: wala sa grid; ang mga pangalan ay para sa Setup box.
-        [$all, $active] = PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->orderBy('id')->get()
+        // Spec 368m review fix 5: another company's rows of a shared channel are neither shown nor acted on (PageSettings::visibleRows).
+        [$all, $active] = PageSettings::visibleRows(PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->orderBy('id')->get())
             ->partition(fn ($s) => in_array($this->settings->pageKey($s->page_name), \App\Support\Company::allPages(), true));
         $active = $active->values();
         $names  = $this->userNames($active);
@@ -229,8 +230,8 @@ class PageSettingsGrid
 
         $names = DB::table('page_settings')->select('page_name')->groupBy('page_name')->pluck('page_name')->map(fn ($n) => (string) $n)
             ->filter(fn ($n) => $this->settings->pageKey($n) === $pk || $this->settings->normPage($n) !== $n)->push($pk)->unique()->values();
-        $rows = PageSetting::where('active', true)->whereIn('page_name', $names)
-            ->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->get()
+        $rows = PageSettings::visibleRows(PageSetting::where('active', true)->whereIn('page_name', $names)
+            ->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->get())
             ->filter(fn ($s) => $this->settings->pageKey($s->page_name) === $pk)->sortBy('id');
         if ($rows->isEmpty() && !isset($this->orderCounts()[$pk])) return null;
 

@@ -1,0 +1,2983 @@
+{
+    "no_rows": {
+        "action_save": {
+            "sql": [
+                [
+                    "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "select \"comment\" from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "update \"page_day_actions\" set \"comment\" = ?, \"updated_by\" = ?, \"updated_at\" = ? where \"page_key\" = ? and \"ts_date\" = ?",
+                    [
+                        "note",
+                        1,
+                        "2026-12-01 12:00:00",
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_action_logs\" (\"page_key\", \"ts_date\", \"old_comment\", \"new_comment\", \"edited_by\", \"edited_by_name\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "old",
+                        "note",
+                        1,
+                        "One CEO n",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
+                    [
+                        "2026-12-01 12:00:00",
+                        "owner/private/action",
+                        1
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "owner.private.action.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [
+                "staff_last_seen:1"
+            ]
+        },
+        "action_new": {
+            "sql": [
+                [
+                    "select \"comment\" from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "shop l",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_actions\" (\"page_key\", \"ts_date\", \"comment\", \"created_by\", \"updated_by\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "shop l",
+                        "2026-12-01",
+                        "new",
+                        1,
+                        1,
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_action_logs\" (\"page_key\", \"ts_date\", \"old_comment\", \"new_comment\", \"edited_by\", \"edited_by_name\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "shop l",
+                        "2026-12-01",
+                        null,
+                        "new",
+                        1,
+                        "One CEO n",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "owner.private.action.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "action_clear": {
+            "sql": [
+                [
+                    "select \"comment\" from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "shop l",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "delete from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" = ?",
+                    [
+                        "shop l",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_action_logs\" (\"page_key\", \"ts_date\", \"old_comment\", \"new_comment\", \"edited_by\", \"edited_by_name\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "shop l",
+                        "2026-12-01",
+                        "new",
+                        null,
+                        1,
+                        "One CEO n",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "owner.private.action.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "action_logs": {
+            "sql": [
+                [
+                    "select \"old_comment\", \"new_comment\", \"edited_by_name\", \"edited_at\" from \"page_day_action_logs\" where \"page_key\" = ? and \"ts_date\" = ? order by \"id\" desc limit 50",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_save": {
+            "sql": [
+                [
+                    "select \"action\", \"reason\", \"source\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_claude_actions\" (\"page_key\", \"ts_date\", \"action\", \"reason\", \"source\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "act",
+                        "why",
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_claude_action_logs\" (\"page_key\", \"ts_date\", \"old_action\", \"new_action\", \"old_reason\", \"new_reason\", \"source\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        null,
+                        "act",
+                        null,
+                        "why",
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_update": {
+            "sql": [
+                [
+                    "select \"action\", \"reason\", \"source\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "update \"page_day_claude_actions\" set \"action\" = ?, \"reason\" = ?, \"source\" = ?, \"updated_at\" = ? where \"page_key\" = ? and \"ts_date\" = ?",
+                    [
+                        "act 2",
+                        "why",
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_claude_action_logs\" (\"page_key\", \"ts_date\", \"old_action\", \"new_action\", \"old_reason\", \"new_reason\", \"source\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "act",
+                        "act 2",
+                        "why",
+                        "why",
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_for_date": {
+            "sql": [
+                [
+                    "select \"page_key\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_claude_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_for_page": {
+            "sql": [
+                [
+                    "select \"ts_date\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                    [
+                        "tele 1",
+                        "2026-11-30",
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_clear": {
+            "sql": [
+                [
+                    "select \"action\", \"reason\", \"source\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "delete from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" = ?",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_claude_action_logs\" (\"page_key\", \"ts_date\", \"old_action\", \"new_action\", \"old_reason\", \"new_reason\", \"source\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "act 2",
+                        null,
+                        "why",
+                        null,
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "ceo_save": {
+            "sql": [
+                [
+                    "select \"action\", \"reason\", \"source\" from \"page_day_ceo_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_ceo_actions\" (\"page_key\", \"ts_date\", \"action\", \"reason\", \"source\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "ceo act",
+                        "ceo why",
+                        "ceo",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_ceo_action_logs\" (\"page_key\", \"ts_date\", \"old_action\", \"new_action\", \"old_reason\", \"new_reason\", \"source\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        null,
+                        "ceo act",
+                        null,
+                        "ceo why",
+                        "ceo",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "ceo_for_date": {
+            "sql": [
+                [
+                    "select \"page_key\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_ceo_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "item_summary": {
+            "sql": [
+                [
+                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                    [
+                        "company.%",
+                        "company.user.%"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_vat_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "shipping_fee_per_order",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "shipping_fee_per_order_m",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_label\", \"page_key\", \"primary_item\", \"primary_item_key\", \"primary_orders\", \"total_orders_all\", \"primary_mode_cod\", \"second_item\", \"second_orders\", \"is_tie\" from \"daily_page_primary_item\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"supply_excluded_pages\"",
+                    []
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"id\", \"PAGE\", \"SENDER_NAME\" from \"page_sender_mappings\" order by \"id\" asc",
+                    []
+                ],
+                [
+                    "select \n                DATE(mo.ts_date) AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders,\n                MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS max_cod,\n                MIN(CASE WHEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) > 0 THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) ELSE NULL END) AS min_cod\n             from \"macro_output\" as \"mo\" where (\"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? and DATE(mo.ts_date) BETWEEN ? AND ?) and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                    [
+                        "2026-12-01",
+                        "2026-12-02",
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS page_key,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent\n             from \"ads_manager_reports\" where (\"day\" >= ? and \"day\" < ? and DATE(day) BETWEEN ? AND ?) group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                    [
+                        "2026-12-01",
+                        "2026-12-02",
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "rts_projection_rates"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select distinct \"mo\".\"waybill\" from \"macro_output\" as \"mo\" inner join \"macro_output\" as \"m2\" on \"m2\".\"waybill\" = \"mo\".\"waybill\" where \"mo\".\"ts_date\" between ? and ? and \"mo\".\"waybill\" is not null and \"mo\".\"waybill\" != ? and \"m2\".\"ts_date\" != ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        "",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"mo\".\"id\", \"mo\".\"ts_date\", \"mo\".\"COD\", \"mo\".\"waybill\", \"mo\".\"PAGE\", \"mo\".\"ITEM_NAME\", \"j\".\"status\", \"j\".\"submission_time\" from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"j\" on \"j\".\"waybill_number\" = \"mo\".\"waybill\" where \"mo\".\"ts_date\" between ? and ? and \"mo\".\"waybill\" is not null and \"mo\".\"waybill\" != ? order by \"mo\".\"id\" asc",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        ""
+                    ]
+                ],
+                [
+                    "select \n                j.d                                     AS d,\n                LOWER(TRIM(COALESCE(psm.`PAGE`,'')))    AS page_key,\n                j.item_key                              AS item_key,\n                j.cod_val                               AS cod_val,\n                SUM(j.total)       AS total,\n                SUM(j.rts_cnt)     AS rts_cnt,\n                SUM(j.del_cnt)     AS del_cnt,\n                SUM(j.transit_cnt) AS transit_cnt\n             from (select \n                DATE(fj.submission_time)                AS d,\n                fj.sender_norm                                 AS sender_key,\n                LOWER(TRIM(COALESCE(fj.item_name,'')))  AS item_key,\n                ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))                     AS cod_val,\n                COUNT(*) AS total,\n                SUM(CASE\n                    WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1\n                    WHEN TRIM(COALESCE(fj.rts_reason,'')) <> ''\n                         AND LOWER(fj.status) NOT LIKE '%delivered%'\n                         AND LOWER(fj.status) NOT LIKE '%returned%' THEN 1\n                    ELSE 0 END) AS rts_cnt,\n                SUM(CASE WHEN LOWER(fj.status) LIKE '%delivered%' THEN 1 ELSE 0 END) AS del_cnt,\n                SUM(CASE WHEN LOWER(fj.status) LIKE '%transit%'   THEN 1 ELSE 0 END) AS transit_cnt\n             from \"from_jnts\" as \"fj\" where \"fj\".\"submission_time\" >= ? and \"fj\".\"submission_time\" < ? and TRIM(COALESCE(fj.sender,'')) != '' and TRIM(COALESCE(fj.item_name,'')) != '' and \"fj\".\"status\" is not null group by DATE(fj.submission_time), fj.sender_norm, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))) as \"j\" inner join \"page_sender_mappings\" as \"psm\" on \"j\".\"sender_key\" = LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,''))) where TRIM(COALESCE(psm.`PAGE`,'')) != '' group by j.d, LOWER(TRIM(COALESCE(psm.`PAGE`,''))), j.item_key, j.cod_val",
+                    [
+                        "2026-10-02",
+                        "2026-11-02"
+                    ]
+                ],
+                [
+                    "select \n                j.d                                     AS d,\n                LOWER(TRIM(COALESCE(psm.`PAGE`,'')))    AS page_key,\n                j.item_key                              AS item_key,\n                j.cod_val                               AS cod_val,\n                SUM(j.total)       AS total,\n                SUM(j.rts_cnt)     AS rts_cnt,\n                SUM(j.del_cnt)     AS del_cnt,\n                SUM(j.transit_cnt) AS transit_cnt\n             from (select \n                DATE(fj.submission_time)                AS d,\n                fj.sender_norm                                 AS sender_key,\n                LOWER(TRIM(COALESCE(fj.item_name,'')))  AS item_key,\n                ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))                     AS cod_val,\n                COUNT(*) AS total,\n                SUM(CASE\n                    WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1\n                    WHEN TRIM(COALESCE(fj.rts_reason,'')) <> ''\n                         AND LOWER(fj.status) NOT LIKE '%delivered%'\n                         AND LOWER(fj.status) NOT LIKE '%returned%' THEN 1\n                    ELSE 0 END) AS rts_cnt,\n                SUM(CASE WHEN LOWER(fj.status) LIKE '%delivered%' THEN 1 ELSE 0 END) AS del_cnt,\n                SUM(CASE WHEN LOWER(fj.status) LIKE '%transit%'   THEN 1 ELSE 0 END) AS transit_cnt\n             from \"from_jnts\" as \"fj\" where \"fj\".\"submission_time\" >= ? and \"fj\".\"submission_time\" < ? and TRIM(COALESCE(fj.sender,'')) != '' and TRIM(COALESCE(fj.item_name,'')) != '' and \"fj\".\"status\" is not null group by DATE(fj.submission_time), fj.sender_norm, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))) as \"j\" inner join \"page_sender_mappings\" as \"psm\" on \"j\".\"sender_key\" = LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,''))) where TRIM(COALESCE(psm.`PAGE`,'')) != '' group by j.d, LOWER(TRIM(COALESCE(psm.`PAGE`,''))), j.item_key, j.cod_val",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"l\".\"id\", \"l\".\"page_name\", \"l\".\"item_name\", \"l\".\"effective_date\", \"l\".\"old_rts_pct\", \"l\".\"new_rts_pct\", \"l\".\"user_email\", \"l\".\"created_at\", COALESCE(ep.name, u.name) AS user_name from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"l\".\"effective_date\" <= ? and \"l\".\"new_rts_pct\" is not null order by \"l\".\"effective_date\" asc, \"l\".\"id\" asc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"l\".\"page_name\", \"l\".\"item_name\", \"l\".\"old_rts_pct\", \"l\".\"new_rts_pct\", \"l\".\"user_email\", \"l\".\"created_at\", COALESCE(ep.name, u.name) AS user_name from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"l\".\"new_rts_pct\" is not null order by \"l\".\"id\" desc",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and \"active\" = ? order by \"id\" asc",
+                    [
+                        "analyst",
+                        true
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and \"key\" like ? and \"created_at\" >= ? order by \"id\" asc",
+                    [
+                        "analyst",
+                        "rts_day:%",
+                        "2026-11-25 00:00:00"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"primary_item_key\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                    [
+                        "shop l",
+                        "2025-10-27",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"date\", \"unit_cost\" from \"cogs_ceo\" where \"date\" <= ? order by \"date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\", \"effective_date\", \"comment\", \"item_value_comment\", \"promo\", \"mode_cod_int\", \"rts_basis\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"host_scope\" = ? order by \"setting_key\" asc, \"effective_date\" desc",
+                    [
+                        "likha"
+                    ]
+                ],
+                [
+                    "select \"page_key\", \"comment\", \"updated_by\", \"updated_at\" from \"page_day_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"name\", \"id\" from \"users\" where \"id\" in (?)",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "select \"page_key\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_claude_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_key\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_ceo_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select max(\"snapshot_date\") as aggregate from \"item_hold_snapshots\" where \"snapshot_date\" <= ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": [
+                "company:rows:v1",
+                "owner_private:day:v1:ads:2026-12-01",
+                "owner_private:day:v1:jnt:2026-10-02",
+                "owner_private:day:v1:jnt:2026-10-03",
+                "owner_private:day:v1:jnt:2026-10-04",
+                "owner_private:day:v1:jnt:2026-10-05",
+                "owner_private:day:v1:jnt:2026-10-06",
+                "owner_private:day:v1:jnt:2026-10-07",
+                "owner_private:day:v1:jnt:2026-10-08",
+                "owner_private:day:v1:jnt:2026-10-09",
+                "owner_private:day:v1:jnt:2026-10-10",
+                "owner_private:day:v1:jnt:2026-10-11",
+                "owner_private:day:v1:jnt:2026-10-12",
+                "owner_private:day:v1:jnt:2026-10-13",
+                "owner_private:day:v1:jnt:2026-10-14",
+                "owner_private:day:v1:jnt:2026-10-15",
+                "owner_private:day:v1:jnt:2026-10-16",
+                "owner_private:day:v1:jnt:2026-10-17",
+                "owner_private:day:v1:jnt:2026-10-18",
+                "owner_private:day:v1:jnt:2026-10-19",
+                "owner_private:day:v1:jnt:2026-10-20",
+                "owner_private:day:v1:jnt:2026-10-21",
+                "owner_private:day:v1:jnt:2026-10-22",
+                "owner_private:day:v1:jnt:2026-10-23",
+                "owner_private:day:v1:jnt:2026-10-24",
+                "owner_private:day:v1:jnt:2026-10-25",
+                "owner_private:day:v1:jnt:2026-10-26",
+                "owner_private:day:v1:jnt:2026-10-27",
+                "owner_private:day:v1:jnt:2026-10-28",
+                "owner_private:day:v1:jnt:2026-10-29",
+                "owner_private:day:v1:jnt:2026-10-30",
+                "owner_private:day:v1:jnt:2026-10-31",
+                "owner_private:day:v1:jnt:2026-11-01",
+                "owner_private:day:v1:jnt:2026-11-02",
+                "owner_private:day:v1:jnt:2026-11-03",
+                "owner_private:day:v1:jnt:2026-11-04",
+                "owner_private:day:v1:jnt:2026-11-05",
+                "owner_private:day:v1:jnt:2026-11-06",
+                "owner_private:day:v1:jnt:2026-11-07",
+                "owner_private:day:v1:jnt:2026-11-08",
+                "owner_private:day:v1:jnt:2026-11-09",
+                "owner_private:day:v1:jnt:2026-11-10",
+                "owner_private:day:v1:jnt:2026-11-11",
+                "owner_private:day:v1:jnt:2026-11-12",
+                "owner_private:day:v1:jnt:2026-11-13",
+                "owner_private:day:v1:jnt:2026-11-14",
+                "owner_private:day:v1:jnt:2026-11-15",
+                "owner_private:day:v1:jnt:2026-11-16",
+                "owner_private:day:v1:jnt:2026-11-17",
+                "owner_private:day:v1:jnt:2026-11-18",
+                "owner_private:day:v1:jnt:2026-11-19",
+                "owner_private:day:v1:jnt:2026-11-20",
+                "owner_private:day:v1:jnt:2026-11-21",
+                "owner_private:day:v1:jnt:2026-11-22",
+                "owner_private:day:v1:jnt:2026-11-23",
+                "owner_private:day:v1:jnt:2026-11-24",
+                "owner_private:day:v1:jnt:2026-11-25",
+                "owner_private:day:v1:jnt:2026-11-26",
+                "owner_private:day:v1:jnt:2026-11-27",
+                "owner_private:day:v1:jnt:2026-11-28",
+                "owner_private:day:v1:jnt:2026-11-29",
+                "owner_private:day:v1:jnt:2026-11-30",
+                "owner_private:day:v1:orders:2026-12-01",
+                "owner_private:day:v1:projection:2026-12-01",
+                "owner_private:days:wanted"
+            ]
+        },
+        "breakdown": {
+            "sql": [
+                [
+                    "select \"page_label\" from \"daily_page_primary_item\" where \"page_key\" = ? order by \"ts_date\" desc limit 1",
+                    [
+                        "tele 1"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "breakdown_cols"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "breakdown_col_format"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "owner_breakeven_target_pct"
+                    ]
+                ],
+                [
+                    "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                    [
+                        "pending",
+                        1
+                    ]
+                ],
+                [
+                    "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                    [
+                        "in_progress",
+                        1
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp_snapshot": {
+            "sql": [
+                [
+                    "select \"day\", \"page_name\", \"amount_spent_php\", \"messaging_conversations_started\", \"impressions\" from \"ads_manager_reports\" where \"day\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"TIMESTAMP\", \"PAGE\", \"ITEM_NAME\", \"COD\", \"STATUS\" from \"macro_output\"",
+                    []
+                ],
+                [
+                    "select * from \"cpp_snapshots\" where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?) limit 1",
+                    [
+                        "2026-12-01",
+                        "10AM",
+                        "Shop L"
+                    ]
+                ],
+                [
+                    "insert into \"cpp_snapshots\" (\"snapshot_date\", \"snapshot_bucket\", \"page_name\", \"snapshot_at\", \"page_key\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"saved_by_user_id\", \"saved_by_user_email\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-01",
+                        "10AM",
+                        "Shop L",
+                        "2026-12-01 12:00:00",
+                        "shopl",
+                        "Item L",
+                        50,
+                        2,
+                        2,
+                        25,
+                        null,
+                        null,
+                        0,
+                        1,
+                        "one.m.n@example.test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select * from \"cpp_snapshots\" where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?) limit 1",
+                    [
+                        "2026-12-01",
+                        "10AM",
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "update \"cpp_snapshots\" set \"snapshot_at\" = ?, \"page_key\" = ?, \"item_names\" = ?, \"amount_spent\" = ?, \"orders\" = ?, \"proceed_orders\" = ?, \"cpp\" = ?, \"cpi\" = ?, \"cpm\" = ?, \"tcpr_pct\" = ?, \"saved_by_user_id\" = ?, \"saved_by_user_email\" = ?, \"updated_at\" = ? where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?)",
+                    [
+                        "2026-12-01 12:00:00",
+                        "tele1",
+                        "Item T",
+                        0,
+                        2,
+                        2,
+                        0,
+                        null,
+                        null,
+                        0,
+                        1,
+                        "one.m.n@example.test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01",
+                        "10AM",
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "ads_manager.cpp.snapshot",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp_timeline": {
+            "sql": [
+                [
+                    "select \n                snapshot_date,\n                snapshot_bucket,\n                COALESCE(SUM(amount_spent), 0)   AS total_spent,\n                COALESCE(SUM(orders),       0)   AS total_orders,\n                MAX(snapshot_at)                  AS latest_at\n             from \"cpp_snapshots\" where \"snapshot_date\" between ? and ? and \"snapshot_bucket\" in (?, ?, ?, ?) and \"amount_spent\" > ? group by \"snapshot_date\", \"snapshot_bucket\"",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        "10AM",
+                        "3PM",
+                        "7PM",
+                        "11:59PM",
+                        0
+                    ]
+                ],
+                [
+                    "select DATE(day) AS d, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where DATE(day) between ? and ? group by DATE(day)",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp_detail": {
+            "sql": [
+                [
+                    "select \"page_name\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"snapshot_at\", \"saved_by_user_email\" from \"cpp_snapshots\" where \"snapshot_date\" = ? and \"snapshot_bucket\" = ? order by \"page_name\" asc",
+                    [
+                        "2026-12-01",
+                        "10AM"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp_hourly": {
+            "sql": [
+                [
+                    "select \"snapshot_date\", \"snapshot_bucket\", \"page_name\", \"page_key\", \"amount_spent\", \"cpi\", \"cpm\", \"snapshot_at\" from \"cpp_snapshots\" where \"snapshot_date\" between ? and ? and \"snapshot_bucket\" in (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        "H00",
+                        "H01",
+                        "H02",
+                        "H03",
+                        "H04",
+                        "H05",
+                        "H06",
+                        "H07",
+                        "H08",
+                        "H09",
+                        "H10",
+                        "H11",
+                        "H12",
+                        "H13",
+                        "H14",
+                        "H15",
+                        "H16",
+                        "H17",
+                        "H18",
+                        "H19",
+                        "H20",
+                        "H21",
+                        "H22",
+                        "H23"
+                    ]
+                ],
+                [
+                    "select day, page_name, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where \"day\" between ? and ? group by \"day\", \"page_name\" having SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) > 0",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"PAGE\" as \"pg\", \"TIMESTAMP\" as \"ts\", \"ts_date\" from \"macro_output\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "excluded_index": {
+            "sql": [
+                [
+                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? order by \"key\" asc",
+                    [
+                        "supply.access.user.%"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ?",
+                    [
+                        "access.mode"
+                    ]
+                ],
+                [
+                    "select \"l\".\"id\", \"l\".\"label\", \"l\".\"route_url\", \"l\".\"active_pattern\", \"v\".\"role\" from \"nav_links\" as \"l\" left join \"nav_link_role_visibility\" as \"v\" on \"v\".\"nav_link_id\" = \"l\".\"id\" and \"v\".\"is_visible\" = ? where \"l\".\"is_active\" = ? order by \"l\".\"id\" asc",
+                    [
+                        true,
+                        true
+                    ]
+                ],
+                [
+                    "select * from \"supply_excluded_pages\" order by \"page_name\" asc",
+                    []
+                ],
+                [
+                    "select TRIM(COALESCE(`PAGE`,'')) as page_name from \"macro_output\" where \"ts_date\" >= ? group by TRIM(COALESCE(`PAGE`,'')) order by \"page_name\" asc",
+                    [
+                        "2026-08-03"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ],
+                [
+                    "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+                    [
+                        1,
+                        true,
+                        "ai",
+                        "2026-12-02",
+                        "2026-12-02"
+                    ]
+                ],
+                [
+                    "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+                    [
+                        "approval",
+                        "approval",
+                        false,
+                        "approval",
+                        true,
+                        "approval",
+                        true,
+                        1,
+                        "2026-12-01",
+                        "2026-12-02"
+                    ]
+                ],
+                [
+                    "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))",
+                    [
+                        1,
+                        "inactive",
+                        "resigned",
+                        "terminated"
+                    ]
+                ]
+            ],
+            "cache": [
+                "access_rule:state:v1",
+                "checklist_badge:1",
+                "storage_warning_disk"
+            ]
+        },
+        "excluded_store": {
+            "sql": [
+                [
+                    "select * from \"supply_excluded_pages\" where (\"page_name\" = ?) limit 1",
+                    [
+                        "Shop L"
+                    ]
+                ],
+                [
+                    "insert into \"supply_excluded_pages\" (\"page_name\", \"reason\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+                    [
+                        "Shop L",
+                        "x",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "jnt.supply.excluded.store",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "excluded_destroy": {
+            "sql": [
+                [
+                    "select * from \"supply_excluded_pages\" where \"supply_excluded_pages\".\"id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "delete from \"supply_excluded_pages\" where \"id\" = ?",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "jnt.supply.excluded.destroy",
+                        "DELETE",
+                        200,
+                        "1",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "jnt_supply": {
+            "sql": [
+                [
+                    "select * from \"item_class_rules\" where \"is_active\" = ? order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true
+                    ]
+                ],
+                [
+                    "select * from \"supply_settings\"",
+                    []
+                ],
+                [
+                    "select * from \"supply_settings\" order by \"group\" asc, \"sort_order\" asc",
+                    []
+                ],
+                [
+                    "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? group by mo.`ITEM_NAME`",
+                    [
+                        "2026-11-01"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as order_count from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select item_name, MAX(rts_pct) as max_rts from \"page_item_settings\" group by \"item_name\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MAX(ts_date) as last_date from \"macro_output\" group by `ITEM_NAME`",
+                    []
+                ],
+                [
+                    "select * from \"supply_item_settings\"",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date from \"macro_output\" group by `ITEM_NAME`",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-18",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-04",
+                        "2026-11-17"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, ts_date, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`, ts_date",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"supply_excluded_pages\"",
+                    []
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where DATE(mo.ts_date) BETWEEN ? AND ? and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"item_name\" asc, \"date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"page_name\" asc, \"item_name\" asc, \"effective_date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_vat_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "shipping_fee_per_order",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "supply_dlo_color_rules"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "flows_index": {
+            "sql": [
+                [
+                    "select distinct \"page_name\" from \"conversation_trackers\" where \"page_name\" is not null order by \"page_name\" asc",
+                    []
+                ],
+                [
+                    "select \"response_tracker\" from \"conversation_trackers\" where \"page_name\" = ? and \"response_tracker\" is not null and \"response_tracker\" <> ? order by \"id\" asc limit 500 offset 0",
+                    [
+                        "TELE 1",
+                        ""
+                    ]
+                ],
+                [
+                    "select * from \"conversation_flow_contents\" where \"page_name\" = ?",
+                    [
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "flows_save": {
+            "sql": [
+                [
+                    "select * from \"conversation_flow_contents\" where (\"page_name\" = ? and \"flow_name\" = ?) limit 1",
+                    [
+                        "TELE 1",
+                        "Flow A"
+                    ]
+                ],
+                [
+                    "update \"conversation_flow_contents\" set \"bubbles\" = ?, \"updated_at\" = ? where \"id\" = ?",
+                    [
+                        "[{\"type\":\"text\",\"text\":\"Hi\"}]",
+                        "2026-12-01 12:00:00",
+                        1
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "conversation.tracker.flows.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "pancake_index": {
+            "sql": [
+                [
+                    "select count(*) as aggregate from \"pancake_conversations\"",
+                    []
+                ],
+                [
+                    "select distinct \"pancake_page_name\" from \"pancake_id\" where \"pancake_page_name\" is not null and \"pancake_page_name\" != ? order by \"pancake_page_name\" asc",
+                    [
+                        ""
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "pancake_chat": {
+            "sql": [
+                [
+                    "select \"pancake_page_id\" from \"pancake_id\" where LOWER(TRIM(pancake_page_name)) = ? limit 1",
+                    [
+                        "shop l"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "settings_get": {
+            "sql": [
+                [
+                    "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                    [
+                        "TELE 1",
+                        "tele 1",
+                        true
+                    ]
+                ]
+            ],
+            "cache": [
+                "page-settings:v3:a7add89488c0c0014918b291b877652ea57fdb92"
+            ]
+        },
+        "settings_preload": {
+            "sql": [
+                [
+                    "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                    [
+                        "Shop L",
+                        "shop l",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "settings_set": {
+            "sql": [
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "TELE 1",
+                        "botcake",
+                        "page_id",
+                        true
+                    ]
+                ],
+                [
+                    "update \"page_settings\" set \"active\" = ?, \"replaced_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+                    [
+                        false,
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        1
+                    ]
+                ],
+                [
+                    "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+                    [
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "TELE 1",
+                        "botcake",
+                        "page_id",
+                        "222",
+                        false,
+                        true,
+                        1,
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [
+                "page-settings:gen:a7add89488c0c0014918b291b877652ea57fdb92"
+            ]
+        },
+        "settings_cell": {
+            "sql": [
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "TELE 1",
+                        "chatbot",
+                        "note",
+                        true
+                    ]
+                ],
+                [
+                    "select exists(select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? and \"is_secret\" = ?) as \"exists\"",
+                    [
+                        "chatbot",
+                        "note",
+                        true,
+                        true
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "TELE 1",
+                        "chatbot",
+                        "note",
+                        true
+                    ]
+                ],
+                [
+                    "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+                    [
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "TELE 1",
+                        "chatbot",
+                        "note",
+                        "v",
+                        false,
+                        true,
+                        1,
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"name\", \"id\" from \"users\" where \"id\" in (?)",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "page-settings.cell",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [
+                "356a192b7913b04c54574d18c28d46e6395428ab",
+                "356a192b7913b04c54574d18c28d46e6395428ab:timer"
+            ]
+        },
+        "ensure_page": {
+            "sql": [],
+            "cache": []
+        }
+    },
+    "rows": {
+        "action_save": {
+            "sql": [
+                [
+                    "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "select \"comment\" from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "update \"page_day_actions\" set \"comment\" = ?, \"updated_by\" = ?, \"updated_at\" = ? where \"page_key\" = ? and \"ts_date\" = ?",
+                    [
+                        "note",
+                        2,
+                        "2026-12-01 12:00:00",
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_action_logs\" (\"page_key\", \"ts_date\", \"old_comment\", \"new_comment\", \"edited_by\", \"edited_by_name\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "old",
+                        "note",
+                        2,
+                        "One CEO r",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
+                    [
+                        "2026-12-01 12:00:00",
+                        "owner/private/action",
+                        2
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "owner.private.action.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [
+                "staff_last_seen:2"
+            ]
+        },
+        "action_new": {
+            "sql": [
+                [
+                    "select \"comment\" from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "shop l",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_actions\" (\"page_key\", \"ts_date\", \"comment\", \"created_by\", \"updated_by\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "shop l",
+                        "2026-12-01",
+                        "new",
+                        2,
+                        2,
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_action_logs\" (\"page_key\", \"ts_date\", \"old_comment\", \"new_comment\", \"edited_by\", \"edited_by_name\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "shop l",
+                        "2026-12-01",
+                        null,
+                        "new",
+                        2,
+                        "One CEO r",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "owner.private.action.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "action_clear": {
+            "sql": [
+                [
+                    "select \"comment\" from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "shop l",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "delete from \"page_day_actions\" where \"page_key\" = ? and \"ts_date\" = ?",
+                    [
+                        "shop l",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_action_logs\" (\"page_key\", \"ts_date\", \"old_comment\", \"new_comment\", \"edited_by\", \"edited_by_name\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "shop l",
+                        "2026-12-01",
+                        "new",
+                        null,
+                        2,
+                        "One CEO r",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "owner.private.action.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "action_logs": {
+            "sql": [
+                [
+                    "select \"old_comment\", \"new_comment\", \"edited_by_name\", \"edited_at\" from \"page_day_action_logs\" where \"page_key\" = ? and \"ts_date\" = ? order by \"id\" desc limit 50",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_save": {
+            "sql": [
+                [
+                    "select \"action\", \"reason\", \"source\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_claude_actions\" (\"page_key\", \"ts_date\", \"action\", \"reason\", \"source\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "act",
+                        "why",
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_claude_action_logs\" (\"page_key\", \"ts_date\", \"old_action\", \"new_action\", \"old_reason\", \"new_reason\", \"source\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        null,
+                        "act",
+                        null,
+                        "why",
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_update": {
+            "sql": [
+                [
+                    "select \"action\", \"reason\", \"source\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "update \"page_day_claude_actions\" set \"action\" = ?, \"reason\" = ?, \"source\" = ?, \"updated_at\" = ? where \"page_key\" = ? and \"ts_date\" = ?",
+                    [
+                        "act 2",
+                        "why",
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_claude_action_logs\" (\"page_key\", \"ts_date\", \"old_action\", \"new_action\", \"old_reason\", \"new_reason\", \"source\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "act",
+                        "act 2",
+                        "why",
+                        "why",
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_for_date": {
+            "sql": [
+                [
+                    "select \"page_key\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_claude_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_for_page": {
+            "sql": [
+                [
+                    "select \"ts_date\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                    [
+                        "tele 1",
+                        "2026-11-30",
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "claude_clear": {
+            "sql": [
+                [
+                    "select \"action\", \"reason\", \"source\" from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "delete from \"page_day_claude_actions\" where \"page_key\" = ? and \"ts_date\" = ?",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_claude_action_logs\" (\"page_key\", \"ts_date\", \"old_action\", \"new_action\", \"old_reason\", \"new_reason\", \"source\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "act 2",
+                        null,
+                        "why",
+                        null,
+                        "test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "ceo_save": {
+            "sql": [
+                [
+                    "select \"action\", \"reason\", \"source\" from \"page_day_ceo_actions\" where \"page_key\" = ? and \"ts_date\" = ? limit 1",
+                    [
+                        "tele 1",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_ceo_actions\" (\"page_key\", \"ts_date\", \"action\", \"reason\", \"source\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        "ceo act",
+                        "ceo why",
+                        "ceo",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "insert into \"page_day_ceo_action_logs\" (\"page_key\", \"ts_date\", \"old_action\", \"new_action\", \"old_reason\", \"new_reason\", \"source\", \"edited_at\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "tele 1",
+                        "2026-12-01",
+                        null,
+                        "ceo act",
+                        null,
+                        "ceo why",
+                        "ceo",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "ceo_for_date": {
+            "sql": [
+                [
+                    "select \"page_key\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_ceo_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "item_summary": {
+            "sql": [
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_vat_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "shipping_fee_per_order",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "shipping_fee_per_order_m",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_label\", \"page_key\", \"primary_item\", \"primary_item_key\", \"primary_orders\", \"total_orders_all\", \"primary_mode_cod\", \"second_item\", \"second_orders\", \"is_tie\" from \"daily_page_primary_item\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"supply_excluded_pages\"",
+                    []
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"id\", \"PAGE\", \"SENDER_NAME\" from \"page_sender_mappings\" order by \"id\" asc",
+                    []
+                ],
+                [
+                    "select \n                DATE(mo.ts_date) AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,''))) AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,'')) AS item_raw,\n                COUNT(*) AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders,\n                MAX(CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS max_cod,\n                MIN(CASE WHEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) > 0 THEN CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)) ELSE NULL END) AS min_cod\n             from \"macro_output\" as \"mo\" where (\"mo\".\"ts_date\" >= ? and \"mo\".\"ts_date\" < ? and DATE(mo.ts_date) BETWEEN ? AND ?) and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                    [
+                        "2026-12-01",
+                        "2026-12-02",
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS page_key,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS adspent\n             from \"ads_manager_reports\" where (\"day\" >= ? and \"day\" < ? and DATE(day) BETWEEN ? AND ?) group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                    [
+                        "2026-12-01",
+                        "2026-12-02",
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "rts_projection_rates"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select distinct \"mo\".\"waybill\" from \"macro_output\" as \"mo\" inner join \"macro_output\" as \"m2\" on \"m2\".\"waybill\" = \"mo\".\"waybill\" where \"mo\".\"ts_date\" between ? and ? and \"mo\".\"waybill\" is not null and \"mo\".\"waybill\" != ? and \"m2\".\"ts_date\" != ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        "",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"mo\".\"id\", \"mo\".\"ts_date\", \"mo\".\"COD\", \"mo\".\"waybill\", \"mo\".\"PAGE\", \"mo\".\"ITEM_NAME\", \"j\".\"status\", \"j\".\"submission_time\" from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"j\" on \"j\".\"waybill_number\" = \"mo\".\"waybill\" where \"mo\".\"ts_date\" between ? and ? and \"mo\".\"waybill\" is not null and \"mo\".\"waybill\" != ? order by \"mo\".\"id\" asc",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        ""
+                    ]
+                ],
+                [
+                    "select \n                j.d                                     AS d,\n                LOWER(TRIM(COALESCE(psm.`PAGE`,'')))    AS page_key,\n                j.item_key                              AS item_key,\n                j.cod_val                               AS cod_val,\n                SUM(j.total)       AS total,\n                SUM(j.rts_cnt)     AS rts_cnt,\n                SUM(j.del_cnt)     AS del_cnt,\n                SUM(j.transit_cnt) AS transit_cnt\n             from (select \n                DATE(fj.submission_time)                AS d,\n                fj.sender_norm                                 AS sender_key,\n                LOWER(TRIM(COALESCE(fj.item_name,'')))  AS item_key,\n                ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))                     AS cod_val,\n                COUNT(*) AS total,\n                SUM(CASE\n                    WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1\n                    WHEN TRIM(COALESCE(fj.rts_reason,'')) <> ''\n                         AND LOWER(fj.status) NOT LIKE '%delivered%'\n                         AND LOWER(fj.status) NOT LIKE '%returned%' THEN 1\n                    ELSE 0 END) AS rts_cnt,\n                SUM(CASE WHEN LOWER(fj.status) LIKE '%delivered%' THEN 1 ELSE 0 END) AS del_cnt,\n                SUM(CASE WHEN LOWER(fj.status) LIKE '%transit%'   THEN 1 ELSE 0 END) AS transit_cnt\n             from \"from_jnts\" as \"fj\" where \"fj\".\"submission_time\" >= ? and \"fj\".\"submission_time\" < ? and TRIM(COALESCE(fj.sender,'')) != '' and TRIM(COALESCE(fj.item_name,'')) != '' and \"fj\".\"status\" is not null group by DATE(fj.submission_time), fj.sender_norm, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))) as \"j\" inner join \"page_sender_mappings\" as \"psm\" on \"j\".\"sender_key\" = LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,''))) where TRIM(COALESCE(psm.`PAGE`,'')) != '' group by j.d, LOWER(TRIM(COALESCE(psm.`PAGE`,''))), j.item_key, j.cod_val",
+                    [
+                        "2026-10-02",
+                        "2026-11-02"
+                    ]
+                ],
+                [
+                    "select \n                j.d                                     AS d,\n                LOWER(TRIM(COALESCE(psm.`PAGE`,'')))    AS page_key,\n                j.item_key                              AS item_key,\n                j.cod_val                               AS cod_val,\n                SUM(j.total)       AS total,\n                SUM(j.rts_cnt)     AS rts_cnt,\n                SUM(j.del_cnt)     AS del_cnt,\n                SUM(j.transit_cnt) AS transit_cnt\n             from (select \n                DATE(fj.submission_time)                AS d,\n                fj.sender_norm                                 AS sender_key,\n                LOWER(TRIM(COALESCE(fj.item_name,'')))  AS item_key,\n                ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))                     AS cod_val,\n                COUNT(*) AS total,\n                SUM(CASE\n                    WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1\n                    WHEN TRIM(COALESCE(fj.rts_reason,'')) <> ''\n                         AND LOWER(fj.status) NOT LIKE '%delivered%'\n                         AND LOWER(fj.status) NOT LIKE '%returned%' THEN 1\n                    ELSE 0 END) AS rts_cnt,\n                SUM(CASE WHEN LOWER(fj.status) LIKE '%delivered%' THEN 1 ELSE 0 END) AS del_cnt,\n                SUM(CASE WHEN LOWER(fj.status) LIKE '%transit%'   THEN 1 ELSE 0 END) AS transit_cnt\n             from \"from_jnts\" as \"fj\" where \"fj\".\"submission_time\" >= ? and \"fj\".\"submission_time\" < ? and TRIM(COALESCE(fj.sender,'')) != '' and TRIM(COALESCE(fj.item_name,'')) != '' and \"fj\".\"status\" is not null group by DATE(fj.submission_time), fj.sender_norm, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND(CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2)))) as \"j\" inner join \"page_sender_mappings\" as \"psm\" on \"j\".\"sender_key\" = LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,''))) where TRIM(COALESCE(psm.`PAGE`,'')) != '' group by j.d, LOWER(TRIM(COALESCE(psm.`PAGE`,''))), j.item_key, j.cod_val",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"l\".\"id\", \"l\".\"page_name\", \"l\".\"item_name\", \"l\".\"effective_date\", \"l\".\"old_rts_pct\", \"l\".\"new_rts_pct\", \"l\".\"user_email\", \"l\".\"created_at\", COALESCE(ep.name, u.name) AS user_name from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"l\".\"effective_date\" <= ? and \"l\".\"new_rts_pct\" is not null order by \"l\".\"effective_date\" asc, \"l\".\"id\" asc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"l\".\"page_name\", \"l\".\"item_name\", \"l\".\"old_rts_pct\", \"l\".\"new_rts_pct\", \"l\".\"user_email\", \"l\".\"created_at\", COALESCE(ep.name, u.name) AS user_name from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"l\".\"new_rts_pct\" is not null order by \"l\".\"id\" desc",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and \"active\" = ? order by \"id\" asc",
+                    [
+                        "analyst",
+                        true
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and \"key\" like ? and \"created_at\" >= ? order by \"id\" asc",
+                    [
+                        "analyst",
+                        "rts_day:%",
+                        "2026-11-25 00:00:00"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"primary_item_key\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"page_key\" = ? and \"ts_date\" between ? and ?",
+                    [
+                        "shop l",
+                        "2025-10-27",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"date\", \"unit_cost\" from \"cogs_ceo\" where \"date\" <= ? order by \"date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\", \"effective_date\", \"comment\", \"item_value_comment\", \"promo\", \"mode_cod_int\", \"rts_basis\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"host_scope\" = ? order by \"setting_key\" asc, \"effective_date\" desc",
+                    [
+                        "likha"
+                    ]
+                ],
+                [
+                    "select \"page_key\", \"comment\", \"updated_by\", \"updated_at\" from \"page_day_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"name\", \"id\" from \"users\" where \"id\" in (?)",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "select \"page_key\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_claude_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_key\", \"action\", \"reason\", \"source\", \"updated_at\" from \"page_day_ceo_actions\" where \"ts_date\" = ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select max(\"snapshot_date\") as aggregate from \"item_hold_snapshots\" where \"snapshot_date\" <= ?",
+                    [
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": [
+                "owner_private:day:v1:ads:2026-12-01",
+                "owner_private:day:v1:jnt:2026-10-02",
+                "owner_private:day:v1:jnt:2026-10-03",
+                "owner_private:day:v1:jnt:2026-10-04",
+                "owner_private:day:v1:jnt:2026-10-05",
+                "owner_private:day:v1:jnt:2026-10-06",
+                "owner_private:day:v1:jnt:2026-10-07",
+                "owner_private:day:v1:jnt:2026-10-08",
+                "owner_private:day:v1:jnt:2026-10-09",
+                "owner_private:day:v1:jnt:2026-10-10",
+                "owner_private:day:v1:jnt:2026-10-11",
+                "owner_private:day:v1:jnt:2026-10-12",
+                "owner_private:day:v1:jnt:2026-10-13",
+                "owner_private:day:v1:jnt:2026-10-14",
+                "owner_private:day:v1:jnt:2026-10-15",
+                "owner_private:day:v1:jnt:2026-10-16",
+                "owner_private:day:v1:jnt:2026-10-17",
+                "owner_private:day:v1:jnt:2026-10-18",
+                "owner_private:day:v1:jnt:2026-10-19",
+                "owner_private:day:v1:jnt:2026-10-20",
+                "owner_private:day:v1:jnt:2026-10-21",
+                "owner_private:day:v1:jnt:2026-10-22",
+                "owner_private:day:v1:jnt:2026-10-23",
+                "owner_private:day:v1:jnt:2026-10-24",
+                "owner_private:day:v1:jnt:2026-10-25",
+                "owner_private:day:v1:jnt:2026-10-26",
+                "owner_private:day:v1:jnt:2026-10-27",
+                "owner_private:day:v1:jnt:2026-10-28",
+                "owner_private:day:v1:jnt:2026-10-29",
+                "owner_private:day:v1:jnt:2026-10-30",
+                "owner_private:day:v1:jnt:2026-10-31",
+                "owner_private:day:v1:jnt:2026-11-01",
+                "owner_private:day:v1:jnt:2026-11-02",
+                "owner_private:day:v1:jnt:2026-11-03",
+                "owner_private:day:v1:jnt:2026-11-04",
+                "owner_private:day:v1:jnt:2026-11-05",
+                "owner_private:day:v1:jnt:2026-11-06",
+                "owner_private:day:v1:jnt:2026-11-07",
+                "owner_private:day:v1:jnt:2026-11-08",
+                "owner_private:day:v1:jnt:2026-11-09",
+                "owner_private:day:v1:jnt:2026-11-10",
+                "owner_private:day:v1:jnt:2026-11-11",
+                "owner_private:day:v1:jnt:2026-11-12",
+                "owner_private:day:v1:jnt:2026-11-13",
+                "owner_private:day:v1:jnt:2026-11-14",
+                "owner_private:day:v1:jnt:2026-11-15",
+                "owner_private:day:v1:jnt:2026-11-16",
+                "owner_private:day:v1:jnt:2026-11-17",
+                "owner_private:day:v1:jnt:2026-11-18",
+                "owner_private:day:v1:jnt:2026-11-19",
+                "owner_private:day:v1:jnt:2026-11-20",
+                "owner_private:day:v1:jnt:2026-11-21",
+                "owner_private:day:v1:jnt:2026-11-22",
+                "owner_private:day:v1:jnt:2026-11-23",
+                "owner_private:day:v1:jnt:2026-11-24",
+                "owner_private:day:v1:jnt:2026-11-25",
+                "owner_private:day:v1:jnt:2026-11-26",
+                "owner_private:day:v1:jnt:2026-11-27",
+                "owner_private:day:v1:jnt:2026-11-28",
+                "owner_private:day:v1:jnt:2026-11-29",
+                "owner_private:day:v1:jnt:2026-11-30",
+                "owner_private:day:v1:orders:2026-12-01",
+                "owner_private:day:v1:projection:2026-12-01",
+                "owner_private:days:wanted"
+            ]
+        },
+        "breakdown": {
+            "sql": [
+                [
+                    "select \"page_label\" from \"daily_page_primary_item\" where \"page_key\" = ? order by \"ts_date\" desc limit 1",
+                    [
+                        "tele 1"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "breakdown_cols"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "breakdown_col_format"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "owner_breakeven_target_pct"
+                    ]
+                ],
+                [
+                    "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                    [
+                        "pending",
+                        2
+                    ]
+                ],
+                [
+                    "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                    [
+                        "in_progress",
+                        2
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp_snapshot": {
+            "sql": [
+                [
+                    "select \"day\", \"page_name\", \"amount_spent_php\", \"messaging_conversations_started\", \"impressions\" from \"ads_manager_reports\" where \"day\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"TIMESTAMP\", \"PAGE\", \"ITEM_NAME\", \"COD\", \"STATUS\" from \"macro_output\"",
+                    []
+                ],
+                [
+                    "select * from \"cpp_snapshots\" where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?) limit 1",
+                    [
+                        "2026-12-01",
+                        "10AM",
+                        "Shop L"
+                    ]
+                ],
+                [
+                    "insert into \"cpp_snapshots\" (\"snapshot_date\", \"snapshot_bucket\", \"page_name\", \"snapshot_at\", \"page_key\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"saved_by_user_id\", \"saved_by_user_email\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-01",
+                        "10AM",
+                        "Shop L",
+                        "2026-12-01 12:00:00",
+                        "shopl",
+                        "Item L",
+                        50,
+                        2,
+                        2,
+                        25,
+                        null,
+                        null,
+                        0,
+                        2,
+                        "one.m.r@example.test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select * from \"cpp_snapshots\" where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?) limit 1",
+                    [
+                        "2026-12-01",
+                        "10AM",
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "update \"cpp_snapshots\" set \"snapshot_at\" = ?, \"page_key\" = ?, \"item_names\" = ?, \"amount_spent\" = ?, \"orders\" = ?, \"proceed_orders\" = ?, \"cpp\" = ?, \"cpi\" = ?, \"cpm\" = ?, \"tcpr_pct\" = ?, \"saved_by_user_id\" = ?, \"saved_by_user_email\" = ?, \"updated_at\" = ? where (\"snapshot_date\" = ? and \"snapshot_bucket\" = ? and \"page_name\" = ?)",
+                    [
+                        "2026-12-01 12:00:00",
+                        "tele1",
+                        "Item T",
+                        0,
+                        2,
+                        2,
+                        0,
+                        null,
+                        null,
+                        0,
+                        2,
+                        "one.m.r@example.test",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01",
+                        "10AM",
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "ads_manager.cpp.snapshot",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp_timeline": {
+            "sql": [
+                [
+                    "select \n                snapshot_date,\n                snapshot_bucket,\n                COALESCE(SUM(amount_spent), 0)   AS total_spent,\n                COALESCE(SUM(orders),       0)   AS total_orders,\n                MAX(snapshot_at)                  AS latest_at\n             from \"cpp_snapshots\" where \"snapshot_date\" between ? and ? and \"snapshot_bucket\" in (?, ?, ?, ?) and \"amount_spent\" > ? group by \"snapshot_date\", \"snapshot_bucket\"",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        "10AM",
+                        "3PM",
+                        "7PM",
+                        "11:59PM",
+                        0
+                    ]
+                ],
+                [
+                    "select DATE(day) AS d, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where DATE(day) between ? and ? group by DATE(day)",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp_detail": {
+            "sql": [
+                [
+                    "select \"page_name\", \"item_names\", \"amount_spent\", \"orders\", \"proceed_orders\", \"cpp\", \"cpi\", \"cpm\", \"tcpr_pct\", \"snapshot_at\", \"saved_by_user_email\" from \"cpp_snapshots\" where \"snapshot_date\" = ? and \"snapshot_bucket\" = ? order by \"page_name\" asc",
+                    [
+                        "2026-12-01",
+                        "10AM"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp_hourly": {
+            "sql": [
+                [
+                    "select \"snapshot_date\", \"snapshot_bucket\", \"page_name\", \"page_key\", \"amount_spent\", \"cpi\", \"cpm\", \"snapshot_at\" from \"cpp_snapshots\" where \"snapshot_date\" between ? and ? and \"snapshot_bucket\" in (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        "H00",
+                        "H01",
+                        "H02",
+                        "H03",
+                        "H04",
+                        "H05",
+                        "H06",
+                        "H07",
+                        "H08",
+                        "H09",
+                        "H10",
+                        "H11",
+                        "H12",
+                        "H13",
+                        "H14",
+                        "H15",
+                        "H16",
+                        "H17",
+                        "H18",
+                        "H19",
+                        "H20",
+                        "H21",
+                        "H22",
+                        "H23"
+                    ]
+                ],
+                [
+                    "select day, page_name, SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent from \"ads_manager_reports\" where \"day\" between ? and ? group by \"day\", \"page_name\" having SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) > 0",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"PAGE\" as \"pg\", \"TIMESTAMP\" as \"ts\", \"ts_date\" from \"macro_output\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "excluded_index": {
+            "sql": [
+                [
+                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? order by \"key\" asc",
+                    [
+                        "supply.access.user.%"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ?",
+                    [
+                        "access.mode"
+                    ]
+                ],
+                [
+                    "select \"l\".\"id\", \"l\".\"label\", \"l\".\"route_url\", \"l\".\"active_pattern\", \"v\".\"role\" from \"nav_links\" as \"l\" left join \"nav_link_role_visibility\" as \"v\" on \"v\".\"nav_link_id\" = \"l\".\"id\" and \"v\".\"is_visible\" = ? where \"l\".\"is_active\" = ? order by \"l\".\"id\" asc",
+                    [
+                        true,
+                        true
+                    ]
+                ],
+                [
+                    "select * from \"supply_excluded_pages\" order by \"page_name\" asc",
+                    []
+                ],
+                [
+                    "select TRIM(COALESCE(`PAGE`,'')) as page_name from \"macro_output\" where \"ts_date\" >= ? group by TRIM(COALESCE(`PAGE`,'')) order by \"page_name\" asc",
+                    [
+                        "2026-08-03"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ],
+                [
+                    "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+                    [
+                        2,
+                        true,
+                        "ai",
+                        "2026-12-02",
+                        "2026-12-02"
+                    ]
+                ],
+                [
+                    "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+                    [
+                        "approval",
+                        "approval",
+                        false,
+                        "approval",
+                        true,
+                        "approval",
+                        true,
+                        2,
+                        "2026-12-01",
+                        "2026-12-02"
+                    ]
+                ],
+                [
+                    "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))",
+                    [
+                        2,
+                        "inactive",
+                        "resigned",
+                        "terminated"
+                    ]
+                ],
+                [
+                    "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+                    [
+                        1,
+                        true,
+                        "ai",
+                        "2026-12-02",
+                        "2026-12-02"
+                    ]
+                ]
+            ],
+            "cache": [
+                "access_rule:state:v1",
+                "checklist_badge:2",
+                "storage_warning_disk"
+            ]
+        },
+        "excluded_store": {
+            "sql": [
+                [
+                    "select * from \"supply_excluded_pages\" where (\"page_name\" = ?) limit 1",
+                    [
+                        "Shop L"
+                    ]
+                ],
+                [
+                    "insert into \"supply_excluded_pages\" (\"page_name\", \"reason\", \"updated_at\", \"created_at\") values (?, ?, ?, ?)",
+                    [
+                        "Shop L",
+                        "x",
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "jnt.supply.excluded.store",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "excluded_destroy": {
+            "sql": [
+                [
+                    "select * from \"supply_excluded_pages\" where \"supply_excluded_pages\".\"id\" = ? limit 1",
+                    [
+                        3
+                    ]
+                ],
+                [
+                    "delete from \"supply_excluded_pages\" where \"id\" = ?",
+                    [
+                        3
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "jnt.supply.excluded.destroy",
+                        "DELETE",
+                        200,
+                        "3",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "jnt_supply": {
+            "sql": [
+                [
+                    "select * from \"item_class_rules\" where \"is_active\" = ? order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true
+                    ]
+                ],
+                [
+                    "select * from \"supply_settings\"",
+                    []
+                ],
+                [
+                    "select * from \"supply_settings\" order by \"group\" asc, \"sort_order\" asc",
+                    []
+                ],
+                [
+                    "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? group by mo.`ITEM_NAME`",
+                    [
+                        "2026-11-01"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as order_count from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select item_name, MAX(rts_pct) as max_rts from \"page_item_settings\" group by \"item_name\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MAX(ts_date) as last_date from \"macro_output\" group by `ITEM_NAME`",
+                    []
+                ],
+                [
+                    "select * from \"supply_item_settings\"",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date from \"macro_output\" group by `ITEM_NAME`",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-18",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-04",
+                        "2026-11-17"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, ts_date, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`, ts_date",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"supply_excluded_pages\"",
+                    []
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where DATE(mo.ts_date) BETWEEN ? AND ? and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"item_name\" asc, \"date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"page_name\" asc, \"item_name\" asc, \"effective_date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_vat_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "shipping_fee_per_order",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "supply_dlo_color_rules"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "flows_index": {
+            "sql": [
+                [
+                    "select distinct \"page_name\" from \"conversation_trackers\" where \"page_name\" is not null order by \"page_name\" asc",
+                    []
+                ],
+                [
+                    "select \"response_tracker\" from \"conversation_trackers\" where \"page_name\" = ? and \"response_tracker\" is not null and \"response_tracker\" <> ? order by \"id\" asc limit 500 offset 0",
+                    [
+                        "TELE 1",
+                        ""
+                    ]
+                ],
+                [
+                    "select * from \"conversation_flow_contents\" where \"page_name\" = ?",
+                    [
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "flows_save": {
+            "sql": [
+                [
+                    "select * from \"conversation_flow_contents\" where (\"page_name\" = ? and \"flow_name\" = ?) limit 1",
+                    [
+                        "TELE 1",
+                        "Flow A"
+                    ]
+                ],
+                [
+                    "update \"conversation_flow_contents\" set \"bubbles\" = ?, \"updated_at\" = ? where \"id\" = ?",
+                    [
+                        "[{\"type\":\"text\",\"text\":\"Hi\"}]",
+                        "2026-12-01 12:00:00",
+                        2
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "conversation.tracker.flows.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "pancake_index": {
+            "sql": [
+                [
+                    "select count(*) as aggregate from \"pancake_conversations\"",
+                    []
+                ],
+                [
+                    "select distinct \"pancake_page_name\" from \"pancake_id\" where \"pancake_page_name\" is not null and \"pancake_page_name\" != ? order by \"pancake_page_name\" asc",
+                    [
+                        ""
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "pancake_chat": {
+            "sql": [
+                [
+                    "select \"pancake_page_id\" from \"pancake_id\" where LOWER(TRIM(pancake_page_name)) = ? limit 1",
+                    [
+                        "shop l"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "settings_get": {
+            "sql": [
+                [
+                    "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                    [
+                        "TELE 1",
+                        "tele 1",
+                        true
+                    ]
+                ]
+            ],
+            "cache": [
+                "page-settings:v3:a7add89488c0c0014918b291b877652ea57fdb92"
+            ]
+        },
+        "settings_preload": {
+            "sql": [
+                [
+                    "select * from (select \"id\", \"provider\", \"key\", \"value\", \"is_secret\", \"page_name\" from \"page_settings\" where \"page_name\" in (?, ?) and \"active\" = ?) union all select * from (select null as \"id\", null as \"provider\", null as \"key\", null as \"value\", null as \"is_secret\", \"page_name\" from \"page_settings\" group by \"page_name\")",
+                    [
+                        "Shop L",
+                        "shop l",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "settings_set": {
+            "sql": [
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "TELE 1",
+                        "botcake",
+                        "page_id",
+                        true
+                    ]
+                ],
+                [
+                    "update \"page_settings\" set \"active\" = ?, \"replaced_at\" = ?, \"updated_at\" = ? where \"id\" = ?",
+                    [
+                        false,
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00",
+                        6
+                    ]
+                ],
+                [
+                    "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+                    [
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+                    [
+                        5
+                    ]
+                ],
+                [
+                    "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "TELE 1",
+                        "botcake",
+                        "page_id",
+                        "222",
+                        false,
+                        true,
+                        2,
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [
+                "page-settings:gen:a7add89488c0c0014918b291b877652ea57fdb92"
+            ]
+        },
+        "settings_cell": {
+            "sql": [
+                [
+                    "select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" asc",
+                    [
+                        "site",
+                        "company",
+                        true
+                    ]
+                ],
+                [
+                    "select distinct \"page_name\" from \"page_settings\"",
+                    []
+                ],
+                [
+                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ?",
+                    [
+                        "company.user.%"
+                    ]
+                ],
+                [
+                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                    [
+                        "company.%",
+                        "company.user.%"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "TELE 1",
+                        "chatbot",
+                        "note",
+                        true
+                    ]
+                ],
+                [
+                    "select exists(select * from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"active\" = ? and \"is_secret\" = ?) as \"exists\"",
+                    [
+                        "chatbot",
+                        "note",
+                        true,
+                        true
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "TELE 1",
+                        "chatbot",
+                        "note",
+                        true
+                    ]
+                ],
+                [
+                    "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+                    [
+                        "TELE 1"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+                    [
+                        5
+                    ]
+                ],
+                [
+                    "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "TELE 1",
+                        "chatbot",
+                        "note",
+                        "v",
+                        false,
+                        true,
+                        2,
+                        "2026-12-01 12:00:00",
+                        "2026-12-01 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"name\", \"id\" from \"users\" where \"id\" in (?)",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "page-settings.cell",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-01 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [
+                "company:pages:v1",
+                "company:rows:v1",
+                "da4b9237bacccdf19c0760cab7aec4a8359010b0",
+                "da4b9237bacccdf19c0760cab7aec4a8359010b0:timer"
+            ]
+        },
+        "ensure_page": {
+            "sql": [],
+            "cache": []
+        }
+    }
+}
