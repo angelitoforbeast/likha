@@ -26,7 +26,9 @@ use Illuminate\Support\Facades\Schema;
  * With more than one company on the server (!Company::single()) the NULL rows of a page whose company row names another
  * company (Company::tagOf) are tagged with that company, as spec 368l did for page_item_settings: every company keeps
  * the rows it read by page name before. One company: no row is read or written. The tag runs even when the columns are
- * there and only writes NULL rows, so a run that stopped part way is finished by the next `migrate`.
+ * there and only writes NULL rows, so a run that stopped part way is finished by the next `migrate`, except on a shared
+ * channel name (Company::sharedChannel): there a NULL row written after the column came is the server's company's own,
+ * so those names are tagged only in the run that adds the column.
  *
  * down() refuses while any row carries a company (dropping the column would give it to the server's company).
  */
@@ -48,10 +50,12 @@ return new class extends Migration
 
     public function up(): void
     {
+        $added = [];
         foreach (self::TABLES as $table => [, $unique]) {
             if (!Schema::hasTable($table)) continue;
-            $this->shortLockWait(function () use ($table, $unique) {
+            $this->shortLockWait(function () use ($table, $unique, &$added) {
                 if (!Schema::hasColumn($table, 'host_scope')) {
+                    $added[$table] = true;
                     if ($this->mysql()) DB::statement($this->addHostScopeSql($table));
                     else Schema::table($table, fn (Blueprint $b) => $b->string('host_scope', 20)->nullable());
                 }
@@ -75,11 +79,14 @@ return new class extends Migration
             });
         }
         PageRows::forgetColumns();
-        $this->tagOtherCompanies();
+        $this->tagOtherCompanies($added);
     }
 
-    /** The NULL rows of another company's page get that company (see the class note). */
-    private function tagOtherCompanies(): void
+    /**
+     * The NULL rows of another company's page get that company (see the class note). $added: the tables whose column
+     * this run added (only there are a shared channel's rows tagged).
+     */
+    private function tagOtherCompanies(array $added): void
     {
         if (Company::single()) return;
         $default = Company::default();
@@ -89,6 +96,7 @@ return new class extends Migration
             foreach (DB::table($table)->whereNull('host_scope')->distinct()->pluck($page) as $name) {
                 $co = Company::tagOf((string) $name);
                 if ($co === null || $co === $default) continue;
+                if (!isset($added[$table]) && Company::sharedChannel((string) $name)) continue;
                 $byCompany[$co][] = (string) $name;
             }
             foreach ($byCompany as $co => $names) {
