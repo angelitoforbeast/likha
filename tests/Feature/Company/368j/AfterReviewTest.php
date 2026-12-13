@@ -178,8 +178,24 @@ class AfterReviewTest extends SliceCTestCase
 
     public function test_j4_a_failed_renewal_is_reported_as_a_warning(): void
     {
+        // An array cache whose writes of entries kept forever fail while $down is set.
+        $store = new class extends \Illuminate\Cache\ArrayStore {
+            public bool $down = false;
+
+            public function forever($key, $value)
+            {
+                if ($this->down) throw new \RuntimeException('cache down');
+
+                return parent::forever($key, $value);
+            }
+        };
+        Cache::extend('flaky', fn () => Cache::repository($store));
+        config(['cache.stores.flaky' => ['driver' => 'flaky']]);
+        Cache::setDefaultDriver('flaky');
+        Company::flush();
+
         $this->assertTrue(SummaryDays::touchAll(SummaryDays::PARTS));
-        Cache::partialMock()->shouldReceive('forever')->andThrow(new \RuntimeException('cache down'));
+        $store->down = true;
         $this->assertFalse(SummaryDays::touchAll(SummaryDays::PARTS));
 
         $this->assertSame(0, Artisan::call('company:deactivate', ['company' => 'incepxion']), 'the deactivation itself is done');
