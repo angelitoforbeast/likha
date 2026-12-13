@@ -51,6 +51,9 @@ class SummaryDays
     private const WANTED = 'owner_private:days:wanted';
     /** Spec 368j: set while the entries are kept for two or more companies (renewForCompanies()). */
     private const MANY = 'owner_private:days:many';
+    /** Spec 368j: held by the one load that renews for a change in the number of companies (followCompanies()). */
+    private const RENEWING = 'owner_private:days:renewing';
+    private const RENEWING_SECONDS = 60;
     // A failure of these leaves their columns empty instead of failing the page, as before spec 326.
     private const BEST_EFFORT = ['jnt', 'projection'];
 
@@ -110,20 +113,23 @@ class SummaryDays
      * entries are kept for (MANY: set with two or more companies, absent with one) is brought up to date. For a company
      * activated or deactivated, and when the server moves from one company to more or back (followCompanies()). False
      * when the cache could not be written.
+     *
+     * The mark is written first: when it cannot be written nothing is renewed (followCompanies() asks again, at most once
+     * per RENEWING_SECONDS), and once it is written a failed renewal is not retried on every load (logged; the commands
+     * print a warning).
      */
     public static function renewForCompanies(): bool
     {
-        if (!self::touchAll(self::PARTS)) return false;
         try {
             if (Company::single()) Cache::forget(self::MANY);
             else Cache::forever(self::MANY, 1);
-
-            return true;
         } catch (\Throwable $e) {
             Log::warning('owner_private days renewal mark failed: ' . $e->getMessage());
 
             return false;
         }
+
+        return self::touchAll(self::PARTS);
     }
 
     /**
@@ -135,13 +141,24 @@ class SummaryDays
     private static function followCompanies(): void
     {
         try {
-            if (!Company::single() === (bool) Cache::get(self::MANY)) return;
+            $many = !Company::single();
+            if ($many === (bool) Cache::get(self::MANY)) return;
+            // One load renews (loads at the same time after a deploy, a cache flush or an eviction of the mark do not each
+            // renew): the others go on with the generation they read.
+            if (!Cache::add(self::RENEWING, 1, self::RENEWING_SECONDS)) return;
         } catch (\Throwable $e) {
             Log::warning('owner_private days companies check failed: ' . $e->getMessage());
 
             return;
         }
-        self::renewForCompanies();
+        // Done: the next change of the number of companies renews at once. Failed: the hold stays for
+        // RENEWING_SECONDS, so a cache that cannot be written is not asked again on every load.
+        if (self::renewForCompanies()) {
+            try {
+                Cache::forget(self::RENEWING);
+            } catch (\Throwable) {
+            }
+        }
     }
 
     // ── What a range needs ───────────────────────────────────────────────
