@@ -72,7 +72,14 @@ class Copier
         return $stats;
     }
 
-    /** The first touch of a table: its watermark, its reserved top and the reservation on the target. */
+    /**
+     * The first touch of a table: its watermark, its reserved top and the reservation on the target.
+     *
+     * The reservation (ALTER TABLE ... AUTO_INCREMENT on MySQL) is DDL: MySQL commits the open transaction on it, so it
+     * runs on its own, before the transaction that saves the progress. A run stopped between the two finds no progress
+     * and does both again (the same or a higher top; the moved range is checked empty first), so the progress never says
+     * reserved when the target was not. A table with no source rows gets no reservation until its first row (reserve()).
+     */
     public function start(string $table): array
     {
         $p = $this->ctx->progress($table);
@@ -84,10 +91,11 @@ class Copier
         $top = Reservation::top($this->ctx, $table);
         $used = $this->ctx->target()->table($table)->whereBetween($pk, [$this->ctx->offset + 1, $top])->count();
         if ($used > 0) throw new RuntimeException("Refused: $table already has $used rows with ids in the moved range (" . ($this->ctx->offset + 1) . "..$top).");
+        $reserve = $pk === 'id' && $w > 0;
         $p = ['w' => $w, 'min' => $min, 'last' => $min > 0 ? $min - 1 : 0, 'top' => $top, 'rows' => 0, 'skipped' => 0, 'kept' => 0,
-            'started_at' => now()->toDateTimeString(), 'secs' => 0.0, 'done' => false];
-        $this->ctx->target()->transaction(function () use ($table, $pk, $top, $p) {
-            if ($pk === 'id') $this->writer->reserve($table, $top);
+            'started_at' => now()->toDateTimeString(), 'secs' => 0.0, 'done' => false, 'reserved' => $pk !== 'id' || $reserve];
+        if ($reserve) $this->writer->reserve($table, $top); // DDL: outside any transaction (Writer::reserve refuses inside one)
+        $this->ctx->target()->transaction(function () use ($table, $p, $top) {
             if ($table === 'macro_output') {
                 $this->writer->setting('company.' . $this->ctx->co . '.moved.macro_output', json_encode(['offset' => $this->ctx->offset, 'top' => $top]));
                 MovedOrders::flush();
@@ -96,6 +104,18 @@ class Copier
         });
 
         return $p;
+    }
+
+    /**
+     * The reservation of a table that had no source rows at its start, made before its first row is written (outside any
+     * transaction, like start()). Progress saved before this change has no 'reserved': it was reserved in start().
+     */
+    private function reserve(string $table, array &$p): void
+    {
+        if ($p['reserved'] ?? true) return;
+        $this->writer->reserve($table, (int) $p['top']);
+        $p['reserved'] = true;
+        $this->save($table, $p);
     }
 
     /** @return array{inserted: int, skipped: int, kept: int, seconds: float} */
@@ -110,6 +130,7 @@ class Copier
             $p['w'] = $upTo;
             $p['done'] = false;
         }
+        if ($p['w'] > $p['last']) $this->reserve($table, $p);
         $pk = Catalog::pk($table);
         $batch = max(1, (int) config('company_move.batch', 5000));
         $inserted = $skipped = $kept = 0;
@@ -163,7 +184,7 @@ class Copier
         $rule = Phases::RECENT[$table];
         $pk = Catalog::pk($table);
         $src = $this->ctx->source();
-        $this->start($table);
+        $started = $this->start($table);
         $from = null;
         $none = ['inserted' => 0, 'skipped' => 0, 'kept' => 0, 'seconds' => 0.0, 'from' => null];
         if (isset($rule['since'])) {
@@ -192,6 +213,7 @@ class Copier
         $window = isset($rule['scan']) ? 50000 : max(1, (int) config('company_move.batch', 5000));
         $inserted = $skipped = 0;
         if ($hi > 0) {
+            $this->reserve($table, $started);
             $read = fn (int $a, int $b) => $src->table($table)->whereBetween($pk, [$a, $b])->where($filter)->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
             Windows::walk($table, $pk, $lo, $hi, $window, $read, function (array $rows) use ($table, &$inserted, &$skipped) {
                 if ($rows === []) return;

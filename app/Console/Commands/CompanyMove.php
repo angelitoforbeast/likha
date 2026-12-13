@@ -101,7 +101,11 @@ class CompanyMove extends Command
             return self::FAILURE;
         }
 
-        $plan = (new Planner($ctx))->plan((int) $this->option('days'));
+        $scope = Phases::scope($ctx, $phase, $this->phaseTables($phase, $only));
+        $skipped = count(array_diff($this->phaseTables($phase, $only), $scope));
+        $this->line(sprintf('Checks: the per-table source scans cover the %d table(s) this run writes%s.', count($scope),
+            $skipped > 0 ? ", not the $skipped finished with nothing new" : ''));
+        $plan = (new Planner($ctx))->plan((int) $this->option('days'), $scope);
         if ($plan['blockers'] !== []) {
             $this->error('Refused; fix these first:');
             foreach ($plan['blockers'] as $b) $this->line('- ' . $b);
@@ -119,15 +123,11 @@ class CompanyMove extends Command
         $writer->setting($ctx->stopKey(), '0');
         $live = in_array($phase, ['history', 'resync'], true);
         $copier->live($live, (int) $this->option('max-rows-per-second'));
-        $tables = match ($phase) {
-            'setup' => Phases::setup(),
-            'recent' => Phases::recent(),
-            default => Phases::all(),
-        };
-        if ($only !== []) $tables = array_values(array_intersect($tables, $only));
+        $tables = $this->phaseTables($phase, $only);
         $cutoff = now()->subDays(max(1, (int) $this->option('days')))->toDateTimeString();
         $firstIds = [];
         $t0 = microtime(true);
+        $table = null;
         try {
             foreach ($tables as $table) {
                 $s = match ($phase) {
@@ -141,8 +141,10 @@ class CompanyMove extends Command
             $this->warn($e->getMessage());
 
             return self::SUCCESS;
-        } catch (\RuntimeException $e) {
-            $this->error($e->getMessage());
+        } catch (\Throwable $e) {
+            // the whole exception with its trace goes to laravel.log; the screen gets the table, the class and the message
+            \Illuminate\Support\Facades\Log::error('COMPANY_MOVE_FAILED', ['company' => $ctx->co, 'phase' => $phase, 'table' => $table, 'exception' => $e]);
+            $this->error(($table === null ? '' : "$table: ") . get_class($e) . ': ' . $e->getMessage());
 
             return self::FAILURE;
         }
@@ -159,6 +161,18 @@ class CompanyMove extends Command
         $this->info(sprintf('Phase %s done in %.1f s.', $phase, microtime(true) - $t0));
 
         return self::SUCCESS;
+    }
+
+    /** @return array<int, string> the tables a phase goes through, in copy order */
+    private function phaseTables(string $phase, array $only): array
+    {
+        $tables = match ($phase) {
+            'setup' => Phases::setup(),
+            'recent' => Phases::recent(),
+            default => Phases::all(),
+        };
+
+        return $only !== [] ? array_values(array_intersect($tables, $only)) : $tables;
     }
 
     private function plan(Context $ctx): int

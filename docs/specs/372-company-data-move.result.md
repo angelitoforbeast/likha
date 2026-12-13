@@ -572,3 +572,34 @@ throwaway box. So a rehearsal can run without the key file:
 Rehearsal run order: add `--hold-encrypted` to every `company:move` line (with `--target-is-copy`); skip step 1's key file.
 Tests: `HoldEncryptedTest` (3). Runs: `tests/Feature/CompanyMove` OK, 60 tests, 1,563 assertions; `tests/Feature/Company` 807
 of 809 pass, 1 skipped, 1 failure: the clock-dependent `Review2MinorsTest` (after 21:00), pinned on `feat/368i` (`a2377ca5`).
+
+### Rehearsal setup failure: the reservation ran inside a transaction (2026-12-13, on `ae83e966`)
+
+Setup stopped twice with `There is no active transaction` right after creating a table's progress. Cause:
+`Copier::start` ran the id reservation (`Writer::reserve`: on MySQL `ALTER TABLE … AUTO_INCREMENT`) inside the
+transaction that saves the progress. MySQL commits the open transaction on any DDL, so the progress was saved in
+autocommit and Laravel's own commit then threw (a `PDOException`, printed without the table or a trace).
+`ReservationDdlTest` reproduces it on SQLite by doing what MySQL does there (a reservation inside a transaction commits
+it): on `ae83e966` every phase stops with `roles: PDOException: There is no active transaction`.
+
+- **Fix**: the reservation runs on its own, before the transaction that saves the progress; `Writer::reserve` refuses
+  inside a transaction on every driver. A run stopped between the two finds no progress and does both again (the moved
+  range is checked empty first, the top is the same or higher), so the progress never says reserved when the target is
+  not. Progress written by the old code (the ALTER ran, then the progress) counts as reserved.
+- **Empty source table** (0 rows, e.g. `permissions`): no reservation; the progress says `reserved: false`, and the
+  reservation is made (outside a transaction) before its first row, in any phase.
+- **Other phases**: recent, history and resync reach the reservation only through `Copier::start` (now also the late
+  one before a first row); no other DDL runs during a phase (the `SET SESSION` lines are not DDL). Tested: setup,
+  recent, history and resync with the MySQL-like check, nothing inside a transaction.
+- **Errors**: a failed phase prints `<table>: <exception class>: <message>` and logs `COMPANY_MOVE_FAILED` with the
+  company, phase, table and the whole exception (trace) to laravel.log.
+- **Speed**: a phase still runs the plan's checks before its first write, but the per-table source scans (drop_empty
+  values, encrypted values, page ids) cover only the tables this run writes, and the left-out counts (notes only) are
+  not read. On setup and history, a table already copied to its end with no source row past its watermark is left out
+  (a retry does not scan it again); one with a new row is scanned. Printed as `Checks: the per-table source scans cover
+  the N table(s) this run writes, not the M finished with nothing new.` Global checks (settings, users' e-mails, page
+  names, ids and columns) always run. Reusing the saved `--plan` result instead is not safe: Likha keeps writing, and
+  some checks (drop_empty values, page names) have nothing behind them at write time.
+
+Tests: `ReservationDdlTest` (5). Runs (with `a2377ca5` picked in, the clock pin of `Review2MinorsTest`):
+`tests/Feature/CompanyMove` OK, 65 tests, 1,593 assertions; `tests/Feature/Company` OK, 809 tests, 1 skipped.

@@ -299,7 +299,7 @@ class Specials
      *
      * @return array{unmapped: array<string, array<int, string>>, stress: array<string, int>}
      */
-    public static function pageIdScan(Context $ctx): array
+    public static function pageIdScan(Context $ctx, ?array $tables = null): array
     {
         $src = $ctx->source();
         $known = $src->table('page_settings')->where('provider', 'botcake')->where('key', 'page_id')->pluck('value')
@@ -307,6 +307,7 @@ class Specials
         $out = $stress = [];
         foreach (Catalog::tables() as $table => [$strategy, , , $o]) {
             if ($strategy === 'skip' || empty($o['page_ids'])) continue;
+            if ($tables !== null && !in_array($table, $tables, true)) continue;
             foreach ($o['page_ids'] as $col) {
                 foreach (self::distinct($src, $table, $col, Catalog::pk($table) ?? 'id', null, true) as $v => $n) {
                     $v = trim((string) $v);

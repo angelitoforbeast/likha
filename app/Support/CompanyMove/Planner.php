@@ -15,10 +15,15 @@ class Planner
     }
 
     /**
+     * $scope (a phase run, CompanyMove::scope): only these tables get the per-table source scans (drop_empty values,
+     * encrypted values, page ids), and the left-out counts (notes only) are not read. --plan itself passes none: all.
+     *
+     * @param array<int, string>|null $scope
      * @return array{tables: array<int, array<string, mixed>>, blockers: array<int, string>, notes: array<int, string>, token: string}
      */
-    public function plan(int $days = 60): array
+    public function plan(int $days = 60, ?array $scope = null): array
     {
+        $in = fn (string $table) => $scope === null || in_array($table, $scope, true);
         $ctx = $this->ctx;
         $blockers = $notes = [];
         if ($ctx->sameDatabase()) $blockers[] = 'source and target are the same database';
@@ -37,7 +42,7 @@ class Planner
             $drop = array_values(array_intersect($missing, Catalog::get($table)[3]['drop_empty'] ?? []));
             $missing = array_diff($missing, $drop);
             if ($missing !== []) $blockers[] = "$table: the target has no column " . implode(', ', $missing) . ' (migrate the target first)';
-            if ($drop !== []) {
+            if ($drop !== [] && $in($table)) {
                 $n = $this->nonNull($table, $drop);
                 if ($n > 0) $blockers[] = "$table: $n source row(s) have a value in " . implode(', ', $drop) . ', which the target does not have and no code reads (decide: drop the values or add the columns)';
                 else $notes[] = "$table: " . implode(', ', $drop) . ' are only in the source and empty there: left out';
@@ -88,6 +93,7 @@ class Planner
             if ($strategy !== 'skip') foreach ($o['enc'] ?? [] as $col) $columns[] = [$table, $col];
         }
         foreach ($columns as [$table, $col]) {
+            if (!$in($table)) continue;
             [$encrypted, $bad] = $this->encryptedCounts($table, $col, $keyProblem === null);
             if ($encrypted === 0) continue;
             if ($keyProblem !== null && $ctx->holdEncrypted) {
@@ -110,7 +116,7 @@ class Planner
         foreach (array_chunk($emails, 500) as $chunk) {
             foreach ($ctx->own('users')->whereIn('email', $chunk)->pluck('email') as $e) $blockers[] = "users: $e is on both servers (rename it on one side first)";
         }
-        $ids = Specials::pageIdScan($ctx);
+        $ids = Specials::pageIdScan($ctx, $scope);
         foreach ($ids['unmapped'] as $id => $where) {
             $blockers[] = "page id $id is used in " . implode(', ', array_unique($where)) . ' but has no botcake/page_id row in the source'
                 . (\App\Services\BotcakeMock::isTestId((string) $id) ? ' (a 99... test page id: botcake:stress-page)' : '');
@@ -159,7 +165,7 @@ class Planner
                 $blockers[] = "page {$e['name']} is assigned to {$ctx->co} but the target uses it in " . implode(', ', $e['tables']) . ' too (decide those rows first)';
             }
         }
-        array_push($notes, ...$this->leftOut());
+        if ($scope === null) array_push($notes, ...$this->leftOut());
         foreach ($this->uniqueRefusals() as $b) $blockers[] = $b;
         if (($ips = $this->allowedIps()) !== null) $notes[] = $ips;
 

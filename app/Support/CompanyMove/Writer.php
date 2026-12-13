@@ -131,10 +131,17 @@ class Writer
             'value' => $this->ctx->co, 'is_secret' => false, 'active' => true, 'source' => 'company-move', 'created_at' => now(), 'updated_at' => now()]);
     }
 
-    /** Ids from here on start above the moved range (plan 2.3). */
+    /**
+     * Ids from here on start above the moved range (plan 2.3). On MySQL this is DDL (ALTER TABLE), and MySQL commits the
+     * open transaction on any DDL: the caller's commit would then fail ("There is no active transaction") with its
+     * writes already committed one by one. So it is refused inside a transaction, on every driver.
+     */
     public function reserve(string $table, int $top): void
     {
         $db = $this->ctx->target();
+        if ($db->transactionLevel() > 0) {
+            throw new RuntimeException("Refused: the id reservation of $table is DDL (ALTER TABLE) and must not run inside a transaction.");
+        }
         if ($db->getDriverName() === 'mysql') {
             $before = (int) ($db->selectOne('SELECT @@SESSION.lock_wait_timeout AS v')->v ?? 31536000);
             $db->statement('SET SESSION lock_wait_timeout = 5');

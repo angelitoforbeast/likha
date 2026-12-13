@@ -80,6 +80,30 @@ class Phases
         return $out;
     }
 
+    /**
+     * The tables whose source rows a phase run checks before writing (Planner $scope): the phase's $tables, less (setup
+     * and history) those already copied to the end with no source row past their watermark: a retry does not scan them
+     * again, as the run writes nothing there. Global checks (settings, users, page names, ids, columns) always run.
+     *
+     * @param array<int, string> $tables
+     * @return array<int, string>
+     */
+    public static function scope(Context $ctx, string $phase, array $tables): array
+    {
+        $out = [];
+        foreach ($tables as $table) {
+            $pk = Catalog::pk($table);
+            $p = $ctx->progress($table);
+            $finished = in_array($phase, ['setup', 'history'], true) && $pk !== null && !in_array($table, Specials::OWN, true)
+                && !empty($p['done']) && (int) $ctx->source()->table($table)->max($pk) <= (int) $p['w'];
+            if ($finished) continue;
+            $out[] = $table;
+            if ($table === 'macro_output') $out[] = OrderRows::TABLE; // written with its orders
+        }
+
+        return $out;
+    }
+
     /** @return array<int, string> */
     public static function recent(): array
     {
