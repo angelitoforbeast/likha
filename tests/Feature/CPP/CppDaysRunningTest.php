@@ -97,7 +97,7 @@ class CppDaysRunningTest extends ChatblastTestCase
         $this->happy();
 
         $this->assertSame(['Sunny Page' => [
-            'days' => 8, 'plus' => false, 'text' => '8', 'item' => 'Item A', 'key' => 'itema', 'since' => '2026-12-01', 'anchor' => self::END,
+            'days' => 8, 'plus' => false, 'text' => '8', 'item' => 'Item A', 'key' => 'itema', 'since' => '2026-12-01', 'anchor' => self::END, 'price' => null,
         ]], $this->running());
     }
 
@@ -216,7 +216,7 @@ class CppDaysRunningTest extends ChatblastTestCase
 
         $this->assertCount(12, $run);
         $this->assertCount(1, $reads, 'one query for all pages');
-        $this->assertStringContainsString('select "ts_date", "page_key", "primary_item", "primary_item_key" from "daily_page_primary_item" where "ts_date" between ? and ?', $reads[0]['query']);
+        $this->assertStringContainsString('select "ts_date", "page_key", "primary_item", "primary_item_key", "primary_mode_cod" from "daily_page_primary_item" where "ts_date" between ? and ?', $reads[0]['query']);
         $this->assertSame([self::day(120), self::END], $reads[0]['bindings']);
     }
 

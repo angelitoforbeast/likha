@@ -113,7 +113,8 @@ class CPPController extends Controller
      * page_key is LOWER(TRIM(page_label)); the CPP rows are keyed with all whitespace removed, so a page name is matched to
      * its exact page_key first, then to the page_key that is the same without whitespace.
      * @param list<string> $pageNames the matrix's page names
-     * @return array<string, array{days: int, plus: bool, text: string, item: string, key: string, since: string, anchor: string}>
+     * Spec 376b: the main item at the same rounded price (primary_mode_cod); a price change restarts the streak.
+     * @return array<string, array{days: int, plus: bool, text: string, item: string, key: string, since: string, anchor: string, price: ?int}>
      *         only the pages with a row in the window
      */
     private function daysRunning(array $pageNames, string $end): array
@@ -131,13 +132,14 @@ class CPPController extends Controller
         for ($i = 0, $d = $endDay->copy(); $i <= self::DAYS_RUNNING_WINDOW; $i++, $d->subDay()) $days[] = $d->format('Y-m-d');
         $at = array_flip($days);
 
-        // page_key => date => [primary_item, primary_item_key]
+        // page_key => date => [primary_item, primary_item_key, rounded primary_mode_cod or null]
         $byPage = [];
         $rows = DB::table('daily_page_primary_item')
             ->whereBetween('ts_date', [end($days), $end])
-            ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key'])
+            ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key', 'primary_mode_cod'])
             ->get();
-        foreach ($rows as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = [(string) $r->primary_item, (string) $r->primary_item_key];
+        foreach ($rows as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = [(string) $r->primary_item, (string) $r->primary_item_key,
+            $r->primary_mode_cod !== null ? (int) round((float) $r->primary_mode_cod) : null];
         if (!$byPage) return [];
 
         $bare = fn ($s) => mb_strtolower(preg_replace('/\s+/u', '', (string) $s));
@@ -157,15 +159,16 @@ class CPPController extends Controller
             $mine = $byPage[$key];
             $i = $at[max(array_keys($mine))] ?? null;
             if ($i === null) continue;
-            [$item, $itemKey] = $mine[$days[$i]];
+            [$item, $itemKey, $price] = $mine[$days[$i]];
             $anchor = $days[$i];
             $n = 0;
-            for ($j = $i; $j <= self::DAYS_RUNNING_WINDOW && isset($mine[$days[$j]]) && $mine[$days[$j]][1] === $itemKey; $j++) $n++;
+            // Spec 376b: a price is its own offer, so the streak needs the same item AND the same rounded price.
+            for ($j = $i; $j <= self::DAYS_RUNNING_WINDOW && isset($mine[$days[$j]]) && $mine[$days[$j]][1] === $itemKey && $mine[$days[$j]][2] === $price; $j++) $n++;
             $since = $days[$i + $n - 1];
             $plus = $i + $n - 1 === self::DAYS_RUNNING_WINDOW;
             $out[(string) $name] = [
                 'days' => $n, 'plus' => $plus, 'text' => $plus ? min($n, self::DAYS_RUNNING_WINDOW) . '+' : (string) $n,
-                'item' => $item, 'key' => $itemKey, 'since' => $since, 'anchor' => $anchor,
+                'item' => $item, 'key' => $itemKey, 'since' => $since, 'anchor' => $anchor, 'price' => $price,
             ];
         }
 
