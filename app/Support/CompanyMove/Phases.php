@@ -18,6 +18,9 @@ class Phases
 {
     public const NAMES = ['setup', 'recent', 'catchup', 'history', 'resync'];
 
+    /** 372j: what --verify --freeze-set compares in the freeze (who sees what); the full verify runs after activation. */
+    public const FREEZE_VERIFY = ['users', 'page_settings', 'macro_output', 'macro_output_pages'];
+
     /**
      * Host tables that are logs, runs or snapshots, not setup: they wait for history. The second line: tables that got
      * host_scope in 368c-368e and were history before (their phase is unchanged).

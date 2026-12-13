@@ -47,6 +47,7 @@ abstract class MoveTestCase extends TestCase
             'company_move.batch' => 3,
             'company_move.headroom_min' => 100,
             'company_move.scan_cache_minutes' => 0, // tests change page rows between runs; ScanCacheTest turns it on
+            'company_move.checksum_dir' => $dir . DIRECTORY_SEPARATOR . 'sums',
         ]);
         DB::purge('sqlite');
         DB::purge('source');
@@ -95,6 +96,8 @@ abstract class MoveTestCase extends TestCase
         DB::disconnect('source');
         foreach ([$this->sourceFile, $this->targetFile, $this->keyFile] as $f) @unlink($f);
         $dir = dirname($this->sourceFile);
+        foreach (glob($dir . DIRECTORY_SEPARATOR . 'sums' . DIRECTORY_SEPARATOR . '*') ?: [] as $f) @unlink($f);
+        @rmdir($dir . DIRECTORY_SEPARATOR . 'sums');
         foreach (['storage/app/company-transfer', 'storage/app', 'storage'] as $d) @rmdir($dir . DIRECTORY_SEPARATOR . $d);
         @rmdir($dir);
         SourceAppKey::flush('likha');

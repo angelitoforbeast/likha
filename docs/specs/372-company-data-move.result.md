@@ -746,3 +746,85 @@ only the differences; verify reads the same rows again. A read pass costs about 
 To shorten it: verify during the freeze only the tables that decide who sees what (`users`, `macro_output`,
 `macro_output_pages`, `page_settings`, `app_settings`) and run the full verify right after activation (item 16 makes
 that valid): about 30–50 minutes. The next rehearsal measures it: catchup and verify print seconds per table.
+
+### Window checksums: a shorter freeze (372j, 2026-12-14)
+
+A freeze of 1 to 1.5 hours was too long for Likha staff. Catchup and verify now skip the id blocks nothing changed in.
+
+**How.** Each window (5,000 ids) is split into blocks of 1,000 source ids (`company_move.checksum_block`). For each
+block, one aggregate per side is read on the database server: `COUNT(*)`, `BIT_XOR(CRC32(row))` and `SUM(CRC32(row))`.
+Here `row` is every column, sorted by name, as `CONCAT('v', value)`, or `'N'` for NULL (so NULL and `''` differ), joined
+with `|`. On the target the blocks are numbered by `id - offset`, so both sides use the same block numbers.
+
+**Each side is compared with itself, not with the other side.** A block is skipped when both its source checksum and
+its target checksum are still the ones recorded when this step last left the block level (catchup, after its writes)
+or found it clean (verify). Then nothing changed on either side since, so the block is still level. Every other block
+(no record yet, a changed checksum on either side, new ids, different window edges) is read and compared row by row,
+as before. Records are kept in one file per company, table and step under `storage/app/company-move/`, with a
+fingerprint of what the mapping depends on outside the rows: offset, block size, shared channel names, stress page ids
+and assigned names. A different fingerprint drops the records.
+
+Why not a source-against-target checksum: the move's remaps can't be written in SQL. They include rows mapped to the
+target's own rows (roles, nav links, agents), JSON ids, suffixed names, `host_scope`, and secrets encrypted again with
+another key. Such a checksum would have to leave out so many columns that changes there would be missed. With each
+side checked against itself, **no column is left out**. A changed id, user id, page id or encrypted value changes its
+side's checksum like any other column, and the block is then compared with the full remap, as catchup did before.
+
+Not skipped (read whole every time, as before): small tables (size S), and tables whose mapped row depends on other
+target rows that a block checksum cannot see (`skip_on`, suffixed names, `insert_only`, the tables Specials writes).
+
+The caps stay. The source session keeps `max_execution_time` 15 s with adaptive windows (Windows). The whole catchup and
+verify walk runs under `Context::cappedTarget`, so target SELECTs are capped the same way (writes are not affected by
+`max_execution_time`).
+
+Verify keeps its own records, separate from catchup's. Its skip rests on its own earlier finding, so a catchup bug
+cannot hide behind a skipped block. Blocks catchup wrote have a new target checksum and are compared again.
+`--verify --full` reads every block, for the independent check after activation.
+
+**Output.** Catchup prints `blocks_read`, `blocks_skipped` and `seconds` per table. Verify prints `blocks read`,
+`skipped` and `seconds` per table.
+
+#### Run order changes (on top of the 372i order above)
+
+- Step 6, Likha still live: `--phase=catchup` (the first run reads every block and records it), then
+  `--verify --freeze-set` (records the clean blocks). Repeat both right before the freeze. Each repeat reads only the
+  blocks that changed since, so the last one shows how long the frozen run will take.
+- Step 9, in the freeze: `--phase=catchup` reads the blocks changed since the last warm run.
+- Step 10, in the freeze: `--verify --freeze-set`. It checks `users`, `page_settings`, `macro_output` and
+  `macro_output_pages`, then the company rows: every moved user has its `company.user.<id>` row, every source page name
+  has the moved company's row (shared channel names: none), the 25 assigned names are the moved company's and none of
+  the target's orders under them lacks a row, and `app_settings` holds what setup writes. Every check must be clean.
+- Step 13, right after activation: `--verify --full` over every table. Rows the target changed after the freeze are
+  counted as `changed on the target after the freeze`.
+
+#### Tests (`WindowChecksumsTest`, blocks of 2 ids in the tests)
+
+- Equal checksums: the second catchup and verify read no row of `macro_output` (`blocks_read 0, blocks_skipped 7`).
+- One changed row (a raw UPDATE on the source): catchup reads and fixes only its block (ids 8..9 on each side), and
+  verify reads only that block.
+- A remapped column (`page_settings.created_by`, a user id + offset) changed on the source is caught and fixed. Changed
+  on the target, verify reports it.
+- NULL and `''` give different checksums, and so does a value moved to the next column. A NULL that became `''` makes
+  catchup read the block.
+- `--verify --freeze-set` checks only those tables plus the company rows, and fails on a missing user company row.
+
+Also on this branch: `c3e2e091` from `fix/378b-repoint-safety` (the 368i SQL test pins its fee date), cherry-picked.
+
+#### Freeze-to-activate estimate (372j)
+
+The frozen catchup still runs the checksum aggregate over every block of the setup and recent tables, on both sides.
+But it reads no rows where nothing changed, and the warm passes have just read the same rows, so they are in the
+buffer pool. From the rehearsal's warm copy (setup 500 s + recent 2,068 s), assuming the checksum pass costs 15–25% of
+that copy:
+
+| Step | Estimate |
+|---|---|
+| Freeze (down, scheduler, workers) and `--freeze-mark` | 2–3 min |
+| Catchup: checksum pass over setup and recent | 6–11 min |
+| Catchup: the blocks changed since the last warm run (a few minutes of Likha's work) | 1–2 min |
+| `--verify --freeze-set` (checksums, the blocks catchup wrote, company rows) | 3–6 min |
+| tag-own, sender-check, activate | 3–5 min |
+| **Total, freeze to activate** | **about 15 to 30 minutes** |
+
+The 15–25% is an assumption. The next rehearsal measures it: the last warm catchup and `--verify --freeze-set` before
+the freeze print seconds and blocks per table, and their time is the frozen run's time.

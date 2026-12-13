@@ -345,18 +345,42 @@ class Copier
         if (!($insertOnly && !$scope['recent']) && $walkHi >= $lo && $walkHi > 0) {
             $filter = $scope['filter'];
             $o = $this->ctx->offset;
-            $read = function (int $a, int $b) use ($table, $pk, $src, $filter, $o, $walkHi) {
+            $tgt = $this->ctx->target();
+            // 372j: blocks whose source and target checksums are the ones recorded when catchup last left them level are
+            // not read (Checksums); the rest are read and compared row by row
+            $sums = Checksums::eligible($table);
+            $record = $sums ? Checksums::load($this->ctx, 'catchup', $table) : [];
+            if ($sums) $out += ['blocks_read' => 0, 'blocks_skipped' => 0];
+            $read = function (int $a, int $b) use ($table, $pk, $src, $tgt, $filter, $o, $walkHi, $sums, &$record) {
                 $this->checkStop();
                 $b = min($b, $walkHi); // a window may reach past the end: above it are the target's own rows (ids past the reserved top)
-                $rows = $src->table($table)->whereBetween($pk, [$a, $b])->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
-                $have = $this->ctx->target()->table($table)->whereBetween($pk, [$a + $o, $b + $o])->get()->keyBy(fn ($r) => (int) $r->{$pk});
-                $picked = $filter === null ? null : $src->table($table)->whereBetween($pk, [$a, $b])->where($filter)->pluck($pk)->map(fn ($v) => (int) $v + $o)->flip();
+                $todo = null;
+                $ranges = [[$a, $b]];
+                if ($sums) {
+                    $ss = Checksums::sums($src, $table, $pk, $a, $b);
+                    $ts = Checksums::sums($tgt, $table, $pk, $a, $b, $o);
+                    $todo = [];
+                    foreach (Checksums::blocks($a, $b) as $k => $bounds) {
+                        $sv = $ss[$k] ?? '0';
+                        if (!Checksums::holds($record[$k] ?? null, $bounds, $sv, $ts[$k] ?? '0')) $todo[$k] = [$bounds, $sv];
+                    }
+                    $ranges = self::ranges(array_column($todo, 0));
+                }
+                $rows = [];
+                $have = collect();
+                $picked = $filter === null ? null : collect();
+                foreach ($ranges as [$x, $y]) {
+                    array_push($rows, ...$src->table($table)->whereBetween($pk, [$x, $y])->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all());
+                    $have = $have->union($tgt->table($table)->whereBetween($pk, [$x + $o, $y + $o])->get()->keyBy(fn ($r) => (int) $r->{$pk}));
+                    if ($filter !== null) $picked = $picked->union($src->table($table)->whereBetween($pk, [$x, $y])->where($filter)->pluck($pk)->map(fn ($v) => (int) $v + $o)->flip());
+                }
 
-                return [$rows, $have, $picked];
+                return [$rows, $have, $picked, $todo, $a, $b];
             };
-            Windows::walk($table, $pk, $lo, $walkHi, self::CATCHUP_WINDOW, $read, function (array $data) use ($table, $pk, $insertOnly, $o, &$out) {
+            $windows = 0;
+            $level = function (array $data) use ($table, $pk, $insertOnly, $o, $tgt, &$out, &$record, &$windows) {
                 $tb = microtime(true);
-                [$rows, $have, $picked] = $data;
+                [$rows, $have, $picked, $todo, $a, $b] = $data;
                 $sourceIds = array_flip(array_map(fn ($r) => (int) $r[$pk] + $o, $rows));
                 $written = 0;
                 if (!$insertOnly) {
@@ -392,14 +416,43 @@ class Copier
                     $out['kept'] += $k;
                     $written += count($fresh);
                 }
+                if ($todo !== null) {
+                    // the blocks just made level: their source checksum read before the rows (a change since makes the next
+                    // run read them again), their target checksum read now, after the writes
+                    $ts = $todo === [] ? [] : Checksums::sums($tgt, $table, $pk, $a, $b, $o);
+                    foreach ($todo as $k => [$bounds, $sv]) $record[$k] = [$bounds[0], $bounds[1], $sv, $ts[$k] ?? '0'];
+                    $out['blocks_read'] += count($todo);
+                    $out['blocks_skipped'] += count(Checksums::blocks($a, $b)) - count($todo);
+                    if ($todo !== [] && ++$windows % 20 === 0) Checksums::save($this->ctx, 'catchup', $table, $record);
+                }
                 $this->throttle($written, microtime(true) - $tb);
-            });
+            };
+            $this->ctx->cappedTarget(fn () => Windows::walk($table, $pk, $lo, $walkHi, self::CATCHUP_WINDOW, $read, $level));
+            if ($sums) Checksums::save($this->ctx, 'catchup', $table, $record);
         }
         $specials->after($table);
         $p = $this->ctx->progress($table);
         $p['caught_up_at'] = now()->toDateTimeString();
         $this->save($table, $p);
         $out['seconds'] = round(microtime(true) - $t0, 3);
+
+        return $out;
+    }
+
+    /**
+     * Block bounds [first, last] (ascending) merged into ranges where they touch.
+     *
+     * @param array<int, array{0: int, 1: int}> $bounds
+     * @return array<int, array{0: int, 1: int}>
+     */
+    public static function ranges(array $bounds): array
+    {
+        $out = [];
+        foreach ($bounds as [$x, $y]) {
+            $last = count($out) - 1;
+            if ($last >= 0 && $out[$last][1] + 1 >= $x) $out[$last][1] = max($out[$last][1], $y);
+            else $out[] = [$x, $y];
+        }
 
         return $out;
     }

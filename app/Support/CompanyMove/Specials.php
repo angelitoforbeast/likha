@@ -179,6 +179,25 @@ class Specials
     }
 
     /** Same value, encrypted ones compared as plain text ($sourceSide: $a is encrypted with the source key). */
+    /**
+     * The app_settings keys the move would still write (the target does not hold the value setup writes), and the
+     * plan's blockers: --verify --freeze-set. Reads only.
+     *
+     * @return array{pending: array<int, string>, blockers: array<int, string>}
+     */
+    public function settingsPending(): array
+    {
+        $plan = $this->settingsPlan();
+        $pending = [];
+        foreach ($plan['writes'] as [$key, $value, $mode]) {
+            $now = $this->ctx->target()->table('app_settings')->where('key', $key)->value('value');
+            if ($now !== null && ($mode === 'absent' || $this->samePlain($value, $now, $mode !== 'union'))) continue;
+            $pending[] = $key;
+        }
+
+        return ['pending' => $pending, 'blockers' => $plan['blockers']];
+    }
+
     private function samePlain(?string $a, ?string $b, bool $sourceSide = true): bool
     {
         return (string) $this->ctx->plain($a, $sourceSide) === (string) $this->ctx->plain($b, false);

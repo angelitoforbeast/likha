@@ -33,6 +33,8 @@ class CompanyMove extends Command
         {--table=* : Only these tables}
         {--offset= : The id offset (default config company_move.offset, 1,000,000,000)}
         {--verify : Compare every copied table with the source}
+        {--full : --verify: read and compare every block (the checksum records of earlier verifies not used)}
+        {--freeze-set : --verify: only what decides who sees what (users, orders and their company rows, pages, settings, the assigned names)}
         {--skip-undecryptable : Copy values an older source key encrypted unchanged (counted per table and column) instead of refusing}
         {--hold-encrypted : Rehearsal on a copy only (with --target-is-copy): without the source key, write encrypted values as NULL (counted) instead of refusing}
         {--stop : Ask a running copy to stop after its current batch}
@@ -313,13 +315,23 @@ class CompanyMove extends Command
     private function verify(Context $ctx, array $only): int
     {
         $bad = 0;
-        foreach ((new Verifier($ctx))->verify($only ?: null) as $table => $r) {
+        // 372j: in the freeze only the tables that decide who sees what; the full verify runs right after activation
+        if ($this->option('freeze-set') && $only === []) $only = Phases::FREEZE_VERIFY;
+        $verifier = new Verifier($ctx, (bool) $this->option('full'));
+        foreach ($verifier->verify($only ?: null) as $table => $r) {
             $ok = Verifier::clean($r);
             $bad += $ok ? 0 : 1;
             $this->line(sprintf('%-34s %s expected %d, found %d, missing %d, extra %d, differ %d%s, kept %d%s%s%s', $table, $ok ? 'OK  ' : 'DIFF',
                 $r['expected'], $r['found'], $r['missing'], $r['extra'], $r['differ'], $r['columns'] ? ' (' . implode(', ', $r['columns']) . ')' : '',
                 $r['kept'], ($r['changed'] ?? 0) > 0 ? ", changed on the target after the freeze {$r['changed']}" : '', $this->leftOutText($table) === null ? '' : sprintf($this->leftOutText($table), $r['skip_on'] ?? 0, $r['shared'] ?? 0, $r['stress'] ?? 0),
-                $r['first'] ? ' first ' . implode(', ', $r['first']) : ''));
+                $r['first'] ? ' first ' . implode(', ', $r['first']) : '')
+                . (isset($r['blocks_read']) ? ", blocks read {$r['blocks_read']}, skipped {$r['blocks_skipped']}" : '')
+                . ', seconds ' . ($r['seconds'] ?? 0));
+        }
+        if ($this->option('freeze-set')) {
+            $c = $verifier->companyRows();
+            foreach ($c['lines'] as $l) $this->line($l);
+            $bad += $c['bad'];
         }
         // app_settings is not in the table pass: count its held values (read only, nothing written)
         if ($ctx->holdEncrypted) (new \App\Support\CompanyMove\Specials($ctx, new Copier($ctx)))->settingsPlan(true);
