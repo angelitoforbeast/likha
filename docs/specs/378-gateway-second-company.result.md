@@ -1,125 +1,201 @@
 # 378 result
 
 Branch `feat/378-gateway-second-company`, based on `ffbe52f9` (live). Nothing was pushed or deployed. The head SHA is
-the commit that adds this file; see `git log -1`. The code is complete at `051679d5`.
+the commit that adds this version of the file (`git log -1`).
+
+Rounds:
+- **1. The spec.** Signed calls, callback URLs and OAuth.
+- **2. The reviewer's rulings.**
+  - B7 cross-company reads are refused (accepted as built).
+  - Adopt tags the new page with the signer's company.
+  - Page values run as the page's company.
+  - Links in queued jobs stay.
+  - The clock fix `a2377ca5` is cherry-picked (`72a2d380`).
+- **3. likhaaitech.com is dropped.** Both companies are served at https://incepxion.pro, and a command re-registers
+  the webhooks.
 
 ## Changes
 
 ### 1. Signed calls from Forbeast (page calls and site reads)
 
-- `app/Support/Company.php:770` `several()`: returns true when two or more companies are active. With
-  APP_COMPANY_ROWS off it reads no rows.
-- `app/Support/Company.php:780` `ofRequestHost()`: returns the one active company whose address has the request
-  host (with or without `www.`). It returns null when no company has that host, when two companies share it, or
-  when the server has one company.
-- `app/Http/Controllers/GatewaySiteController.php:51` `callAction()`: every action (adopt, export, import, hold,
-  release, activate) is checked first. When two or more companies are active, the action then runs as the company
-  that signed (`Company::runAs`). The six actions no longer call `refused()` themselves; they take `$this->raw`.
-- `app/Http/Controllers/GatewaySiteController.php:150-208` `refused()` and `secrets()`:
-  - One company: the same loop as before.
-  - Two or more companies: the host company's secrets are tried. When the host maps to no company, every active
-    company's secrets are tried. All of them are compared with `hash_equals` and no early exit, and exactly one
+**`app/Support/Company.php`**
+- `several()` (:788) is true when two or more companies are active. With APP_COMPANY_ROWS off it reads no rows.
+- `ofRequestHost()` (:798) returns the one active company whose address has the request host (with or without
+  `www.`). It returns null when no company has that host, when two companies share it, or when the server has one
+  company.
+
+**`app/Http/Controllers/GatewaySiteController.php`**
+- `callAction()` (:51) checks every action (adopt, export, import, hold, release, activate) first. With two or more
+  companies it then runs the action as the company that signed (`Company::runAs`).
+- `refused()` and `secrets()` (:150-208):
+  - With one company: the same loop as before.
+  - With two or more: the host company's secrets are tried. When the host names no single company, every active
+    company's secrets are tried. Every secret is compared with `hash_equals`, with no early exit, and exactly one
     company must match; otherwise the answer is 401.
   - A Meta page id this server knows must be a page of the signing company. Otherwise the answer is 404
     `unknown_page`, and that includes a page of no company (D9).
-- `app/Http/Middleware/SiteReadGuard.php:188-212` `signed()` and `roots()`: the same choice of company. The match
-  carries the company with it.
-- `app/Http/Middleware/SiteReadGuard.php:79-81`: the signing company is the site for the nonce key and the envelope.
-- `app/Http/Middleware/SiteReadGuard.php:116`: `companyOf()` (368d B7) still picks the company, with the signer as
-  the site. A read that resolves to any other company answers 404 `company`.
+
+**`app/Http/Middleware/SiteReadGuard.php`**
+- `signed()` and `roots()` (:188-212) choose the company the same way.
+- The signer is the site for the nonce key and the envelope (:79-81).
+- `companyOf()` (368d B7) still picks the company. A read that resolves to any company other than the signer is 404
+  `company` (:116).
 
 ### 2. Callback URLs and the "ours" checks
 
-- `app/Support/Company.php:796` `siteUrl()`: for the server's default company it returns APP_URL, byte for byte as
-  before. For any other company it returns the company's `url` row, or APP_URL when that row is empty. With one
-  company it always returns APP_URL.
-- `app/Support/Company.php:805` `siteUrlOf($page)`: `siteUrl()` of the page's company. A page with no company uses
-  the current company.
-- `app/Services/Chatbot/Gateways.php:89-91` `eventsUrl($gateway, ?$page)`.
-- `app/Services/Chatbot/ForbeastPageSetup.php:87` (`connect`, the PUT of the webhook) and `:135` (`retest`, the
-  nightly and manual re-test).
-- `app/Services/Chatbot/ChatbotConnections.php:368`: the webhook check in `saveForbeast`.
-- `app/Services/Chatbot/ChatbotConnections.php:435`: the Botcake "ours" check (`blockStateFrom`). `$page` is passed
-  through `blockState`, `takeover`, `takeoverFrom` and `guard` (lines 170, 212, 300, 312, 316, 425-466).
-- `app/Http/Controllers/ChatbotController.php:773, 832`: On and + Page pass the page to `guard()`.
-- `app/Services/BotcakeChatBlock.php:49, 79, 87`: the chat block URL comes from the page's company.
-- `app/Http/Controllers/ChatblastChatController.php:148`: the chat setup screen shows the signed-in company's
-  address.
+**`app/Support/Company.php`**
+- `siteUrl()` (:814) gives APP_URL for the server's default company, exactly as before. Any other company gets its
+  `url` row, or APP_URL when the row is empty. With one company it always gives APP_URL.
+- `siteUrlOf($page)` (:823) gives `siteUrl()` of the page's company. A page with no company gets the current company.
+
+**Where they are used**
+- `app/Services/Chatbot/Gateways.php:89-91`: `eventsUrl($gateway, ?$page)`.
+- `app/Services/Chatbot/ForbeastPageSetup.php:87` (connect) and `:135` (retest).
+- `app/Services/Chatbot/ChatbotConnections.php`:
+  - `:368` (saveForbeast).
+  - `:435`, the Botcake "ours" check. The page is threaded through lines 170, 212, 300, 312, 316 and 425-466.
+- `app/Http/Controllers/ChatbotController.php:773, 832`.
+- `app/Services/BotcakeChatBlock.php:49, 79, 87`.
+- `app/Http/Controllers/ChatblastChatController.php:148`: the setup screen uses the signed-in company.
 
 ### 3. OAuth redirects
 
-Nothing to change. The only redirect URI is Meta Ads: `app/Services/MetaAds/Connections.php:50`
-`redirectUri() = Company::url() . '/ads_manager/meta/callback'`. That is already the current (signed-in) company's
-address, and `appDomain()` (line 45) is built the same way. The repo has no other OAuth client.
+The only one is Meta Ads: `app/Services/MetaAds/Connections.php:50` uses `Company::url()`, the current company's
+address. No code change was needed. See the ops note below for the one-address move.
+
+### Round 2 (the rulings)
+
+- **Adopt tags the new page.** `app/Services/Chatbot/PageTransfers.php:90-101`:
+  - With two or more companies, a page with no company row gets the `site/company` row of the signing company. That
+    is the same row + Page writes (`ChatbotController::addPage`).
+  - A name whose row says another company is 409 `name_taken`, unless it is a shared channel.
+  - With one company, nothing is read or written.
+- **Page values run as the page's company.** `app/Http/Controllers/GatewayPageValuesController.php:52` `callAction()`:
+  - With two or more companies, every action (show, update, flowCode, pageFlow, applyFlow), signature check included,
+    runs as the page's company (`Company::as`).
+  - A page of no company, or of an inactive company, runs as before.
+  - With one company it is unchanged.
+- **Clock fix.** Cherry-picked `a2377ca5` as `72a2d380`. Review2MinorsTest now passes at any hour.
+
+### Round 3 (one address, https://incepxion.pro)
+
+**`company.likha.url`** is set to https://incepxion.pro. This is a server data change; see the ops notes.
+- `siteUrl('likha')` becomes incepxion.pro.
+- A host shared by two companies names no company, so every secret is tried (the 051679d5 rule).
+- Inbound callbacks already find their company by page id: `HandleGatewayEvent:191` and `BotcakeChatController:180`.
+
+**`app/Support/Company.php` changes**
+- `host()` (:759): the company key of fee rates and cache keys. A company whose address is the server company's own
+  host gets its token, so the key stays one per company and `ofHost()` maps it back.
+  - Without this, `ofHost('incepxion.pro')` returned likha. Incepxion's fee rates (`FeeSetting::scopeOf`) would have
+    been read as Likha's, and the `item_stock` cache keys would have been shared.
+  - With one company there is no change: the default company keeps its real host.
+- `ofOwnUrl()` (:131): with one address, the server's own company is the read API's site (SiteIdentity). Before
+  this, the first matching row won, which was likha.
+- `siteHosts()` (:146): also includes the first addresses of config company.list (`database/companies.php`). A bare
+  `likhaaitech.com/path` in checklist text still opens as `/path` here.
+
+**New command: `app/Console/Commands/ForbeastRepointWebhooks.php`**
+- Run it as `forbeast:repoint-webhooks --company=likha [--page=<name or page id> ...] [--dry-run] [--sleep-ms=500]`.
+- `--page` is repeatable and repoints only the pages named, so the incepxionbot pages can be moved one at a time. It
+  also works with `--dry-run`. A name that is no gateway page of the company prints `<name>: failed (not a gateway
+  page of likha)`. Without `--page`, every gateway page of the company is repointed.
+- After each repoint the page is read back from the gateway (`GET /v1/pages/{id}`, as retest does). It prints `ok`
+  when the webhook host is now the target, else `mismatch (webhook at <host>)`. A mismatch fails the run.
+- It runs as the company (RunsForCompany).
+- Which pages: each page of the company with its own token on a set-up gateway. Each gateway of a page is handled on
+  its own.
+- For each page and gateway it GETs the page with the page's own token. When the webhook is already the target, the
+  page counts as "already". Otherwise it calls `ForbeastPageSetup::connect`, the same as Save/Test: a new webhook
+  secret, stored only after the gateway's 2xx, and a token_status update.
+- `--dry-run` lists `<page> [<gateway>]: <current host> -> <target host>` and writes nothing.
+- It sleeps between pages. A failing page prints `failed (<reason>)` and the others go on.
+- It reports `<co>: N ok, N mismatch, N already, N failed.` and exits with code 1 when any page failed or
+  mismatched. It is safe to rerun.
+- At the default 500 ms sleep, 109 Likha pages take about 1-2 minutes.
+
+**Other places checked for Likha's own host**
+- CORS: there is no `config/cors.php` and no Sanctum.
+- Session cookie: `SESSION_DOMAIN` is env and per server. Left unset (null), the cookie is host-only for incepxion.pro.
+- Mail: there are no Mail or Notification classes. Links in queued jobs stay at APP_URL, which is correct per ruling 4.
+- No PHP or Blade file names likhaaitech.com, apart from `database/companies.php`.
+- The read API site and the fee and cache keys are fixed above.
 
 ## Tests
 
 ### New tests that fail before the change and pass after
 
-All of them are in `tests/Feature/Company/378/`. Incepxion is the server's default company and Likha is the second
-company, with its own address and its own site secrets on both gateways. Run against `ffbe52f9`'s `app/`, 15 of the
-18 fail. The 3 that pass are "the default company works as before" guards.
+All of them are in `tests/Feature/Company/378/`.
+- **Round 1:** 15 of these 18 fail on `ffbe52f9`'s `app/`. The other 3 guard that the default company works as before.
+  - `GatewaySiteSecondCompanyTest`: 4 of 5.
+  - `SiteReadSecondCompanyTest`: 3 of 4.
+  - `CallbackUrlSecondCompanyTest`: 8 of 9.
+- **Round 2:** 4 fail before. `AdoptAndValuesSecondCompanyTest` covers adopt by Likha, adopt by the default company,
+  an existing or foreign name, and page values running as the page's company.
+  - `AdoptOneCompanyTest` passes before and after. It proves a one-company adopt reads and writes no company row.
+- **Round 3:** 4 fail before.
+  - `OneAddressTest::one_address_keeps_one_key_per_company`.
+  - `RepointWebhooksTest`, 3 tests: the dry run, repointing with each page's own token (one failure, rerun safe), and
+    an unknown company.
+- **`--page` and the read-back:** 5 fail on the previous command (`7cb52efd`).
+  - 4 new `RepointWebhooksTest` tests: `--page` by name and id with `--dry-run`, one page at a time read back, a
+    mismatch, and a named page that is not the company's.
+  - The main run test, because the summary now has the mismatch count.
+  - `OneAddressTest`'s other 2 tests (signed calls are the company whose secret matches; callbacks are built at
+    incepxion.pro and routed by page id) already passed after rounds 1-2. That confirms the one-address setup end to
+    end.
 
-- `GatewaySiteSecondCompanyTest`:
-  - `likhas_own_secret_on_likhas_address_runs_as_likha`
-  - `a_host_of_no_company_tries_every_active_company`
-  - `one_companys_secret_never_reaches_another_company`
-  - `a_secret_two_companies_share_is_refused_without_a_host`
-- `SiteReadSecondCompanyTest`:
-  - `likha_reads_on_its_own_address_with_its_own_secret`
-  - `a_host_of_no_company_tries_every_active_company`
-  - `one_companys_secret_never_reads_another_companys_data`
-- `CallbackUrlSecondCompanyTest`:
-  - `events_url_is_the_pages_company_address`
-  - `nightly_retest_of_a_likha_page_accepts_its_own_webhook`
-  - `a_likha_page_whose_webhook_points_at_the_server_address_is_not_ours`
-  - `connect_writes_the_likha_address_as_the_webhook`
-  - `saving_a_likha_token_whose_webhook_is_already_likhas_asks_nothing`
-  - `botcake_chat_block_points_at_the_pages_company`
-  - `botcake_ours_check_reads_the_likha_block_as_ours`
-  - `chat_screen_shows_the_signed_in_companys_address`
+### Existing tests changed (two-company cases only; the one-company tests are unchanged)
 
-### Existing tests changed (for the reviewer)
-
-These are two-company cases only. The one-company tests are unchanged and pass.
-
-- `tests/Feature/Company/368d/B/SiteReadNamesCompanyTest.php`, tests b7 #1 and #2: before, the server's (Likha's)
-  secret read Incepxion's data through `company=incepxion` or `pages=2001`. That is exactly what spec 378 forbids.
-  Incepxion now has its own secret, and its reads are sent to incepxion.pro signed with it. New assertions check
-  that Likha's secret naming Incepxion is 404 `company`.
-- `tests/Feature/Company/368c/S2/SiteReadCompanyTest.php` #26: the same rule. Incepxion's read is signed with
-  Incepxion's own secret. In this fixture APP_URL (incepxion.pro) is both the default company's (Likha's) address
-  and Incepxion's url row. `ofRequestHost()` therefore treats a shared host as no company, and the signature
-  decides.
+- `tests/Feature/Company/368d/B/SiteReadNamesCompanyTest.php` b7 #1, #2: Incepxion's reads are signed with its own
+  secret at its own address. New assertions check that Likha's secret naming Incepxion is 404 `company`.
+- `tests/Feature/Company/368c/S2/SiteReadCompanyTest.php` #26: the same rule.
+- `tests/Feature/Company/368e/M/Review2MinorsTest.php`: the cherry-picked clock fix.
 
 ### Runs
 
-- `tests/Feature/Company/378`: 18 tests OK. `tests/Feature/Company/368d`: 118 OK. `tests/Feature/SiteRead`: 168 OK.
-  `tests/Feature/Company/368c/S2/SiteReadCompanyTest.php`: OK.
-- Full suite (`likha-prun.sh`, 12 jobs) at `051679d5`: 10124 tests, 8 failures, 0 errors, 28 skipped.
-  - The 3 known base failures: ExampleTest, ItemTableFitScriptTest, SharedPagesBasePinTest `/owner/private`.
-  - `Company/368e/M/Review2MinorsTest::test_r2_the_followup_command_fails...` also fails on `ffbe52f9`'s `app/`, so
-    it is not from this change.
-  - Under parallel load only, and passing when rerun on their own: AdPagesUploadTest (2), JntCompanyGapsTest C3 and
-    AdsManagerUploadCharacterizationTest. In the first full run (before `051679d5`) they passed, and
-    NightRun AstraReplay failed instead; it also passes on its own.
-- The scan test (`CompanyScanTest`, no request host or APP_URL outside the Company helper) passes. The host is read
-  only in `Company::ofRequestHost()`.
+**Folders at `e83f446e` (final code)**
+- `tests/Feature/Company/378`: 33 OK.
+- `tests/Feature/Company/368d`: 118 OK.
+- `tests/Feature/SiteRead`: 168 OK.
 
-## Not fixed, or found along the way
+**Full suite (`likha-prun.sh`, 12 jobs) at `e83f446e`:** 10139 tests, 4 failures, 0 errors, 28 skipped.
+- 3 are the known base failures: ExampleTest, ItemTableFitScriptTest, SharedPagesBasePinTest `/owner/private`.
+- 1 is `Company/368c/AdPagesUploadTest::S1_a_row_without_a_page_id...`. It fails under parallel load only; rerun on
+  its own, AdPagesUploadTest passes (16 OK).
+- Earlier full runs had other load-only failures, all of which pass on their own: JntCompanyGapsTest C3,
+  OneCompanySqlTest C3, QuotePhotoTest, SiteReadLimitsTest 357_12, AdsManagerUploadCharacterizationTest and NightRun
+  AstraReplay.
+- Review2MinorsTest passes since the cherry-pick.
+- `CompanyScanTest` (no request host or APP_URL outside the Company helper) passes.
 
-1. **Adopt of a new page by Likha.** A page that Forbeast adopts with Likha's secret is created as Likha
-   (`runAs`), but it gets no `site/company` row. With two companies, D9 makes it a page of no company: Likha staff
-   won't see it, and later signed calls for it answer 404. Tagging it as the signer's company on adopt would be a
-   new behaviour, so I left it for the owner to decide.
-2. **`GatewayPageValuesController`** (`/api/gateway/pages/{id}/values`, flow codes) checks the page's own webhook
-   secret. That works for Likha pages, but the call does not run as the page's company. It was not in the survey;
-   it is worth a look before Forbeast edits Likha botfields.
-3. **Links written by queued work** (`url('/checklist')` in `AiFollowups`, `url('/chat')` in
-   `ChecklistAiFollowupController` and others) use the request or console root. In a job that root is APP_URL,
-   so Likha's messages would link to incepxion.pro. These are links, not callbacks, so I left them.
-4. **Server-wide on purpose:** `ChatbotSequences::site()` (a cache key from APP_URL) and `site_read.actors` (one
-   app_settings row).
-5. **Before the move**, Likha's own site key and secret rows (`company.likha.config.services.forbeast_site.*`,
-   `services.incepxionbot.site_*`) must exist on the Incepxion server, from `company:import-env`. Without them
-   Likha has no secret and every signed call for Likha still answers 401.
+## Ops notes for the move (not code; the owner or the deployer)
+
+1. Run `company:import-env` for Likha. Likha's own site key and secret rows must be on the Incepxion server:
+   `company.likha.config.services.forbeast_site.*` and `services.incepxionbot.site_*`. Without them every signed call
+   for Likha answers 401.
+2. Set `company.likha.url` to `https://incepxion.pro` (an app_settings row).
+3. In Forbeast, change the site row of `likha` to https://incepxion.pro, with the same site secret. Forbeast's
+   outbound calls for Likha (transfers, reads) go there.
+4. Run `forbeast:repoint-webhooks --company=likha --dry-run`. Expect 109 gateway pages. Then repoint, either one
+   page at a time (`--page=<name or id>`) or all at once without `--page`. Rerun it for any `failed` or `mismatch`
+   pages.
+5. Likha's Meta Ads app: add incepxion.pro as the App Domain and add
+   `https://incepxion.pro/ads_manager/meta/callback` as a valid OAuth redirect URI. `Connections::redirectUri()` now
+   builds it at incepxion.pro.
+6. **The Botcake chat blocks of Likha pages are the biggest open risk.** Each Likha page's Default Reply JSON API
+   card still points at `https://likhaaitech.com/api/botcake/chat`. Once that DNS is gone, Botcake chats of Likha
+   pages that use Botcake will not reach the app.
+   - "Fix chat block" per page rewrites the block at incepxion.pro.
+   - Do not use `botcake:chat-setup --all`. It has no `--company`, and it turns every page On (`turnOn` sets
+     chatbot.active = 1).
+   - A dedicated `--company` repoint that keeps each page's On/Off would be a follow-up. That needs the owner's go.
+   - The nightly Botcake check will report these pages as "elsewhere: likhaaitech.com" until they are rewritten.
+7. Full `https://likhaaitech.com/...` links already saved in checklist text stay full links to the dropped address.
+   Only bare `likhaaitech.com/...` text is rewritten. A one-off data replace can fix them if the owner wants.
+
+## Not fixed
+
+- The Botcake chat block repoint (ops note 6) is not automated. It can be a follow-up command like
+  `forbeast:repoint-webhooks`.
+- Saved full links to likhaaitech.com (ops note 7).
