@@ -59,6 +59,10 @@ class OwnerPrivateWarm extends Command
         $line = sprintf('owner-private:warm in %.1f s (%s)', microtime(true) - $t, implode('; ', $parts));
         Log::info($line);
         $this->line($line);
+        // Spec 368j: a view that failed (SummaryDays::warm went on to the others) fails the run.
+        foreach ($out as $r) {
+            if (is_string($r) && str_starts_with($r, 'failed')) return self::FAILURE;
+        }
 
         return self::SUCCESS;
     }

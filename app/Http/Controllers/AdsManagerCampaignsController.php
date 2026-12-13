@@ -13,8 +13,9 @@ class AdsManagerCampaignsController extends Controller
 {
     public function index()
     {
-        // Spec 368b: every list, total and lookup of this screen covers the signed-in company's pages only.
-        $pages = Company::scope(DB::table('ads_manager_reports'), 'page_name')
+        // Spec 368b: every list, total and lookup of this screen covers the signed-in company's pages only. Spec 368j: the
+        // pages of the viewer's ad rows, by the row's company (CompanyView, as data()); the owner every company's.
+        $pages = CompanyView::ads(DB::table('ads_manager_reports'), CompanyView::of(\Illuminate\Support\Facades\Auth::user()), 'ads_manager_reports.')
             ->whereNotNull('page_name')
             ->selectRaw('TRIM(page_name) AS page_name')
             ->distinct()
@@ -43,9 +44,11 @@ class AdsManagerCampaignsController extends Controller
     public function diag(Request $request)
     {
         $q = trim((string)$request->input('q', ''));
+        // Spec 368j: the viewer's ad rows, by the row's company (CompanyView, as data()); the owner every company's.
+        $view = CompanyView::of(\Illuminate\Support\Facades\Auth::user());
 
         // Global stats from facts table
-        $global = Company::scope(DB::table('ads_manager_reports'), 'page_name')->selectRaw("
+        $global = CompanyView::ads(DB::table('ads_manager_reports'), $view)->selectRaw("
             MIN(`day`)              AS earliest_day,
             MAX(`day`)              AS latest_day,
             MIN(DATE(`starts`))     AS earliest_starts,
@@ -60,7 +63,7 @@ class AdsManagerCampaignsController extends Controller
         $hasAccountIdInCreatives = Schema::hasColumn('ad_campaign_creatives', 'account_id');
         $global['account_id_column_exists_in_creatives'] = $hasAccountIdInCreatives;
         if ($hasAccountIdInCreatives) {
-            $crStats = Company::scope(DB::table('ad_campaign_creatives'), 'page_name')->selectRaw("
+            $crStats = CompanyView::ads(DB::table('ad_campaign_creatives'), $view, '', 'ad_campaign_creatives')->selectRaw("
                 COUNT(*) AS total_creative_rows,
                 SUM(CASE WHEN account_id IS NULL OR account_id = '' THEN 1 ELSE 0 END) AS creatives_with_null_account_id,
                 COUNT(DISTINCT NULLIF(TRIM(COALESCE(account_id,'')),'')) AS distinct_account_ids
@@ -74,7 +77,7 @@ class AdsManagerCampaignsController extends Controller
         $perCampaign = collect();
         if ($q !== '') {
             $like = '%' . $q . '%';
-            $perCampaign = Company::scope(DB::table('ads_manager_reports'), 'page_name')
+            $perCampaign = CompanyView::ads(DB::table('ads_manager_reports'), $view)
                 ->selectRaw('
                     campaign_id,
                     MAX(campaign_name)        AS campaign_name,
@@ -99,7 +102,7 @@ class AdsManagerCampaignsController extends Controller
         }
 
         // Distribution of `starts` values across all rows
-        $startsHistogram = Company::scope(DB::table('ads_manager_reports'), 'page_name')
+        $startsHistogram = CompanyView::ads(DB::table('ads_manager_reports'), $view)
             ->selectRaw('DATE(`starts`) AS d, COUNT(*) AS n')
             ->whereNotNull('starts')
             ->groupBy(DB::raw('DATE(`starts`)'))
@@ -134,7 +137,8 @@ class AdsManagerCampaignsController extends Controller
      */
     public function history(Request $request)
     {
-        $pages = Company::scope(DB::table('ads_manager_reports'), 'page_name')
+        // Spec 368j: the pages of the viewer's ad rows, by the row's company (as data()); the owner every company's.
+        $pages = CompanyView::ads(DB::table('ads_manager_reports'), CompanyView::of(\Illuminate\Support\Facades\Auth::user()), 'ads_manager_reports.')
             ->whereNotNull('page_name')
             ->selectRaw('TRIM(page_name) AS page_name')
             ->distinct()->orderBy('page_name')
@@ -177,7 +181,9 @@ class AdsManagerCampaignsController extends Controller
         // Granularity: ad_id (lowest level). Campaign/adset events derive from
         // aggregating the ad-level events upstream (e.g. campaign turned on
         // = its first ad started spending).
-        $base = Company::scope(DB::table('ads_manager_reports'), 'ads_manager_reports.page_name')
+        // Spec 368j: the viewer's ad rows, by the row's company (CompanyView, as data()); the owner every company's.
+        $view = CompanyView::of(\Illuminate\Support\Facades\Auth::user());
+        $base = CompanyView::ads(DB::table('ads_manager_reports'), $view, 'ads_manager_reports.')
             ->whereNotNull('day');
         if ($pageName && $pageName !== 'all') {
             $base->whereRaw('LOWER(TRIM(page_name)) = LOWER(TRIM(?))', [$pageName]);
@@ -431,7 +437,7 @@ class AdsManagerCampaignsController extends Controller
             $idCol = $idColPerLevel[$lvl];
             // Pull daily metrics for those entities — no date range cap;
             // we want LIFETIME totals up to each event_day.
-            $rowsAll = Company::scope(DB::table('ads_manager_reports'), 'ads_manager_reports.page_name')
+            $rowsAll = CompanyView::ads(DB::table('ads_manager_reports'), $view, 'ads_manager_reports.')
                 ->whereNotNull('day')
                 ->whereIn($idCol, $ids)
                 ->selectRaw("
@@ -610,11 +616,14 @@ class AdsManagerCampaignsController extends Controller
         }
 
         // Spec 368b: another company's ad, ad set or campaign is not found (checked before the cache). The reads below
-        // are by this id. With one company on the server nothing is checked (no query added).
-        if (!Company::single()) {
+        // are by this id. With one company on the server nothing is checked (no query added). Spec 368j: "mine" by the
+        // row's company (CompanyView, host_scope; NULL = the server's), not by page name, so a page name two companies
+        // use does not open the other's campaign; the owner sees every company's (no check).
+        $view = Company::single() ? null : CompanyView::of(\Illuminate\Support\Facades\Auth::user());
+        if ($view !== null && $view !== CompanyView::ALL) {
             $col = ['ad' => 'ad_id', 'adset' => 'ad_set_id', 'campaign' => 'campaign_id'][$level];
-            $mine = Company::scope(DB::table('ads_manager_reports'), 'page_name')->where($col, $id)->exists()
-                || ($level !== 'adset' && Company::scope(DB::table('ad_campaign_creatives'), 'page_name')->where($col, $id)->exists());
+            $mine = CompanyView::ads(DB::table('ads_manager_reports'), $view)->where($col, $id)->exists()
+                || ($level !== 'adset' && CompanyView::ads(DB::table('ad_campaign_creatives'), $view, '', 'ad_campaign_creatives')->where($col, $id)->exists());
             if (!$mine) return response()->json(['ok' => false, 'message' => 'Not found'], 404);
         }
 
