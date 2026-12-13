@@ -48,6 +48,9 @@ return new class extends Migration
         'page_settings' => ['page_name', null],
     ];
 
+    /** The id range of one tag UPDATE (tagOtherCompanies). */
+    public const ID_STEP = 5000;
+
     public function up(): void
     {
         $added = [];
@@ -99,9 +102,17 @@ return new class extends Migration
                 if (!isset($added[$table]) && Company::sharedChannel((string) $name)) continue;
                 $byCompany[$co][] = (string) $name;
             }
-            foreach ($byCompany as $co => $names) {
-                foreach (array_chunk($names, 200) as $chunk) {
-                    DB::table($table)->whereNull('host_scope')->whereIn($page, $chunk)->update(['host_scope' => Company::hostValue($co)]);
+            if (!$byCompany) continue;
+            // Review fix 6: by primary key ranges of ID_STEP ids, so no UPDATE scans or locks the whole table (cpp_snapshots
+            // grows every hour); each statement locks at most ID_STEP rows of the range.
+            $ids = DB::table($table)->selectRaw('min(id) as lo, max(id) as hi')->first(); // the primary key only
+            if ($ids === null || $ids->lo === null) continue;
+            for ($lo = (int) $ids->lo; $lo <= (int) $ids->hi; $lo += self::ID_STEP) {
+                foreach ($byCompany as $co => $names) {
+                    foreach (array_chunk($names, 200) as $chunk) {
+                        DB::table($table)->whereBetween('id', [$lo, $lo + self::ID_STEP - 1])->whereNull('host_scope')->whereIn($page, $chunk)
+                            ->update(['host_scope' => Company::hostValue($co)]);
+                    }
                 }
             }
         }
