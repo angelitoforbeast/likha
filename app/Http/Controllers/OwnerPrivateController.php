@@ -57,9 +57,9 @@ class OwnerPrivateController extends Controller
 
     /**
      * Spec 368i (I1): what the viewer sees on every part of these screens (orders, day parts, the Delivered / RTS% expand,
-     * ad spend), decided once per request (kept on the request): CompanyView::ALL for the owner (CompanyNoOwner::isOwner,
-     * a CEO of the server's company) while two or more companies are on the server; else the viewer's company (with one
-     * company on the server, that company: the SQL and cache keys of before).
+     * ad spend, the roster), decided once per request (kept on the request): the viewer's own company (CompanyView::of;
+     * spec 368k: the owner too, no all-companies view; with one company on the server, that company: the SQL and cache
+     * keys of before). The one place these screens ask which company they show.
      */
     private function view(): string
     {
@@ -74,40 +74,51 @@ class OwnerPrivateController extends Controller
     private const VIEW_ATTRIBUTE = 'owner_private.company_view';
 
     /**
-     * Spec 368h: the company whose orders the viewer sees on these screens, or null for every order: one company on the
-     * server (no read, no clause), or the owner (CompanyNoOwner::isOwner, a CEO of the server's company). Another
-     * company's CEO, Marketing or Marketing - OIC, and the server company's non-CEO staff, see their own company's orders.
-     * Spec 368i: from view() (the one rule of the request).
+     * Spec 368h: the company whose orders the viewer sees on these screens, or null for every order (one company on the
+     * server: no read, no clause). Spec 368i, 368k: view(), the viewer's own company (the owner too).
      */
     private function orderCompany(): ?string
     {
         if (\App\Support\Company::single()) return null;
 
-        return \App\Support\CompanyView::company($this->view());
+        return $this->view();
     }
 
     /**
-     * Spec 368i review (M2): the page keys a company's view has its own orders or ad spend on (from its already scoped
-     * reads), as a set: the roster rows (daily_page_primary_item) it keeps.
-     *
-     * @return array<string, true>
+     * Spec 368k: the primary item rows (daily_page_primary_item's columns) of the company being viewed, from $from to $to,
+     * ordered by page_label then ts_date: with two or more companies its own roster (OwnRoster, spec 368l (ii): the same
+     * roster the other screens read). Null with one company: the callers read the stored table, as before. The company is
+     * orderCompany() (view()), the one place these screens decide which company they show. The days are read for the
+     * screen's own range (as its other reads); the streak walks use ownStreakStarts().
      */
-    private function ownPageKeys(iterable ...$keyLists): array
+    private function ownRoster(string $from, string $to): ?\Illuminate\Support\Collection
     {
-        $own = [];
-        foreach ($keyLists as $keys) {
-            foreach ($keys as $k) {
-                if ((string) $k !== '') $own[(string) $k] = true;
-            }
-        }
+        $co = $this->orderCompany();
 
-        return $own;
+        return $co === null ? null : \App\Services\OwnerPrivate\OwnRoster::of($co)->rows($from, $to);
     }
 
+    /** Spec 368k: indexes roster days (day => SummaryDays rows) read with the other day parts. */
+    private function keepRoster(array $byDay): void
+    {
+        $co = $this->orderCompany();
+        if ($co !== null) \App\Services\OwnerPrivate\OwnRoster::of($co)->keep($byDay);
+    }
+
+    /**
+     * Spec 368k: the streak start of every anchor page over the company's own roster (OwnRoster::streakStarts(): all pages
+     * walked together in 31-day chunks under $budget; when it runs out, the days already read are walked and the pages
+     * still walking are listed in 'computing').
+     *
+     * @return array{starts: array<string, ?string>, missing: list<string>, computing: list<string>}
+     */
+    private function ownStreakStarts(array $anchors, string $endDate, ?float $budget, int $maxDaysBack = 400): array
+    {
+        return \App\Services\OwnerPrivate\OwnRoster::of((string) $this->orderCompany())->streakStarts($anchors, $endDate, $budget, $maxDaysBack);
+    }
     /**
      * Spec 368i (I2): the ad rows (ads_manager_reports) of view(): by the row's company (host_scope; NULL = the server's
-     * own), never every page for a company's viewer. The owner, or one company on the server: $query as it is (the SQL
-     * of before).
+     * own), never every page. One company on the server: $query as it is (the SQL of before).
      */
     private function scopeAds($query, string $prefix = '')
     {
@@ -223,8 +234,8 @@ class OwnerPrivateController extends Controller
             $hasScope = Schema::hasColumn('page_item_settings_log', 'scope');
             if ($hasScope) $select[] = 'l.scope';
 
-            // Spec 368b: the RTS rows of the company's pages.
-            $rows = \App\Support\Company::scope(DB::table('page_item_settings_log as l'), 'l.page_name')
+            // Spec 368b, 368l (i): the company's own log rows (host_scope; ItemSettingsLog::scope).
+            $rows = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log as l'), 'l.page_name')
                 ->leftJoin('users as u', 'u.email', '=', 'l.user_email')
                 ->leftJoin('employee_profiles as ep', 'ep.user_id', '=', 'u.id')
                 ->where('l.effective_date', '<=', $date)
@@ -418,7 +429,7 @@ class OwnerPrivateController extends Controller
             'page' => (string) $request->input('page_name', 'all'),
             'role' => $this->getNormalizedRole(),
         ];
-        // Spec 368i: the viewer's view (the owner: every company) in the key; one company: the key of before.
+        // Spec 368i: the viewer's view in the key; one company: the key of before.
         if (!\App\Support\Company::single()) $parts['view'] = $this->view();
         return 'owner_private:data:v' . $this->cacheVersion()
              . ':' . md5(json_encode($parts));
@@ -502,7 +513,7 @@ class OwnerPrivateController extends Controller
      *
      * Tie/missing days (no row for that date) are skipped transparently —
      * they don't break the streak. Only an explicitly different primary
-     * OR a price change > ₱1 (rounded integer comparison) stops the walk.
+     * OR a change of the rounded price (spec 376b: exact) stops the walk.
      *
      * Pass $anchorCodInt = null to disable price-based anchor (legacy
      * item-only mode, for callers na walang COD info).
@@ -541,12 +552,12 @@ class OwnerPrivateController extends Controller
         }
 
         // Match helper — compares both item_key and (rounded) mode_cod.
-        // Price tolerance: same anchor if rounded ints differ by ≤ 1 peso.
+        // Same anchor only at the same rounded price (spec 376b; was ±1).
         // Skips price check when either side is null (no price data).
         $matchesAnchor = function (array $day) use ($anchorKey, $anchorCodInt): bool {
             if ($day['item_key'] !== $anchorKey) return false;
             if ($anchorCodInt === null || $day['cod_int'] === null) return true;
-            return abs($day['cod_int'] - $anchorCodInt) <= 1;
+            return $day['cod_int'] === $anchorCodInt;   // spec 376b: exact rounded price
         };
 
         $streakStart = $endDate;
@@ -1771,7 +1782,7 @@ class OwnerPrivateController extends Controller
         $pages = array_values(array_unique($v['pages']));
         sort($pages, SORT_STRING);
         // Spec 368b: AdDeliveryStatus keeps the company's pages, so the cache is per company too. Spec 368i: per view (the
-        // owner: every company's orders, its own key; one company: the key of before).
+        // one company: the key of before).
         $view = $this->view();
         $key = 'owner_private:ad_delivery:v2:' . $this->cacheVersion() . \App\Support\CompanyView::cacheSuffix($view) . ':'
              . md5(json_encode([$pages, $v['start_date'], $v['end_date']]));
@@ -1911,7 +1922,9 @@ class OwnerPrivateController extends Controller
         $anchorDate = ($partialDate !== null && $partialDate > $endDate)
             ? $partialDate
             : $endDate;
-        $anchorRows = DB::table('daily_page_primary_item')
+        // Spec 368k: two or more companies: the view's own roster (read below with the day parts), not the stored table.
+        $ownRoster = $this->orderCompany() !== null;
+        $anchorRows = $ownRoster ? collect() : DB::table('daily_page_primary_item')
             ->where('ts_date', $anchorDate)
             ->get([
                 'page_label', 'page_key', 'primary_item', 'primary_item_key',
@@ -1923,12 +1936,17 @@ class OwnerPrivateController extends Controller
         // Excluded pages (managed via /jnt/supply/excluded-pages) — never participate in profit compute
         $excludedSet = array_flip(SupplyExcludedPage::excludedSet());
 
-        $anchorByPage = []; // page_key → anchor row
-        foreach ($anchorRows as $pr) {
-            $pk = (string)$pr->page_key;
-            if (isset($excludedSet[$pk])) continue;
-            $anchorByPage[$pk] = $pr;
-        }
+        $anchorsOf = function (iterable $anchorRows) use ($excludedSet): array {
+            $anchorByPage = []; // page_key → anchor row
+            foreach ($anchorRows as $pr) {
+                $pk = (string)$pr->page_key;
+                if (isset($excludedSet[$pk])) continue;
+                $anchorByPage[$pk] = $pr;
+            }
+
+            return $anchorByPage;
+        };
+        $anchorByPage = $anchorsOf($anchorRows);
         // Back-compat alias used downstream; semantic = "the anchor primary per page"
         // (resolved at $anchorDate = partial_date kung set & > end_date, else end_date).
         $primaryByPage = $anchorByPage;
@@ -1936,47 +1954,55 @@ class OwnerPrivateController extends Controller
         // ── RANGE PRIMARY ITEMS (for mixed-primary flag + included-slice filter) ───
         // Only needed when start != end; but we always query it (cheap, indexed by ts_date).
         // Extended to $loadEnd so partial_date data (if outside main range) is loaded too.
-        $rangePrimaryRows = DB::table('daily_page_primary_item')
+        $rangePrimaryRows = $ownRoster ? collect() : DB::table('daily_page_primary_item')
             ->whereBetween('ts_date', [$loadStart, $loadEnd])
             ->get([
                 'ts_date', 'page_key', 'primary_item_key', 'primary_orders', 'primary_mode_cod',
             ]);
 
         // rangeByPage[page_key][ts_date] = ['item_key','orders','mode_cod']
-        $rangeByPage         = [];
-        $distinctItemsByPage = []; // page_key → [item_key => true]
-        foreach ($rangePrimaryRows as $r) {
-            $pk = (string)$r->page_key;
-            $d  = (string)$r->ts_date;
-            $ik = (string)$r->primary_item_key;
-            $rangeByPage[$pk][$d] = [
-                'item_key' => $ik,
-                'orders'   => (int)$r->primary_orders,
-                'mode_cod' => $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : 0.0,
-            ];
-            $distinctItemsByPage[$pk][$ik] = true;
-        }
+        $rangeOf = function (iterable $rangePrimaryRows): array {
+            $rangeByPage         = [];
+            $distinctItemsByPage = []; // page_key → [item_key => true]
+            foreach ($rangePrimaryRows as $r) {
+                $pk = (string)$r->page_key;
+                $d  = (string)$r->ts_date;
+                $ik = (string)$r->primary_item_key;
+                $rangeByPage[$pk][$d] = [
+                    'item_key' => $ik,
+                    'orders'   => (int)$r->primary_orders,
+                    'mode_cod' => $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : 0.0,
+                ];
+                $distinctItemsByPage[$pk][$ik] = true;
+            }
+
+            return [$rangeByPage, $distinctItemsByPage];
+        };
+        [$rangeByPage, $distinctItemsByPage] = $rangeOf($rangePrimaryRows);
 
         // ── The heavy reads, per day (spec 326) ─────────────────────────────
         // Orders and ad spend over $loadStart..$loadEnd, the projection over the range, the J&T counts over
         // end-60..end-1 (SummaryDays::need). Days already kept come from the cache; today is always current.
-        $need = SummaryDays::need($startDate, $endDate, $partialDate);
+        $need = SummaryDays::need($startDate, $endDate, $partialDate, $ownRoster);
         $rangeLabel = SummaryDays::label($startDate, $endDate, $partialDate);
         if ($bypassCache) {
             foreach ($need as $part => $partDays) SummaryDays::touch([$part], $partDays);
         }
-        // Spec 368i (I1): the day parts of the viewer's view (the owner: every company), kept per view.
+        // Spec 368i (I1): the day parts of the viewer's view, kept per view.
         $view = $this->view();
         $summaryDays = new SummaryDays($view);
         if ($async) {
             // One computation per range at a time: when the warm (or another open) is on it, just report.
             $lock = SummaryDays::lock($rangeLabel, $view);
             $mine = $lock->get();
+            $loadStarted = microtime(true);
             try {
                 $loaded = $summaryDays->load($need, $mine ? (float) config('owner_private.inline_seconds', 5) : 0.0);
             } finally {
                 if ($mine) $lock->release();
             }
+            // Spec 368k review: the own streak walks past the load range get what is left of the same budget.
+            $streakBudget = $mine ? max(0.0, (float) config('owner_private.inline_seconds', 5) - (microtime(true) - $loadStarted)) : 0.0;
         } else {
             // Callers that wait for one answer (the /item pages) get every missing day computed now, as before.
             $loaded = $summaryDays->load($need, null);
@@ -1995,6 +2021,14 @@ class OwnerPrivateController extends Controller
             ], 202);
         }
         $dayParts = $loaded['parts'];
+        if ($ownRoster) {
+            // Spec 368k: the anchors and range rows of the view's own roster (its days kept for the streak walks below).
+            $this->keepRoster($dayParts['roster'] ?? []);
+            $roster = $this->ownRoster($loadStart, $loadEnd);
+            $anchorByPage = $anchorsOf($roster->filter(fn ($r) => $r->ts_date === $anchorDate));
+            $primaryByPage = $anchorByPage;
+            [$rangeByPage, $distinctItemsByPage] = $rangeOf($roster);
+        }
 
         // ── Enrich anchors with proceed_orders + COD range (per date, per page) ───
         // macro_output grouped by (date, page_key, raw item label) — SummaryDays' orders
@@ -2065,17 +2099,6 @@ class OwnerPrivateController extends Controller
                 $adsByDate[(string)$pk][(string)$d] = (float)$spent;
             }
         }
-        // Spec 368i review (M2): daily_page_primary_item is one roster of every company's orders. A company's view keeps a
-        // roster row only when its own orders or ads (the day parts above, already scoped) have that page in the range,
-        // and counts 0 where it has no live row, never the stored count. The owner (ALL) and one company: as before.
-        $companyView = $this->orderCompany() !== null;
-        if ($companyView) {
-            $own = $this->ownPageKeys(array_map(fn ($r) => (string) $r->page_key, $statRows), array_keys($adsByDate));
-            $anchorByPage        = array_intersect_key($anchorByPage, $own);
-            $primaryByPage       = $anchorByPage;
-            $rangeByPage         = array_intersect_key($rangeByPage, $own);
-            $distinctItemsByPage = array_intersect_key($distinctItemsByPage, $own);
-        }
 
         // adsMap[page_key] = total adspent (used only in single-date back-compat paths below).
         $adsMap = [];
@@ -2087,6 +2110,44 @@ class OwnerPrivateController extends Controller
         // Included slice = (date, page) within [streakStart, endDate] where the page's
         // primary == anchor. streakStart = start of the most recent uninterrupted streak
         // (walks backward from endDate, tolerating tie/missing days). May predate startDate.
+        // Spec 368k: two or more companies: every anchor page's streak over the own roster, walked together (an async open
+        // under its budget: days still to compute go to the warm, and the open answers "calculating" as for a missing day).
+        $ownStarts = null;
+        if ($ownRoster) {
+            $anchors = [];
+            foreach ($anchorByPage as $pk => $pr) {
+                $anchors[(string) $pk] = [(string) $pr->primary_item_key, $pr->primary_mode_cod !== null ? (int) round((float) $pr->primary_mode_cod) : null];
+            }
+            // Spec 368k re-review: an async walk computes past days under the range's lock, as the load above. Without the
+            // lock (the warm or another open holds it) the budget is 0: no past day is computed, but load() still recomputes
+            // today (and later) when its entry is older than today_seconds, as every open does.
+            $walkLock = $async ? SummaryDays::lock($rangeLabel, $view) : null;
+            $walkMine = $walkLock !== null && $walkLock->get();
+            try {
+                $walk = $this->ownStreakStarts($anchors, $anchorDate, $async ? ($walkMine ? $streakBudget : 0.0) : null);
+            } finally {
+                if ($walkMine) $walkLock->release();
+            }
+            if ($walk['missing']) {
+                $rangeRoster = $need['roster'] ?? [];
+                $need['roster'] = array_values(array_unique([...$rangeRoster, ...$walk['missing']]));
+                SummaryDays::want($rangeLabel, $need, $view);
+                // A total that stays the same while the warm works: every day the walk may read (back to 400 days before
+                // the anchor day) besides the range's; ready grows as those days are computed.
+                $walkDays = array_diff(SummaryDays::span(date('Y-m-d', strtotime($anchorDate . ' -400 days')), $anchorDate), $rangeRoster);
+                $walkLeft = array_diff($walk['missing'], $rangeRoster);
+
+                return response()->json([
+                    'status'     => 'calculating',
+                    'ready'      => $loaded['ready'] + count($walkDays) - count($walkLeft),
+                    'total'      => $loaded['total'] + count($walkDays),
+                    'start_date' => $startDate,
+                    'end_date'   => $endDate,
+                ], 202);
+            }
+            $ownStarts = $walk['starts'];
+        }
+
         $pageGroups = [];
         foreach ($anchorByPage as $pk => $pr) {
             $anchorKey   = (string)$pr->primary_item_key;
@@ -2097,7 +2158,7 @@ class OwnerPrivateController extends Controller
 
             // Walk back from $anchorDate (= partial_date if set & > end_date,
             // else end_date) para consistent yung roster check sa anchor lookup.
-            $streakStart = $this->resolveAnchorStreakStart($pk, $anchorKey, $anchorCodInt, $anchorDate);
+            $streakStart = $ownStarts !== null ? ($ownStarts[(string) $pk] ?? null) : $this->resolveAnchorStreakStart($pk, $anchorKey, $anchorCodInt, $anchorDate);
             if ($streakStart === null) continue; // anchor primary not found at $anchorDate for this page
 
             $metricsFrom = $streakStart < $startDate ? $startDate : $streakStart;
@@ -2114,16 +2175,16 @@ class OwnerPrivateController extends Controller
                 if ($d > $loadEnd)    continue;                  // beyond effective main range (= partial_date kapag set & > end_date)
                 if ($slice['item_key'] !== $anchorKey) continue; // defensive: tie/different day
                 // Price-based anchor: also skip days where mode_cod differs from
-                // anchor's by > ₱1 (rounded). Matches resolveAnchorStreakStart logic.
+                // anchor's (rounded, spec 376b exact). Matches resolveAnchorStreakStart logic.
                 if ($anchorCodInt !== null && $slice['mode_cod'] !== null) {
                     $sliceCodInt = (int) round((float) $slice['mode_cod']);
-                    if (abs($sliceCodInt - $anchorCodInt) > 1) continue;
+                    if ($sliceCodInt !== $anchorCodInt) continue;   // spec 376b: exact rounded price
                 }
                 $stat = $statByKeyDate[$statKey][$d] ?? null;
                 // Orders = live count sa macro_output, kasabay ng proceed (same page, item, date),
                 // para proceed ≤ orders lagi. Ang naka-store na primary_orders ay snapshot lang
                 // ng huling recompute — fallback lang kapag walang live row.
-                $dayOrders = $stat ? (int)$stat->orders : ($companyView ? 0 : (int)$slice['orders']);
+                $dayOrders = $stat ? (int)$stat->orders : (int)$slice['orders'];
                 $totalOrders += $dayOrders;
 
                 if ($stat) {
@@ -2259,8 +2320,11 @@ class OwnerPrivateController extends Controller
             // tugma sa breakdown. Dating naka-orderBy('item_name') muna → napi-pick
             // ang alphabetically-first variant's latest, kaya nag-ka-iba ang
             // promo/RTS sa breakdown (at mali ang per-date back-fill resolution).
-            $settingRows = DB::table('page_item_settings')
-                ->where('effective_date', '<=', $date)
+            // Spec 376b: loaded up to $loadEnd (= partial_date when set and later than the end
+            // date), so a setting effective on the partial date reaches the partial-day 1D.
+            // The cell and the $hasRtsHist gate still read only what is effective by $date.
+            $settingRows = \App\Models\PageItemSetting::table()
+                ->where('effective_date', '<=', $loadEnd)
                 ->orderByDesc('effective_date')
                 ->orderByDesc('id')   // tiebreaker: latest insert wins when same date
                 ->get($cols);
@@ -2270,7 +2334,7 @@ class OwnerPrivateController extends Controller
                     ? (int) $s->mode_cod_int
                     : null;
                 // Per-(page||alias) list — kasama ang null-cod; price (cod) ay field,
-                // hindi key, para ma-resolve nang ±1 + fallback gaya ng breakdown.
+                // hindi key; resolved at the exact price (spec 376/376b).
                 $pairK = strtolower(trim((string)$s->page_name))
                        .'||'.$aliases->canonicalKey((string)$s->item_name);
                 $settingsByPair[$pairK][] = [
@@ -2304,24 +2368,22 @@ class OwnerPrivateController extends Controller
             }
         }
 
-        // ── Price-lenient RTS/promo resolvers (main view ↔ breakdown consistency) ──
-        // Strict exact-cod dati → nag-nu-null kapag bahagyang nag-drift ang cell price
-        // mula sa naka-save na cod. Ngayon: ±1 cod preference, else latest anuman ang
-        // price (+ back-fill earliest para sa profit) — tugma sa breakdown resolver.
+        // ── RTS/promo resolvers (main view ↔ breakdown consistency) ──
+        // Spec 376 / 376b: RTS and promo come ONLY from a setting at the EXACT price
+        // ($priceInt is rounded like mode_cod_int on save). No ±1, no any-price fallback:
+        // a new price is a new offer with no RTS or promo until one is set for it.
+        // As of $date (the end date) even though settings are loaded up to $loadEnd.
         //
-        // Display (as-of end date): piliin ang latest na may ±1 cod, else latest.
         // RTS at promo HIWALAY na nire-resolve (null-rts / empty-promo na rows ay
         // hindi nagsha-shadow sa totoong value).
-        $pickSettingLenient = function (string $pair, ?int $priceInt) use (&$settingsByPair): ?array {
+        $pickSettingLenient = function (string $pair, ?int $priceInt) use (&$settingsByPair, $date): ?array {
             $list = $settingsByPair[$pair] ?? null;   // DESC by eff (latest = una)
-            if (!$list) return null;
-            $pick = function (callable $ok) use ($list, $priceInt): ?array {
-                if ($priceInt !== null) {
-                    foreach ($list as $e) {
-                        if ($ok($e) && $e['cod'] !== null && abs($e['cod'] - $priceInt) <= 1) return $e;
-                    }
+            if (!$list || $priceInt === null) return null;
+            $pick = function (callable $ok) use ($list, $priceInt, $date): ?array {
+                foreach ($list as $e) {
+                    if (substr($e['effective_date'], 0, 10) > $date) continue;
+                    if ($e['cod'] === $priceInt && $ok($e)) return $e;
                 }
-                foreach ($list as $e) { if ($ok($e)) return $e; }
                 return null;
             };
             $rtsRow   = $pick(fn ($e) => $e['rts_pct'] !== null);
@@ -2336,24 +2398,23 @@ class OwnerPrivateController extends Controller
                 'promo'              => $promoRow['promo'] ?? '',
             ];
         };
-        // Per-date RTS (for profit calc) — price-aware (±1, else latest) + back-fill
-        // earliest kapag mas maaga ang araw sa unang setting. Mirror ng breakdown.
+        // Per-date RTS (for profit calc). Mirror ng breakdown.
+        // Spec 376: exact price only ($priceInt = that DAY's rounded price): the latest setting
+        // on or before the day at that price; before that price's first setting → back-fill
+        // from that price's earliest setting. Never another price's row: no setting at that
+        // price → val null, and profit treats the day as having no RTS.
         $resolveRtsAsOf = function (string $pair, ?int $priceInt, string $asOf) use (&$settingsByPair): array {
+            $none = ['val' => null, 'eff' => null, 'backfilled' => false];
+            if ($priceInt === null) return $none;
             $list = $settingsByPair[$pair] ?? [];
-            $rtsRows = array_values(array_filter($list, fn ($e) => $e['rts_pct'] !== null));   // DESC by eff
-            if (empty($rtsRows)) return ['val' => null, 'eff' => null, 'backfilled' => false];
-            $cands = array_values(array_filter($rtsRows, fn ($e) => substr($e['effective_date'], 0, 10) <= $asOf));
-            if (!empty($cands)) {
-                if ($priceInt !== null) {
-                    foreach ($cands as $e) {   // DESC → first ±1 match = latest
-                        if ($e['cod'] !== null && abs($e['cod'] - $priceInt) <= 1) {
-                            return ['val' => $e['rts_pct'], 'eff' => substr($e['effective_date'], 0, 10), 'backfilled' => false];
-                        }
-                    }
+            $rtsRows = array_values(array_filter($list, fn ($e) => $e['rts_pct'] !== null && $e['cod'] === $priceInt));   // DESC by eff
+            if (empty($rtsRows)) return $none;
+            foreach ($rtsRows as $e) {   // DESC → first on/before the day = latest
+                if (substr($e['effective_date'], 0, 10) <= $asOf) {
+                    return ['val' => $e['rts_pct'], 'eff' => substr($e['effective_date'], 0, 10), 'backfilled' => false];
                 }
-                return ['val' => $cands[0]['rts_pct'], 'eff' => substr($cands[0]['effective_date'], 0, 10), 'backfilled' => false];
             }
-            $earliest = $rtsRows[count($rtsRows) - 1];   // DESC → last = earliest
+            $earliest = $rtsRows[count($rtsRows) - 1];   // DESC → last = earliest at this price
             return ['val' => $earliest['rts_pct'], 'eff' => substr($earliest['effective_date'], 0, 10), 'backfilled' => true];
         };
 
@@ -2364,9 +2425,8 @@ class OwnerPrivateController extends Controller
         // (backfilled=true) para ma-indicate sa UI na walang proper setting doon.
         // All value keys normalized to 'val' so one generic resolver works.
 
-        // RTS history → ngayon ay hinahawakan na ng $resolveRtsAsOf (price-aware,
-        // ±1 cod + fallback + back-fill) gamit ang $settingsByPair list sa itaas —
-        // tugma sa breakdown. (Dating $rtsHistoryMap ay strict exact-cod, inalis na.)
+        // RTS history → $resolveRtsAsOf (spec 376: exact price of each day + same-price
+        // back-fill) gamit ang $settingsByPair list sa itaas — tugma sa breakdown.
 
         // cogs history (Marketing): canonical_item_key → [ ['eff'=>date, 'val'=>float], ... ] DESC
         $cogsHistoryMap = [];
@@ -2462,7 +2522,7 @@ class OwnerPrivateController extends Controller
         // comments are sa breakdown. Latest editor name resolved for hover tooltip.
         $pageActionMap = []; // page_key → ['comment','by','at']
         if (Schema::hasTable('page_day_actions')) {
-            $actionRows = DB::table('page_day_actions')
+            $actionRows = \App\Support\PageRows::table('page_day_actions') // spec 368m: the company's own notes
                 ->where('ts_date', $endDate)
                 ->get(['page_key', 'comment', 'updated_by', 'updated_at']);
             $editorIds = $actionRows->pluck('updated_by')->filter()->unique()->values()->all();
@@ -2553,9 +2613,7 @@ class OwnerPrivateController extends Controller
             // can show the new "Item Val. (CEO)" column alongside the existing
             // "Item Val." (Marketing) column. Non-CEO responses strip the CEO field
             // (see $isCEO check sa response builder below).
-            // Price-lenient + alias-aware (±1 cod, else latest) — HINDI na mag-null
-            // ang Set RTS% kapag bahagyang nag-drift ang price mula sa naka-save na cod.
-            // Consistent na ito sa breakdown.
+            // Alias-aware; spec 376: Set RTS% only at the exact price (null otherwise).
             $settings        = $pickSettingLenient($pk.'||'.$dominantKey, $priceIntForLookup);
             $itemValueMarket = $cogsMap[$dominantKey]    ?? null;
             $itemValueCeo    = $cogsCeoMap[$dominantKey] ?? null;
@@ -2667,21 +2725,25 @@ class OwnerPrivateController extends Controller
             $cogsHistForItem = $useCeoForProfit
                 ? ($cogsCeoHistoryMap[$dominantKey] ?? [])
                 : ($cogsHistoryMap[$dominantKey] ?? []);
-            // Price-lenient + alias-aware: may RTS history ba ang (page||alias) na ito,
-            // anuman ang price? (Dating strict exact-cod → mali kapag nag-drift ang price.)
+            // Alias-aware: may RTS history ba ang (page||alias) na ito, anuman ang price?
+            // Spec 376: this gate is unchanged so the Mira RTS columns stay as they were;
+            // the Set RTS of each day is exact-price below, and a day without one is a day
+            // with no Set RTS (its Set-RTS profit is not computed).
             $hasRtsHist  = !empty(array_filter(
-                $settingsByPair[$pk.'||'.$dominantKey] ?? [], fn ($e) => $e['rts_pct'] !== null
+                $settingsByPair[$pk.'||'.$dominantKey] ?? [],
+                fn ($e) => $e['rts_pct'] !== null && substr($e['effective_date'], 0, 10) <= $date   // as before 376b (settings now load to $loadEnd)
             ));
             $hasCostHist = !empty($cogsHistForItem);
 
             if ($hasRtsHist && $hasCostHist && !empty($includedDatesArr)) {
                 $sumProfit = 0.0;
-                $sumProfitMira = 0.0;
+                $sumProfitMira = 0.0;  $anyPriceMira = false;
                 $anyPrice  = false;
                 $sumProfitLastDay  = 0.0; $anyPriceLastDay  = false;
-                $sumProfitLastDayMira = 0.0;
+                $sumProfitLastDayMira = 0.0; $anyPriceLastDayMira = false;
                 $sumProfitLast3Day = 0.0; $anyPriceLast3Day = false;
                 $sumProfitLast7Day = 0.0; $anyPriceLast7Day = false;
+                $noRtsRange = $noRtsLastDay = $noRts3D = $noRts7D = false;   // spec 376b
                 foreach ($includedDatesArr as $d => $slice) {
                     $pDay       = (float)($slice['mode_cod'] ?? 0);
                     $proceedDay = (int)($slice['proceed'] ?? 0);
@@ -2702,8 +2764,8 @@ class OwnerPrivateController extends Controller
                     }
 
                     // Resolve per-day RTS / cogs / fees (effective as of $d, back-fill earliest).
-                    // RTS = price-aware (±1 cod, else latest) — tugma sa breakdown + display.
-                    $rRts  = $resolveRtsAsOf($pk.'||'.$dominantKey, $priceIntForLookup, (string)$d);
+                    // Spec 376: RTS at that day's exact price (rounded like mode_cod_int on save).
+                    $rRts  = $resolveRtsAsOf($pk.'||'.$dominantKey, $pDay > 0 ? (int) round($pDay) : null, (string)$d);
                     $rCost = $resolveAsOf($cogsHistForItem, (string)$d);
                     $rCodR = $resolveAsOf($feeHistoryMap['cod_fee_rate'] ?? [], (string)$d);
                     $rVat  = $resolveAsOf($feeHistoryMap['cod_fee_vat_rate'] ?? [], (string)$d);
@@ -2723,7 +2785,7 @@ class OwnerPrivateController extends Controller
 
                     // Missing essential value (null) OR no price → can't compute
                     // revenue; subtract adspent only so ROI isn't overstated.
-                    if ($dayRts === null || $dayCost === null || $dayCodR === null
+                    if ($dayCost === null || $dayCodR === null
                         || $dayVat === null || $dayShip === null || $pDay <= 0) {
                         $sumProfit -= $adsDay;
                         $sumProfitMira -= $adsDay;
@@ -2734,8 +2796,25 @@ class OwnerPrivateController extends Controller
                         continue;
                     }
 
+                    $codFeeDay = $pDay * $dayCodR * (1.0 + $dayVat);
+                    // Mira RTS profit: needs no Set RTS (spec 376 leaves these columns as
+                    // they were; before 376 every day of a row past the gate had a Set RTS).
+                    if ($miraRts !== null) {
+                        $deliverFactorM = 1.0 - $miraRts / 100.0;
+                        $sliceProfitMira =
+                            $proceedDay * $pDay * $deliverFactorM
+                            - $proceedDay * $dayShip
+                            - $proceedDay * $deliverFactorM * $dayCost
+                            - $adsDay
+                            - $proceedDay * $deliverFactorM * $codFeeDay;
+                        $sumProfitMira += $sliceProfitMira;
+                        $anyPriceMira = true;
+                        if ($isLastDay) { $sumProfitLastDayMira += $sliceProfitMira; $anyPriceLastDayMira = true; }
+                    }
+
                     // Track back-fill — both the dates AND which fields (para
-                    // precise ang warning label: 'RTS' vs 'cost' vs 'fee').
+                    // precise ang warning label: 'RTS' vs 'cost' vs 'fee'). Spec 376b: recorded
+                    // before the no-Set-RTS skip below, so a cost/fee back-fill still shows.
                     if ($rRts['backfilled'] || $rCost['backfilled'] || $rCodR['backfilled']
                         || $rVat['backfilled'] || $rShip['backfilled']) {
                         $profitBackfillDates[(string)$d] = true;
@@ -2746,8 +2825,17 @@ class OwnerPrivateController extends Controller
                         }
                     }
 
+                    // Spec 376b: no Set RTS at this day's price → every Set-RTS profit whose
+                    // window holds this day is null (not this day as an ads-only loss).
+                    if ($dayRts === null) {
+                        $noRtsRange = true;
+                        if ($isLastDay) $noRtsLastDay = true;
+                        if ($inLast3D)  $noRts3D = true;
+                        if ($inLast7D)  $noRts7D = true;
+                        continue;
+                    }
+
                     $deliverFactor = 1.0 - $dayRts / 100.0;
-                    $codFeeDay     = $pDay * $dayCodR * (1.0 + $dayVat);
                     $sliceProfit =
                         $proceedDay * $pDay * $deliverFactor                      // revenue
                         - $proceedDay * $dayShip                                  // shipping (all proceed)
@@ -2755,31 +2843,20 @@ class OwnerPrivateController extends Controller
                         - $adsDay                                                 // adspent
                         - $proceedDay * $deliverFactor * $codFeeDay;              // COD fee (delivered)
                     $sumProfit += $sliceProfit;
-                    if ($miraRts !== null) {
-                        $deliverFactorM = 1.0 - $miraRts / 100.0;
-                        $sliceProfitMira =
-                            $proceedDay * $pDay * $deliverFactorM
-                            - $proceedDay * $dayShip
-                            - $proceedDay * $deliverFactorM * $dayCost
-                            - $adsDay
-                            - $proceedDay * $deliverFactorM * $codFeeDay;
-                        $sumProfitMira += $sliceProfitMira;
-                        if ($isLastDay) $sumProfitLastDayMira += $sliceProfitMira;
-                    }
                     $anyPrice = true;
                     if ($isLastDay) { $anyPriceLastDay  = true; $sumProfitLastDay  += $sliceProfit; }
                     if ($inLast3D)  { $anyPriceLast3Day = true; $sumProfitLast3Day += $sliceProfit; }
                     if ($inLast7D)  { $anyPriceLast7Day = true; $sumProfitLast7Day += $sliceProfit; }
                 }
-                if ($anyPrice) {
+                if ($anyPrice && !$noRtsRange) {
                     $projProfit = $sumProfit;
                     $projProfitPerOrder = $totalOrders > 0 ? $projProfit / $totalOrders : null;
-                    if ($miraRts !== null) $projProfitMira = $sumProfitMira;
                 }
-                if ($anyPriceLastDay)  $projProfitLastDay  = $sumProfitLastDay;
-                if ($anyPriceLastDay && $miraRts !== null) $projProfitLastDayMira = $sumProfitLastDayMira;
-                if ($anyPriceLast3Day) $projProfitLast3Day = $sumProfitLast3Day;
-                if ($anyPriceLast7Day) $projProfitLast7Day = $sumProfitLast7Day;
+                if ($anyPriceMira) $projProfitMira = $sumProfitMira;
+                if ($anyPriceLastDay && !$noRtsLastDay)  $projProfitLastDay  = $sumProfitLastDay;
+                if ($anyPriceLastDayMira) $projProfitLastDayMira = $sumProfitLastDayMira;
+                if ($anyPriceLast3Day && !$noRts3D) $projProfitLast3Day = $sumProfitLast3Day;
+                if ($anyPriceLast7Day && !$noRts7D) $projProfitLast7Day = $sumProfitLast7Day;
             }
 
             // ── 1D PARTIAL-DATE OVERRIDE ─────────────────────────────────────
@@ -2807,12 +2884,12 @@ class OwnerPrivateController extends Controller
                 $pdAnchorMatch = $pdSlice
                     && $pdSlice['item_key'] === $pdAnchorKey
                     && ($pdAnchorCodI === null || $pdSlice['mode_cod'] === null
-                        || abs((int)round((float)$pdSlice['mode_cod']) - $pdAnchorCodI) <= 1);
+                        || (int)round((float)$pdSlice['mode_cod']) === $pdAnchorCodI);   // spec 376b: exact
 
                 if ($pdAnchorMatch) {
                     // Live count (kasabay ng proceed); naka-store na count kapag walang live row.
                     $pdStat       = $statByKeyDate[$pdStatKey][$partialDate] ?? null;
-                    $pdOrders     = $pdStat ? (int) $pdStat->orders : ($companyView ? 0 : (int) ($pdSlice['orders'] ?? 0));
+                    $pdOrders     = $pdStat ? (int) $pdStat->orders : (int) ($pdSlice['orders'] ?? 0);
                     $pdAdspent    = (float) ($adsByDate[$pk][$partialDate] ?? 0);
                     $pdModeCod    = (float) ($pdSlice['mode_cod'] ?? 0);
 
@@ -2827,17 +2904,23 @@ class OwnerPrivateController extends Controller
                     $ordersLastDay     = $pdOrders;
                     $procOrdersLastDay = (int) round($projectedProceedPd);
 
-                    if ($rtsPct !== null && $itemValue !== null && $pdModeCod > 0) {
-                        $rts           = $rtsPct / 100.0;
-                        $deliverFactor = 1.0 - $rts;
+                    // Spec 376: the partial day's Set RTS is the one at ITS exact price (null when
+                    // none). The gate stays "this page + item has an RTS setting" ($hasRtsHist,
+                    // what $rtsPct !== null meant before 376), so the Mira column is unchanged.
+                    $pdRts = $pdModeCod > 0
+                        ? $resolveRtsAsOf($pk.'||'.$dominantKey, (int) round($pdModeCod), (string) $partialDate)['val']   // 376b: as of the partial date
+                        : null;
+                    if ($hasRtsHist && $itemValue !== null && $pdModeCod > 0) {
                         $codFeeDay     = $pdModeCod * $codFeeRate * (1.0 + $codFeeVatRate);
+                        $deliverFactor = $pdRts !== null ? 1.0 - $pdRts / 100.0 : null;
 
-                        $projProfitLastDay =
+                        $projProfitLastDay = $deliverFactor !== null ? (
                             $projectedProceedPd * $pdModeCod * $deliverFactor       // revenue
                             - $projectedProceedPd * $shippingFee                     // shipping
                             - $projectedProceedPd * $deliverFactor * $itemValue      // COGS
                             - $pdAdspent                                              // adspent
-                            - $projectedProceedPd * $deliverFactor * $codFeeDay;     // COD fee
+                            - $projectedProceedPd * $deliverFactor * $codFeeDay      // COD fee
+                        ) : null;
                         $grossSalesLastDay = $pdModeCod * $pdOrders;
                         // Mira: parehong projection, Mira RTS ang deliver factor.
                         $deliverFactorMira = $miraRts !== null ? 1.0 - $miraRts / 100.0 : null;
@@ -2850,7 +2933,7 @@ class OwnerPrivateController extends Controller
                         ) : null;
                         // -M: parehong projection; SF_M as-of end_date (gaya ng $shippingFee).
                         $projProfitLastDayM = ProfitDayM::compute(
-                            $projectedProceedPd, $pdModeCod, $rtsPct, $itemValue, $pdAdspent,
+                            $projectedProceedPd, $pdModeCod, $pdRts, $itemValue, $pdAdspent,
                             $codFeeRate, $codFeeVatRate, $shippingFeeM
                         );
                     } else {
@@ -3134,7 +3217,7 @@ class OwnerPrivateController extends Controller
         // ── Capture old values for audit log (read BEFORE mutation) ──────────
         // Match the same composite key na ginagamit ng upsert below — so na-fe-fetch
         // natin yung right row (per-price for the current price tag).
-        $oldRtsQuery = DB::table('page_item_settings')
+        $oldRtsQuery = \App\Models\PageItemSetting::table()
             ->where('page_name', $pageName)
             ->where('item_name', $itemName)
             ->where('effective_date', $effDate);
@@ -3180,7 +3263,7 @@ class OwnerPrivateController extends Controller
             $canonTarget = $aliasesSave->canonicalKey($itemName);
             $histCols = ['item_name', 'rts_pct', 'promo'];
             if ($hasBasisCol) $histCols[] = 'rts_basis';
-            $histRows = DB::table('page_item_settings')
+            $histRows = \App\Models\PageItemSetting::table()
                 ->where('page_name', $pageName)
                 ->where('effective_date', '<=', $effDate)
                 ->where('mode_cod_int', $modeCodInt)
@@ -3292,14 +3375,14 @@ class OwnerPrivateController extends Controller
                 if ($userExplicitlyClearedRts) {
                     // rts=0 (explicit clear) → DELETE override row for (page, item, price, date).
                     // Different-price rows on same date stay intact (own scope).
-                    DB::table('page_item_settings')
+                    \App\Models\PageItemSetting::table()
                         ->where('page_name', $pageName)
                         ->where('item_name', $itemName)
                         ->where('mode_cod_int', $modeCodInt)
                         ->where('effective_date', $effDate)
                         ->delete();
                     if ($applyThrough) {
-                        DB::table('page_item_settings')
+                        \App\Models\PageItemSetting::table()
                             ->where('page_name', $pageName)
                             ->where('item_name', $itemName)
                             ->where('mode_cod_int', $modeCodInt)
@@ -3320,7 +3403,9 @@ class OwnerPrivateController extends Controller
                         'created_at'         => now(),
                     ];
                     if ($hasBasisCol) $values['rts_basis'] = $basisToSave;
-                    DB::table('page_item_settings')->updateOrInsert(
+                    // Spec 368l (i): a new row is the current company's (the update finds only its rows).
+                    $values += \App\Models\PageItemSetting::hostColumns();
+                    \App\Models\PageItemSetting::table()->updateOrInsert(
                         [
                             'page_name'      => $pageName,
                             'item_name'      => $itemName,
@@ -3337,7 +3422,7 @@ class OwnerPrivateController extends Controller
                         // The copied RTS keeps the basis it was saved with.
                         if (in_array($scope, ['all', 'rts'], true) && $hasBasisCol) $cascade['rts_basis'] = $basisToSave;
                         if (in_array($scope, ['all', 'promo'], true))    $cascade['promo']   = $promoToSave;
-                        DB::table('page_item_settings')
+                        \App\Models\PageItemSetting::table()
                             ->where('page_name', $pageName)
                             ->where('item_name', $itemName)
                             ->where('mode_cod_int', $modeCodInt)
@@ -3517,7 +3602,7 @@ class OwnerPrivateController extends Controller
                 return response()->json(['ok' => true, 'field' => $field]); // walang promo column
             }
 
-            $q = DB::table('page_item_settings')
+            $q = \App\Models\PageItemSetting::table()
                 ->where('page_name', $page)
                 ->where('item_name', $item)
                 ->where('effective_date', $eff);
@@ -3538,9 +3623,9 @@ class OwnerPrivateController extends Controller
                         $newPromo = $field === 'promo' ? 'NONE' : ($hasPromoCol ? ($r->promo ?? null) : null);
                         // Burahin lang ang row kapag wala nang natitira (RTS, promo, comment) — walang mawawala.
                         if ($newRts === null && $noPromo($newPromo) && trim((string) ($r->comment ?? '')) === '') {
-                            DB::table('page_item_settings')->where('id', $r->id)->delete();
+                            \App\Models\PageItemSetting::table()->where('id', $r->id)->delete();
                         } else {
-                            DB::table('page_item_settings')->where('id', $r->id)->update(
+                            \App\Models\PageItemSetting::table()->where('id', $r->id)->update(
                                 $field === 'rts' ? $clearRts : ['promo' => 'NONE']
                             );
                         }
@@ -3797,8 +3882,8 @@ class OwnerPrivateController extends Controller
             $cursor += 86400;
         }
 
-        // All primary rows in range
-        $rows = DB::table('daily_page_primary_item')
+        // All primary rows in range. Spec 368k: two or more companies: the view's own roster.
+        $rows = $this->ownRoster($startDate, $endDate) ?? DB::table('daily_page_primary_item')
             ->whereBetween('ts_date', [$startDate, $endDate])
             ->orderBy('page_label')
             ->orderBy('ts_date')
@@ -3825,7 +3910,7 @@ class OwnerPrivateController extends Controller
             if ($hasPromoCol)      $cols[] = 'promo';
             if ($hasModeCodIntCol) $cols[] = 'mode_cod_int';
             if (Schema::hasColumn('page_item_settings', 'rts_basis')) $cols[] = 'rts_basis';   // spec 358 tag, display only
-            $rtsRowsAll = DB::table('page_item_settings')
+            $rtsRowsAll = \App\Models\PageItemSetting::table()
                 ->where('effective_date', '<=', $endDate)
                 ->orderBy('effective_date')
                 ->orderBy('id')   // deterministic same-date order (highest id last → wins)
@@ -3837,7 +3922,7 @@ class OwnerPrivateController extends Controller
         $aliasesM = new \App\Services\ItemAliasResolver();
         // Index: $rtsIdx[page_key][canonical_item_key] = [ [date, rts_pct, promo, cod], ... ] ASC by (date, id)
         // Iisang flat list per (page, alias) — ang price (cod) ay FIELD, hindi key,
-        // para ma-resolve nang price-aware (±1 preference + fallback) gaya ng breakdown.
+        // resolved at the exact price (spec 376/376b), gaya ng breakdown.
         // Kasama na rin ang null-cod (orphan) rows para hindi mag-null kapag yan lang
         // ang naka-save — tugma sa breakdown na isinasama rin sila.
         $rtsIdx = [];
@@ -3854,12 +3939,9 @@ class OwnerPrivateController extends Controller
                 'cod'     => $codInt,
             ];
         }
-        // Helper: resolve RTS + promo for a (page_key, item_name, price, date).
-        // Price-aware na TUGMA SA BREAKDOWN: sa mga setting ng SAME alias na
-        // effective ≤ date, piliin ang LATEST na may ±1 cod match; kung wala,
-        // ang LATEST anuman ang price (fallback). Kaya HINDI na mag-null ang main
-        // view kapag bahagyang nag-drift ang cell price mula sa naka-save na cod —
-        // magiging consistent ang Set RTS% sa main view at breakdown.
+        // Helper: resolve RTS + promo for a (page_key, item_name, price, date), tugma sa
+        // breakdown at main view. Spec 376: RTS = LATEST setting ng SAME alias na
+        // effective ≤ date at the EXACT price; promo the same (376b).
         // RTS at promo ay HIWALAY na nire-resolve (null-rts / empty-promo na rows ay
         // hindi nagsha-shadow sa totoong value).
         $resolveRts = function(string $pk, string $itemName, ?int $priceInt, string $date) use (&$rtsIdx, $aliasesM): ?array {
@@ -3871,18 +3953,12 @@ class OwnerPrivateController extends Controller
                 if ($row['date'] <= $date) $cands[] = $row;   // ASC → latest = last
             }
             if (empty($cands)) return null;
-            // Latest candidate matching $ok: ±1 cod preference, else any price.
+            // Spec 376 / 376b: latest candidate matching $ok at the cell's EXACT price
+            // (no ±1, no any-price fallback), for RTS and promo alike.
             $pick = function(array $cands, callable $ok) use ($priceInt): ?array {
-                if ($priceInt !== null) {
-                    for ($i = count($cands) - 1; $i >= 0; $i--) {
-                        if ($ok($cands[$i]) && $cands[$i]['cod'] !== null
-                            && abs($cands[$i]['cod'] - $priceInt) <= 1) {
-                            return $cands[$i];
-                        }
-                    }
-                }
+                if ($priceInt === null) return null;
                 for ($i = count($cands) - 1; $i >= 0; $i--) {
-                    if ($ok($cands[$i])) return $cands[$i];
+                    if ($cands[$i]['cod'] === $priceInt && $ok($cands[$i])) return $cands[$i];
                 }
                 return null;
             };
@@ -4064,17 +4140,12 @@ class OwnerPrivateController extends Controller
             abort(422, "Missing fee_settings for {$refDate} (host: {$host}): " . implode(', ', $missing) . ". Configure at /jnt/fee-settings.");
         }
 
-        // Spec 368i review (M2): a company's view keeps the roster rows of the pages its own orders or ads have in the
-        // range, and counts 0 where it has no live row (never the stored count of every company). Owner / one company: as before.
-        $companyView = $this->orderCompany() !== null;
-        $own = $companyView ? $this->ownPageKeys(array_keys($ordersMap), array_keys($adsMap)) : [];
 
         // Group by page
         $pages = []; // page_key => [label, matrix[date] => row, anchor_item_key, distinct_items set]
         foreach ($rows as $r) {
             $pk = (string)$r->page_key;
             if (isset($excludedSet[$pk])) continue;
-            if ($companyView && !isset($own[$pk])) continue;
             if (!isset($pages[$pk])) {
                 $pages[$pk] = [
                     'page_key'       => $pk,
@@ -4105,7 +4176,7 @@ class OwnerPrivateController extends Controller
             // Look up proceed by canonical key (matches alias-aware $proceedMap above).
             $proceedHere = (int) ($proceedMap[$pk][$cellDate][$ik] ?? 0);
             // Live orders ng main item (fallback: naka-store na snapshot kapag walang live row).
-            $ordersHere  = (int) ($ordersMap[$pk][$cellDate][$ik] ?? ($companyView ? 0 : $r->primary_orders));
+            $ordersHere  = (int) ($ordersMap[$pk][$cellDate][$ik] ?? $r->primary_orders);
             $adsHere     = (float) ($adsMap[$pk][$cellDate] ?? 0.0);
             $profitPct   = null;
             if ($cogsForProfit !== null
@@ -4166,6 +4237,23 @@ class OwnerPrivateController extends Controller
         // Finalize — stable sort by label, add summary
         $pagesList = array_values($pages);
         usort($pagesList, fn($a, $b) => strcmp($a['page_label'], $b['page_label']));
+        // Spec 368k: two or more companies: the streaks over the own roster, every page walked together under the open's
+        // budget. Days still to compute go to the warm. Re-review: the walk always goes through the days already read (the
+        // range's days included) and stops at the first day not computed: a page still walking there shows the start
+        // reached so far, marked "Streak still computing" (streak_computing).
+        $ownStarts = null;
+        $computing = [];
+        if ($this->orderCompany() !== null) {
+            $anchors = [];
+            foreach ($pagesList as $p) {
+                if ($p['anchor_item_key'] === null) continue;
+                $anchors[(string) $p['page_key']] = [(string) $p['anchor_item_key'], $p['anchor_mode_cod'] !== null ? (int) round((float) $p['anchor_mode_cod']) : null];
+            }
+            $walk = $this->ownStreakStarts($anchors, $endDate, (float) config('owner_private.inline_seconds', 5));
+            if ($walk['missing']) SummaryDays::want('breakdown|' . $startDate . '|' . $endDate, ['roster' => $walk['missing']], $this->view());
+            $ownStarts = $walk['starts'];
+            foreach ($walk['computing'] as $pk) $computing[$pk] = true;
+        }
         foreach ($pagesList as &$p) {
             $p['distinct_count'] = count($p['distinct_items']);
             $p['mixed']          = $p['distinct_count'] >= 2;
@@ -4175,11 +4263,12 @@ class OwnerPrivateController extends Controller
             // tie/missing days. May predate $startDate.
             $p['anchor_first_date'] = null;
             $p['anchor_included_days'] = 0;
+            $p['streak_computing'] = isset($computing[(string) $p['page_key']]); // spec 368k re-review
             if ($p['anchor_item_key'] !== null) {
                 $anchorCodInt = $p['anchor_mode_cod'] !== null
                     ? (int) round((float) $p['anchor_mode_cod'])
                     : null;
-                $p['anchor_first_date'] = $this->resolveAnchorStreakStart(
+                $p['anchor_first_date'] = $ownStarts !== null ? ($ownStarts[(string) $p['page_key']] ?? null) : $this->resolveAnchorStreakStart(
                     $p['page_key'],
                     $p['anchor_item_key'],
                     $anchorCodInt,
@@ -4192,10 +4281,10 @@ class OwnerPrivateController extends Controller
                     foreach ($p['cells'] as $d => $c) {
                         if ($d < $metricsFrom) continue;
                         if ($c['item_key'] !== $p['anchor_item_key']) continue;
-                        // Price-aware: also require mode_cod match within ₱1.
+                        // Price-aware: also require the same rounded mode_cod (spec 376b).
                         if ($anchorCodInt !== null && $c['mode_cod'] !== null) {
                             $cellCodInt = (int) round((float) $c['mode_cod']);
-                            if (abs($cellCodInt - $anchorCodInt) > 1) continue;
+                            if ($cellCodInt !== $anchorCodInt) continue;   // spec 376b: exact rounded price
                         }
                         $p['anchor_included_days']++;
                     }
@@ -4236,7 +4325,7 @@ class OwnerPrivateController extends Controller
             unset($c);
 
             // Per-cell anchor_first_date — walks back from each cell through
-            // page cells, stops at item_key change OR mode_cod diff > ₱1.
+            // page cells, stops at item_key change OR a rounded mode_cod change (spec 376b).
             // Used by Edit Cell modal's "Apply from anchor" quick-pick so each
             // cell knows its OWN anchor period (page-level anchor only covers
             // end_date's anchor). In-memory walk = no extra DB calls.
@@ -4258,7 +4347,7 @@ class OwnerPrivateController extends Controller
                     if ($pc['item_key'] !== $cAnchorKey) break;
                     if ($cAnchorCod !== null && $pc['mode_cod'] !== null) {
                         $pcCodInt = (int) round((float) $pc['mode_cod']);
-                        if (abs($pcCodInt - $cAnchorCod) > 1) break;
+                        if ($pcCodInt !== $cAnchorCod) break;   // spec 376b: exact rounded price
                     }
                     $start = $prevD;
                 }
@@ -4345,21 +4434,23 @@ class OwnerPrivateController extends Controller
         }
         if ($startDate > $endDate) [$startDate, $endDate] = [$endDate, $startDate];
 
-        // Anchor row = primary on end_date for this page (may be null if tied/unresolved)
-        $anchor = DB::table('daily_page_primary_item')
+        // Anchor row = primary on end_date for this page (may be null if tied/unresolved). Spec 368k: two or more
+        // companies: the view's own roster of the range (the anchor is its end date's row).
+        $ownRows = $this->ownRoster($startDate, $endDate)?->filter(fn ($r) => $r->page_key === $pageKey)->sortBy('ts_date')->values();
+        $anchor = $ownRows !== null ? $ownRows->firstWhere('ts_date', $endDate) : DB::table('daily_page_primary_item')
             ->where('ts_date', $endDate)
             ->where('page_key', $pageKey)
             ->first(['primary_item', 'primary_item_key', 'primary_orders', 'primary_mode_cod']);
 
         $anchorItemKey = $anchor ? (string)$anchor->primary_item_key : null;
         // Price-aware anchor: also pin to end_date's mode_cod (rounded int).
-        // is_anchor flag below requires BOTH item_key match AND price within ₱1.
+        // is_anchor flag below requires BOTH item_key match AND the same rounded price (spec 376b).
         $anchorCodInt = $anchor && $anchor->primary_mode_cod !== null
             ? (int) round((float) $anchor->primary_mode_cod)
             : null;
 
         // All primary rows for this page across the range
-        $rows = DB::table('daily_page_primary_item')
+        $rows = $ownRows ?? DB::table('daily_page_primary_item')
             ->where('page_key', $pageKey)
             ->whereBetween('ts_date', [$startDate, $endDate])
             ->orderBy('ts_date')
@@ -4378,7 +4469,7 @@ class OwnerPrivateController extends Controller
 
         // ── Per-date RTS% (page_item_settings) + Item Value (cogs) lookups ────
         // Both have effective_date semantics → resolve the value effective AS OF
-        // each date. RTS is price-aware (item + mode_cod ±1); item_value is
+        // each date. RTS is per exact price (item + mode_cod, spec 376); item_value is
         // item-only. Same source/logic as the main /owner/private view.
         $pageNameNorm = strtolower(trim($pageLabel));
 
@@ -4390,7 +4481,7 @@ class OwnerPrivateController extends Controller
         // Settings (page_item_settings): itemLower → [ ['eff'=>date, 'rts'=>float|null,
         // 'promo'=>string|null, 'cod'=>int|null], ... ] desc by eff. Holds BOTH the
         // SET RTS% (manually configured, used in profit calc — NOT the JNT actual
-        // RTS) at the promo label. Price-aware (item + mode_cod ±1).
+        // RTS) at the promo label. Per exact price (item + mode_cod, spec 376/376b).
         $rtsByItem = [];
         $hasPromoCol = Schema::hasColumn('page_item_settings', 'promo');
         if (Schema::hasTable('page_item_settings')) {
@@ -4399,7 +4490,7 @@ class OwnerPrivateController extends Controller
             if ($hasCodInt)   $rcols[] = 'mode_cod_int';
             if ($hasPromoCol) $rcols[] = 'promo';
             if (Schema::hasColumn('page_item_settings', 'rts_basis')) $rcols[] = 'rts_basis';   // spec 358 tag, display only
-            $srows = DB::table('page_item_settings')
+            $srows = \App\Models\PageItemSetting::table()
                 ->whereRaw('LOWER(TRIM(page_name)) = ?', [$pageNameNorm])
                 ->where('effective_date', '<=', $endDate)
                 ->orderByDesc('effective_date')->orderByDesc('id')
@@ -4418,7 +4509,7 @@ class OwnerPrivateController extends Controller
             }
         }
         // Resolve a settings field ('rts' or 'promo') effective as of $asOf for
-        // (item, price). Price-aware: prefers a ±1 mode_cod match, else latest.
+        // (item, price): exact mode_cod only (spec 376 RTS, 376b promo).
         // BACK-FILL: kapag $asOf ay nauna sa earliest setting → gamitin ang
         // earliest + flag backfilled=true (para PUMULA sa breakdown).
         $resolveSetting = function (string $field, string $itemName, ?int $codInt, string $asOf) use ($rtsByItem, $aliases) {
@@ -4428,20 +4519,16 @@ class OwnerPrivateController extends Controller
             // RTS only: i-skip ang mga row na NULL ang rts_pct. Iisang row ang RTS%
             // + promo sa page_item_settings (sparse) — kaya ang promo-only row (walang
             // RTS) ay huwag hayaang mag-shadow sa later na totoong RTS. Kapag ganito,
-            // mag-back-fill nang tama mula sa earliest na may aktwal na RTS. Promo: walang pagbabago.
-            if ($field === 'rts') {
-                $all = array_values(array_filter($all, fn ($e) => $e['rts'] !== null));
-                if (empty($all)) return ['val' => null, 'eff' => null, 'backfilled' => false];
-            }
+            // mag-back-fill nang tama mula sa earliest na may aktwal na RTS.
+            // Spec 376 / 376b: RTS and promo only from settings at the day's EXACT price,
+            // back-fill included (no ±1, no any-price fallback). An empty promo row is passed
+            // over like a null-RTS row, as the main view's picker does (promo !== '').
+            $all = array_values(array_filter($all, fn ($e) => $codInt !== null && $e['cod'] === $codInt
+                && ($field !== 'rts' || $e['rts'] !== null)
+                && ($field !== 'promo' || ($e['promo'] !== null && $e['promo'] !== ''))));
+            if (empty($all)) return ['val' => null, 'eff' => null, 'backfilled' => false];
             $cands = array_values(array_filter($all, fn ($e) => $e['eff'] <= $asOf));
             if (!empty($cands)) {
-                if ($codInt !== null) {
-                    foreach ($cands as $e) {
-                        if ($e['cod'] !== null && abs($e['cod'] - $codInt) <= 1) {
-                            return ['val' => $e[$field], 'eff' => $e['eff'], 'backfilled' => false, 'basis' => $e['basis']];
-                        }
-                    }
-                }
                 return ['val' => $cands[0][$field], 'eff' => $cands[0]['eff'], 'backfilled' => false, 'basis' => $cands[0]['basis']];
             }
             // before earliest → back-fill earliest (last in DESC list)
@@ -4568,15 +4655,6 @@ class OwnerPrivateController extends Controller
             $proceedByDateItem[$d2][$canonKey]['proceed'] += (int)$s->proceed;
         }
 
-        // Spec 368i review (M2): a company's view keeps this page's roster rows only when its own orders or ads have the
-        // page in the range; the stored counts (every company's) are not shown to it. Owner / one company: as before.
-        $companyView = $this->orderCompany() !== null;
-        if ($companyView && $proceedByDateItem === [] && $adsByDate === []) {
-            $byDate = [];
-            $anchor = null;
-            $anchorItemKey = null;
-            $anchorCodInt = null;
-        }
 
         // HOLD per (date, canonical item) — AKTWAL na bilang ng ORDERS (hindi units, hindi snapshot).
         // Parehong depinisyon ng HoldService / /jnt/hold: may waybill sa macro_output pero WALA pa
@@ -4624,7 +4702,7 @@ class OwnerPrivateController extends Controller
         // ── Action notes (page_day_actions) per date for THIS page ──────────
         $actionByDate = []; // 'Y-m-d' → ['comment','by','at']
         if (Schema::hasTable('page_day_actions')) {
-            $arows = DB::table('page_day_actions')
+            $arows = \App\Support\PageRows::table('page_day_actions') // spec 368m: the company's own notes
                 ->where('page_key', $pageKey)
                 ->whereBetween('ts_date', [$startDate, $endDate])
                 ->get(['ts_date', 'comment', 'updated_by', 'updated_at']);
@@ -4662,11 +4740,11 @@ class OwnerPrivateController extends Controller
                 $cellCodInt = $r->primary_mode_cod !== null
                     ? (int) round((float) $r->primary_mode_cod)
                     : null;
-                // Price-aware: is_anchor requires item_key match AND mode_cod within ₱1.
+                // Price-aware: is_anchor requires item_key match AND the same rounded mode_cod (spec 376b).
                 $itemMatches  = $anchorItemKey !== null && $ik === $anchorItemKey;
                 $priceMatches = ($anchorCodInt === null || $cellCodInt === null)
                     ? true
-                    : (abs($cellCodInt - $anchorCodInt) <= 1);
+                    : ($cellCodInt === $anchorCodInt);   // spec 376b: exact rounded price
 
                 // Resolve SET RTS% + Promo + Item Value effective AS OF this date
                 // for this date's primary item (price-aware for RTS+promo).
@@ -4687,12 +4765,12 @@ class OwnerPrivateController extends Controller
                 $stat       = $proceedByDateItem[$d][$ik] ?? null;
                 $dayProceed = $stat ? (int)$stat['proceed'] : 0;
                 // Orders: live count kasabay ng proceed (snapshot fallback kapag walang live row).
-                $dayOrders  = $stat ? (int)$stat['orders'] : ($companyView ? 0 : (int)$r->primary_orders);
+                $dayOrders  = $stat ? (int)$stat['orders'] : (int)$r->primary_orders;
                 $dayAllOrders = 0;
                 foreach ($proceedByDateItem[$d] ?? [] as $ck => $st) {
                     if ($ck !== '') $dayAllOrders += (int)$st['orders'];
                 }
-                if ($dayAllOrders === 0 && !$companyView) $dayAllOrders = (int)$r->total_orders_all;
+                if ($dayAllOrders === 0) $dayAllOrders = (int)$r->total_orders_all;
                 $dayPrice   = $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : null;
                 $dayRts     = $rtsRes['rts'];   // may be null
                 $dayCost    = $ivRes['val'];    // may be null
@@ -4733,7 +4811,7 @@ class OwnerPrivateController extends Controller
                     'total_orders'     => $dayAllOrders,
                     'mode_cod'         => $r->primary_mode_cod !== null ? (float)$r->primary_mode_cod : null,
                     'second_item'      => $r->second_item ? (string)$r->second_item : null,
-                    'second_orders'    => ($r->second_orders !== null && !$companyView) ? (int)$r->second_orders : null,
+                    'second_orders'    => $r->second_orders !== null ? (int)$r->second_orders : null,
                     'rts_pct'          => $rtsRes['rts'],
                     'rts_basis'        => $rtsRes['basis'],   // spec 358 tag of the RTS shown (back-filled: its source row's)
                     'rts_eff_date'     => $rtsRes['eff'],
@@ -4858,7 +4936,7 @@ class OwnerPrivateController extends Controller
         ]);
 
         $pageKey = trim((string) $validated['page_key']);
-        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
+        \App\Support\Company::ensurePageRows($pageKey); // spec 368b: another company's page is 404 (368m: its own notes of a shared channel)
         $tsDate  = substr((string) $validated['ts_date'], 0, 10);
         $comment = trim((string) ($validated['comment'] ?? ''));
 
@@ -4866,7 +4944,8 @@ class OwnerPrivateController extends Controller
         $userName = (string) (optional(auth()->user())->name ?? '');
 
         // Old value for the audit log.
-        $existing = DB::table('page_day_actions')
+        // Spec 368m: the company's own note (a shared channel name has one per company).
+        $existing = \App\Support\PageRows::table('page_day_actions')
             ->where('page_key', $pageKey)
             ->where('ts_date', $tsDate)
             ->first(['comment']);
@@ -4874,12 +4953,12 @@ class OwnerPrivateController extends Controller
 
         if ($comment === '') {
             // Empty → delete the note (clears the cell).
-            DB::table('page_day_actions')
+            \App\Support\PageRows::table('page_day_actions')
                 ->where('page_key', $pageKey)
                 ->where('ts_date', $tsDate)
                 ->delete();
         } elseif ($existing) {
-            DB::table('page_day_actions')
+            \App\Support\PageRows::table('page_day_actions')
                 ->where('page_key', $pageKey)
                 ->where('ts_date', $tsDate)
                 ->update([
@@ -4896,7 +4975,7 @@ class OwnerPrivateController extends Controller
                 'updated_by' => $userId,
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ] + \App\Support\PageRows::hostColumns('page_day_actions'));
         }
 
         // Audit trail — only kapag may aktwal na pagbabago.
@@ -4911,7 +4990,7 @@ class OwnerPrivateController extends Controller
                 'edited_at'      => now(),
                 'created_at'     => now(),
                 'updated_at'     => now(),
-            ]);
+            ] + \App\Support\PageRows::hostColumns('page_day_action_logs'));
         }
 
         // Invalidate owner_private cache so the main view shows the new note.
@@ -4940,9 +5019,9 @@ class OwnerPrivateController extends Controller
         if ($pageKey === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tsDate)) {
             return response()->json(['ok' => false, 'message' => 'Invalid input'], 422);
         }
-        \App\Support\Company::ensurePage($pageKey); // spec 368b: another company's page is 404
+        \App\Support\Company::ensurePageRows($pageKey); // spec 368b: another company's page is 404 (368m: its own logs of a shared channel)
 
-        $logs = DB::table('page_day_action_logs')
+        $logs = \App\Support\PageRows::table('page_day_action_logs') // spec 368m: the company's own history
             ->where('page_key', $pageKey)
             ->where('ts_date', $tsDate)
             ->orderByDesc('id')
@@ -5228,8 +5307,9 @@ class OwnerPrivateController extends Controller
             $adsByDatePage[(string)$r->d][(string)$r->page_key] = (float)$r->adspent;
         }
 
-        // Q6: daily_page_primary_item — pre-aggregated per (date, page) primary item
-        $primaryRows = DB::table('daily_page_primary_item')
+        // Q6: daily_page_primary_item — pre-aggregated per (date, page) primary item. Spec 368k: two or more companies: the
+        // view's own roster.
+        $primaryRows = $this->ownRoster($start, $end) ?? DB::table('daily_page_primary_item')
             ->whereBetween('ts_date', [$start, $end])
             ->get(['ts_date', 'page_key', 'primary_item', 'primary_item_key', 'primary_orders', 'primary_mode_cod']);
 
@@ -5306,7 +5386,7 @@ class OwnerPrivateController extends Controller
             $cols = ['page_name', 'item_name', 'rts_pct'];
             if ($hasModeCodIntColD) $cols[] = 'mode_cod_int';
             // Global eff DESC, id DESC (alias-merged consistency — same as main view).
-            $settingRows = DB::table('page_item_settings')
+            $settingRows = \App\Models\PageItemSetting::table()
                 ->where('effective_date', '<=', $end)
                 ->orderByDesc('effective_date')
                 ->orderByDesc('id')
@@ -5381,13 +5461,6 @@ class OwnerPrivateController extends Controller
         // Excluded pages — never participate in profit (matches /owner/private)
         $excludedSet = array_flip(SupplyExcludedPage::excludedSet());
 
-        // Spec 368i review (M2): a company's view keeps the roster rows of the pages its own orders or ads have in the
-        // range. (Each slice below already needs its own proceed count, so this changes no total.) Owner / one company: as before.
-        if ($this->orderCompany() !== null) {
-            $own = $this->ownPageKeys(array_map(fn ($r) => (string) $r->page_key, $procStatRows->all()),
-                ...array_map(fn ($byPage) => array_keys($byPage), array_values($adsByDatePage)));
-            $primaryRows = $primaryRows->filter(fn ($pr) => isset($own[(string) $pr->page_key]))->values();
-        }
 
         // Compute per-date projections from primary rows (slice formula).
         // KEY: use $proceed_orders from macro_output (status='proceed' count),

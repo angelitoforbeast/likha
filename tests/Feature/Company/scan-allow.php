@@ -54,7 +54,7 @@ return [
     'app/Http/Controllers/CPPController.php::cell' => 'no read: sums the rows already read; item_names is a key of its result',
     'app/Http/Controllers/CPPController.php::daysRunning' => 'by row: only the pages of the company\'s CPP matrix are returned',
     'app/Http/Controllers/CPPController.php::index' => 'no read: the company\'s rows come from buildData and daysRunning',
-    'app/Http/Controllers/CPPController.php::saveSnapshot' => 'by row: saves the pages of the company\'s matrix (buildData)',
+    'app/Http/Controllers/CPPController.php::pageLinks' => 'no read: builds the page names\' addresses (ads_manager is the route name)',
     'app/Http/Controllers/CPPController.php::spendBucket' => 'no read: picks the ad group of one row; ad_id and ad_set_id are keys',
     'app/Http/Controllers/CPPController.php::timeline' => 'no read: renders the view (ads_manager is the view name)',
     'app/Http/Controllers/CardReconcileController.php::index' => 'no read of a page table: ads_manager is the view name; card_statements through CardStatement (BelongsToCompany, spec 368c)',
@@ -216,6 +216,8 @@ return [
     'app/Jobs/SyncJntOrderQueryByDate.php::handle' => 'by row: the run by id; shipments through baseQuery (company filtered)',
     'app/Services/AdDeliveryStatus.php::adMap' => 'by row: ad ids come from statusGroups, the orders of the company pages',
     'app/Services/AstraEncoder.php::entries' => 'no read: jnt_address.txt is the shared address list file (resource path)',
+    'app/Services/DailyPrimaryItemService.php::sliceRows' => 'by row: every read goes through the caller\'s $scope (spec 368k): Company::scope for the stored table\'s recompute (as before), OrderPages::scope for a company\'s own roster (SummaryDays)',
+    'app/Services/DailyPrimaryItemService.php::slices' => 'no read: aggregates the rows sliceRows() gave; ItemAliasResolver is the alias map',
     'app/Services/AstraEncoder.php::lineInput' => 'by row: the last encode of the row being processed (macro_output_id)',
     'app/Services/AstraEncoder.php::listCrc' => 'no read: checksum of the shared jnt_address.txt file',
     'app/Services/AstraEncoder.php::placeUntouched' => 'by row: re-reads the row being processed by its key',
@@ -350,6 +352,10 @@ return [
     'app/Services/Chatbot/PageContentCheck.php::price' => 'by row: compares one answer\'s prices; no table (the scan matches \'item_price\')',
     'app/Services/Chatbot/PageContentCheck.php::shop' => 'by row: one page\'s field rows already read; no table (the scan matches \'item_name_in_jnt_dashboard\')',
     'app/Services/Chatbot/PageContentCheck.php::videos' => 'by row: the ad videos written for one page (gpt_ad_generations.page_filter of that page)',
+    // Spec 377 (Promo (AI) column): the page's ads are read once per company in PromoStages::activeAds (Company::scope).
+    'app/Services/Chatbot/PromoAi.php::analyse' => 'by row: one cached AI answer by its content key (kind promo, stage text hash), written with the page\'s name',
+    'app/Services/Chatbot/PromoStages.php::adText' => 'by row: the ad copies already read for one page; no table (the scan matches \'ad_id\')',
+    'app/Services/Chatbot/PromoStages.php::forPage' => 'by row: one page\'s (or ad group\'s) ads already read, matched by ad, ad set or campaign id; no table (the scan matches \'ad_set_id\')',
     'app/Services/Chatbot/PageTransfers.php::activate' => 'by row: one page of the signed Forbeast transfer call (its Meta page id); no list across pages',
     'app/Services/Chatbot/PageTransfers.php::exportFields' => 'by row: one page of the signed Forbeast transfer call (its Meta page id); no list across pages',
     'app/Services/Chatbot/PageTransfers.php::exportSequences' => 'by row: one page of the signed Forbeast transfer call (its Meta page id); no list across pages',
@@ -518,4 +524,9 @@ return [
     // Spec 368c-5: orders kept to the company by OrderPages::scope (macro_output_pages row, else Company::scope on PAGE).
     'app/Services/OrderEncode/OrderPages.php::create' => 'no read: creates one order and its macro_output_pages row (spec 368c-5)',
     'app/Services/OrderEncode/OrderPages.php::whereSql' => 'no read: the SQL text of self::scope() on macro_output (the company filter of hand-built order statements, spec 368g)',
+    // Spec 368l (i): item settings and their log are read by their company column (host_scope), not by page name.
+    'app/Http/Controllers/OwnerPrivateController.php::rtsSetByMap' => 'company column: ItemSettingsLog::scope (host_scope of the log, spec 368c #12, 368l)',
+    'app/Services/AnalystRts.php::save' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',
+    'app/Services/RtsProjection.php::lastSetBy' => 'company column: ItemSettingsLog::scope (host_scope of the log, spec 368c #12, 368l)',
+    'app/Services/RtsProjection.php::setRts' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',
 ];

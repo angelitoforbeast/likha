@@ -23,6 +23,7 @@ class BaseChatbotData
     /**
      * The answer without the two fields of spec 343: secret (a list, in every row) and copy_fields (a list). Everything
      * else keeps its bytes and order. Another answer (an error, or the old code's) comes back as it is.
+     * Spec 377 adds two more, taken out the same way: promo (an object, in every row) and promo_reanalyse (a boolean).
      */
     public static function withoutCopyFields(string $json): string
     {
@@ -31,9 +32,17 @@ class BaseChatbotData
         if (json_encode($data) !== $json) throw new \RuntimeException('The answer cannot be read and written back as the same bytes.');
         if (!is_array($data->copy_fields)) throw new \RuntimeException('copy_fields is not a list.');
         unset($data->copy_fields);
+        if (property_exists($data, 'promo_reanalyse')) {
+            if (!is_bool($data->promo_reanalyse)) throw new \RuntimeException('promo_reanalyse is not a boolean.');
+            unset($data->promo_reanalyse);
+        }
         foreach ($data->rows as $row) {
             if (!is_array($row->secret)) throw new \RuntimeException('secret is not a list.');
             unset($row->secret);
+            if (property_exists($row, 'promo')) {
+                if (!is_object($row->promo)) throw new \RuntimeException('promo is not an object.');
+                unset($row->promo);
+            }
         }
 
         return json_encode($data);

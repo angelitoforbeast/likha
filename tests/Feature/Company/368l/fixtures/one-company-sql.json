@@ -1,0 +1,2221 @@
+{
+    "no_rows": {
+        "owner_users": {
+            "sql": [
+                [
+                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? order by \"key\" asc",
+                    [
+                        "supply.access.user.%"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ?",
+                    [
+                        "access.mode"
+                    ]
+                ],
+                [
+                    "select \"l\".\"id\", \"l\".\"label\", \"l\".\"route_url\", \"l\".\"active_pattern\", \"v\".\"role\" from \"nav_links\" as \"l\" left join \"nav_link_role_visibility\" as \"v\" on \"v\".\"nav_link_id\" = \"l\".\"id\" and \"v\".\"is_visible\" = ? where \"l\".\"is_active\" = ? order by \"l\".\"id\" asc",
+                    [
+                        true,
+                        true
+                    ]
+                ],
+                [
+                    "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "select \"u\".\"id\", \"u\".\"email\", \"u\".\"created_at\", \"u\".\"password_plain\", \"ep\".\"name\" as \"employee_name\", \"ep\".\"role\", \"ep\".\"employment_type\", \"ep\".\"status\" as \"employment_status\", \"cu\".\"email\" as \"created_by_email\", (select \"name\" from \"employee_profiles\" where \"user_id\" = \"u\".\"created_by\" limit 1) as \"created_by_name\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" left join \"users\" as \"cu\" on \"cu\".\"id\" = \"u\".\"created_by\" order by \"ep\".\"role\" asc, \"ep\".\"name\" asc, \"u\".\"email\" asc",
+                    []
+                ],
+                [
+                    "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                    [
+                        "pending",
+                        1
+                    ]
+                ],
+                [
+                    "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                    [
+                        "in_progress",
+                        1
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ],
+                [
+                    "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+                    [
+                        1,
+                        true,
+                        "ai",
+                        "2026-12-03",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+                    [
+                        "approval",
+                        "approval",
+                        false,
+                        "approval",
+                        true,
+                        "approval",
+                        true,
+                        1,
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))",
+                    [
+                        1,
+                        "inactive",
+                        "resigned",
+                        "terminated"
+                    ]
+                ],
+                [
+                    "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
+                    [
+                        "2026-12-02 12:00:00",
+                        "owner/users",
+                        1
+                    ]
+                ]
+            ],
+            "cache": [
+                "access_rule:state:v1",
+                "checklist_badge:1",
+                "staff_last_seen:1",
+                "storage_warning_disk"
+            ]
+        },
+        "item_save_all": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"rts_pct\", \"promo\", \"comment\", \"item_value_comment\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ? limit 1",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs_ceo\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"rts_pct\", \"promo\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"effective_date\" <= ? and \"mode_cod_int\" = ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "Shop L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "select exists(select * from \"page_item_settings\" where (\"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ?)) as \"exists\"",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "insert into \"page_item_settings\" (\"page_name\", \"item_name\", \"effective_date\", \"mode_cod_int\", \"rts_pct\", \"promo\", \"comment\", \"item_value_comment\", \"updated_at\", \"created_at\", \"rts_basis\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        100,
+                        25,
+                        "P2",
+                        "why",
+                        null,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "updated"
+                    ]
+                ],
+                [
+                    "select * from \"cogs\" where (\"item_name\" = ? and \"date\" = ?) limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"cogs\" (\"item_name\", \"date\", \"unit_cost\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
+                    [
+                        "Item L",
+                        "2026-12-01 00:00:00",
+                        40,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00"
+                    ]
+                ],
+                [
+                    "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"page_name\", \"item_name\", \"effective_date\", \"old_rts_pct\", \"new_rts_pct\", \"old_item_value\", \"new_item_value\", \"comment\", \"item_value_comment\", \"created_at\", \"updated_at\", \"old_item_value_ceo\", \"new_item_value_ceo\", \"old_promo\", \"new_promo\", \"old_rts_basis\", \"new_rts_basis\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "one.l.n@example.test",
+                        "create",
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        null,
+                        25,
+                        null,
+                        40,
+                        "why",
+                        null,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        null,
+                        null,
+                        null,
+                        "P2",
+                        null,
+                        "updated"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "owner.private.item-setting.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "item_save_rts": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"rts_pct\", \"promo\", \"comment\", \"item_value_comment\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ? limit 1",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs_ceo\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"rts_pct\", \"promo\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"effective_date\" <= ? and \"mode_cod_int\" = ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "Shop L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "select exists(select * from \"page_item_settings\" where (\"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ?)) as \"exists\"",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "update \"page_item_settings\" set \"rts_pct\" = ?, \"promo\" = ?, \"comment\" = ?, \"item_value_comment\" = ?, \"updated_at\" = ?, \"created_at\" = ?, \"rts_basis\" = ? where \"rowid\" in (select \"page_item_settings\".\"rowid\" from \"page_item_settings\" where (\"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ?) limit 1)",
+                    [
+                        30,
+                        "P Item L",
+                        "again",
+                        null,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "updated",
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "update \"page_item_settings\" set \"updated_at\" = ?, \"rts_pct\" = ?, \"rts_basis\" = ? where \"page_name\" = ? and \"item_name\" = ? and \"mode_cod_int\" = ? and \"effective_date\" > ? and \"effective_date\" <= ?",
+                    [
+                        "2026-12-02 12:00:00",
+                        30,
+                        "updated",
+                        "Shop L",
+                        "Item L",
+                        100,
+                        "2026-11-30",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"page_name\", \"item_name\", \"effective_date\", \"old_rts_pct\", \"new_rts_pct\", \"old_item_value\", \"new_item_value\", \"comment\", \"item_value_comment\", \"created_at\", \"updated_at\", \"old_item_value_ceo\", \"new_item_value_ceo\", \"old_promo\", \"new_promo\", \"old_rts_basis\", \"new_rts_basis\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "one.l.n@example.test",
+                        "update",
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        20,
+                        30,
+                        null,
+                        null,
+                        "again",
+                        null,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        null,
+                        null,
+                        "P Item L",
+                        "P Item L",
+                        null,
+                        "updated"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "owner.private.item-setting.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "item_save_clear": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"rts_pct\", \"promo\", \"comment\", \"item_value_comment\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ? limit 1",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs_ceo\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"rts_pct\", \"promo\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"effective_date\" <= ? and \"mode_cod_int\" = ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "Shop L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "delete from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"mode_cod_int\" = ? and \"effective_date\" = ?",
+                    [
+                        "Shop L",
+                        "Item L",
+                        100,
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"page_name\", \"item_name\", \"effective_date\", \"old_rts_pct\", \"new_rts_pct\", \"old_item_value\", \"new_item_value\", \"comment\", \"item_value_comment\", \"created_at\", \"updated_at\", \"old_item_value_ceo\", \"new_item_value_ceo\", \"old_promo\", \"new_promo\", \"old_rts_basis\", \"new_rts_basis\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "one.l.n@example.test",
+                        "update",
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        30,
+                        null,
+                        null,
+                        null,
+                        "gone",
+                        null,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        null,
+                        null,
+                        "P2",
+                        null,
+                        "updated",
+                        null
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "owner.private.item-setting.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "item_delete_promo": {
+            "sql": [
+                [
+                    "select * from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ?",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "update \"page_item_settings\" set \"promo\" = ? where \"id\" = ?",
+                    [
+                        "NONE",
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"page_name\", \"item_name\", \"effective_date\", \"source\", \"old_promo\", \"new_promo\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "one.l.n@example.test",
+                        "delete",
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        "owner_private",
+                        "P Item L",
+                        "NONE",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        1,
+                        "CEO",
+                        "owner.private.item-setting.delete",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "edit_logs": {
+            "sql": [
+                [
+                    "select count(*) as aggregate from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\"",
+                    []
+                ],
+                [
+                    "select \"l\".*, COALESCE(ep.name, u.name) AS user_name from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" order by \"l\".\"id\" desc limit 50 offset 0",
+                    []
+                ],
+                [
+                    "select distinct \"user_email\" from \"page_item_settings_log\" where \"user_email\" is not null order by \"user_email\" asc",
+                    []
+                ],
+                [
+                    "select distinct \"page_name\" from \"page_item_settings_log\" where \"page_name\" is not null and \"page_name\" <> ? order by \"page_name\" asc",
+                    [
+                        ""
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "analyst_rts": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\" from \"page_item_settings\" where LOWER(TRIM(page_name)) = ? and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "shop l",
+                        "2026-12-02"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where 0 = 1 and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "analyst",
+                        "rts_pct:iteml",
+                        true
+                    ]
+                ],
+                [
+                    "select min(\"id\") as aggregate from \"page_settings\" where 0 = 1",
+                    []
+                ],
+                [
+                    "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"source\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "Shop L",
+                        "analyst",
+                        "rts_pct:iteml",
+                        "22",
+                        false,
+                        true,
+                        null,
+                        "mira",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "Shop L",
+                        "analyst",
+                        "rts_reason:iteml",
+                        true
+                    ]
+                ],
+                [
+                    "select min(\"id\") as aggregate from \"page_settings\" where \"page_name\" in (?)",
+                    [
+                        "Shop L"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" where \"page_settings\".\"id\" = ? limit 1",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "insert into \"page_settings\" (\"page_name\", \"provider\", \"key\", \"value\", \"is_secret\", \"active\", \"created_by\", \"source\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "Shop L",
+                        "analyst",
+                        "rts_reason:iteml",
+                        "r",
+                        false,
+                        true,
+                        null,
+                        "mira",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": [
+                "owner-analyst-rts356a192b7913b04c54574d18c28d46e6395428ab",
+                "owner-analyst-rts356a192b7913b04c54574d18c28d46e6395428ab:timer",
+                "page-settings:gen:629a49fff2375ef66d2e41c75046abf200991701"
+            ]
+        },
+        "rts_projection": {
+            "sql": [
+                [
+                    "select * from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "rts_projection_rates"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"mo\".\"id\", \"mo\".\"ts_date\", \"mo\".\"COD\", \"mo\".\"waybill\", \"mo\".\"PAGE\", \"mo\".\"ITEM_NAME\", \"j\".\"status\", \"j\".\"submission_time\" from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"j\" on \"j\".\"waybill_number\" = \"mo\".\"waybill\" where \"mo\".\"ts_date\" between ? and ? and \"mo\".\"waybill\" is not null and \"mo\".\"waybill\" != ?",
+                    [
+                        "2026-11-30",
+                        "2026-12-01",
+                        ""
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\", \"mode_cod_int\" from \"page_item_settings\" where \"rts_pct\" is not null and \"mode_cod_int\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "2026-12-02"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"l\".\"page_name\", \"l\".\"item_name\", \"l\".\"old_rts_pct\", \"l\".\"new_rts_pct\", \"l\".\"user_email\", \"l\".\"created_at\", COALESCE(ep.name, u.name) AS user_name from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"l\".\"new_rts_pct\" is not null order by \"l\".\"id\" desc",
+                    []
+                ]
+            ],
+            "cache": []
+        },
+        "expected_item": {
+            "sql": [
+                [
+                    "select \"PAGE\" AS page, \"ITEM_NAME\" AS item, \"COD\" AS cod, COUNT(*) AS c, MAX(ts_date) AS last from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null and \"ITEM_NAME\" is not null group by \"PAGE\", \"ITEM_NAME\", \"COD\"",
+                    [
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "select \"item_name\" from \"ads_manager_reports\" where LOWER(TRIM(page_name)) = ? and \"item_name\" is not null and TRIM(item_name) <> '' order by \"day\" desc, \"id\" desc limit 1",
+                    [
+                        "shop z"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"mode_cod_int\" from \"page_item_settings\" where LOWER(TRIM(page_name)) = ? and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc limit 1",
+                    [
+                        "shop z",
+                        "2026-12-02"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "jnt_supply": {
+            "sql": [
+                [
+                    "select * from \"item_class_rules\" where \"is_active\" = ? order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true
+                    ]
+                ],
+                [
+                    "select * from \"supply_settings\"",
+                    []
+                ],
+                [
+                    "select * from \"supply_settings\" order by \"group\" asc, \"sort_order\" asc",
+                    []
+                ],
+                [
+                    "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? group by mo.`ITEM_NAME`",
+                    [
+                        "2026-11-01"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as order_count from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select item_name, MAX(rts_pct) as max_rts from \"page_item_settings\" group by \"item_name\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MAX(ts_date) as last_date from \"macro_output\" group by `ITEM_NAME`",
+                    []
+                ],
+                [
+                    "select * from \"supply_item_settings\"",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date from \"macro_output\" group by `ITEM_NAME`",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-18",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-04",
+                        "2026-11-17"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, ts_date, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`, ts_date",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"supply_excluded_pages\"",
+                    []
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where DATE(mo.ts_date) BETWEEN ? AND ? and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"item_name\" asc, \"date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"page_name\" asc, \"item_name\" asc, \"effective_date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                    [
+                        "company.%",
+                        "company.user.%"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_vat_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "shipping_fee_per_order",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "supply_dlo_color_rules"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": [
+                "company:rows:v1"
+            ]
+        },
+        "daily_output": {
+            "sql": [
+                [
+                    "select ad_id,\n                MAX(page_name) AS page_name, MAX(campaign_id) AS campaign_id, MAX(campaign_name) AS campaign_name,\n                MAX(ad_set_id) AS ad_set_id, MAX(ad_set_name) AS ad_set_name,\n                SUM(CASE WHEN day = ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS spend,\n                SUM(CASE WHEN day = ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS prev_spend,\n                MAX(CASE WHEN day = ? THEN ad_set_budget END) AS budget,\n                MAX(CASE WHEN day = ? THEN ad_set_budget END) AS prev_budget,\n                MAX(CASE WHEN day = ? THEN updated_at END) AS synced_at from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ? group by \"ad_id\"",
+                    [
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-12-01",
+                        ""
+                    ]
+                ],
+                [
+                    "select pd, ad_id, SUM(today) AS today, SUM(prev) AS prev from (select * from (select CAST(day AS CHAR) AS pd, ad_id, COALESCE(amount_spent_php, 0) AS today, 0 AS prev from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ?) union all select * from (select CASE day WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? END AS pd, ad_id, 0 AS today, COALESCE(amount_spent_php, 0) AS prev from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ?)) as \"u\" group by \"pd\", \"ad_id\" having (SUM(prev) > 0 AND SUM(today) <= 0) OR (SUM(prev) <= 0 AND SUM(today) > 0)",
+                    [
+                        "2026-11-18",
+                        "2026-12-01",
+                        "",
+                        "2026-11-17",
+                        "2026-11-18",
+                        "2026-11-18",
+                        "2026-11-19",
+                        "2026-11-19",
+                        "2026-11-20",
+                        "2026-11-20",
+                        "2026-11-21",
+                        "2026-11-21",
+                        "2026-11-22",
+                        "2026-11-22",
+                        "2026-11-23",
+                        "2026-11-23",
+                        "2026-11-24",
+                        "2026-11-24",
+                        "2026-11-25",
+                        "2026-11-25",
+                        "2026-11-26",
+                        "2026-11-26",
+                        "2026-11-27",
+                        "2026-11-27",
+                        "2026-11-28",
+                        "2026-11-28",
+                        "2026-11-29",
+                        "2026-11-29",
+                        "2026-11-30",
+                        "2026-11-30",
+                        "2026-12-01",
+                        "2026-11-17",
+                        "2026-11-30",
+                        ""
+                    ]
+                ],
+                [
+                    "select pd, ad_set_id, MAX(bt) AS budget, MAX(bp) AS prev_budget from (select * from (select CAST(day AS CHAR) AS pd, ad_set_id, ad_set_budget AS bt, NULL AS bp from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ? and \"ad_set_id\" <> ?) union all select * from (select CASE day WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? END AS pd, ad_set_id, NULL AS bt, ad_set_budget AS bp from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ? and \"ad_set_id\" <> ?)) as \"u\" group by \"pd\", \"ad_set_id\" having MAX(bt) IS NOT NULL AND MAX(bp) IS NOT NULL AND MAX(bt) <> MAX(bp)",
+                    [
+                        "2026-11-18",
+                        "2026-12-01",
+                        "",
+                        "",
+                        "2026-11-17",
+                        "2026-11-18",
+                        "2026-11-18",
+                        "2026-11-19",
+                        "2026-11-19",
+                        "2026-11-20",
+                        "2026-11-20",
+                        "2026-11-21",
+                        "2026-11-21",
+                        "2026-11-22",
+                        "2026-11-22",
+                        "2026-11-23",
+                        "2026-11-23",
+                        "2026-11-24",
+                        "2026-11-24",
+                        "2026-11-25",
+                        "2026-11-25",
+                        "2026-11-26",
+                        "2026-11-26",
+                        "2026-11-27",
+                        "2026-11-27",
+                        "2026-11-28",
+                        "2026-11-28",
+                        "2026-11-29",
+                        "2026-11-29",
+                        "2026-11-30",
+                        "2026-11-30",
+                        "2026-12-01",
+                        "2026-11-17",
+                        "2026-11-30",
+                        "",
+                        ""
+                    ]
+                ],
+                [
+                    "select \"ad_id\", \"first_started\", \"page_name\", \"campaign_id\", \"campaign_name\", \"ad_set_id\", \"ad_set_name\", \"ad_created_day\" from \"ad_catalog\" where (\"ad_created_day\" between ? and ? or \"first_started\" between ? and ? or \"ad_id\" in (?))",
+                    [
+                        "2026-11-18",
+                        "2026-12-01",
+                        "2026-11-18",
+                        "2026-12-01",
+                        "ad-l"
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"promo\", \"effective_date\", \"mode_cod_int\" from \"page_item_settings\" where \"effective_date\" <= ? and LOWER(TRIM(page_name)) IN (?) order by \"effective_date\" asc, \"id\" asc",
+                    [
+                        "2026-12-01",
+                        "shop l"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"page_key\" in (?) and \"ts_date\" between ? and ? order by \"ts_date\" desc",
+                    [
+                        "shop l",
+                        "2026-11-17",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"value\", \"created_at\", \"replaced_at\" from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"is_secret\" = ? and \"page_name\" in (?) and \"created_at\" <= ? and (\"replaced_at\" is null or \"replaced_at\" > ?) order by \"created_at\" asc, \"id\" asc",
+                    [
+                        "chatbot",
+                        "picture",
+                        false,
+                        "Shop L",
+                        "2026-12-01 23:59:59",
+                        "2026-11-30 23:59:59"
+                    ]
+                ],
+                [
+                    "select \"ad_id\", \"ad_set_id\", \"first_started\" from \"ad_catalog\" where \"ad_set_id\" in (?)",
+                    [
+                        "s-l"
+                    ]
+                ],
+                [
+                    "select ad_id, SUM(CASE WHEN day = ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS d_spend, SUM(CASE WHEN day = ? THEN COALESCE(messaging_conversations_started, 0) ELSE 0 END) AS d_messages, SUM(CASE WHEN day = ? THEN COALESCE(purchases, 0) ELSE 0 END) AS d_purchases, SUM(CASE WHEN day = ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS p_spend, SUM(CASE WHEN day = ? THEN COALESCE(messaging_conversations_started, 0) ELSE 0 END) AS p_messages, SUM(CASE WHEN day = ? THEN COALESCE(purchases, 0) ELSE 0 END) AS p_purchases, SUM(CASE WHEN day <= ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS l_spend, SUM(CASE WHEN day <= ? THEN COALESCE(messaging_conversations_started, 0) ELSE 0 END) AS l_messages, SUM(CASE WHEN day <= ? THEN COALESCE(purchases, 0) ELSE 0 END) AS l_purchases, MIN(CASE WHEN day <= ? THEN day END) AS first_day, MAX(CASE WHEN day <= ? THEN day END) AS last_day from \"ads_manager_reports\" indexed by ads_report_adid_idx where \"ad_id\" in (?) group by \"ad_id\"",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-11-30",
+                        "2026-11-30",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "ad-l"
+                    ]
+                ],
+                [
+                    "select botcake_ad_id AS ad_id,\n                SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS d_orders,\n                SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS p_orders,\n                SUM(CASE WHEN ts_date <= ? THEN 1 ELSE 0 END) AS l_orders,\n                MAX(CASE WHEN ts_date <= ? THEN ts_date END) AS last_day from \"macro_output\" indexed by macro_output_botcake_ad_id_idx where \"botcake_ad_id\" in (?) group by \"botcake_ad_id\"",
+                    [
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "ad-l"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp": {
+            "sql": [
+                [
+                    "select \"page_name\", \"key\" from \"page_settings\" where \"provider\" = ? and \"key\" in (?) and \"active\" = ? and \"page_name\" not in (?) order by \"id\" asc",
+                    [
+                        "adgroup",
+                        "mode",
+                        true,
+                        "_all"
+                    ]
+                ],
+                [
+                    "select \"day\", \"page_name\", \"amount_spent_php\", \"messaging_conversations_started\", \"impressions\" from \"ads_manager_reports\" where \"day\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"TIMESTAMP\", \"PAGE\", \"ITEM_NAME\", \"COD\", \"STATUS\" from \"macro_output\"",
+                    []
+                ],
+                [
+                    "select \"day\", \"page_name\", MAX(updated_at) AS ads_at from \"ads_manager_reports\" where \"day\" between ? and ? group by \"day\", \"page_name\"",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-08-03",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "recompute": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \n                mo.ts_date            AS ts_date,\n                MIN(TRIM(COALESCE(mo.`PAGE`,'')))      AS page_label,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))             AS page_key,\n                MIN(TRIM(COALESCE(mo.`ITEM_NAME`,'')))      AS item_label,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))             AS item_key,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))            AS cod_val,\n                COUNT(*)             AS n,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS p\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) <> '' and TRIM(COALESCE(mo.`ITEM_NAME`,'')) <> '' and mo.ts_date BETWEEN ? AND ? group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')), CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))",
+                    [
+                        "2026-11-30",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" in (?)",
+                    [
+                        "2026-11-29"
+                    ]
+                ],
+                [
+                    "delete from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-11-30",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"daily_page_primary_item\" (\"computed_at\", \"created_at\", \"is_tie\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\", \"primary_orders\", \"second_item\", \"second_orders\", \"total_orders_all\", \"ts_date\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        false,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        100,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-11-30",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        true,
+                        "tele 1",
+                        "TELE 1",
+                        "Item T",
+                        "itemt",
+                        100,
+                        1,
+                        "Item T2",
+                        1,
+                        2,
+                        "2026-11-30",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        false,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        100,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-01",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        true,
+                        "tele 1",
+                        "TELE 1",
+                        "Item T",
+                        "itemt",
+                        100,
+                        1,
+                        "Item T2",
+                        1,
+                        2,
+                        "2026-12-01",
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        }
+    },
+    "rows": {
+        "owner_users": {
+            "sql": [
+                [
+                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? order by \"key\" asc",
+                    [
+                        "supply.access.user.%"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ?",
+                    [
+                        "access.mode"
+                    ]
+                ],
+                [
+                    "select \"l\".\"id\", \"l\".\"label\", \"l\".\"route_url\", \"l\".\"active_pattern\", \"v\".\"role\" from \"nav_links\" as \"l\" left join \"nav_link_role_visibility\" as \"v\" on \"v\".\"nav_link_id\" = \"l\".\"id\" and \"v\".\"is_visible\" = ? where \"l\".\"is_active\" = ? order by \"l\".\"id\" asc",
+                    [
+                        true,
+                        true
+                    ]
+                ],
+                [
+                    "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "select \"u\".\"id\", \"u\".\"email\", \"u\".\"created_at\", \"u\".\"password_plain\", \"ep\".\"name\" as \"employee_name\", \"ep\".\"role\", \"ep\".\"employment_type\", \"ep\".\"status\" as \"employment_status\", \"cu\".\"email\" as \"created_by_email\", (select \"name\" from \"employee_profiles\" where \"user_id\" = \"u\".\"created_by\" limit 1) as \"created_by_name\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" left join \"users\" as \"cu\" on \"cu\".\"id\" = \"u\".\"created_by\" order by \"ep\".\"role\" asc, \"ep\".\"name\" asc, \"u\".\"email\" asc",
+                    []
+                ],
+                [
+                    "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                    [
+                        "pending",
+                        2
+                    ]
+                ],
+                [
+                    "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
+                    [
+                        "in_progress",
+                        2
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ],
+                [
+                    "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+                    [
+                        2,
+                        true,
+                        "ai",
+                        "2026-12-03",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"s\".\"id\", (select \"l\".\"verdict\" from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? order by \"l\".\"created_at\" desc, \"l\".\"id\" desc limit 1) as \"verdict\", (select COUNT(*) from \"checklist_analysis_logs\" as \"l\" where \"l\".\"submission_id\" = \"s\".\"id\" and \"l\".\"log_type\" = ? and \"l\".\"is_override\" = ?) as \"approval_checks\", (select \"o\".\"created_at\" from \"checklist_analysis_logs\" as \"o\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_at\", (select \"u\".\"name\" from \"checklist_analysis_logs\" as \"o\" left join \"users\" as \"u\" on \"u\".\"id\" = \"o\".\"user_id\" where \"o\".\"submission_id\" = \"s\".\"id\" and \"o\".\"log_type\" = ? and \"o\".\"is_override\" = ? order by \"o\".\"created_at\" desc, \"o\".\"id\" desc limit 1) as \"overridden_by\" from \"checklist_submissions\" as \"s\" where \"s\".\"user_id\" = ? and \"s\".\"date\" >= ? and \"s\".\"date\" < ?",
+                    [
+                        "approval",
+                        "approval",
+                        false,
+                        "approval",
+                        true,
+                        "approval",
+                        true,
+                        2,
+                        "2026-12-02",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "select \"ep\".\"user_id\", \"ep\".\"role\", \"ep\".\"department\" from \"employee_profiles\" as \"ep\" where \"ep\".\"user_id\" != ? and (\"ep\".\"status\" is null or LOWER(TRIM(ep.status)) NOT IN (?, ?, ?))",
+                    [
+                        2,
+                        "inactive",
+                        "resigned",
+                        "terminated"
+                    ]
+                ],
+                [
+                    "select \"t\".\"id\", \"t\".\"title\", \"t\".\"frequency\", \"t\".\"frequency_day\", \"t\".\"submission_type\", \"tu\".\"user_id\", \"t\".\"scheduled_time\", \"t\".\"deadline_time\" from \"checklist_tasks\" as \"t\" inner join \"checklist_task_users\" as \"tu\" on \"tu\".\"checklist_task_id\" = \"t\".\"id\" where \"tu\".\"user_id\" in (?) and \"t\".\"is_active\" = ? and (\"t\".\"origin\" is null or \"t\".\"origin\" != ?) and \"t\".\"created_at\" < ? and (\"t\".\"deleted_at\" is null or \"t\".\"deleted_at\" >= ?) order by \"t\".\"sort_order\" asc, \"t\".\"id\" asc",
+                    [
+                        1,
+                        true,
+                        "ai",
+                        "2026-12-03",
+                        "2026-12-03"
+                    ]
+                ],
+                [
+                    "update \"users\" set \"last_seen_at\" = ?, \"last_seen_path\" = ? where \"id\" = ?",
+                    [
+                        "2026-12-02 12:00:00",
+                        "owner/users",
+                        2
+                    ]
+                ]
+            ],
+            "cache": [
+                "access_rule:state:v1",
+                "checklist_badge:2",
+                "staff_last_seen:2",
+                "storage_warning_disk"
+            ]
+        },
+        "item_save_all": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"rts_pct\", \"promo\", \"comment\", \"item_value_comment\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ? limit 1",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs_ceo\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"rts_pct\", \"promo\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"effective_date\" <= ? and \"mode_cod_int\" = ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "Shop L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "select exists(select * from \"page_item_settings\" where (\"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ?)) as \"exists\"",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "insert into \"page_item_settings\" (\"page_name\", \"item_name\", \"effective_date\", \"mode_cod_int\", \"rts_pct\", \"promo\", \"comment\", \"item_value_comment\", \"updated_at\", \"created_at\", \"rts_basis\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        100,
+                        25,
+                        "P2",
+                        "why",
+                        null,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "updated"
+                    ]
+                ],
+                [
+                    "select * from \"cogs\" where (\"item_name\" = ? and \"date\" = ?) limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"cogs\" where (\"item_name\" = ? and \"date\" = ?) limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "item_save_rts": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"rts_pct\", \"promo\", \"comment\", \"item_value_comment\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ? limit 1",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs_ceo\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"rts_pct\", \"promo\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"effective_date\" <= ? and \"mode_cod_int\" = ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "Shop L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "select exists(select * from \"page_item_settings\" where (\"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ?)) as \"exists\"",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "update \"page_item_settings\" set \"rts_pct\" = ?, \"promo\" = ?, \"comment\" = ?, \"item_value_comment\" = ?, \"updated_at\" = ?, \"created_at\" = ?, \"rts_basis\" = ? where \"rowid\" in (select \"page_item_settings\".\"rowid\" from \"page_item_settings\" where (\"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ?) limit 1)",
+                    [
+                        30,
+                        "P Item L",
+                        "again",
+                        null,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "updated",
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "update \"page_item_settings\" set \"updated_at\" = ?, \"rts_pct\" = ?, \"rts_basis\" = ? where \"page_name\" = ? and \"item_name\" = ? and \"mode_cod_int\" = ? and \"effective_date\" > ? and \"effective_date\" <= ?",
+                    [
+                        "2026-12-02 12:00:00",
+                        30,
+                        "updated",
+                        "Shop L",
+                        "Item L",
+                        100,
+                        "2026-11-30",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"page_name\", \"item_name\", \"effective_date\", \"old_rts_pct\", \"new_rts_pct\", \"old_item_value\", \"new_item_value\", \"comment\", \"item_value_comment\", \"created_at\", \"updated_at\", \"old_item_value_ceo\", \"new_item_value_ceo\", \"old_promo\", \"new_promo\", \"old_rts_basis\", \"new_rts_basis\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "one.l.r@example.test",
+                        "update",
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        20,
+                        30,
+                        null,
+                        null,
+                        "again",
+                        null,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        null,
+                        null,
+                        "P Item L",
+                        "P Item L",
+                        null,
+                        "updated"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "owner.private.item-setting.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "item_save_clear": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"rts_pct\", \"promo\", \"comment\", \"item_value_comment\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ? limit 1",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"unit_cost\" from \"cogs_ceo\" where \"item_name\" = ? and \"date\" = ? limit 1",
+                    [
+                        "Item L",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"rts_pct\", \"promo\", \"rts_basis\" from \"page_item_settings\" where \"page_name\" = ? and \"effective_date\" <= ? and \"mode_cod_int\" = ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "Shop L",
+                        "2026-12-01",
+                        100
+                    ]
+                ],
+                [
+                    "delete from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"mode_cod_int\" = ? and \"effective_date\" = ?",
+                    [
+                        "Shop L",
+                        "Item L",
+                        100,
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"page_name\", \"item_name\", \"effective_date\", \"old_rts_pct\", \"new_rts_pct\", \"old_item_value\", \"new_item_value\", \"comment\", \"item_value_comment\", \"created_at\", \"updated_at\", \"old_item_value_ceo\", \"new_item_value_ceo\", \"old_promo\", \"new_promo\", \"old_rts_basis\", \"new_rts_basis\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "one.l.r@example.test",
+                        "update",
+                        "Shop L",
+                        "Item L",
+                        "2026-12-01",
+                        30,
+                        null,
+                        null,
+                        null,
+                        "gone",
+                        null,
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        null,
+                        null,
+                        "P2",
+                        null,
+                        "updated",
+                        null
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "owner.private.item-setting.save",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "item_delete_promo": {
+            "sql": [
+                [
+                    "select * from \"page_item_settings\" where \"page_name\" = ? and \"item_name\" = ? and \"effective_date\" = ? and \"mode_cod_int\" = ?",
+                    [
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        100
+                    ]
+                ],
+                [
+                    "update \"page_item_settings\" set \"promo\" = ? where \"id\" = ?",
+                    [
+                        "NONE",
+                        5
+                    ]
+                ],
+                [
+                    "insert into \"page_item_settings_log\" (\"user_email\", \"action\", \"page_name\", \"item_name\", \"effective_date\", \"source\", \"old_promo\", \"new_promo\", \"created_at\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "one.l.r@example.test",
+                        "delete",
+                        "Shop L",
+                        "Item L",
+                        "2026-11-30",
+                        "owner_private",
+                        "P Item L",
+                        "NONE",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00"
+                    ]
+                ],
+                [
+                    "select \"role\" from \"employee_profiles\" where \"user_id\" = ? limit 1",
+                    [
+                        2
+                    ]
+                ],
+                [
+                    "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        2,
+                        "CEO",
+                        "owner.private.item-setting.delete",
+                        "POST",
+                        200,
+                        null,
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "edit_logs": {
+            "sql": [
+                [
+                    "select count(*) as aggregate from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\"",
+                    []
+                ],
+                [
+                    "select \"l\".*, COALESCE(ep.name, u.name) AS user_name from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" order by \"l\".\"id\" desc limit 50 offset 0",
+                    []
+                ],
+                [
+                    "select distinct \"user_email\" from \"page_item_settings_log\" where \"user_email\" is not null order by \"user_email\" asc",
+                    []
+                ],
+                [
+                    "select distinct \"page_name\" from \"page_item_settings_log\" where \"page_name\" is not null and \"page_name\" <> ? order by \"page_name\" asc",
+                    [
+                        ""
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "analyst_rts": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\" from \"page_item_settings\" where LOWER(TRIM(page_name)) = ? and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "shop l",
+                        "2026-12-02"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "Shop L",
+                        "analyst",
+                        "rts_pct:iteml",
+                        true
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select * from \"page_settings\" where \"page_name\" in (?) and \"provider\" = ? and \"key\" = ? and \"active\" = ? order by \"id\" desc",
+                    [
+                        "Shop L",
+                        "analyst",
+                        "rts_reason:iteml",
+                        true
+                    ]
+                ]
+            ],
+            "cache": [
+                "owner-analyst-rtsda4b9237bacccdf19c0760cab7aec4a8359010b0",
+                "owner-analyst-rtsda4b9237bacccdf19c0760cab7aec4a8359010b0:timer",
+                "page-settings:gen:629a49fff2375ef66d2e41c75046abf200991701"
+            ]
+        },
+        "rts_projection": {
+            "sql": [
+                [
+                    "select * from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "rts_projection_rates"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"mo\".\"id\", \"mo\".\"ts_date\", \"mo\".\"COD\", \"mo\".\"waybill\", \"mo\".\"PAGE\", \"mo\".\"ITEM_NAME\", \"j\".\"status\", \"j\".\"submission_time\" from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"j\" on \"j\".\"waybill_number\" = \"mo\".\"waybill\" where \"mo\".\"ts_date\" between ? and ? and \"mo\".\"waybill\" is not null and \"mo\".\"waybill\" != ?",
+                    [
+                        "2026-11-30",
+                        "2026-12-01",
+                        ""
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\", \"mode_cod_int\" from \"page_item_settings\" where \"rts_pct\" is not null and \"mode_cod_int\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    [
+                        "2026-12-02"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \"l\".\"page_name\", \"l\".\"item_name\", \"l\".\"old_rts_pct\", \"l\".\"new_rts_pct\", \"l\".\"user_email\", \"l\".\"created_at\", COALESCE(ep.name, u.name) AS user_name from \"page_item_settings_log\" as \"l\" left join \"users\" as \"u\" on \"u\".\"email\" = \"l\".\"user_email\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" where \"l\".\"new_rts_pct\" is not null order by \"l\".\"id\" desc",
+                    []
+                ]
+            ],
+            "cache": []
+        },
+        "expected_item": {
+            "sql": [
+                [
+                    "select \"PAGE\" AS page, \"ITEM_NAME\" AS item, \"COD\" AS cod, COUNT(*) AS c, MAX(ts_date) AS last from \"macro_output\" where \"ts_date\" >= ? and \"PAGE\" is not null and \"ITEM_NAME\" is not null group by \"PAGE\", \"ITEM_NAME\", \"COD\"",
+                    [
+                        "2026-11-30"
+                    ]
+                ],
+                [
+                    "select \"item_name\" from \"ads_manager_reports\" where LOWER(TRIM(page_name)) = ? and \"item_name\" is not null and TRIM(item_name) <> '' order by \"day\" desc, \"id\" desc limit 1",
+                    [
+                        "shop z"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"mode_cod_int\" from \"page_item_settings\" where LOWER(TRIM(page_name)) = ? and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc limit 1",
+                    [
+                        "shop z",
+                        "2026-12-02"
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "jnt_supply": {
+            "sql": [
+                [
+                    "select * from \"item_class_rules\" where \"is_active\" = ? order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true
+                    ]
+                ],
+                [
+                    "select * from \"supply_settings\"",
+                    []
+                ],
+                [
+                    "select * from \"supply_settings\" order by \"group\" asc, \"sort_order\" asc",
+                    []
+                ],
+                [
+                    "select mo.`ITEM_NAME` as item_name, COUNT(*) as hold_count from \"macro_output\" as \"mo\" left join \"from_jnts\" as \"fj\" on \"fj\".\"waybill_number\" = \"mo\".\"waybill\" where \"fj\".\"waybill_number\" is null and NULLIF(TRIM(mo.`waybill`), '') IS NOT NULL and \"mo\".\"ts_date\" >= ? group by mo.`ITEM_NAME`",
+                    [
+                        "2026-11-01"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as order_count from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select item_name, MAX(rts_pct) as max_rts from \"page_item_settings\" group by \"item_name\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MAX(ts_date) as last_date from \"macro_output\" group by `ITEM_NAME`",
+                    []
+                ],
+                [
+                    "select * from \"supply_item_settings\"",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, MIN(ts_date) as first_date from \"macro_output\" group by `ITEM_NAME`",
+                    []
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-18",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`",
+                    [
+                        "2026-11-04",
+                        "2026-11-17"
+                    ]
+                ],
+                [
+                    "select `ITEM_NAME` as item_name, ts_date, COUNT(*) as cnt from \"macro_output\" where \"ts_date\" between ? and ? group by `ITEM_NAME`, ts_date",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"supply_excluded_pages\"",
+                    []
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_orders\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(mo.ts_date)   AS d,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))    AS page_key,\n                TRIM(COALESCE(mo.`ITEM_NAME`,''))   AS item_raw,\n                COUNT(*)       AS orders_live,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed_orders\n             from \"macro_output\" as \"mo\" where DATE(mo.ts_date) BETWEEN ? AND ? and TRIM(COALESCE(mo.`PAGE`,'')) != '' group by DATE(mo.ts_date), LOWER(TRIM(COALESCE(mo.`PAGE`,''))), TRIM(COALESCE(mo.`ITEM_NAME`,''))",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \n                DATE(day) AS d,\n                LOWER(TRIM(COALESCE(page_name,''))) AS pg,\n                SUM(CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))) AS spent\n             from \"ads_manager_reports\" where DATE(day) BETWEEN ? AND ? group by DATE(day), LOWER(TRIM(COALESCE(page_name,'')))",
+                    [
+                        "2026-11-02",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"item_name\", \"date\", \"unit_cost\" from \"cogs\" where \"date\" <= ? order by \"item_name\" asc, \"date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"effective_date\" <= ? order by \"page_name\" asc, \"item_name\" asc, \"effective_date\" desc",
+                    [
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "cod_fee_vat_rate",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+                    [
+                        "shipping_fee_per_order",
+                        "likha",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "supply_dlo_color_rules"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "daily_output": {
+            "sql": [
+                [
+                    "select ad_id,\n                MAX(page_name) AS page_name, MAX(campaign_id) AS campaign_id, MAX(campaign_name) AS campaign_name,\n                MAX(ad_set_id) AS ad_set_id, MAX(ad_set_name) AS ad_set_name,\n                SUM(CASE WHEN day = ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS spend,\n                SUM(CASE WHEN day = ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS prev_spend,\n                MAX(CASE WHEN day = ? THEN ad_set_budget END) AS budget,\n                MAX(CASE WHEN day = ? THEN ad_set_budget END) AS prev_budget,\n                MAX(CASE WHEN day = ? THEN updated_at END) AS synced_at from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ? group by \"ad_id\"",
+                    [
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-12-01",
+                        ""
+                    ]
+                ],
+                [
+                    "select pd, ad_id, SUM(today) AS today, SUM(prev) AS prev from (select * from (select CAST(day AS CHAR) AS pd, ad_id, COALESCE(amount_spent_php, 0) AS today, 0 AS prev from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ?) union all select * from (select CASE day WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? END AS pd, ad_id, 0 AS today, COALESCE(amount_spent_php, 0) AS prev from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ?)) as \"u\" group by \"pd\", \"ad_id\" having (SUM(prev) > 0 AND SUM(today) <= 0) OR (SUM(prev) <= 0 AND SUM(today) > 0)",
+                    [
+                        "2026-11-18",
+                        "2026-12-01",
+                        "",
+                        "2026-11-17",
+                        "2026-11-18",
+                        "2026-11-18",
+                        "2026-11-19",
+                        "2026-11-19",
+                        "2026-11-20",
+                        "2026-11-20",
+                        "2026-11-21",
+                        "2026-11-21",
+                        "2026-11-22",
+                        "2026-11-22",
+                        "2026-11-23",
+                        "2026-11-23",
+                        "2026-11-24",
+                        "2026-11-24",
+                        "2026-11-25",
+                        "2026-11-25",
+                        "2026-11-26",
+                        "2026-11-26",
+                        "2026-11-27",
+                        "2026-11-27",
+                        "2026-11-28",
+                        "2026-11-28",
+                        "2026-11-29",
+                        "2026-11-29",
+                        "2026-11-30",
+                        "2026-11-30",
+                        "2026-12-01",
+                        "2026-11-17",
+                        "2026-11-30",
+                        ""
+                    ]
+                ],
+                [
+                    "select pd, ad_set_id, MAX(bt) AS budget, MAX(bp) AS prev_budget from (select * from (select CAST(day AS CHAR) AS pd, ad_set_id, ad_set_budget AS bt, NULL AS bp from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ? and \"ad_set_id\" <> ?) union all select * from (select CASE day WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? END AS pd, ad_set_id, NULL AS bt, ad_set_budget AS bp from \"ads_manager_reports\" where \"day\" between ? and ? and \"ad_id\" <> ? and \"ad_set_id\" <> ?)) as \"u\" group by \"pd\", \"ad_set_id\" having MAX(bt) IS NOT NULL AND MAX(bp) IS NOT NULL AND MAX(bt) <> MAX(bp)",
+                    [
+                        "2026-11-18",
+                        "2026-12-01",
+                        "",
+                        "",
+                        "2026-11-17",
+                        "2026-11-18",
+                        "2026-11-18",
+                        "2026-11-19",
+                        "2026-11-19",
+                        "2026-11-20",
+                        "2026-11-20",
+                        "2026-11-21",
+                        "2026-11-21",
+                        "2026-11-22",
+                        "2026-11-22",
+                        "2026-11-23",
+                        "2026-11-23",
+                        "2026-11-24",
+                        "2026-11-24",
+                        "2026-11-25",
+                        "2026-11-25",
+                        "2026-11-26",
+                        "2026-11-26",
+                        "2026-11-27",
+                        "2026-11-27",
+                        "2026-11-28",
+                        "2026-11-28",
+                        "2026-11-29",
+                        "2026-11-29",
+                        "2026-11-30",
+                        "2026-11-30",
+                        "2026-12-01",
+                        "2026-11-17",
+                        "2026-11-30",
+                        "",
+                        ""
+                    ]
+                ],
+                [
+                    "select \"ad_id\", \"first_started\", \"page_name\", \"campaign_id\", \"campaign_name\", \"ad_set_id\", \"ad_set_name\", \"ad_created_day\" from \"ad_catalog\" where (\"ad_created_day\" between ? and ? or \"first_started\" between ? and ? or \"ad_id\" in (?))",
+                    [
+                        "2026-11-18",
+                        "2026-12-01",
+                        "2026-11-18",
+                        "2026-12-01",
+                        "ad-l"
+                    ]
+                ],
+                [
+                    "select \"page_name\", \"item_name\", \"promo\", \"effective_date\", \"mode_cod_int\" from \"page_item_settings\" where \"effective_date\" <= ? and LOWER(TRIM(page_name)) IN (?) order by \"effective_date\" asc, \"id\" asc",
+                    [
+                        "2026-12-01",
+                        "shop l"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"page_key\" in (?) and \"ts_date\" between ? and ? order by \"ts_date\" desc",
+                    [
+                        "shop l",
+                        "2026-11-17",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"page_name\" from \"page_settings\" group by \"page_name\"",
+                    []
+                ],
+                [
+                    "select \"page_name\", \"value\", \"created_at\", \"replaced_at\" from \"page_settings\" where \"provider\" = ? and \"key\" = ? and \"is_secret\" = ? and \"page_name\" in (?) and \"created_at\" <= ? and (\"replaced_at\" is null or \"replaced_at\" > ?) order by \"created_at\" asc, \"id\" asc",
+                    [
+                        "chatbot",
+                        "picture",
+                        false,
+                        "Shop L",
+                        "2026-12-01 23:59:59",
+                        "2026-11-30 23:59:59"
+                    ]
+                ],
+                [
+                    "select \"ad_id\", \"ad_set_id\", \"first_started\" from \"ad_catalog\" where \"ad_set_id\" in (?)",
+                    [
+                        "s-l"
+                    ]
+                ],
+                [
+                    "select ad_id, SUM(CASE WHEN day = ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS d_spend, SUM(CASE WHEN day = ? THEN COALESCE(messaging_conversations_started, 0) ELSE 0 END) AS d_messages, SUM(CASE WHEN day = ? THEN COALESCE(purchases, 0) ELSE 0 END) AS d_purchases, SUM(CASE WHEN day = ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS p_spend, SUM(CASE WHEN day = ? THEN COALESCE(messaging_conversations_started, 0) ELSE 0 END) AS p_messages, SUM(CASE WHEN day = ? THEN COALESCE(purchases, 0) ELSE 0 END) AS p_purchases, SUM(CASE WHEN day <= ? THEN COALESCE(amount_spent_php, 0) ELSE 0 END) AS l_spend, SUM(CASE WHEN day <= ? THEN COALESCE(messaging_conversations_started, 0) ELSE 0 END) AS l_messages, SUM(CASE WHEN day <= ? THEN COALESCE(purchases, 0) ELSE 0 END) AS l_purchases, MIN(CASE WHEN day <= ? THEN day END) AS first_day, MAX(CASE WHEN day <= ? THEN day END) AS last_day from \"ads_manager_reports\" indexed by ads_report_adid_idx where \"ad_id\" in (?) group by \"ad_id\"",
+                    [
+                        "2026-12-01",
+                        "2026-12-01",
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-11-30",
+                        "2026-11-30",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "ad-l"
+                    ]
+                ],
+                [
+                    "select botcake_ad_id AS ad_id,\n                SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS d_orders,\n                SUM(CASE WHEN ts_date = ? THEN 1 ELSE 0 END) AS p_orders,\n                SUM(CASE WHEN ts_date <= ? THEN 1 ELSE 0 END) AS l_orders,\n                MAX(CASE WHEN ts_date <= ? THEN ts_date END) AS last_day from \"macro_output\" indexed by macro_output_botcake_ad_id_idx where \"botcake_ad_id\" in (?) group by \"botcake_ad_id\"",
+                    [
+                        "2026-12-01",
+                        "2026-11-30",
+                        "2026-12-02",
+                        "2026-12-02",
+                        "ad-l"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "cpp": {
+            "sql": [
+                [
+                    "select \"page_name\", \"key\" from \"page_settings\" where \"provider\" = ? and \"key\" in (?) and \"active\" = ? and \"page_name\" not in (?) order by \"id\" asc",
+                    [
+                        "adgroup",
+                        "mode",
+                        true,
+                        "_all"
+                    ]
+                ],
+                [
+                    "select \"day\", \"page_name\", \"amount_spent_php\", \"messaging_conversations_started\", \"impressions\" from \"ads_manager_reports\" where \"day\" between ? and ?",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"TIMESTAMP\", \"PAGE\", \"ITEM_NAME\", \"COD\", \"STATUS\" from \"macro_output\"",
+                    []
+                ],
+                [
+                    "select \"day\", \"page_name\", MAX(updated_at) AS ads_at from \"ads_manager_reports\" where \"day\" between ? and ? group by \"day\", \"page_name\"",
+                    [
+                        "2026-12-01",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-08-03",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select * from \"nav_links\" where \"is_active\" = ? and exists (select * from \"nav_link_role_visibility\" where \"nav_links\".\"id\" = \"nav_link_role_visibility\".\"nav_link_id\" and \"role\" = ? and \"is_visible\" = ?) order by \"sort_order\" asc, \"id\" asc",
+                    [
+                        true,
+                        "CEO",
+                        true
+                    ]
+                ]
+            ],
+            "cache": []
+        },
+        "recompute": {
+            "sql": [
+                [
+                    "select \"item_name\", \"item_type\" from \"item_type_mappings\"",
+                    []
+                ],
+                [
+                    "select \n                mo.ts_date            AS ts_date,\n                MIN(TRIM(COALESCE(mo.`PAGE`,'')))      AS page_label,\n                LOWER(TRIM(COALESCE(mo.`PAGE`,'')))             AS page_key,\n                MIN(TRIM(COALESCE(mo.`ITEM_NAME`,'')))      AS item_label,\n                LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_',''))             AS item_key,\n                CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))            AS cod_val,\n                COUNT(*)             AS n,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS p\n             from \"macro_output\" as \"mo\" where TRIM(COALESCE(mo.`PAGE`,'')) <> '' and TRIM(COALESCE(mo.`ITEM_NAME`,'')) <> '' and mo.ts_date BETWEEN ? AND ? group by mo.ts_date, LOWER(TRIM(COALESCE(mo.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mo.`ITEM_NAME`,'')),' ',''),'-',''),'_','')), CAST(REPLACE(REPLACE(REPLACE(COALESCE(mo.`COD`,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))",
+                    [
+                        "2026-11-30",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "select \"ts_date\", \"page_key\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" in (?)",
+                    [
+                        "2026-11-29"
+                    ]
+                ],
+                [
+                    "delete from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    [
+                        "2026-11-30",
+                        "2026-12-01"
+                    ]
+                ],
+                [
+                    "insert into \"daily_page_primary_item\" (\"computed_at\", \"created_at\", \"is_tie\", \"page_key\", \"page_label\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\", \"primary_orders\", \"second_item\", \"second_orders\", \"total_orders_all\", \"ts_date\", \"updated_at\") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        false,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        100,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-11-30",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        true,
+                        "tele 1",
+                        "TELE 1",
+                        "Item T",
+                        "itemt",
+                        100,
+                        1,
+                        "Item T2",
+                        1,
+                        2,
+                        "2026-11-30",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        false,
+                        "shop l",
+                        "Shop L",
+                        "Item L",
+                        "iteml",
+                        100,
+                        1,
+                        null,
+                        null,
+                        1,
+                        "2026-12-01",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        "2026-12-02 12:00:00",
+                        true,
+                        "tele 1",
+                        "TELE 1",
+                        "Item T",
+                        "itemt",
+                        100,
+                        1,
+                        "Item T2",
+                        1,
+                        2,
+                        "2026-12-01",
+                        "2026-12-02 12:00:00"
+                    ]
+                ]
+            ],
+            "cache": []
+        }
+    }
+}

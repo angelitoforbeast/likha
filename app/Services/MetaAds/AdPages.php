@@ -70,7 +70,7 @@ class AdPages
      */
     private array $failed = [];
 
-    /** @var array<string, true> tokens that answered expired, rate limited or blocked: not used again in this run */
+    /** @var array<string, int> tokens that answered expired, rate limited or blocked: not used again in this run; spec 374: => the Graph code that retired it */
     private array $deadTokens = [];
 
     /** @var array{code: int, class: string}|null spec 373b: the last Graph error of a lookup in this run (never the token) */
@@ -443,10 +443,10 @@ class AdPages
      * the last error, and the token retired when it answers the same for the rest of the run (expired, rate limited,
      * blocked). Returns the Graph error code (0: no code).
      */
-    private function failedTry(Throwable $e, string $token): int
+    private function failedTry(Throwable $e, string $token, ?string $class = null): int
     {
         $code = $e instanceof GraphException ? $e->graphCode : 0;
-        $class = match (true) {
+        $class ??= match (true) {
             !$e instanceof GraphException => 'no answer',
             $e->tokenExpired()            => 'token',
             $e->rateLimited()             => 'rate limit',
@@ -458,7 +458,7 @@ class AdPages
         $this->lastError = ['code' => $code, 'class' => $class];
         Log::info('[AdPages] Meta lookup failed (' . $class . '): ' . Graph::clean($e->getMessage()));
         // An expired, rate-limited or blocked token answers the same for the rest of the run.
-        if ($e instanceof GraphException && ($e->tokenExpired() || $e->rateLimited() || $e->blocked())) $this->deadTokens[$token] = true;
+        if ($e instanceof GraphException && ($e->tokenExpired() || $e->rateLimited() || $e->blocked())) $this->deadTokens[$token] = $code;
 
         return $code;
     }
@@ -508,8 +508,12 @@ class AdPages
             foreach (array_chunk($ads, 50) as $batch) {
                 $answered = []; // ads Meta answered for (with or without a page)
                 $why = [];      // ad => the Graph error code of its last failed try
+                $skipped = null; // spec 374: the code that retired the batch's last skipped token
                 foreach ($acc === '' ? $tokens['all'] : $tokens['accounts'][$acc] as $token) {
-                    if (isset($this->deadTokens[$token])) continue;
+                    if (isset($this->deadTokens[$token])) {
+                        $skipped = $this->deadTokens[$token];
+                        continue;
+                    }
                     $chunk = array_values(array_filter($batch, fn ($a) => !isset($this->known[$a])));
                     if (!$chunk) break;
                     // Spec 373b: one Graph batch call (Meta v26+ refuses the ids parameter), one GET per ad.
@@ -532,6 +536,11 @@ class AdPages
                             if ($page !== null) $this->known[$ad] = $page;
                             continue;
                         }
+                        // Spec 374: no sub-response at all is Meta's answer for a sub-request that timed out: worth asking again.
+                        if (!is_array($sub)) {
+                            $why[$ad] = $this->failedTry(new GraphException('Graph error 0: no answer for this ad (the sub-request timed out)', 0, true), $token, 'no answer');
+                            continue;
+                        }
                         // An error for this ad only: the others of the batch are read as usual.
                         $err = $body['error'] ?? [];
                         $code = (int) ($err['code'] ?? 0);
@@ -543,7 +552,7 @@ class AdPages
                 foreach ($batch as $ad) {
                     if (isset($this->known[$ad])) continue;
                     if (isset($answered[$ad])) $this->known[$ad] = false; // Meta answered: the ad has no page id
-                    else $this->failed[$ad] = $why[$ad] ?? ($this->lastError['code'] ?? 0); // every try failed: unknown
+                    else $this->failed[$ad] = $why[$ad] ?? $skipped ?? 0; // every try failed (spec 374: or every token was retired): unknown
                 }
             }
         }

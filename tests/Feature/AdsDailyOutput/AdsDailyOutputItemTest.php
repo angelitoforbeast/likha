@@ -127,7 +127,8 @@ class AdsDailyOutputItemTest extends AdsDailyOutputTestCase
         $this->assertNull($this->entry($r, 'new', 'Faye Navarro', self::FAYE[1])['promo']);
         $this->assertSame('99+100(SF)= 199', $this->entry($r, 'on', 'Karla Chavez', self::KARLA[1])['promo']);
         $this->assertSame('99+100(SF)= 199', $this->entry($r, 'off', 'Patricia Mercado', self::PATRICIA[1])['promo']);
-        // The latest effective_date <= the day used.
+        // The latest effective_date <= the day used. Spec 376 (owner-approved, 376f): 1 x FAN is not the page's main
+        // item (1 x TUMBLER), so its active setting is read at whatever price it has.
         $this->assertSame('399', $this->entry($r, 'budget_up', 'Page Fan', self::FAN[1])['promo']);
         $this->assertNull($this->entry($r, 'off', 'Page None', self::NONE[1])['promo']);
 
@@ -176,5 +177,62 @@ class AdsDailyOutputItemTest extends AdsDailyOutputTestCase
         // Before any picture was set: none.
         $this->catalog('ch9', '2026-11-05', 'Chloe Santiago', self::CHLOE, ['s-chloe', 'Chloe set']);
         $this->assertNull($this->entry($this->open('?day=2026-11-05'), 'new', 'Chloe Santiago', self::CHLOE[1])['picture']);
+    }
+    /** Spec 376: a price is its own offer. The promo is the item's at its main-item price, exactly (rounded). */
+    public function test_376_the_promo_is_read_at_the_main_item_price_exactly(): void
+    {
+        $this->seedLive();
+        $karla = fn () => $this->entry($this->open(), 'on', 'Karla Chavez', self::KARLA[1])['promo'];
+        DB::table('daily_page_primary_item')->where('page_key', 'karla chavez')->update(['primary_mode_cod' => 249.4]);
+
+        // Karla's main item sells at ₱249 (249.4 rounded); her only promo is at ₱199: none.
+        $this->assertNull($karla());
+        // A promo saved without a price: none either.
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', 'NO PRICE', '2026-11-01', null);
+        $this->assertNull($karla());
+        // ₱250 (₱1 away): none.
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', '250 PROMO', '2026-11-02', 250);
+        $this->assertNull($karla());
+        // ₱249: that promo, and the latest one at ₱249 (an empty promo row is passed over).
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', '249 OLD', '2026-10-30', 249);
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', '249 PROMO', '2026-11-05', 249);
+        $this->item('Karla Chavez', '1 x EGG FRYING MOLD', '', '2026-11-06', 249);
+        $this->assertSame('249 PROMO', $karla());
+    }
+
+    /**
+     * Spec 376, owner-approved exception (376f, "yung active lang"): a campaign's own item that is not the page's main
+     * item reads its active setting (latest effective by the day, a non-empty promo) at whatever price it has.
+     */
+    public function test_376_a_non_main_item_with_an_older_and_a_newer_price_shows_the_newer_promo(): void
+    {
+        $this->seedLive();
+        // 1 x FAN (not the main item; 1 x TUMBLER is): ₱199 "399" since 11-01, then ₱249 "249 DEAL" since 11-05.
+        $this->item('Page Fan', '1 x FAN', '249 DEAL', '2026-11-05', 249);
+        // A later save with an empty promo is passed over.
+        $this->item('Page Fan', '1 x FAN', '', '2026-11-08', 249);
+
+        $this->assertSame('249 DEAL', $this->entry($this->open(), 'budget_up', 'Page Fan', self::FAN[1])['promo']);
+    }
+
+    public function test_376_a_non_main_item_without_a_promo_setting_shows_no_promo(): void
+    {
+        $this->seedLive();
+        // The campaign still names 1 x FAN (it has setting rows), but none carries a promo: empty. (An item with no
+        // setting row at all is not matched from the campaign name; the row then reads the main item.)
+        DB::table('page_item_settings')->where('page_name', 'Page Fan')->where('item_name', '1 x FAN')->update(['promo' => '']);
+
+        $e = $this->entry($this->open(), 'budget_up', 'Page Fan', self::FAN[1]);
+        $this->assertSame(['1 x FAN', 'campaign', null], [$e['item'], $e['item_from'], $e['promo']]);
+    }
+
+    /** Spec 376: the main item still reads its exact day price (the exception is only for a non-main item). */
+    public function test_376_the_main_item_with_a_setting_at_another_price_shows_no_promo(): void
+    {
+        $this->seedLive();
+        // Karla's main item sells at ₱199 that day; her only setting is moved to ₱249: no promo.
+        DB::table('page_item_settings')->where('page_name', 'Karla Chavez')->update(['mode_cod_int' => 249]);
+
+        $this->assertNull($this->entry($this->open(), 'on', 'Karla Chavez', self::KARLA[1])['promo']);
     }
 }

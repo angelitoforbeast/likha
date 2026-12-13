@@ -398,6 +398,8 @@ Route::middleware(['web', 'auth', 'allowed_ip'])->prefix('chatbot')->name('chatb
     Route::post('/column', [\App\Http\Controllers\ChatbotController::class, 'column'])->middleware('throttle:30,1,chatbot-column')->name('column');
     Route::post('/active', [\App\Http\Controllers\ChatbotController::class, 'active'])->middleware('throttle:30,1,chatbot-active')->name('active');
     Route::post('/provider', [\App\Http\Controllers\ChatbotController::class, 'provider'])->middleware('throttle:30,1,chatbot-provider')->name('provider');
+    // Spec 377: Re-analyse of the Promo (AI) column (CEO only; queued).
+    Route::post('/promo', [\App\Http\Controllers\ChatbotController::class, 'promo'])->middleware('throttle:10,1,chatbot-promo')->name('promo');
     Route::post('/problems/ack', [\App\Http\Controllers\ChatbotProblemAckController::class, 'store'])->middleware('throttle:60,1,chatbot-problem-ack')->name('problems.ack');
     Route::post('/problems/ack-all', [\App\Http\Controllers\ChatbotProblemAckController::class, 'storeAll'])->middleware('throttle:10,1,chatbot-problem-ack-all')->name('problems.ack-all');
     // Aling gateway (forbeast / incepxionbot) ang sumasagot kapag gateway ang provider ng page.

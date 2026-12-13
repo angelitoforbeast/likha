@@ -111,10 +111,9 @@ class JntSyncCheckerSupplyTest extends JntCompanyTestCase
 
     public function test_S_368b_1_and_2_supply_excluded_pages_are_per_company(): void
     {
-        DB::table('supply_excluded_pages')->insert([
-            ['page_name' => 'Shop L', 'created_at' => now(), 'updated_at' => now()],
-            ['page_name' => 'Shop I', 'created_at' => now(), 'updated_at' => now()],
-        ]);
+        // Spec 368m: a row carries its company (host_scope; NULL = the server's company), as the 368m migration tags them.
+        DB::table('supply_excluded_pages')->insert(['page_name' => 'Shop L', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('supply_excluded_pages')->insert(['page_name' => 'Shop I', 'created_at' => now(), 'updated_at' => now()] + Company::hostColumns('incepxion'));
         $this->macro('Shop L', ['ts_date' => now()->format('Y-m-d H:i:s')]);
         $this->macro('Shop I', ['ts_date' => now()->format('Y-m-d H:i:s')]);
         $this->signIn('incepxion');

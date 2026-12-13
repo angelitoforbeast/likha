@@ -25,6 +25,7 @@ class PageSetting extends Model
         'created_by',
         'source',
         'replaced_source',
+        'host_scope', // spec 368m: the company of a shared channel's row (NULL = the server's company)
     ];
 
     protected $hidden = ['value'];
@@ -47,6 +48,10 @@ class PageSetting extends Model
         };
         static::saved($company);
         static::deleted($company);
+        // Spec 377: a botfield, the flow or an ad group of a page was saved: the Promo (AI) sweep looks at the pages (debounced).
+        static::saved(function (self $s) {
+            if (\App\Services\Chatbot\PromoAi::touches((string) $s->provider, (string) $s->key)) \App\Services\Chatbot\PromoAi::markChanged();
+        });
         // Spec 368c: a page is tagged only with a company active on this server (Company::guardTag).
         static::saving(function (self $s) {
             if ($s->provider === \App\Support\Company::PROVIDER && $s->key === \App\Support\Company::KEY && $s->active) {

@@ -68,7 +68,9 @@ class PancakeChat
     {
         if ($pageName === '' || !Schema::hasTable('pancake_id')) return null;
 
-        $id = DB::table('pancake_id')
+        // Spec 368m: a mapping of the current company's pages only (a Pancake page id is one Facebook page: its company is
+        // its page name's, as on the mapping screen). One company: no clause.
+        $id = \App\Support\Company::scope(DB::table('pancake_id'), 'pancake_page_name')
             ->whereRaw('LOWER(TRIM(pancake_page_name)) = ?', [mb_strtolower($pageName)])
             ->value('pancake_page_id');
 

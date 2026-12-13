@@ -280,6 +280,10 @@
                   <a href="{{ route('owner.private.breakdown') }}?page_key={{ urlencode($p['page_key']) }}&start_date={{ $startDate }}&end_date={{ $endDate }}"
                      class="text-slate-900 hover:text-blue-600"
                      target="_blank">{{ $p['page_label'] }}</a>
+                  @if(!empty($p['streak_computing']))
+                    {{-- Spec 368k re-review: the streak walk stopped at a day not computed yet; the warm finishes it. --}}
+                    <div class="text-[10px] font-normal text-amber-600" data-streak-computing>Streak still computing</div>
+                  @endif
                 </th>
                 @foreach($dates as $d)
                   @php
@@ -331,9 +335,9 @@
                         if ($anchorCod === null && $cellCod === null) {
                             $matchesAnchor = true;
                         } elseif ($anchorCod !== null && $cellCod !== null) {
-                            // Same ±₱1 tolerance as Fix A's resolveAnchorStreakStart —
-                            // small rounding diff (₱199.49 vs ₱199.99) treated as same.
-                            $matchesAnchor = abs((int)round((float)$anchorCod) - (int)round((float)$cellCod)) <= 1;
+                            // Spec 376b: a price is its own offer — the same rounded price only,
+                            // as resolveAnchorStreakStart (was ±₱1).
+                            $matchesAnchor = (int)round((float)$anchorCod) === (int)round((float)$cellCod);
                         }
                     }
                     // Earliest date in the current range where THIS page has the SAME item.

@@ -123,7 +123,8 @@ class ChatbotPageCheck
         $answers = [];
         $answersMax = 0;
         if (Schema::hasTable('chatbot_content_answers')) {
-            foreach (Company::scope(DB::table('chatbot_content_answers'), 'page_name')->selectRaw('page_name, MAX(id) AS max_id, COUNT(*) AS n')->groupBy('page_name')->get() as $r) {
+            // Spec 377: the Promo (AI) answers (kind promo) are not inputs of the Check.
+            foreach (Company::scope(DB::table('chatbot_content_answers'), 'page_name')->where('kind', '!=', PromoAi::KIND)->selectRaw('page_name, MAX(id) AS max_id, COUNT(*) AS n')->groupBy('page_name')->get() as $r) {
                 $pk = $this->settings->pageKey((string) $r->page_name);
                 $answers[$pk] = ($answers[$pk] ?? '') . $r->max_id . '#' . $r->n . ';';
                 $answersMax = max($answersMax, (int) $r->max_id);

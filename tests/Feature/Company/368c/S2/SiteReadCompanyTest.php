@@ -11,15 +11,33 @@ use Tests\Feature\SiteRead\SiteReadTestCase;
  * Spec 368c slice 2, #26: a signed site read (no user) runs as the site's company (SiteIdentity: the company whose url row
  * has the host of APP_URL), so ReplyRows keeps to that company's pages. Shop L (page id 1001) is likha, Shop I (2001) is
  * incepxion; the server's APP_COMPANY stays likha, as in the other site read tests.
+ *
+ * Spec 378: a read is the company whose secret signed it, so incepxion's read is signed with its own site secret (the
+ * server's env secret is likha's). Its address is both APP_URL and incepxion's url row here: the host names no single
+ * company, so every active company's secret is tried.
  */
 class SiteReadCompanyTest extends SiteReadTestCase
 {
+    /** Spec 378: incepxion's own site secret (test-only). */
+    private const IX_SECRET = 'incepxion-own-site-secret-368c-test';
+
+    /** Spec 378 review fix 4: incepxion's own actors row (company.incepxion.site_read.actors). */
+    private function ixActors(string $value): void
+    {
+        DB::table('app_settings')->updateOrInsert(['key' => 'company.incepxion.site_read.actors'], ['value' => $value]);
+    }
+
     private function twoCompanies(): void
     {
         config(['company.default' => 'likha', 'company.rows' => true]);
         Artisan::call('migrate', ['--path' => ['database/migrations/2026_12_10_368000_seed_company_rows.php']]);
         Company::flush();
         \Tests\Feature\Company\ActiveCompanies::activate('incepxion'); // spec 368d B7: a read runs only as an active company
+        foreach (['services.forbeast_site.key' => 'fbs_ix', 'services.forbeast_site.secret' => self::IX_SECRET] as $key => $value) {
+            DB::table('app_settings')->updateOrInsert(['key' => \App\Support\CompanyConfig::rowKey($key, 'incepxion')],
+                ['value' => \Illuminate\Support\Facades\Crypt::encryptString($value)]);
+        }
+        $this->ixActors('forbeast:42'); // spec 378 review fix 4: incepxion's reads are allowed by its own actors row
         foreach (['Shop L' => 'likha', 'Shop I' => 'incepxion'] as $page => $co) {
             DB::table('page_settings')->insert(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co,
                 'is_secret' => false, 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
@@ -27,9 +45,9 @@ class SiteReadCompanyTest extends SiteReadTestCase
         Company::flush();
     }
 
-    private function texts(): array
+    private function texts(array $o = []): array
     {
-        return array_column($this->okData($this->read('replies', 'date=2026-12-05'))['rows'], 'text');
+        return array_column($this->okData($this->read('replies', 'date=2026-12-05', $o))['rows'], 'text');
     }
 
     private function seedReplies(): void
@@ -49,7 +67,7 @@ class SiteReadCompanyTest extends SiteReadTestCase
         $this->assertSame(['from L'], $this->texts());
 
         $this->onSite('incepxion');
-        $this->assertSame(['from I'], $this->texts());
+        $this->assertSame(['from I'], $this->texts(['secret' => self::IX_SECRET]));
         $this->assertSame('likha', Company::current(), 'the company is restored after the read');
     }
 

@@ -10,6 +10,9 @@
     #summaryOfAdsTable tr.cpp-ag-row > td { background: #f8fafc; }
     #summaryOfAdsTable tr.cpp-ag-row > td:first-child { padding-left: 1.75rem; box-shadow: inset 3px 0 0 #cbd5e1; }
     #summaryOfAdsTable tr.cpp-ag-row + tr.cpp-ag-row > td { border-top: 1px solid #cbd5e1; }
+    /* Spec 375: the page name opens that page's last 7 days. */
+    #summaryOfAdsTable a.cpp-page-link { color: #1d4ed8; }
+    #summaryOfAdsTable a.cpp-page-link:hover { text-decoration: underline; }
 
     /* ✅ Custom searchable dropdown (Page) */
     .page-dd { position: relative; width: 260px; }
@@ -251,6 +254,8 @@
     // Spec 363: page => {days, plus, text, item, key, since, anchor}: how many consecutive days, up to the End date, the
     // page's main item (daily_page_primary_item) has been its main item. A page without a row in the window isn't in it.
     const daysRunning = @json((object) ($daysRunning ?? []));
+    // Spec 375: page => the address its name opens (this screen, that page only, the 7 days ending on End), from route().
+    const pageLinks = @json((object) ($pageLinks ?? []));
     // Ang sort ng bawat table (page, date, single) sa pagbisitang ito; inilalapat ulit sa bawat re-render, hindi sine-save.
     const cppSorts = {};
     // Text from data (names, CODs, the address) is never HTML: esc() it in every HTML string, as text or inside "…".
@@ -341,10 +346,13 @@
     function daysRunningCell(page, lines) {
       const r = daysRunning[page];
       if (!r) return {text: '—', sort: null, title: `No main item in the ${CPP_DR_WINDOW} days up to ${fmtShort(srvEnd)}`};
+      // Spec 368l review fix 3 (two companies): the open's budget ran out before this page's streak was settled.
+      if (r.computing) return {text: 'computing', sort: null, title: r.days ? `${r.item} · at least ${r.days} day${r.days === 1 ? '' : 's'} so far, still computing; open the page again in a minute` : 'Still computing; open the page again in a minute'};
       const inLines = lines.some(l => l.items.some(i => { const k = cppDrKey(i); return k === r.key || k === cppDrKey(r.item); }));
       const since = r.plus ? `${fmtShort(r.since)} or earlier` : fmtShort(r.since);
       const span = `${r.text} day${r.days === 1 && !r.plus ? '' : 's'}${r.anchor !== srvEnd ? `, up to ${fmtShort(r.anchor)}` : ''}`;
-      const title = inLines ? `${r.item} · main item since ${since} (${span})` : `main item by orders: ${r.item} (not in Item Names) · since ${since} (${span})`;
+      const at = r.price != null ? ` at ₱${r.price}` : '';   // spec 376b: the streak is per price
+      const title = inLines ? `${r.item}${at} · main item since ${since} (${span})` : `main item by orders: ${r.item}${at} (not in Item Names) · since ${since} (${span})`;
       return {text: r.text, sort: String(r.days), title};
     }
     // The cell as HTML; without a page (ad group and TOTAL rows) it is blank.
@@ -354,6 +362,13 @@
       return `<td class="border px-2 py-1 text-right whitespace-nowrap" data-days-running${c.sort !== null ? ` data-sort="${esc(c.sort)}"` : ''} title="${esc(c.title)}">${esc(c.text)}</td>`;
     }
     // cpp-days-running:end
+
+    // Spec 375: the page name of a page row, as a plain link to that page's last 7 days (pageLinks); the text alone when
+    // the server sent no address for it.
+    function pageNameHtml(page) {
+      if (!Object.prototype.hasOwnProperty.call(pageLinks, page)) return esc(page);
+      return `<a class="cpp-page-link" href="${esc(pageLinks[page])}" title="Show only this page, last 7 days">${esc(page)}</a>`;
+    }
 
     // Fills the line for the pages and dates in view (textContent only).
     function renderFreshness(pages, dates) {
@@ -737,7 +752,7 @@
                 <th class="border px-2 py-1">TCPR</th>
                 <th class="border px-2 py-1 text-left">Item Names</th>
                 <th class="border px-2 py-1 text-right">Item Price</th>
-                <th class="border px-2 py-1 text-right" data-days-running title="Consecutive days, up to the End date, that the page's main item has been its main item">Days running</th>
+                <th class="border px-2 py-1 text-right" data-days-running title="Consecutive days, up to the End date, that the page's main item has been its main item at the same price">Days running</th>
               </tr>
             </thead>
             <tbody>
@@ -779,7 +794,7 @@
             const freshTip = esc(cppFreshTip(page, rangeDates));
             summaryHtml += `
               <tr class="cpp-page-row">
-                <td class="border px-2 py-1">${esc(page)}</td>
+                <td class="border px-2 py-1">${pageNameHtml(page)}</td>
                 <td class="border px-2 py-1" title="${freshTip}">₱${sumSpent.toFixed(2)}</td>
                 <td class="border px-2 py-1" title="${freshTip}">${sumOrders}</td>
                 <td class="border px-2 py-1">${cpp != null ? `₱${cpp.toFixed(2)}` : '—'}</td>

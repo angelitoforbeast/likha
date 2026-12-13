@@ -2,6 +2,9 @@
 
 namespace App\Services\OwnerPrivate;
 
+use App\Services\DailyPrimaryItemService;
+use App\Services\ItemAliasResolver;
+use App\Services\OrderEncode\OrderPages;
 use App\Services\RtsProjection;
 use App\Support\Company;
 use App\Support\CompanyView;
@@ -37,13 +40,18 @@ use Illuminate\Support\Str;
  * for every company, which only reads it again.
  *
  * Spec 368i (I1, I2): the parts are read for a view (CompanyView): one company (its orders by order id, its ad rows by
- * their company, its J&T pages), or CompanyView::ALL for the owner (every row, no clause). The entries, wanted ranges and
+ * their company, its J&T pages); spec 368k: every view is one company, the owner's too. The entries, wanted ranges and
  * locks are per view (CompanyView::cacheSuffix); a null view is the current company, as before. The warm takes the
  * ranges of every view. With one company on the server the view is that company: the SQL and keys are today's.
+ *
+ * Spec 368k: the part 'roster' is a view's own primary item per (day, page), as daily_page_primary_item has it, resolved
+ * from the view's own orders (by order id) with DailyPrimaryItemService's resolver. Only read with two or more companies
+ * (need(..., roster: true)); its entries follow the orders part's tokens (the day and the day before), so an order
+ * change renews it, and the stored table's recompute renews its days (touch).
  */
 class SummaryDays
 {
-    public const PARTS = ['orders', 'ads', 'jnt', 'projection'];
+    public const PARTS = ['orders', 'ads', 'jnt', 'projection', 'roster'];
 
     private const TZ = 'Asia/Manila';
     // Bumped when what a part stores changes shape, so old entries are never read as new ones.
@@ -54,12 +62,14 @@ class SummaryDays
     /** Spec 368j: held by the one load that renews for a change in the number of companies (followCompanies()). */
     private const RENEWING = 'owner_private:days:renewing';
     private const RENEWING_SECONDS = 60;
+    /** Spec 368k review: days read before a roster run when the day before it has no current entry. */
+    private const ROSTER_LOOKBACK = 7;
     // A failure of these leaves their columns empty instead of failing the page, as before spec 326.
     private const BEST_EFFORT = ['jnt', 'projection'];
 
     private array $memo = [];
 
-    /** @param string|null $view CompanyView::ALL, a company, or null for the current company */
+    /** @param string|null $view a company, or null for the current company */
     public function __construct(private ?string $view = null)
     {
     }
@@ -129,7 +139,8 @@ class SummaryDays
             return false;
         }
 
-        return self::touchAll(self::PARTS);
+        // Spec 368k review: the roster is kept only with two or more companies; back to one, its key is not written.
+        return self::touchAll(Company::single() ? array_values(array_diff(self::PARTS, ['roster'])) : self::PARTS);
     }
 
     /**
@@ -165,11 +176,12 @@ class SummaryDays
 
     /**
      * The days of each part item-summary reads for a range, as in itemSummary: orders and ads over the load range
-     * (extended to the partial date), the projection over start..end, the J&T counts over end-60..end-1.
+     * (extended to the partial date), the projection over start..end, the J&T counts over end-60..end-1. Spec 368k: with
+     * $roster (two or more companies) the view's own roster over the load range too.
      *
      * @return array<string, list<string>>
      */
-    public static function need(string $startDate, string $endDate, ?string $partialDate = null): array
+    public static function need(string $startDate, string $endDate, ?string $partialDate = null, bool $roster = false): array
     {
         $loadStart = ($partialDate !== null && $partialDate < $startDate) ? $partialDate : $startDate;
         $loadEnd   = ($partialDate !== null && $partialDate > $endDate) ? $partialDate : $endDate;
@@ -179,7 +191,7 @@ class SummaryDays
             'ads'        => self::span($loadStart, $loadEnd),
             'jnt'        => self::span(date('Y-m-d', strtotime($endDate . ' -60 days')), date('Y-m-d', strtotime($endDate . ' -1 day'))),
             'projection' => self::span($startDate, $endDate),
-        ];
+        ] + ($roster ? ['roster' => self::span($loadStart, $loadEnd)] : []);
     }
 
     // ── Reading ──────────────────────────────────────────────────────────
@@ -311,10 +323,78 @@ class SummaryDays
             'ads'        => $this->ads($from, $to),
             'jnt'        => $this->hasTables(['from_jnts', 'page_sender_mappings']) ? $this->jnt($from, $to) : null,
             'projection' => $this->hasTables(['from_jnts', 'macro_output']) ? $this->projection($run) : null,
+            'roster'     => $this->roster($run),
         };
     }
 
     // ── The parts (the queries of itemSummary before spec 326, per day) ──
+
+    /** Spec 368k review: roster row objects built in this process (the per-request cost test reads it). */
+    public static int $rosterRowsBuilt = 0;
+
+    /** Spec 368k: one roster part row of $day as daily_page_primary_item's row (an object with its column names). */
+    public static function rosterRow(string $day, array $row): object
+    {
+        self::$rosterRowsBuilt++;
+        [$label, $pk, $item, $itemKey, $orders, $all, $cod, $second, $secondOrders, $tie] = $row;
+
+        return (object) ['ts_date' => $day, 'page_label' => $label, 'page_key' => $pk, 'primary_item' => $item,
+            'primary_item_key' => $itemKey, 'primary_orders' => $orders, 'total_orders_all' => $all, 'primary_mode_cod' => $cod,
+            'second_item' => $second, 'second_orders' => $secondOrders, 'is_tie' => $tie];
+    }
+
+    /**
+     * Spec 368k: the view's own roster of a run of days: its orders (OrderPages::scope, by order id) read as the stored
+     * table's recompute reads (DailyPrimaryItemService::sliceRows) and resolved by its resolver. The tie rule's previous
+     * day is the view's own pick: inside the run the pick made here, for the day before the run its kept entry when its
+     * token is current, else the picks of the ROSTER_LOOKBACK days before the run, resolved here. Each row: [page_label, page_key, primary_item, primary_item_key, primary_orders,
+     * total_orders_all, primary_mode_cod, second_item, second_orders, is_tie] (rosterRows() names them).
+     */
+    private function roster(array $run): array
+    {
+        $view = $this->view();
+        $before = self::dayBefore($run[0]);
+        // The day before the run: its kept entry when it is current (its token), else the days before the run are read
+        // too, back to ROSTER_LOOKBACK days, and resolved oldest first (a day without a tie needs no earlier pick).
+        $kept = null;
+        $entry = Cache::get(self::entryKey('roster', $before, $this->view));
+        if (is_array($entry) && is_array($entry['rows'] ?? null) && ($entry['t'] ?? null) === $this->tokens(['roster' => [$before]])['roster'][$before]) {
+            $kept = [];
+            foreach ($entry['rows'] as $r) $kept[(string) $r[1]] = (string) $r[3];
+        }
+        $from = $kept !== null ? $run[0] : date('Y-m-d', strtotime($run[0] . ' -' . self::ROSTER_LOOKBACK . ' days'));
+        $rows = DailyPrimaryItemService::sliceRows(['range' => [$from, $run[count($run) - 1]]],
+            fn ($query, string $pageColumn) => OrderPages::scope($query, $pageColumn, $view));
+        $slice = DailyPrimaryItemService::slices($rows, new ItemAliasResolver());
+        $resolved = DailyPrimaryItemService::resolveSlices($slice, fn (string $prevD, string $pk, array $picked) => $picked[$prevD][$pk]
+            ?? ($prevD === $before ? ($kept[$pk] ?? null) : null));
+
+        $out = array_fill_keys($run, []);
+        foreach ($resolved['rows'] as $r) {
+            $d = substr((string) $r['ts_date'], 0, 10);
+            if (!isset($out[$d])) continue;
+            $out[$d][] = [(string) $r['page_label'], (string) $r['page_key'], (string) $r['primary_item'], (string) $r['primary_item_key'],
+                (int) $r['primary_orders'], (int) $r['total_orders_all'], $r['primary_mode_cod'], $r['second_item'],
+                $r['second_orders'] !== null ? (int) $r['second_orders'] : null, (bool) $r['is_tie']];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Spec 368k: the roster part's rows of some days (day => rows) as daily_page_primary_item's rows (objects with its
+     * column names), ordered by page_label then ts_date, as the screens read the table.
+     */
+    public static function rosterRows(array $byDay): \Illuminate\Support\Collection
+    {
+        $out = [];
+        foreach ($byDay as $d => $rows) {
+            foreach ($rows as $row) $out[] = self::rosterRow((string) $d, $row);
+        }
+        usort($out, fn ($a, $b) => [$a->page_label, $a->ts_date] <=> [$b->page_label, $b->ts_date]);
+
+        return collect($out);
+    }
 
     /** macro_output by (day, page, item) — itemSummary's statRows. Each row: [page_key, item_raw, orders_live, proceed_orders, max_cod, min_cod]. */
     private function orders(string $from, string $to): array
@@ -437,11 +517,10 @@ class SummaryDays
             ")
             ->groupByRaw("DATE(fj.submission_time), $sender, LOWER(TRIM(COALESCE(fj.item_name,''))), ROUND($jntCodClean)");
 
-        // Spec 368b: the counts go to the company's pages only (a sender maps to pages; pages have a company). Spec 368i:
-        // the owner's view (CompanyView::ALL) has every page.
+        // Spec 368b: the counts go to the company's pages only (a sender maps to pages; pages have a company).
         $base = DB::query()->fromSub($parcels, 'j');
 
-        return ($view === CompanyView::ALL ? $base : Company::scope($base, 'psm.PAGE', $view))
+        return Company::scope($base, 'psm.PAGE', $view)
             ->join('page_sender_mappings as psm', 'j.sender_key', '=', DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))"))
             ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
             ->selectRaw("
@@ -540,7 +619,7 @@ class SummaryDays
             // Spec 368i review (m1): one view's failure is logged and the next views still run, in the same order. One
             // company on the server: it fails the run as before.
             try {
-                $go = ($view === null || $view === CompanyView::ALL) ? $run() : Company::runAs($view, $run);
+                $go = $view === null ? $run() : Company::runAs($view, $run);
             } catch (\Throwable $e) {
                 if ($view === null) throw $e;
                 Log::warning('owner-private:warm view ' . $view . ' failed: ' . mb_substr($e->getMessage(), 0, 300));
@@ -555,13 +634,13 @@ class SummaryDays
 
     /**
      * Spec 368i: the views whose ranges the warm takes. One company on the server: the current company only (null, as
-     * before: one wanted list, today's key). More: every active company, then the owner's view (CompanyView::ALL).
+     * before: one wanted list, today's key). More: every active company (spec 368k: no all-companies view).
      *
      * @return list<string|null>
      */
     public static function views(): array
     {
-        return Company::single() ? [null] : [...Company::active(), CompanyView::ALL];
+        return Company::single() ? [null] : Company::active();
     }
 
     /** Whether any view has a range wanted (the warm's "nothing to do" check). */
@@ -595,12 +674,22 @@ class SummaryDays
         foreach ($need as $p => $days) {
             $keys[] = self::genKey($p);
             foreach ($days as $d) $keys[] = self::tokKey($p, $d);
+            // Spec 368k: the roster is resolved from the orders of the day and the day before (the tie rule's pick).
+            if ($p === 'roster') {
+                $keys[] = self::genKey('orders');
+                foreach ($days as $d) array_push($keys, self::tokKey('orders', $d), self::tokKey('orders', self::dayBefore($d)));
+            }
         }
         $got = $keys ? Cache::many($keys) : [];
         $out = [];
         foreach ($need as $p => $days) {
             $base = self::VERSION . '.' . ($got[self::genKey($p)] ?? '0') . ($p === 'jnt' ? '.' . $this->mappingsPrint() : '');
-            foreach ($days as $d) $out[$p][$d] = $base . '.' . ($got[self::tokKey($p, $d)] ?? '0');
+            if ($p === 'roster') $base .= '.' . ($got[self::genKey('orders')] ?? '0');
+            foreach ($days as $d) {
+                $out[$p][$d] = $base . '.' . ($got[self::tokKey($p, $d)] ?? '0') . ($p === 'roster'
+                    ? '.' . ($got[self::tokKey('orders', $d)] ?? '0') . '.' . ($got[self::tokKey('orders', self::dayBefore($d))] ?? '0')
+                    : '');
+            }
         }
 
         return $out;
@@ -687,6 +776,11 @@ class SummaryDays
         }
 
         return array_keys($out);
+    }
+
+    private static function dayBefore(string $day): string
+    {
+        return date('Y-m-d', strtotime($day . ' -1 day'));
     }
 
     private static function newToken(): string

@@ -97,6 +97,8 @@ class MetaAdsController extends Controller
             // Spec 323: minutes from the last sync (null = the schedule times) and the next automatic sync, Manila H:i.
             'interval'   => Sync::interval(),
             'next_run'   => Sync::nextRun()?->format('H:i'),
+            // Spec 374: why Sync now is disabled (a sync running, or one ended less than 15 min ago), null = it can run.
+            'sync_block' => Sync::syncNowBlocked(),
             'is_ceo'     => $isCeo,
             // Ang Meta app ng site (spec 281), CEO lang. Walang secret dito: Set / Not set lang.
             'app'        => $isCeo ? [
@@ -134,7 +136,7 @@ class MetaAdsController extends Controller
     {
         $this->checkAccess();
 
-        return view('ads_manager.ad_accounts', ['health' => $health->forPage()]);
+        return view('ads_manager.ad_accounts', ['health' => $health->forPage(), 'graph' => Graph::status()]);
     }
 
     /** Reads Meta now (read-only, so the "Ads" permission is enough; write mode is not needed). */
@@ -235,6 +237,8 @@ class MetaAdsController extends Controller
         $this->checkAccess();
         if (!Sync::writeMode()) return $this->back()->withErrors(['meta' => 'Write mode is off: Sync now is not allowed. Use Compare with uploads.']);
         if (!Sync::accounts()) return $this->back()->withErrors(['meta' => Sync::NO_ACCOUNTS]);
+        // Spec 374: refused here too, since the disabled button can be bypassed.
+        if ($blocked = Sync::syncNowBlocked()) return $this->back()->withErrors(['meta' => $blocked['reason']]);
         [$from, $to] = $this->range($request);
 
         $log = Sync::startLog($from, $to, Auth::id());

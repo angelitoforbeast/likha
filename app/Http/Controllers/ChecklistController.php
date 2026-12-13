@@ -237,7 +237,8 @@ class ChecklistController extends Controller
             ->where('date', $dateObj->toDateString());
 
         if ($isCEO && ViewerRows::companyOf(Auth::user()) !== null) {
-            // Spec 368e E2.3: a CEO who is not the owner: only submissions of their company's tasks.
+            // Spec 368e E2.3, 368l (iii): a CEO, the owner too, sees only submissions of their company's tasks (with one
+            // company companyOf() is null and every submission is listed, as before).
             $subQuery->whereIn('checklist_task_id', $this->scopeCompany(ChecklistTask::withoutGlobalScopes()->select('checklist_tasks.id')));
         } elseif (!$isCEO && $userId) {
             // Non-CEO: only submissions for tasks they're assigned to.
@@ -586,7 +587,7 @@ class ChecklistController extends Controller
         $dept   = $this->oicDepartment();
         $userId = $user?->id;
 
-        // Spec 368e E2.3: only the viewer's company's tasks (the owner sees all).
+        // Spec 368e E2.3, 368l (iii): only the viewer's company's tasks, the owner's too.
         $query = $this->scopeCompany(ChecklistTask::with(['assignedUsers', 'creator']))
             ->orderBy('sort_order')
             ->orderBy('id');
@@ -1304,9 +1305,9 @@ class ChecklistController extends Controller
     }
 
     // ── Company (spec 368e E2.3) ──────────────────────────────────────────────
-    // A checklist task belongs to the company of its creator or of an assignee (ViewerRows). The owner sees every
-    // company's; anyone else only their own, and another company's task or submission is not found (404). One company:
-    // no clause and no check.
+    // A checklist task belongs to the company of its creator or of an assignee (ViewerRows). Everyone, the owner too
+    // (spec 368l (iii)), sees only their own company's, and another company's task or submission is not found (404). One
+    // company: no clause and no check.
 
     /** Keeps the tasks of $query the viewer's company has. */
     private function scopeCompany($query)
@@ -1447,7 +1448,7 @@ class ChecklistController extends Controller
      */
     private function scopeReportTasks($query): void
     {
-        $this->scopeCompany($query); // spec 368e E2.3: the viewer's company only, CEO too (the owner sees all)
+        $this->scopeCompany($query); // spec 368e E2.3, 368l (iii): the viewer's company only, CEO and owner too
         if ($this->isCeo()) {
             return;
         }

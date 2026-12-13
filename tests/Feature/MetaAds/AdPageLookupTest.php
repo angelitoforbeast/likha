@@ -93,7 +93,12 @@ class AdPageLookupTest extends MetaAdsTestCase
                 if ($lookupError !== null) return Http::response($lookupError[0], $lookupError[1]);
                 $out = [];
                 foreach ($ids as $id) {
-                    if ($subError !== null && ($err = $subError($id, $token)) !== null) {
+                    // Spec 374: false = no sub-response at all (null), as Meta answers a sub-request that timed out.
+                    if ($subError !== null && ($err = $subError($id, $token)) === false) {
+                        $out[] = null;
+                        continue;
+                    }
+                    if ($subError !== null && $err !== null) {
                         $out[] = ['code' => $err[1], 'body' => json_encode(['error' => $err[0]])];
                         continue;
                     }
@@ -354,6 +359,28 @@ class AdPageLookupTest extends MetaAdsTestCase
         $this->assertCount(1, $this->lookups, 'a failed ad is not asked again in the same run');
     }
 
+    /**
+     * Spec 374: the app-wide limit (4) on the lookup does not only fail the lookup: it pauses the app's Graph calls for 5
+     * minutes, so the rest of the run is not asked and the run is partial. The rows already read are saved. (A 17, one
+     * user's limit, keeps the sync done: lookupErrors above.)
+     */
+    public function test_374_the_app_limit_on_the_lookup_pauses_the_rest_of_the_run(): void
+    {
+        Sync::setAccounts(['111']);
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->fake(['111' => [self::insight('111', '1001', self::DAY, 10), self::insight('111', '1007', self::DAY, 20)]],
+            ['111' => [self::adDetail('1001')]], [], [['error' => ['message' => 'Application request limit reached', 'code' => 4]], 400]);
+
+        $log = $this->sync('2026-12-09', self::DAY);
+
+        $this->assertSame('partial', $log->status);
+        $this->assertSame(2, DB::table('ads_manager_reports')->count(), 'the rows read before the pause are saved');
+        $this->assertStringContainsString('act_111: ', (string) $log->error_message);
+        $this->assertStringContainsString('rate limited, skipped', (string) $log->error_message);
+        $this->assertStringNotContainsString(AdPages::NO_PAGE_ID, (string) $log->error_message);
+        $this->assertCount(1, $this->lookups);
+    }
+
     public function test_review_m1_an_ad_not_asked_is_counted_apart_in_the_fill_command(): void
     {
         $this->report(self::DAY, '1007', null, 'A'); // no Meta connection: not asked
@@ -521,6 +548,39 @@ class AdPageLookupTest extends MetaAdsTestCase
         $this->assertStringContainsString('Meta error 100: 2 ads, 3 rows', $out);
         $this->assertStringNotContainsString(AdPages::NOT_ASKED, $out, 'asked and failed is not "not asked"');
         $this->assertCount(1, $this->lookups, 'the request itself is wrong: the other connection is not tried');
+    }
+
+    public function test_374_5a_ads_of_a_batch_whose_tokens_are_all_retired_take_the_retiring_code_not_a_later_error(): void
+    {
+        // Ana reads account 111 only, Ben 222 only.
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->connect($this->user('Marketing', 'ben@example.test'), self::TOKEN_BEN, ['222']);
+        $this->fake([], [], [], null, fn (string $ad, string $token) => match (true) {
+            $token === self::TOKEN_ANA => [['message' => 'User request limit reached', 'type' => 'OAuthException', 'code' => 17], 400],
+            default                    => [['message' => 'Unsupported get request.', 'type' => 'GraphMethodException', 'code' => 100], 400],
+        });
+        $p = $this->lookup();
+
+        $p->pageIds(['1007'], null, ['1007' => '111']); // retires Ana's token with 17
+        $p->pageIds(['2007'], null, ['2007' => '222']); // an unrelated later error: 100, Ben's token kept
+        $this->assertSame(['code' => 100, 'class' => 'invalid parameter'], $p->lastError());
+
+        $p->pageIds(['1008'], null, ['1008' => '111']); // Ana's token is retired: not asked
+        $this->assertCount(2, $this->lookups, '1008 is not asked');
+        $this->assertSame(['1007' => 17, '2007' => 100, '1008' => 17], $p->failures(), '1008 takes the code that retired its token');
+    }
+
+    public function test_374_5b_a_null_sub_response_is_transient_with_class_no_answer(): void
+    {
+        $this->connect($this->user('Marketing', 'ana@example.test'), self::TOKEN_ANA, ['111']);
+        $this->fake([], [], ['1007' => 'p1', '1008' => 'p1', '1009' => 'p1'], null, fn (string $ad) => $ad === '1008' ? false : null);
+        $p = $this->lookup();
+
+        $this->assertSame(['1007' => 'p1'], $p->pageIds(['1007', '1008']));
+        $this->assertSame(['1008' => 0], $p->failures());
+        $this->assertSame(['code' => 0, 'class' => 'no answer'], $p->lastError());
+        // Transient: the token is kept for the next ads.
+        $this->assertSame(['1009' => 'p1'], $p->pageIds(['1009']), 'the token still asks');
     }
 
     public function test_373b_the_fill_command_keeps_not_asked_apart_from_meta_errors(): void

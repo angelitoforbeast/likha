@@ -73,6 +73,23 @@ class PageTransfers
         return $owner !== '' && $owner !== $metaPageId;
     }
 
+    /**
+     * Spec 378: the company rule of a page Forbeast writes by name (adopt, values import), with two or more companies or
+     * a non-default company. [409 answer, null] when the name has another company's row, or no company row but rows;
+     * [null, the signer] for a name with no rows at all (it is tagged with the company the call runs as); [null, null]
+     * for the company's own page. One company: [null, null], nothing read.
+     * @return array{0: ?array, 1: ?string}
+     */
+    private function companyTag(string $page): array
+    {
+        if (\App\Support\Company::single() && \App\Support\Company::isDefault()) return [null, null];
+        $own = \App\Support\Company::tagOf($page);
+        if ($own !== null && $own !== \App\Support\Company::current()) return [self::error(409, 'name_taken', 'Another page here already uses this name.'), null];
+        if ($own === null && $this->settings->pageQuery($page)->exists()) return [self::error(409, 'name_taken', 'Another page here already uses this name.'), null];
+
+        return [null, $own === null ? \App\Support\Company::current() : null];
+    }
+
     // ---- adopt ----
 
     /** @return array{http: int, body: array} */
@@ -87,8 +104,16 @@ class PageTransfers
             $page = ForbeastSite::squash($name);
         }
         $source = $mode === 'take' ? 'taken by ' . ($actor ?? 'Forbeast (transfer ' . $transferId . ')') : $this->from($transferId, $name);
+        // Spec 378: a page without a company row is tagged with the company that signed the adopt (the call runs as it,
+        // GatewaySiteController), the same company row as + Page (ChatbotController::addPage). One company: nothing new.
+        // A name whose row says another company is never written as this one, shared channel or not (review fix 1): the
+        // adopt writes the page's id, provider, token and transfer rows, which are one per name. An untagged name that
+        // already has rows is refused too: only a name with no rows at all is tagged with the signer.
+        [$refused, $tag] = $this->companyTag($page);
+        if ($refused !== null) return $refused;
 
-        DB::transaction(function () use ($page, $metaPageId, $token, $mode, $source, $transferId, $gateway) {
+        DB::transaction(function () use ($page, $metaPageId, $token, $mode, $source, $transferId, $gateway, $tag) {
+            if ($tag !== null) $this->settings->set($page, \App\Support\Company::PROVIDER, \App\Support\Company::KEY, $tag, false, null, true, $source);
             $this->settings->set($page, 'botcake', 'page_id', $metaPageId, false, null, true, $source);
             $this->settings->set($page, ChatbotFields::PROVIDER, 'provider', ChatbotProvider::GATEWAY, false, null, true, $source);
             $this->settings->set($page, $gateway, 'token', $token, true, null, true, $source);
@@ -281,6 +306,10 @@ class PageTransfers
             if ($this->clash($name, $metaPageId)) return self::error(409, 'name_taken', 'Another page here already uses this name.');
             $page = $name;
         }
+        // Spec 378 review: the same company rule as adopt (companyTag): a name of another company, or an untagged name
+        // with rows, is 409 and nothing is written; a new name is tagged with the signer. One company: nothing new.
+        [$refused, $tag] = $this->companyTag($page);
+        if ($refused !== null) return $refused;
 
         $flow = null;
         if (($values['flow'] ?? null) !== null && $values['flow'] !== '') {
@@ -304,7 +333,8 @@ class PageTransfers
         }
         if ($errors) return self::invalid($errors);
 
-        DB::transaction(function () use ($page, $metaPageId, $values, $flow, $fields, $source) {
+        DB::transaction(function () use ($page, $metaPageId, $values, $flow, $fields, $source, $tag) {
+            if ($tag !== null) $this->settings->set($page, \App\Support\Company::PROVIDER, \App\Support\Company::KEY, $tag, false, null, true, $source);
             $this->settings->set($page, 'botcake', 'page_id', $metaPageId, false, null, true, $source);
             if (array_key_exists('active', $values)) $this->settings->set($page, ChatbotFields::PROVIDER, 'active', $values['active'], false, null, true, $source);
             if (array_key_exists('flow', $values)) {

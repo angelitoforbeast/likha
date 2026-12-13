@@ -36,6 +36,27 @@
         </div>
       @endforeach
 
+      {{-- Spec 374: Meta's latest usage (highest % of the latest minute) and the last Graph error, from the cache. --}}
+      @php
+        $usage = $graph['usage'] ?? null;
+        $gerr  = $graph['error'] ?? null;
+        $pct   = fn ($v) => rtrim(rtrim(number_format((float) $v, 1), '0'), '.') . '%';
+        $parts = [];
+        foreach (['app' => 'app', 'business' => 'business', 'ad_account' => 'ad account'] as $k => $label) {
+          if (isset($usage[$k])) $parts[] = $label . ' ' . $pct($usage[$k]);
+        }
+      @endphp
+      @if ($parts || $gerr)
+        <p class="text-xs text-gray-600" id="meta-usage-line">
+          @if ($parts)
+            Meta usage: {{ implode(', ', $parts) }} ({{ $time(date('c', (int) $usage['at'])) }}).
+          @endif
+          @if ($gerr)
+            Last Meta error: code {{ $gerr['code'] }}{{ isset($gerr['subcode']) ? '/' . $gerr['subcode'] : '' }} at {{ $time(date('c', (int) $gerr['at'])) }}.
+          @endif
+        </p>
+      @endif
+
       @if (!empty($health['errors']))
         <div class="rounded border border-red-300 bg-red-50 text-red-800 px-3 py-2 text-sm space-y-1" id="ad-accounts-errors">
           <div class="font-semibold">Last read from Meta failed for some connections (showing the last good numbers with their time):</div>

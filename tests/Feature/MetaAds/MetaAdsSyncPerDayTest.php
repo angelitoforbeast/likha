@@ -211,6 +211,7 @@ class MetaAdsSyncPerDayTest extends MetaAdsTestCase
         $this->graph(insights: ['111' => [self::D1 => [self::insight('111', 'a1', self::D1, 10)]]], ads: ['111' => [self::adDetail('a1')]]);
         $this->sync(self::D1, self::D1);
         DB::table('ads_manager_reports')->update(['updated_at' => '2026-10-20 08:00:00']);
+        $this->travel(16)->minutes(); // spec 374: Sync now waits 15 minutes after a sync ended
 
         $this->sync(self::D1, self::D1);
 

@@ -734,7 +734,9 @@ class PagesListTimerTest extends ChatblastTestCase
             [$queries, $store->calls] = [[], []];
             $work();
 
-            return [$queries, $store->calls];
+            // Spec 377 reads its analysis row in the same settings query (one more provider and key in its IN lists): the
+            // queries are compared by shape, in the same order.
+            return [array_map(fn ($s) => preg_replace('/\(\?(?:, \?)*\)/', '(?)', $s), $queries), $store->calls];
         };
         // Spec 337: ang mga key na ginagamit ay binabasa nang isang beses, hindi dalawa (ChatbotFields::columns()): ang
         // pangalawang basa ng lumang code lang ang inaalis; ang lahat ng iba ay pareho, sa parehong ayos.

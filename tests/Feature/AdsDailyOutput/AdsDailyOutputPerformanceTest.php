@@ -163,7 +163,7 @@ class AdsDailyOutputPerformanceTest extends AdsDailyOutputTestCase
         for ($p = 0; $p < 66; $p++) {
             for ($i = 0; $i < 5; $i++) {
                 for ($e = 0; $e < 6; $e++) {
-                    $items[] = ['page_name' => 'Page '.$p, 'item_name' => '1 x ITEM'.$i, 'promo' => 'PROMO '.$i, 'rts_pct' => 20,
+                    $items[] = ['page_name' => 'Page '.$p, 'item_name' => '1 x ITEM'.$i, 'promo' => 'PROMO '.$i, 'rts_pct' => 20, 'mode_cod_int' => 199,
                         'effective_date' => Carbon::parse('2026-06-01')->addDays($e * 30)->toDateString()];
                 }
             }
@@ -176,7 +176,7 @@ class AdsDailyOutputPerformanceTest extends AdsDailyOutputTestCase
         for ($day = 0; $day < 30; $day++) {
             for ($p = 0; $p < 66; $p++) {
                 $primary[] = ['ts_date' => Carbon::parse('2026-10-14')->addDays($day)->toDateString(), 'page_label' => 'Page '.$p, 'page_key' => 'page '.$p,
-                    'primary_item' => '1 x ITEM'.($p % 5), 'primary_item_key' => 'item'.($p % 5), 'primary_orders' => 10, 'total_orders_all' => 12];
+                    'primary_item' => '1 x ITEM'.($p % 5), 'primary_item_key' => 'item'.($p % 5), 'primary_orders' => 10, 'total_orders_all' => 12, 'primary_mode_cod' => 199];
             }
         }
         foreach (array_chunk($primary, 500) as $c) {
@@ -206,6 +206,7 @@ class AdsDailyOutputPerformanceTest extends AdsDailyOutputTestCase
             foreach ($pages as $byCampaign) {
                 foreach ($byCampaign as $name => $c) {
                     $campaigns++;
+                    // Spec 376: the main item at its day price; another item at its active setting (owner-approved, 376f).
                     $this->assertSame('PROMO '.preg_replace('/^.*\| ITEM(\d) \|.*$/', '$1', $name), $c['promo']);
                     $this->assertMatchesRegularExpression('#^https://botcake\.pro/i/\d+-[23]\.jpg$#', (string) $c['picture']);
                 }

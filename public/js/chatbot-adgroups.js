@@ -409,7 +409,7 @@
         el('td', {class: 'stick-2 ' + TD + muted}, aiButton(page, r, g, keys)),
         el('td', {class: 'stick-3 ' + TD + muted}, flowSelect(page, g, flows)),
         el('td', {class: 'stick-4 ' + TD}),
-        el('td', {class: TD}), el('td', {class: TD}), el('td', {class: TD}),
+        el('td', {class: TD}), el('td', {class: TD}), el('td', {class: TD}), el('td', {class: TD}), // Connected, Chats today, Last chat, Promo (AI)
       ].concat(ctx.botCols.map(function (c) { var td = groupCell(page, r, g, c, keys); if (muted) td.classList.add('opacity-60'); return td; })));
     }
 

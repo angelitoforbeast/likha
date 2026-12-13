@@ -147,18 +147,20 @@ class HourlySpend
         // Spec 368b: a run writes and clears only the pages of the company it runs for. A page of another company (and,
         // for a company other than the server's default, the "Unknown ad" row) is not written. One company: all kept.
         $co = \App\Support\Company::current();
-        $out = array_values(array_filter($out, fn ($r) => \App\Support\Company::ofPage($r['page_name']) === $co));
+        // Spec 368m: a shared channel is the company's page too, and the rows carry the company (host_scope).
+        $host = \App\Support\PageRows::hostColumns('cpp_snapshots', $co);
+        $out = array_values(array_map(fn ($r) => $r + $host, array_filter($out, fn ($r) => \App\Support\Company::ownsPageRows($r['page_name'], $co))));
 
         DB::transaction(function () use ($day, $out, $complete) {
             if ($complete) {
-                \App\Support\Company::scope(DB::table('cpp_snapshots'), 'page_name')->where('snapshot_date', $day)->whereIn('snapshot_bucket', self::buckets())->delete();
+                \App\Support\PageRows::table('cpp_snapshots')->where('snapshot_date', $day)->whereIn('snapshot_bucket', self::buckets())->delete();
                 foreach (array_chunk($out, 500) as $chunk) DB::table('cpp_snapshots')->insert($chunk);
                 return;
             }
             foreach ($out as $row) {
                 $key = ['snapshot_date' => $row['snapshot_date'], 'snapshot_bucket' => $row['snapshot_bucket'], 'page_name' => $row['page_name']];
                 $values = array_diff_key($row, $key + ['created_at' => 1]);
-                if (DB::table('cpp_snapshots')->where($key)->exists()) DB::table('cpp_snapshots')->where($key)->update($values);
+                if (\App\Support\PageRows::table('cpp_snapshots')->where($key)->exists()) \App\Support\PageRows::table('cpp_snapshots')->where($key)->update($values);
                 else DB::table('cpp_snapshots')->insert($row);
             }
         });

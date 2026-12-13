@@ -64,8 +64,8 @@ class PancakeConversationIndexController extends Controller
             ->paginate($perPage)
             ->appends($request->query());
 
-        // dropdown data for pages (from mapping table)
-        $pageNames = PancakeId::query()
+        // dropdown data for pages (from mapping table). Spec 368m: the current company's pages only, as the mapping screen.
+        $pageNames = \App\Support\Company::scope(PancakeId::query(), 'pancake_page_name')
             ->select('pancake_page_name')
             ->whereNotNull('pancake_page_name')
             ->where('pancake_page_name', '!=', '')

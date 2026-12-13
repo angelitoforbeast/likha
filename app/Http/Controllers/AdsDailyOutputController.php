@@ -156,10 +156,12 @@ class AdsDailyOutputController extends Controller
         $atD = min($day->copy()->endOfDay()->toDateTimeString(), $now);
         $atPrev = min(Carbon::createFromFormat('!Y-m-d', $prev)->endOfDay()->toDateTimeString(), $now);
         $ctx = [
-            'settings' => $this->itemSettings($d, $pages),
-            'primary' => $this->primaryItems($day->copy()->subDays(self::MINI_DAYS)->toDateString(), $d, $pages),
+            'settings' => $this->itemSettings($d, $pages, $settingCods),
+            'primary' => $this->primaryItems($day->copy()->subDays(self::MINI_DAYS)->toDateString(), $d, $pages, $primaryCods),
             'pictures' => $this->pictures($pages, $atPrev, $atD),
         ];
+        $ctx['setting_cods'] = $settingCods;   // spec 376: the promo is read at one exact price
+        $ctx['primary_cods'] = $primaryCods;
 
         // Turned off: ang huling araw na gumastos ang ad (D-1); ang iba: D (o ngayon, para sa larawan ng araw na ito).
         $lists = [];
@@ -390,17 +392,23 @@ class AdsDailyOutputController extends Controller
      * Ang mga item ng bawat page na nasa listahan at ang kasaysayan ng promo nila hanggang D (effective_date <= D),
      * luma muna: ang promo sa isang araw ay ang huling row na effective_date <= araw na iyon.
      *
+     * Spec 376: $cods gets each row's price (mode_cod_int, null when not saved), parallel to the history
+     * (page => item_name => [i => price]): a price is its own offer, so describe() reads the promo at one exact price.
+     *
      * @param  string[]  $pages  lowercase
      * @return array<string, array<string, array<int, array{0: string, 1: string}>>> page => item_name => [[effective, promo], ...]
      */
-    private function itemSettings(string $d, array $pages): array
+    private function itemSettings(string $d, array $pages, ?array &$cods = null): array
     {
-        if (! $pages || ! Schema::hasTable('page_item_settings') || ! Schema::hasColumn('page_item_settings', 'promo')) {
+        $cods = [];
+        if (! $pages || ! Schema::hasTable('page_item_settings') || ! Schema::hasColumn('page_item_settings', 'promo')
+            || ! Schema::hasColumn('page_item_settings', 'mode_cod_int')) {
             return [];
         }
 
-        $rows = DB::table('page_item_settings')
-            ->select('page_name', 'item_name', 'promo', 'effective_date')
+        // Spec 368l (i): the current company's settings (a shared page name has one per company).
+        $rows = \App\Models\PageItemSetting::table()
+            ->select('page_name', 'item_name', 'promo', 'effective_date', 'mode_cod_int')
             ->where('effective_date', '<=', $d)
             ->whereRaw('LOWER(TRIM(page_name)) IN ('.implode(', ', array_fill(0, count($pages), '?')).')', $pages)
             ->orderBy('effective_date')
@@ -409,7 +417,9 @@ class AdsDailyOutputController extends Controller
 
         $out = [];
         foreach ($rows as $r) {
-            $out[mb_strtolower(trim((string) $r->page_name))][(string) $r->item_name][] = [substr((string) $r->effective_date, 0, 10), (string) $r->promo];
+            $pk = mb_strtolower(trim((string) $r->page_name));
+            $out[$pk][(string) $r->item_name][] = [substr((string) $r->effective_date, 0, 10), (string) $r->promo];
+            $cods[$pk][(string) $r->item_name][] = $r->mode_cod_int !== null ? (int) $r->mode_cod_int : null;
         }
 
         return $out;
@@ -420,27 +430,36 @@ class AdsDailyOutputController extends Controller
      * muna. Pinupuno ito ng bawat encode (LiveOrder, imports) at ng 03:50 refresh, kaya maaga sa araw ay maaaring wala
      * pang row ang araw: ang pinakahuling naunang row ang gagamitin (may tanda).
      *
+     * Spec 376: $cods gets each day's main-item price, rounded (page_key => ts_date => price or null).
+     *
      * @param  string[]  $pages  lowercase (= page_key)
      * @return array<string, array<string, string>> page_key => ts_date => primary_item
      */
-    private function primaryItems(string $from, string $d, array $pages): array
+    private function primaryItems(string $from, string $d, array $pages, ?array &$cods = null): array
     {
+        $cods = [];
         if (! $pages || ! Schema::hasTable('daily_page_primary_item')) {
             return [];
         }
 
-        $rows = DB::table('daily_page_primary_item')
-            ->select('ts_date', 'page_key', 'primary_item')
-            ->whereIn('page_key', $pages)
-            ->whereBetween('ts_date', [$from, $d])
-            ->orderByDesc('ts_date')
-            ->get();
+        // Spec 368l (ii): with two or more companies the viewer's own roster (its orders by order id), not the stored
+        // table (every order on the page name). One company: the stored table, as before.
+        $roster = \App\Services\OwnerPrivate\OwnRoster::forViewer();
+        $rows = $roster !== null
+            ? $roster->rows($from, $d)->filter(fn ($r) => in_array((string) $r->page_key, $pages, true))->sortByDesc('ts_date')->values()
+            : DB::table('daily_page_primary_item')
+                ->select('ts_date', 'page_key', 'primary_item', 'primary_mode_cod')
+                ->whereIn('page_key', $pages)
+                ->whereBetween('ts_date', [$from, $d])
+                ->orderByDesc('ts_date')
+                ->get();
 
         $out = [];
         foreach ($rows as $r) {
             $item = trim((string) $r->primary_item);
             if ($item !== '') {
                 $out[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = $item;
+                $cods[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = $r->primary_mode_cod !== null ? (int) round((float) $r->primary_mode_cod) : null;
             }
         }
 
@@ -516,13 +535,41 @@ class AdsDailyOutputController extends Controller
             }
         }
 
+        // Spec 376: a price is its own offer. The promo is the latest setting of the item effective by $on with a
+        // non-empty promo ("NONE" = cleared); none → empty. Which settings count:
+        // - the item is the page's main item (of the latest main-item day on or before $on): only those at that day's
+        //   main-item price, exactly (no price that day → none);
+        // - otherwise (a campaign's own item that is not the main item), owner-approved exception (376f, "yung active
+        //   lang"): the item's active setting, at whatever price it has.
         $promo = null;
         if ($item !== null) {
-            foreach ($promos as $name => $p) {
-                if (self::itemKey((string) $name) === self::itemKey($item)) {
-                    $p = trim($p);
-                    $promo = ($p === '' || strtoupper($p) === 'NONE') ? null : $p;
+            $mainDay = $itemDay;
+            if ($mainDay === null) {
+                foreach ($ctx['primary'][$pk] ?? [] as $tsDate => $primary) {
+                    if ((string) $tsDate <= $on) {
+                        $mainDay = self::itemKey((string) $primary) === self::itemKey($item) ? (string) $tsDate : null;
+                        break;
+                    }
                 }
+            }
+            $price = $mainDay !== null ? ($ctx['primary_cods'][$pk][$mainDay] ?? null) : null;
+            $best = null; // [effective, promo]
+            if ($mainDay === null || $price !== null) {
+                foreach ($ctx['settings'][$pk] ?? [] as $name => $history) {
+                    if (self::itemKey((string) $name) !== self::itemKey($item)) {
+                        continue;
+                    }
+                    foreach ($history as $i => [$effective, $p]) {
+                        if ($effective <= $on && trim($p) !== ''
+                            && ($mainDay === null || ($ctx['setting_cods'][$pk][$name][$i] ?? null) === $price)
+                            && ($best === null || $effective >= $best[0])) {
+                            $best = [$effective, trim($p)];
+                        }
+                    }
+                }
+            }
+            if ($best !== null) {
+                $promo = strtoupper($best[1]) === 'NONE' ? null : $best[1];
             }
         }
 

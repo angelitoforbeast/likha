@@ -167,7 +167,7 @@ class ChatbotConnections
         }
         if (!$test['ok']) return $this->fail(422, 'invalid', "This token does not work for Botcake page {$pageId}. Nothing was saved.");
 
-        if (!$confirm && ($ask = $this->takeoverFrom($r['content'], (string) $this->settings->get($page, 'botcake', 'chat.key'))) !== null) return $ask;
+        if (!$confirm && ($ask = $this->takeoverFrom($r['content'], (string) $this->settings->get($page, 'botcake', 'chat.key'), $page)) !== null) return $ask;
 
         if ($pageId !== $this->botcakePageId($page)) {
             $this->settings->set($page, 'botcake', 'page_id', $pageId, false, $userId);
@@ -209,7 +209,7 @@ class ChatbotConnections
         $this->stamp($page, 'token_status', $ok ? 'ok' : 'invalid', $userId);
         if (!$ok) return ['http' => 200, 'body' => ['status' => 'invalid', 'error' => 'The token does not work for Botcake page ' . $pageId . '.', 'chat_block' => null]];
 
-        $state = $this->blockStateFrom($r['content'], (string) $this->settings->get($page, 'botcake', 'chat.key'));
+        $state = $this->blockStateFrom($r['content'], (string) $this->settings->get($page, 'botcake', 'chat.key'), $page);
         [$block, $note] = match (true) {
             // Hindi published: sira lang kapag On ang bot dito; ang page na sadyang Off ay "off".
             $state === 'ours' => self::publishedFrom($r['published']) === false
@@ -297,7 +297,7 @@ class ChatbotConnections
         $pageId = $this->botcakePageId($page);
         $token = trim((string) $this->settings->get($page, 'botcake', 'token'));
         if (!$confirm && $pageId !== '' && $token !== '') {
-            $ask = $this->takeover(app(BotcakeClient::class)->forSetup($token)->once(), $pageId, $token, (string) $this->settings->get($page, 'botcake', 'chat.key'));
+            $ask = $this->takeover(app(BotcakeClient::class)->forSetup($token)->once(), $pageId, $token, (string) $this->settings->get($page, 'botcake', 'chat.key'), $page);
             if ($ask !== null) return $ask;
         }
 
@@ -309,11 +309,11 @@ class ChatbotConnections
      * o null. Ang hindi masuring sagot ay hindi humaharang dito (gaya ng On at + Page bago ang check na ito); ang
      * Connections popup lang ang nagtatanong din doon. $setup: ang On ng staff, sa rate key ng setup (forSetup).
      */
-    public function guard(string $pageId, string $token, string $chatKey, bool $setup = false): ?array
+    public function guard(string $pageId, string $token, string $chatKey, bool $setup = false, ?string $page = null): ?array
     {
         if ($pageId === '' || $token === '') return null;
         $client = app(BotcakeClient::class);
-        $state = $this->blockState(($setup ? $client->forSetup($token) : $client)->once(), $pageId, $token, $chatKey);
+        $state = $this->blockState(($setup ? $client->forSetup($token) : $client)->once(), $pageId, $token, $chatKey, $page);
 
         return in_array($state, ['ours', 'stale', 'none', 'unknown'], true) ? null : $this->askMove($state);
     }
@@ -365,7 +365,7 @@ class ChatbotConnections
             return ['http' => 422, 'body' => ['status' => 'mismatch', 'name' => $probe['name'], 'id' => $probe['id'],
                 'error' => 'This token is for "' . ($probe['name'] ?? '?') . '" (' . ($probe['id'] ?? '?') . '), not this page. Nothing was saved.']];
         }
-        $ours = Gateways::eventsUrl($gateway);
+        $ours = Gateways::eventsUrl($gateway, $page);
         if (!$confirm && $probe['webhook'] !== null && rtrim($probe['webhook'], '/') !== $ours) {
             return $this->askMove((string) (parse_url($probe['webhook'], PHP_URL_HOST) ?: $probe['webhook']));
         }
@@ -422,16 +422,17 @@ class ChatbotConnections
      * 'ours' (JSON API card papunta sa app na ito, X-Chat-Key = chat.key ng page), 'stale' (sa app na ito pero ibang key),
      * 'none' (walang JSON API card), 'unknown' (walang sagot o kakaibang sagot), o ang host ng ibang site.
      */
-    public function blockState(BotcakeClient $client, string $pageId, string $token, string $chatKey): string
+    public function blockState(BotcakeClient $client, string $pageId, string $token, string $chatKey, ?string $page = null): string
     {
-        return $this->blockStateFrom($client->call('GET', '/pages/' . rawurlencode($pageId) . '/default_reply/content', [], $token), $chatKey);
+        return $this->blockStateFrom($client->call('GET', '/pages/' . rawurlencode($pageId) . '/default_reply/content', [], $token), $chatKey, $page);
     }
 
     /** Ang blockState() mula sa sagot ng GET /default_reply/content (ng call() o ng reads()). */
-    private function blockStateFrom(array $r, string $chatKey): string
+    private function blockStateFrom(array $r, string $chatKey, ?string $page = null): string
     {
         if ($r['http'] < 200 || $r['http'] >= 300 || !is_array($r['body']) || ($r['body']['success'] ?? null) === false || !is_array($r['body']['blocks'] ?? null)) return 'unknown';
-        $ours = mb_strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
+        // Spec 378: ang address ng company ng page (APP_URL para sa default na company, gaya ng dati).
+        $ours = mb_strtolower((string) parse_url(\App\Support\Company::siteUrlOf($page), PHP_URL_HOST));
         $state = 'none';
         foreach (self::jsonApiCards($r['body']['blocks']) as $card) {
             $host = mb_strtolower((string) parse_url($card['config']['url'], PHP_URL_HOST));
@@ -454,15 +455,15 @@ class ChatbotConnections
     }
 
     /** Ang tanong bago isulat ang block, o null kapag walang ibang site. Hindi masuri = tinatanong din. */
-    private function takeover(BotcakeClient $client, string $pageId, string $token, string $chatKey): ?array
+    private function takeover(BotcakeClient $client, string $pageId, string $token, string $chatKey, ?string $page = null): ?array
     {
-        return $this->takeoverFrom($client->call('GET', '/pages/' . rawurlencode($pageId) . '/default_reply/content', [], $token), $chatKey);
+        return $this->takeoverFrom($client->call('GET', '/pages/' . rawurlencode($pageId) . '/default_reply/content', [], $token), $chatKey, $page);
     }
 
     /** Ang takeover() mula sa sagot ng GET /default_reply/content. */
-    private function takeoverFrom(array $r, string $chatKey): ?array
+    private function takeoverFrom(array $r, string $chatKey, ?string $page = null): ?array
     {
-        $state = $this->blockStateFrom($r, $chatKey);
+        $state = $this->blockStateFrom($r, $chatKey, $page);
         if (in_array($state, ['ours', 'stale', 'none'], true)) return null;
         if ($state === 'unknown') return ['http' => 409, 'body' => ['status' => 'confirm', 'host' => null,
             'message' => "Could not check whether this page's Default Reply points to another site. Replace it anyway?"]];

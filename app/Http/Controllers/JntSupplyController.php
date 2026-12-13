@@ -267,7 +267,8 @@ class JntSupplyController extends Controller
         }
 
         // -- 3. RTS% --------------------------------------------------------
-        $rtsRows = DB::table('page_item_settings')
+        // Spec 368l (i): the current company's settings only (here and below).
+        $rtsRows = PageItemSetting::table()
             ->selectRaw('item_name, MAX(rts_pct) as max_rts')
             ->groupBy('item_name')
             ->get();
@@ -281,7 +282,7 @@ class JntSupplyController extends Controller
         // -- 3b. RTS% DETAIL for transparency (shown in RTS% column tooltip).
         // Per (base_item, page_name, qty-variant) → list of rts values so user
         // can see how many distinct values exist (the displayed RTS is the MAX).
-        $rtsDetailRows = DB::table('page_item_settings')
+        $rtsDetailRows = PageItemSetting::table()
             ->whereNotNull('rts_pct')
             ->get(['page_name', 'item_name', 'rts_pct']);
         $rtsDetailMap = []; // base => [ ['page'=>..., 'variant'=>..., 'rts'=>...], ... ]
@@ -415,7 +416,10 @@ class JntSupplyController extends Controller
 
         // === PRIMARY ITEMS (materialized): read cached (date, page, primary_item, mode_cod)
         // Absence of row for a (date, page_key) = tied/unresolved → automatically excluded.
-        $primaryRowsProfit = DB::table('daily_page_primary_item')
+        // Spec 368l (ii): with two or more companies the slices of the viewer's own roster (its orders by order id); one
+        // company: the stored table, as before.
+        $ownRoster = \App\Services\OwnerPrivate\OwnRoster::forViewer();
+        $primaryRowsProfit = $ownRoster !== null ? $ownRoster->rows($profitFrom, $asOfDate) : DB::table('daily_page_primary_item')
             ->whereBetween('ts_date', [$profitFrom, $asOfDate])
             ->get([
                 'ts_date', 'page_key', 'primary_item', 'primary_orders', 'primary_mode_cod',
@@ -585,7 +589,7 @@ class JntSupplyController extends Controller
         // Only rts_pct is per-page — unit cost is now sourced globally from `cogs`
         // (see migration 2026_04_24_000010). Key by QTY-EXACT item name so different
         // qty variants don't cross-contaminate (e.g. Luna's "1 x" vs "2 x" settings).
-        $pisRows = PageItemSetting::where('effective_date', '<=', $asOfDate)
+        $pisRows = PageItemSetting::own()->where('effective_date', '<=', $asOfDate)
             ->orderBy('page_name')
             ->orderBy('item_name')
             ->orderByDesc('effective_date')
@@ -1447,9 +1451,9 @@ class JntSupplyController extends Controller
     {
         $this->ensureCeo();
 
-        // Spec 368b: the user's company's pages only (supply_excluded_pages has no company column: by page; one company: no clause).
+        // Spec 368m: the user's company's rows (the model's host_scope scope; one company: no clause).
         $co = \App\Support\Company::current();
-        $excluded = \App\Support\Company::scope(SupplyExcludedPage::query(), 'page_name', $co)->orderBy('page_name')->get();
+        $excluded = SupplyExcludedPage::query()->orderBy('page_name')->get();
 
         $driver  = DB::getDriverName();
         $pageCol = $driver === 'pgsql' ? '"PAGE"' : '`PAGE`';
@@ -1482,7 +1486,7 @@ class JntSupplyController extends Controller
             'reason'    => 'nullable|string|max:255',
         ]);
 
-        \App\Support\Company::ensurePage(trim($validated['page_name'])); // spec 368b: another company's page is 404
+        \App\Support\Company::ensurePageRows(trim($validated['page_name'])); // spec 368b: another company's page is 404 (368m: rows per company)
 
         $row = SupplyExcludedPage::updateOrCreate(
             ['page_name' => trim($validated['page_name'])],
@@ -1497,7 +1501,7 @@ class JntSupplyController extends Controller
         $this->ensureCeo();
 
         $row = SupplyExcludedPage::findOrFail($id);
-        \App\Support\Company::ensurePage((string) $row->page_name); // spec 368b: another company's row is 404
+        \App\Support\Company::ensurePageRows((string) $row->page_name); // spec 368b; 368m: the row is the company's own (scoped find)
         $row->delete();
 
         return response()->json(['success' => true]);

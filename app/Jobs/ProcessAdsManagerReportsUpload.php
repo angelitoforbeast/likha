@@ -16,6 +16,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 
 // OpenSpout (v3 or v4 supported)
 use OpenSpout\Reader\Common\Creator\ReaderEntityFactory;
+use OpenSpout\Reader\CSV\Options as CsvOptionsV4;
 use OpenSpout\Reader\CSV\Reader as CsvReaderV4;
 use OpenSpout\Reader\XLSX\Reader as XlsxReaderV4;
 
@@ -387,12 +388,12 @@ class ProcessAdsManagerReportsUpload implements ShouldQueue
         if ($ext === 'xlsx' && class_exists(XlsxReaderV4::class)) {
             return new XlsxReaderV4();
         } elseif (in_array($ext, ['csv', 'txt']) && class_exists(CsvReaderV4::class)) {
-            $r = new CsvReaderV4();
-            $r->setFieldDelimiter(',');
-            $r->setFieldEnclosure('"');
-            $r->setEndOfLineCharacter("\n");
-            $r->setEncoding('UTF-8');
-            return $r;
+            // Spec 374: OpenSpout v4 takes the CSV settings through an Options object (the v3 setters are gone).
+            $o = new CsvOptionsV4();
+            $o->FIELD_DELIMITER = ',';
+            $o->FIELD_ENCLOSURE = '"';
+            $o->ENCODING = 'UTF-8';
+            return new CsvReaderV4($o);
         }
 
         return null;

@@ -84,10 +84,11 @@ class Gateways
     /**
      * Ang URL ng mga event ng gateway sa site na ito (ang webhook na inilalagay kada page): /api/gateway/events para sa
      * forbeast (gaya ng dati), /api/gateway/events/<gateway> para sa iba, kaya alam kung kaninong secret ang susuri.
+     * Spec 378: sa address ng company ng $page (Company::siteUrlOf; APP_URL para sa default na company, gaya ng dati).
      */
-    public static function eventsUrl(string $gateway): string
+    public static function eventsUrl(string $gateway, ?string $page = null): string
     {
-        return rtrim((string) config('app.url'), '/') . '/api/gateway/events' . ($gateway === self::FORBEAST ? '' : '/' . $gateway);
+        return \App\Support\Company::siteUrlOf($page) . '/api/gateway/events' . ($gateway === self::FORBEAST ? '' : '/' . $gateway);
     }
 
     /** Ang kabilang gateway. */

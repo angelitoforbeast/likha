@@ -97,8 +97,11 @@ class ChatbotDataSpeedTest extends ChatblastTestCase
             // Spec 343: ang dalawang bagong field ay hiwalay na sinusuri; ang natitira ay ang dating snapshot.
             $this->assertSame(array_values(array_filter(array_column($json['columns'], 'key'), \App\Services\ChatbotFields::isCopyable(...))), $json['copy_fields']);
             $this->assertSame(array_fill(0, 117, []), array_column($json['rows'], 'secret'));
-            unset($json['copy_fields']);
-            foreach ($json['rows'] as &$r) unset($r['secret']);
+            // Spec 377: the Promo (AI) analysis (none here) and the CEO's Re-analyse, likewise.
+            $this->assertSame(array_fill(0, 117, ['status' => 'none', 'rank' => null]), array_column($json['rows'], 'promo'));
+            $this->assertIsBool($json['promo_reanalyse']);
+            unset($json['copy_fields'], $json['promo_reanalyse']);
+            foreach ($json['rows'] as &$r) unset($r['secret'], $r['promo']);
             unset($r);
 
             $file = __DIR__ . '/snapshots/207/data.json';
