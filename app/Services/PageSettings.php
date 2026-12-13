@@ -111,6 +111,44 @@ class PageSettings
         return \App\Support\Company::current();
     }
 
+    /**
+     * Spec 368m: $rows (page_settings rows: page_name, provider, key, host_scope) without another company's rows of a shared
+     * channel. The company row (site/company) is the name's owner tag: every company reads it. One company, or before the
+     * 368m migration: $rows as they are, nothing read. Used by activeRows() and the page settings grid (review fix 5).
+     */
+    public static function visibleRows(Collection $rows): Collection
+    {
+        if (\App\Support\Company::single() || !\App\Support\PageRows::hasHost('page_settings')) return $rows;
+        $own = (string) (\App\Support\Company::hostValue() ?? '');
+        $shared = [];
+
+        return $rows->filter(function ($r) use ($own, &$shared) {
+            $pk = mb_strtolower(trim((string) $r->page_name, ' '), 'UTF-8');
+            $shared[$pk] ??= \App\Support\Company::sharedChannel((string) $r->page_name);
+
+            return !$shared[$pk] || (string) ($r->host_scope ?? '') === $own || self::isCompanyRow($r);
+        });
+    }
+
+    /**
+     * Spec 368m review fix 3: whether the current company may change row $s by its id (deactivate, restore): on a shared
+     * channel only its own rows (the hostOf() rule), and the company row (site/company) only of its own page. The caller
+     * checks the page itself (ensurePage / ensurePageRows). One company: always.
+     */
+    public static function ownsRow(PageSetting $s): bool
+    {
+        if (\App\Support\Company::single()) return true;
+        if (self::isCompanyRow($s)) return \App\Support\Company::ofPage((string) $s->page_name) === \App\Support\Company::current();
+        $co = self::hostOf((string) $s->page_name);
+
+        return $co === null || (string) ($s->host_scope ?? '') === (string) (\App\Support\Company::hostValue($co) ?? '');
+    }
+
+    private static function isCompanyRow(object $r): bool
+    {
+        return $r->provider === \App\Support\Company::PROVIDER && $r->key === \App\Support\Company::KEY;
+    }
+
     /** $query kept to the current company's rows of $page when it is a shared channel (hostOf()). */
     private static function ownRows($query, string $page)
     {
@@ -215,18 +253,7 @@ class PageSettings
         [$stored, $rows] = $read($likely)->unionAll($names)->get()->partition(fn ($r) => $r->id === null);
         $more = array_values(array_diff(self::matching($stored->pluck('page_name')->all(), $keys), $likely));
         if ($more) $rows = $rows->concat($read($more)->get());
-        if ($hosted) {
-            $own = (string) (\App\Support\Company::hostValue() ?? '');
-            $shared = [];
-            $rows = $rows->filter(function ($r) use ($own, &$shared) {
-                $pk = mb_strtolower(trim((string) $r->page_name, ' '), 'UTF-8');
-                $shared[$pk] ??= \App\Support\Company::sharedChannel((string) $r->page_name);
-
-                // The company row (site/company) is the name's owner tag: every company reads it.
-                return !$shared[$pk] || (string) ($r->host_scope ?? '') === $own
-                    || ($r->provider === \App\Support\Company::PROVIDER && $r->key === \App\Support\Company::KEY);
-            });
-        }
+        if ($hosted) $rows = self::visibleRows($rows);
 
         return $rows->sortBy(fn ($r) => (int) $r->id)->values();
     }

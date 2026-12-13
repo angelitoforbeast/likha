@@ -954,7 +954,8 @@ class ChatbotController extends Controller
         $this->checkAccess();
         $s = PageSetting::find((int) $this->str($request, 'id', 20));
         $page = $s ? $this->listedPage((string) $s->page_name) : null;
-        if (!$s || $page === null || !$this->restorable($s)) return response()->json(['error' => 'This version cannot be restored here.'], 422);
+        // Spec 368m review: a shared channel's old row of another company is not restored here (PageSettings::ownsRow).
+        if (!$s || $page === null || !$this->restorable($s) || !PageSettings::ownsRow($s)) return response()->json(['error' => 'This version cannot be restored here.'], 422);
         $value = trim((string) $s->plainValue());
         if ($value === '' || ($error = $this->valueError($s->key, $value))) return response()->json(['error' => $error ?? 'This version is empty.'], 422);
 
