@@ -15,7 +15,8 @@ use Tests\Feature\Company\Slice368dC\SliceCTestCase;
 /**
  * Spec 368k: the resolver was taken out of DailyPrimaryItemService. With one company on the server its recompute sends the
  * statements (SQL and bindings) it sent before, writes the same cache keys and the same rows (ties, the previous day's
- * pick inside and outside the run, mode COD, second item). The fixture was recorded on 1cf3aba9 (S368K_RECORD_FIXTURE=1),
+ * pick inside and outside the run, mode COD, second item; the ties go against the higher price, so only the previous day
+ * decides them). The fixture was recorded on 1cf3aba9 (S368K_RECORD_FIXTURE=1),
  * with the company rows switch off and on, time frozen.
  */
 class OneCompanyRecomputeSqlTest extends SliceCTestCase
@@ -57,7 +58,8 @@ class OneCompanyRecomputeSqlTest extends SliceCTestCase
     private function measured(): array
     {
         foreach (['macro_output', 'daily_page_primary_item'] as $t) DB::table($t)->delete();
-        // Dec 1: TELE 1 has a tie (A, B) that the stored Nov 30 pick decides; Dec 2: a tie the run's Dec 1 pick decides;
+        // Dec 1: TELE 1 has a tie (A at 100, B at 120) that only the stored Nov 30 pick (Item A, the lower price) decides;
+        // Dec 2: the same tie, decided by the run's Dec 1 pick (without the previous day, B's higher price would win both);
         // Dec 3: a clear lead with two prices and a second item. Shop L: one item a day.
         $orders = [
             ['2026-12-01', 'TELE 1', 'Item A', '100'], ['2026-12-01', 'TELE 1', 'Item B', '120'],
@@ -70,8 +72,8 @@ class OneCompanyRecomputeSqlTest extends SliceCTestCase
             $this->macro($page, ['ITEM_NAME' => $item, 'ts_date' => $d, 'COD' => $cod, 'waybill' => 'W' . $i, 'fb_name' => 'Buyer ' . $i]);
         }
         DB::table('daily_page_primary_item')->insert(['ts_date' => '2026-11-30', 'page_label' => 'TELE 1', 'page_key' => 'tele 1',
-            'primary_item' => 'Item B', 'primary_item_key' => 'itemb', 'primary_orders' => 1, 'total_orders_all' => 1,
-            'primary_mode_cod' => 120, 'is_tie' => false, 'computed_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+            'primary_item' => 'Item A', 'primary_item_key' => 'itema', 'primary_orders' => 1, 'total_orders_all' => 1,
+            'primary_mode_cod' => 100, 'is_tie' => false, 'computed_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
         Company::flush();
         Company::single();
 
