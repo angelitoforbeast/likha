@@ -28,24 +28,35 @@ class Compare
         return $out;
     }
 
-    /** Two JSON values by content: an object's key order and the spaces do not count, a list's order does. */
+    /**
+     * Two JSON values by content (372m F6): an object's key order and the spaces do not count; a list's order, `{}`
+     * against `[]`, and a value's type (1 against "1", 1 against 1.0) do. A value that is not JSON: byte for byte.
+     */
     public static function sameJson(mixed $a, mixed $b): bool
     {
-        if (self::same($a, $b)) return true;
-        if (!is_string($a) || !is_string($b)) return false;
-        $x = json_decode($a, true);
+        if ($a === null || $b === null) return $a === $b;
+        $a = (string) $a;
+        $b = (string) $b;
+        if ($a === $b) return true;
+        $x = json_decode($a, false, 512, JSON_BIGINT_AS_STRING);
         if (json_last_error() !== JSON_ERROR_NONE) return false;
-        $y = json_decode($b, true);
+        $y = json_decode($b, false, 512, JSON_BIGINT_AS_STRING);
         if (json_last_error() !== JSON_ERROR_NONE) return false;
 
         return self::canonical($x) === self::canonical($y);
     }
 
+    /** Objects as ['{', sorted members], lists as ['[', items]: never equal to each other. */
     private static function canonical(mixed $v): mixed
     {
-        if (!is_array($v)) return $v;
-        $v = array_map(fn ($x) => self::canonical($x), $v);
-        if (!array_is_list($v)) ksort($v, SORT_STRING);
+        if ($v instanceof \stdClass) {
+            $m = [];
+            foreach (get_object_vars($v) as $k => $x) $m[(string) $k] = self::canonical($x);
+            ksort($m, SORT_STRING);
+
+            return ['{', $m];
+        }
+        if (is_array($v)) return ['[', array_map(fn ($x) => self::canonical($x), $v)];
 
         return $v;
     }

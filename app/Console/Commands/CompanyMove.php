@@ -146,7 +146,7 @@ class CompanyMove extends Command
             // 372k review C, 372l S1: the source's sentinel (its database's write counter, max id and max updated_at per table,
             // the GTID set for a warning), read again after catchup and at activate; a counter that cannot be read refuses the mark
             try {
-                \App\Support\CompanyMove\Freeze::record($ctx);
+                foreach (\App\Support\CompanyMove\Freeze::record($ctx) as $w) $this->warn($w);
             } catch (\RuntimeException $e) {
                 $this->error('Refused: ' . $e->getMessage());
 

@@ -878,7 +878,7 @@ The rehearsal source has Likha's RDS parameters: `gtid_mode` OFF_PERMISSIVE (`gt
 | minor | The fingerprint's commit falls back, without a .git, to `files:<sha256>` of app/Support/CompanyMove/*.php, CompanyMove.php and CompanyActivate.php. It is never empty. | `test_the_checksum_records_are_dropped_*` |
 | minor | `--verify` prints the `report_unmoved` line (`br_credentials: 4 left out (agent shared with incepxion)`). A credential whose agent does not exist on the source is counted apart: `1 left out (orphan agent_id: no such br_agents row)`. | `HoldEncryptedTest::test_a_credential_of_a_shared_agent_*` |
 
-**The freeze step in the run order (owner step, done by the deployer with his yes, as the RDS admin on Likha's RDS).** Replace `<db>` with Likha's schema, and run it for each user the listing below shows.
+**The freeze step in the run order (372l; replaced by the 372m step below).** Replace `<db>` with Likha's schema, and run it for each user the listing below shows.
 
 1. Stop Likha's scheduler, queues and workers, and put the site in maintenance (as before).
 2. List who can write to the schema:
@@ -913,3 +913,84 @@ The rehearsal source has Likha's RDS parameters: `gtid_mode` OFF_PERMISSIVE (`gt
    Restore exactly what step 2 listed (table or column grants with their own `ON <db>.<table>` / column lists).
 
 **The source user's privileges.** Nothing new: SELECT on the Likha schema (it has it). `SHOW GRANTS FOR CURRENT_USER()`, `DATABASE()`, `@@GLOBAL.gtid_mode` and `@@GLOBAL.gtid_executed` need no privilege. The probes need no privilege either: their answer, 1142, is the point. performance_schema is not used.
+
+### Re-review at ab1c5906 (372m, 2026-12-14)
+
+MySQL checks schema privileges when a session starts or runs `USE`, so a REVOKE does not reach a session that is already open. Such a session can keep writing through the freeze.
+
+| # | Fix | Test |
+|---|---|---|
+| F1 | The write-access check (at `--freeze-mark`, at the end of a full catchup, and at activate) refuses while another session of the move's account is open. It reads `SELECT ID, HOST, COMMAND FROM information_schema.PROCESSLIST WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AND ID <> CONNECTION_ID()` and prints the id, host and command, never the SQL text. The run order kills those sessions. | `FreezeLockTest::test_F1_F3_F5_*` |
+| F3 | Refuses when `information_schema.ROUTINES` shows a `SQL SECURITY DEFINER` routine in the schema, or `information_schema.EVENTS` shows an ENABLED event. Both write with their definer's rights. The run order disables events. | same |
+| F4 | The checked privileges are INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, INDEX, CREATE VIEW and EXECUTE (or ALL). The REVOKE removes all of them, and the way back restores exactly the saved `SHOW GRANTS`. | `FreezeLockTest::test_grants_that_still_write_refuse` |
+| F5 | Refuses when a GRANT line does not match the parser (a role grant, an unknown form), or when `CURRENT_ROLE()` is not NONE. | `FreezeLockTest::test_F1_F3_F5_*` |
+| F6 | JSON compare: decoded with objects kept as objects, keys sorted recursively, `{}` and `[]` distinct, value types strict (1 ≠ "1" ≠ 1.0), and no number-as-text shortcut. The remaps keep an empty object (and one keyed 0, 1, 2…) an object when they write it back, so `{"meta": {}}` is not turned into `{"meta":[]}`. | `CatchupInvariantTest` (both tests) |
+| F8 | Once the write access is confirmed (it is checked before the per-table readings), a per-table max id / `updated_at` reading past the 15 s cap is a warning ("…ran past the source read cap at the freeze mark / now; not compared"), at the mark and on the second reading. The other tables are still compared. | `FreezeSentinelTest::test_F8_*`, `test_S1_gtid_*` |
+| test | `CatchupInvariantTest` builds its fixture from `Catalog::tables()`: a row (id 5000) in each of the 26 tables with a `json`, `rows`, `enc` or `differ` option. JSON samples hold the fixture ids and an empty object, encrypted values use the source key, and the rewrite inputs are set (direct_key, dedupe_key, kind, a page's flow_id). Setup, recent and history run, and each fixture row must exist on the target. Then only json-typed columns (read from the migrations) on both sides are put in MySQL's form. Catchup must print inserted 0, updated 0, deleted 0 for every table it runs, and `--verify` must be clean. | |
+
+**The freeze step in the run order (372m; owner step, done by the deployer with his yes, as the RDS admin on Likha's RDS).** Replace `<db>` with Likha's schema. Every listing below is saved to a file before anything changes (`mysql … -e "…" > freeze-<step>.txt`); the way back uses those files.
+
+1. Stop Likha's scheduler, queues and workers, and put the site in maintenance (as before).
+2. **Save who can write, and how (required).**
+
+   ```sql
+   -- every account row of the app user (one per host) and every other writer
+   SELECT User, Host FROM mysql.user WHERE User = 'likha_app';
+   SELECT User, Host FROM mysql.user WHERE Insert_priv = 'Y' OR Update_priv = 'Y' OR Delete_priv = 'Y' OR Drop_priv = 'Y' OR Alter_priv = 'Y' OR Create_priv = 'Y' OR Execute_priv = 'Y';
+   SELECT User, Host, Db FROM mysql.db WHERE '<db>' LIKE Db AND (Insert_priv = 'Y' OR Update_priv = 'Y' OR Delete_priv = 'Y' OR Drop_priv = 'Y' OR Alter_priv = 'Y' OR Create_priv = 'Y' OR Index_priv = 'Y' OR Create_view_priv = 'Y' OR Execute_priv = 'Y');
+   SELECT User, Host, Table_name, Table_priv FROM mysql.tables_priv WHERE Db = '<db>';
+   SELECT User, Host, Table_name, Column_name, Column_priv FROM mysql.columns_priv WHERE Db = '<db>';
+   SELECT GRANTEE, PRIVILEGE_TYPE FROM information_schema.SCHEMA_PRIVILEGES WHERE TABLE_SCHEMA = '<db>';
+   -- what runs with its definer's rights
+   SELECT ROUTINE_NAME, ROUTINE_TYPE, DEFINER, SECURITY_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '<db>';
+   SELECT EVENT_NAME, DEFINER, STATUS FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '<db>';
+   ```
+
+   Then, for every `user@host` found (every host row of `likha_app` included), save `SHOW GRANTS FOR '<user>'@'<host>';`. Those files are the way back.
+3. **Revoke**, for every host row of `likha_app` and every other writer:
+
+   ```sql
+   REVOKE INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, INDEX, CREATE VIEW, EXECUTE ON `<db>`.* FROM 'likha_app'@'<host>';
+   ```
+
+   A table or column grant from step 2 is revoked with its own `ON `<db>`.`<table>`` (and column list). A writer with them on `*.*` (not the admin and not rdsadmin) is locked in step 4 instead.
+4. **Lock** every writer account except the move's own (the move reads as `likha_app`, so that one stays open and read-only):
+
+   ```sql
+   ALTER USER '<user>'@'<host>' ACCOUNT LOCK;
+   ```
+
+5. **Disable events** and note the routines. Do this for each ENABLED event from step 2:
+
+   ```sql
+   ALTER EVENT `<db>`.`<event>` DISABLE;
+   ```
+
+   The move refuses while a `SQL SECURITY DEFINER` routine is in the schema. If one is listed, tell the owner before going on; changing it is not part of this step. The move sees only the routines and events `likha_app` can see, and step 2 lists them all.
+6. **Kill every session opened before the REVOKE**, for each writer account, `likha_app` included:
+
+   ```sql
+   SELECT ID, USER, HOST, COMMAND, TIME FROM information_schema.PROCESSLIST WHERE USER IN ('likha_app' /*, every writer from step 2 */);
+   CALL mysql.rds_kill(<id>);   -- each id
+   ```
+
+7. `php artisan company:move --from=likha --freeze-mark`. It refuses on any of these, and prints the reason:
+   - a write privilege still in the grants;
+   - a grant line it cannot read, or an active role;
+   - another session of `likha_app` (ids, host, command);
+   - a definer routine or an enabled event;
+   - a probe that is not denied with 1142.
+
+   Then catchup, `--verify --freeze-set` and activate as before. Catchup and activate check all of it again.
+8. **Way back, only if the move is called off** (after activation Likha's old site stays frozen):
+
+   ```sql
+   -- the exact lines saved in step 2, per user@host, e.g.
+   GRANT SELECT, INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, INDEX, CREATE VIEW, EXECUTE ON `<db>`.* TO 'likha_app'@'<host>';
+   ALTER USER '<user>'@'<host>' ACCOUNT UNLOCK;      -- each account locked in step 4
+   ALTER EVENT `<db>`.`<event>` ENABLE;              -- each event disabled in step 5
+   ```
+
+   Compare `SHOW GRANTS` for each account with its saved file afterwards; they must match line for line.
+
+**The source user's privileges: nothing new.** SELECT on the Likha schema. Its own rows in `information_schema.PROCESSLIST`, and the `ROUTINES`/`EVENTS` it can see, need no extra privilege.

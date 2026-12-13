@@ -101,18 +101,21 @@ class FreezeSentinelTest extends MoveTestCase
         $this->assertStringContainsString('macro_output: max id 12, now 14', $out);
     }
 
-    public function test_S1_gtid_is_no_leak_and_a_mark_without_the_write_check_or_with_a_read_past_the_cap_cannot_confirm(): void
+    public function test_S1_gtid_is_no_leak_a_mark_without_the_write_check_cannot_confirm_and_a_read_past_the_cap_is_a_warning(): void
     {
         $before = ['gtid' => 'uuid:1-100', 'locked' => true, 'tables' => ['users' => ['5', '2026-12-14 10:00:00'], 'macro_output' => ['12', null]]];
         $this->assertSame([], Freeze::leaks($before, $before));
         // RDS's heartbeat or another database moved the server's GTID set: not a leak
         $this->assertSame([], Freeze::leaks($before, ['gtid' => 'uuid:1-140'] + $before));
-        // a mark from 372k (no write-access check), or one with a read past the cap: no evidence, refused
+        // a mark from 372k (no write-access check): no evidence, refused
         $old = $before;
         unset($old['locked']);
         $this->assertSame(['cannot confirm: the freeze mark was taken without the write-access check (before 372l); run --freeze-mark again'], Freeze::leaks($old, $before));
-        $this->assertSame(['cannot confirm: macro_output was not read at the freeze mark (past the read cap)'],
-            Freeze::leaks(['tables' => ['macro_output' => ['timeout', 'timeout']] + $before['tables']] + $before, $before));
+        // F8: a read past the cap, at the mark or now, is a warning: not a leak
+        $capped = ['tables' => ['macro_output' => ['timeout', 'timeout']] + $before['tables']] + $before;
+        $this->assertSame([], Freeze::leaks($capped, $before));
+        $this->assertSame([], Freeze::leaks($before, $capped));
+        $this->assertSame(["warning: macro_output's max id / updated_at ran past the source read cap now; not compared (the revoked write access decides)"], Freeze::timeouts($before, $capped));
     }
 
     public function test_S1_a_writable_source_refuses_the_mark_stops_catchup_and_stops_activation(): void
@@ -146,7 +149,7 @@ class FreezeSentinelTest extends MoveTestCase
         [$code, $out] = $this->run_(['company' => 'likha'], 'company:activate');
         $this->assertSame(0, $code, $out);
     }
-    public function test_S2_a_read_past_the_cap_at_the_mark_or_at_the_second_reading_refuses(): void
+    public function test_F8_with_the_write_access_confirmed_a_read_past_the_cap_is_a_warning(): void
     {
         $capped = false;
         Event::listen(QueryExecuted::class, function (QueryExecuted $q) use (&$capped) {
@@ -158,18 +161,25 @@ class FreezeSentinelTest extends MoveTestCase
         });
         $capped = true;
         [$code, $out] = $this->run_(['--freeze-mark' => true]);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString("warning: users's max id / updated_at ran past the source read cap at the freeze mark; not compared (the revoked write access decides)", $out);
+        $this->assertSame(['timeout', 'timeout'], json_decode((string) DB::table('app_settings')->where('key', Freeze::key(new Context('likha')))->value('value'), true)['tables']['users']);
+
+        // the other tables are still compared: a new order is a leak
+        $this->src()->table('macro_output')->insert(['id' => 13, 'PAGE' => 'Likha Shop', 'created_at' => now(), 'updated_at' => now()]);
+        [$code, $out] = $this->run_(['--phase' => 'catchup']);
         $this->assertSame(1, $code, $out);
-        $this->assertStringContainsString('Refused: cannot confirm the freeze: reading the max id / updated_at of users ran past the source read cap', $out);
-        $this->assertNull(DB::table('app_settings')->where('key', 'company_move.likha.frozen_at')->value('value'), 'no mark');
+        $this->assertStringContainsString('Stopped: the freeze of likha leaked, the source changed after the freeze mark: macro_output: max id 12, now 13', $out);
+        $this->src()->table('macro_output')->where('id', 13)->delete();
 
         $capped = false;
+        $this->travel(1)->seconds();
         $this->freezeAndCatchUp();
-        $capped = true;
+        $capped = true; // the second reading runs past the cap: a warning, activation goes on
         [$code, $out] = $this->run_(['company' => 'likha'], 'company:activate');
-        $this->assertSame(1, $code, $out);
-        $this->assertStringContainsString('likha was not activated: cannot confirm the freeze: reading the max id / updated_at of users ran past the source read cap', $out);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString("warning: users's max id / updated_at ran past the source read cap now; not compared", $out);
     }
-
     public function test_M1_setup_and_recent_refuse_after_the_catchup_past_the_mark_and_after_activation(): void
     {
         $this->assertSame(0, $this->run_(['--freeze-mark' => true])[0]);

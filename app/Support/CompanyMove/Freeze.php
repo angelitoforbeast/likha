@@ -13,13 +13,19 @@ use Throwable;
  * (an owner step, docs/specs/372-company-data-move.result.md, 372l). Likha's RDS has performance_schema off and GTIDs
  * off, so no counter can tell a write happened: the move checks that none can happen.
  *
- * - **write access** (deciding, MySQL): SHOW GRANTS FOR CURRENT_USER() must give no INSERT, UPDATE or DELETE (or ALL) on
- *   the schema, globally (less a partial revoke), on the schema, or on one of its tables; and three probes that change
- *   nothing even when allowed (UPDATE … WHERE 1 = 0, INSERT … SELECT … WHERE 1 = 0, DELETE … WHERE 1 = 0) must each be
- *   denied with 1142. Checked at `--freeze-mark` (refused while writable), at the end of a full catchup and at
- *   company:activate. Any other answer ("cannot confirm") refuses too.
+ * - **write access** (deciding, MySQL), checked at `--freeze-mark` (refused while writable), at the end of a full catchup
+ *   and at company:activate:
+ *   - SHOW GRANTS FOR CURRENT_USER() gives none of WRITES (INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, INDEX, CREATE
+ *     VIEW, EXECUTE, or ALL) on the schema: globally (less a partial revoke), on the schema, on a table or a column.
+ *     A grant line this check does not read (a role grant, an unknown form) refuses; so does an active role.
+ *   - No other session of this account is open (372m F1): a schema-level REVOKE does not reach a session that is
+ *     already open, so one opened before it keeps writing. The admin kills them (mysql.rds_kill).
+ *   - No SQL SECURITY DEFINER routine and no enabled event in the schema (F3): they write with their definer's rights.
+ *   - Three probes that change nothing even when allowed (UPDATE … WHERE 1 = 0, INSERT … SELECT … WHERE 1 = 0,
+ *     DELETE … WHERE 1 = 0) are each denied with 1142. Any other answer ("cannot confirm") refuses too.
  * - **tables** (secondary): per moved table max(primary key), and max(updated_at) where it is cheap (S/M, or an index
- *   starting on it). Any difference refuses; a read past the 15 s cap, at the mark or later, refuses as "cannot confirm".
+ *   starting on it). Any difference refuses. A read past the 15 s cap is a warning only (372m F8): the write access
+ *   above is confirmed before it is read.
  * - **gtid** (a warning only, and only when gtid_mode is ON): the GTID_SUBTRACT difference is printed. It covers the
  *   whole server (RDS's heartbeat, other databases), so it never refuses.
  *
@@ -37,7 +43,8 @@ final class Freeze
     /** MySQL: "command denied to user" (no privilege for it). */
     public const DENIED = 1142;
 
-    private const WRITES = ['INSERT', 'UPDATE', 'DELETE'];
+    /** The privileges that change the schema's data or what runs there (372m F4). */
+    public const WRITES = ['INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'INDEX', 'CREATE VIEW', 'EXECUTE'];
 
     /** Tests: replaces writeAccess() (SQLite has no grants). */
     public static ?\Closure $writeAccessReader = null;
@@ -53,8 +60,8 @@ final class Freeze
     }
 
     /**
-     * @return array{gtid: ?string, locked: true, tables: array<string, array{0: ?string, 1: ?string}>}
-     * @throws RuntimeException the source can still be written, or a reading cannot be trusted
+     * @return array{gtid: ?string, locked: true, tables: array<string, array{0: ?string, 1: ?string}>} a read past the cap: 'timeout'
+     * @throws RuntimeException the source can still be written
      */
     public static function sentinel(Context $ctx): array
     {
@@ -71,7 +78,8 @@ final class Freeze
                 $upd = self::updatedAt($src, $table) ? $src->table($table)->max('updated_at') : null;
             } catch (Throwable $e) {
                 if (!Windows::isTimeout($e)) throw $e;
-                throw new RuntimeException("cannot confirm the freeze: reading the max id / updated_at of $table ran past the source read cap (MySQL 3024); run it again.", 0, $e);
+                $out['tables'][$table] = ['timeout', 'timeout'];
+                continue;
             }
             $out['tables'][$table] = [$top === null ? null : (string) $top, $upd === null ? null : (string) $upd];
         }
@@ -96,6 +104,28 @@ final class Freeze
         }
         if ($schema === '') return 'cannot confirm: no schema selected';
         $why = self::grantWrites($lines, $schema);
+        try {
+            $role = $db->selectOne('SELECT CURRENT_ROLE() AS r')->r ?? null;
+            if ($role !== null && !in_array(strtoupper((string) $role), ['NONE', ''], true)) $why[] = "cannot confirm: a role is active ($role); its grants are not read here";
+        } catch (QueryException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) !== 1305) $why[] = 'cannot confirm: CURRENT_ROLE() failed (' . ($e->errorInfo[1] ?? $e->getCode()) . ')';
+        }
+        try {
+            // F1: a REVOKE does not reach a session already open; the ids, hosts and commands only, never the SQL text
+            $others = $db->select("SELECT ID AS id, HOST AS host, COMMAND AS command FROM information_schema.PROCESSLIST WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AND ID <> CONNECTION_ID() ORDER BY ID");
+            if ($others !== []) {
+                $why[] = count($others) . ' other session(s) of this account are open (opened before the REVOKE they keep writing; kill them with mysql.rds_kill): '
+                    . implode(', ', array_map(fn ($p) => "id {$p->id} from {$p->host} ({$p->command})", array_slice($others, 0, 20)))
+                    . (count($others) > 20 ? ' and ' . (count($others) - 20) . ' more' : '');
+            }
+            // F3: what runs with its definer's rights
+            $routines = array_map(fn ($r) => $r->n, $db->select("SELECT ROUTINE_NAME AS n FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() AND SECURITY_TYPE = 'DEFINER' ORDER BY ROUTINE_NAME"));
+            if ($routines !== []) $why[] = 'SQL SECURITY DEFINER routine(s) in the schema (they write with their definer\'s rights): ' . implode(', ', $routines);
+            $events = array_map(fn ($r) => $r->n, $db->select("SELECT EVENT_NAME AS n FROM information_schema.EVENTS WHERE EVENT_SCHEMA = DATABASE() AND STATUS = 'ENABLED' ORDER BY EVENT_NAME"));
+            if ($events !== []) $why[] = 'enabled event(s) in the schema (disable them in the freeze step): ' . implode(', ', $events);
+        } catch (QueryException $e) {
+            $why[] = 'cannot confirm: information_schema failed (' . ($e->errorInfo[1] ?? $e->getCode()) . ')';
+        }
         foreach (self::PROBES as $verb => $sql) {
             try {
                 // the session is READ ONLY (Context::prepareSource): for this one statement it is not, so the privilege answers
@@ -122,7 +152,12 @@ final class Freeze
         $revoked = [];
         $out = [];
         foreach ($lines as $line) {
-            if (!preg_match('/^(GRANT|REVOKE)\s+(.+?)\s+ON\s+(?:(TABLE|PROCEDURE|FUNCTION)\s+)?(\S+)\s+(?:TO|FROM)\s/i', trim($line), $m)) continue;
+            if (trim($line) === '') continue;
+            if (!preg_match('/^(GRANT|REVOKE)\s+(.+?)\s+ON\s+(?:(TABLE|PROCEDURE|FUNCTION)\s+)?(\S+)\s+(?:TO|FROM)\s/i', trim($line), $m)) {
+                // a role grant (GRANT `r`@`%` TO ...) or a form this reading does not know: no evidence, refused (F5)
+                $out[] = 'cannot confirm: a grant line this check does not read: ' . trim($line);
+                continue;
+            }
             if (in_array(strtoupper($m[3]), ['PROCEDURE', 'FUNCTION'], true)) continue;
             $privs = self::writePrivs($m[2]);
             if ($privs === []) continue;
@@ -144,7 +179,7 @@ final class Freeze
         return $out;
     }
 
-    /** INSERT, UPDATE, DELETE named in a privilege list (ALL gives all three; column lists count). */
+    /** The WRITES named in a privilege list (ALL gives every one; column lists count). */
     private static function writePrivs(string $list): array
     {
         $parts = preg_split('/,(?![^(]*\))/', $list) ?: [];
@@ -222,20 +257,31 @@ final class Freeze
         $out = [];
         if (empty($before['locked'])) $out[] = 'cannot confirm: the freeze mark was taken without the write-access check (before 372l); run --freeze-mark again';
         foreach ($before['tables'] ?? [] as $table => [$top, $upd]) {
-            if ($top === 'timeout' || $upd === 'timeout') {
-                $out[] = "cannot confirm: $table was not read at the freeze mark (past the read cap)";
-                continue;
-            }
             if (!array_key_exists($table, $now['tables'] ?? [])) {
                 $out[] = "cannot confirm: $table was not read again";
                 continue;
             }
             [$top2, $upd2] = $now['tables'][$table];
+            if (in_array('timeout', [$top, $upd, $top2, $upd2], true)) continue; // F8: a warning (timeouts()), not a leak
             if ((string) $top !== (string) $top2) $out[] = "$table: max id $top, now $top2";
             if ((string) $upd !== (string) $upd2) $out[] = "$table: max updated_at $upd, now $upd2";
         }
 
         return $out;
+    }
+
+    /** F8: the tables whose secondary reading ran past the cap, one warning line each. */
+    public static function timeouts(array ...$sentinels): array
+    {
+        $out = [];
+        foreach ($sentinels as $i => $s) {
+            foreach ($s['tables'] ?? [] as $table => $v) {
+                if (in_array('timeout', $v, true)) $out[$table] = "warning: $table's max id / updated_at ran past the source read cap "
+                    . ($i === 0 ? 'at the freeze mark' : 'now') . '; not compared (the revoked write access decides)';
+            }
+        }
+
+        return array_values($out);
     }
 
     /** The GTIDs the source server executed since the mark (a warning: RDS and other databases write there too). */
@@ -252,10 +298,17 @@ final class Freeze
             . 'they may be RDS\'s own (mysql.rds_heartbeat2) or another database\'s. The revoked write access decides.';
     }
 
-    /** --freeze-mark: the sentinel, or the refusal (writable, or "cannot confirm"). */
-    public static function record(Context $ctx): void
+    /**
+     * --freeze-mark: the sentinel, or the refusal (writable, or "cannot confirm").
+     *
+     * @return array<int, string> warnings (F8: a table read past the cap)
+     */
+    public static function record(Context $ctx): array
     {
-        (new Writer($ctx))->setting(self::key($ctx), json_encode(self::sentinel($ctx)));
+        $s = self::sentinel($ctx);
+        (new Writer($ctx))->setting(self::key($ctx), json_encode($s));
+
+        return self::timeouts($s);
     }
 
     /** @return array{refusal: ?string, warnings: array<int, string>} */
@@ -271,7 +324,7 @@ final class Freeze
         } catch (RuntimeException $e) {
             return ['refusal' => $e->getMessage(), 'warnings' => []];
         }
-        $warnings = array_values(array_filter([self::gtidWarning($ctx->source(), $before['gtid'] ?? null, $now['gtid'])]));
+        $warnings = [...array_filter([self::gtidWarning($ctx->source(), $before['gtid'] ?? null, $now['gtid'])]), ...self::timeouts($before, $now)];
         $leaks = self::leaks($before, $now);
         if ($leaks === []) return ['refusal' => null, 'warnings' => $warnings];
         $unsure = array_filter($leaks, fn ($l) => str_starts_with($l, 'cannot confirm')) !== [];

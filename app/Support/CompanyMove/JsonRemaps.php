@@ -16,12 +16,31 @@ class JsonRemaps
         'setting_id' => 'page_settings', 'campaign_id' => 'chatblast_campaigns', 'user_id' => 'users', 'message_id' => 'botcake_messages',
     ];
 
+    /**
+     * Objects become arrays, except an empty one and one whose keys are 0, 1, 2…: those stay objects, so a value a remap
+     * writes back keeps `{}` as `{}` (372m F6; an array would encode as `[]`).
+     */
     private static function decode(mixed $raw): mixed
     {
         if (!is_string($raw) || $raw === '') return null;
-        $v = json_decode($raw, true);
+        $v = json_decode($raw, false);
 
-        return json_last_error() === JSON_ERROR_NONE ? $v : null;
+        return json_last_error() === JSON_ERROR_NONE ? self::arrays($v) : null;
+    }
+
+    private static function arrays(mixed $v): mixed
+    {
+        if ($v instanceof \stdClass) {
+            $a = [];
+            foreach (get_object_vars($v) as $k => $x) $a[$k] = self::arrays($x);
+            if ($a !== [] && !array_is_list($a)) return $a;
+            $o = new \stdClass();
+            foreach ($a as $k => $x) $o->{$k} = $x;
+
+            return $o;
+        }
+
+        return is_array($v) ? array_map(fn ($x) => self::arrays($x), $v) : $v;
     }
 
     private static function encode(mixed $raw, mixed $old, mixed $new): mixed

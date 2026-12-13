@@ -19,12 +19,13 @@ class FreezeLockTest extends TestCase
      * @param array<int, string> $grants SHOW GRANTS lines
      * @param array<string, int|null> $probes verb => the error code it answers (null: it goes through)
      */
-    private function mysql(array $grants, array $probes = ['UPDATE' => 1142, 'INSERT' => 1142, 'DELETE' => 1142], array $select = []): MySqlConnection
+    private function mysql(array $grants, array $probes = ['UPDATE' => 1142, 'INSERT' => 1142, 'DELETE' => 1142], array $select = [], array $lists = []): MySqlConnection
     {
-        return new class(new \PDO('sqlite::memory:'), $grants, $probes, $select) extends MySqlConnection {
+        return new class(new \PDO('sqlite::memory:'), $grants, $probes, $select, $lists) extends MySqlConnection {
             public array $log = [];
 
-            public function __construct(\PDO $pdo, public array $grants, public array $probes, public array $answers)
+            /** @param array<string, array<int, object>> $lists select() answers by query substring (then the grants) */
+            public function __construct(\PDO $pdo, public array $grants, public array $probes, public array $answers, public array $lists)
             {
                 parent::__construct($pdo, 'likha_db', '', ['driver' => 'mysql', 'name' => 'fake']);
             }
@@ -34,12 +35,16 @@ class FreezeLockTest extends TestCase
                 $this->log[] = $query;
                 foreach ($this->answers as $needle => $a) if (str_contains($query, $needle)) return $a;
 
+                if (str_contains($query, 'CURRENT_ROLE()')) return (object) ['r' => 'NONE'];
+
                 return str_contains($query, 'DATABASE()') ? (object) ['d' => 'likha_db'] : null;
             }
 
             public function select($query, $bindings = [], $useReadPdo = true, array $fetchUsing = [])
             {
                 $this->log[] = $query;
+                foreach ($this->lists as $needle => $rows) if (str_contains($query, $needle)) return $rows;
+                if (!str_starts_with($query, 'SHOW GRANTS')) return [];
 
                 return array_map(fn ($g) => (object) ['Grants for likha_app@%' => $g], $this->grants);
             }
@@ -78,7 +83,8 @@ class FreezeLockTest extends TestCase
     {
         $cases = [
             'the app grant' => [['GRANT SELECT, INSERT, UPDATE, DELETE ON `likha_db`.* TO `likha_app`@`%`'], 'INSERT, UPDATE, DELETE on `likha_db`.*'],
-            'ALL on the schema' => [['GRANT ALL PRIVILEGES ON `likha_db`.* TO `likha_app`@`%`'], 'INSERT, UPDATE, DELETE on `likha_db`.*'],
+            'ALL on the schema' => [['GRANT ALL PRIVILEGES ON `likha_db`.* TO `likha_app`@`%`'], 'INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, INDEX, CREATE VIEW, EXECUTE on `likha_db`.*'],
+            'F4: DDL and EXECUTE' => [['GRANT SELECT, DROP, ALTER, CREATE, INDEX, CREATE VIEW, EXECUTE ON `likha_db`.* TO `likha_app`@`%`'], 'DROP, ALTER, CREATE, INDEX, CREATE VIEW, EXECUTE on `likha_db`.*'],
             'a global grant' => [['GRANT SELECT, INSERT ON *.* TO `likha_app`@`%`'], 'INSERT on *.*'],
             'a wildcard schema' => [['GRANT UPDATE ON `likha%`.* TO `likha_app`@`%`'], 'UPDATE on `likha%`.*'],
             'one table' => [['GRANT DELETE ON `likha_db`.`macro_output` TO `likha_app`@`%`'], 'DELETE on `likha_db`.`macro_output`'],
@@ -95,6 +101,25 @@ class FreezeLockTest extends TestCase
         // an escaped underscore is a literal one; an unescaped one matches any character
         $this->assertSame([], Freeze::grantWrites(['GRANT INSERT ON `likha\_db`.* TO `u`@`%`'], 'likhaXdb'));
         $this->assertSame(['INSERT on `likha_db`.*'], Freeze::grantWrites(['GRANT INSERT ON `likha_db`.* TO `u`@`%`'], 'likhaXdb'));
+    }
+
+    public function test_F1_F3_F5_other_sessions_definer_routines_events_unread_grants_and_an_active_role_refuse(): void
+    {
+        $db = $this->mysql(self::RO, lists: ['PROCESSLIST' => [(object) ['id' => 41, 'host' => '10.0.1.7:50112', 'command' => 'Sleep'], (object) ['id' => 57, 'host' => '10.0.1.8:41200', 'command' => 'Query']]]);
+        $this->assertSame('2 other session(s) of this account are open (opened before the REVOKE they keep writing; kill them with mysql.rds_kill): '
+            . 'id 41 from 10.0.1.7:50112 (Sleep), id 57 from 10.0.1.8:41200 (Query)', Freeze::writeAccess($db));
+        $q = collect($db->log)->first(fn ($l) => str_contains($l, 'PROCESSLIST'));
+        $this->assertStringContainsString("WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AND ID <> CONNECTION_ID()", $q);
+        $this->assertStringNotContainsString('INFO', $q, 'never the SQL text of another session');
+
+        $this->assertSame("SQL SECURITY DEFINER routine(s) in the schema (they write with their definer's rights): close_day",
+            Freeze::writeAccess($this->mysql(self::RO, lists: ['information_schema.ROUTINES' => [(object) ['n' => 'close_day']]])));
+        $this->assertSame('enabled event(s) in the schema (disable them in the freeze step): nightly_rollup',
+            Freeze::writeAccess($this->mysql(self::RO, lists: ['information_schema.EVENTS' => [(object) ['n' => 'nightly_rollup']]])));
+        $this->assertSame('cannot confirm: a grant line this check does not read: GRANT `writer_role`@`%` TO `likha_app`@`%`',
+            Freeze::writeAccess($this->mysql([...self::RO, 'GRANT `writer_role`@`%` TO `likha_app`@`%`'])));
+        $this->assertSame('cannot confirm: a role is active (`writer_role`@`%`); its grants are not read here',
+            Freeze::writeAccess($this->mysql(self::RO, select: ['CURRENT_ROLE()' => (object) ['r' => '`writer_role`@`%`']])));
     }
 
     public function test_a_probe_that_goes_through_or_answers_otherwise_refuses(): void
