@@ -185,4 +185,25 @@ class OwnPrimaryItemTest extends SliceCTestCase
         $r = collect($this->getJson('/owner/private/item-summary?' . http_build_query(self::DAY))->assertOk()->json('rows'))->firstWhere('page_key', 'tele 1');
         $this->assertSame(['Item C', 200], [$r['item_name'], (int) $r['price']], 'read again from its own orders');
     }
+
+    public function test_k7_the_streak_walk_reads_back_in_31_day_chunks_to_the_first_break(): void
+    {
+        // Shop I (incepxion): Item S at 90 every day from Oct 20 to Dec 3 (45 days, two chunks back), Item T on Oct 19.
+        $id = $this->macro('Shop I', ['ITEM_NAME' => 'Item T', 'ts_date' => '2026-10-19', 'COD' => '90', 'waybill' => 'WS0', 'fb_name' => 'S0']);
+        $this->stamp($id, 'incepxion');
+        for ($t = strtotime('2026-10-20'), $i = 1; $t <= strtotime('2026-12-03'); $t += 86400, $i++) {
+            $id = $this->macro('Shop I', ['ITEM_NAME' => 'Item S', 'ts_date' => date('Y-m-d', $t), 'COD' => '90', 'waybill' => 'WS' . $i, 'fb_name' => 'S' . $i]);
+            $this->stamp($id, 'incepxion');
+        }
+        $this->actAs('incepxion');
+        $rows = collect($this->getJson('/owner/private/item-summary?' . http_build_query(self::DAY + ['refresh' => 1]))->assertOk()->json('rows'));
+        $this->assertSame(['Item S', '2026-10-20'], [$rows->firstWhere('page_key', 'shop i')['item_name'], $rows->firstWhere('page_key', 'shop i')['anchor_first_date']]);
+        $this->assertSame('2026-12-01', $rows->firstWhere('page_key', 'tele 1')['anchor_first_date'], 'a short streak stops at its break');
+
+        // The walk kept the days it read, in chunks: Dec 3 back to Oct 3 (two chunks), not the whole 400 days.
+        $keys = array_keys((new \ReflectionProperty($s = Cache::store()->getStore(), 'storage'))->getValue($s));
+        $days = array_map(fn ($k) => substr($k, -10), array_values(array_filter($keys, fn ($k) => str_contains($k, ':day:v1:incepxion:roster:'))));
+        sort($days);
+        $this->assertSame(['2026-10-03', '2026-12-03'], [$days[0], end($days)]);
+    }
 }
