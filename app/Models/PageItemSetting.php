@@ -38,10 +38,31 @@ class PageItemSetting extends Model
         return Company::single() || !self::hasHost() ? [] : Company::hostColumns($co);
     }
 
-    /** The column is there (a database before the 368l migration: read by page name, as spec 368b did). */
+    /** The container key of hasHost()'s answer: [bool, when it was read]. */
+    private const HOST_MEMO = 'page_item_settings.has_host';
+
+    /**
+     * The column is there (a database before the 368l migration: read by page name, as spec 368b did). Review fix 2:
+     * read once per app (a request, a command, a queue worker): "there" is kept for good, "not there" for a minute, so a
+     * long-running worker sees the migration without a restart. The migration forgets it in its own process.
+     */
     private static function hasHost(): bool
     {
-        return Schema::hasColumn('page_item_settings', 'host_scope');
+        $app = app();
+        if ($app->bound(self::HOST_MEMO)) {
+            [$has, $at] = $app->make(self::HOST_MEMO);
+            if ($has || microtime(true) - $at < 60) return $has;
+        }
+        $has = Schema::hasColumn('page_item_settings', 'host_scope');
+        $app->instance(self::HOST_MEMO, [$has, microtime(true)]);
+
+        return $has;
+    }
+
+    /** The migration added or dropped the column: read it again on the next call. */
+    public static function forgetHost(): void
+    {
+        app()->forgetInstance(self::HOST_MEMO);
     }
 
     private static function keep($query, ?string $co)
