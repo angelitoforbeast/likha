@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\OwnerPrivate\SummaryDays;
+use App\Console\Concerns\RenewsDayEntries;
 use App\Support\Company;
 use Illuminate\Console\Command;
 
@@ -12,6 +12,8 @@ use Illuminate\Console\Command;
  */
 class CompanyDeactivate extends Command
 {
+    use RenewsDayEntries;
+
     protected $signature = 'company:deactivate {company : The company slug}';
 
     protected $description = 'Make a company inactive on this server: no schedule runs, no background work and no sign-in for its users (spec 368c D6)';
@@ -31,11 +33,7 @@ class CompanyDeactivate extends Command
         if ($was && !Company::isActive($co)) {
             // Spec 368j: the /owner/private day entries are kept per company view; after a real change none kept before
             // is served again (as company:activate).
-            if (SummaryDays::renewForCompanies()) {
-                $this->line('The /owner/private day entries were renewed (read again on the next open or warm).');
-            } else {
-                $this->warn('The /owner/private day entries could not be renewed (the cache could not be written). Once the cache works, open the screens with ?refresh=1.');
-            }
+            $this->renewDayEntries();
         }
         if (!config('company.rows')) {
             $this->warn('APP_COMPANY_ROWS is off: this server serves only ' . Company::default() . ' until it is turned on.');
