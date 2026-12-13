@@ -28,6 +28,7 @@ class SiteReadSecondCompanyTest extends SiteReadTestCase
         parent::setUp();
         $this->onSite('incepxion'); // APP_URL https://incepxion.pro; the base case's SECRET / OTHER_SECRET are its env secrets
         $this->likhaOnIncepxion();
+        $this->likhaActors('forbeast:42'); // review fix 4: Likha's reads are allowed by its own actors row
         $this->page('Shop L', '1001');
         $this->page('Shop I', '2001');
         $this->tagPage('Shop L', 'likha');
@@ -66,6 +67,7 @@ class SiteReadSecondCompanyTest extends SiteReadTestCase
         $this->assertSame(['likha', ['from L']], $this->answer($this->read('replies', 'date=2026-12-05', ['secret' => self::$likhaSecret])));
         $this->assertSame(['likha', ['from L']], $this->answer($this->read('replies', 'company=likha&date=2026-12-05', ['secret' => self::$likhaSecret])));
         $this->actors('forbeast:*');
+        $this->likhaActors('forbeast:*');
         $this->assertSame(['likha', ['from L']], $this->answer($this->read('replies', 'date=2026-12-05&pages=1001', ['secret' => self::$likhaSecret])));
         $this->assertSame('incepxion', Company::current(), 'the company is restored after the read');
     }
@@ -99,5 +101,34 @@ class SiteReadSecondCompanyTest extends SiteReadTestCase
         $this->assertError($this->read('replies', 'date=2026-12-05&pages=1001'), 404, 'company');
         $this->host = 'https://47.130.227.170';
         $this->assertError($this->read('replies', 'date=2026-12-05&pages=2001', ['secret' => self::$likhaSecret]), 404, 'company');
+    }
+
+    /** Likha's own actors row (company.likha.site_read.actors); null removes it. */
+    private function likhaActors(?string $value): void
+    {
+        \Illuminate\Support\Facades\DB::table('app_settings')->where('key', 'company.likha.site_read.actors')->delete();
+        if ($value !== null) \Illuminate\Support\Facades\DB::table('app_settings')->insert(['key' => 'company.likha.site_read.actors', 'value' => $value, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    /** Review fix 4: the actor allowlist is the signing company's own row, read after the signature. */
+    public function test_378_1_the_actor_allowlist_is_the_signing_companys_own(): void
+    {
+        $this->host = 'https://47.130.227.170'; // no company by host: the signature names it
+        $this->likhaActors('forbeast:43');
+
+        $this->assertSame(['likha', ['from L']], $this->answer($this->read('replies', 'date=2026-12-05', ['secret' => self::$likhaSecret, 'actor' => '43'])));
+        $this->assertError($this->read('replies', 'date=2026-12-05', ['secret' => self::$likhaSecret, 'actor' => '42']), 403, 'actor');
+        // Incepxion's row (the plain site_read.actors, as today) lists 42 only.
+        $this->assertSame(['incepxion', ['from I']], $this->answer($this->read('replies', 'date=2026-12-05', ['actor' => '42'])));
+        $this->assertError($this->read('replies', 'date=2026-12-05', ['actor' => '43']), 403, 'actor');
+
+        // Likha without its own row: its reads are off (never Incepxion's list); Incepxion's are not affected.
+        $this->likhaActors(null);
+        $this->assertError($this->read('replies', 'date=2026-12-05', ['secret' => self::$likhaSecret, 'actor' => '42']), 404, 'not_enabled');
+        $this->assertSame(['incepxion', ['from I']], $this->answer($this->read('replies', 'date=2026-12-05', ['actor' => '42'])));
+        // Likha's row malformed: its reads only are unavailable.
+        $this->likhaActors('forbeast:4x');
+        $this->assertError($this->read('replies', 'date=2026-12-05', ['secret' => self::$likhaSecret, 'actor' => '42']), 503, 'unavailable');
+        $this->assertSame(['incepxion', ['from I']], $this->answer($this->read('replies', 'date=2026-12-05', ['actor' => '42'])));
     }
 }

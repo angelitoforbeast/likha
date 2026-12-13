@@ -21,6 +21,12 @@ class SiteReadCompanyTest extends SiteReadTestCase
     /** Spec 378: incepxion's own site secret (test-only). */
     private const IX_SECRET = 'incepxion-own-site-secret-368c-test';
 
+    /** Spec 378 review fix 4: incepxion's own actors row (company.incepxion.site_read.actors). */
+    private function ixActors(string $value): void
+    {
+        DB::table('app_settings')->updateOrInsert(['key' => 'company.incepxion.site_read.actors'], ['value' => $value]);
+    }
+
     private function twoCompanies(): void
     {
         config(['company.default' => 'likha', 'company.rows' => true]);
@@ -31,6 +37,7 @@ class SiteReadCompanyTest extends SiteReadTestCase
             DB::table('app_settings')->updateOrInsert(['key' => \App\Support\CompanyConfig::rowKey($key, 'incepxion')],
                 ['value' => \Illuminate\Support\Facades\Crypt::encryptString($value)]);
         }
+        $this->ixActors('forbeast:42'); // spec 378 review fix 4: incepxion's reads are allowed by its own actors row
         foreach (['Shop L' => 'likha', 'Shop I' => 'incepxion'] as $page => $co) {
             DB::table('page_settings')->insert(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co,
                 'is_secret' => false, 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
@@ -60,7 +67,8 @@ class SiteReadCompanyTest extends SiteReadTestCase
         $this->assertSame(['from L'], $this->texts());
 
         $this->onSite('incepxion');
-        $this->assertSame(['from I'], $this->texts(['secret' => self::IX_SECRET]));        $this->assertSame('likha', Company::current(), 'the company is restored after the read');
+        $this->assertSame(['from I'], $this->texts(['secret' => self::IX_SECRET]));
+        $this->assertSame('likha', Company::current(), 'the company is restored after the read');
     }
 
     public function test_368c_26_one_company_reads_as_today(): void

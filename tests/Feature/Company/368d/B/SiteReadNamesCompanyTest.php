@@ -58,6 +58,12 @@ class SiteReadNamesCompanyTest extends SiteReadTestCase
         }
     }
 
+    /** Spec 378 review fix 4: incepxion's own actors row (company.incepxion.site_read.actors). */
+    private function ixActors(string $value): void
+    {
+        DB::table('app_settings')->updateOrInsert(['key' => 'company.incepxion.site_read.actors'], ['value' => $value]);
+    }
+
     private function twoCompanies(): void
     {
         config(['company.default' => 'likha', 'company.rows' => true]);
@@ -68,6 +74,7 @@ class SiteReadNamesCompanyTest extends SiteReadTestCase
             DB::table('app_settings')->updateOrInsert(['key' => \App\Support\CompanyConfig::rowKey($key, 'incepxion')],
                 ['value' => \Illuminate\Support\Facades\Crypt::encryptString($value)]);
         }
+        $this->ixActors('forbeast:42'); // spec 378 review fix 4: incepxion's reads are allowed by its own actors row
         foreach (['Shop L' => 'likha', 'Shop I' => 'incepxion'] as $page => $co) {
             DB::table('page_settings')->insert(['page_name' => $page, 'provider' => Company::PROVIDER, 'key' => Company::KEY, 'value' => $co,
                 'is_secret' => false, 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
@@ -107,6 +114,7 @@ class SiteReadNamesCompanyTest extends SiteReadTestCase
         $this->seedReplies();
         $this->twoCompanies();
         $this->actors('forbeast:*');
+        $this->ixActors('forbeast:*');
 
         $this->assertSame(['incepxion', ['from I']], $this->answer($this->readIncepxion('replies', 'date=2026-12-05&pages=2001')));
         $this->assertError($this->read('replies', 'date=2026-12-05&pages=2001'), 404, 'company'); // spec 378: likha's secret
