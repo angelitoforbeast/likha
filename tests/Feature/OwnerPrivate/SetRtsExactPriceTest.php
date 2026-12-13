@@ -123,11 +123,11 @@ class SetRtsExactPriceTest extends OwnerPrivateTestCase
         }
     }
 
-    private function setting(int $price, float $rts, string $eff, string $basis = 'updated'): void
+    private function setting(int $price, float $rts, string $eff, string $basis = 'updated', string $promo = 'NONE'): void
     {
         DB::table('page_item_settings')->insert([
             'page_name' => self::PAGE, 'item_name' => self::ITEM, 'rts_pct' => $rts, 'rts_basis' => $basis,
-            'effective_date' => $eff, 'comment' => 'set', 'promo' => 'NONE', 'mode_cod_int' => $price,
+            'effective_date' => $eff, 'comment' => 'set', 'promo' => $promo, 'mode_cod_int' => $price,
         ]);
     }
 
@@ -144,10 +144,10 @@ class SetRtsExactPriceTest extends OwnerPrivateTestCase
         $this->actingAs(\App\Models\User::where('email', 'ceo@example.test')->first() ?? $this->user());
     }
 
-    private function row(string $start = self::END, string $end = self::END): array
+    private function row(string $start = self::END, string $end = self::END, string $more = ''): array
     {
         $this->as();
-        $rows = $this->getJson('/owner/private/item-summary?start_date=' . $start . '&end_date=' . $end . '&refresh=1')
+        $rows = $this->getJson('/owner/private/item-summary?start_date=' . $start . '&end_date=' . $end . '&refresh=1' . $more)
             ->assertOk()->json('rows');
 
         return array_column($rows, null, 'page_key')[strtolower(self::PAGE)];
@@ -236,9 +236,10 @@ class SetRtsExactPriceTest extends OwnerPrivateTestCase
 
     // ── per day ────────────────────────────────────────────────────────────
 
-    public function test_S_376_a_range_across_a_price_change_uses_each_days_own_price(): void
+    public function test_S_376b_a_range_across_a_price_change_keeps_only_the_rows_price(): void
     {
         // 299 set first (20%), then 298 later (50%). Oct 8 sells at 298, Oct 9 at 299 (the row's price).
+        // 376b: ₱298 is another offer, so Oct 8 is not a day of the ₱299 row (before 376b it joined through ±1).
         $this->setting(299, 20, '2026-10-01');
         $this->setting(298, 50, '2026-10-05');
         $this->days(['2026-10-08' => 298, self::END => 299]);
@@ -246,7 +247,9 @@ class SetRtsExactPriceTest extends OwnerPrivateTestCase
         $row = $this->row('2026-10-08');
         $this->assertEqualsWithDelta(20.0, $row['rts_pct'], 0.001);
         $this->assertEqualsWithDelta(self::dayProfit(299, 20), $row['projected_profit_last_day'], 0.001);
-        $this->assertEqualsWithDelta(self::dayProfit(298, 50) + self::dayProfit(299, 20), $row['projected_profit'], 0.001);
+        $this->assertEqualsWithDelta(self::dayProfit(299, 20), $row['projected_profit'], 0.001);
+        $this->assertSame(20, $row['orders']);
+        $this->assertSame('2026-10-09', $row['anchor_first_date']);
         $this->assertFalse($row['has_backfill']);
     }
 
@@ -322,5 +325,88 @@ class SetRtsExactPriceTest extends OwnerPrivateTestCase
         $this->assertSame([298 => 70.0, 299 => 40.0], $byPrice);
         // The 298 row still shows its own 70%, not the newer 299 save next to it.
         $this->assertEqualsWithDelta(70.0, $this->row()['rts_pct'], 0.001);
+    }
+
+    // ── 376b: a price is its own offer everywhere ──────────────────────────
+
+    public function test_S_376b_days_at_a_neighbouring_price_are_not_days_of_the_row(): void
+    {
+        $this->setting(299, 20, '2026-10-01');
+        $this->days(['2026-10-07' => 298, '2026-10-08' => 299, self::END => 299]);
+
+        $row = $this->row('2026-10-07');
+        $this->assertSame(40, $row['orders'], 'only the two ₱299 days');
+        $this->assertSame('2026-10-08', $row['anchor_first_date'], 'the ₱298 day ends the streak');
+        $this->assertSame(2, $row['days_running']);
+        $this->assertEqualsWithDelta(2 * self::dayProfit(299, 20), $row['projected_profit'], 0.001);
+        $this->assertEqualsWithDelta(2 * self::dayProfit(299, 20), $row['projected_profit_last_3d'], 0.001);
+    }
+
+    public function test_S_376b_the_matrix_and_the_breakdown_anchor_on_the_exact_price(): void
+    {
+        $this->setting(299, 20, '2026-10-01');
+        $this->days(['2026-10-07' => 298, '2026-10-08' => 299, self::END => 299]);
+        $this->as();
+
+        $res = $this->get('/owner/private/breakdown?start_date=2026-10-07&end_date=' . self::END)->assertOk();
+        $page = collect($res->viewData('pages'))->keyBy('page_key')[strtolower(self::PAGE)];
+        $this->assertSame('2026-10-08', $page['anchor_first_date']);
+        $this->assertSame(2, $page['anchor_included_days']);
+        $this->assertSame('2026-10-08', $page['cells'][self::END]['anchor_first_date'], 'the cell\'s own anchor stops at the ₱298 day');
+
+        $days = $this->breakdown('2026-10-07');
+        $this->assertFalse($days['2026-10-07']['is_anchor']);
+        $this->assertTrue($days['2026-10-08']['is_anchor']);
+    }
+
+    public function test_S_376b_promo_comes_only_from_the_exact_price(): void
+    {
+        $this->setting(298, 70, '2026-10-01', 'updated', 'B1T1');
+        $this->days(['2026-10-08' => 298, self::END => 299]);
+
+        $this->assertNull($this->row()['promo'], 'the ₱299 row has no promo of its own');
+
+        $days = $this->breakdown('2026-10-08');
+        $this->assertSame('B1T1', $days['2026-10-08']['promo']);
+        $this->assertNull($days[self::END]['promo']);
+
+        $res = $this->get('/owner/private/breakdown?start_date=2026-10-08&end_date=' . self::END)->assertOk();
+        $cells = collect($res->viewData('pages'))->keyBy('page_key')[strtolower(self::PAGE)]['cells'];
+        $this->assertSame('B1T1', $cells['2026-10-08']['promo']);
+        $this->assertSame('', $cells[self::END]['promo']);
+    }
+
+    public function test_S_376b_the_exact_price_promo_still_shows(): void
+    {
+        $this->setting(298, 70, '2026-10-01', 'updated', 'B1T1');
+        $this->days([self::END => 298]);
+
+        $this->assertSame('B1T1', $this->row()['promo']);
+    }
+
+    public function test_S_376b_cost_back_fill_is_flagged_on_a_day_without_set_rts(): void
+    {
+        // Only a ₱298 RTS; the row sells at ₱139. Cost starts on Oct 9, so Oct 8's cost is back-filled.
+        DB::table('cogs_ceo')->update(['date' => self::END]);
+        $this->setting(298, 70, '2026-10-01');
+        $this->days(['2026-10-08' => 139, self::END => 139]);
+
+        $row = $this->row('2026-10-08');
+        $this->assertNull($row['rts_pct']);
+        $this->assertNoSetRtsProfit($row);
+        $this->assertTrue($row['has_backfill']);
+        $this->assertSame(['2026-10-08'], $row['backfill_dates']);
+        $this->assertSame(['cost'], $row['backfill_fields']);
+    }
+
+    public function test_S_376b_a_setting_effective_on_the_partial_date_is_used_for_its_1d(): void
+    {
+        $this->setting(299, 30, '2026-10-01');
+        $this->setting(299, 40, '2026-10-10');
+        $this->days([self::END => 299, '2026-10-10' => 299]);
+
+        $row = $this->row(self::END, self::END, '&partial_date=2026-10-10');
+        $this->assertEqualsWithDelta(30.0, $row['rts_pct'], 0.001, 'the cell stays as of the end date');
+        $this->assertEqualsWithDelta(self::dayProfit(299, 40), $row['projected_profit_last_day'], 0.001);
     }
 }
