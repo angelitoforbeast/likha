@@ -53,13 +53,14 @@ final class CompanyView
     /**
      * Ad rows (ads_manager_reports) of $view (I2): by the row's company (host_scope, as AdPages::host() writes it; NULL =
      * the server's own company) once the column is there, else by page name (Company::scope, as before 368c-2). ALL, or
-     * one company on the server: $query as it is. $prefix: the table's alias with its dot ("a."), '' for none.
+     * one company on the server: $query as it is. $prefix: the table's alias with its dot ("a."), '' for none. $table: the
+     * ad table read (spec 368j: ad_campaign_creatives too), whose host_scope column is checked.
      */
-    public static function ads($query, string $view, string $prefix = '')
+    public static function ads($query, string $view, string $prefix = '', string $table = 'ads_manager_reports')
     {
         if ($view === self::ALL || Company::single()) return $query;
 
-        return AdPages::has('ads_manager_reports', 'host_scope')
+        return AdPages::has($table, 'host_scope')
             ? Company::scopeHost($query, $prefix . 'host_scope', $view)
             : Company::scope($query, $prefix . 'page_name', $view);
     }
