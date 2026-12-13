@@ -209,4 +209,21 @@ class AdoptAndValuesSecondCompanyTest extends ChatblastTestCase
         $this->adopt('likhaaitech.com', '3013', 'Shop New V', self::$likhaSecret)->assertOk();
         $this->assertSame(1, PageSetting::where('page_name', 'Shop New V')->where('provider', Company::PROVIDER)->count(), 'tagged once');
     }
+
+    /** 378b fix 3: the name check and the tag write run under a per-name lock; a name being written elsewhere is 409. */
+    public function test_378b_a_name_whose_lock_is_held_is_409_and_nothing_is_written(): void
+    {
+        $lock = \Illuminate\Support\Facades\Cache::lock('page-name:' . app(PageSettings::class)->pageKey('Shop New L'), 30);
+        $this->assertTrue($lock->get());
+
+        $this->adopt('likhaaitech.com', '3003', 'Shop New L', self::$likhaSecret)->assertStatus(409)->assertJson(['error' => 'name_busy']);
+        $this->importValues('likhaaitech.com', '3003', 'Shop New L', self::$likhaSecret)->assertStatus(409)->assertJson(['error' => 'name_busy']);
+        $this->assertSame(0, PageSetting::where('page_name', 'Shop New L')->count(), 'nothing written while another call holds the name');
+
+        $lock->release();
+        $this->importValues('likhaaitech.com', '3003', 'Shop New L', self::$likhaSecret)->assertOk();
+        $this->adopt('likhaaitech.com', '3003', 'Shop New L', self::$likhaSecret)->assertOk();
+        $this->assertSame('likha', $this->companyRow('Shop New L'));
+        $this->assertTrue(\Illuminate\Support\Facades\Cache::lock('page-name:' . app(PageSettings::class)->pageKey('Shop New L'), 30)->get(), 'the lock is released after the call');
+    }
 }

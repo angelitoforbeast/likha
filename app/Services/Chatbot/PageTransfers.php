@@ -8,6 +8,8 @@ use App\Models\ChatbotSequence;
 use App\Services\ChatbotFields;
 use App\Services\PageSettings;
 use Carbon\Carbon;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -90,6 +92,45 @@ class PageTransfers
         return [null, $own === null ? \App\Support\Company::current() : null];
     }
 
+    /** 378b: the lock of a page name while Forbeast writes it by name (adopt, values import); the wait before 409. */
+    public const NAME_LOCK = 'page-name:';
+    private const NAME_LOCK_SECONDS = 30;
+    private const NAME_LOCK_WAIT = 2;
+
+    /**
+     * 378b: runs $writes($tag) for a page written by name. One company: in a transaction, as before (no lock, no company
+     * row read). Two or more companies (or a non-default company): under the name's lock (Cache::lock, page-name:<page
+     * key>), the company check (companyTag) and the writes run in one transaction, so two calls for the same name can't
+     * both pass the check. A lock that can't be taken within NAME_LOCK_WAIT seconds is 409 name_busy, nothing written.
+     * @param \Closure(?string): void $writes gets the company to tag the page with, or null
+     * @return array{http: int, body: array}|null the refusal, or null when written
+     */
+    private function writeByName(string $page, \Closure $writes): ?array
+    {
+        if (\App\Support\Company::single() && \App\Support\Company::isDefault()) {
+            DB::transaction(fn () => $writes(null));
+
+            return null;
+        }
+        $lock = Cache::lock(self::NAME_LOCK . $this->settings->pageKey($page), self::NAME_LOCK_SECONDS);
+        try {
+            $lock->block(self::NAME_LOCK_WAIT);
+        } catch (LockTimeoutException) {
+            return self::error(409, 'name_busy', 'Another call is writing this page name; try again.');
+        }
+        try {
+            return DB::transaction(function () use ($page, $writes) {
+                [$refused, $tag] = $this->companyTag($page);
+                if ($refused !== null) return $refused;
+                $writes($tag);
+
+                return null;
+            });
+        } finally {
+            $lock->release();
+        }
+    }
+
     // ---- adopt ----
 
     /** @return array{http: int, body: array} */
@@ -109,10 +150,8 @@ class PageTransfers
         // A name whose row says another company is never written as this one, shared channel or not (review fix 1): the
         // adopt writes the page's id, provider, token and transfer rows, which are one per name. An untagged name that
         // already has rows is refused too: only a name with no rows at all is tagged with the signer.
-        [$refused, $tag] = $this->companyTag($page);
-        if ($refused !== null) return $refused;
-
-        DB::transaction(function () use ($page, $metaPageId, $token, $mode, $source, $transferId, $gateway, $tag) {
+        // 378b: the check and the writes run in one transaction under the name's lock (writeByName).
+        $refused = $this->writeByName($page, function (?string $tag) use ($page, $metaPageId, $token, $mode, $source, $transferId, $gateway) {
             if ($tag !== null) $this->settings->set($page, \App\Support\Company::PROVIDER, \App\Support\Company::KEY, $tag, false, null, true, $source);
             $this->settings->set($page, 'botcake', 'page_id', $metaPageId, false, null, true, $source);
             $this->settings->set($page, ChatbotFields::PROVIDER, 'provider', ChatbotProvider::GATEWAY, false, null, true, $source);
@@ -124,6 +163,7 @@ class PageTransfers
             // Ang switch ng paglipat na ito (kailan): ang row na tinapos dito pagkatapos nito ay hindi binubuksan ulit ng catch-up.
             $this->settings->set($page, self::HOLD_PROVIDER, self::ADOPTED_KEY, $transferId, false, null, true, $source);
         });
+        if ($refused !== null) return $refused;
         $res = $this->forbeast->on($gateway)->connect($page);
         if ($res['status'] !== 'ok') return self::error(502, 'connect_failed', 'The page was saved but not connected: ' . ($res['error'] ?? $res['status']));
 
@@ -306,11 +346,6 @@ class PageTransfers
             if ($this->clash($name, $metaPageId)) return self::error(409, 'name_taken', 'Another page here already uses this name.');
             $page = $name;
         }
-        // Spec 378 review: the same company rule as adopt (companyTag): a name of another company, or an untagged name
-        // with rows, is 409 and nothing is written; a new name is tagged with the signer. One company: nothing new.
-        [$refused, $tag] = $this->companyTag($page);
-        if ($refused !== null) return $refused;
-
         $flow = null;
         if (($values['flow'] ?? null) !== null && $values['flow'] !== '') {
             $flow = Schema::hasTable('chatbot_flows') ? ChatbotFlow::where('name', $values['flow'])->first() : null;
@@ -333,7 +368,10 @@ class PageTransfers
         }
         if ($errors) return self::invalid($errors);
 
-        DB::transaction(function () use ($page, $metaPageId, $values, $flow, $fields, $source, $tag) {
+        // Spec 378 review: the same company rule as adopt (companyTag): a name of another company, or an untagged name
+        // with rows, is 409 and nothing is written; a new name is tagged with the signer. One company: nothing new. 378b:
+        // the check and the writes run in one transaction under the name's lock (writeByName).
+        $refused = $this->writeByName($page, function (?string $tag) use ($page, $metaPageId, $values, $flow, $fields, $source) {
             if ($tag !== null) $this->settings->set($page, \App\Support\Company::PROVIDER, \App\Support\Company::KEY, $tag, false, null, true, $source);
             $this->settings->set($page, 'botcake', 'page_id', $metaPageId, false, null, true, $source);
             if (array_key_exists('active', $values)) $this->settings->set($page, ChatbotFields::PROVIDER, 'active', $values['active'], false, null, true, $source);
@@ -347,6 +385,7 @@ class PageTransfers
             }
             if ($fields) $this->values->save($page, $fields, $source);
         });
+        if ($refused !== null) return $refused;
 
         return ['http' => 200, 'body' => ['saved' => count($fields) + count(array_intersect(array_keys($values), self::META_KEYS)), 'skipped' => $skipped]];
     }

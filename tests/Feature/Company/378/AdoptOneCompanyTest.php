@@ -74,4 +74,16 @@ class AdoptOneCompanyTest extends ChatblastTestCase
         $this->assertSame(0, PageSetting::where('provider', Company::PROVIDER)->count());
         $this->assertSame('2004', app(PageSettings::class)->get('Page Cuatro', 'botcake', 'page_id'));
     }
+
+    /** 378b fix 3: one company takes no name lock; the adopt runs as today even while the lock key is held. */
+    public function test_378b_one_company_takes_no_name_lock(): void
+    {
+        $this->assertTrue(\Illuminate\Support\Facades\Cache::lock('page-name:' . app(PageSettings::class)->pageKey('Page Cinco'), 30)->get());
+        $raw = json_encode(['name' => 'Page Cinco', 'token' => 'fbp_cinco', 'mode' => 'transfer']);
+        $ts = time();
+
+        $this->call('POST', '/api/gateway/site/pages/2005/adopt', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_GATEWAY_TIMESTAMP' => (string) $ts,
+            'HTTP_X_GATEWAY_TRANSFER' => '77', 'HTTP_X_GATEWAY_SIGNATURE' => 'sha256=' . hash_hmac('sha256', $ts . '.' . $raw, self::SECRET)], $raw)->assertOk();
+        $this->assertSame('2005', app(PageSettings::class)->get('Page Cinco', 'botcake', 'page_id'));
+    }
 }
