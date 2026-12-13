@@ -195,6 +195,9 @@ class RemapsTest extends MoveTestCase
         $this->tgt()->table('page_jnt_mappings')->insert(['id' => 1, 'page' => 'TELE', 'jnt_account_id' => null]); // same channel name: per company now
         $this->src()->table('gpt_video_analyses')->insert(['id' => 1, 'file_name' => 'a.mp4', 'file_sha256' => 'abc']);
         $this->tgt()->table('gpt_video_analyses')->insert(['id' => 1, 'file_name' => 'a.mp4', 'file_sha256' => 'abc']);
+        $this->src()->table('page_item_settings')->insert(['id' => 1, 'page_name' => 'Likha Shop', 'item_name' => 'Soap', 'effective_date' => '2026-12-01']);
+        $this->src()->table('page_day_actions')->insert([['id' => 1, 'page_key' => 'likha shop', 'ts_date' => '2026-12-01', 'host_scope' => null],
+            ['id' => 2, 'page_key' => 'likha shop', 'ts_date' => '2026-12-02', 'host_scope' => 'incepxion']]);
         $this->src()->table('gpt_ad_generations')->insert(['id' => 1, 'video_analysis_id' => 1, 'user_email' => 'a@likha.test', 'product_name' => 'Soap', 'product_description' => 'd', 'final_prompt' => 'p', 'output_variants' => '[]']);
 
         $this->all();
@@ -204,6 +207,10 @@ class RemapsTest extends MoveTestCase
         $this->assertNull($this->tgt()->table('page_jnt_mappings')->where('id', 1)->value('host_scope'));
         $this->assertSame('likha', $this->tgt()->table('gpt_video_analyses')->where('id', self::O + 1)->value('host_scope')); // its own row, not mapped
         $this->assertSame(self::O + 1, (int) $this->tgt()->table('gpt_ad_generations')->where('id', self::O + 1)->value('video_analysis_id'));
+        // 368l/368m page-level tables (copied, not host): the moved rows say likha, not NULL (NULL is incepxion's own)
+        $this->assertSame('likha', $this->tgt()->table('page_item_settings')->where('id', self::O + 1)->value('host_scope'));
+        $this->assertSame('likha', $this->tgt()->table('page_day_actions')->where('id', self::O + 1)->value('host_scope'));
+        $this->assertSame(0, $this->tgt()->table('page_day_actions')->where('id', self::O + 2)->count(), "another company's row stays behind");
     }
 
     /** Spec 368b: a track-sync run of another company carries it in its kind ('auto@<co>', 'manual@<co>'). */

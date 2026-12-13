@@ -1103,3 +1103,19 @@ MySQL checks schema privileges when a session starts or runs `USE`, so a REVOKE 
    - Start the app again.
 
 **The source user's privileges for the move: SELECT and SHOW VIEW on `likha`** (the freeze's grant). Nothing else is needed: its own rows in PROCESSLIST, `@@global.event_scheduler`, `SHOW GRANTS FOR CURRENT_USER()` and the probes' 1142 need no privilege.
+
+### Release merge with live main (372o, 2026-12-14)
+
+Merging into `91b81fe7` brought in 368l and 368m. They put `host_scope` on page-level tables: `page_settings`, `supply_excluded_pages`, `conversation_flow_contents`, `page_item_settings`, `cpp_snapshots`, and the six `page_day_*` action and log tables. The Catalog copies them (`copy` or `special`). The Mapper set `host_scope` only for `host` tables, or when the source row already named a company. On Likha its own rows say NULL, so a moved row stayed NULL on Incepxion, where NULL means Incepxion's own.
+
+Fix: the Mapper stamps the moved company on every table whose target has `host_scope`, whatever its strategy, and still leaves another company's rows behind. Tests: `CatalogTest::test_every_table_with_host_scope_gets_the_moved_company_on_a_moved_row` (every such Catalog table, through the Mapper) and `RemapsTest::test_the_tables_that_got_host_scope_*` (`page_item_settings`, `page_day_actions`, end to end). Both fail before the fix.
+
+A copy made before this fix has those tables' moved rows with `host_scope` NULL:
+- `page_settings`, `supply_excluded_pages`, `conversation_flow_contents` and `page_item_settings` are setup tables, so catchup on 372o sets them right.
+- `cpp_snapshots` and the `page_day_*` tables are history tables. History only adds missing rows, so on the rehearsal copy reload them, or set the moved range:
+
+  ```sql
+  UPDATE <table> SET host_scope = 'likha' WHERE id > 1000000000 AND host_scope IS NULL;
+  ```
+
+  This is on the copy only; production has no moved rows yet.
