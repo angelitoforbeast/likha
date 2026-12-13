@@ -770,7 +770,7 @@ class ChatbotController extends Controller
         if ($request->boolean('on')) {
             // Ang On ay pinapalitan ang buong Default Reply: ang ibang site ay kailangan ng confirm (ang hindi masuri ay hindi humaharang, gaya ng dati).
             $ask = $request->boolean('confirm') ? null : $connections->guard(trim((string) $this->settings->get($page, 'botcake', 'page_id')),
-                trim((string) $this->settings->get($page, 'botcake', 'token')), (string) $this->settings->get($page, 'botcake', 'chat.key'), true);
+                trim((string) $this->settings->get($page, 'botcake', 'token')), (string) $this->settings->get($page, 'botcake', 'chat.key'), true, $page);
             if ($ask !== null) return response()->json($ask['body'] + ['active' => $this->settings->get($page, ChatbotFields::PROVIDER, 'active') !== '0'], $ask['http']);
             $r = $connections->chatBlock($page, Auth::id(), true);
         } else {
@@ -829,7 +829,7 @@ class ChatbotController extends Controller
         // Ang block ay papalit sa Default Reply: ang ibang site ay kailangan ng confirm bago may isulat.
         $connections = app(\App\Services\Chatbot\ChatbotConnections::class);
         $ask = $request->boolean('confirm') ? null : $connections->guard($pageId, $token !== '' ? $token : trim((string) $this->settings->get($page, 'botcake', 'token')),
-            (string) $this->settings->get($page, 'botcake', 'chat.key'));
+            (string) $this->settings->get($page, 'botcake', 'chat.key'), false, $page);
         if ($ask !== null) return response()->json($ask['body'], $ask['http']);
 
         // Spec 271: ang hindi naidagdag ay ibinabalik sa dati (undoAdd), kaya tinatandaan muna ang huling id at ang active na row ng page.

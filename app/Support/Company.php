@@ -763,6 +763,51 @@ final class Company
         return self::default();
     }
 
+    /**
+     * Spec 378: true when two or more companies are active on this server. False with APP_COMPANY_ROWS off (no row read)
+     * or with only the default company active: then the spec 378 code paths are today's, unchanged.
+     */
+    public static function several(): bool
+    {
+        return config('company.rows') && count(self::active()) >= 2;
+    }
+
+    /**
+     * Spec 378: the active company whose address (url()) has the request's host, with or without `www.`; null when none,
+     * or with one company. Only for the signed Forbeast calls (GatewaySiteController, SiteReadGuard), to choose whose site
+     * secret is checked: the host grants nothing, the signature must still match that company's own secret.
+     */
+    public static function ofRequestHost(\Illuminate\Http\Request $request): ?string
+    {
+        if (!self::several()) return null;
+        $host = mb_strtolower(trim((string) $request->getHost()));
+        if (str_starts_with($host, 'www.')) $host = substr($host, 4);
+        if ($host === '') return null;
+        foreach (self::active() as $co) if (self::bareHost(self::url($co)) === $host) return $co;
+
+        return null;
+    }
+
+    /**
+     * Spec 378: the address the callbacks of $co's pages go to (the gateway events webhook, the Botcake chat block): APP_URL
+     * for the server's default company, exactly as before; else the company's `url` row, APP_URL when it has none.
+     */
+    public static function siteUrl(?string $co = null): string
+    {
+        $co = self::several() ? ($co ?? self::current()) : self::default();
+        $url = $co === self::default() ? '' : self::field('url', $co);
+
+        return rtrim($url !== '' ? $url : (string) config('app.url'), '/');
+    }
+
+    /** Spec 378: siteUrl() of $page's company. A page with no company (D9) or no page: the current company. */
+    public static function siteUrlOf(?string $page): string
+    {
+        if (!self::several()) return self::siteUrl();
+
+        return self::siteUrl(($page === null ? null : self::ofPage($page)) ?? self::current());
+    }
+
     /** The reserved "all pages" settings page of $co: `_all` for the default company, else `_all@<co>`. */
     public static function allPage(?string $co = null): string
     {

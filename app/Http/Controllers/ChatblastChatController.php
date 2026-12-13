@@ -145,7 +145,7 @@ class ChatblastChatController extends Controller
         foreach ($this->guard->counts() as $reason => $n) $refused[BotcakeChatGuard::REASONS[$reason]] = $n;
 
         return [
-            'url'     => rtrim((string) config('app.url'), '/') . '/api/botcake/chat',
+            'url'     => Company::siteUrl() . '/api/botcake/chat', // spec 378: the signed-in company's address
             'body'    => json_encode(BotcakeChatBlock::BODY, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'pages'   => $pages,
             'refused' => $refused,

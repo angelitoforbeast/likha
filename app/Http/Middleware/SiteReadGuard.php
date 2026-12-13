@@ -26,6 +26,10 @@ use Throwable;
  * Nothing is written before the signature passes except the two rate-limit counters: the actors row is read without a
  * cache, and the nonce is stored only after the signature. Every 401 is the same answer, so a caller can't learn which
  * check failed. The body is judged by its headers only; this code never reads it.
+ *
+ * Spec 378: with two or more active companies the signature is checked with the secrets of the company whose address is
+ * the request host, else with those of every active company (exactly one must match). The read is that company's: the
+ * 368d B7 rules (companyOf) run with it as the site, and a read that resolves to any other company is 404 `company`.
  */
 class SiteReadGuard
 {
@@ -72,7 +76,9 @@ class SiteReadGuard
             // 5 and 6. Headers, time, signature.
             $signed = $this->signed($request, $route);
             if ($signed === null) return $this->refuse('refused', $route, $ipHits <= self::LOG_REFUSALS_PER_IP);
-            [$gateway, $k, $actor, $nonce, $params] = $signed;
+            [$gateway, $k, $actor, $nonce, $params, $signer] = $signed;
+            // Spec 378: with two or more companies the read is the signing company's: its site in the nonce key below.
+            if ($signer !== null) $site = $signer;
 
             // 7. One-time nonce, in the cache shared by the site's web servers. A cache failure reads nothing.
             if (!Cache::add('site-read:nonce:v1:' . $site . ':' . $gateway . ':' . $nonce, 1, self::NONCE_SECONDS)) {
@@ -106,6 +112,8 @@ class SiteReadGuard
         // 404 `company`. With one company on the server (single()) and no `company` parameter nothing changes: the read
         // runs as the server's own company, as before.
         [$co, $params] = self::companyOf($site, $params);
+        // Spec 378: one company's signature never reads another company's data.
+        if ($signer !== null && $co !== $signer) $co = null;
         if ($co === null) return $this->refuse('company', $route, $ipHits <= self::LOG_REFUSALS_PER_IP, $pageCount);
         $one = Company::single();
         if (!$one) $site = $co;
@@ -177,17 +185,31 @@ class SiteReadGuard
         if ($canonical === null) return null;
 
         $text = SiteReadSigning::text('GET', $path, $canonical[0], $ts, $nonce, $actor, hash('sha256', ''));
+        // Spec 378: two or more companies: the secrets of the company whose address is the request host, else of every
+        // active company. One company: [null] = today's secrets, read as the current company.
+        $cos = Company::several() ? (($host = Company::ofRequestHost($request)) !== null ? [$host] : Company::active()) : [null];
         $matches = [];
-        // Every linked gateway is tried (no early exit); exactly one must match, and it names the gateway.
-        foreach (Gateways::ALL as $gateway) {
-            $root = ForbeastSite::secret($gateway);
-            if ($root === '') continue;
-            $k = SiteReadSigning::key($root);
-            if (hash_equals(SiteReadSigning::sign($k, $text), $m[1])) $matches[] = [$gateway, $k];
+        // Every linked gateway is tried (no early exit); exactly one must match, and it names the gateway (and the company).
+        foreach ($cos as $co) {
+            $roots = $co === null ? self::roots() : Company::as($co, fn () => self::roots());
+            foreach ($roots as $gateway => $root) {
+                if ($root === '') continue;
+                $k = SiteReadSigning::key($root);
+                if (hash_equals(SiteReadSigning::sign($k, $text), $m[1])) $matches[] = [$gateway, $k, $co];
+            }
         }
         if (count($matches) !== 1) return null;
 
-        return [$matches[0][0], $matches[0][1], $actor, $nonce, $canonical[1]];
+        return [$matches[0][0], $matches[0][1], $actor, $nonce, $canonical[1], $matches[0][2]];
+    }
+
+    /** @return array<string, string> gateway => site secret of the current company ('' = not linked) */
+    private static function roots(): array
+    {
+        $out = [];
+        foreach (Gateways::ALL as $gateway) $out[$gateway] = ForbeastSite::secret($gateway);
+
+        return $out;
     }
 
     /** $pages: how many Pages the request asked for (spec 360), given only once its parameters are signed. */

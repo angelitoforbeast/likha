@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BotcakeChat;
 use App\Services\Chatbot\ForbeastSite;
 use App\Services\Chatbot\Gateways;
 use App\Services\Chatbot\PageTransfers;
+use App\Support\Company;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -17,6 +19,11 @@ use Illuminate\Http\Request;
  * Dalawang gateway: sinusuri ng site secret ng bawat naka-link na gateway (FORBEAST_SITE_SECRET, INCEPXIONBOT_SITE_SECRET),
  * at ang adopt ay isinusulat ang token sa gateway na tumawag. Spec 354: ang adopt na mode "token" ay bagong token lang ng
  * page na nandito na (ang hiningi ng CEO sa "Get a new token from incepxionbot"); ang page na wala dito ay 404.
+ *
+ * Spec 378: with two or more active companies the secrets checked are those of the company whose address is the request
+ * host, else those of every active company (all compared, exactly one company must match). The call then runs as that
+ * company, and a Meta page id this server knows must be one of its pages (else 404 unknown_page). With one company the
+ * check is today's, unchanged.
  */
 class GatewaySiteController extends Controller
 {
@@ -27,13 +34,34 @@ class GatewaySiteController extends Controller
     /** Ang gateway na pumirma sa request (ang site secret nito ang tumugma). */
     private string $gateway = Gateways::FORBEAST;
 
+    /** Spec 378: the company whose site secret matched; null with one company on the server (today's path). */
+    private ?string $company = null;
+
+    /** The raw body, read once by the signature check. */
+    private string $raw = '';
+
     public function __construct(private PageTransfers $transfers)
     {
     }
 
+    /**
+     * Every action is checked first (refused()); with two or more companies it then runs as the company that signed
+     * (spec 378). Laravel's ControllerDispatcher calls this instead of the action.
+     */
+    public function callAction(string $method, array $parameters): mixed
+    {
+        $request = app('request');
+        $raw = null;
+        if ($refused = $this->refused($request, (string) $request->route('metaPageId'), $raw)) return $refused;
+        $this->raw = (string) $raw;
+        $run = fn () => $this->{$method}(...array_values($parameters));
+
+        return $this->company === null ? $run() : Company::runAs($this->company, $run);
+    }
+
     public function adopt(Request $request, string $metaPageId): JsonResponse
     {
-        if ($refused = $this->refused($request, $metaPageId, $raw)) return $refused;
+        $raw = $this->raw;
         $data = json_decode($raw, true);
         $name = is_array($data) && is_string($data['name'] ?? null) ? ForbeastSite::squash($data['name']) : '';
         $token = is_array($data) && is_string($data['token'] ?? null) ? trim($data['token']) : '';
@@ -51,7 +79,6 @@ class GatewaySiteController extends Controller
 
     public function export(Request $request, string $metaPageId): JsonResponse
     {
-        if ($refused = $this->refused($request, $metaPageId, $raw)) return $refused;
         $page = $this->transfers->page($metaPageId);
         if ($page === null) return self::json(PageTransfers::error(404, 'unknown_page', 'This page is not on this site.'));
         $part = (string) $request->query('part');
@@ -70,7 +97,7 @@ class GatewaySiteController extends Controller
 
     public function import(Request $request, string $metaPageId): JsonResponse
     {
-        if ($refused = $this->refused($request, $metaPageId, $raw)) return $refused;
+        $raw = $this->raw;
         $part = (string) $request->query('part');
         $data = json_decode($raw, true);
         $items = is_array($data) ? ($data['items'] ?? null) : null;
@@ -84,7 +111,7 @@ class GatewaySiteController extends Controller
 
     public function hold(Request $request, string $metaPageId): JsonResponse
     {
-        if ($refused = $this->refused($request, $metaPageId, $raw)) return $refused;
+        $raw = $this->raw;
         $page = $this->transfers->page($metaPageId);
         if ($page === null) return self::json(PageTransfers::error(404, 'unknown_page', 'This page is not on this site.'));
         $data = json_decode($raw, true);
@@ -102,7 +129,7 @@ class GatewaySiteController extends Controller
 
     public function release(Request $request, string $metaPageId): JsonResponse
     {
-        if ($refused = $this->refused($request, $metaPageId, $raw)) return $refused;
+        $raw = $this->raw;
         $page = $this->transfers->page($metaPageId);
         if ($page === null) return self::json(PageTransfers::error(404, 'unknown_page', 'This page is not on this site.'));
         $data = json_decode($raw, true);
@@ -114,17 +141,22 @@ class GatewaySiteController extends Controller
 
     public function activate(Request $request, string $metaPageId): JsonResponse
     {
-        if ($refused = $this->refused($request, $metaPageId, $raw)) return $refused;
-
         return self::json($this->transfers->activate((int) $metaPageId, $this->transfer($request)));
     }
 
     /** Ang sagot kapag hindi tatanggapin ang request (hindi naka-link, malaki, maling page id o pirma), o null. */
     private function refused(Request $request, string $metaPageId, ?string &$raw): ?JsonResponse
     {
+        $this->company = null;
+        // Spec 378: two or more companies: the secrets of the company whose address is the request host, else of every
+        // active company. One company: [null] = today's secrets, read as the current company.
+        $several = Company::several();
+        $cos = $several ? (($host = Company::ofRequestHost($request)) !== null ? [$host] : Company::active()) : [null];
+        $bySecret = [];
+        foreach ($cos as $co) $bySecret[(string) $co] = $co === null ? self::secrets() : Company::as($co, fn () => self::secrets());
         // Ang site secret ng bawat naka-link na gateway (forbeast muna): ang tumugma ang tumawag.
-        $secrets = array_filter(array_combine(Gateways::ALL, array_map(fn ($g) => ForbeastSite::secret($g), Gateways::ALL)), fn ($s) => $s !== '');
-        if ($secrets === []) return self::json(PageTransfers::error(503, 'not_linked', 'This site is not linked to Forbeast.'));
+        $secrets = $bySecret[''] ?? [];
+        if (array_filter($bySecret) === []) return self::json(PageTransfers::error(503, 'not_linked', 'This site is not linked to Forbeast.'));
         if ((int) $request->server('CONTENT_LENGTH') > self::MAX_BODY || strlen($raw = (string) $request->getContent()) > self::MAX_BODY) {
             return self::json(PageTransfers::error(413, 'too_large', 'The request body is too large.'));
         }
@@ -134,15 +166,44 @@ class GatewaySiteController extends Controller
         $body = $request->isMethod('GET') ? '' : $raw;
         $by = null;
         if ($given !== '' && preg_match('/^\d{1,12}$/', $ts) && abs(time() - (int) $ts) <= self::MAX_SKEW) {
-            foreach ($secrets as $g => $secret) {
-                if (hash_equals(hash_hmac('sha256', $ts . '.' . $body, $secret), $given)) { $by = $g; break; }
+            if (!$several) {
+                foreach ($secrets as $g => $secret) {
+                    if (hash_equals(hash_hmac('sha256', $ts . '.' . $body, $secret), $given)) { $by = $g; break; }
+                }
+            } else {
+                // Spec 378: every secret is compared (no early exit); exactly one company must match.
+                $hits = [];
+                foreach ($bySecret as $co => $list) {
+                    foreach ($list as $g => $secret) {
+                        if (hash_equals(hash_hmac('sha256', $ts . '.' . $body, $secret), $given)) $hits[$co] ??= $g;
+                    }
+                }
+                if (count($hits) === 1) {
+                    $this->company = (string) array_key_first($hits);
+                    $by = $hits[$this->company];
+                }
             }
         }
         if ($by === null) return self::json(PageTransfers::error(401, 'bad_signature', 'The signature does not match.'));
         $this->gateway = $by;
         if (!preg_match('/^\d{1,20}$/', $metaPageId)) return self::json(PageTransfers::error(404, 'unknown_page', 'This page is not on this site.'));
+        // Spec 378: one company's secret never reaches another company's page (nor a page of no company, D9).
+        if ($this->company !== null) {
+            $page = BotcakeChat::pageMap()[$metaPageId] ?? null;
+            if ($page !== null && Company::ofPage($page) !== $this->company) {
+                $this->company = null;
+
+                return self::json(PageTransfers::error(404, 'unknown_page', 'This page is not on this site.'));
+            }
+        }
 
         return null;
+    }
+
+    /** @return array<string, string> gateway => site secret of each linked gateway of the current company (forbeast first) */
+    private static function secrets(): array
+    {
+        return array_filter(array_combine(Gateways::ALL, array_map(fn ($g) => ForbeastSite::secret($g), Gateways::ALL)), fn ($s) => $s !== '');
     }
 
     /** Ang id ng paglipat (X-Gateway-Transfer), para sa history; "?" kapag wala o kakaiba. */

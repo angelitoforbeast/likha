@@ -46,7 +46,7 @@ class BotcakeChatBlock
         $key = $plan === 'keep' ? $old : Str::random(48);
         $client = $this->client($token, $setup); // bago kada page: sariling rate at retry
 
-        $r = $client->call('POST', '/pages/' . rawurlencode($pageId) . '/default_reply/content', ['name' => 'Default reply', 'blocks' => [$this->block($key)]], $token);
+        $r = $client->call('POST', '/pages/' . rawurlencode($pageId) . '/default_reply/content', ['name' => 'Default reply', 'blocks' => [$this->block($key, $page)]], $token);
         if (!$this->ok($r)) return ['ok' => false, 'key' => $plan, 'step' => 'write', 'error' => $this->error('write the block', $r)];
         if ($key !== $old) $this->settings->set($page, 'botcake', 'chat.key', $key, true, null, true);
 
@@ -75,8 +75,8 @@ class BotcakeChatBlock
         return ['ok' => true, 'error' => null];
     }
 
-    /** Ang block na gumagana sa Botcake: kailangan ang body_preview at ang tatlong row na palaman, kung hindi ay walang body. */
-    public function block(string $key): array
+    /** Ang block na gumagana sa Botcake: kailangan ang body_preview at ang tatlong row na palaman, kung hindi ay walang body. Spec 378: ang URL ay sa address ng company ng $page. */
+    public function block(string $key, ?string $page = null): array
     {
         $pad = ['key' => '', 'value' => ''];
 
@@ -84,7 +84,7 @@ class BotcakeChatBlock
             'key' => 'chat_to_site', 'title' => 'Chat to site', 'message_tag' => 'OTHER', 'next_step' => true, 'gotos' => [],
             'cards' => [[
                 'plugin_id' => 'json_api',
-                'config' => ['method' => 'post', 'url' => rtrim((string) config('app.url'), '/') . '/api/botcake/chat'],
+                'config' => ['method' => 'post', 'url' => \App\Support\Company::siteUrlOf($page) . '/api/botcake/chat'],
                 'headers' => [['key' => 'X-Chat-Key', 'value' => $key], $pad, $pad],
                 'params' => [$pad, $pad, $pad],
                 'body' => json_encode(self::BODY, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),

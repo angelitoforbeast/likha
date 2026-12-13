@@ -84,7 +84,7 @@ class ForbeastPageSetup
 
         $secret = Str::random(64);
         $hook = $this->call(fn () => $this->http($token)->put($base . '/webhook',
-            ['url' => Gateways::eventsUrl($this->gateway), 'secret' => $secret]));
+            ['url' => Gateways::eventsUrl($this->gateway, $page), 'secret' => $secret]));
         if ($hook === null || !$hook->successful()) return $this->result($page, 'error', $name, 'Webhook not set: ' . $this->why($hook), [], $userId);
 
         // Pagkatapos lang ng 2xx: ang hindi natanggap na secret ay hindi ginagamit sa pagsuri ng event.
@@ -132,7 +132,7 @@ class ForbeastPageSetup
         }
         // Nabasa ang page (kahit nasa ibang site ang webhook): ang pangalan nito sa Facebook, kapag ito ring page ID.
         app(FacebookName::class)->fromProbe($page, $pageId, $p, $this->gateway);
-        $ours = Gateways::eventsUrl($this->gateway);
+        $ours = Gateways::eventsUrl($this->gateway, $page);
         if ($p['status'] === 'ok' && rtrim((string) $p['webhook'], '/') !== $ours) {
             $p = ['status' => 'error', 'error' => $p['webhook'] === null ? 'Webhook not set' : 'Webhook points to ' . (parse_url($p['webhook'], PHP_URL_HOST) ?: 'another site')] + $p;
         }
