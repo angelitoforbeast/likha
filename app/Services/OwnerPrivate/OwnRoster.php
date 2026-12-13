@@ -101,7 +101,7 @@ final class OwnRoster
     /**
      * The streak start of every anchor page (page_key => [anchor item key, anchor price as int or null]):
      * resolveAnchorStreakStart()'s rule ($endDate's primary must be the anchor; a day with no row is passed over; another
-     * item, or a price more than 1 off, ends the streak; at most $maxDaysBack days). All pages walk together, back from
+     * item, or another rounded price (spec 376b; was more than 1 off), ends the streak; at most $maxDaysBack days). All pages walk together, back from
      * $endDate in 31-day chunks, each chunk read once and only while a page still walks. The days outside what is kept are
      * computed while $budget seconds last (null: all, for the callers that wait for one answer).
      *
@@ -153,7 +153,7 @@ final class OwnRoster
                     if ($r === null) continue;
                     [$key, $codInt] = $anchors[$pk];
                     $match = (string) $r->primary_item_key === (string) $key
-                        && ($codInt === null || $r->primary_mode_cod === null || abs((int) round((float) $r->primary_mode_cod) - $codInt) <= 1);
+                        && ($codInt === null || $r->primary_mode_cod === null || (int) round((float) $r->primary_mode_cod) === $codInt); // spec 376b: exact rounded price
                     if ($match) $starts[$pk] = $d;
                     else unset($walking[$pk]);
                 }

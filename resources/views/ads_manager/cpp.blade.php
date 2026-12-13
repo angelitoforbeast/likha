@@ -351,7 +351,8 @@
       const inLines = lines.some(l => l.items.some(i => { const k = cppDrKey(i); return k === r.key || k === cppDrKey(r.item); }));
       const since = r.plus ? `${fmtShort(r.since)} or earlier` : fmtShort(r.since);
       const span = `${r.text} day${r.days === 1 && !r.plus ? '' : 's'}${r.anchor !== srvEnd ? `, up to ${fmtShort(r.anchor)}` : ''}`;
-      const title = inLines ? `${r.item} · main item since ${since} (${span})` : `main item by orders: ${r.item} (not in Item Names) · since ${since} (${span})`;
+      const at = r.price != null ? ` at ₱${r.price}` : '';   // spec 376b: the streak is per price
+      const title = inLines ? `${r.item}${at} · main item since ${since} (${span})` : `main item by orders: ${r.item}${at} (not in Item Names) · since ${since} (${span})`;
       return {text: r.text, sort: String(r.days), title};
     }
     // The cell as HTML; without a page (ad group and TOTAL rows) it is blank.
@@ -751,7 +752,7 @@
                 <th class="border px-2 py-1">TCPR</th>
                 <th class="border px-2 py-1 text-left">Item Names</th>
                 <th class="border px-2 py-1 text-right">Item Price</th>
-                <th class="border px-2 py-1 text-right" data-days-running title="Consecutive days, up to the End date, that the page's main item has been its main item">Days running</th>
+                <th class="border px-2 py-1 text-right" data-days-running title="Consecutive days, up to the End date, that the page's main item has been its main item at the same price">Days running</th>
               </tr>
             </thead>
             <tbody>

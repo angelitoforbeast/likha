@@ -132,7 +132,9 @@ class RtsProjection
      * p(edad) ay natutunan mula sa alam noon (learnTable). Walang $asOf = ngayon, kasalukuyang status at naka-save na rate.
      *
      * $price: null = lahat ng presyo; 'latest' = ang mga order lang sa pinakabagong presyo ng page+item (latestPrice(),
-     * hanggang $to); [itemKey => presyo] = ang presyong iyon lang para sa mga key na nakalista, lahat para sa iba. Kapag
+     * hanggang $to); 'latest_complete' (spec 376, /owner/rts-check) = gaya ng 'latest' pero ang presyo ay mula sa
+     * pinakabagong BUONG araw: hindi binibilang ang araw ng $now (bahagya pa), maliban kung iyon lang ang araw ng key;
+     * [itemKey => presyo] = ang presyong iyon lang para sa mga key na nakalista, lahat para sa iba. Kapag
      * sinala, kasama ang mga order na buong multiple ng presyo (2×, 3× = ilang piraso), at may "price" (buong piso, o
      * null) ang row.
      */
@@ -214,8 +216,8 @@ class RtsProjection
                 $rows[$key] = $labels[$key] + self::sumCounts($byPrice);
                 continue;
             }
-            $pick = $price === 'latest'
-                ? (isset($daily[$key]) ? self::latestPrice($daily[$key], $lastAt[$key]) : null)
+            $pick = ($price === 'latest' || $price === 'latest_complete')
+                ? (isset($daily[$key]) ? self::latestPrice($price === 'latest_complete' ? self::completeDays($daily[$key], $now) : $daily[$key], $lastAt[$key]) : null)
                 : (array_key_exists($key, $price) ? $price[$key] : false);
             if ($pick === false) {
                 // Walang naitalang presyo para sa key na ito (hal. day row bago nagkaroon ng presyo): lahat, gaya noon.
@@ -237,12 +239,14 @@ class RtsProjection
             $r['actual_rts'] = $r['resolved_old'] > 0 ? round($r['returned_old'] / $r['resolved_old'] * 100, 2) : null;
             $r['error_pts'] = $r['projected_rts'] !== null
                 ? self::expectedError($r['in_transit'] > 0 ? $r['transit_age_sum'] / $r['in_transit'] : self::MAX_AGE, $r['projected_rts'], $m) : null;
-            $r['set_rts'] = $set[$key] ?? null;
+            // Spec 376: Set RTS only from the setting at this row's exact price; a row without one price has none.
+            $r['set_rts'] = isset($r['price']) ? ($set[$key][$r['price']] ?? null) : null;
             $r['gap'] = ($r['set_rts'] !== null && $r['projected_rts'] !== null) ? round($r['set_rts'] - $r['projected_rts'], 2) : null;
             $r['gap_abs'] = $r['gap'] !== null ? abs($r['gap']) : null;
             $r['gap_ratio'] = self::gapRatio($r['gap_abs'], $r['error_pts'], $m);
-            $r['set_by'] = $by[$key]['by'] ?? null;
-            $r['set_at'] = $by[$key]['at'] ?? null;
+            // The log has no price: the last RTS change of the page+item, shown only when there is a Set RTS (known limit).
+            $r['set_by'] = $r['set_rts'] !== null ? ($by[$key]['by'] ?? null) : null;
+            $r['set_at'] = $r['set_rts'] !== null ? ($by[$key]['at'] ?? null) : null;
             unset($r['transit_age_sum'], $r['resolved_old'], $r['returned_old'], $r['transit_rts'], $r['no_rate']);
         }
         unset($r);
@@ -375,6 +379,17 @@ class RtsProjection
         return (int) $cands[0];
     }
 
+    /**
+     * Spec 376: the days of $daily before $now's day (today is still partial: a morning of 2-piece orders must not
+     * decide the price). Only today's orders: today, as there is no earlier day to read.
+     */
+    private static function completeDays(array $daily, Carbon $now): array
+    {
+        $done = array_filter($daily, fn ($day) => (string) $day < $now->toDateString(), ARRAY_FILTER_USE_KEY);
+
+        return $done ?: $daily;
+    }
+
     /** Bilang ng mga order sa presyong iyon at sa mga buong multiple nito (2×, 3×: ilang piraso sa isang order). */
     private static function atPrice(array $byPrice, int $p): array
     {
@@ -476,18 +491,22 @@ class RtsProjection
         return $this->stateAt($this->logs($o->status_logs), $at->toDateTimeString());
     }
 
-    /** Set RTS% bawat page+item noong $date (pinakabagong effective_date na ≤ $date, may RTS). */
+    /**
+     * Set RTS% bawat page+item at presyo noong $date: [key][mode_cod_int] => RTS (pinakabagong effective_date na ≤ $date,
+     * may RTS). Spec 376: a price is its own offer, so only the setting at the exact price counts.
+     */
     private function setRts(string $date): array
     {
         if (!Schema::hasTable('page_item_settings')) return [];
         $aliases = new ItemAliasResolver();
         $out = [];
         $q = \App\Models\PageItemSetting::table()->whereNotNull('rts_pct') // spec 368b, 368l (i): the company's own rows
+            ->whereNotNull('mode_cod_int')
             ->where('effective_date', '<=', $date)
             ->orderByDesc('effective_date')->orderByDesc('id')
-            ->select('page_name', 'item_name', 'rts_pct');
+            ->select('page_name', 'item_name', 'rts_pct', 'mode_cod_int');
         foreach ($q->cursor() as $s) {
-            $out[self::itemKey((string) $s->page_name, (string) $s->item_name, $aliases)] ??= (float) $s->rts_pct;
+            $out[self::itemKey((string) $s->page_name, (string) $s->item_name, $aliases)][(int) $s->mode_cod_int] ??= (float) $s->rts_pct;
         }
 
         return $out;

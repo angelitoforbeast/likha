@@ -639,7 +639,7 @@
                     []
                 ],
                 [
-                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    "select \"page_name\", \"item_name\", \"rts_pct\", \"mode_cod_int\" from \"page_item_settings\" where \"rts_pct\" is not null and \"mode_cod_int\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
                     [
                         "2026-12-02"
                     ]
@@ -942,14 +942,14 @@
                     ]
                 ],
                 [
-                    "select \"page_name\", \"item_name\", \"promo\", \"effective_date\" from \"page_item_settings\" where \"effective_date\" <= ? and LOWER(TRIM(page_name)) IN (?) order by \"effective_date\" asc, \"id\" asc",
+                    "select \"page_name\", \"item_name\", \"promo\", \"effective_date\", \"mode_cod_int\" from \"page_item_settings\" where \"effective_date\" <= ? and LOWER(TRIM(page_name)) IN (?) order by \"effective_date\" asc, \"id\" asc",
                     [
                         "2026-12-01",
                         "shop l"
                     ]
                 ],
                 [
-                    "select \"ts_date\", \"page_key\", \"primary_item\" from \"daily_page_primary_item\" where \"page_key\" in (?) and \"ts_date\" between ? and ? order by \"ts_date\" desc",
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"page_key\" in (?) and \"ts_date\" between ? and ? order by \"ts_date\" desc",
                     [
                         "shop l",
                         "2026-11-17",
@@ -1045,7 +1045,7 @@
                     ]
                 ],
                 [
-                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
                     [
                         "2026-08-03",
                         "2026-12-01"
@@ -1713,7 +1713,7 @@
                     []
                 ],
                 [
-                    "select \"page_name\", \"item_name\", \"rts_pct\" from \"page_item_settings\" where \"rts_pct\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
+                    "select \"page_name\", \"item_name\", \"rts_pct\", \"mode_cod_int\" from \"page_item_settings\" where \"rts_pct\" is not null and \"mode_cod_int\" is not null and \"effective_date\" <= ? order by \"effective_date\" desc, \"id\" desc",
                     [
                         "2026-12-02"
                     ]
@@ -2007,14 +2007,14 @@
                     ]
                 ],
                 [
-                    "select \"page_name\", \"item_name\", \"promo\", \"effective_date\" from \"page_item_settings\" where \"effective_date\" <= ? and LOWER(TRIM(page_name)) IN (?) order by \"effective_date\" asc, \"id\" asc",
+                    "select \"page_name\", \"item_name\", \"promo\", \"effective_date\", \"mode_cod_int\" from \"page_item_settings\" where \"effective_date\" <= ? and LOWER(TRIM(page_name)) IN (?) order by \"effective_date\" asc, \"id\" asc",
                     [
                         "2026-12-01",
                         "shop l"
                     ]
                 ],
                 [
-                    "select \"ts_date\", \"page_key\", \"primary_item\" from \"daily_page_primary_item\" where \"page_key\" in (?) and \"ts_date\" between ? and ? order by \"ts_date\" desc",
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"page_key\" in (?) and \"ts_date\" between ? and ? order by \"ts_date\" desc",
                     [
                         "shop l",
                         "2026-11-17",
@@ -2110,7 +2110,7 @@
                     ]
                 ],
                 [
-                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_item_key\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
+                    "select \"ts_date\", \"page_key\", \"primary_item\", \"primary_item_key\", \"primary_mode_cod\" from \"daily_page_primary_item\" where \"ts_date\" between ? and ?",
                     [
                         "2026-08-03",
                         "2026-12-01"

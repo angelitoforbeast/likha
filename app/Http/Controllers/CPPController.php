@@ -135,7 +135,8 @@ class CPPController extends Controller
      * page_key is LOWER(TRIM(page_label)); the CPP rows are keyed with all whitespace removed, so a page name is matched to
      * its exact page_key first, then to the page_key that is the same without whitespace.
      * @param list<string> $pageNames the matrix's page names
-     * @return array<string, array{days: int, plus: bool, text: string, item: string, key: string, since: string, anchor: string}>
+     * Spec 376b: the main item at the same rounded price (primary_mode_cod); a price change restarts the streak.
+     * @return array<string, array{days: int, plus: bool, text: string, item: string, key: string, since: string, anchor: string, price: ?int}>
      *         only the pages with a row in the window
      */
     private function daysRunning(array $pageNames, string $end): array
@@ -153,7 +154,7 @@ class CPPController extends Controller
         for ($i = 0, $d = $endDay->copy(); $i <= self::DAYS_RUNNING_WINDOW; $i++, $d->subDay()) $days[] = $d->format('Y-m-d');
         $at = array_flip($days);
 
-        // page_key => date => [primary_item, primary_item_key]
+        // page_key => date => [primary_item, primary_item_key, rounded primary_mode_cod or null]
         $byPage = [];
         $bare = fn ($s) => mb_strtolower(preg_replace('/\s+/u', '', (string) $s));
         $roster = \App\Services\OwnerPrivate\OwnRoster::forViewer();
@@ -161,9 +162,9 @@ class CPPController extends Controller
         if ($roster === null) {
             $rows = DB::table('daily_page_primary_item')
                 ->whereBetween('ts_date', [end($days), $end])
-                ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key'])
+                ->select(['ts_date', 'page_key', 'primary_item', 'primary_item_key', 'primary_mode_cod'])
                 ->get();
-            foreach ($rows as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = [(string) $r->primary_item, (string) $r->primary_item_key];
+            foreach ($rows as $r) $byPage[(string) $r->page_key][substr((string) $r->ts_date, 0, 10)] = self::dayEntry($r);
         } else {
             [$byPage, $gap] = $this->ownDaysRunningRows($roster, $days, $at, $pageNames, $bare);
             if ($gap !== null) {
@@ -193,10 +194,11 @@ class CPPController extends Controller
             $mine = $byPage[$key];
             $i = $at[max(array_keys($mine))] ?? null;
             if ($i === null) continue;
-            [$item, $itemKey] = $mine[$days[$i]];
+            [$item, $itemKey, $price] = $mine[$days[$i]];
             $anchor = $days[$i];
             $n = 0;
-            for ($j = $i; $j <= self::DAYS_RUNNING_WINDOW && isset($mine[$days[$j]]) && $mine[$days[$j]][1] === $itemKey; $j++) $n++;
+            // Spec 376b: a price is its own offer, so the streak needs the same item AND the same rounded price.
+            for ($j = $i; $j <= self::DAYS_RUNNING_WINDOW && isset($mine[$days[$j]]) && $mine[$days[$j]][1] === $itemKey && $mine[$days[$j]][2] === $price; $j++) $n++;
             $since = $days[$i + $n - 1];
             if ($gap !== null && $i + $n === $at[$gap]) {
                 // The streak reaches the first day not computed: the days counted so far, still computing.
@@ -206,7 +208,7 @@ class CPPController extends Controller
             $plus = $i + $n - 1 === self::DAYS_RUNNING_WINDOW;
             $out[(string) $name] = [
                 'days' => $n, 'plus' => $plus, 'text' => $plus ? min($n, self::DAYS_RUNNING_WINDOW) . '+' : (string) $n,
-                'item' => $item, 'key' => $itemKey, 'since' => $since, 'anchor' => $anchor,
+                'item' => $item, 'key' => $itemKey, 'since' => $since, 'anchor' => $anchor, 'price' => $price,
             ];
         }
 
@@ -219,8 +221,15 @@ class CPPController extends Controller
         return ['days' => $days, 'plus' => false, 'text' => 'computing', 'item' => $item, 'key' => $key, 'since' => $since, 'anchor' => $anchor, 'computing' => true];
     }
 
+    /** Spec 376b: a day of daysRunning(): [primary_item, primary_item_key, rounded primary_mode_cod or null]. */
+    private static function dayEntry(object $r): array
+    {
+        return [(string) $r->primary_item, (string) $r->primary_item_key,
+            $r->primary_mode_cod !== null ? (int) round((float) $r->primary_mode_cod) : null];
+    }
+
     /**
-     * Spec 368l (ii): daysRunning()'s rows (page_key => date => [primary_item, primary_item_key]) from the viewer's own
+     * Spec 368l (ii): daysRunning()'s rows (page_key => date => [primary_item, primary_item_key, rounded price]) from the viewer's own
      * roster, with two or more companies. Read back from End in 31-day chunks, and further back (at most the window) only
      * while a page of the table has no row yet or a streak reaches the first day read, so the answer is the one the whole
      * window gives.
@@ -231,7 +240,7 @@ class CPPController extends Controller
      *
      * @param list<string> $days the window's days, End first
      * @param array<string, int> $at day => its index in $days
-     * @return array{0: array<string, array<string, array{0: string, 1: string}>>, 1: ?string}
+     * @return array{0: array<string, array<string, array{0: string, 1: string, 2: ?int}>>, 1: ?string}
      */
     private function ownDaysRunningRows(\App\Services\OwnerPrivate\OwnRoster $roster, array $days, array $at, array $pageNames, \Closure $bare): array
     {
@@ -244,7 +253,7 @@ class CPPController extends Controller
             $missing = $roster->load(\App\Services\OwnerPrivate\SummaryDays::span($from, $to), max(0.0, $deadline - microtime(true)));
             $gap = $missing ? max($missing) : null;
             for ($d = $to; $d >= $from && ($gap === null || $d > $gap); $d = date('Y-m-d', strtotime($d . ' -1 day'))) {
-                foreach ($roster->days[$d] ?? [] as $r) $byPage[(string) $r->page_key][$d] = [(string) $r->primary_item, (string) $r->primary_item_key];
+                foreach ($roster->days[$d] ?? [] as $r) $byPage[(string) $r->page_key][$d] = self::dayEntry($r);
             }
             if ($gap !== null) return [$byPage, $gap];
             if ($from <= $first) break;
@@ -261,8 +270,9 @@ class CPPController extends Controller
                 foreach ($byPage as $mine) {
                     $i = $at[max(array_keys($mine))] ?? null;
                     if ($i === null) continue;
-                    $key = $mine[$days[$i]][1];
-                    for ($j = $i; isset($days[$j], $mine[$days[$j]]) && $mine[$days[$j]][1] === $key; $j++) {
+                    [, $key, $price] = $mine[$days[$i]];
+                    // Spec 376b: the same streak rule as daysRunning() (the item and the rounded price).
+                    for ($j = $i; isset($days[$j], $mine[$days[$j]]) && $mine[$days[$j]][1] === $key && $mine[$days[$j]][2] === $price; $j++) {
                         if ($days[$j] === $from) {
                             $more = true;
                             break 2;

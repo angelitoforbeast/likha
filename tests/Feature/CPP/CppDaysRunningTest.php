@@ -66,13 +66,13 @@ class CppDaysRunningTest extends ChatblastTestCase
     }
 
     /** One daily_page_primary_item row per day from $from to $to, as DailyPrimaryItemService writes them. */
-    private function main(string $label, string $item, string $from, string $to, bool $tie = false): void
+    private function main(string $label, string $item, string $from, string $to, bool $tie = false, ?float $price = null): void
     {
         for ($d = $from; $d <= $to; $d = self::day(-1, $d)) {
             DB::table('daily_page_primary_item')->insert([
                 'ts_date' => $d, 'page_label' => $label, 'page_key' => mb_strtolower(trim($label)),
                 'primary_item' => $item, 'primary_item_key' => str_replace([' ', '-', '_'], '', mb_strtolower(trim($item))),
-                'primary_orders' => 5, 'total_orders_all' => 8, 'is_tie' => $tie, 'created_at' => now(), 'updated_at' => now(),
+                'primary_orders' => 5, 'total_orders_all' => 8, 'is_tie' => $tie, 'primary_mode_cod' => $price, 'created_at' => now(), 'updated_at' => now(),
             ]);
         }
     }
@@ -97,7 +97,7 @@ class CppDaysRunningTest extends ChatblastTestCase
         $this->happy();
 
         $this->assertSame(['Sunny Page' => [
-            'days' => 8, 'plus' => false, 'text' => '8', 'item' => 'Item A', 'key' => 'itema', 'since' => '2026-12-01', 'anchor' => self::END,
+            'days' => 8, 'plus' => false, 'text' => '8', 'item' => 'Item A', 'key' => 'itema', 'since' => '2026-12-01', 'anchor' => self::END, 'price' => null,
         ]], $this->running());
     }
 
@@ -216,7 +216,7 @@ class CppDaysRunningTest extends ChatblastTestCase
 
         $this->assertCount(12, $run);
         $this->assertCount(1, $reads, 'one query for all pages');
-        $this->assertStringContainsString('select "ts_date", "page_key", "primary_item", "primary_item_key" from "daily_page_primary_item" where "ts_date" between ? and ?', $reads[0]['query']);
+        $this->assertStringContainsString('select "ts_date", "page_key", "primary_item", "primary_item_key", "primary_mode_cod" from "daily_page_primary_item" where "ts_date" between ? and ?', $reads[0]['query']);
         $this->assertSame([self::day(120), self::END], $reads[0]['bindings']);
     }
 
@@ -423,5 +423,40 @@ class CppDaysRunningTest extends ChatblastTestCase
         $this->assertSame(1, preg_match('~^\s*const daysRunning = (.*);$~m', $html, $line));
         $this->assertSame(0, preg_match('/[<>&]/', $line[1]), 'the data in the script has none of these');
         $this->assertSame($bad, json_decode($line[1], true)['Bad Page']['item']);
+    }
+
+    // ── DR4 (spec 376b): a price is its own offer, so a price change restarts the streak ─────────────────────────
+
+    public function test_DR4_a_price_change_restarts_the_streak_at_1(): void
+    {
+        $this->spend('Sunny Page');
+        $this->main('Sunny Page', 'Item A', '2026-12-01', '2026-12-05', false, 149);
+        $this->main('Sunny Page', 'Item A', '2026-12-06', self::END, false, 139.4);   // rounds to 139
+
+        $run = $this->running()['Sunny Page'];
+        $this->assertSame([3, '2026-12-06', 139], [$run['days'], $run['since'], $run['price']]);
+    }
+
+    public function test_DR4_the_same_rounded_price_keeps_the_streak(): void
+    {
+        $this->spend('Sunny Page');
+        $this->main('Sunny Page', 'Item A', '2026-12-01', '2026-12-05', false, 139.2);
+        $this->main('Sunny Page', 'Item A', '2026-12-06', self::END, false, 138.8);
+
+        $this->assertSame(8, $this->running()['Sunny Page']['days']);
+    }
+
+    public function test_DR4_the_title_and_the_header_name_the_price(): void
+    {
+        $this->spend('Sunny Page');
+        $this->main('Sunny Page', 'Item A', '2026-12-01', '2026-12-05', false, 149);
+        $this->main('Sunny Page', 'Item A', '2026-12-06', self::END, false, 139);
+        $this->sale('Sunny Page', 'Item A');
+
+        $out = $this->cells("out.head = p.table().querySelectorAll('th').find(th => th.textContent === 'Days running').getAttribute('title');");
+
+        $this->assertSame(['Sunny Page' => '3'], $out['text']);
+        $this->assertSame(['Sunny Page' => 'Item A at ₱139 · main item since Dec 6 (3 days)'], $out['title']);
+        $this->assertStringContainsString('at the same price', $out['head']);
     }
 }

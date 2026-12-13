@@ -513,7 +513,7 @@ class OwnerPrivateController extends Controller
      *
      * Tie/missing days (no row for that date) are skipped transparently —
      * they don't break the streak. Only an explicitly different primary
-     * OR a price change > ₱1 (rounded integer comparison) stops the walk.
+     * OR a change of the rounded price (spec 376b: exact) stops the walk.
      *
      * Pass $anchorCodInt = null to disable price-based anchor (legacy
      * item-only mode, for callers na walang COD info).
@@ -552,12 +552,12 @@ class OwnerPrivateController extends Controller
         }
 
         // Match helper — compares both item_key and (rounded) mode_cod.
-        // Price tolerance: same anchor if rounded ints differ by ≤ 1 peso.
+        // Same anchor only at the same rounded price (spec 376b; was ±1).
         // Skips price check when either side is null (no price data).
         $matchesAnchor = function (array $day) use ($anchorKey, $anchorCodInt): bool {
             if ($day['item_key'] !== $anchorKey) return false;
             if ($anchorCodInt === null || $day['cod_int'] === null) return true;
-            return abs($day['cod_int'] - $anchorCodInt) <= 1;
+            return $day['cod_int'] === $anchorCodInt;   // spec 376b: exact rounded price
         };
 
         $streakStart = $endDate;
@@ -2175,10 +2175,10 @@ class OwnerPrivateController extends Controller
                 if ($d > $loadEnd)    continue;                  // beyond effective main range (= partial_date kapag set & > end_date)
                 if ($slice['item_key'] !== $anchorKey) continue; // defensive: tie/different day
                 // Price-based anchor: also skip days where mode_cod differs from
-                // anchor's by > ₱1 (rounded). Matches resolveAnchorStreakStart logic.
+                // anchor's (rounded, spec 376b exact). Matches resolveAnchorStreakStart logic.
                 if ($anchorCodInt !== null && $slice['mode_cod'] !== null) {
                     $sliceCodInt = (int) round((float) $slice['mode_cod']);
-                    if (abs($sliceCodInt - $anchorCodInt) > 1) continue;
+                    if ($sliceCodInt !== $anchorCodInt) continue;   // spec 376b: exact rounded price
                 }
                 $stat = $statByKeyDate[$statKey][$d] ?? null;
                 // Orders = live count sa macro_output, kasabay ng proceed (same page, item, date),
@@ -2320,8 +2320,11 @@ class OwnerPrivateController extends Controller
             // tugma sa breakdown. Dating naka-orderBy('item_name') muna → napi-pick
             // ang alphabetically-first variant's latest, kaya nag-ka-iba ang
             // promo/RTS sa breakdown (at mali ang per-date back-fill resolution).
+            // Spec 376b: loaded up to $loadEnd (= partial_date when set and later than the end
+            // date), so a setting effective on the partial date reaches the partial-day 1D.
+            // The cell and the $hasRtsHist gate still read only what is effective by $date.
             $settingRows = \App\Models\PageItemSetting::table()
-                ->where('effective_date', '<=', $date)
+                ->where('effective_date', '<=', $loadEnd)
                 ->orderByDesc('effective_date')
                 ->orderByDesc('id')   // tiebreaker: latest insert wins when same date
                 ->get($cols);
@@ -2331,7 +2334,7 @@ class OwnerPrivateController extends Controller
                     ? (int) $s->mode_cod_int
                     : null;
                 // Per-(page||alias) list — kasama ang null-cod; price (cod) ay field,
-                // hindi key, para ma-resolve nang ±1 + fallback gaya ng breakdown.
+                // hindi key; resolved at the exact price (spec 376/376b).
                 $pairK = strtolower(trim((string)$s->page_name))
                        .'||'.$aliases->canonicalKey((string)$s->item_name);
                 $settingsByPair[$pairK][] = [
@@ -2365,24 +2368,22 @@ class OwnerPrivateController extends Controller
             }
         }
 
-        // ── Price-lenient RTS/promo resolvers (main view ↔ breakdown consistency) ──
-        // Strict exact-cod dati → nag-nu-null kapag bahagyang nag-drift ang cell price
-        // mula sa naka-save na cod. Ngayon: ±1 cod preference, else latest anuman ang
-        // price (+ back-fill earliest para sa profit) — tugma sa breakdown resolver.
+        // ── RTS/promo resolvers (main view ↔ breakdown consistency) ──
+        // Spec 376 / 376b: RTS and promo come ONLY from a setting at the EXACT price
+        // ($priceInt is rounded like mode_cod_int on save). No ±1, no any-price fallback:
+        // a new price is a new offer with no RTS or promo until one is set for it.
+        // As of $date (the end date) even though settings are loaded up to $loadEnd.
         //
-        // Display (as-of end date): piliin ang latest na may ±1 cod, else latest.
         // RTS at promo HIWALAY na nire-resolve (null-rts / empty-promo na rows ay
         // hindi nagsha-shadow sa totoong value).
-        $pickSettingLenient = function (string $pair, ?int $priceInt) use (&$settingsByPair): ?array {
+        $pickSettingLenient = function (string $pair, ?int $priceInt) use (&$settingsByPair, $date): ?array {
             $list = $settingsByPair[$pair] ?? null;   // DESC by eff (latest = una)
-            if (!$list) return null;
-            $pick = function (callable $ok) use ($list, $priceInt): ?array {
-                if ($priceInt !== null) {
-                    foreach ($list as $e) {
-                        if ($ok($e) && $e['cod'] !== null && abs($e['cod'] - $priceInt) <= 1) return $e;
-                    }
+            if (!$list || $priceInt === null) return null;
+            $pick = function (callable $ok) use ($list, $priceInt, $date): ?array {
+                foreach ($list as $e) {
+                    if (substr($e['effective_date'], 0, 10) > $date) continue;
+                    if ($e['cod'] === $priceInt && $ok($e)) return $e;
                 }
-                foreach ($list as $e) { if ($ok($e)) return $e; }
                 return null;
             };
             $rtsRow   = $pick(fn ($e) => $e['rts_pct'] !== null);
@@ -2397,24 +2398,23 @@ class OwnerPrivateController extends Controller
                 'promo'              => $promoRow['promo'] ?? '',
             ];
         };
-        // Per-date RTS (for profit calc) — price-aware (±1, else latest) + back-fill
-        // earliest kapag mas maaga ang araw sa unang setting. Mirror ng breakdown.
+        // Per-date RTS (for profit calc). Mirror ng breakdown.
+        // Spec 376: exact price only ($priceInt = that DAY's rounded price): the latest setting
+        // on or before the day at that price; before that price's first setting → back-fill
+        // from that price's earliest setting. Never another price's row: no setting at that
+        // price → val null, and profit treats the day as having no RTS.
         $resolveRtsAsOf = function (string $pair, ?int $priceInt, string $asOf) use (&$settingsByPair): array {
+            $none = ['val' => null, 'eff' => null, 'backfilled' => false];
+            if ($priceInt === null) return $none;
             $list = $settingsByPair[$pair] ?? [];
-            $rtsRows = array_values(array_filter($list, fn ($e) => $e['rts_pct'] !== null));   // DESC by eff
-            if (empty($rtsRows)) return ['val' => null, 'eff' => null, 'backfilled' => false];
-            $cands = array_values(array_filter($rtsRows, fn ($e) => substr($e['effective_date'], 0, 10) <= $asOf));
-            if (!empty($cands)) {
-                if ($priceInt !== null) {
-                    foreach ($cands as $e) {   // DESC → first ±1 match = latest
-                        if ($e['cod'] !== null && abs($e['cod'] - $priceInt) <= 1) {
-                            return ['val' => $e['rts_pct'], 'eff' => substr($e['effective_date'], 0, 10), 'backfilled' => false];
-                        }
-                    }
+            $rtsRows = array_values(array_filter($list, fn ($e) => $e['rts_pct'] !== null && $e['cod'] === $priceInt));   // DESC by eff
+            if (empty($rtsRows)) return $none;
+            foreach ($rtsRows as $e) {   // DESC → first on/before the day = latest
+                if (substr($e['effective_date'], 0, 10) <= $asOf) {
+                    return ['val' => $e['rts_pct'], 'eff' => substr($e['effective_date'], 0, 10), 'backfilled' => false];
                 }
-                return ['val' => $cands[0]['rts_pct'], 'eff' => substr($cands[0]['effective_date'], 0, 10), 'backfilled' => false];
             }
-            $earliest = $rtsRows[count($rtsRows) - 1];   // DESC → last = earliest
+            $earliest = $rtsRows[count($rtsRows) - 1];   // DESC → last = earliest at this price
             return ['val' => $earliest['rts_pct'], 'eff' => substr($earliest['effective_date'], 0, 10), 'backfilled' => true];
         };
 
@@ -2425,9 +2425,8 @@ class OwnerPrivateController extends Controller
         // (backfilled=true) para ma-indicate sa UI na walang proper setting doon.
         // All value keys normalized to 'val' so one generic resolver works.
 
-        // RTS history → ngayon ay hinahawakan na ng $resolveRtsAsOf (price-aware,
-        // ±1 cod + fallback + back-fill) gamit ang $settingsByPair list sa itaas —
-        // tugma sa breakdown. (Dating $rtsHistoryMap ay strict exact-cod, inalis na.)
+        // RTS history → $resolveRtsAsOf (spec 376: exact price of each day + same-price
+        // back-fill) gamit ang $settingsByPair list sa itaas — tugma sa breakdown.
 
         // cogs history (Marketing): canonical_item_key → [ ['eff'=>date, 'val'=>float], ... ] DESC
         $cogsHistoryMap = [];
@@ -2614,9 +2613,7 @@ class OwnerPrivateController extends Controller
             // can show the new "Item Val. (CEO)" column alongside the existing
             // "Item Val." (Marketing) column. Non-CEO responses strip the CEO field
             // (see $isCEO check sa response builder below).
-            // Price-lenient + alias-aware (±1 cod, else latest) — HINDI na mag-null
-            // ang Set RTS% kapag bahagyang nag-drift ang price mula sa naka-save na cod.
-            // Consistent na ito sa breakdown.
+            // Alias-aware; spec 376: Set RTS% only at the exact price (null otherwise).
             $settings        = $pickSettingLenient($pk.'||'.$dominantKey, $priceIntForLookup);
             $itemValueMarket = $cogsMap[$dominantKey]    ?? null;
             $itemValueCeo    = $cogsCeoMap[$dominantKey] ?? null;
@@ -2728,21 +2725,25 @@ class OwnerPrivateController extends Controller
             $cogsHistForItem = $useCeoForProfit
                 ? ($cogsCeoHistoryMap[$dominantKey] ?? [])
                 : ($cogsHistoryMap[$dominantKey] ?? []);
-            // Price-lenient + alias-aware: may RTS history ba ang (page||alias) na ito,
-            // anuman ang price? (Dating strict exact-cod → mali kapag nag-drift ang price.)
+            // Alias-aware: may RTS history ba ang (page||alias) na ito, anuman ang price?
+            // Spec 376: this gate is unchanged so the Mira RTS columns stay as they were;
+            // the Set RTS of each day is exact-price below, and a day without one is a day
+            // with no Set RTS (its Set-RTS profit is not computed).
             $hasRtsHist  = !empty(array_filter(
-                $settingsByPair[$pk.'||'.$dominantKey] ?? [], fn ($e) => $e['rts_pct'] !== null
+                $settingsByPair[$pk.'||'.$dominantKey] ?? [],
+                fn ($e) => $e['rts_pct'] !== null && substr($e['effective_date'], 0, 10) <= $date   // as before 376b (settings now load to $loadEnd)
             ));
             $hasCostHist = !empty($cogsHistForItem);
 
             if ($hasRtsHist && $hasCostHist && !empty($includedDatesArr)) {
                 $sumProfit = 0.0;
-                $sumProfitMira = 0.0;
+                $sumProfitMira = 0.0;  $anyPriceMira = false;
                 $anyPrice  = false;
                 $sumProfitLastDay  = 0.0; $anyPriceLastDay  = false;
-                $sumProfitLastDayMira = 0.0;
+                $sumProfitLastDayMira = 0.0; $anyPriceLastDayMira = false;
                 $sumProfitLast3Day = 0.0; $anyPriceLast3Day = false;
                 $sumProfitLast7Day = 0.0; $anyPriceLast7Day = false;
+                $noRtsRange = $noRtsLastDay = $noRts3D = $noRts7D = false;   // spec 376b
                 foreach ($includedDatesArr as $d => $slice) {
                     $pDay       = (float)($slice['mode_cod'] ?? 0);
                     $proceedDay = (int)($slice['proceed'] ?? 0);
@@ -2763,8 +2764,8 @@ class OwnerPrivateController extends Controller
                     }
 
                     // Resolve per-day RTS / cogs / fees (effective as of $d, back-fill earliest).
-                    // RTS = price-aware (±1 cod, else latest) — tugma sa breakdown + display.
-                    $rRts  = $resolveRtsAsOf($pk.'||'.$dominantKey, $priceIntForLookup, (string)$d);
+                    // Spec 376: RTS at that day's exact price (rounded like mode_cod_int on save).
+                    $rRts  = $resolveRtsAsOf($pk.'||'.$dominantKey, $pDay > 0 ? (int) round($pDay) : null, (string)$d);
                     $rCost = $resolveAsOf($cogsHistForItem, (string)$d);
                     $rCodR = $resolveAsOf($feeHistoryMap['cod_fee_rate'] ?? [], (string)$d);
                     $rVat  = $resolveAsOf($feeHistoryMap['cod_fee_vat_rate'] ?? [], (string)$d);
@@ -2784,7 +2785,7 @@ class OwnerPrivateController extends Controller
 
                     // Missing essential value (null) OR no price → can't compute
                     // revenue; subtract adspent only so ROI isn't overstated.
-                    if ($dayRts === null || $dayCost === null || $dayCodR === null
+                    if ($dayCost === null || $dayCodR === null
                         || $dayVat === null || $dayShip === null || $pDay <= 0) {
                         $sumProfit -= $adsDay;
                         $sumProfitMira -= $adsDay;
@@ -2795,8 +2796,25 @@ class OwnerPrivateController extends Controller
                         continue;
                     }
 
+                    $codFeeDay = $pDay * $dayCodR * (1.0 + $dayVat);
+                    // Mira RTS profit: needs no Set RTS (spec 376 leaves these columns as
+                    // they were; before 376 every day of a row past the gate had a Set RTS).
+                    if ($miraRts !== null) {
+                        $deliverFactorM = 1.0 - $miraRts / 100.0;
+                        $sliceProfitMira =
+                            $proceedDay * $pDay * $deliverFactorM
+                            - $proceedDay * $dayShip
+                            - $proceedDay * $deliverFactorM * $dayCost
+                            - $adsDay
+                            - $proceedDay * $deliverFactorM * $codFeeDay;
+                        $sumProfitMira += $sliceProfitMira;
+                        $anyPriceMira = true;
+                        if ($isLastDay) { $sumProfitLastDayMira += $sliceProfitMira; $anyPriceLastDayMira = true; }
+                    }
+
                     // Track back-fill — both the dates AND which fields (para
-                    // precise ang warning label: 'RTS' vs 'cost' vs 'fee').
+                    // precise ang warning label: 'RTS' vs 'cost' vs 'fee'). Spec 376b: recorded
+                    // before the no-Set-RTS skip below, so a cost/fee back-fill still shows.
                     if ($rRts['backfilled'] || $rCost['backfilled'] || $rCodR['backfilled']
                         || $rVat['backfilled'] || $rShip['backfilled']) {
                         $profitBackfillDates[(string)$d] = true;
@@ -2807,8 +2825,17 @@ class OwnerPrivateController extends Controller
                         }
                     }
 
+                    // Spec 376b: no Set RTS at this day's price → every Set-RTS profit whose
+                    // window holds this day is null (not this day as an ads-only loss).
+                    if ($dayRts === null) {
+                        $noRtsRange = true;
+                        if ($isLastDay) $noRtsLastDay = true;
+                        if ($inLast3D)  $noRts3D = true;
+                        if ($inLast7D)  $noRts7D = true;
+                        continue;
+                    }
+
                     $deliverFactor = 1.0 - $dayRts / 100.0;
-                    $codFeeDay     = $pDay * $dayCodR * (1.0 + $dayVat);
                     $sliceProfit =
                         $proceedDay * $pDay * $deliverFactor                      // revenue
                         - $proceedDay * $dayShip                                  // shipping (all proceed)
@@ -2816,31 +2843,20 @@ class OwnerPrivateController extends Controller
                         - $adsDay                                                 // adspent
                         - $proceedDay * $deliverFactor * $codFeeDay;              // COD fee (delivered)
                     $sumProfit += $sliceProfit;
-                    if ($miraRts !== null) {
-                        $deliverFactorM = 1.0 - $miraRts / 100.0;
-                        $sliceProfitMira =
-                            $proceedDay * $pDay * $deliverFactorM
-                            - $proceedDay * $dayShip
-                            - $proceedDay * $deliverFactorM * $dayCost
-                            - $adsDay
-                            - $proceedDay * $deliverFactorM * $codFeeDay;
-                        $sumProfitMira += $sliceProfitMira;
-                        if ($isLastDay) $sumProfitLastDayMira += $sliceProfitMira;
-                    }
                     $anyPrice = true;
                     if ($isLastDay) { $anyPriceLastDay  = true; $sumProfitLastDay  += $sliceProfit; }
                     if ($inLast3D)  { $anyPriceLast3Day = true; $sumProfitLast3Day += $sliceProfit; }
                     if ($inLast7D)  { $anyPriceLast7Day = true; $sumProfitLast7Day += $sliceProfit; }
                 }
-                if ($anyPrice) {
+                if ($anyPrice && !$noRtsRange) {
                     $projProfit = $sumProfit;
                     $projProfitPerOrder = $totalOrders > 0 ? $projProfit / $totalOrders : null;
-                    if ($miraRts !== null) $projProfitMira = $sumProfitMira;
                 }
-                if ($anyPriceLastDay)  $projProfitLastDay  = $sumProfitLastDay;
-                if ($anyPriceLastDay && $miraRts !== null) $projProfitLastDayMira = $sumProfitLastDayMira;
-                if ($anyPriceLast3Day) $projProfitLast3Day = $sumProfitLast3Day;
-                if ($anyPriceLast7Day) $projProfitLast7Day = $sumProfitLast7Day;
+                if ($anyPriceMira) $projProfitMira = $sumProfitMira;
+                if ($anyPriceLastDay && !$noRtsLastDay)  $projProfitLastDay  = $sumProfitLastDay;
+                if ($anyPriceLastDayMira) $projProfitLastDayMira = $sumProfitLastDayMira;
+                if ($anyPriceLast3Day && !$noRts3D) $projProfitLast3Day = $sumProfitLast3Day;
+                if ($anyPriceLast7Day && !$noRts7D) $projProfitLast7Day = $sumProfitLast7Day;
             }
 
             // ── 1D PARTIAL-DATE OVERRIDE ─────────────────────────────────────
@@ -2868,7 +2884,7 @@ class OwnerPrivateController extends Controller
                 $pdAnchorMatch = $pdSlice
                     && $pdSlice['item_key'] === $pdAnchorKey
                     && ($pdAnchorCodI === null || $pdSlice['mode_cod'] === null
-                        || abs((int)round((float)$pdSlice['mode_cod']) - $pdAnchorCodI) <= 1);
+                        || (int)round((float)$pdSlice['mode_cod']) === $pdAnchorCodI);   // spec 376b: exact
 
                 if ($pdAnchorMatch) {
                     // Live count (kasabay ng proceed); naka-store na count kapag walang live row.
@@ -2888,17 +2904,23 @@ class OwnerPrivateController extends Controller
                     $ordersLastDay     = $pdOrders;
                     $procOrdersLastDay = (int) round($projectedProceedPd);
 
-                    if ($rtsPct !== null && $itemValue !== null && $pdModeCod > 0) {
-                        $rts           = $rtsPct / 100.0;
-                        $deliverFactor = 1.0 - $rts;
+                    // Spec 376: the partial day's Set RTS is the one at ITS exact price (null when
+                    // none). The gate stays "this page + item has an RTS setting" ($hasRtsHist,
+                    // what $rtsPct !== null meant before 376), so the Mira column is unchanged.
+                    $pdRts = $pdModeCod > 0
+                        ? $resolveRtsAsOf($pk.'||'.$dominantKey, (int) round($pdModeCod), (string) $partialDate)['val']   // 376b: as of the partial date
+                        : null;
+                    if ($hasRtsHist && $itemValue !== null && $pdModeCod > 0) {
                         $codFeeDay     = $pdModeCod * $codFeeRate * (1.0 + $codFeeVatRate);
+                        $deliverFactor = $pdRts !== null ? 1.0 - $pdRts / 100.0 : null;
 
-                        $projProfitLastDay =
+                        $projProfitLastDay = $deliverFactor !== null ? (
                             $projectedProceedPd * $pdModeCod * $deliverFactor       // revenue
                             - $projectedProceedPd * $shippingFee                     // shipping
                             - $projectedProceedPd * $deliverFactor * $itemValue      // COGS
                             - $pdAdspent                                              // adspent
-                            - $projectedProceedPd * $deliverFactor * $codFeeDay;     // COD fee
+                            - $projectedProceedPd * $deliverFactor * $codFeeDay      // COD fee
+                        ) : null;
                         $grossSalesLastDay = $pdModeCod * $pdOrders;
                         // Mira: parehong projection, Mira RTS ang deliver factor.
                         $deliverFactorMira = $miraRts !== null ? 1.0 - $miraRts / 100.0 : null;
@@ -2911,7 +2933,7 @@ class OwnerPrivateController extends Controller
                         ) : null;
                         // -M: parehong projection; SF_M as-of end_date (gaya ng $shippingFee).
                         $projProfitLastDayM = ProfitDayM::compute(
-                            $projectedProceedPd, $pdModeCod, $rtsPct, $itemValue, $pdAdspent,
+                            $projectedProceedPd, $pdModeCod, $pdRts, $itemValue, $pdAdspent,
                             $codFeeRate, $codFeeVatRate, $shippingFeeM
                         );
                     } else {
@@ -3900,7 +3922,7 @@ class OwnerPrivateController extends Controller
         $aliasesM = new \App\Services\ItemAliasResolver();
         // Index: $rtsIdx[page_key][canonical_item_key] = [ [date, rts_pct, promo, cod], ... ] ASC by (date, id)
         // Iisang flat list per (page, alias) — ang price (cod) ay FIELD, hindi key,
-        // para ma-resolve nang price-aware (±1 preference + fallback) gaya ng breakdown.
+        // resolved at the exact price (spec 376/376b), gaya ng breakdown.
         // Kasama na rin ang null-cod (orphan) rows para hindi mag-null kapag yan lang
         // ang naka-save — tugma sa breakdown na isinasama rin sila.
         $rtsIdx = [];
@@ -3917,12 +3939,9 @@ class OwnerPrivateController extends Controller
                 'cod'     => $codInt,
             ];
         }
-        // Helper: resolve RTS + promo for a (page_key, item_name, price, date).
-        // Price-aware na TUGMA SA BREAKDOWN: sa mga setting ng SAME alias na
-        // effective ≤ date, piliin ang LATEST na may ±1 cod match; kung wala,
-        // ang LATEST anuman ang price (fallback). Kaya HINDI na mag-null ang main
-        // view kapag bahagyang nag-drift ang cell price mula sa naka-save na cod —
-        // magiging consistent ang Set RTS% sa main view at breakdown.
+        // Helper: resolve RTS + promo for a (page_key, item_name, price, date), tugma sa
+        // breakdown at main view. Spec 376: RTS = LATEST setting ng SAME alias na
+        // effective ≤ date at the EXACT price; promo the same (376b).
         // RTS at promo ay HIWALAY na nire-resolve (null-rts / empty-promo na rows ay
         // hindi nagsha-shadow sa totoong value).
         $resolveRts = function(string $pk, string $itemName, ?int $priceInt, string $date) use (&$rtsIdx, $aliasesM): ?array {
@@ -3934,18 +3953,12 @@ class OwnerPrivateController extends Controller
                 if ($row['date'] <= $date) $cands[] = $row;   // ASC → latest = last
             }
             if (empty($cands)) return null;
-            // Latest candidate matching $ok: ±1 cod preference, else any price.
+            // Spec 376 / 376b: latest candidate matching $ok at the cell's EXACT price
+            // (no ±1, no any-price fallback), for RTS and promo alike.
             $pick = function(array $cands, callable $ok) use ($priceInt): ?array {
-                if ($priceInt !== null) {
-                    for ($i = count($cands) - 1; $i >= 0; $i--) {
-                        if ($ok($cands[$i]) && $cands[$i]['cod'] !== null
-                            && abs($cands[$i]['cod'] - $priceInt) <= 1) {
-                            return $cands[$i];
-                        }
-                    }
-                }
+                if ($priceInt === null) return null;
                 for ($i = count($cands) - 1; $i >= 0; $i--) {
-                    if ($ok($cands[$i])) return $cands[$i];
+                    if ($cands[$i]['cod'] === $priceInt && $ok($cands[$i])) return $cands[$i];
                 }
                 return null;
             };
@@ -4268,10 +4281,10 @@ class OwnerPrivateController extends Controller
                     foreach ($p['cells'] as $d => $c) {
                         if ($d < $metricsFrom) continue;
                         if ($c['item_key'] !== $p['anchor_item_key']) continue;
-                        // Price-aware: also require mode_cod match within ₱1.
+                        // Price-aware: also require the same rounded mode_cod (spec 376b).
                         if ($anchorCodInt !== null && $c['mode_cod'] !== null) {
                             $cellCodInt = (int) round((float) $c['mode_cod']);
-                            if (abs($cellCodInt - $anchorCodInt) > 1) continue;
+                            if ($cellCodInt !== $anchorCodInt) continue;   // spec 376b: exact rounded price
                         }
                         $p['anchor_included_days']++;
                     }
@@ -4312,7 +4325,7 @@ class OwnerPrivateController extends Controller
             unset($c);
 
             // Per-cell anchor_first_date — walks back from each cell through
-            // page cells, stops at item_key change OR mode_cod diff > ₱1.
+            // page cells, stops at item_key change OR a rounded mode_cod change (spec 376b).
             // Used by Edit Cell modal's "Apply from anchor" quick-pick so each
             // cell knows its OWN anchor period (page-level anchor only covers
             // end_date's anchor). In-memory walk = no extra DB calls.
@@ -4334,7 +4347,7 @@ class OwnerPrivateController extends Controller
                     if ($pc['item_key'] !== $cAnchorKey) break;
                     if ($cAnchorCod !== null && $pc['mode_cod'] !== null) {
                         $pcCodInt = (int) round((float) $pc['mode_cod']);
-                        if (abs($pcCodInt - $cAnchorCod) > 1) break;
+                        if ($pcCodInt !== $cAnchorCod) break;   // spec 376b: exact rounded price
                     }
                     $start = $prevD;
                 }
@@ -4431,7 +4444,7 @@ class OwnerPrivateController extends Controller
 
         $anchorItemKey = $anchor ? (string)$anchor->primary_item_key : null;
         // Price-aware anchor: also pin to end_date's mode_cod (rounded int).
-        // is_anchor flag below requires BOTH item_key match AND price within ₱1.
+        // is_anchor flag below requires BOTH item_key match AND the same rounded price (spec 376b).
         $anchorCodInt = $anchor && $anchor->primary_mode_cod !== null
             ? (int) round((float) $anchor->primary_mode_cod)
             : null;
@@ -4456,7 +4469,7 @@ class OwnerPrivateController extends Controller
 
         // ── Per-date RTS% (page_item_settings) + Item Value (cogs) lookups ────
         // Both have effective_date semantics → resolve the value effective AS OF
-        // each date. RTS is price-aware (item + mode_cod ±1); item_value is
+        // each date. RTS is per exact price (item + mode_cod, spec 376); item_value is
         // item-only. Same source/logic as the main /owner/private view.
         $pageNameNorm = strtolower(trim($pageLabel));
 
@@ -4468,7 +4481,7 @@ class OwnerPrivateController extends Controller
         // Settings (page_item_settings): itemLower → [ ['eff'=>date, 'rts'=>float|null,
         // 'promo'=>string|null, 'cod'=>int|null], ... ] desc by eff. Holds BOTH the
         // SET RTS% (manually configured, used in profit calc — NOT the JNT actual
-        // RTS) at the promo label. Price-aware (item + mode_cod ±1).
+        // RTS) at the promo label. Per exact price (item + mode_cod, spec 376/376b).
         $rtsByItem = [];
         $hasPromoCol = Schema::hasColumn('page_item_settings', 'promo');
         if (Schema::hasTable('page_item_settings')) {
@@ -4496,7 +4509,7 @@ class OwnerPrivateController extends Controller
             }
         }
         // Resolve a settings field ('rts' or 'promo') effective as of $asOf for
-        // (item, price). Price-aware: prefers a ±1 mode_cod match, else latest.
+        // (item, price): exact mode_cod only (spec 376 RTS, 376b promo).
         // BACK-FILL: kapag $asOf ay nauna sa earliest setting → gamitin ang
         // earliest + flag backfilled=true (para PUMULA sa breakdown).
         $resolveSetting = function (string $field, string $itemName, ?int $codInt, string $asOf) use ($rtsByItem, $aliases) {
@@ -4506,20 +4519,16 @@ class OwnerPrivateController extends Controller
             // RTS only: i-skip ang mga row na NULL ang rts_pct. Iisang row ang RTS%
             // + promo sa page_item_settings (sparse) — kaya ang promo-only row (walang
             // RTS) ay huwag hayaang mag-shadow sa later na totoong RTS. Kapag ganito,
-            // mag-back-fill nang tama mula sa earliest na may aktwal na RTS. Promo: walang pagbabago.
-            if ($field === 'rts') {
-                $all = array_values(array_filter($all, fn ($e) => $e['rts'] !== null));
-                if (empty($all)) return ['val' => null, 'eff' => null, 'backfilled' => false];
-            }
+            // mag-back-fill nang tama mula sa earliest na may aktwal na RTS.
+            // Spec 376 / 376b: RTS and promo only from settings at the day's EXACT price,
+            // back-fill included (no ±1, no any-price fallback). An empty promo row is passed
+            // over like a null-RTS row, as the main view's picker does (promo !== '').
+            $all = array_values(array_filter($all, fn ($e) => $codInt !== null && $e['cod'] === $codInt
+                && ($field !== 'rts' || $e['rts'] !== null)
+                && ($field !== 'promo' || ($e['promo'] !== null && $e['promo'] !== ''))));
+            if (empty($all)) return ['val' => null, 'eff' => null, 'backfilled' => false];
             $cands = array_values(array_filter($all, fn ($e) => $e['eff'] <= $asOf));
             if (!empty($cands)) {
-                if ($codInt !== null) {
-                    foreach ($cands as $e) {
-                        if ($e['cod'] !== null && abs($e['cod'] - $codInt) <= 1) {
-                            return ['val' => $e[$field], 'eff' => $e['eff'], 'backfilled' => false, 'basis' => $e['basis']];
-                        }
-                    }
-                }
                 return ['val' => $cands[0][$field], 'eff' => $cands[0]['eff'], 'backfilled' => false, 'basis' => $cands[0]['basis']];
             }
             // before earliest → back-fill earliest (last in DESC list)
@@ -4731,11 +4740,11 @@ class OwnerPrivateController extends Controller
                 $cellCodInt = $r->primary_mode_cod !== null
                     ? (int) round((float) $r->primary_mode_cod)
                     : null;
-                // Price-aware: is_anchor requires item_key match AND mode_cod within ₱1.
+                // Price-aware: is_anchor requires item_key match AND the same rounded mode_cod (spec 376b).
                 $itemMatches  = $anchorItemKey !== null && $ik === $anchorItemKey;
                 $priceMatches = ($anchorCodInt === null || $cellCodInt === null)
                     ? true
-                    : (abs($cellCodInt - $anchorCodInt) <= 1);
+                    : ($cellCodInt === $anchorCodInt);   // spec 376b: exact rounded price
 
                 // Resolve SET RTS% + Promo + Item Value effective AS OF this date
                 // for this date's primary item (price-aware for RTS+promo).

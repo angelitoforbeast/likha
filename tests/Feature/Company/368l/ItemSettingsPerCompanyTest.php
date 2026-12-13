@@ -100,7 +100,8 @@ class ItemSettingsPerCompanyTest extends SliceCTestCase
 
     public function test_l_i2_the_rts_projection_the_chat_check_and_the_analyst_read_the_company_s_own_settings(): void
     {
-        $setRts = fn (string $co) => Company::as($co, fn () => collect((new \App\Services\RtsProjection())->rows('2026-12-01', '2026-12-03'))
+        // Spec 376: Set RTS needs the row's price (the latest, ₱150, as /owner/rts-check asks).
+        $setRts = fn (string $co) => Company::as($co, fn () => collect((new \App\Services\RtsProjection())->rows('2026-12-01', '2026-12-03', null, 'latest'))
             ->first(fn ($r) => $r['page'] === 'TELE 1' && $r['item'] === 'Item B')['set_rts'] ?? 'no row');
         $this->assertSame(40.0, $setRts('incepxion'), "incepxion's RTS projection: its own set RTS");
 

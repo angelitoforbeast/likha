@@ -1080,7 +1080,9 @@
                           </div>
                         </template>
                         <template x-if="row.rts_pct === null">
-                          <span style="color:#fca5a5;font-style:italic;font-size:11px;">—</span>
+                          <!-- Spec 376: Set RTS is per exact price; a price without its own setting needs a value. -->
+                          <span style="color:#fca5a5;font-style:italic;font-size:11px;"
+                                x-text="row.price != null && row.price > 0 ? 'No setting for ₱' + Math.round(row.price) : '—'"></span>
                         </template>
                       </div>
                       <button type="button" class="cell-edit-icon" @click="openEditModal(row, 'rts')"

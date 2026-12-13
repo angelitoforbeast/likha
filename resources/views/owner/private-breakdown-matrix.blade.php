@@ -335,9 +335,9 @@
                         if ($anchorCod === null && $cellCod === null) {
                             $matchesAnchor = true;
                         } elseif ($anchorCod !== null && $cellCod !== null) {
-                            // Same ±₱1 tolerance as Fix A's resolveAnchorStreakStart —
-                            // small rounding diff (₱199.49 vs ₱199.99) treated as same.
-                            $matchesAnchor = abs((int)round((float)$anchorCod) - (int)round((float)$cellCod)) <= 1;
+                            // Spec 376b: a price is its own offer — the same rounded price only,
+                            // as resolveAnchorStreakStart (was ±₱1).
+                            $matchesAnchor = (int)round((float)$anchorCod) === (int)round((float)$cellCod);
                         }
                     }
                     // Earliest date in the current range where THIS page has the SAME item.
