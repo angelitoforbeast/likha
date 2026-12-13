@@ -85,6 +85,9 @@ class Specials
                 if ($m[1] === $co && !in_array($m[2], Company::FIELDS, true)) {
                     if ($have === null) $writes[] = [$key, $value, 'own'];
                     elseif (!$this->samePlain($value, $have)) $blockers[] = "app_settings $key differs on the target";
+                } elseif ($m[1] !== $co) {
+                    // another company's key is never written by this move (spec 372 review 8)
+                    $notes[] = "app_settings $key is " . $m[1] . "'s, not $co's: not written";
                 } elseif ($have === null) {
                     $writes[] = [$key, $value, 'absent'];
                 } elseif (!$this->samePlain($value, $have)) {
@@ -116,8 +119,9 @@ class Specials
             $mark = Settings::mark($key, $marks);
             if ($mark === 'target') continue; // this database's value only: the moved company's is never copied
             if (!array_key_exists($key, $target)) {
-                $writes[] = [$key, $value, 'absent'];
-                $notes[] = "app_settings $key is only in the source: copied as a shared key";
+                // a plain key only the source has would become the target company's too (spec 372 review 8): the owner
+                // marks it company (per company in the code) or target (not copied) first
+                $blockers[] = "app_settings $key is only in the source: mark it company or target in database/company_move/settings.php";
                 continue;
             }
             if ($this->samePlain($value, $target[$key])) continue;

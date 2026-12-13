@@ -23,6 +23,10 @@ return [
     // Page ids of the botcake:stress-page test pages (BotcakeMock): their rows are never moved, --plan counts them.
     'stress_page_ids' => [990000000000001, 990000000000099],
 
+    // How long a saved shared-channel scan (SharedChannels) is used before the freeze, in minutes (0: never). After the
+    // freeze mark only a scan made after it is used.
+    'scan_cache_minutes' => 60,
+
     // Rows per read from the source; halved for wide tables (see Copier).
     'batch' => (int) env('COMPANY_MOVE_BATCH', 5000),
 

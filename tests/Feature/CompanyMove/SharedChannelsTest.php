@@ -120,6 +120,7 @@ class SharedChannelsTest extends MoveTestCase
         // the rehearsal's step 6 and 7: tag-own again, then activate
         [$code, $out] = $this->run_('company:tag-own');
         $this->assertSame(0, $code, $out);
+        $this->freezeAndCatchUp();
         [$code, $out] = $this->run_('company:activate', ['company' => 'likha']);
         $this->assertSame(0, $code, $out);
         $this->assertTrue(Company::isActive('likha'));

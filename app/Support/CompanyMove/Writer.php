@@ -143,13 +143,7 @@ class Writer
             throw new RuntimeException("Refused: the id reservation of $table is DDL (ALTER TABLE) and must not run inside a transaction.");
         }
         if ($db->getDriverName() === 'mysql') {
-            $before = (int) ($db->selectOne('SELECT @@SESSION.lock_wait_timeout AS v')->v ?? 31536000);
-            $db->statement('SET SESSION lock_wait_timeout = 5');
-            try {
-                $db->statement('ALTER TABLE `' . str_replace('`', '``', $table) . '` AUTO_INCREMENT = ' . ($top + 1));
-            } finally {
-                $db->statement('SET SESSION lock_wait_timeout = ' . $before);
-            }
+            self::reserveMysql($db, $table, $top);
 
             return;
         }
@@ -160,6 +154,47 @@ class Writer
         }
     }
 
+    /** Tries of the reservation's ALTER when it waits on a table lock (each waits at most RESERVE_LOCK_WAIT s). */
+    public const RESERVE_TRIES = 4;
+
+    public const RESERVE_LOCK_WAIT = 5;
+
+    /** Set by tests: the pause between tries of the reservation. */
+    public static ?\Closure $sleeper = null;
+
+    public static function reserveSql(string $table, int $top): string
+    {
+        // in place and without a table lock (MySQL 8: AUTO_INCREMENT changes only the table's metadata)
+        return 'ALTER TABLE `' . str_replace('`', '``', $table) . '` AUTO_INCREMENT = ' . ($top + 1) . ', ALGORITHM=INPLACE, LOCK=NONE';
+    }
+
+    /**
+     * MySQL: the ALTER with a short lock_wait_timeout (RESERVE_LOCK_WAIT s) on this session, tried again after 1, 2, 4 s
+     * when it waits on the table's metadata lock (a long read or write holding it), then the run stops. The session's
+     * own timeout is put back after each try.
+     */
+    public static function reserveMysql(\Illuminate\Database\Connection $db, string $table, int $top): void
+    {
+        for ($try = 1; ; $try++) {
+            $before = (int) ($db->selectOne('SELECT @@SESSION.lock_wait_timeout AS v')->v ?? 31536000);
+            $db->statement('SET SESSION lock_wait_timeout = ' . self::RESERVE_LOCK_WAIT);
+            try {
+                $db->statement(self::reserveSql($table, $top));
+
+                return;
+            } catch (\Illuminate\Database\QueryException $e) {
+                if (($e->errorInfo[1] ?? null) !== 1205 || $try >= self::RESERVE_TRIES) {
+                    throw new RuntimeException("Stopped: the id reservation of $table " . (($e->errorInfo[1] ?? null) === 1205
+                        ? 'kept waiting on the table lock (' . self::RESERVE_TRIES . ' tries)' : 'failed (SQLSTATE ' . ($e->errorInfo[0] ?? '?') . ', code ' . ($e->errorInfo[1] ?? '?') . ')')
+                        . '; run the same command again later.');
+                }
+            } finally {
+                $db->statement('SET SESSION lock_wait_timeout = ' . $before);
+            }
+            $pause = 2 ** ($try - 1);
+            self::$sleeper ? (self::$sleeper)($pause) : sleep($pause);
+        }
+    }
     private function assertMoved(string $table, mixed $id): void
     {
         if (!$this->ctx->inRange($table, $id)) throw new RuntimeException("Refused: $table id " . var_export($id, true) . ' is outside the moved range.');

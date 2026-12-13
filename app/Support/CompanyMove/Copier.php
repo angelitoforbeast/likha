@@ -57,6 +57,18 @@ class Copier
         return $this;
     }
 
+    /** --confirm-live (the live target): batches of at most LIVE_BATCH rows, so each transaction holds its locks briefly. */
+    public bool $liveTarget = false;
+
+    public const LIVE_BATCH = 1000;
+
+    public function batch(): int
+    {
+        $b = max(1, (int) config('company_move.batch', 5000));
+
+        return $this->liveTarget ? min($b, self::LIVE_BATCH) : $b;
+    }
+
     // ---- setup and history -------------------------------------------------------------------------------------------
 
     /** @return array{inserted: int, skipped: int, kept: int, seconds: float} */
@@ -132,7 +144,7 @@ class Copier
         }
         if ($p['w'] > $p['last']) $this->reserve($table, $p);
         $pk = Catalog::pk($table);
-        $batch = max(1, (int) config('company_move.batch', 5000));
+        $batch = $this->batch();
         $inserted = $skipped = $kept = 0;
         // the batch is a row limit; after a 3024 it is halved like an id window (Windows)
         $win = new Windows($table, $pk, $batch);
@@ -148,6 +160,7 @@ class Copier
             $k = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh, &$p, $skip, $t0) {
                 $k = $this->insertLive($table, $fresh);
                 $this->orderRows($table, $fresh);
+                $this->userRows($table, $fresh);
                 $p['rows'] += count($fresh) - $k;
                 $p['skipped'] += $skip;
                 $p['kept'] = ($p['kept'] ?? 0) + $k;
@@ -185,20 +198,55 @@ class Copier
         $pk = Catalog::pk($table);
         $src = $this->ctx->source();
         $started = $this->start($table);
+        $hi = (int) $src->table($table)->max($pk);
         $from = null;
-        $none = ['inserted' => 0, 'skipped' => 0, 'kept' => 0, 'seconds' => 0.0, 'from' => null];
+        $none = false;
         if (isset($rule['since'])) {
             $from = Phases::firstIdSince($src, $table, $rule['since'], $cutoff, $pk);
             $firstIds[$table] = $from;
-            if ($from === null) return $none;
+            if ($from === null) $none = true;
         }
         if (isset($rule['parent'])) {
             [$col, $parent] = $rule['parent'];
-            if (($firstIds[$parent] ?? null) === null) return $none;
-            if ($pk === $col) $from = max((int) $from, (int) $firstIds[$parent]);
+            // a parent copied in an earlier run (--table): its first recent id from its progress
+            if (!array_key_exists($parent, $firstIds)) $firstIds[$parent] = $this->ctx->progress($parent)['recent']['from'] ?? null;
+            if (($firstIds[$parent] ?? null) === null) $none = true;
+            elseif ($pk === $col) $from = max((int) $from, (int) $firstIds[$parent]);
         }
-        $filter = function ($query) use ($rule, $cutoff, $firstIds) {
-            if (isset($rule['parent'])) $query->where($rule['parent'][0], '>=', $firstIds[$rule['parent'][1]]);
+        $inserted = $skipped = 0;
+        if (!$none) {
+            $filter = $this->recentFilter($rule, $cutoff, $firstIds);
+            $lo = $from ?? (int) $src->table($table)->min($pk);
+            $window = isset($rule['scan']) ? 50000 : $this->batch();
+            if ($hi > 0) {
+                $this->reserve($table, $started);
+                $read = fn (int $a, int $b) => $src->table($table)->whereBetween($pk, [$a, $b])->where($filter)->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
+                Windows::walk($table, $pk, $lo, $hi, $window, $read, function (array $rows) use ($table, &$inserted, &$skipped) {
+                    if ($rows === []) return;
+                    [$fresh, $skip] = $this->prepare($table, $rows);
+                    $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
+                        $this->writer->insert($table, $fresh);
+                        $this->orderRows($table, $fresh);
+                    }));
+                    $inserted += count($fresh);
+                    $skipped += $skip;
+                });
+            }
+        }
+        // recorded also when no row was recent: catchup and verify read the table's recent scope from here (hi: the
+        // source's last id when recent ran; rows above it are new)
+        $p = $this->ctx->progress($table);
+        $p['recent'] = ['cutoff' => $cutoff, 'from' => $none ? null : $from, 'hi' => $hi, 'rows' => $inserted, 'at' => now()->toDateTimeString()];
+        $this->save($table, $p);
+
+        return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => 0, 'seconds' => round(microtime(true) - $t0, 3), 'from' => $none ? null : $from];
+    }
+
+    /** The rows a recent rule picks beyond the id range (parent ids, scan conditions). */
+    private function recentFilter(array $rule, string $cutoff, array $firstIds): \Closure
+    {
+        return function ($query) use ($rule, $cutoff, $firstIds) {
+            if (isset($rule['parent'])) $query->where($rule['parent'][0], '>=', (int) $firstIds[$rule['parent'][1]]);
             if (isset($rule['scan'])) {
                 [$col, $op, $v] = $rule['scan'];
                 match ($op) {
@@ -208,29 +256,152 @@ class Copier
                 };
             }
         };
-        $lo = $from ?? (int) $src->table($table)->min($pk);
-        $hi = (int) $src->table($table)->max($pk);
-        $window = isset($rule['scan']) ? 50000 : max(1, (int) config('company_move.batch', 5000));
-        $inserted = $skipped = 0;
-        if ($hi > 0) {
-            $this->reserve($table, $started);
-            $read = fn (int $a, int $b) => $src->table($table)->whereBetween($pk, [$a, $b])->where($filter)->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
-            Windows::walk($table, $pk, $lo, $hi, $window, $read, function (array $rows) use ($table, &$inserted, &$skipped) {
-                if ($rows === []) return;
-                [$fresh, $skip] = $this->prepare($table, $rows);
-                $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
-                    $this->writer->insert($table, $fresh);
-                    $this->orderRows($table, $fresh);
-                }));
-                $inserted += count($fresh);
-                $skipped += $skip;
-            });
+    }
+
+    /**
+     * Where a table's copied rows are (catchup, verify). A table copied whole (setup, or its history done): from its
+     * first id to its watermark. A recent table before its history: from its first recent id (since and parent rules;
+     * only rows above `hi` when none was recent), with its rule's filter (parent ids, scan conditions).
+     *
+     * Null: a recent table whose recent run left no record (before this change, when no row was recent).
+     *
+     * @return array{lo: int, filter: ?\Closure, hi: int, recent: bool}|null
+     */
+    public function scopeOf(string $table, array $p): ?array
+    {
+        if (isset(Phases::RECENT[$table]) && empty($p['done']) && !isset($p['recent'])) return null;
+        if (!isset(Phases::RECENT[$table]) || !empty($p['done'])) {
+            return ['lo' => max(0, (int) $p['min']), 'filter' => null, 'hi' => (int) $p['w'], 'recent' => false];
+        }
+        $rule = Phases::RECENT[$table];
+        $pk = Catalog::pk($table);
+        $hi = (int) ($p['recent']['hi'] ?? $p['w']);
+        $from = $p['recent']['from'] ?? null;
+        $firstIds = [];
+        $ranged = isset($rule['since']);
+        if (isset($rule['parent'])) {
+            [$col, $parent] = $rule['parent'];
+            $pp = $this->ctx->progress($parent);
+            // a parent with no recent row: its rows above its own `hi` are the new ones
+            $firstIds[$parent] = $pp['recent']['from'] ?? (isset($pp['recent']) ? (int) ($pp['recent']['hi'] ?? $pp['w']) + 1 : PHP_INT_MAX);
+            if ($pk === $col) $ranged = true;
+            if ($pk === $col && $from === null && !isset($rule['since'])) $from = $firstIds[$parent];
+        }
+        $lo = $ranged ? (int) ($from ?? $hi + 1) : max(0, (int) $p['min']);
+        $filter = isset($rule['parent']) || isset($rule['scan']) ? $this->recentFilter($rule, (string) $p['recent']['cutoff'], $firstIds) : null;
+
+        return ['lo' => $lo, 'filter' => $filter, 'hi' => $hi, 'recent' => true];
+    }
+
+    // ---- catchup -----------------------------------------------------------------------------------------------------
+
+    /** The id window catchup() starts with (Windows makes it smaller after a 3024). */
+    private const CATCHUP_WINDOW = 5000;
+
+    /**
+     * Spec 372 review 1: after the freeze (the source company's site in maintenance, its scheduler, queues and workers
+     * stopped), every setup and recent table is brought level with the source: its copied scope (scopeOf) is compared
+     * row by row in id windows (both sides, whole rows: updated_at is not kept by every write, e.g. raw UPDATEs of
+     * macro_output), and moved rows that differ are updated, missing ones inserted (a recent table: those its rule picks,
+     * and every new row it picks) and ones the source no longer has deleted. insert_only tables get their new rows only.
+     * Run warm too (before the freeze) to see the time; only a run after the freeze mark lets company:activate go on.
+     *
+     * @return array{inserted: int, updated: int, deleted: int, kept: int, seconds: float}
+     */
+    public function catchup(string $table): array
+    {
+        $t0 = microtime(true);
+        $out = ['inserted' => 0, 'updated' => 0, 'deleted' => 0, 'kept' => 0, 'seconds' => 0.0];
+        if (Catalog::strategy($table) === 'skip' || $table === OrderRows::TABLE) return $out;
+        $specials = new Specials($this->ctx, $this);
+        if (in_array($table, Specials::OWN, true)) {
+            $out['inserted'] = $specials->run($table, false)['inserted'];
+            $out['seconds'] = round(microtime(true) - $t0, 3);
+
+            return $out;
         }
         $p = $this->ctx->progress($table);
-        $p['recent'] = ['cutoff' => $cutoff, 'from' => $from, 'rows' => $inserted, 'at' => now()->toDateTimeString()];
-        $this->save($table, $p);
+        if ($p === null) throw new RuntimeException("Refused: $table was never copied; run --phase=setup and --phase=recent first.");
+        $pk = Catalog::pk($table);
+        $insertOnly = !empty(Catalog::get($table)[3]['insert_only']);
+        $scope = $this->scopeOf($table, $p);
+        if ($scope === null) throw new RuntimeException("Refused: $table has no recent run recorded; run --phase=recent again (it adds only missing rows).");
+        $src = $this->ctx->source();
+        $max = (int) $src->table($table)->max($pk);
+        if (!$scope['recent']) {
+            // a whole table's new rows: the copy's own path (watermark, reservation, progress per batch)
+            $s = $this->copyRows($table, $max);
+            $out['inserted'] += $s['inserted'];
+            $out['kept'] += $s['kept'];
+            $walkHi = $scope['hi'];
+        } else {
+            if ($this->ctx->offset + $max > (int) $p['top']) {
+                throw new RuntimeException("Refused: $table source id $max is above the reserved range (top " . $p['top'] . '); run --plan and raise the margin.');
+            }
+            if ($max > 0) $this->reserve($table, $p);
+            $walkHi = max($max, $scope['hi']); // rows deleted at the top of the source are still on the target
+        }
+        $lo = $insertOnly ? max($scope['lo'], $scope['hi'] + 1) : $scope['lo'];
+        if (!($insertOnly && !$scope['recent']) && $walkHi >= $lo && $walkHi > 0) {
+            $filter = $scope['filter'];
+            $o = $this->ctx->offset;
+            $read = function (int $a, int $b) use ($table, $pk, $src, $filter, $o, $walkHi) {
+                $this->checkStop();
+                $b = min($b, $walkHi); // a window may reach past the end: above it are the target's own rows (ids past the reserved top)
+                $rows = $src->table($table)->whereBetween($pk, [$a, $b])->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
+                $have = $this->ctx->target()->table($table)->whereBetween($pk, [$a + $o, $b + $o])->get()->keyBy(fn ($r) => (int) $r->{$pk});
+                $picked = $filter === null ? null : $src->table($table)->whereBetween($pk, [$a, $b])->where($filter)->pluck($pk)->map(fn ($v) => (int) $v + $o)->flip();
 
-        return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => 0, 'seconds' => round(microtime(true) - $t0, 3), 'from' => $from];
+                return [$rows, $have, $picked];
+            };
+            Windows::walk($table, $pk, $lo, $walkHi, self::CATCHUP_WINDOW, $read, function (array $data) use ($table, $pk, $insertOnly, $o, &$out) {
+                $tb = microtime(true);
+                [$rows, $have, $picked] = $data;
+                $sourceIds = array_flip(array_map(fn ($r) => (int) $r[$pk] + $o, $rows));
+                $written = 0;
+                if (!$insertOnly) {
+                    $gone = array_values(array_filter($have->keys()->all(), fn ($id) => !isset($sourceIds[$id])));
+                    if ($gone !== []) {
+                        $n = $this->writer->delete($table, $gone);
+                        $out['deleted'] += $n;
+                        $written += $n;
+                    }
+                }
+                $fresh = [];
+                foreach ($rows === [] ? [] : $this->expected($table, $rows) as $r) {
+                    $id = (int) $r[$pk];
+                    $t = $have->get($id);
+                    if ($t !== null) {
+                        if ($insertOnly || Compare::rows($this->ctx, $table, $r, (array) $t) === []) continue;
+                        $this->retrying(fn () => $this->writer->update($table, $id, $r));
+                        $out['updated']++;
+                        $written++;
+                    } elseif ($picked === null || $picked->has($id)) {
+                        $fresh[] = $r;
+                    }
+                }
+                if ($fresh !== []) {
+                    $k = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
+                        $k = $this->insertLive($table, $fresh);
+                        $this->orderRows($table, $fresh);
+                        $this->userRows($table, $fresh);
+
+                        return $k;
+                    }));
+                    $out['inserted'] += count($fresh) - $k;
+                    $out['kept'] += $k;
+                    $written += count($fresh);
+                }
+                $this->throttle($written, microtime(true) - $tb);
+            });
+        }
+        $specials->after($table);
+        $p = $this->ctx->progress($table);
+        $p['caught_up_at'] = now()->toDateTimeString();
+        $this->save($table, $p);
+        $out['seconds'] = round(microtime(true) - $t0, 3);
+
+        return $out;
     }
 
     // ---- shared ------------------------------------------------------------------------------------------------------
@@ -316,7 +487,9 @@ class Copier
      * Rows changed or deleted on the source since $since, and new rows. A moved row the target changed after $since
      * too is not overwritten or deleted (the target's version wins; counted as a conflict).
      *
-     * @return array{inserted: int, updated: int, deleted: int, conflicts: int, kept: int}
+     * A table without updated_at is not compared (no_updated_at: listed by the command): only its new rows and deletes.
+     *
+     * @return array{inserted: int, updated: int, deleted: int, conflicts: int, kept: int, no_updated_at?: bool}
      */
     public function resync(string $table, string $since): array
     {
@@ -330,41 +503,51 @@ class Copier
         }
         $p = $this->ctx->progress($table);
         if ($p === null) throw new RuntimeException("Refused: $table was never copied; run --phase=history first.");
-        [, $size, , $o] = Catalog::get($table);
+        [, , , $o] = Catalog::get($table);
         $pk = Catalog::pk($table);
         $src = $this->ctx->source();
         $hasUpdated = $this->ctx->hasColumn($table, 'updated_at');
-        $full = in_array($size, ['S', 'M'], true) && !$hasUpdated;
         $w = (int) $p['w'];
-        $changes = empty($o['insert_only']) && ($hasUpdated || $full);
-        // the reads of a window (retried with a smaller window after a 3024); the deletes and updates come after them
-        $read = function (int $lo, int $hi) use ($table, $pk, $src, $w, $since, $hasUpdated, $changes) {
+        // a changed row is found by its updated_at only: a table without it is not compared on a live target (a full-row
+        // read of both sides per window would be the whole table each time); it gets its new rows and deletes, and is listed
+        $changes = empty($o['insert_only']) && $hasUpdated;
+        if (empty($o['insert_only']) && !$hasUpdated) $out['no_updated_at'] = true;
+        $targetUpdated = $this->ctx->hasColumn($table, 'updated_at');
+        // the reads of a window (retried with a smaller window after a 3024): ids (and updated_at) only, whole rows only
+        // for the source rows changed since $since and their target rows; the deletes and updates come after them
+        $read = function (int $lo, int $hi) use ($table, $pk, $src, $w, $since, $changes, $targetUpdated) {
             $this->checkStop();
             $hi = min($w, $hi);
-            $targetRows = $this->ctx->target()->table($table)->whereBetween($pk, [$lo + $this->ctx->offset, $hi + $this->ctx->offset])
-                ->get()->keyBy(fn ($r) => (int) $r->{$pk});
-            $sourceIds = $src->table($table)->whereBetween($pk, [$lo, $hi])->pluck($pk)->map(fn ($v) => (int) $v + $this->ctx->offset)->flip();
+            $o = $this->ctx->offset;
+            $meta = $this->ctx->target()->table($table)->whereBetween($pk, [$lo + $o, $hi + $o])
+                ->get($targetUpdated ? [$pk, 'updated_at'] : [$pk])->keyBy(fn ($r) => (int) $r->{$pk});
+            $sourceIds = $src->table($table)->whereBetween($pk, [$lo, $hi])->pluck($pk)->map(fn ($v) => (int) $v + $o)->flip();
             $rows = [];
+            $full = collect();
             if ($changes) {
-                $q = $src->table($table)->whereBetween($pk, [$lo, $hi]);
-                if ($hasUpdated) $q->where('updated_at', '>=', $since);
-                $rows = $q->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
+                $rows = $src->table($table)->whereBetween($pk, [$lo, $hi])->where('updated_at', '>=', $since)->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
+                $ids = array_values(array_filter(array_map(fn ($r) => (int) $r[$pk] + $o, $rows), fn ($id) => $meta->has($id)));
+                foreach (array_chunk($ids, 500) as $chunk) {
+                    $full = $full->union($this->ctx->target()->table($table)->whereIn($pk, $chunk)->get()->keyBy(fn ($r) => (int) $r->{$pk}));
+                }
             }
 
-            return [$targetRows, $sourceIds, $rows];
+            return [$meta, $sourceIds, $rows, $full];
         };
         Windows::walk($table, $pk, max(0, (int) $p['min']), $w, self::RESYNC_WINDOW, $read, function (array $data) use ($table, $pk, $since, &$out) {
-            [$targetRows, $sourceIds, $rows] = $data;
+            $t0 = microtime(true);
+            [$meta, $sourceIds, $rows, $full] = $data;
             $gone = [];
-            foreach ($targetRows as $id => $t) {
+            foreach ($meta as $id => $t) {
                 if ($sourceIds->has($id)) continue;
                 if ($this->changedOnTarget($t, $since)) $out['conflicts']++;
                 else $gone[] = $id;
             }
-            if ($gone !== []) $out['deleted'] += $this->writer->delete($table, $gone);
-            if ($rows === []) return;
-            foreach ($this->expected($table, $rows) as $r) {
-                $t = $targetRows->get((int) $r[$pk]);
+            $written = 0;
+            if ($gone !== []) $written += $n = $this->writer->delete($table, $gone);
+            if ($gone !== []) $out['deleted'] += $n;
+            foreach ($rows === [] ? [] : $this->expected($table, $rows) as $r) {
+                $t = $full->get((int) $r[$pk]);
                 if ($t === null || Compare::rows($this->ctx, $table, $r, (array) $t) === []) continue;
                 if ($this->changedOnTarget($t, $since)) {
                     $out['conflicts']++;
@@ -372,7 +555,9 @@ class Copier
                 }
                 $this->writer->update($table, (int) $r[$pk], $r);
                 $out['updated']++;
+                $written++;
             }
+            $this->throttle($written, microtime(true) - $t0);
         });
         $now = (int) $src->table($table)->max($pk);
         $s = $this->copyRows($table, $now);
@@ -404,6 +589,19 @@ class Copier
     }
 
     private ?OrderRows $orderRowMaker = null;
+
+    /**
+     * The company row (company.user.<id>) of every moved user in the batch's transaction, so a user is never on the
+     * target without it (Specials::userCompanies still sweeps after the table).
+     *
+     * @param array<int, array<string, mixed>> $rows the batch as written (moved ids)
+     */
+    private function userRows(string $table, array $rows): void
+    {
+        if ($table !== 'users' || $rows === []) return;
+        $ids = $this->ctx->target()->table('users')->whereIn('id', array_column($rows, 'id'))->pluck('id');
+        foreach ($ids as $id) $this->writer->setting(Company::USER_PREFIX . (int) $id, $this->ctx->co);
+    }
 
     // ---- live safety -------------------------------------------------------------------------------------------------
 
@@ -471,18 +669,24 @@ class Copier
         return str_contains($m, 'UNIQUE constraint failed') || str_contains($m, 'Duplicate entry') || ($e->errorInfo[1] ?? null) === 1062;
     }
 
-    private static function isLockWait(QueryException $e): bool
+    private static function isLockWait(\PDOException|QueryException $e): bool
     {
+        if ($e instanceof \Illuminate\Database\DeadlockException) return true;
+
         return in_array($e->errorInfo[1] ?? null, [1205, 1213], true) || str_contains($e->getMessage(), 'database is locked');
     }
 
-    /** A batch that waits on a lock is tried again after 2, 4, 8, 16 and 32 s; then the run stops (resume later). */
-    private function retrying(\Closure $fn): mixed
+    /**
+     * A batch that waits on a lock is tried again after 2, 4, 8, 16 and 32 s; then the run stops (resume later). A
+     * deadlock or lock wait inside a nested transaction reaches here as Laravel's DeadlockException (not a
+     * QueryException): backed off the same way.
+     */
+    public function retrying(\Closure $fn): mixed
     {
         for ($try = 0; ; $try++) {
             try {
                 return $fn();
-            } catch (QueryException $e) {
+            } catch (QueryException|\Illuminate\Database\DeadlockException $e) {
                 if (!self::isLockWait($e)) throw $e;
                 if ($try >= $this->lockRetries) throw new RuntimeException('Stopped: the target kept waiting on locks; run the same command again later to resume.', 0, $e);
                 $this->sleep(2 ** ($try + 1));

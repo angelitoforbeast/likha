@@ -31,19 +31,31 @@ class Verifier
             if ($pk === null || in_array($table, Specials::OWN, true)) continue;
             $p = $this->ctx->progress($table);
             if ($p === null) continue;
-            $r = ['expected' => 0, 'found' => 0, 'missing' => 0, 'extra' => 0, 'differ' => 0, 'kept' => 0, 'columns' => [], 'first' => []];
-            $w = (int) $p['w'];
+            $r = ['expected' => 0, 'found' => 0, 'missing' => 0, 'extra' => 0, 'differ' => 0, 'kept' => 0, 'changed' => 0, 'columns' => [], 'first' => []];
+            // the copied scope (Copier::scopeOf): a recent table before its history only its recent rows (and the new ones
+            // catchup added), so rows history has not copied yet are not "missing"
+            $scope = $copier->scopeOf($table, $p) ?? ['lo' => max(0, (int) $p['min']), 'filter' => null, 'hi' => (int) $p['w'], 'recent' => false];
+            $w = $scope['recent'] ? max($scope['hi'], (int) $this->ctx->source()->table($table)->max($pk)) : (int) $p['w'];
+            $filter = $scope['filter'];
+            $frozen = $this->ctx->frozenAt();
+            $targetUpdated = $frozen !== null && $this->ctx->hasColumn($table, 'updated_at');
             $copier->leftOut[$table] = ['skip_on' => 0, 'shared' => 0, 'stress' => 0];
             // the reads of a window (retried with a smaller window after a 3024); the comparison comes after them
-            $read = function (int $lo, int $hi) use ($table, $pk, $w) {
+            $read = function (int $lo, int $hi) use ($table, $pk, $w, $filter) {
                 $hi = min($w, $hi);
+                $o = $this->ctx->offset;
                 $src = $this->ctx->source()->table($table)->whereBetween($pk, [$lo, $hi])->orderBy($pk)->get()->map(fn ($x) => (array) $x)->all();
-                $have = $this->ctx->target()->table($table)->whereBetween($pk, [$lo + $this->ctx->offset, $hi + $this->ctx->offset])->get()
+                $have = $this->ctx->target()->table($table)->whereBetween($pk, [$lo + $o, $hi + $o])->get()
                     ->keyBy(fn ($x) => (int) $x->{$pk});
+                // a recent rule's filter: the rows it picks, and the source rows of the moved rows (picked earlier)
+                if ($filter !== null) {
+                    $picked = $this->ctx->source()->table($table)->whereBetween($pk, [$lo, $hi])->where($filter)->pluck($pk)->map(fn ($v) => (int) $v)->flip();
+                    $src = array_values(array_filter($src, fn ($x) => $picked->has((int) $x[$pk]) || $have->has((int) $x[$pk] + $o)));
+                }
 
                 return [$src, $have];
             };
-            Windows::walk($table, $pk, max(0, (int) $p['min']), $w, self::WINDOW, $read, function (array $data) use ($copier, $table, $pk, &$r) {
+            Windows::walk($table, $pk, $scope['lo'], $w, self::WINDOW, $read, function (array $data) use ($copier, $table, $pk, $frozen, $targetUpdated, &$r) {
                 [$src, $have] = $data;
                 $want = collect($copier->expected($table, $src))->keyBy(fn ($x) => (int) $x[$pk]);
                 $r['expected'] += $want->count();
@@ -56,6 +68,11 @@ class Verifier
                             $r['missing']++;
                             if (count($r['first']) < 5) $r['first'][] = $id;
                         }
+                        continue;
+                    }
+                    // a moved row the target changed after the freeze (the company works here now): not compared
+                    if ($targetUpdated && ($t->updated_at ?? null) !== null && (string) $t->updated_at > $frozen) {
+                        $r['changed']++;
                         continue;
                     }
                     $cols = Compare::rows($this->ctx, $table, $row, (array) $t);
@@ -86,7 +103,7 @@ class Verifier
     {
         $p = $this->ctx->progress('macro_output');
         if ($p === null) return null;
-        $r = ['expected' => 0, 'found' => 0, 'missing' => 0, 'extra' => 0, 'differ' => 0, 'kept' => 0, 'columns' => [], 'first' => []];
+        $r = ['expected' => 0, 'found' => 0, 'missing' => 0, 'extra' => 0, 'differ' => 0, 'kept' => 0, 'changed' => 0, 'columns' => [], 'first' => []];
         $db = $this->ctx->target();
         [$lo, $hi] = $this->ctx->range('macro_output');
         $read = function (int $a, int $b) use ($db, $hi) {

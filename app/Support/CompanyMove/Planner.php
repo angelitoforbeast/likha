@@ -166,12 +166,39 @@ class Planner
             }
         }
         if ($scope === null) array_push($notes, ...$this->leftOut());
+        foreach ($this->unmovedRefusals($in) as $line) $blockers[] = $line;
         foreach ($this->uniqueRefusals() as $b) $blockers[] = $b;
         if (($ips = $this->allowedIps()) !== null) $notes[] = $ips;
 
         return ['tables' => $rows, 'blockers' => array_values(array_unique($blockers)), 'notes' => array_values(array_unique($notes)), 'token' => $this->token()];
     }
 
+    /**
+     * Catalog refuse_unmoved (br_credentials): source rows whose keep_moved column points at a row the target shares
+     * (Maps: same natural key and content), which the copy would otherwise leave out or tie to the target's row.
+     *
+     * @return array<int, string>
+     */
+    private function unmovedRefusals(\Closure $in): array
+    {
+        $out = [];
+        foreach (Catalog::tables() as $table => [$strategy, , $ids, $o]) {
+            if ($strategy === 'skip' || empty($o['refuse_unmoved']) || !isset($o['keep_moved']) || !$in($table)) continue;
+            $col = $o['keep_moved'];
+            $ref = $ids[$col];
+            $shared = [];
+            foreach ($this->ctx->source()->table($table)->orderBy(Catalog::pk($table) ?? 'id')->pluck($col) as $v) {
+                if ($v !== null && !Maps::copied($ref, $this->ctx, (int) $v)) $shared[(int) $v] = ($shared[(int) $v] ?? 0) + 1;
+            }
+            if ($shared === []) continue;
+            $names = $ref === 'br_agents' ? $this->ctx->source()->table($ref)->whereIn('id', array_keys($shared))->pluck('handle', 'id')->all() : [];
+            $out[] = "$table: " . array_sum($shared) . " row(s) belong to $ref the target shares ("
+                . implode(', ', array_map(fn ($id) => isset($names[$id]) ? "{$names[$id]} #$id" : "#$id", array_keys($shared)))
+                . "): they would tie to " . Company::default() . "'s row; give the source row its own name first, or decide";
+        }
+
+        return $out;
+    }
     /** Unique keys that still hold one value per server instead of per company (the copy would collide). */
     private function uniqueRefusals(): array
     {

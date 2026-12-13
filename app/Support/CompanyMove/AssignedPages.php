@@ -106,9 +106,13 @@ final class AssignedPages
         $n = 0;
         $db = $ctx->target();
         foreach (array_chunk($o['none'], 500) as $chunk) {
-            $db->table(OrderPages::TABLE)->insertOrIgnore(array_map(fn ($id) => ['macro_output_id' => $id, 'page_id' => null, 'host_scope' => $own,
-                'created_at' => null], $chunk));
-            $n += count($chunk);
+            // only the orders that still have no row (checked here, no INSERT IGNORE: a row written since stays as it is)
+            $have = $db->table(OrderPages::TABLE)->whereIn('macro_output_id', $chunk)->pluck('macro_output_id')->map(fn ($v) => (int) $v)->flip();
+            $new = array_values(array_filter($chunk, fn ($id) => !$have->has((int) $id)));
+            if ($new === []) continue;
+            $db->table(OrderPages::TABLE)->insert(array_map(fn ($id) => ['macro_output_id' => $id, 'page_id' => null, 'host_scope' => $own,
+                'created_at' => null], $new));
+            $n += count($new);
         }
         foreach (array_chunk($o['own'], 500) as $chunk) {
             $n += $db->table(OrderPages::TABLE)->whereIn('macro_output_id', $chunk)->where(fn ($q) => $q->whereNull('host_scope')->orWhere('host_scope', ''))

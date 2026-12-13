@@ -8,8 +8,9 @@ repeatably, so it can be rehearsed on copies first and then run once for real.
 
 ## Facts (2026-12-10)
 - Same schema on both databases (same code since 367). No Facebook page is shared (0 of 100 / 245).
-- Ids overlap. An offset of +205,000,000 on every id of Likha's rows clears every table (largest id
-  anywhere: chatbot_events 204,969,449).
+- Ids overlap. An offset of +1,000,000,000 on every id of Likha's rows clears every table (largest id
+  anywhere: chatbot_events 204,969,449; the plan's first figure, +205,000,000, left no room for growth, and the built
+  offset is `config('company_move.offset')` = `COMPANY_MOVE_OFFSET`, 1,000,000,000).
 - Collisions found: app_settings 38 same keys (16 differ); 25 chatbot flows with the same name (all differ);
   supply_settings 2 differ; item_class rules/thresholds 6 differ; chatblast_messages 15 identical; users.email
   1 shared (Ai1: renamed to +likha / +incepxion before the move); address_notes 23,980 shared keys.
@@ -22,7 +23,7 @@ repeatably, so it can be rehearsed on copies first and then run once for real.
 | Decision | Reason |
 |---|---|
 | One artisan command family run on the target server, reading the source through a second, read-only database connection (`source`), writing in id batches | Resumable, repeatable, no dump files with personal data |
-| Every source id (and every foreign key and stored id) gets +205,000,000; rows that are the same thing on both sides (roles, nav links, identical chatblast_messages) map to the target's row instead | No collision, no duplicates |
+| Every source id (and every foreign key and stored id) gets +1,000,000,000; rows that are the same thing on both sides (roles, nav links, identical chatblast_messages) map to the target's row instead | No collision, no duplicates |
 | Likha's per-company rows get the company `likha`: page rows through their page, small tables `host_scope = 'likha'`, users `company.user.<id> = likha`, differing settings as `company.likha.<key>` | Spec 368's model |
 | Same-name flows: Likha's flow keeps its content and gets the name suffix " (Likha)"; page flow_id rows point to it | One shared flow library, no lost flow |
 | Shared keys that collide (address_notes and others the plan finds) follow a written rule per table in the plan, reviewed before the build | No silent overwrite |

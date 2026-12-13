@@ -35,6 +35,13 @@ class Reservation
     {
         try {
             if ($db->getDriverName() === 'mysql') {
+                // MySQL 8 caches information_schema table stats (24 h by default): read the current AUTO_INCREMENT
+                try {
+                    $db->statement('SET SESSION information_schema_stats_expiry = 0');
+                } catch (\Throwable) {
+                    // before MySQL 8 the stats are not cached
+                }
+
                 return (int) ($db->selectOne('SELECT AUTO_INCREMENT AS v FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [$table])->v ?? 1) - 1;
             }
             if ($db->getDriverName() === 'sqlite') return (int) $db->table('sqlite_sequence')->where('name', $table)->value('seq');

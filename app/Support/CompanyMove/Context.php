@@ -38,16 +38,95 @@ class Context
     public function source(): Connection
     {
         $db = DB::connection((string) config('company_move.source_connection', 'source'));
-        static $prepared = [];
-        $key = spl_object_id($db->getPdo());
-        if ($db->getDriverName() === 'mysql' && !isset($prepared[$key])) {
-            // Never a write on the source, and no read longer than the cap (bounded reads on a live database).
-            $db->statement('SET SESSION TRANSACTION READ ONLY');
-            $db->statement('SET SESSION max_execution_time = ' . (int) config('company_move.source_read_ms', 15000));
-            $prepared[$key] = true;
+        if ($db->getDriverName() === 'mysql') {
+            self::$hooked ??= new \WeakMap();
+            if (!isset(self::$hooked[$db])) {
+                // before every query: a new PDO (Laravel reconnects after a lost connection) gets the settings again
+                self::$hooked[$db] = true;
+                $db->beforeExecuting(fn () => self::prepareSource($db));
+            }
+            self::prepareSource($db);
         }
 
         return $db;
+    }
+
+    /** @var \WeakMap<Connection, true>|null */
+    private static ?\WeakMap $hooked = null;
+
+    /** @var \WeakMap<\PDO, true>|null the source PDOs that have the session settings */
+    private static ?\WeakMap $prepared = null;
+
+    /** Source sessions set up (tests: a reconnect sets the new session up again). */
+    public static int $sourceSessions = 0;
+
+    /**
+     * Never a write on the source, and no read longer than the cap (bounded reads on a live database), on every source
+     * session: per PDO object (a WeakMap, so a new PDO is never taken for an old one with the same object id). Run on the
+     * PDO itself, so the beforeExecuting hook does not call itself.
+     */
+    public static function prepareSource(Connection $db): void
+    {
+        $pdo = $db->getPdo();
+        self::$prepared ??= new \WeakMap();
+        if (isset(self::$prepared[$pdo])) return;
+        self::$prepared[$pdo] = true;
+        $pdo->exec('SET SESSION TRANSACTION READ ONLY');
+        $pdo->exec('SET SESSION max_execution_time = ' . (int) config('company_move.source_read_ms', 15000));
+        self::$sourceSessions++;
+    }
+
+    /** A phase run past the guard (--target-is-copy or --confirm-live): only then may a run save its own work keys (scan cache). */
+    public bool $writes = false;
+
+    /** Target reads capped like the source's (spec 372 review 5): set by cappedTarget() around a scan. */
+    public int $targetCapped = 0;
+
+    /**
+     * Runs $fn with the target session's SELECTs capped at the source read cap (MySQL max_execution_time; a 3024 makes
+     * Windows read smaller windows), then puts the session's own value back. Only for read-only scans of the target.
+     */
+    public function cappedTarget(\Closure $fn): mixed
+    {
+        $db = $this->target();
+        $this->targetCapped++;
+        if ($db->getDriverName() !== 'mysql') return $fn();
+        $before = (int) ($db->selectOne('SELECT @@SESSION.max_execution_time AS v')->v ?? 0);
+        $db->statement('SET SESSION max_execution_time = ' . (int) config('company_move.source_read_ms', 15000));
+        try {
+            return $fn();
+        } finally {
+            $db->statement('SET SESSION max_execution_time = ' . $before);
+        }
+    }
+
+    /** @var array<string, true> run locks held in this process (drivers without GET_LOCK) */
+    private static array $localLocks = [];
+
+    /**
+     * One company:move run at a time per company (spec 372 review 12): MySQL GET_LOCK on the target session (released
+     * when the session ends, so a killed run never leaves it held); in-process on other drivers (tests).
+     */
+    public function lock(): bool
+    {
+        $name = 'company_move.' . $this->co;
+        $db = $this->target();
+        if ($db->getDriverName() === 'mysql') return (int) ($db->selectOne('SELECT GET_LOCK(?, 0) AS v', [$name])->v ?? 0) === 1;
+        if (isset(self::$localLocks[$name])) return false;
+
+        return self::$localLocks[$name] = true;
+    }
+
+    public function unlock(): void
+    {
+        $name = 'company_move.' . $this->co;
+        $db = $this->target();
+        if ($db->getDriverName() === 'mysql') {
+            $db->selectOne('SELECT RELEASE_LOCK(?) AS v', [$name]);
+
+            return;
+        }
+        unset(self::$localLocks[$name]);
     }
 
     public function target(): Connection
@@ -136,6 +215,24 @@ class Context
 
     // ---- progress ----------------------------------------------------------------------------------------------------
 
+    /** app_settings key of the freeze mark (company:move --freeze-mark): when the source company's site was frozen. */
+    public function frozenKey(): string
+    {
+        return self::PROGRESS_PREFIX . $this->co . '.frozen_at';
+    }
+
+    /** app_settings key of the last full catchup run: {started_at, finished_at}. */
+    public function catchupKey(): string
+    {
+        return self::PROGRESS_PREFIX . $this->co . '.catchup';
+    }
+
+    public function frozenAt(): ?string
+    {
+        $v = $this->target()->table('app_settings')->where('key', $this->frozenKey())->value('value');
+
+        return is_string($v) && $v !== '' ? $v : null;
+    }
     public function progressKey(string $table): string
     {
         return self::PROGRESS_PREFIX . $this->co . '.' . $table;

@@ -26,16 +26,17 @@ class CompanyMove extends Command
     protected $signature = 'company:move
         {--from= : The company to move (its database is the source connection)}
         {--plan : Read both databases and list what each phase does, and what stops it}
-        {--phase= : setup, recent, history or resync}
+        {--phase= : setup, recent, catchup, history or resync}
         {--days=60 : recent: the orders and chats of the last N days}
         {--since= : resync: the rows changed on the source since this time (Y-m-d H:i:s)}
-        {--max-rows-per-second=0 : history/resync: at most this many rows per second (0 = no limit)}
+        {--max-rows-per-second=0 : history/catchup/resync: at most this many rows written per second (0 = no limit; required with --confirm-live for history and catchup)}
         {--table=* : Only these tables}
         {--offset= : The id offset (default config company_move.offset, 1,000,000,000)}
         {--verify : Compare every copied table with the source}
         {--skip-undecryptable : Copy values an older source key encrypted unchanged (counted per table and column) instead of refusing}
         {--hold-encrypted : Rehearsal on a copy only (with --target-is-copy): without the source key, write encrypted values as NULL (counted) instead of refusing}
         {--stop : Ask a running copy to stop after its current batch}
+        {--freeze-mark : Record now as the time the source company site was frozen (maintenance, scheduler, queues and workers stopped)}
         {--target-is-copy : The target is a copy, not the live database}
         {--confirm-live= : The token from --plan, to write to the live target}';
 
@@ -79,8 +80,20 @@ class CompanyMove extends Command
         if ($this->option('verify')) return $this->verify($ctx, $only);
 
         $phase = (string) $this->option('phase');
-        if (!$this->option('stop') && !in_array($phase, Phases::NAMES, true)) {
-            $this->error('Give --plan, --verify, --stop or --phase=' . implode('|', Phases::NAMES) . '.');
+        if (!$this->option('stop') && !$this->option('freeze-mark') && !in_array($phase, Phases::NAMES, true)) {
+            $this->error('Give --plan, --verify, --stop, --freeze-mark or --phase=' . implode('|', Phases::NAMES) . '.');
+
+            return self::FAILURE;
+        }
+        // spec 372 review 10: on the live target, history and catchup run throttled, in batches of at most 1,000 rows
+        if ($this->option('confirm-live') && !$this->option('target-is-copy') && in_array($phase, ['history', 'catchup'], true)
+            && (int) $this->option('max-rows-per-second') <= 0) {
+            $this->error("Refused: --phase=$phase on the live target needs --max-rows-per-second=N (the rate the live slow query log stays quiet at).");
+
+            return self::FAILURE;
+        }
+        if (($refusal = $this->childRefusal($ctx, $phase, $only)) !== null) {
+            $this->error($refusal);
 
             return self::FAILURE;
         }
@@ -95,6 +108,28 @@ class CompanyMove extends Command
 
             return self::SUCCESS;
         }
+        if ($this->option('freeze-mark')) {
+            $at = now()->toDateTimeString();
+            (new Copier($ctx))->writer()->setting($ctx->frozenKey(), $at);
+            $this->info("Freeze recorded at $at. Run --phase=catchup now; company:activate {$ctx->co} waits for a full catchup that starts after this.");
+
+            return self::SUCCESS;
+        }
+        if (!$ctx->lock()) {
+            $this->error("Refused: another company:move run for {$ctx->co} is running (lock company_move.{$ctx->co} on the target).");
+
+            return self::FAILURE;
+        }
+        try {
+            return $this->checkAndRun($ctx, $phase, $only);
+        } finally {
+            $ctx->unlock();
+        }
+    }
+
+    private function checkAndRun(Context $ctx, string $phase, array $only): int
+    {
+        $ctx->writes = true;
         if ($phase === 'resync' && !$this->validTime((string) $this->option('since'))) {
             $this->error('resync needs --since=<Y-m-d H:i:s> (the time the history copy started, or the switch).');
 
@@ -103,8 +138,12 @@ class CompanyMove extends Command
 
         $scope = Phases::scope($ctx, $phase, $this->phaseTables($phase, $only));
         $skipped = count(array_diff($this->phaseTables($phase, $only), $scope));
-        $this->line(sprintf('Checks: the per-table source scans cover the %d table(s) this run writes%s.', count($scope),
-            $skipped > 0 ? ", not the $skipped finished with nothing new" : ''));
+        if ($phase === 'catchup') {
+            $this->line('Checks: the global ones only (catchup runs in the freeze window; the per-table scans ran for setup and recent, and --plan runs them all warm just before the freeze).');
+        } else {
+            $this->line(sprintf('Checks: the per-table source scans cover the %d table(s) this run writes%s.', count($scope),
+                $skipped > 0 ? ", not the $skipped finished with nothing new" : ''));
+        }
         $plan = (new Planner($ctx))->plan((int) $this->option('days'), $scope);
         if ($plan['blockers'] !== []) {
             $this->error('Refused; fix these first:');
@@ -121,8 +160,13 @@ class CompanyMove extends Command
         $copier = new Copier($ctx);
         $writer = $copier->writer();
         $writer->setting($ctx->stopKey(), '0');
-        $live = in_array($phase, ['history', 'resync'], true);
+        $live = in_array($phase, ['history', 'resync', 'catchup'], true);
         $copier->live($live, (int) $this->option('max-rows-per-second'));
+        $copier->liveTarget = $live && !$this->option('target-is-copy'); // history, catchup, resync on the live target: batches of 1,000
+        $full = $phase === 'catchup' && $only === [];
+        // a full catchup run is recorded: company:activate needs one that started after the freeze mark and finished
+        if ($full) $writer->setting($ctx->catchupKey(), json_encode(['started_at' => now()->toDateTimeString(), 'finished_at' => null, 'frozen_at' => $ctx->frozenAt()]));
+        $notCompared = [];
         $tables = $this->phaseTables($phase, $only);
         $cutoff = now()->subDays(max(1, (int) $this->option('days')))->toDateTimeString();
         $firstIds = [];
@@ -133,8 +177,11 @@ class CompanyMove extends Command
                 $s = match ($phase) {
                     'recent' => $copier->copyRecent($table, $cutoff, $firstIds),
                     'resync' => $copier->resync($table, (string) $this->option('since')),
+                    'catchup' => $copier->catchup($table),
                     default => $copier->copy($table),
                 };
+                if (!empty($s['no_updated_at'])) $notCompared[] = $table;
+                unset($s['no_updated_at']);
                 $this->line(sprintf('%-34s %s', $table, collect($s)->map(fn ($v, $k) => "$k " . (is_float($v) ? round($v, 1) : var_export($v, true)))->implode(', ')));
             }
         } catch (StopRequested $e) {
@@ -142,11 +189,16 @@ class CompanyMove extends Command
 
             return self::SUCCESS;
         } catch (\Throwable $e) {
-            // the whole exception with its trace goes to laravel.log; the screen gets the table, the class and the message
-            \Illuminate\Support\Facades\Log::error('COMPANY_MOVE_FAILED', ['company' => $ctx->co, 'phase' => $phase, 'table' => $table, 'exception' => $e]);
-            $this->error(($table === null ? '' : "$table: ") . get_class($e) . ': ' . $e->getMessage());
+            $this->failed($ctx, $phase, $table, $e);
 
             return self::FAILURE;
+        }
+        if ($notCompared !== []) {
+            $this->warn('Not compared (no updated_at; new rows and deletes only): ' . implode(', ', $notCompared) . '.');
+        }
+        if ($full) {
+            $c = json_decode((string) $ctx->target()->table('app_settings')->where('key', $ctx->catchupKey())->value('value'), true) ?: [];
+            $writer->setting($ctx->catchupKey(), json_encode(['finished_at' => now()->toDateTimeString()] + $c));
         }
         if ($ctx->undecryptable !== []) {
             // counts only: never a value
@@ -163,12 +215,70 @@ class CompanyMove extends Command
         return self::SUCCESS;
     }
 
+    /**
+     * The table, the exception class and its message on screen; laravel.log gets the exception with its trace. A
+     * database error (QueryException, also as a cause) carries the SQL and its bindings in its message: for those only
+     * the SQLSTATE, the driver code and the table, and a trace of file:line without arguments (spec 372 review 9).
+     */
+    private function failed(Context $ctx, string $phase, ?string $table, \Throwable $e): void
+    {
+        $query = null;
+        for ($x = $e; $x !== null; $x = $x->getPrevious()) {
+            if ($x instanceof \Illuminate\Database\QueryException || $x instanceof \PDOException) {
+                $query = $x;
+                break;
+            }
+        }
+        $where = $table === null ? '' : "$table: ";
+        if ($query === null) {
+            \Illuminate\Support\Facades\Log::error('COMPANY_MOVE_FAILED', ['company' => $ctx->co, 'phase' => $phase, 'table' => $table, 'exception' => $e]);
+            $this->error($where . get_class($e) . ': ' . $e->getMessage());
+
+            return;
+        }
+        $info = $query->errorInfo ?? null;
+        $state = (string) ($info[0] ?? (is_string($query->getCode()) ? $query->getCode() : '?'));
+        $code = (string) ($info[1] ?? '?');
+        $trace = array_map(fn ($f) => ($f['file'] ?? '?') . ':' . ($f['line'] ?? '?') . ' ' . ($f['class'] ?? '') . ($f['type'] ?? '') . ($f['function'] ?? ''), $e->getTrace());
+        \Illuminate\Support\Facades\Log::error('COMPANY_MOVE_FAILED', ['company' => $ctx->co, 'phase' => $phase, 'table' => $table,
+            'class' => get_class($e), 'query_class' => get_class($query), 'sqlstate' => $state, 'driver_code' => $code,
+            'trace' => array_slice($trace, 0, 40)]);
+        $this->error($where . get_class($query) . ": SQLSTATE $state, driver code $code (the query and its values are not shown)");
+    }
+
+    /**
+     * --table: a table whose id columns point at another moved table that is neither copied yet nor given before it
+     * would get ids that point at nothing (spec 372 review 15).
+     */
+    private function childRefusal(Context $ctx, string $phase, array $only): ?string
+    {
+        if ($only === [] || !in_array($phase, Phases::NAMES, true)) return null;
+        $missing = [];
+        foreach ($this->phaseTables($phase, $only) as $i => $table) {
+            [, , $ids] = Catalog::get($table);
+            $refs = array_values($ids);
+            if (isset(Phases::RECENT[$table]['parent'])) $refs[] = Phases::RECENT[$table]['parent'][1];
+            foreach (array_unique($refs) as $ref) {
+                if ($ref === $table || Catalog::strategy($ref) === 'skip' || in_array($ref, $only, true)) continue;
+                if ($ctx->progress($ref) === null) $missing[] = "$table needs $ref";
+            }
+        }
+
+        return $missing === [] ? null : 'Refused: --table without the tables it points at, which are not copied yet: '
+            . implode('; ', array_unique($missing)) . '. Give those with --table too, or run them first.';
+    }
+
     /** @return array<int, string> the tables a phase goes through, in copy order */
     private function phaseTables(string $phase, array $only): array
     {
+        $setup = Phases::setup();
         $tables = match ($phase) {
-            'setup' => Phases::setup(),
+            'setup' => $setup,
             'recent' => Phases::recent(),
+            // catchup: the tables the company works with from minute one (setup) and the recent ones
+            'catchup' => array_values(array_filter(Phases::all(), fn ($t) => in_array($t, $setup, true) || isset(Phases::RECENT[$t]))),
+            // history: everything but the setup tables (catchup made them level after the freeze; the source stays frozen)
+            'history' => array_values(array_diff(Phases::all(), $setup)),
             default => Phases::all(),
         };
 
@@ -206,9 +316,9 @@ class CompanyMove extends Command
         foreach ((new Verifier($ctx))->verify($only ?: null) as $table => $r) {
             $ok = Verifier::clean($r);
             $bad += $ok ? 0 : 1;
-            $this->line(sprintf('%-34s %s expected %d, found %d, missing %d, extra %d, differ %d%s, kept %d%s%s', $table, $ok ? 'OK  ' : 'DIFF',
+            $this->line(sprintf('%-34s %s expected %d, found %d, missing %d, extra %d, differ %d%s, kept %d%s%s%s', $table, $ok ? 'OK  ' : 'DIFF',
                 $r['expected'], $r['found'], $r['missing'], $r['extra'], $r['differ'], $r['columns'] ? ' (' . implode(', ', $r['columns']) . ')' : '',
-                $r['kept'], $this->leftOutText($table) === null ? '' : sprintf($this->leftOutText($table), $r['skip_on'] ?? 0, $r['shared'] ?? 0, $r['stress'] ?? 0),
+                $r['kept'], ($r['changed'] ?? 0) > 0 ? ", changed on the target after the freeze {$r['changed']}" : '', $this->leftOutText($table) === null ? '' : sprintf($this->leftOutText($table), $r['skip_on'] ?? 0, $r['shared'] ?? 0, $r['stress'] ?? 0),
                 $r['first'] ? ' first ' . implode(', ', $r['first']) : ''));
         }
         // app_settings is not in the table pass: count its held values (read only, nothing written)

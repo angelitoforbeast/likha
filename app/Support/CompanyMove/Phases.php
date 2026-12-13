@@ -16,7 +16,7 @@ use Illuminate\Database\Connection;
  */
 class Phases
 {
-    public const NAMES = ['setup', 'recent', 'history', 'resync'];
+    public const NAMES = ['setup', 'recent', 'catchup', 'history', 'resync'];
 
     /**
      * Host tables that are logs, runs or snapshots, not setup: they wait for history. The second line: tables that got
@@ -90,6 +90,8 @@ class Phases
      */
     public static function scope(Context $ctx, string $phase, array $tables): array
     {
+        // catchup runs in the freeze window: no per-table source scan (they ran for setup and recent; --plan warm before the freeze)
+        if ($phase === 'catchup') return [];
         $out = [];
         foreach ($tables as $table) {
             $pk = Catalog::pk($table);

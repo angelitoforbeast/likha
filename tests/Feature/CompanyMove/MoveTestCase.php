@@ -46,6 +46,7 @@ abstract class MoveTestCase extends TestCase
             'company_move.offset' => self::OFFSET,
             'company_move.batch' => 3,
             'company_move.headroom_min' => 100,
+            'company_move.scan_cache_minutes' => 0, // tests change page rows between runs; ScanCacheTest turns it on
         ]);
         DB::purge('sqlite');
         DB::purge('source');
@@ -164,6 +165,15 @@ abstract class MoveTestCase extends TestCase
     protected function move(array $args = []): int
     {
         return $this->artisan('company:move', ['--from' => 'likha', '--target-is-copy' => true] + $args)->run();
+    }
+
+    /** The switch of the run order (spec 372 review 1): the freeze mark, then a full catchup (what company:activate waits for). */
+    protected function freezeAndCatchUp(): void
+    {
+        foreach ([['--freeze-mark' => true], ['--phase' => 'catchup']] as $args) {
+            $code = \Illuminate\Support\Facades\Artisan::call('company:move', ['--from' => 'likha', '--target-is-copy' => true] + $args);
+            $this->assertSame(0, $code, \Illuminate\Support\Facades\Artisan::output());
+        }
     }
 
     protected function moveOutput(array $args): string

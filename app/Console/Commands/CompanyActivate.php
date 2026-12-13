@@ -6,6 +6,7 @@ use App\Console\Concerns\RenewsDayEntries;
 use App\Support\Company;
 use App\Support\CompanyOwnTags;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Spec 368c D6: writes the company's `company.<slug>.active` row. The change is logged (COMPANY_ACTIVE_SET). The
@@ -38,6 +39,11 @@ class CompanyActivate extends Command
     {
         $co = mb_strtolower(trim((string) $this->argument('company')));
         Company::flush();
+        if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($moved = $this->moveRefusal($co)) !== null) {
+            $this->error($moved);
+
+            return self::FAILURE;
+        }
         if (Company::valid($co) && $co !== Company::default() && !Company::isActive($co) && ($missing = CompanyOwnTags::missing()) !== null) {
             $this->refuse($co, $missing);
 
@@ -105,6 +111,28 @@ class CompanyActivate extends Command
      *
      * @param array<string, array{name: string, counts: array<string, int>}> $shared
      */
+    /**
+     * Spec 372 review 1c: a company moved here by company:move is activated only after the freeze (company:move
+     * --freeze-mark: its old site in maintenance, scheduler, queues and workers stopped) and a full catchup that started
+     * after that mark and finished, so no change made on the old site after the copy is lost.
+     */
+    private function moveRefusal(string $co): ?string
+    {
+        $prefix = 'company_move.' . $co . '.';
+        $keys = DB::table('app_settings')->where('key', 'like', $prefix . '%')->pluck('value', 'key');
+        if ($keys->isEmpty()) return null;
+        $frozen = $keys[$prefix . 'frozen_at'] ?? null;
+        if (!is_string($frozen) || $frozen === '') {
+            return "{$co} was not activated: its data was moved here by company:move, and the freeze is not marked. Freeze the old site "
+                . "(maintenance, scheduler, queues and workers stopped), run company:move --from={$co} --freeze-mark, then --phase=catchup.";
+        }
+        $c = json_decode((string) ($keys[$prefix . 'catchup'] ?? ''), true) ?: [];
+        if (($c['started_at'] ?? '') < $frozen || empty($c['finished_at'])) {
+            return "{$co} was not activated: no full company:move --phase=catchup has finished since the freeze mark ({$frozen}). Run it (and --verify) first.";
+        }
+
+        return null;
+    }
     private function refuseShared(string $co, array $shared): void
     {
         $this->error("{$co} was not activated: " . count($shared) . " page name(s) are used by orders of {$co} and of another company."
@@ -113,7 +141,8 @@ class CompanyActivate extends Command
         foreach (array_slice($shared, 0, CompanyOwnTags::SHOW) as $entry) {
             $parts = [];
             foreach ($entry['counts'] as $c => $n) $parts[] = "{$c} {$n}";
-            $this->line('  ' . $entry['name'] . ': ' . implode(', ', $parts));
+            $this->line('  ' . $entry['name'] . ': ' . implode(', ', $parts)
+                . (isset($entry['bare']) ? " ({$entry['bare']} order(s) with no company row under a name the move assigned to {$co}: give each its row first)" : ''));
         }
         $this->line('A channel name of both companies (their order channel lists) is accepted once every order of it has its company row (company:tag-own).');
         $this->line("Decide per name (rename one company's orders, or keep the name with one company), then run php artisan company:activate {$co} again.");

@@ -48,7 +48,60 @@ final class SharedChannels
     {
         $id = spl_object_id($ctx);
         if (isset(self::$memo[$id]) && self::$memo[$id]['ctx'] === $ctx) return self::$memo[$id]['scan'];
+        $scan = self::cached($ctx);
+        if ($scan === null) {
+            // spec 372 review 5: the target's reads capped like the source's (a 3024 makes Windows read smaller windows)
+            $scan = $ctx->cappedTarget(fn () => self::compute($ctx));
+            if ($ctx->writes) self::store($ctx, $scan); // never from --plan or --verify (they write nothing)
+        }
+        self::$memo[$id] = ['ctx' => $ctx, 'scan' => $scan];
 
+        return $scan;
+    }
+
+    /** app_settings key of the saved scan (a resume does not scan again; see cached()). */
+    public static function cacheKey(Context $ctx): string
+    {
+        return Context::PROGRESS_PREFIX . $ctx->co . '.scan.shared_channels';
+    }
+
+    /** How long a saved scan is used before the freeze (minutes; config company_move.scan_cache_minutes). */
+    public const CACHE_MINUTES = 60;
+
+    /**
+     * The saved scan, when it still holds: after the freeze mark only one made after it (the source no longer changes;
+     * the first run after the freeze scans again); before the freeze one at most CACHE_MINUTES old (the source is live,
+     * and catchup after the freeze scans again anyway).
+     */
+    private static function cached(Context $ctx): ?array
+    {
+        $raw = $ctx->target()->table('app_settings')->where('key', self::cacheKey($ctx))->value('value');
+        $c = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($c) || !isset($c['at'], $c['scan']) || !is_array($c['scan'])) return null;
+        $frozen = $ctx->frozenAt();
+        if ($frozen !== null) return $c['at'] >= $frozen ? $c['scan'] : null;
+        $minutes = (int) config('company_move.scan_cache_minutes', self::CACHE_MINUTES);
+        if ($minutes <= 0) return null;
+
+        return $c['at'] >= now()->subMinutes($minutes)->toDateTimeString() ? $c['scan'] : null;
+    }
+
+    private static function store(Context $ctx, array $scan): void
+    {
+        // through the Writer, like every write of the move (a key of the move's own)
+        (new Writer($ctx))->setting(self::cacheKey($ctx), json_encode(['at' => now()->toDateTimeString(), 'scan' => $scan]));
+    }
+
+    /** Forget the saved scan too (a run that changed the target's page rows: setup's page company rows). */
+    public static function forget(Context $ctx): void
+    {
+        $ctx->target()->table('app_settings')->where('key', self::cacheKey($ctx))->delete();
+        self::$memo = [];
+    }
+
+    /** @return array{channels: array<string, string>, both: array, assigned: array} */
+    private static function compute(Context $ctx): array
+    {
         $theirs = [];
         foreach ($ctx->target()->table('page_settings')->where('provider', Company::PROVIDER)->where('key', Company::KEY)->where('active', true)
             ->get(['page_name', 'value']) as $r) {
@@ -91,10 +144,7 @@ final class SharedChannels
         foreach ($assignedTo as $k => $page) {
             $assigned[$k] ??= ['name' => $page, 'theirs' => $theirs[$k] ?? null, 'tables' => self::otherUses($ctx, $k, $targetTables[$k]['tables'] ?? [])];
         }
-        $scan = ['channels' => $channels, 'both' => $both, 'assigned' => $assigned];
-        self::$memo[$id] = ['ctx' => $ctx, 'scan' => $scan];
-
-        return $scan;
+        return ['channels' => $channels, 'both' => $both, 'assigned' => $assigned];
     }
 
     /**

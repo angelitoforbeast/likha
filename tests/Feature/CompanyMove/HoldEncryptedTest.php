@@ -15,6 +15,8 @@ class HoldEncryptedTest extends MoveTestCase
 {
     private const O = self::OFFSET;
 
+    private int $agent;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -24,8 +26,9 @@ class HoldEncryptedTest extends MoveTestCase
         $this->page($this->src(), 'Likha Shop', 'botcake', 'api_key', $this->sourceEncrypt('k-1'), ['is_secret' => true]);
         $this->setting($this->src(), 'company.likha.some_token', $this->sourceEncrypt('t-1'));
         $this->setting($this->src(), 'company.likha.plain_one', 'x');
-        $agent = $this->src()->table('br_agents')->orderBy('id')->value('id')
-            ?? $this->src()->table('br_agents')->insertGetId(['handle' => 'CTO', 'display_name' => 'CTO']);
+        // an agent only Likha has (a credential of an agent the target shares is refused: BoardroomCredentialsTest)
+        $agent = $this->src()->table('br_agents')->insertGetId(['handle' => 'LIKHA-OPS', 'display_name' => 'Likha Ops']);
+        $this->agent = $agent;
         $this->src()->table('br_credentials')->insert(['id' => 1, 'agent_id' => $agent, 'provider' => 'openai', 'label' => 'main', 'secret_encrypted' => $this->sourceEncrypt('sk-1'), 'last4' => 'ab12']);
         // the rehearsal box: no 371 key file
         unlink($this->keyFile);
@@ -66,10 +69,9 @@ class HoldEncryptedTest extends MoveTestCase
         $this->assertStringNotContainsString('held', $out);
         $stored = $this->tgt()->table('br_credentials')->where('id', self::O + 1)->value('secret_encrypted');
         $this->assertSame('sk-1', decrypt($stored, false)); // the target's key now
-        // its agent: the target's agent of the same handle (moved or shared, Maps)
-        $handle = $this->src()->table('br_agents')->where('id', $this->src()->table('br_credentials')->where('id', 1)->value('agent_id'))->value('handle');
-        $agent = $this->tgt()->table('br_credentials')->where('id', self::O + 1)->value('agent_id');
-        $this->assertStringStartsWith($handle, (string) $this->tgt()->table('br_agents')->where('id', $agent)->value('handle'));
+        // its agent: Likha's own agent, moved (id + offset), never one of the target's
+        $this->assertSame(self::O + $this->agent, (int) $this->tgt()->table('br_credentials')->where('id', self::O + 1)->value('agent_id'));
+        $this->assertSame('LIKHA-OPS', $this->tgt()->table('br_agents')->where('id', self::O + $this->agent)->value('handle'));
     }
 
     public function test_without_the_flag_the_missing_key_still_refuses(): void

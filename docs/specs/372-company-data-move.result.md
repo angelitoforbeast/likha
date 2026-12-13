@@ -274,7 +274,7 @@ Other rule changes:
   it is. `ViewerRows`: the owner sees only his own company on tasks, checklists, playbooks, AI follow-ups and users (no data
   change). `AllowedIpController` keeps the owner's view of every company's IPs.
 
-### Rehearsal run order (today's code: main `aa30903f` + 368j + this branch)
+### Rehearsal run order (today's code: main `aa30903f` + 368j + this branch; superseded by the 372i run order below)
 
 1. Restore the two copies (snapshots taken close together; MySQL 8, a server like the live target). Source copy: a
    SELECT-only user. Target copy env: `APP_COMPANY=incepxion`, `APP_COMPANY_ROWS=true`, outbound calls off, `SOURCE_DB_*`
@@ -645,3 +645,104 @@ encrypted values, whatever its phase.
   about history describe the code before this ruling.
 - Tests (`HoldEncryptedTest`): setup writes the row and prints its held line under `--hold-encrypted`; with the key,
   setup writes the secret encrypted with the target's key, under the target's agent of the same handle.
+
+### Final review fixes (372i, 2026-12-14): the switch is a freeze plus a catchup
+
+The review found that a change made on Likha after a row was copied was lost: setup and recent copy while Likha is
+live, and nothing brought later changes before activation. The switch is now: warm copy, freeze, catchup, verify,
+activate, repoint. History stays in the background after activation.
+
+#### Run order (supersedes "Rehearsal run order" above; rehearsal on the copies, then live)
+
+1. Restore the two copies (rehearsal only). Target env `APP_COMPANY=incepxion`, `APP_COMPANY_ROWS=true`, outbound calls
+   off, `SOURCE_DB_*` to the source with a SELECT-only user.
+2. Target: `php artisan migrate`; rehearsal only: `company_move.is_copy = 1`. The 371 key file
+   `storage/app/company-transfer/source-app-key-likha` in place (mode 600), or `--hold-encrypted` on the rehearsal.
+   2a. **The e-mail rename** (owner, 2026-12-13), before the first `--plan`: one single-row UPDATE by id on each side,
+   the id read first with a SELECT on that side. Source (Likha): `UPDATE users SET email =
+   'aiautomationking+likha@gmail.com' WHERE id = <likha id> AND email = 'aiautomationking@gmail.com';`. Target
+   (Incepxion): `UPDATE users SET email = 'aiautomationking+incepxion@gmail.com' WHERE id = <incepxion id> AND email =
+   'aiautomationking@gmail.com';`. Each must report 1 row. Live: on both production databases.
+3. Target: `company:tag-own --dry-run`, then `company:tag-own`.
+4. `company:move --from=likha --plan` until no blockers. New blockers in 372i: a `br_credentials` row of an agent the
+   target shares (item 2), and a plain `app_settings` key only the source has (item 8: mark it `company` or `target` in
+   `database/company_move/settings.php`). Save the notes as before.
+5. **Warm copy, Likha live:** `--phase=setup`, then `--phase=recent --days=60` (live: `--confirm-live=<token>`). Same
+   checks as before (step 5 and 5a of the old order). This is the long part (rehearsal: setup 500 s, recent 2,068 s) and
+   runs while Likha works normally.
+6. Right before the freeze: `--plan` again (warm, it runs every per-table source scan; catchup skips them to keep the
+   freeze short), and `--phase=catchup` once warm (optional: it brings what changed so far, so the frozen catchup
+   writes less; it does not shorten the compare, which reads every row anyway).
+7. **Freeze Likha** (Likha's server, by the deployer): `php artisan down` (maintenance: Forbeast and Botcake calls get
+   503 and retry), stop its scheduler (cron line or `schedule:work`), stop the supervisor workers (`supervisorctl stop all` for Likha's programs) and check `ps` shows no artisan process
+   left (queued jobs are not cleared; they stay in Likha's database, which is frozen). Nothing may write to Likha's
+   database from here on.
+8. Target: `company:move --from=likha --freeze-mark` (records `company_move.likha.frozen_at` = now).
+9. `--phase=catchup` (live: `--confirm-live=<token> --max-rows-per-second=N`; batches of 1,000). For every setup and
+   recent table it inserts the source rows missing on the target, updates moved rows that differ from the source, and
+   deletes moved rows whose source row is gone. Only a run without `--table` that starts after the freeze mark and
+   finishes counts (`company_move.likha.catchup`).
+10. `--verify --table=<each setup and recent table>`. Must be OK: the source no longer changes.
+11. `company:tag-own` again; `company:sender-check`; `company:activate likha`. Activation now refuses unless step 8 and
+    a finished step 9 after it exist (item 1c). It also refuses an order with no company row (step 11's tag-own gives
+    the target's own orders theirs).
+12. Repoint: the switch (incepxionbot, DNS, Forbeast and Botcake webhooks to Incepxion). The owner adds Likha's IPs from
+    the `--plan` note. Likha's site stays down for good.
+13. Background, after activation: `--phase=history --max-rows-per-second=N` (live: with `--confirm-live`; it now covers
+    only the tables that are not in setup, and recent tables only below their recent start). Then a last
+    `--phase=resync --since=<freeze mark>`: on a frozen source it must report nothing to write; anything it finds is a
+    process error to look at. Then the full `--verify` (rows the target changed after the freeze are counted as
+    `changed on the target after the freeze`, not as differences).
+
+#### 1d: history rows cannot change after the freeze
+
+History covers the tables not in setup and, for the recent tables, the ids below their recent start. After step 7
+Likha's database has no writer: the site is in maintenance, the scheduler, queues and supervisor workers are stopped,
+and Forbeast and Botcake reach Incepxion after step 12. Likha is not started again, so no history row can change on
+the source after the freeze; the step-13 resync is the check that this held.
+
+#### What each review item became
+
+| # | Fix | Test |
+|---|---|---|
+| 1a | `--phase=catchup` (`Copier::catchup`): setup tables whole, recent tables from their recent start (`p['recent']`, saved by recent even when no row is recent), insert-only tables only above their copied top. **Full-row compare** in id windows of 5,000 (adaptive read, throttled), not `updated_at`: `macro_output` gets raw UPDATEs that do not touch it (BotcakeCustomerMatcher sets `botcake_psid`), so `updated_at` would miss changes | `FreezeCatchupTest::test_1a_*` (raw waybill UPDATE, dispatched wait, deleted wait, new order with its company row, renamed user) |
+| 1b | Run order above; catchup and verify of the setup and recent tables before activation | `test_1a_*` (verify OK before history) |
+| 1c | `--freeze-mark`; `company:activate` refuses without a full catchup that started after the mark and finished | `test_1c_*` |
+| 1d | History = all tables minus setup | `test_1d_*` |
+| 2 | `br_credentials`: `keep_moved => agent_id`, `refuse_unmoved`: `--plan` (and every phase) refuses a credential whose agent is a shared target agent | `test_2_*`; `HoldEncryptedTest` now uses a Likha-only agent and checks `agent_id = offset + id` |
+| 3 | `Copier::retrying` catches `DeadlockException` (1205/1213 in a nested transaction) and backs off | `test_3_*` |
+| 4 | Resync skips updates on tables without `updated_at` (new rows and deletes only) and lists them | `test_4_7_*` |
+| 5 | `SharedChannels::scan` runs under `Context::cappedTarget` (target `max_execution_time` = the source's cap); its result is saved in `company_move.likha.scan.shared_channels`; reused for 60 min before the freeze (`scan_cache_minutes`), after it only a scan made after the mark | `test_5_*` |
+| 6 | `ALTER TABLE … AUTO_INCREMENT = N, ALGORITHM=INPLACE, LOCK=NONE` with `lock_wait_timeout = 5`, 4 tries (1, 2, 4 s) | `MysqlSessionTest::test_6_*` (recording MySQL connection) |
+| 7 | Resync windows: target pk and `updated_at` only; full rows only for the changed ids; throttled | `test_4_7_*` (no `select *` on the target table) |
+| 8 | `company.<other>.*` never written (note); a plain key only the source has is a `--plan` blocker | `test_8_*` |
+| 9 | A database error prints and logs only the SQLSTATE, the driver code and the table (trace without arguments) | `test_9_*` |
+| 10 | History and catchup on the live target need `--max-rows-per-second`; live batches at most 1,000 | `test_10_*` |
+| 11 | A user's company row in the same transaction as its user batch | `test_11_*` |
+| 12 | One run per company: `GET_LOCK('company_move.likha', 0)` on the target | `test_12_*` |
+| 13 | The source's read-only and `max_execution_time` settings are set again on every new PDO (reconnect) | `MysqlSessionTest::test_13_*` |
+| 14 | `information_schema_stats_expiry = 0` before reading AUTO_INCREMENT | `MysqlSessionTest::test_14_*` |
+| 15 | `--table` refuses a table whose parent is neither given nor copied | `test_15_*` |
+| 16 | `--verify` after the freeze skips target rows with `updated_at` after the mark and counts them | `test_16_*` |
+| 17 | `AssignedPages::pin` checks existing rows instead of INSERT IGNORE; activation refuses a target order with no company row under an assigned name | `AssignedPagesTest::test_an_order_the_target_makes_*`, `test_pin_adds_rows_*` |
+| 18 | The spec now says +1,000,000,000, as the config | docs |
+
+`ReservationDdlTest`'s empty-table case now uses catchup (history no longer covers setup tables).
+
+#### Freeze-to-activate estimate (from the rehearsal: setup 500 s, recent 2,068 s)
+
+Catchup reads every row of the setup tables and of the recent tables from their recent start on both sides and writes
+only the differences; verify reads the same rows again. A read pass costs about 0.6 to 1.0 of the warm copy time
+(the copy also wrote every row; the compare reads twice but writes little):
+
+| Step | Estimate |
+|---|---|
+| Freeze (down, scheduler, workers) and `--freeze-mark` | 2–3 min |
+| Catchup of setup and recent (about 0.6–1.0 × 2,568 s) | 26–43 min |
+| Verify of the setup and recent tables (same reads) | 26–43 min |
+| tag-own, sender-check, activate | 3–5 min |
+| **Total, freeze to activate** | **about 1 to 1.5 hours** |
+
+To shorten it: verify during the freeze only the tables that decide who sees what (`users`, `macro_output`,
+`macro_output_pages`, `page_settings`, `app_settings`) and run the full verify right after activation (item 16 makes
+that valid): about 30–50 minutes. The next rehearsal measures it: catchup and verify print seconds per table.

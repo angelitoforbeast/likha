@@ -84,9 +84,9 @@ class ReservationDdlTest extends MoveTestCase
         $this->assertTrue($p['done']);
         $this->assertLessThan(self::O, (int) $this->tgt()->table('sqlite_sequence')->where('name', 'permissions')->value('seq'));
 
-        // its first row: reserved then (outside the transaction), then copied
+        // its first row: reserved then (outside the transaction), then copied (catchup: history no longer covers setup tables)
         $this->src()->table('permissions')->insert(['id' => 1, 'name' => 'only.likha', 'guard_name' => 'web']);
-        [$code, $out] = $this->run_(['--phase' => 'history', '--table' => ['permissions']]);
+        [$code, $out] = $this->run_(['--phase' => 'catchup', '--table' => ['permissions']]);
         $this->assertSame(0, $code, $out);
         $p = json_decode($this->targetValue('company_move.likha.permissions'), true);
         $this->assertTrue($p['reserved']);

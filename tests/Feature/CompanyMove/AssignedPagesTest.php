@@ -112,6 +112,7 @@ class AssignedPagesTest extends MoveTestCase
 
         [$code, $out] = $this->run_('company:tag-own');
         $this->assertSame(0, $code, $out);
+        $this->freezeAndCatchUp();
         [$code, $out] = $this->run_('company:activate', ['company' => 'likha']);
         $this->assertSame(0, $code, $out);
         $this->assertStringContainsString('Pages assigned to likha by the move', $out);
@@ -123,6 +124,49 @@ class AssignedPagesTest extends MoveTestCase
         [$code, $out] = $this->run_('company:move', ['--from' => 'likha', '--target-is-copy' => true, '--phase' => 'setup']);
         $this->assertSame(0, $code, $out);
         $this->assertSame(['likha'], DB::table('page_settings')->where('page_name', 'Samantha Cruz')->where('provider', Company::PROVIDER)->pluck('value')->all());
+    }
+
+    public function test_an_order_the_target_makes_under_an_assigned_name_after_setup_without_its_company_row_blocks_activation(): void
+    {
+        $this->rehearsalState();
+        $this->all();
+        [$code, $out] = $this->run_('company:tag-own');
+        $this->assertSame(0, $code, $out);
+        // after setup, an incepxion order under the name with no company row: catchup pins it as incepxion's
+        DB::table('macro_output')->insert(['id' => 8, 'PAGE' => 'Samantha Cruz', 'created_at' => now(), 'updated_at' => now()]);
+        $this->freezeAndCatchUp();
+        $this->assertSame('incepxion', DB::table('macro_output_pages')->where('macro_output_id', 8)->value('host_scope'));
+        // one made after the catchup has no row: activation refuses rather than make it likha's
+        DB::table('macro_output')->insert(['id' => 9, 'PAGE' => 'Samantha Cruz', 'created_at' => now(), 'updated_at' => now()]);
+
+        [$code, $out] = $this->run_('company:activate', ['company' => 'likha']);
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString('1 order(s) of incepxion have no company row', $out);
+        $this->assertFalse(Company::isActive('likha'));
+        // the second check (CompanyOwnTags::sharedOrderPages) names the assigned name, should the first one ever pass
+        $this->assertSame(1, CompanyOwnTags::sharedOrderPages('likha')['samantha cruz']['bare'] ?? null);
+
+        // tag-own gives it incepxion's row (the name is likha's, the order stays incepxion's); activation goes through
+        [$code, $out] = $this->run_('company:tag-own');
+        $this->assertSame(0, $code, $out);
+        $this->assertSame('incepxion', DB::table('macro_output_pages')->where('macro_output_id', 9)->value('host_scope'));
+        [$code, $out] = $this->run_('company:activate', ['company' => 'likha']);
+        $this->assertSame(0, $code, $out);
+        $this->assertSame([1, 2, 8, 9], $this->seen('incepxion', 'Samantha Cruz'));
+    }
+
+    public function test_pin_adds_rows_only_for_orders_without_one(): void
+    {
+        $this->rehearsalState();
+        DB::table('macro_output_pages')->where('macro_output_id', 1)->update(['host_scope' => 'incepxion']);
+        $sql = [];
+        DB::listen(function ($q) use (&$sql) {
+            if (str_contains($q->sql, 'macro_output_pages') && str_starts_with(strtolower($q->sql), 'insert')) $sql[] = $q->sql;
+        });
+        $this->assertSame(2, AssignedPages::pin(new \App\Support\CompanyMove\Context('likha'), 'Samantha Cruz'));
+        foreach ($sql as $s) $this->assertStringNotContainsString('or ignore', strtolower($s));
+        $this->assertSame([1 => 'incepxion', 2 => 'incepxion', 3 => 'incepxion'], DB::table('macro_output_pages')->orderBy('macro_output_id')->pluck('host_scope', 'macro_output_id')->all());
+        $this->assertSame(0, AssignedPages::pin(new \App\Support\CompanyMove\Context('likha'), 'Samantha Cruz'));
     }
 
     public function test_tag_own_does_not_stamp_an_assigned_name_for_the_target_and_names_the_target_on_its_orders(): void

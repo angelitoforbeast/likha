@@ -281,6 +281,12 @@ final class CompanyOwnTags
         $out = [];
         foreach ($byName as $k => $entry) {
             $counts = $entry['counts'];
+            // spec 372 review 17: an order with no company row under a name the move assigned to $co (e.g. one the server's
+            // company made after setup) would silently be $co's: refused until it has its row
+            if ($entry['bare'] > 0 && AssignedPages::owner($entry['name']) === $co) {
+                $out[$k] = ['name' => $entry['name'], 'counts' => $counts, 'bare' => $entry['bare']];
+                continue;
+            }
             if (!isset($counts[$co]) || count($counts) < 2) continue;
             if ($entry['bare'] === 0 && self::channelOfAll($entry['name'], array_keys($counts))) {
                 $channels[$k] = $entry['name'];
