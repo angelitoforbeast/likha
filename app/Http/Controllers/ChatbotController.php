@@ -209,8 +209,8 @@ class ChatbotController extends Controller
 
         $t->step('settings_read');
         // Spec 368b: the settings of the company's pages only (no clause with one company).
-        $byPage = Company::scope(PageSetting::query(), 'page_name')->where('active', true)->whereIn('provider', ['botcake', ChatbotFields::PROVIDER])
-            ->whereIn('key', array_merge(['page_id', \App\Services\ChatblastSetupCheck::CHECK_KEY, \App\Services\Chatbot\ImageFlow::CHECK_KEY, 'active', 'flow_id', 'provider', Gateways::KEY, ForbeastWatch::KEY], array_column($columns, 'key')))->orderBy('id')->get()
+        $byPage = Company::scope(PageSetting::query(), 'page_name')->where('active', true)->whereIn('provider', ['botcake', ChatbotFields::PROVIDER, \App\Services\Chatbot\PromoAi::PROVIDER])
+            ->whereIn('key', array_merge(['page_id', \App\Services\Chatbot\PromoAi::KEY, \App\Services\ChatblastSetupCheck::CHECK_KEY, \App\Services\Chatbot\ImageFlow::CHECK_KEY, 'active', 'flow_id', 'provider', Gateways::KEY, ForbeastWatch::KEY], array_column($columns, 'key')))->orderBy('id')->get()
             ->groupBy(fn ($s) => $this->settings->pageKey($s->page_name));
         if (!$first) {
             $t->step('chat_stats');
@@ -264,7 +264,12 @@ class ChatbotController extends Controller
             $forbeastBy = []; // botfield key => sino sa Forbeast ang huling sumulat ng kasalukuyang value
             $imageFlow = null; // spec 274: the stored SEND IMAGE check as a badge (no Botcake call)
             $noShipping = null; // spec 271: ang kulang sa shipping status setup ayon sa huling check (naitala; walang tawag sa Botcake)
+            $promo = null; // spec 377: the stored Promo (AI) analysis (no AI call here)
             foreach ($byPage[$this->settings->pageKey($page)] ?? [] as $s) {
+                if ($s->provider === \App\Services\Chatbot\PromoAi::PROVIDER) {
+                    if ($s->key === \App\Services\Chatbot\PromoAi::KEY) $promo = json_decode((string) $s->plainValue(), true);
+                    continue;
+                }
                 if ($s->provider === 'botcake') {
                     if ($s->key === 'page_id') $pageId = (string) $s->plainValue();
                     elseif ($s->key === \App\Services\Chatbot\ImageFlow::CHECK_KEY) $imageFlow = \App\Services\Chatbot\ImageFlow::badge((string) $s->plainValue(), $imageChecks[$this->settings->pageKey($page)] ?? null);
@@ -339,6 +344,8 @@ class ChatbotController extends Controller
                 'facebook' => $facebook[$this->settings->pageKey($page)] ?? null,
                 // Laging nandoon, kahit walang laman: ang page na wala nito ay hindi nagkokopya (spec 343).
                 'secret' => array_map('strval', array_keys($secret)),
+                // Spec 377: where the page first shows the shipping fee, as stored by the analysis (PromoAi::view).
+                'promo' => \App\Services\Chatbot\PromoAi::view(is_array($promo) ? $promo : null),
             ];
         }
         // Ang note ng Forbeast kapag low o stopped ang load ng account ng page (spec 210), mula sa cache lang (walang tawag).
@@ -355,10 +362,29 @@ class ChatbotController extends Controller
             + ($apps !== null ? ['gateway_apps' => $apps] : [])
             // Ang mga field lang na kinokopya at pine-paste ng Copy (spec 343).
             + ['copy_fields' => array_values(array_filter(array_column($columns, 'key'), ChatbotFields::isCopyable(...)))]
+            // Spec 377: the CEO's Re-analyse of the Promo (AI) column.
+            + ['promo_reanalyse' => $this->role() === 'CEO']
             + ($first ? ['later' => true] : []);
         $t->step('json');
 
         return response()->json($data);
+    }
+
+    /**
+     * Spec 377: the CEO's Re-analyse of the Promo (AI) column: one page of the list, or (no page) every page of the viewer's
+     * company. Queued (RunPromoAnalysis, force: asks the AI again even when nothing changed); the page reloads the list.
+     */
+    public function promo(Request $request)
+    {
+        $this->checkAccess();
+        if ($this->role() !== 'CEO') abort(403);
+        $name = $this->str($request, 'page_name');
+        $page = $name === '' ? null : $this->listedPage($name);
+        if ($name !== '' && $page === null) return response()->json(['error' => 'This page is not on the chatbot list.'], 422);
+        if ((string) config('services.openai.key') === '') return response()->json(['error' => 'No OpenAI key is set, so nothing can be analysed.'], 422);
+        \App\Jobs\RunPromoAnalysis::dispatch($page, 'force', $page === null ? Company::current() : null);
+
+        return response()->json(['status' => 'queued', 'pages' => $page === null ? count($this->pages()) : 1]);
     }
 
     /** Auto-save ng isang botfield. Blangko = burahin. Last write wins. */

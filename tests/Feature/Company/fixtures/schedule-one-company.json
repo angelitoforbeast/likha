@@ -8,6 +8,8 @@
         "  *       *      * * *    php artisan chatbot:sequence-tick .................................................................................................................................. Next Due: 1 minute from now",
         "  */2     *      * * *    php artisan chatbot:speed-warm .................................................................................................................................... Next Due: 2 minutes from now",
         "  40      2      * * *    php artisan chatbot:content-check .................................................................................................................................. Next Due: 17 hours from now",
+        "  10      3      * * *    php artisan chatbot:promo-analyse .................................................................................................................................. Next Due: 18 hours from now",
+        "  */2     *      * * *    php artisan chatbot:promo-analyse --changed ....................................................................................................................... Next Due: 2 minutes from now",
         "  *       *      * * *    php artisan chatbot:results-warm ................................................................................................................................... Next Due: 1 minute from now",
         "  *       *      * * *    php artisan chatbot:problems-warm .................................................................................................................................. Next Due: 1 minute from now",
         "  *       *      * * *    php artisan owner-private:warm ..................................................................................................................................... Next Due: 1 minute from now",
@@ -126,6 +128,26 @@
             "expires": 1440,
             "background": false,
             "one_server": false
+        },
+        {
+            "command": "chatbot:promo-analyse",
+            "expression": "10 3 * * *",
+            "timezone": "Asia/Manila",
+            "mutex": "framework\\schedule-c44ea7223b661e3e0c587e054e185e854cd97fe6",
+            "overlap": true,
+            "expires": 1440,
+            "background": false,
+            "one_server": false
+        },
+        {
+            "command": "chatbot:promo-analyse --changed",
+            "expression": "*/2 * * * *",
+            "timezone": "Asia/Manila",
+            "mutex": "framework\\schedule-4762fd666076f24271289f65e7657ade00adc414",
+            "overlap": true,
+            "expires": 15,
+            "background": true,
+            "one_server": true
         },
         {
             "command": "chatbot:results-warm",

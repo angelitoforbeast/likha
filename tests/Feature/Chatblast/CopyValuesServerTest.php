@@ -195,12 +195,15 @@ class CopyValuesServerTest extends ChatblastTestCase
         [$now, $sql] = $run(fn () => app(ChatbotController::class)->data());
 
         $this->assertNotEmpty($sql);
-        $this->assertSame([], array_values(array_diff($sql, $baseSql)), 'every query is one the old code makes');
+        // Spec 377 reads its analysis row in the same settings query (one more provider and key in its IN lists), so the
+        // lists are compared by shape.
+        $shape = fn (array $q) => array_map(fn ($s) => preg_replace('/\(\?(?:, \?)*\)/', '(?)', $s), $q);
+        $this->assertSame([], array_values(array_diff($shape($sql), $shape($baseSql))), 'every query is one the old code makes');
         $this->assertLessThanOrEqual(count($baseSql), count($sql));
         $this->assertSame([['price'], []], [collect($now->rows)->firstWhere('page', 'Page Uno')->secret, collect($now->rows)->firstWhere('page', 'Page Dos')->secret]);
         $this->assertContains('price', $now->copy_fields);
-        unset($now->copy_fields);
-        foreach ($now->rows as $r) unset($r->secret);
+        unset($now->copy_fields, $now->promo_reanalyse); // spec 377: promo_reanalyse and each row's promo are new too
+        foreach ($now->rows as $r) unset($r->secret, $r->promo);
         $this->assertSame(json_encode($base), json_encode($now), 'the rest is the same, in the same order');
     }
 

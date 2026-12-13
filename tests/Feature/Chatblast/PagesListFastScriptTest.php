@@ -59,6 +59,7 @@ class PagesListFastScriptTest extends ChatblastTestCase
         const render = () => { renders++; log.push('render'); };
         const paintCheck = page => log.push('check ' + page), paintChecks = () => log.push('checks'), busy = () => !!(editing || pe);
         const paintStats = () => log.push('stats');
+        const resortFor = () => {}; // spec 377: the sort of the list (pages-sort), off here
         const paintAds = pages => log.push('ads ' + pages.join());
         const paintParts = () => {};
         const onScreen = new Set();
