@@ -887,6 +887,7 @@
     // ---- Tiyak ba ang value at ang secret ng bawat field (spec 343) ----
     // copyFields: ang mga field na nakokopya ayon sa server (null = hindi alam). listAt: ang numero ng load na huling sumagot.
     let copyFields = null, listAt = 0;
+    let promoAllowed = false; // spec 377: the CEO's Re-analyse of the Promo (AI) column (promo_reanalyse of the list)
     // saving: ang mga field na may sulat na hindi pa sumasagot. doubt: ang field na maaaring iba na sa listahan => ang
     // numero ng load noon; ang listahang hiningi pagkatapos noon ang nag-aalis nito.
     const saving = new Map(), doubt = new Map();
@@ -1586,7 +1587,6 @@
         }
         return td;
     }
-    let promoAllowed = false;
     $('promo-all')?.addEventListener('click', ev => { if (confirm('Ask the AI again for every page of this company? Pages whose text did not change are asked again too.')) reanalyse(null, ev.currentTarget); });
     /** CEO: ask the AI again for one page (or every page of the company, page null); the list reloads when it is done. */
     async function reanalyse(page, b) {
