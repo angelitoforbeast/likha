@@ -25,6 +25,13 @@ class LoginController extends Controller
             return back()->withErrors(['email' => \App\Support\Company::INACTIVE_SIGN_IN]);
         }
 
+        // Spec 379 (ruling 3): while the identity API is on, a deactivated person (employee_profiles.status Inactive) gets
+        // the same answer as a wrong password, before the login (no Login event, no session). Off: as before.
+        if (\App\Services\SiteIdentity\IdentitySwitch::enabled() && Auth::validate($credentials)
+            && \App\Services\SiteIdentity\People::inactive(Auth::getLastAttempted()?->employeeProfile?->status)) {
+            return back()->withErrors(['email' => 'Invalid credentials.']);
+        }
+
         if (Auth::attempt($credentials)) {
             // CEO lang ang may "remembered" login na 30 araw. Ang role ay binabasa lang
             // PAGKATAPOS tanggapin ang password (kaya pareho ang bigong login may account man o wala), at
