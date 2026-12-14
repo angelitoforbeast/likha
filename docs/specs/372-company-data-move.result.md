@@ -1264,3 +1264,36 @@ Tests added:
 Tests run: `tests/Feature/CompanyMove` 137 passed (134 + 3); `tests/Feature/Company` 922 passed (1 skipped, as before);
 `tests/Feature/NightRun` 574, `tests/Feature/OrderEncode` 1561, `tests/Feature/OwnerPrivate` column settings and Claude
 action tests 214, `tests/Feature/PancakePsid` 42, all passed.
+
+## 372v: recent and catchup replace stale moved rows on a re-inserted unique key (2026-12-14)
+
+Production: `company:move --from=likha --phase=recent --table=chatbot_customer_values` stopped twice on 1062
+`(page_id, psid, key)`. The source is live: `CustomerFields::clear`/`forgetUnsent`, `CustomerReach` and `PageTransfers`
+delete a row and a later upsert inserts the same key under a new id, while the target still holds the moved row of the
+old id. Recent skipped by primary key only and did a plain insert.
+
+Fix in `Copier`, for every table with a non-primary unique key (read from the target schema, cached per table):
+
+- `replaceStale()` runs before every batch insert, in the batch's transaction (`insertLive`, so recent, catchup's
+  `copyRows` and level step, history, resync and setup all get it). It looks up the target rows that hold a unique key
+  of the batch by the batch's own key tuples (at most 1,000 bound values per query: `whereIn` for one column, OR of
+  tuples for several; `host_key` as `coalesce(host_scope, '')`), never by a scan.
+- A holder in the moved range whose source row (holder id - offset, read by id in chunks of 1,000) is gone is stale:
+  deleted, counted as `replaced`. A moved holder whose source row still exists stops the table ("Stopped: <table>: N
+  moved rows hold a unique key of rows being copied while their source rows still exist (first: moved id X, source id
+  Y) ..."); nothing of the batch is written. A holder the target made itself is left to `insertLive`: the source row is
+  left out and counted as `kept`. Recent now uses this too (it was a plain insert).
+- Shared (mapped) tables are not touched by it (their moved id is not source id + offset).
+- Summary lines: recent `inserted, skipped, kept, replaced, seconds, from`; catchup `inserted, updated, deleted, kept,
+  replaced, seconds`; history/setup add `replaced` at the end of the line (after the timings, so existing lines keep
+  their order). Counts only.
+
+Tests: `tests/Feature/CompanyMove/StaleUniqueKeyTest.php` (new, 4): a rerun of recent after a delete and re-insert
+replaces the stale moved row (`replaced 1`, the target holds exactly the new row; a third run changes nothing); the same
+through catchup after history (copyRows, insertLive; verify OK after); recent keeps a target-made holder (`kept 1`, the
+target's value stays); a moved holder whose source row still exists is refused and nothing is written. All four fail on
+the previous copier. `tests/Feature/CompanyMove` 141 passed (137 + 4).
+
+Open: recent does not update moved rows, so a source row whose unique key was changed by an UPDATE while a new row took
+its old key still stops the table with the message above: recent always (it never updates), catchup when the table was
+copied whole (its new rows go in through copyRows before the level step updates); a recent-scope catchup updates first.
