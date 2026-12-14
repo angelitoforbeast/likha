@@ -96,9 +96,8 @@ class JntTrackSyncController extends Controller
     public function status(int $run)
     {
         $this->checkAccess();
-        $row = DB::table('jnt_track_sync_runs')->where('id', $run)->first();
-        // Spec 368b: another company's run is not found (one company: nothing is checked).
-        if ($row && !Company::single() && JntAutoTrackSync::companyOfKind($row->kind ?? null) !== Company::current()) $row = null;
+        // Spec 368b, 381 L32: another company's run is not found; its company (kind) is in the read (one company: no clause).
+        $row = JntAutoTrackSync::ownRuns(DB::table('jnt_track_sync_runs'), Company::current())->where('id', $run)->first();
         if (!$row) return response()->json(['ok' => false, 'message' => 'Run not found'], 404);
 
         $row->result_sample = $row->result_sample ? json_decode($row->result_sample, true) : null;
