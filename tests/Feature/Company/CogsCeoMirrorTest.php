@@ -58,7 +58,7 @@ class CogsCeoMirrorTest extends CompanyTestCase
         $this->twoCompanies();
 
         $this->assertSame(self::INTO . 'created_at, updated_at) select item_name, date, unit_cost, CURRENT_TIMESTAMP, '
-            . "CURRENT_TIMESTAMP from \"cogs\" where (\"cogs\".\"host_scope\" = 'likha' or \"cogs\".\"host_scope\" is null) and \"item_name\" = 'SOAP'",
+            . "CURRENT_TIMESTAMP from \"cogs\" where (\"cogs\".\"host_scope\" in ('likha', '') or \"cogs\".\"host_scope\" is null) and \"item_name\" = 'SOAP'",
             $this->mirror('SOAP'), 'its rows keep host_scope NULL');
     }
 

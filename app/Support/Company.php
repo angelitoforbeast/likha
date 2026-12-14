@@ -692,14 +692,17 @@ final class Company
     // slice 4 asks for goes here, after the coordinator forwards it.
     // ---- end of the slot ----
 
-    /** Keeps the rows of $co in a table with a nullable host_scope column (NULL = the server's default company). */
+    /**
+     * Keeps the rows of $co in a table with a nullable host_scope column (NULL or '' = the server's default company, as
+     * JntRows::owns reads it; spec 381).
+     */
     public static function scopeHost($query, string $column = 'host_scope', ?string $co = null)
     {
         if ($co === null && self::single()) return $query; // S-368.I: one company, every row is its own; the SQL stays as today
         $co ??= self::current();
         if ($co !== self::default()) return $query->where($column, $co);
 
-        return $query->where(fn ($q) => $q->where($column, $co)->orWhereNull($column));
+        return $query->where(fn ($q) => $q->whereIn($column, [$co, ''])->orWhereNull($column));
     }
 
     /**
