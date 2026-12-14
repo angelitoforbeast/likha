@@ -87,13 +87,16 @@ class JntHoldController extends Controller
         $moPageRef    = $driver === 'pgsql' ? 'mo."PAGE"' : 'mo.`PAGE`';
         $moTsCol      = $driver === 'pgsql' ? 'mo."TIMESTAMP"' : 'mo.`TIMESTAMP`';
 
-        // Parse TIMESTAMP like "21:44 09-06-2025"
-        $tsExpr = $driver === 'pgsql'
-            ? "to_timestamp($moTsCol, 'HH24:MI DD-MM-YYYY')"
-            : "STR_TO_DATE($moTsCol, '%H:%i %d-%m-%Y')";
+        // Parse TIMESTAMP like "21:44 09-06-2025" (the per-date grouping only)
         $dateExpr = $driver === 'pgsql'
             ? "to_timestamp($moTsCol, 'HH24:MI DD-MM-YYYY')::date"
             : "DATE(STR_TO_DATE($moTsCol, '%H:%i %d-%m-%Y'))";
+
+        // Spec 380: filter on mo.ts_date (indexed; the trigger sets it from the date part of TIMESTAMP) as a day range
+        // [first day, last day + 1), not on STR_TO_DATE(TIMESTAMP), which read every order. Every range here is whole days.
+        $tsRange = fn ($q, string $from, string $to) => $q
+            ->where('mo.ts_date', '>=', Carbon::parse($from)->toDateString())
+            ->where('mo.ts_date', '<', Carbon::parse($to)->addDay()->toDateString());
 
         // -----------------------------------------------
         // 1) HOLD base query (rows considered "hold")
@@ -107,7 +110,7 @@ class JntHoldController extends Controller
             $base->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL");
         }
         if ($startAt && $endAt) {
-            $base->whereBetween(DB::raw($tsExpr), [$startAt, $endAt]);
+            $tsRange($base, $startAt, $endAt);
         }
         if ($q !== '') {
             $base->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
@@ -126,7 +129,7 @@ class JntHoldController extends Controller
         $universe = collect(); // labels (page | item_name | item base)
         if ($group === 'page') {
             $uv = \App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE')->selectRaw("$moPageRef as label");
-            if ($startAt && $endAt) $uv->whereBetween(DB::raw($tsExpr), [$startAt, $endAt]);
+            if ($startAt && $endAt) $tsRange($uv, $startAt, $endAt);
             if ($q !== '') {
                 $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
                     $w->whereRaw("$moItemRef $likeOp ?", ["%{$q}%"])
@@ -141,7 +144,7 @@ class JntHoldController extends Controller
                            ->unique()->sort()->values();
         } else {
             $uv = \App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE')->selectRaw("$moItemRef as label");
-            if ($startAt && $endAt) $uv->whereBetween(DB::raw($tsExpr), [$startAt, $endAt]);
+            if ($startAt && $endAt) $tsRange($uv, $startAt, $endAt);
             if ($q !== '') {
                 $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
                     $w->whereRaw("$moItemRef $likeOp ?", ["%{$q}%"])
@@ -231,11 +234,7 @@ class JntHoldController extends Controller
         $recentMap   = [];  // label => count (or units for 'item')
         $recentGrand = 0;
 
-        $recentBase = \App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE')
-            ->whereBetween(DB::raw($tsExpr), [
-                $withinStart->format('Y-m-d H:i:s'),
-                $withinEnd->format('Y-m-d H:i:s')
-            ]);
+        $recentBase = $tsRange(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), $withinStart->toDateString(), $withinEnd->toDateString());
 
         if ($q !== '') {
             $recentBase->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
