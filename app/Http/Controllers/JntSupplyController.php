@@ -529,7 +529,8 @@ class JntSupplyController extends Controller
             ? "COALESCE(NULLIF(REGEXP_REPLACE(COALESCE((amount_spent_php)::text, ''), '[^0-9\\.\\-]', '', 'g'), '')::numeric, 0)"
             : "CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
         $adsPageKeyExpr = "LOWER($trimFn(COALESCE(page_name,'')))";
-        $adsRows = DB::table('ads_manager_reports')
+        // Spec 380 (A2): the current company's ad rows only (host_scope), as its orders (orders()).
+        $adsRows = \App\Support\CompanyView::ads(DB::table('ads_manager_reports'), \App\Support\Company::current())
             ->whereRaw('DATE(day) BETWEEN ? AND ?', [$profitFrom, $asOfDate])
             ->selectRaw("
                 DATE(day) AS d,
