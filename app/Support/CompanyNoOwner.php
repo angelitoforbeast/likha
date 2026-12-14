@@ -21,10 +21,30 @@ final class CompanyNoOwner
     public const LIMIT = 500;
     private const CAP_MS = 15000;
 
+    /**
+     * Spec 379: the app_settings row naming the single platform owner (the owner of every company on the server) by user
+     * id. Unset: no one reaches another company's people on /owner/users, /accounts or /assign-roles.
+     */
+    public const PLATFORM_OWNER_KEY = 'platform.owner_user_id';
+
     /** The owner: a CEO of the server's own company (the other companies' staff never see rows with no owner). */
     public static function isOwner(mixed $user): bool
     {
         return $user !== null && Company::ofUser($user) === Company::default() && RefuseRememberedLoginUnlessCeo::isCeo($user);
+    }
+
+    /**
+     * Spec 379: the one account that may reset, create and change the role of another company's people: the owner (above),
+     * active, and named by the PLATFORM_OWNER_KEY row. Every other CEO, Admin and Marketing - OIC is bound to their own
+     * company. Read only where another company could be reached (two or more companies), so one company reads nothing.
+     */
+    public static function isPlatformOwner(mixed $user): bool
+    {
+        if (!is_object($user) || !self::isOwner($user)) return false;
+        if (mb_strtolower(trim((string) ($user->employeeProfile?->status ?? ''))) === 'inactive') return false;
+        $id = (int) (DB::table('app_settings')->where('key', self::PLATFORM_OWNER_KEY)->value('value') ?? 0);
+
+        return $id > 0 && $id === (int) $user->id;
     }
 
     /**

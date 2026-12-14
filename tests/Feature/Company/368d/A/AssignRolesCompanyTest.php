@@ -60,7 +60,10 @@ class AssignRolesCompanyTest extends JntCompanyTestCase
     {
         $l = $this->staff('likha');
         $i = $this->staff('incepxion');
-        $this->signIn('likha');
+        // Spec 379: the platform owner (the account the platform owner row names), not every CEO of the server's company.
+        $owner = $this->signIn('likha');
+        $this->postJson('/assign-roles/' . $i->id, ['user_id' => $i->id, 'role_name' => 'Marketing'])->assertNotFound();
+        DB::table('app_settings')->insert(['key' => \App\Support\CompanyNoOwner::PLATFORM_OWNER_KEY, 'value' => (string) $owner->id, 'created_at' => now(), 'updated_at' => now()]);
 
         $ids = collect($this->get('/assign-roles')->assertOk()->viewData('users'))->pluck('id')->all();
         $this->assertContains($i->id, $ids);

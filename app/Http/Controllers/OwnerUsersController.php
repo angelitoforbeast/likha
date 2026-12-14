@@ -20,8 +20,9 @@ use Illuminate\Support\Facades\Schema;
  * Spec 379 F.2: a CEO and an Admin open it, each for their own company only (as ViewerRows scopes the list). Only a
  * CEO resets a CEO's password; an Admin gets 403 `ceo_protected` for a CEO's account.
  *
- * Spec 368d item 1 (D12): the owner (a CEO of the server's own company, CompanyNoOwner::isOwner) resets any user; anyone
- * else only their own company's users (404 for any other user). With one company every CEO is the owner.
+ * Spec 368d item 1 (D12), narrowed by spec 379: only the platform owner (CompanyNoOwner::isPlatformOwner) resets another
+ * company's user; every other CEO and Admin only their own company's users (404 for any other user). With one company
+ * every user is the company's.
  */
 class OwnerUsersController extends Controller
 {
@@ -30,13 +31,13 @@ class OwnerUsersController extends Controller
         if (!AccountRoles::managesUsersList(Auth::user()?->employeeProfile?->role)) abort(404);
     }
 
-    /** The reset's company: null for the owner (any user), else the signed-in user's company. One company: null. */
+    /** The reset's company: null for the platform owner (any user), else the signed-in user's company. One company: null. */
     private function ownCompany(): ?string
     {
         if (Company::single()) return null;
         $user = Auth::user();
 
-        return CompanyNoOwner::isOwner($user) ? null : Company::ofUser($user);
+        return CompanyNoOwner::isPlatformOwner($user) ? null : Company::ofUser($user);
     }
 
     /** GET /owner/users — table view */

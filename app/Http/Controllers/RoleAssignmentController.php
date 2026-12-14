@@ -20,7 +20,8 @@ class RoleAssignmentController extends Controller
     }
 
     /**
-     * Spec 368d (D12, as /owner/users): null for the owner (every user), else the signed-in CEO's company (only its users).
+     * Spec 368d (D12, as /owner/users), narrowed by spec 379: null for the platform owner (every user), else the signed-in
+     * CEO's company (only its users).
      * One company: nothing is read, every CEO is the owner.
      */
     private function ownCompany(): ?string
@@ -28,7 +29,7 @@ class RoleAssignmentController extends Controller
         if (Company::single()) return null;
         $user = Auth::user();
 
-        return CompanyNoOwner::isOwner($user) ? null : Company::ofUser($user);
+        return CompanyNoOwner::isPlatformOwner($user) ? null : Company::ofUser($user);
     }
 
     public function index()

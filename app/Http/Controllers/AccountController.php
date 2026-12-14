@@ -21,8 +21,8 @@ use Illuminate\Support\Facades\Schema;
  * app key in `password_plain` for the CEO's oversight list, spec 369), and `users.created_by` keeps who made the account. The role the
  * actor may give is checked here against AccountRoles, whatever the form sent.
  *
- * Spec 368d item 2: the new user gets the creator's company row (`company.user.<id>`) in the same transaction. The owner
- * (a CEO of the server's own company) picks the company when two or more companies are active (default: the owner's).
+ * Spec 368d item 2: the new user gets the creator's company row (`company.user.<id>`) in the same transaction. The platform
+ * owner (spec 379, CompanyNoOwner::isPlatformOwner) picks the company when two or more companies are active (default: the owner's).
  * Anyone else's account is their own company's, whatever the form sent. One active company: the server's company gets
  * no row, as today (a user with no row is the server's company; company:tag-own writes them before an activation).
  */
@@ -59,7 +59,7 @@ class AccountController extends Controller
                 }
             }],
             'password' => ['required', 'string', 'min:' . self::PASSWORD_MIN, 'max:255', 'confirmed'],
-        ] + ($choices === [] ? [] : ['company' => ['nullable', 'string', function (string $attribute, mixed $value, \Closure $fail) use ($choices) {
+        ] + ($choices === [] ? $this->ownCompanyOnly() : ['company' => ['nullable', 'string', function (string $attribute, mixed $value, \Closure $fail) use ($choices) {
             if (!array_key_exists((string) $value, $choices)) $fail('Choose one of the companies in the list.');
         }]]));
 
@@ -112,11 +112,25 @@ class AccountController extends Controller
      */
     private function companyChoices(): array
     {
-        if (!Company::hidesUnowned() || !CompanyNoOwner::isOwner(Auth::user())) return [];
+        if (!Company::hidesUnowned() || !CompanyNoOwner::isPlatformOwner(Auth::user())) return [];
         $out = [];
         foreach (Company::active() as $co) $out[$co] = Company::name($co);
 
         return $out;
+    }
+
+    /**
+     * Spec 379: anyone but the platform owner makes accounts in their own company only; with two or more companies a
+     * post naming another company is refused, not quietly moved. One company: no rule (as before).
+     */
+    private function ownCompanyOnly(): array
+    {
+        if (!Company::hidesUnowned()) return [];
+        $own = Company::current();
+
+        return ['company' => ['nullable', 'string', function (string $attribute, mixed $value, \Closure $fail) use ($own) {
+            if ($value !== null && $value !== '' && $value !== $own) $fail('Choose one of the companies in the list.');
+        }]];
     }
 
     /** The company row to write for a new account, or null for none (the server's company with one active company). */

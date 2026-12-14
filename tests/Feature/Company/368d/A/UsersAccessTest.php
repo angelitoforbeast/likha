@@ -90,8 +90,10 @@ class UsersAccessTest extends JntCompanyTestCase
         $this->postJson('/owner/users/' . $i->id . '/password', ['password' => 'own-reset'])->assertOk();
         $this->assertTrue(Hash::check('own-reset', (string) DB::table('users')->where('id', $i->id)->value('password')));
 
-        // The owner resets any company's user (D12).
-        $this->signIn('likha');
+        // The platform owner resets any company's user (D12; spec 379: only the account the platform owner row names).
+        $owner = $this->signIn('likha');
+        $this->postJson('/owner/users/' . $i->id . '/password', ['password' => 'not-yet'])->assertNotFound();
+        DB::table('app_settings')->insert(['key' => \App\Support\CompanyNoOwner::PLATFORM_OWNER_KEY, 'value' => (string) $owner->id, 'created_at' => now(), 'updated_at' => now()]);
         $this->postJson('/owner/users/' . $i->id . '/password', ['password' => 'owner-reset'])->assertOk();
         $this->postJson('/owner/users/' . $l->id . '/password', ['password' => 'owner-reset-l'])->assertOk();
         $this->assertTrue(Hash::check('owner-reset', (string) DB::table('users')->where('id', $i->id)->value('password')));
@@ -125,15 +127,20 @@ class UsersAccessTest extends JntCompanyTestCase
         $this->assertSame('incepxion', $this->companyOf('new-i@example.test'));
         $this->assertSame('incepxion', Company::ofUser(User::where('email', 'new-i@example.test')->value('id')));
 
-        // A company field from a non-owner is ignored: never a form field.
+        // Spec 379: a company field from anyone but the platform owner naming another company is refused, and nothing is made.
         $this->signIn('incepxion', 'Marketing - OIC');
-        $this->create('new-i2@example.test', ['company' => 'likha'])->assertRedirect();
-        $this->assertSame('incepxion', $this->companyOf('new-i2@example.test'));
+        $this->create('new-i2@example.test', ['company' => 'likha'])->assertSessionHasErrors('company');
+        $this->assertNull(User::where('email', 'new-i2@example.test')->value('id'));
+        $this->create('new-i3@example.test', ['company' => 'incepxion'])->assertRedirect();
+        $this->assertSame('incepxion', $this->companyOf('new-i3@example.test'));
     }
 
     public function test_item2_the_owner_s_account_gets_the_owner_s_company_unless_one_is_chosen(): void
     {
-        $this->signIn('likha');
+        // Spec 379: the company picker is the platform owner's (the account the platform owner row names).
+        $owner = $this->signIn('likha');
+        $this->get('/accounts/create')->assertOk()->assertDontSee('name="company"', false);
+        DB::table('app_settings')->insert(['key' => \App\Support\CompanyNoOwner::PLATFORM_OWNER_KEY, 'value' => (string) $owner->id, 'created_at' => now(), 'updated_at' => now()]);
         $page = $this->get('/accounts/create')->assertOk();
         $page->assertSee('name="company"', false)->assertSee('Company');
 
