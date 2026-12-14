@@ -56,6 +56,52 @@ class ReviewRound4Test extends SiteIdentityTestCase
         $this->assertSame(12, password_get_info(\App\Services\SiteIdentity\SignInCheck::dummyHash())['options']['cost']);
     }
 
+    // ---- Item 5: the bot's address is not throttled below normal load ----
+
+    public function test_item5_150_sign_ins_a_minute_from_different_client_ips_are_not_refused(): void
+    {
+        $this->person('likha', 'CEO', 'busy@example.test');
+        for ($n = 1; $n <= 150; $n++) {
+            $this->signIn('busy@example.test', self::PASSWORD, '198.51.100.' . $n)->assertOk();
+        }
+    }
+
+    public function test_item5_actor_0_has_no_actor_bucket_the_email_and_client_ip_limits_cover_it(): void
+    {
+        for ($n = 1; $n <= 130; $n++) {
+            $r = $this->signIn("nobody{$n}@example.test", 'wrong-pass', '198.51.100.' . ($n % 100 + 1));
+            $this->assertSame(401, $r->getStatusCode(), "attempt {$n}");
+        }
+        // The per-email limit still holds.
+        for ($n = 1; $n <= 10; $n++) $this->signIn('same@example.test', 'wrong-pass', '192.0.2.' . $n)->assertStatus(401);
+        $this->assertError($this->signIn('same@example.test', 'wrong-pass', '192.0.2.200'), 429, 'too_many_attempts');
+    }
+
+    public function test_item5_a_signed_caller_actor_still_has_its_bucket_and_the_address_limit_is_config(): void
+    {
+        $ceo = $this->person('likha', 'CEO');
+        $this->assertGreaterThanOrEqual(3000, (int) config('site_identity.signed_per_minute'));
+        for ($n = 1; $n <= \App\Http\Middleware\SiteIdentityGuard::ACTOR_PER_MINUTE; $n++) $this->api('GET', 'roles', null, $ceo)->assertOk();
+        $this->assertError($this->api('GET', 'roles', null, $ceo), 429, 'slow_down');
+
+        config(['site_identity.signed_per_minute' => 5]);
+        $other = $this->person('likha', 'Marketing');
+        \Illuminate\Support\Facades\RateLimiter::clear('site-identity:addr:signed:' . sha1(self::BOT_ADDR));
+        for ($n = 1; $n <= 5; $n++) $this->api('GET', 'roles', null, $other)->assertOk();
+        $this->assertError($this->api('GET', 'roles', null, $other), 429, 'slow_down');
+    }
+
+    public function test_item5_unsigned_calls_from_one_address_are_still_capped(): void
+    {
+        $limit = (int) config('site_identity.unsigned_per_minute');
+        $this->assertSame(300, $limit);
+        $bad = ['signature' => 'v1=' . str_repeat('0', 64), 'server' => ['REMOTE_ADDR' => '10.9.9.9']];
+        for ($n = 1; $n <= $limit; $n++) $this->api('GET', 'roles', null, 0, $bad)->assertStatus(401);
+        $this->assertError($this->api('GET', 'roles', null, 0, $bad), 429, 'slow_down');
+        // Another address is not affected.
+        $this->assertError($this->api('GET', 'roles', null, 0, ['signature' => 'v1=' . str_repeat('0', 64)]), 401, 'unauthorized');
+    }
+
     // ---- Item 3: a Marketing - OIC changes roles only within Marketing, Data Encoder - OIC and Data Encoder ----
 
     public function test_item3_a_marketing_oic_cannot_raise_anyone_to_marketing_oic_or_above(): void

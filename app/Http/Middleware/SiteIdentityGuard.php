@@ -25,11 +25,10 @@ use Throwable;
  *   actor (not 0) the matching company must be the actor's own company, or the answer is the same 401 as a bad signature.
  *
  * Off (`site_identity.enabled` unset): 404 for every route, before anything else is read. Every 401 is the same answer.
- * Nothing is written before the signature passes except the per-address rate-limit counter. The body is never logged.
+ * Nothing is written before the signature passes except the refused-call counter of the address. The body is never logged.
  */
 class SiteIdentityGuard
 {
-    public const IP_PER_MINUTE = 300;
     public const ACTOR_PER_MINUTE = 120;
     public const SKEW = 60;
     public const NONCE_SECONDS = 180;
@@ -43,28 +42,36 @@ class SiteIdentityGuard
         try {
             if (!IdentitySwitch::enabled()) return IdentityResponse::error('not_found');
 
-            // REMOTE_ADDR: the bot's server (the app trusts every proxy, so X-Forwarded-For is the caller's choice).
-            $ipHits = RateLimiter::increment('site-identity:ip:' . sha1((string) $request->server('REMOTE_ADDR')), 60);
-            if ($ipHits > self::IP_PER_MINUTE) return $this->refuse('slow_down', $route);
+            // REMOTE_ADDR: the bot's server (the app trusts every proxy, so X-Forwarded-For is the caller's choice). Refused
+            // calls from one address are capped low (site_identity.unsigned_per_minute), signed calls high
+            // (site_identity.signed_per_minute), so the bot's normal load is never throttled.
+            $addr = sha1((string) $request->server('REMOTE_ADDR'));
+            if (RateLimiter::tooManyAttempts('site-identity:addr:refused:' . $addr, (int) config('site_identity.unsigned_per_minute', 300))) {
+                return $this->refuse('slow_down', $route);
+            }
 
-            if ($request->headers->has('transfer-encoding')) return $this->refuse('unauthorized', $route);
+            if ($request->headers->has('transfer-encoding')) return $this->refused($addr, $route);
             $length = $request->headers->get('content-length');
             if ($length !== null && (!ctype_digit($length) || (int) $length > self::MAX_BODY)) return $this->refuse('too_large', $route);
             $body = (string) $request->getContent();
             if (strlen($body) > self::MAX_BODY) return $this->refuse('too_large', $route);
-            if ($request->getRealMethod() === 'GET' && $body !== '') return $this->refuse('unauthorized', $route);
+            if ($request->getRealMethod() === 'GET' && $body !== '') return $this->refused($addr, $route);
 
             $signed = $this->signed($request, $body);
-            if ($signed === null) return $this->refuse('unauthorized', $route);
+            if ($signed === null) return $this->refused($addr, $route);
             [$gateway, $actor, $nonce, $signer] = $signed;
             // Signer binding: one company's secret never acts as another company's person.
-            if ($actor !== '0' && $signer !== null && Company::ofUser((int) $actor) !== $signer) return $this->refuse('unauthorized', $route);
+            if ($actor !== '0' && $signer !== null && Company::ofUser((int) $actor) !== $signer) return $this->refused($addr, $route);
 
             if (!Cache::add('site-identity:nonce:v1:' . ($signer ?? Company::default()) . ':' . $gateway . ':' . $nonce, 1, self::NONCE_SECONDS)) {
-                return $this->refuse('unauthorized', $route);
+                return $this->refused($addr, $route);
             }
 
-            if (RateLimiter::increment('site-identity:actor:' . $gateway . ':' . $actor, 60) > self::ACTOR_PER_MINUTE) {
+            if (RateLimiter::increment('site-identity:addr:signed:' . $addr, 60) > (int) config('site_identity.signed_per_minute', 6000)) {
+                return $this->refuse('slow_down', $route);
+            }
+            // Actor 0 (sign-in) has no actor bucket: the per-email and per-client_ip limits of SignInCheck cover it.
+            if ($actor !== '0' && RateLimiter::increment('site-identity:actor:' . $gateway . ':' . $actor, 60) > self::ACTOR_PER_MINUTE) {
                 return $this->refuse('slow_down', $route);
             }
         } catch (Throwable $e) {
@@ -125,6 +132,14 @@ class SiteIdentityGuard
         if (count($matches) !== 1) return null;
 
         return [$matches[0][0], $actor, $nonce, $matches[0][1]];
+    }
+
+    /** A 401, counted against the calling address's refused-call limit. */
+    private function refused(string $addr, string $route): Response
+    {
+        RateLimiter::hit('site-identity:addr:refused:' . $addr, 60);
+
+        return $this->refuse('unauthorized', $route);
     }
 
     private function refuse(string $code, string $route): Response
