@@ -7,7 +7,6 @@ use App\Models\AppSetting;
 use App\Models\User;
 use App\Support\AccountRoles;
 use App\Support\Company;
-use App\Support\PasswordCopy;
 use App\Support\UserCompanies;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
@@ -24,7 +23,7 @@ use Illuminate\Support\Str;
  * - create: the roles AccountRoles::creatableBy gives the actor;
  * - change, reset, deactivate: AccountRoles::mayActOn (the CEO is the top account: only a CEO acts on a CEO);
  * - the company keeps at least one active CEO (last_ceo).
- * A password is written as /owner/users writes it (hash, sealed copy, new remember token, the user's sessions ended)
+ * A password is written as /owner/users writes it (the one-way hash only, a new remember token, the user's sessions ended)
  * and never returned.
  */
 final class People
@@ -133,7 +132,6 @@ final class People
                 $user = User::create(['name' => $name, 'email' => $email, 'password' => Hash::make($password)]);
                 DB::table('employee_profiles')->where('user_id', $user->id)->update(['role' => $role, 'name' => $name, 'updated_at' => now()]);
                 $extra = [];
-                if (Schema::hasColumn('users', 'password_plain')) $extra['password_plain'] = PasswordCopy::seal($password);
                 if (Schema::hasColumn('users', 'created_by')) $extra['created_by'] = $actor->id;
                 if ($extra) DB::table('users')->where('id', $user->id)->update($extra);
                 // The company is always the actor's (spec 368d item 2: no row for the server's company while it is alone).
@@ -196,11 +194,12 @@ final class People
         self::setPassword((int) $row['user']->id, $plain);
     }
 
-    /** The /owner/users reset and the API reset write the same way: hash, sealed copy, new remember token, sessions ended. */
+    /** The /owner/users reset and the API reset write the same way: hash, no copy, new remember token, sessions ended. */
     public static function setPassword(int $userId, string $plain, ?string $keepSessionId = null): void
     {
         $updates = ['password' => Hash::make($plain), 'remember_token' => Str::random(60), 'updated_at' => now()];
-        if (Schema::hasColumn('users', 'password_plain')) $updates['password_plain'] = PasswordCopy::seal($plain);
+        // No reversible copy of a password is kept: a reset also clears an old one (the column goes in a later release).
+        if (Schema::hasColumn('users', 'password_plain')) $updates['password_plain'] = null;
         DB::transaction(function () use ($userId, $updates, $keepSessionId) {
             DB::table('users')->where('id', $userId)->update($updates);
             RefuseRememberedLoginUnlessCeo::endSessionsOf($userId, $keepSessionId);

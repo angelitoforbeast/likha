@@ -122,8 +122,8 @@ class AdminRoleTest extends SiteIdentityTestCase
         // The reset answers without the password.
         $r = $this->actingAs($ceo)->postJson("/owner/users/{$m->id}/password", ['password' => 'typed-by-ceo'])->assertOk();
         $this->assertSame(['ok' => true, 'id' => $m->id], $r->json());
-        // The sealed copy is still written (its removal is pending with the owner).
-        $this->assertSame('typed-by-ceo', PasswordCopy::open(DB::table('users')->where('id', $m->id)->value('password_plain')));
+        // No reversible copy is kept: the reset clears the old one.
+        $this->assertNull(DB::table('users')->where('id', $m->id)->value('password_plain'));
         // No page code decrypts the copy any more.
         foreach (glob(base_path('app/Http/Controllers/*.php')) as $file) {
             $this->assertStringNotContainsString('PasswordCopy::open', file_get_contents($file), $file);

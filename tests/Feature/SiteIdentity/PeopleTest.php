@@ -132,7 +132,7 @@ class PeopleTest extends SiteIdentityTestCase
         $this->assertError($this->api('POST', "users/{$second->id}/deactivate", null, $second), 422, 'last_ceo');
     }
 
-    public function test_C_9_a_reset_sets_hash_and_sealed_copy_ends_sessions_and_never_returns_the_password(): void
+    public function test_C_9_a_reset_sets_the_hash_only_ends_sessions_and_never_returns_the_password(): void
     {
         config(['session.driver' => 'database']);
         $ceo = $this->person('likha', 'CEO');
@@ -145,7 +145,7 @@ class PeopleTest extends SiteIdentityTestCase
         $this->assertStringNotContainsString('brand-new-379', $r->getContent());
         $row = DB::table('users')->where('id', $m->id)->first();
         $this->assertTrue(Hash::check('brand-new-379', $row->password));
-        $this->assertSame('brand-new-379', PasswordCopy::open($row->password_plain));
+        $this->assertNull($row->password_plain); // no reversible copy of a password is kept
         $this->assertNotSame('old-token', $row->remember_token);
         $this->assertSame(0, DB::table('sessions')->where('user_id', $m->id)->count());
     }

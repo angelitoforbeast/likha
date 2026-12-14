@@ -19,37 +19,40 @@ class PasswordCopyTest extends AccountsTestCase
 
     // S-369.A ------------------------------------------------------------------------------------------------
 
-    public function test_S_369_A1_a_new_account_stores_an_encrypted_copy(): void
+    /** Spec 379: no reversible copy is kept any more; the new account has only its hash. */
+    public function test_S_369_A1_a_new_account_stores_no_copy(): void
     {
         $this->actingAs($this->user('CEO'))->post('/accounts', $this->form())->assertSessionHasNoErrors();
 
-        $this->assertSealed('nina-pass-1', $this->rawOf('nina@example.test'));
+        $this->assertNull($this->rawOf('nina@example.test'));
     }
 
-    public function test_S_369_A2_a_password_set_by_the_ceo_stores_an_encrypted_copy(): void
+    /** Spec 379: a reset stores no copy and clears an old one. */
+    public function test_S_369_A2_a_password_set_by_the_ceo_stores_no_copy(): void
     {
         $ceo = $this->user('CEO');
         $staff = $this->user('Marketing', 'Staff', 'staff@example.test');
+        DB::table('users')->where('id', $staff->id)->update(['password_plain' => 'an-old-copy']);
 
         $this->actingAs($ceo)
             ->postJson(route('owner.users.password', $staff->id), ['password' => 'ceo-set-pass-2'])
             ->assertOk()
             ->assertExactJson(['ok' => true, 'id' => $staff->id]); // the reset never sends the password back
 
-        $this->assertSealed('ceo-set-pass-2', $this->rawOf('staff@example.test'));
+        $this->assertNull($this->rawOf('staff@example.test'));
     }
 
-    public function test_S_369_A3_two_saves_of_the_same_password_store_different_values(): void
+    /** Spec 379: two saves of the same password leave no copy either time, and the hash still checks. */
+    public function test_S_369_A3_two_saves_of_the_same_password_store_no_copy(): void
     {
         $ceo = $this->user('CEO');
         $staff = $this->user('Marketing', 'Staff', 'staff@example.test');
 
         $this->actingAs($ceo)->postJson(route('owner.users.password', $staff->id), ['password' => 'same-pass-3'])->assertOk();
-        $first = $this->rawOf('staff@example.test');
         $this->actingAs($ceo)->postJson(route('owner.users.password', $staff->id), ['password' => 'same-pass-3'])->assertOk();
 
-        $this->assertNotSame($first, $this->rawOf('staff@example.test'));
-        $this->assertSealed('same-pass-3', $this->rawOf('staff@example.test'));
+        $this->assertNull($this->rawOf('staff@example.test'));
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('same-pass-3', (string) DB::table('users')->where('id', $staff->id)->value('password')));
     }
 
     // S-369.B ------------------------------------------------------------------------------------------------
@@ -84,7 +87,7 @@ class PasswordCopyTest extends AccountsTestCase
         $this->assertStringNotContainsString('new-pass-', $staffRow);
         $this->assertStringNotContainsString('data-pw', $html);
         $this->assertStringNotContainsString('nina-pass-1', $html);
-        $this->assertStringNotContainsString($this->rawOf('nina@example.test'), $html);
+        $this->assertNull($this->rawOf('nina@example.test'));
     }
 
     /** Every row the CEO may reset has only the reset button. */

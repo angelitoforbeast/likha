@@ -7,7 +7,6 @@ use App\Models\User;
 use App\Support\AccountRoles;
 use App\Support\Company;
 use App\Support\CompanyNoOwner;
-use App\Support\PasswordCopy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -17,8 +16,8 @@ use Illuminate\Support\Facades\Schema;
 /**
  * New accounts, made inside the app (spec 298): only a CEO or a Marketing - OIC, with the role set at creation.
  *
- * The password is stored as /owner/users stores the passwords it sets (bcrypt in `password`, a copy encrypted with the
- * app key in `password_plain` for the CEO's oversight list, spec 369), and `users.created_by` keeps who made the account. The role the
+ * The password is stored only as its one-way hash (bcrypt in `password`; no reversible copy, spec 379), and
+ * `users.created_by` keeps who made the account. The role the
  * actor may give is checked here against AccountRoles, whatever the form sent.
  *
  * Spec 368d item 2: the new user gets the creator's company row (`company.user.<id>`) in the same transaction. The platform
@@ -78,9 +77,6 @@ class AccountController extends Controller
             $user->employeeProfile()->update(['role' => $role]);
 
             $extra = [];
-            if (Schema::hasColumn('users', 'password_plain')) {
-                $extra['password_plain'] = PasswordCopy::seal($validated['password']);
-            }
             if (Schema::hasColumn('users', 'created_by')) {
                 $extra['created_by'] = $creatorId;
             }

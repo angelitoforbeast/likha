@@ -5,7 +5,7 @@ namespace Tests\Feature\Accounts;
 use Illuminate\Support\Facades\DB;
 
 /**
- * AR-3: the password is stored as /owner/users stores the ones it sets (bcrypt + password_plain), users.created_by
+ * AR-3: the password is stored as /owner/users stores the ones it sets (the hash only, spec 379), users.created_by
  * keeps who made the account, and the CEO sees both on /owner/users. The new-account page never shows a password.
  */
 class AccountCreatorTest extends AccountsTestCase
@@ -20,7 +20,7 @@ class AccountCreatorTest extends AccountsTestCase
         $this->actingAs($oic)->post('/accounts', $this->form())->assertSessionHasNoErrors();
 
         $row = DB::table('users')->where('email', 'nina@example.test')->first();
-        $this->assertSame('nina-pass-1', \App\Support\PasswordCopy::open($row->password_plain)); // stored encrypted (spec 369)
+        $this->assertNull($row->password_plain); // spec 379: the hash only, no copy
         $this->assertSame($oic->id, (int) $row->created_by);
         $this->assertTrue(now()->addSecond()->gte($row->created_at) && $before->lte($row->created_at), 'created_at is now');
 
