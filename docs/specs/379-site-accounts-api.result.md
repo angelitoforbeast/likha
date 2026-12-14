@@ -11,6 +11,7 @@ Rounds:
   missing box are confirmed. People reads never return a password or its copy (`UserShape`, and the serializer grep in
   `IdentityContractTest`). Code comments and test names now state reasons, not ruling or amendment numbers. The sealed
   copy stays until the owner decides about the stored copies.
+- **4. Code review**: nine items fixed, one commit each, test first (see "Round 4" below). Three points accepted unchanged.
 
 ## Changes
 
@@ -224,24 +225,75 @@ The first full run (before the SQL pins were re-recorded) also had 5 other flake
 `Jnt/JntLabelsAheadTest` (OK 20) and `SequencePoolThroughputTest`.
 
 
+## Round 4 (code review)
+
+**Who `CompanyNoOwner::isOwner` matched before the fix:** not one fixed account. It is any user whose profile role is
+exactly `CEO` and whose company is the server's default company (`config('company.default')`, from `APP_COMPANY`),
+which includes a CEO with no `company.user.<id>` row. So on each server every CEO of that server's own company had the
+cross-company reset (`/owner/users`), the company picker on `/accounts` and the cross-company `/assign-roles`. I did
+not count those accounts on production (no production access from here); a read-only count for the reviewer:
+`SELECT COUNT(*) FROM employee_profiles ep WHERE LOWER(TRIM(ep.role)) = 'ceo' AND ep.user_id NOT IN (SELECT CAST(SUBSTRING(s.\`key\`, 14) AS UNSIGNED) FROM app_settings s WHERE s.\`key\` LIKE 'company.user.%' AND s.value <> '<server company>')`.
+
+| Item | Commit | Red before the fix | Change |
+|---|---|---|---|
+| 1. Owner's cross-company power | `c724231c` | `PlatformOwnerTest` 4 errors + 1 failure of 5 | `CompanyNoOwner::isPlatformOwner`: the owner as before, active, and named by the app_settings row `platform.owner_user_id`. Used by `/owner/users` reset, `/accounts` company picker and `/assign-roles`; anyone else is bound to `Company::ofUser(Auth::user())`, and a posted `company` naming another company is refused (it was silently ignored). The API was already bound for everyone. |
+| 2. Switch off = `e53f4590` | `c73bef05` | `SwitchOffTest` 3 failures + 1 error of 5 (the no-password case already passed) | `/org-chart` 404 when off; the Org Chart link is created inactive and `site-identity:switch on/off` flips the row and the link together; `AccountRoles::adminLive()` gates Admin: not offered on `/accounts` or `/assign-roles`, and an Admin account opens nothing while off. |
+| 3. OIC role change | `1b8dbd5c` | 1 of 2 | The new role must pass `mayActOn` too, so an OIC moves people only among its three target roles. |
+| 4. Sign-in timing | `64f0b4c8` | 1 failure (2 hash operations for an unknown email on a worker's first call) + 1 error | `SignInCheck::DUMMY_HASHES`: fixed bcrypt hashes for costs 4, 10 to 14; the one at `hashing.bcrypt.rounds` is checked for an unknown email. The test counts hash operations through the facade: one each for an unknown email, a wrong password and a right one. |
+| 5. Rate limits | `a3581914` | 4 of 4 (the 121st sign-in in a minute was 429) | Actor 0 has no actor bucket. Per address: refused calls capped at `site_identity.unsigned_per_minute` (300), signed calls at `site_identity.signed_per_minute` (6,000), both config. 150 sign-ins a minute from different client IPs pass. |
+| 6. Chart size | `e350bacd` | 1 failure + 1 error of 2 | `OrgChart::checked()` (every change, and an import) refuses past `MAX_BYTES` = 60,000 encoded bytes with 422 `chart_too_large`; nothing stored, version unchanged; the page answers the same. No column change. |
+| 7. Last-CEO check | `0cf03682` | 1 failure + 1 error of 2 | `People::activeCeosQuery` reads every active CEO row of the company `lockForUpdate`, the actor's own included, inside the deactivate and role-change transactions. Locking only the other CEOs would let two CEOs deactivate each other at once. The test checks the read runs inside the transaction and that MySQL compiles it `for update`. |
+| 8. Deactivation ends sessions | `95ab757a` | 1 of 1 (the token was rotated, not cleared) | API deactivate deletes the person's sessions and sets `remember_token` to NULL. `/owner/users` has no deactivate action on this branch, so the API is the only deactivation path it touches. Sessions are deleted only with the database session driver (the default in `config/session.php`); another driver keeps open sessions until they expire. |
+| 9. Missing tests | `8e8943d2` | passed on the first run (the rule was already there); a mutation run without the CEO check fails it | An Admin reactivating a CEO is 403 `ceo_protected`; an OIC reactivating an Admin or a peer OIC is 403. The owner checks are in item 1 and `/org-chart` with the switch off in item 2. |
+
+Existing tests changed in round 4:
+- `Accounts/CreateAccountTest`: back to its `e53f4590` text, plus one helper. Its CEO role lists come from
+  `offOffered()` (every role but Admin) because the switch is off there; the Admin data set is gone (78 tests, was 79).
+- `Company/368d/A/UsersAccessTest`:
+  - the owner's cross-company reset and company picker now first set the `platform.owner_user_id` row, and check the
+    refusal before it;
+  - a non-owner's `company` field naming another company is now refused (it was ignored).
+- `Company/368d/A/AssignRolesCompanyTest`: the owner sets the row first; the one-company check ignores the single
+  `site_identity.enabled` read.
+- `Company/368d/A/fixtures/one-company-sql.json`: re-recorded (`S368D_RECORD_FIXTURE`); the only change is that read,
+  on the `/accounts` step.
+
+Round 4 runs:
+- `tests/Feature/SiteIdentity`: OK, 123 tests. `Accounts`: OK, 78. `Auth`: OK, 58. `Company/368d`: OK, 118.
+- Full suite on `8e8943d2` (396 groups, 12 at a time): **10,446 tests, 7 failing**. 3 known (`ExampleTest`,
+  `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`). 4 parallel flakes that pass alone:
+  `SequencePoolThroughputTest` (OK 18), `368c/S4/AdPagesUploadTest` (OK 16), `368d/C/JntCompanyGapsTest` (OK 7) and
+  `AstraReplayCommandTest` (OK 19; also on the 372 result's flake list).
+
+Accepted unchanged (the reviewer's call): the API password minimum stays 6; actor-0 sign-in may be signed by either
+company's key (the key holder is the bot itself); an Admin may act on another Admin.
+
 ## Turn-on steps
 
-Nothing is on until step 4. The migration alone adds a nullable column, a role and nav rows; the API answers 404.
-1. Deploy, then `php artisan migrate`. The Likha hook does not migrate, so run it on each server.
-2. `php artisan site-identity:inactive-report` on each server. Every person listed loses `/login` at step 4: reactivate
+Nothing is on until step 5. The migration alone adds a nullable column, the Admin role, its nav rows and an inactive
+Org Chart link; the API answers 404, `/org-chart` is 404, and Admin is offered nowhere.
+1. **At deploy, before anyone needs another company's people:** set the app_settings row `platform.owner_user_id` to the
+   platform owner's user id on each server (review item 1). Until it is set, no one resets, creates or changes the role
+   of another company's people on `/owner/users`, `/accounts` or `/assign-roles`; each company's CEOs keep their own.
+   Read-only check first: `SELECT id FROM users WHERE id = <the id>` and that its profile role is CEO of the server's company.
+2. Deploy, then `php artisan migrate`. The Likha hook does not migrate, so run it on each server.
+3. `php artisan site-identity:inactive-report` on each server. Every person listed loses `/login` at step 5: reactivate
    them first if they still work.
-3. Check that each company that will call has its incepxionbot (or forbeast) site secret: `ForbeastSite::secret` per
+4. Check that each company that will call has its incepxionbot (or forbeast) site secret: `ForbeastSite::secret` per
    company, `company:check`. The bot (090) must sign with `HMAC-SHA256(that secret, "forbeast-site-identity-v1")`.
-4. Set the app_settings row `site_identity.enabled` = `1` (one row per database; both companies on that server).
-5. Smoke: an unsigned `GET /api/gateway/site/identity/roles` answers 401 (not 404); the bot's sign-in works for a test
+5. `php artisan site-identity:switch on` on each server: it sets `site_identity.enabled` = `1` and activates the Org
+   Chart link in one transaction. Use the command, not a hand edit of the row, so the link follows.
+6. Smoke: an unsigned `GET /api/gateway/site/identity/roles` answers 401 (not 404); the bot's sign-in works for a test
    account of the test database first.
 
-The same values go to Likha and Incepxion.
+Optional config (defaults shown): `SITE_IDENTITY_UNSIGNED_PER_MINUTE=300` (refused calls per address),
+`SITE_IDENTITY_SIGNED_PER_MINUTE=6000` (signed calls per address). The same values go to Likha and Incepxion.
 
 ## Rollback
 
-- Fast: set `site_identity.enabled` to `0` (or delete the row). Every identity route answers 404 again and `/login`
-  stops refusing deactivated people. The chart rows, the Admin role and `google_subject` stay and harm nothing.
+- Fast: `php artisan site-identity:switch off`. Every identity route answers 404 again, `/org-chart` is 404 and its link
+  hidden, Admin is offered nowhere and an Admin account opens none of the CEO-and-Admin pages, and `/login` stops
+  refusing deactivated people. The chart rows, the Admin role and `google_subject` stay and harm nothing.
 - Full: revert the branch's commits and `php artisan migrate:rollback --step=1` (the 379 migration). Its `down()` drops
   `google_subject` and the Admin role, nav rows and Org Chart link. Move any Admin to another role first: the
   Admin nav rows go with the role.
@@ -250,16 +302,25 @@ The same values go to Likha and Incepxion.
 
 ## Merge danger
 
-- **Door**: mostly two-way. The API, the `/login` refusal and the chart sit behind `site_identity.enabled` and are
-  undone by unsetting it. One-way in effect: once people are made Admin or charts are saved, a code revert leaves those
-  rows (harmless, but the Admin role has no meaning without the code). The `/owner/users` password column is gone from
-  the deploy on; the sealed copies are still written, so it can come back.
+- **Door**: two-way for everything behind the switch. With `site_identity.enabled` off the site behaves as at
+  `e53f4590` (review item 2, tested in `SwitchOffTest`), except for three changes that apply from the deploy on:
+  - no password is shown anywhere (the owner's rule);
+  - an Admin never acts on a CEO (the owner's rule; with the switch off an Admin acts on no one);
+  - only the platform owner reaches another company's people (review item 1). This one is the visible change at deploy:
+    any other CEO of the server's company loses the cross-company reset, create and role change until the
+    `platform.owner_user_id` row names them.
+
+  One SQL difference with the switch off: `/accounts` (for a CEO) and `/assign-roles` read the `site_identity.enabled`
+  row once, to decide whether Admin is offered. One-way in effect: once people are made Admin or charts are saved, a
+  code revert leaves those rows (harmless). The sealed copies: see amendment 379-2.
 - **Blast radius**:
-  - `/owner/users` for every CEO (no passwords, Admin access);
+  - `/owner/users`, `/accounts`, `/assign-roles` for every CEO (no passwords; cross-company only for the platform owner);
   - `/login`, only while the switch is on;
-  - `AccountRoles` (the account picker offers Admin, and an OIC's targets are narrower on the API);
+  - `AccountRoles` (Admin offered only while the switch is on; an OIC's targets are narrower on the API);
   - `NavSettingsController::ROLES` (one more column);
   - `SiteReadGuard::roots()` (visibility only).
+  - `CompanyNoOwner::isOwner` is unchanged and still decides the other owner screens (no-company rows, nav settings,
+    allowed IPs, chat access, page settings); only the three account paths use the new `isPlatformOwner`.
   - The read API is otherwise untouched (`SiteReadAccessTest` passes).
 - **Revert**: `git revert` the 379 commits in reverse order, then the migration rollback above. No data is rewritten by the migration.
 - **Merge**: touches `routes/api.php`, `routes/web.php`, `OwnerUsersController`, `owner/users.blade.php` and
