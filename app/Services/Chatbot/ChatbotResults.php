@@ -671,7 +671,8 @@ class ChatbotResults
         if (!$ids) return [];
         $labels = array_column(app(ChatbotFields::class)->columns(), 'label', 'key');
 
-        return PageSetting::whereIn('id', $ids)->get()->mapWithKeys(fn ($s) => [(int) $s->id => [
+        // Spec 381 L6: a and b come from the query; another company's page_settings id is unknown here.
+        return \App\Support\Company::scope(PageSetting::whereIn('id', $ids), 'page_name')->get()->mapWithKeys(fn ($s) => [(int) $s->id => [
             'label' => $labels[$s->key] ?? $s->key, 'changed_on' => $s->created_at?->timezone('Asia/Manila')->toDateString(),
             'value' => $s->is_secret ? '' : mb_substr((string) $s->plainValue(), 0, self::VALUE_MAX), 'active' => (bool) $s->active,
         ]])->all();
@@ -914,12 +915,14 @@ class ChatbotResults
 
     private function botfieldSide(array $f, Carbon $start, Carbon $end, Collection $orders, array $delivery, int $setting): array
     {
-        [$counts, $median] = $this->sideCounts($this->piecesOf($f, ResultsPieces::botfield($f, $setting)), null);
+        // Spec 381 L6: another company's setting id is unknown: no key, label, value or counts.
+        $key = \App\Support\Company::scope(PageSetting::whereKey($setting), 'page_name')->value('key');
+        [$counts, $median] = $this->sideCounts($key === null ? [] : $this->piecesOf($f, ResultsPieces::botfield($f, $setting)), null);
         $ids = DB::table('chatbot_reply_tags')->where('setting_id', $setting)->whereIn('reply_id', $orders->flatMap(fn ($o) => (array) ($o->detail['sends'] ?? []))->map(fn ($v) => (int) $v)->unique()->values()->all())
             ->pluck('reply_id')->map(fn ($v) => (int) $v)->flip();
         $info = $this->settingInfo([$setting])[$setting] ?? [];
 
-        return ['label' => ['id' => $setting, 'botfield' => PageSetting::whereKey($setting)->value('key')] + $info]
+        return ['label' => ['id' => $setting, 'botfield' => $key] + $info]
             + $this->counted($counts, $orders->filter(fn ($o) => collect((array) ($o->detail['sends'] ?? []))->contains(fn ($id) => isset($ids[(int) $id]))), $delivery, $median);
     }
 

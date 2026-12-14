@@ -284,7 +284,6 @@ return [
     'app/Services/Chatbot/ChatbotAiUsage.php::post' => 'by row: posts the records sendFor() already read for the current company, with that company\'s gateway config; no table',
     'app/Services/Chatbot/ChatbotEvents.php::insert' => 'by row: inserts the events of one run (its own page id and psid)',
     'app/Services/Chatbot/ChatbotEvents.php::text' => 'by row: formats one event\'s text; no table (the scan matches \'ad_note\')',
-    'app/Services/Chatbot/ChatbotResults.php::botfieldSide' => 'by row: reply ids from the company-scoped orders, one page_settings row',
     'app/Services/Chatbot/ChatbotResults.php::byAd' => 'by row: ad ids from the company-scoped day pieces',
     'app/Services/Chatbot/ChatbotResults.php::ordersAfter' => 'by row: reply ids from the company-scoped orders',
     'app/Services/Chatbot/ChatbotSequences.php::cancel' => 'by row: one pool ticket by id and its own subscription by request_id',
