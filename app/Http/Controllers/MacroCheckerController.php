@@ -236,7 +236,8 @@ class MacroCheckerController extends Controller
             // PH day → timezone ng app (created_at = now() ng app; kung UTC ang app, UTC ang window; kung PH, PH)
             $start = Carbon::parse($date, $tz)->startOfDay()->setTimezone(config('app.timezone', 'UTC'));
             $end   = (clone $start)->addDay();
-            $q = DB::table('ai_checker_logs')->whereBetween('created_at', [$start, $end]);
+            // Spec 381 L2: the viewer's company's rows only (the order's page).
+            $q = Company::scope(DB::table('ai_checker_logs')->whereBetween('created_at', [$start, $end]), 'page');
             if ($filters['page'] !== '')   $q->where('page', 'like', '%' . $filters['page'] . '%');
             if ($filters['mid'] !== '')    $q->where('macro_output_id', (int) $filters['mid']);
             if ($filters['outcome'] !== '') $q->where('outcome', $filters['outcome']);
@@ -286,6 +287,14 @@ class MacroCheckerController extends Controller
         ]);
     }
 
+    /** Global by design (spec 381 L2): the 90-day prune of the logs of every company (by age only; nothing is shown). */
+    private static function pruneAllCompaniesLogs(): void
+    {
+        try {
+            DB::table('ai_checker_logs')->where('created_at', '<', now()->subDays(90))->delete();
+        } catch (\Throwable $e) {}
+    }
+
     /**
      * GET /encoder/checker_1/ai-checker/logs — standalone logs page (walang
      * hyperlink sa checker_1). Per-batch summary (group by batch_id) + recent
@@ -300,12 +309,11 @@ class MacroCheckerController extends Controller
 
         if (Schema::hasTable('ai_checker_logs')) {
             // Auto-prune (>90 araw).
-            try {
-                DB::table('ai_checker_logs')->where('created_at', '<', now()->subDays(90))->delete();
-            } catch (\Throwable $e) {}
+            self::pruneAllCompaniesLogs();
 
             // Per-batch summary.
-            $batches = DB::table('ai_checker_logs')
+            // Spec 381 L2: the batches, their pages and the single fixes of the viewer's company only.
+            $batches = Company::scope(DB::table('ai_checker_logs'), 'page')
                 ->whereNotNull('batch_id')
                 ->selectRaw("
                     batch_id,
@@ -330,7 +338,7 @@ class MacroCheckerController extends Controller
             $batchIds = $batches->pluck('batch_id')->filter()->all();
             $pagesByBatch = [];
             if (!empty($batchIds)) {
-                $pageRows = DB::table('ai_checker_logs')
+                $pageRows = Company::scope(DB::table('ai_checker_logs'), 'page')
                     ->whereIn('batch_id', $batchIds)
                     ->whereNotNull('page')->where('page', '<>', '')
                     ->select('batch_id', 'page')->distinct()->get();
@@ -343,7 +351,7 @@ class MacroCheckerController extends Controller
             }
 
             // Recent single AI Fix entries.
-            $singles = DB::table('ai_checker_logs')
+            $singles = Company::scope(DB::table('ai_checker_logs'), 'page')
                 ->whereNull('batch_id')
                 ->orderByDesc('id')
                 ->limit(200)
