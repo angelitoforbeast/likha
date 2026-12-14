@@ -21,6 +21,8 @@ final class OrgChart
     public const MAX_BOXES = 500;
     public const MAX_TITLE = 80;
     public const MAX_ADDS = 200;
+    /** The stored value's limit in bytes, under the app_settings value column (TEXT, 65,535 bytes). */
+    public const MAX_BYTES = 60000;
 
     public const TITLE = 'Write a title of 1 to 80 characters, with no line breaks or control characters.';
     public const FULL = 'The chart can hold at most 500 boxes.';
@@ -31,6 +33,7 @@ final class OrgChart
     public const NOT_IN_A_BOX = 'This person is in no box yet. Put them in a box instead.';
     public const UNREADABLE = 'The chart could not be read.';
     public const BAD_KEY = 'Something went wrong. Reload the page and try again.';
+    public const TOO_LARGE = 'The chart is too large to save. Shorten some titles or remove boxes.';
 
     public const ID = '/\A[0-9a-f]{12}\z/';
     public const KEY = '/\A[0-9a-f]{32}\z/';
@@ -199,7 +202,7 @@ final class OrgChart
     /** The same boxes with no add keys (an import starts its own list). */
     public function withoutAdds(): self
     {
-        return new self($this->boxes, []);
+        return (new self($this->boxes, []))->checked();
     }
 
     private function existing(string $id): string
@@ -225,8 +228,15 @@ final class OrgChart
     {
         $checked = self::parse($this->toArray());
         $checked->lastAdded = $this->lastAdded;
+        if (strlen(self::encode($checked->toArray())) > self::MAX_BYTES) throw new ChartTooLarge(self::TOO_LARGE);
 
         return $checked;
+    }
+
+    /** The stored JSON of a chart (the bytes MAX_BYTES counts). */
+    public static function encode(array $chart): string
+    {
+        return json_encode($chart, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }
 
     /** Every rule over a whole chart (stored or imported): the chart, or a ChartRefused. */

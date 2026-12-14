@@ -102,6 +102,56 @@ class ReviewRound4Test extends SiteIdentityTestCase
         $this->assertError($this->api('GET', 'roles', null, 0, ['signature' => 'v1=' . str_repeat('0', 64)]), 401, 'unauthorized');
     }
 
+    // ---- Item 6: a chart never grows past what its app_settings row holds ----
+
+    /** A stored chart of long-titled boxes just under the byte limit. */
+    private function nearlyFullChart(string $co): array
+    {
+        $boxes = [];
+        $n = 0;
+        do {
+            $n++;
+            $boxes[] = ['id' => sprintf('%012x', $n), 'title' => str_repeat('ñ', 79) . 'x', 'parent_id' => null, 'user_id' => null];
+            $size = strlen(json_encode(['v' => 1, 'boxes' => $boxes, 'adds' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        } while ($size < \App\Support\OrgChart\OrgChart::MAX_BYTES - 400);
+        DB::table('app_settings')->insert(['key' => "company.{$co}.org_chart", 'value' => json_encode(['v' => 1, 'boxes' => $boxes, 'adds' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'created_at' => now(), 'updated_at' => now()]);
+
+        return $boxes;
+    }
+
+    public function test_item6_a_change_that_would_pass_60000_bytes_is_422_chart_too_large_and_nothing_is_stored(): void
+    {
+        $this->assertSame(60000, \App\Support\OrgChart\OrgChart::MAX_BYTES);
+        $ceo = $this->person('likha', 'CEO');
+        $boxes = $this->nearlyFullChart('likha');
+        $this->assertLessThan(\App\Support\OrgChart\OrgChart::MAX_BOXES, count($boxes), 'the bytes run out before the box count');
+        $before = DB::table('app_settings')->where('key', 'company.likha.org_chart')->value('value');
+
+        $long = str_repeat('ñ', 80);
+        $this->api('POST', 'chart/boxes', ['title' => $long, 'parent_id' => null, 'add_key' => str_repeat('a', 32), 'version' => 0], $ceo)->assertOk();
+        $j = $this->assertError($this->api('POST', 'chart/boxes', ['title' => $long, 'parent_id' => null, 'add_key' => str_repeat('b', 32), 'version' => 1], $ceo), 422, 'chart_too_large');
+        $this->assertSame(\App\Support\OrgChart\OrgChart::TOO_LARGE, $j['message']);
+        $stored = DB::table('app_settings')->where('key', 'company.likha.org_chart')->value('value');
+        $this->assertLessThanOrEqual(\App\Support\OrgChart\OrgChart::MAX_BYTES, strlen($stored));
+        $this->assertNotSame($before, $stored, 'the first add (under the limit) was stored');
+        $this->assertSame('1', DB::table('app_settings')->where('key', 'company.likha.org_chart_version')->value('value'));
+
+        // The page says the same.
+        $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
+        $this->actingAs($ceo)->postJson('/org-chart/boxes', ['title' => $long, 'parent_id' => null, 'add_key' => str_repeat('c', 32), 'version' => 1])
+            ->assertStatus(422)->assertJson(['error' => 'chart_too_large']);
+    }
+
+    public function test_item6_an_import_past_60000_bytes_is_refused(): void
+    {
+        $ceo = $this->person('likha', 'CEO');
+        $boxes = [];
+        for ($n = 1; $n <= 400; $n++) $boxes[] = ['id' => sprintf('%012x', $n), 'title' => str_repeat('ñ', 80), 'parent_id' => null, 'user_id' => null];
+        $this->assertError($this->api('PUT', 'chart', ['mode' => 'import', 'version' => 0, 'chart' => ['v' => 1, 'boxes' => $boxes]], $ceo), 422, 'chart_too_large');
+        $this->assertNull(DB::table('app_settings')->where('key', 'company.likha.org_chart')->value('value'));
+    }
+
     // ---- Item 3: a Marketing - OIC changes roles only within Marketing, Data Encoder - OIC and Data Encoder ----
 
     public function test_item3_a_marketing_oic_cannot_raise_anyone_to_marketing_oic_or_above(): void

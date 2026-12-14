@@ -154,11 +154,13 @@ final class OrgChartStore
 
                 $version++;
                 DB::table('app_settings')->updateOrInsert(['key' => self::chartKey($co)],
-                    ['value' => json_encode($next->toArray(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'updated_at' => now()]);
+                    ['value' => OrgChart::encode($next->toArray()), 'updated_at' => now()]);
                 DB::table('app_settings')->where('key', self::versionKey($co))->update(['value' => (string) $version, 'updated_at' => now()]);
 
                 return self::view($next, $version);
             });
+        } catch (ChartTooLarge $e) {
+            throw new IdentityError('chart_too_large', $e->getMessage());
         } catch (ChartRefused $e) {
             throw new IdentityError('chart_refused', $e->getMessage());
         } catch (BoxMissing) {

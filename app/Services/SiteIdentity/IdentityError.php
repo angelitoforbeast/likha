@@ -25,6 +25,7 @@ final class IdentityError extends RuntimeException
         'not_linked' => 'This Google account is not linked to a site account.',
         'stale_chart' => 'Someone else changed the chart. Reload.',
         'chart_unreadable' => "The chart can't be read.",
+        'chart_too_large' => 'The chart is too large to save. Shorten some titles or remove boxes.',
         'box_missing' => 'This box is no longer in the chart. Reload.',
         'idempotency_conflict' => 'This request key was already used for another account.',
         'too_large' => 'The request is too large.',
@@ -34,7 +35,7 @@ final class IdentityError extends RuntimeException
     public const STATUS = [
         'not_found' => 404, 'unauthorized' => 401, 'invalid_credentials' => 401, 'not_linked' => 401, 'too_many_attempts' => 429,
         'slow_down' => 429, 'forbidden' => 403, 'ceo_protected' => 403, 'company_inactive' => 403, 'ip_not_allowed' => 403,
-        'email_taken' => 422, 'invalid' => 422, 'last_ceo' => 422, 'chart_refused' => 422, 'chart_unreadable' => 422,
+        'email_taken' => 422, 'invalid' => 422, 'last_ceo' => 422, 'chart_refused' => 422, 'chart_unreadable' => 422, 'chart_too_large' => 422,
         'idempotency_conflict' => 422, 'google_taken' => 409, 'stale_chart' => 409, 'box_missing' => 404, 'too_large' => 413,
         'unavailable' => 503,
     ];
