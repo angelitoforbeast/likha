@@ -28,7 +28,7 @@
                     ]
                 ],
                 [
-                    "select \"u\".\"id\", \"u\".\"email\", \"u\".\"created_at\", \"u\".\"password_plain\", \"ep\".\"name\" as \"employee_name\", \"ep\".\"role\", \"ep\".\"employment_type\", \"ep\".\"status\" as \"employment_status\", \"cu\".\"email\" as \"created_by_email\", (select \"name\" from \"employee_profiles\" where \"user_id\" = \"u\".\"created_by\" limit 1) as \"created_by_name\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" left join \"users\" as \"cu\" on \"cu\".\"id\" = \"u\".\"created_by\" order by \"ep\".\"role\" asc, \"ep\".\"name\" asc, \"u\".\"email\" asc",
+                    "select \"u\".\"id\", \"u\".\"email\", \"u\".\"created_at\", \"ep\".\"name\" as \"employee_name\", \"ep\".\"role\", \"ep\".\"employment_type\", \"ep\".\"status\" as \"employment_status\", \"cu\".\"email\" as \"created_by_email\", (select \"name\" from \"employee_profiles\" where \"user_id\" = \"u\".\"created_by\" limit 1) as \"created_by_name\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" left join \"users\" as \"cu\" on \"cu\".\"id\" = \"u\".\"created_by\" order by \"ep\".\"role\" asc, \"ep\".\"name\" asc, \"u\".\"email\" asc",
                     []
                 ],
                 [
@@ -1182,7 +1182,7 @@
                     ]
                 ],
                 [
-                    "select \"u\".\"id\", \"u\".\"email\", \"u\".\"created_at\", \"u\".\"password_plain\", \"ep\".\"name\" as \"employee_name\", \"ep\".\"role\", \"ep\".\"employment_type\", \"ep\".\"status\" as \"employment_status\", \"cu\".\"email\" as \"created_by_email\", (select \"name\" from \"employee_profiles\" where \"user_id\" = \"u\".\"created_by\" limit 1) as \"created_by_name\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" left join \"users\" as \"cu\" on \"cu\".\"id\" = \"u\".\"created_by\" order by \"ep\".\"role\" asc, \"ep\".\"name\" asc, \"u\".\"email\" asc",
+                    "select \"u\".\"id\", \"u\".\"email\", \"u\".\"created_at\", \"ep\".\"name\" as \"employee_name\", \"ep\".\"role\", \"ep\".\"employment_type\", \"ep\".\"status\" as \"employment_status\", \"cu\".\"email\" as \"created_by_email\", (select \"name\" from \"employee_profiles\" where \"user_id\" = \"u\".\"created_by\" limit 1) as \"created_by_name\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" left join \"users\" as \"cu\" on \"cu\".\"id\" = \"u\".\"created_by\" order by \"ep\".\"role\" asc, \"ep\".\"name\" asc, \"u\".\"email\" asc",
                     []
                 ],
                 [

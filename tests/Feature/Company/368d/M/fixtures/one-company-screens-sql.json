@@ -38,7 +38,7 @@
         ],
         "nav_settings": [
             "select * from \"nav_links\" order by \"sort_order\" asc, \"id\" asc",
-            "select * from \"nav_link_role_visibility\" where \"nav_link_role_visibility\".\"nav_link_id\" in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52)",
+            "select * from \"nav_link_role_visibility\" where \"nav_link_role_visibility\".\"nav_link_id\" in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53)",
             "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('nav_links', 'main') order by cid asc",
             "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'nav_links'",
             "select \"route_url\" from \"nav_links\"",
@@ -149,7 +149,7 @@
         ],
         "nav_settings": [
             "select * from \"nav_links\" order by \"sort_order\" asc, \"id\" asc",
-            "select * from \"nav_link_role_visibility\" where \"nav_link_role_visibility\".\"nav_link_id\" in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52)",
+            "select * from \"nav_link_role_visibility\" where \"nav_link_role_visibility\".\"nav_link_id\" in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53)",
             "select name, type, not \"notnull\" as \"nullable\", dflt_value as \"default\", pk as \"primary\", hidden as \"extra\" from pragma_table_xinfo('nav_links', 'main') order by cid asc",
             "select \"sql\" from \"main\".sqlite_master where type = 'table' and name = 'nav_links'",
             "select \"route_url\" from \"nav_links\"",
