@@ -102,10 +102,10 @@ class ChecklistCompanyTest extends SliceE2TestCase
         $this->signIn('incepxion');
 
         $this->get('/checklist/manage')->assertOk()->assertDontSee($likhaStaff->name)->assertSee($iStaff->name);
+        // Spec 381 L39: the pick of another company's person is refused; the task is not created.
         $this->post('/checklist/tasks', ['title' => 'Incepxion new task', 'type' => 'note', 'assigned_users' => [$likhaStaff->id, $iStaff->id]])
-            ->assertRedirect();
-        $task = ChecklistTask::where('title', 'Incepxion new task')->firstOrFail();
-        $this->assertSame([$iStaff->id], $task->assignedUsers()->pluck('users.id')->map(fn ($v) => (int) $v)->all());
+            ->assertSessionHasErrors('assigned_users');
+        $this->assertFalse(ChecklistTask::where('title', 'Incepxion new task')->exists());
     }
 
     /** Spec 368l (iii), "sariling company lang": the owner sees and edits only his own company's tasks. */

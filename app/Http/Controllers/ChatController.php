@@ -93,7 +93,7 @@ class ChatController extends Controller
         if ($other === $me->id) {
             throw ValidationException::withMessages(['user_id' => 'You cannot start a chat with yourself.']);
         }
-        if (! ChatPeople::activeIds([$other], $me)) { // spec 368d (D12): the viewer's company's people (the owner: all)
+        if (! ChatPeople::activeIds([$other], $me)) { // spec 381 L39: the viewer's company's people only
             throw ValidationException::withMessages(['user_id' => 'That person is not an active employee.']);
         }
 

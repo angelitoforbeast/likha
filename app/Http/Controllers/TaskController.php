@@ -74,8 +74,8 @@ class TaskController extends Controller
         'target_users' => 'required|array|min:1',
     ]);
 
-    // Spec 368d (D12): a person of another company is skipped, as on the picker (the owner may pick anyone).
-    foreach (\App\Support\UserCompanies::idsForViewer((array) $request->target_users, auth()->user()) as $userId) {
+    // Spec 381 L39: a person of another company is refused (the default company's CEO too).
+    foreach (\App\Support\UserCompanies::ownIdsOrRefuse((array) $request->target_users, auth()->user(), 'target_users') as $userId) {
         $employee = DB::table('employee_profiles')->where('user_id', $userId)->first();
         if (!$employee) continue;
 

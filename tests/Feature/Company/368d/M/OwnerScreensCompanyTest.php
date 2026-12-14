@@ -110,16 +110,17 @@ class OwnerScreensCompanyTest extends JntCompanyTestCase
         }
     }
 
+    /** Spec 381 L39: a pick of another company's person is refused; nothing is created. */
     public function test_368d_m_r3_a_task_for_another_company_s_person_is_not_created(): void
     {
         $this->actingAs($this->ceoI);
         $this->post('/task/create', ['name' => 'Count stock', 'type' => 'daily', 'priority_score' => 50, 'due_date' => '2026-12-13',
-            'target_users' => [$this->staffI->id, $this->staffL->id]])->assertRedirect();
-        $this->assertSame([(int) $this->staffI->id], Task::pluck('user_id')->map(fn ($v) => (int) $v)->all());
+            'target_users' => [$this->staffI->id, $this->staffL->id]])->assertSessionHasErrors('target_users');
+        $this->assertSame(0, Task::count());
 
         $this->post('/task/create-everyday-task', ['name' => 'Count stock', 'type' => 'daily', 'priority_score' => 50,
-            'target_users' => [$this->staffI->id, $this->staffL->id]])->assertRedirect();
-        $this->assertSame([(int) $this->staffI->id], DB::table('everyday_tasks')->pluck('user_id')->map(fn ($v) => (int) $v)->all());
+            'target_users' => [$this->staffI->id, $this->staffL->id]])->assertSessionHasErrors('target_users');
+        $this->assertSame(0, DB::table('everyday_tasks')->count());
     }
 
     // ---- ruling 3: chat people (direct chats and group pickers) ----
@@ -133,10 +134,10 @@ class OwnerScreensCompanyTest extends JntCompanyTestCase
         $this->postJson('/chat/groups', ['title' => 'Team', 'user_ids' => [$this->staffI->id, $this->staffL->id]])->assertStatus(422);
         $this->postJson('/chat/groups', ['title' => 'Team', 'user_ids' => [$this->staffI->id]])->assertOk();
 
-        // Spec 381 L23: the people list is the owner's company's too (the direct-chat pick by id keeps the 368d rule).
+        // Spec 381 L23 and L39: the people list and the direct-chat pick by id are the owner's company's too.
         $this->actingAs($this->owner);
         $people = collect($this->getJson('/chat/people')->assertOk()->json('people'))->pluck('id')->sort()->values()->all();
         $this->assertSame($this->ids($this->staffL), $people);
-        $this->postJson('/chat/direct', ['user_id' => $this->staffI->id])->assertOk();
+        $this->postJson('/chat/direct', ['user_id' => $this->staffI->id])->assertStatus(422);
     }
 }

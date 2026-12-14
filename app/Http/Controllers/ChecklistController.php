@@ -849,8 +849,8 @@ class ChecklistController extends Controller
         ], self::EXTRACT_FIELD_MESSAGES);
         $validated = $this->cleanExtractFields($validated);
 
-        // Spec 368d (D12): a person of another company is skipped, as on the picker (the owner may pick anyone).
-        $userIds = UserCompanies::idsForViewer(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user());
+        // Spec 381 L39: a person of another company is refused (the default company's CEO too).
+        $userIds = UserCompanies::ownIdsOrRefuse(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user(), 'assigned_users'); // spec 381 L39
 
         DB::transaction(function () use ($validated, $userIds) {
             $task = ChecklistTask::create([
@@ -907,7 +907,7 @@ class ChecklistController extends Controller
         $validated = $this->cleanExtractFields($validated);
 
         // Sync assigned users (empty array = all users can submit)
-        $userIds = UserCompanies::idsForViewer(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user());
+        $userIds = UserCompanies::ownIdsOrRefuse(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user(), 'assigned_users'); // spec 381 L39
 
         DB::transaction(function () use ($task, $validated, $userIds) {
             $beforeIds = $this->idList($task->assignedUsers()->pluck('users.id')->all());
@@ -995,7 +995,7 @@ class ChecklistController extends Controller
         // If "clear_assign" is checked, sync to empty (anyone can submit)
         $userIds = $request->boolean('clear_assign')
             ? []
-            : UserCompanies::idsForViewer(array_values(array_filter((array) $request->input('user_ids', []))), Auth::user());
+            : UserCompanies::ownIdsOrRefuse(array_values(array_filter((array) $request->input('user_ids', []))), Auth::user(), 'user_ids'); // spec 381 L39
         $count   = 0;
         DB::transaction(function () use ($request, $userIds, &$count) {
             foreach ($request->input('task_ids') as $taskId) {

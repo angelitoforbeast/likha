@@ -179,7 +179,7 @@ class ChatGroupController extends Controller
     private function activeOthers(array $ids, User $me): array
     {
         $ids = array_values(array_diff(array_unique(array_map('intval', $ids)), [$me->id]));
-        $active = ChatPeople::activeIds($ids, $me); // spec 368d (D12): the viewer's company's people (the owner: all)
+        $active = ChatPeople::activeIds($ids, $me); // spec 381 L39: the viewer's company's people only
         if (! $ids || count($active) !== count($ids)) {
             throw ValidationException::withMessages(['user_ids' => 'Pick active employees only.']);
         }
