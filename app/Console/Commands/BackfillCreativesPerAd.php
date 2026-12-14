@@ -61,7 +61,8 @@ class BackfillCreativesPerAd extends Command
             foreach ($latest as $ad => $r) {
                 $campaign = trim((string) $r->campaign_id);
                 if ($campaign === '') { $noCampaign++; continue; }
-                $row = ['ad_id' => $ad, 'created_at' => $now, 'updated_at' => $now];
+                // Spec 381 L17: the row is the run's company's (host_scope; none for the default company, as before).
+                $row = ['ad_id' => $ad, 'created_at' => $now, 'updated_at' => $now] + \App\Support\Company::hostColumns();
                 foreach (self::FIELDS as $f) {
                     $v = $r->{$f};
                     $row[$f] = is_string($v) && trim($v) === '' ? null : $v;
