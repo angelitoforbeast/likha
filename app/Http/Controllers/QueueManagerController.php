@@ -287,7 +287,8 @@ class QueueManagerController extends Controller
         $this->checkAccess();
 
         return view('queue_manager.history', [
-            'logs' => QueueManagerLog::orderByDesc('id')->limit(500)->get(),
+            // Spec 381 L26: the actions of the viewer's company's users (no user: the server's company). One company: no clause.
+            'logs' => \App\Support\UserCompanies::scope(QueueManagerLog::query(), 'user_id')->orderByDesc('id')->limit(500)->get(),
         ]);
     }
 
@@ -296,7 +297,7 @@ class QueueManagerController extends Controller
     {
         $this->checkAccess();
 
-        $rows = QueueManagerLog::orderByDesc('id')->limit(500)->get()
+        $rows = \App\Support\UserCompanies::scope(QueueManagerLog::query(), 'user_id')->orderByDesc('id')->limit(500)->get()
             ->map(fn ($r) => [
                 'id'         => (int) $r->id,
                 'action'     => $r->action,
