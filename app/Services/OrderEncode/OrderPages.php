@@ -120,6 +120,31 @@ final class OrderPages
     }
 
     /**
+     * Spec 380: scope() as parts whose UNION gives the same orders, for a statement that reads every order. scope()
+     * puts the macro_output_pages tests inside an OR, so MySQL runs them as subqueries once or twice per order; here
+     * each part has its test at the top level, which MySQL plans as a join:
+     * - the orders with a row of $co: macro_output_pages joined by its primary key (at most one row per order), so the
+     *   plan can start from macro_output_pages;
+     * - the orders with no row, by page name (Company::scope): an anti-join.
+     * One company, or no side table: one part, scope() itself. The caller selects the same columns from every part and
+     * joins them with union(). The parts use the alias `mop`.
+     *
+     * @return array<int, \Illuminate\Database\Query\Builder|EloquentBuilder>
+     */
+    public static function scopeParts($query, string $pageColumn = 'PAGE', ?string $co = null): array
+    {
+        if (Company::single() || !self::hasTable()) return [self::scope($query, $pageColumn, $co)];
+        $co ??= Company::current();
+        $idColumn = self::idColumn($query, $pageColumn);
+        $withRow = (clone $query)->join(self::TABLE . ' as mop', 'mop.macro_output_id', '=', $idColumn);
+        Company::scopeHost($withRow, 'mop.host_scope', $co);
+        $noRow = (clone $query)->whereNotExists(fn ($s) => $s->selectRaw('1')->from(self::TABLE . ' as mop')
+            ->whereColumn('mop.macro_output_id', $idColumn));
+
+        return [$withRow, Company::scope($noRow, $pageColumn, $co)];
+    }
+
+    /**
      * Spec 368g: scope() as raw SQL, for the reports that build their statement by hand on `macro_output as $alias`:
      * [the condition (no leading AND), its bindings]. ['', []] when scope() adds no clause (one company on the server:
      * the statement stays as it was). The order id is "$alias.id".

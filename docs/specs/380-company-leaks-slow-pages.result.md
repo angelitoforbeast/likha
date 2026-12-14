@@ -174,67 +174,93 @@ as `EXPLAIN ANALYZE SELECT /*+ MAX_EXECUTION_TIME(15000) */ …` with `AND mo.id
 the default company's forms, two runs each): old 20 rows in 0.25 s, new 20 rows in 0.68–0.71 s, the same rows. About
 2.8× slower (about 2 s to 6 s on the whole table), so it does not ship.
 
-**Built: the scope on the unmapped orders only.** The old statement's work stays first. An inner `SELECT DISTINCT
-mo.id, mo.PAGE, mo.ITEM_NAME` picks the orders whose item name has no mapping (the same scan and `itm` lookup as
-before). Then `OrderPages::scope` runs on those rows only, unchanged, with `u.id` and `u.PAGE`. `DISTINCT` keeps MySQL
-from merging the derived table, and a condition with a subquery is not pushed into it, so the
-`macro_output_pages` lookups run once per unmapped order instead of once or twice per order. With one company there is
-no scope and the statement is the old one, byte for byte. `ItemTypeListsTest::test_S_380_8_…` holds that shape: red on
-the per-order form, where `mop` is probed with `mo.id`. The lists are the same (the two A7 tests, the route test).
+**Second form (`4108bc96`), timed by the reviewer** (400k-id slices, two runs each):
 
-Exact SQL on the same slice. The id bound sits inside the derived table, where the real statement has no bound. The page
-key lists are the ones you used: `'_all'`, the default company's keys and `''`; `'_all@likha'` and Likha's keys.
+| Company | Old | `4108bc96` | Inner rows |
+|---|---|---|---|
+| Incepxion (default; ids 2046000–2446051) | 0.25 s | 0.26 s | 243 |
+| Likha (ids 1000926319–1001326319) | 0.37–0.44 s | 1.75–1.81 s | 280,363 |
 
-A. Built, the default company (Incepxion on its server):
+It scoped only the unmapped orders, which is cheap where the company has mappings. Likha has 0 item type mappings
+(as on its old server), so for a Likha viewer nearly every order of the table, Incepxion's too, is "unmapped", and the
+per-order `macro_output_pages` subqueries ran on about all of it.
+
+**Built: the company's orders as a join and an anti-join, then the mapping check, and a cache.**
+- `OrderPages::scopeParts()` gives `scope()` as two parts whose `UNION` is the same orders. `scope()` keeps its
+  `macro_output_pages` tests inside an `OR`, which MySQL runs as a subquery per order. Here each test is at the top
+  level, so MySQL plans it as a join:
+  - the orders with a row of the company: `macro_output_pages` joined to `macro_output` by primary key (at most one
+    row per order), so the plan can start from `macro_output_pages`;
+  - the orders with no row, by page key: an anti-join.
+- `unmapped()` takes `ITEM_NAME` from each part with the mapping check, `UNION`, `ORDER BY`. One company: the old
+  statement, no cache.
+- **Cache:** with more than one company the list is kept per company for 10 minutes (`item_types:unmapped` plus
+  `Company::cacheSuffix()`, the nav badges' key scheme), and `aliasesChanged()` clears the writing company's key. Every
+  create, update and delete in `ItemTypeMappingController` (paste, one, delete) calls it. A company move's mapping
+  rows (`CompanyMove`) are not cleared; they show within 10 minutes.
+- Tests: `ItemTypeListsTest`:
+  - the A7 list now also has orders with a `macro_output_pages` row (an Incepxion order on Likha's page, a NULL row
+    and a `'likha'` row on Incepxion's pages); it passes on the old per-order form and the new one;
+  - the shape test (a join and an anti-join, no `OR … EXISTS` on `macro_output_pages`) fails on `4108bc96`;
+  - the cache: one key per company, a new order shows only after the 10 minutes, and each write (paste create, one
+    create, one update, paste update, delete) clears the writer's key and leaves the other company's. These fail on
+    `4108bc96`, and the write tests fail with the `forget` line removed.
+
+**`SHOW INDEX FROM macro_output_pages`, expected:** `PRIMARY (macro_output_id)` and `macro_output_pages_page_id_index
+(page_id)`; nothing on `host_scope` (only the create migration touches the table). So the join part for a company reads
+`macro_output_pages` in primary-key order and filters `host_scope`; with the slice's id bound that is a range on the
+primary key. I did not add a `host_scope` index (not in this spec). If the Likha time is still over target, an index
+`(host_scope, macro_output_id)` is what would let that part read only Likha's rows; it would be a follow-up.
+
+Exact SQL on your slices (Incepxion server; the page key lists are the ones you used; the id bound is in both parts,
+where the real statement has none):
+
+Default company, Incepxion, ids 2046000–2446051:
 ```sql
-SELECT DISTINCT `u`.`ITEM_NAME` FROM (
-  SELECT DISTINCT `mo`.`id`, `mo`.`PAGE`, `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
-  WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
-    AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
-                    WHERE (`itm`.`host_scope` = 'incepxion' OR `itm`.`host_scope` IS NULL) AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
-    AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051
-) AS `u`
-WHERE (EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop`
-               WHERE `mop`.`macro_output_id` = `u`.`id` AND (`mop`.`host_scope` = 'incepxion' OR `mop`.`host_scope` IS NULL))
-       OR (NOT EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop` WHERE `mop`.`macro_output_id` = `u`.`id`)
-           AND LOWER(TRIM(COALESCE(u.PAGE,''))) IN ('_all', /* Incepxion's page keys */ '')))
-ORDER BY `u`.`ITEM_NAME`;
+(SELECT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+   INNER JOIN `macro_output_pages` AS `mop` ON `mop`.`macro_output_id` = `mo`.`id`
+ WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+   AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                   WHERE (`itm`.`host_scope` = 'incepxion' OR `itm`.`host_scope` IS NULL) AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+   AND (`mop`.`host_scope` = 'incepxion' OR `mop`.`host_scope` IS NULL)
+   AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051)
+UNION
+(SELECT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+ WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+   AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                   WHERE (`itm`.`host_scope` = 'incepxion' OR `itm`.`host_scope` IS NULL) AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+   AND NOT EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop` WHERE `mop`.`macro_output_id` = `mo`.`id`)
+   AND LOWER(TRIM(COALESCE(mo.PAGE,''))) IN ('_all', /* Incepxion's page keys */ '')
+   AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051)
+ORDER BY `ITEM_NAME`;
 ```
 
-A. Built, the other company (Likha on the Incepxion server):
+Other company, Likha, ids 1000926319–1001326319:
 ```sql
-SELECT DISTINCT `u`.`ITEM_NAME` FROM (
-  SELECT DISTINCT `mo`.`id`, `mo`.`PAGE`, `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
-  WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
-    AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
-                    WHERE `itm`.`host_scope` = 'likha' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
-    AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051
-) AS `u`
-WHERE (EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop`
-               WHERE `mop`.`macro_output_id` = `u`.`id` AND `mop`.`host_scope` = 'likha')
-       OR (NOT EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop` WHERE `mop`.`macro_output_id` = `u`.`id`)
-           AND LOWER(TRIM(COALESCE(u.PAGE,''))) IN ('_all@likha' /* , Likha's page keys */)))
-ORDER BY `u`.`ITEM_NAME`;
+(SELECT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+   INNER JOIN `macro_output_pages` AS `mop` ON `mop`.`macro_output_id` = `mo`.`id`
+ WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+   AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                   WHERE `itm`.`host_scope` = 'likha' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+   AND `mop`.`host_scope` = 'likha'
+   AND `mo`.`id` > 1000926319 AND `mo`.`id` <= 1001326319)
+UNION
+(SELECT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+ WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+   AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                   WHERE `itm`.`host_scope` = 'likha' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+   AND NOT EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop` WHERE `mop`.`macro_output_id` = `mo`.`id`)
+   AND LOWER(TRIM(COALESCE(mo.PAGE,''))) IN ('_all@likha' /* , Likha's page keys */)
+   AND `mo`.`id` > 1000926319 AND `mo`.`id` <= 1001326319)
+ORDER BY `ITEM_NAME`;
 ```
 
-Also useful, to see how many orders the scope reads: the inner `SELECT` alone wrapped in `SELECT COUNT(*) FROM (…) AS u`,
-for each company. `EXPLAIN` of A should show `<derived2>` and the two `mop` subqueries as `DEPENDENT SUBQUERY` on `u`.
-
-B. Not built, a fallback if A misses 1.3× (which would mean many unmapped orders): the same derived table, with the
-scope written as one `LEFT JOIN` (`macro_output_id` is the primary key: at most one row per order), so one lookup per
-unmapped order instead of up to two. Replace the outer `WHERE` with:
-```sql
-LEFT JOIN `macro_output_pages` AS `mop` ON `mop`.`macro_output_id` = `u`.`id`
-WHERE (`mop`.`macro_output_id` IS NOT NULL AND (`mop`.`host_scope` = 'incepxion' OR `mop`.`host_scope` IS NULL))
-   OR (`mop`.`macro_output_id` IS NULL AND LOWER(TRIM(COALESCE(u.PAGE,''))) IN ('_all', /* Incepxion's page keys */ ''))
-```
-For Likha:
-```sql
-WHERE `mop`.`host_scope` = 'likha'
-   OR (`mop`.`macro_output_id` IS NULL AND LOWER(TRIM(COALESCE(u.PAGE,''))) IN ('_all@likha' /* , Likha's page keys */))
-```
-For the default company the `IS NOT NULL` test is required: a bare `mop.host_scope IS NULL`
-is also true for an order with no row. If B wins, I'd add it as an `OrderPages` join helper (the same scope as a join).
+What I expect, not measured: Incepxion near the old time; Likha above it. Its 280k orders are found once by the join (in
+id order) and probed once more by the second part's anti-join, because they sit on Likha's page names but have rows.
+That may land around 2× the old time rather than 1.3×. If your timing confirms that, the 10-minute cache is the guard:
+one uncached load per company per 10 minutes or per mapping write. `EXPLAIN` of each part should show `mop` as a join
+(`eq_ref` on `PRIMARY`, or the first table) and the anti-joins as `Not exists` / antijoin, with no `DEPENDENT
+SUBQUERY` on `macro_output_pages`.
 
 The route test now calls `/jnt/item-types/grouped`, `/jnt/hold/download`, `/jnt/hold/export` and the batch `POST
 /jnt/orders/batch` (a page with a J&T account, Queue and Http faked; it must answer "Batch created."). `grouped()`
@@ -310,13 +336,19 @@ Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature
   so before this branch; with this branch, its reads of the analyst rows are that same company's, consistent with its
   projection. The follow-up spec covers it.
 - **`/jnt/item-types/grouped` reads all of `macro_output`** for distinct item names (no date range). Slow but not in this
-  spec. Follow-up; the company scope now reads only the unmapped orders (see "`/jnt/item-types/grouped`").
+  spec. Follow-up; the list is now a join and an anti-join, cached per company for 10 minutes (see
+  "`/jnt/item-types/grouped`").
 - **The item-summary `macro_output` aggregate** (5.6–7.8 s) goes to the follow-up (reviewer's answer 5).
 
 ## Follow-up notes (from the review)
 
 For the follow-up spec; nothing here changes this branch.
 
+- **The nav badges run the slow shape now, live since 368b/368h.** `NavBadgeService::unmappedItems()` (and
+  `unmappedPagesForSender()`) read all of `macro_output` through `OrderPages::scope()` (the `OR` of per-order
+  subqueries) with the mapping check, cached per company for only 60 s. For a Likha viewer on the Incepxion server that
+  is the 4.5x shape over the whole table, about once a minute. `OrderPages::scopeParts()` and a longer cache would fit
+  them the same way. Not changed here (not in this spec's pages); worth checking in the slow query log first.
 - **`Company::scopeHost` and `JntRows::owns` disagree on `''`.** `owns()` trims and lower-cases the stored value and
   gives `''` (and spaces only) to the server's default company. `scopeHost()` compares the column as stored: the
   default company reads `col = co OR col IS NULL`, another company `col = co`, so a row with `host_scope = ''` is no

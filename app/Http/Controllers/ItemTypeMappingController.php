@@ -17,6 +17,7 @@ class ItemTypeMappingController extends Controller
      */
     private function aliasesChanged(array $itemNames): void
     {
+        \Illuminate\Support\Facades\Cache::forget(self::unmappedKey()); // spec 380: the company's unmapped list
         try {
             \App\Jobs\RecomputePrimaryItemsForAliases::forItemNames($itemNames);
         } catch (\Throwable $e) {
@@ -55,13 +56,33 @@ class ItemTypeMappingController extends Controller
 
     /**
      * Unmapped item_names — distinct sa macro_output, not in item_type_mappings. Spec 380 (A7): the current company's
-     * orders only (OrderPages::scope), as its mappings.
+     * orders only, as its mappings.
      *
-     * The company scope probes macro_output_pages per order, so it runs on the unmapped orders only: the inner DISTINCT
-     * (a derived table MySQL neither merges nor pushes the scope into) picks them first, as the statement before this
-     * spec did, and the scope reads those few. With one company there is no scope and the statement is the old one.
+     * With more than one company the list reads the company's orders through OrderPages::scopeParts (its orders with
+     * a macro_output_pages row, joined, then its orders with none, by page name) and is kept per company for
+     * UNMAPPED_SECONDS: a company with few mappings still reads most of its orders. A mapping write of the company
+     * clears it (aliasesChanged); a new order's item name shows up to UNMAPPED_SECONDS late. One company: no cache, the
+     * statement before this spec.
      */
     public static function unmapped(): \Illuminate\Support\Collection
+    {
+        if (\App\Support\Company::single()) return self::unmappedNow();
+
+        return collect(\Illuminate\Support\Facades\Cache::remember(self::unmappedKey(), self::UNMAPPED_SECONDS,
+            fn () => self::unmappedNow()->all()));
+    }
+
+    /** Spec 380: the cache of unmapped(), one key per company (Company::cacheSuffix(), as the nav badges). */
+    public const UNMAPPED_KEY = 'item_types:unmapped';
+    public const UNMAPPED_SECONDS = 600;
+
+    public static function unmappedKey(?string $co = null): string
+    {
+        return self::UNMAPPED_KEY . \App\Support\Company::cacheSuffix($co);
+    }
+
+    /** The unmapped list, read now. */
+    private static function unmappedNow(): \Illuminate\Support\Collection
     {
         $rows = DB::table('macro_output as mo')
             ->whereNotNull('mo.ITEM_NAME')
@@ -75,12 +96,11 @@ class ItemTypeMappingController extends Controller
             return $rows->distinct()->orderBy('mo.ITEM_NAME')->pluck('mo.ITEM_NAME');
         }
 
-        $unmappedOrders = $rows->select('mo.id', 'mo.PAGE', 'mo.ITEM_NAME')->distinct();
+        $parts = array_map(fn ($p) => $p->select('mo.ITEM_NAME'), \App\Services\OrderEncode\OrderPages::scopeParts($rows, 'mo.PAGE'));
+        $union = array_shift($parts);
+        foreach ($parts as $p) $union->union($p);
 
-        return \App\Services\OrderEncode\OrderPages::scope(DB::query()->fromSub($unmappedOrders, 'u'), 'u.PAGE')
-            ->distinct()
-            ->orderBy('u.ITEM_NAME')
-            ->pluck('u.ITEM_NAME');
+        return $union->orderBy('ITEM_NAME')->pluck('ITEM_NAME');
     }
 
     // ── Option 1: Paste from Sheets ─────────────────────────────────────────
