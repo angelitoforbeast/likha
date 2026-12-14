@@ -15,6 +15,7 @@ Rounds:
   count fixed behind a new online index (L38); `min(sent_at)` allow-listed pending the owner's word; the POST pickers
   scoped too (L39); `owner/no-company` stays 404.
 - **4. Rebase, Guard 1 allow list, Guard 2, stories, full suite, this file.**
+- **5. Skeptic review (hold) of `37db43e8..48042c07`:** one blocker, three majors, minors: fixed below ("Review round").
 
 ## Story changes
 
@@ -35,9 +36,9 @@ Tests are in `tests/Feature/Company/381/`.
 | # | Fix | Test | Red line | Commit |
 |---|---|---|---|---|
 | L1 | `ChatbotPage::pagesUsing` scoped (`Company::scope`); rename and the delete check use `allCompaniesUsingFlow()`; the delete error names own pages and says "pages of another company"; sheet chats also `Company::scope(…,'page_id')` on the statement | `L1SharedFlowPagesTest` (S-381.1, S-381.2, S-381.3) | sheet-customers "actual size 2 matches expected size 1"; preview "Expected 404 but received 200" | `0ffd9dd3`, `cd146089` |
-| L2 | `Company::scope(ai_checker_logs,'page')` in answers and logs; prune moved to `pruneAllCompaniesLogs()` (global) | `AiCheckerLogsCompanyTest` | likha answers `['Shop I','Shop L']` | `114f9e7d` |
-| L3 | payments `supplier_id IN Company::table('suppliers')`, on the union and on the models loaded by id | `SupplyPaymentsCompanyTest` | likha transactions held incepxion's payment `[2,222.0]` | `52a72f39`, `063443b8`, `cd146089` |
-| L4 | `JntRows::scope(from_jnts fj)` in `SummaryDays::jntQuery` | `OwnerJntCountsCompanyTest` | `'shop l' => 3`, expected 1 | `8695cdc1` |
+| L2 | `Company::scope(ai_checker_logs,'page')` in answers and logs; prune moved to `pruneAllCompaniesLogs()` (global) | `L2AiCheckerLogsCompanyTest` | likha answers `['Shop I','Shop L']` | `114f9e7d` |
+| L3 | payments `supplier_id IN Company::table('suppliers')`, on the union and on the models loaded by id | `L3SupplyPaymentsCompanyTest` | likha transactions held incepxion's payment `[2,222.0]` | `52a72f39`, `063443b8`, `cd146089` |
+| L4 | `JntRows::scope(from_jnts fj)` in `SummaryDays::jntQuery` | `L4OwnerJntCountsCompanyTest` | `'shop l' => 3`, expected 1 | `8695cdc1` |
 | L5 | `Company::scope` on the used-by read | `L5FlowListUsedByTest` | used-by list not identical | `6d5ecd95` |
 | L6 | `settingInfo` and `botfieldSide`'s key read scoped; a foreign setting id has no key, label, value or counts | `L6ResultsBotfieldTest` | "Failed asserting that 'promo_i' is null" | `7963e1a2` |
 | L7 | `forbeastPages()` scoped; alarm and pending checks use `allCompaniesForbeastPages()` | `L7ForbeastPanelTest` | `page_ids` not identical | `04452e69` |
@@ -45,16 +46,16 @@ Tests are in `tests/Feature/Company/381/`.
 | L9 | grid `build`, poll `changes` (settings, sync runs, botcake cells) and customer counts scoped through `PageRows::settings` / `Company::scope`; counts, failed and lock cache keys get `cacheSuffix()` | `L9PageSettingsGridTest` | "an array does not contain 'shop i'"; counts gave `'shop i' => 3` to likha | `3da538c5`, `4e3f9ecb`, `cd146089` |
 | L10 | `problems()` scoped; both banner keys `bannerKey()` = `'chatblast:setup-banner' . cacheSuffix()` | `L10SetupBannerTest` | likha's banner listed `Shop I` | `2553b7e6` |
 | L11 | `usersOf` → `allCompaniesUsersOf()` (global); errors name own sequences and "N sequence(s) of another company" | `L11SequenceNamesTest` | `'Still used by Seq L, Seq I; …' does not contain "Seq I"` | `f412831a` |
-| L12 | psm via `leftJoinSub(Company::table('page_sender_mappings'))` in the new `rowsQuery()` | `JntStatusExportCompanyTest` | WB-I page `'Shop L'` | `e6961cae`, `80436197` |
-| L13 | same `leftJoinSub(Company::table(psm))` | `JntStatusPageCompanyTest` | WB-I page `'Shop L'` | `cdbf9b86` |
+| L12 | psm via `leftJoinSub(Company::table('page_sender_mappings'))` in the new `rowsQuery()` | `L12JntStatusExportCompanyTest` | WB-I page `'Shop L'` | `e6961cae`, `80436197` |
+| L13 | same `leftJoinSub(Company::table(psm))` | `L13JntStatusPageCompanyTest` | WB-I page `'Shop L'` | `cdbf9b86` |
 | L14 | the ID check moved to `allCompaniesPageWithBotcakeId()`; the error says "another company's page" | `L14BotcakeIdOwnerTest` | the error said "already used by Shop I." | `7d7e803a` |
 | L15 | the page must also be `Company::ownsPageRows()` (the whole-site line stays) | `L15ProblemAckTest` | "Expected 422 but received 200" | `86a33750` |
 | L16 | `pagesWith(…, ?$co)` scoped to `$co ?? current`; `allCompaniesPagesWith()` for the server-wide CLI and jobs; screens and per-company jobs pass their company; Guard 1 follow-up: the `/chatbot/test` page-to-flow map (a real leak), the "+ Page" list, keywords, Botcake account pages | `L16PagesWithTest`, `L16ChatbotScreensTest` | pages listed included `Shop I`; the Test map listed Shop I | `7a8e2a45`, `e1085b64` |
-| L17 | creative rows inserted with `+ Company::hostColumns()`; the account lookup reads `Company::table('ad_campaign_creatives')` | `BackfillCreativesCompanyTest` | `'ad-i' => null` | `27df7635`, `cd146089` |
-| L18 | each row built with `PageCompany::run($co)`; pages with no company skipped with a reason; the read is `allCompaniesShopDetails()` | `ShopDetailsDiffCompanyTest` | "1 of 3 pages differ" | `f0fb4919` |
-| L19 | `LikhaImportStarter::ownRuns(…)->exists()` | `LikhaImportRunsCompanyTest` | likha reason "an import was still running (Likha)" | `f6c89832` |
-| L20 | `RunsForCompany` (`--company`) and `$each('rts:daily-estimate', …)` in the per-company loop | `RtsDailyEstimatePerCompanyTest` (S-381.4) | `The "--company" option does not exist`; no incepxion schedule entry | `e67d1309` |
-| L21 | `ownRuns`: run → sheets → `Company::table('likha_order_settings')`, for `activeRun`, `closeStaleRuns`, index, status (no schema change) | `LikhaImportRunsCompanyTest` | likha start refused with incepxion's run | `a4491db5` |
+| L17 | creative rows inserted with `+ Company::hostColumns()`; the account lookup reads `Company::table('ad_campaign_creatives')` | `L17BackfillCreativesCompanyTest` | `'ad-i' => null` | `27df7635`, `cd146089` |
+| L18 | each row built with `PageCompany::run($co)`; pages with no company skipped with a reason; the read is `allCompaniesShopDetails()` | `L18ShopDetailsDiffCompanyTest` | "1 of 3 pages differ" | `f0fb4919` |
+| L19 | `LikhaImportStarter::ownRuns(…)->exists()` | `L21LikhaImportRunsCompanyTest` | likha reason "an import was still running (Likha)" | `f6c89832` |
+| L20 | `RunsForCompany` (`--company`) and `$each('rts:daily-estimate', …)` in the per-company loop | `L20RtsDailyEstimatePerCompanyTest` (S-381.4) | `The "--company" option does not exist`; no incepxion schedule entry | `e67d1309` |
+| L21 | `ownRuns`: run → sheets → `Company::table('likha_order_settings')`, for `activeRun`, `closeStaleRuns`, index, status (no schema change) | `L21LikhaImportRunsCompanyTest` | likha start refused with incepxion's run | `a4491db5` |
 | L22 | `listedPage` uses `pagesWith(…, Company::current())` | `L22ChatbotAiPageTest` | 422 not returned for Shop I | `dd4b93f5` |
 
 ### Leaks Guard 1 found (L23–L39)
@@ -67,12 +68,12 @@ Tests are in `tests/Feature/Company/381/`.
 | L26 | queue manager `history`, `history/data` | `UserCompanies::scope(…,'user_id')` | `L26QueueManagerHistoryTest` | `likha history/data: Staff Ivo, Staff Lina` | `9c62afd9` |
 | L27 | checklist: today's submissions; `ai-followups` GET's UPDATE | own task ids; `expireStale` / `syncDone` scoped; the schedule uses `expireStaleAllCompanies` / `syncDoneAllCompanies` | `L27ChecklistTest` | the other company's stale draft went `expired` | `c56a35d8` |
 | L28 | Pancake (H): `pancake/index`, `page-id-mapping`, `retrieve2`, `retrieve2/export` | `Company::scope` on `pancake_page_name`; unmapped ids stay the default company's | `L28PancakeTest` | `likha /pancake/index: shows Buyer Ingrid` | `30e6927b` |
-| L30 | cancel detector and conversation tracker last runs | `setting_id IN Company::table('<tool>_settings')` | `SheetImportLastRunsCompanyTest` | likha map `[1, 2]`, expected `[1]` | `6ec3ba7d` |
-| L31 | `macro/barcodes/logs` | `ViewerRows::scope(…, ['user_id'])` | `BarcodeLogsCompanyTest` | likha saw "Printer incepxion" | `3628cd82` |
-| L32 | J&T track sync status | `JntAutoTrackSync::ownRuns(...)` (company in `kind`) | `JntTrackSyncRunsCompanyTest` | the status read had no `"kind"` clause | `89305086` |
-| L33 | `owner/private/snapshots` list, show, delete | `ownSnapshots()` = `ViewerRows::scope` | `OwnerSnapshotsCompanyTest` | likha list `[2, 1]`, expected `[1]` | `5c813ae2` |
-| L34 | access report; `owner/no-company` | by design, tests only (non-owner gets 404 on `owner/no-company`, as the code already did) | `OwnerScreensByDesignTest` | green first: no code change | `2749f376` |
-| L35 | `owner/private/item-summary` mappings; `owner/private/daily/data` | `Company::scope(psm,'PAGE',view)`; `dailyJntQuery` = `JntRows::scope` + `Company::scope(psm.PAGE)` | `OwnerPrivateMappingsCompanyTest` | daily data `shop l||soap => 3` | `5d776199` |
+| L30 | cancel detector and conversation tracker last runs | `setting_id IN Company::table('<tool>_settings')` | `L30SheetImportLastRunsCompanyTest` | likha map `[1, 2]`, expected `[1]` | `6ec3ba7d` |
+| L31 | `macro/barcodes/logs` | `ViewerRows::scope(…, ['user_id'])` | `L31BarcodeLogsCompanyTest` | likha saw "Printer incepxion" | `3628cd82` |
+| L32 | J&T track sync status | `JntAutoTrackSync::ownRuns(...)` (company in `kind`) | `L32JntTrackSyncRunsCompanyTest` | the status read had no `"kind"` clause | `89305086` |
+| L33 | `owner/private/snapshots` list, show, delete | `ownSnapshots()` = `ViewerRows::scope` | `L33OwnerSnapshotsCompanyTest` | likha list `[2, 1]`, expected `[1]` | `5c813ae2` |
+| L34 | access report; `owner/no-company` | by design, tests only (non-owner gets 404 on `owner/no-company`, as the code already did) | `L34OwnerScreensByDesignTest` | green first: no code change | `2749f376` |
+| L35 | `owner/private/item-summary` mappings; `owner/private/daily/data` | `Company::scope(psm,'PAGE',view)`; `dailyJntQuery` = `JntRows::scope` + `Company::scope(psm.PAGE)` | `L35OwnerPrivateMappingsCompanyTest` | daily data `shop l||soap => 3` | `5d776199` |
 | L36 | `macro/gsheet/import` last attempted and last successful run (the view's fallback read every company's) | the controller passes both through `ownRuns`; the view's fallback uses `MacroImportStarter::ownRuns` | `L36MacroImportLastRunsTest` | likha page showed "Run I failed" | `f6905bee` |
 | L37 | `FacebookName::overview` (`/chatbot/pages`, Connections, the banner) | own pages only (`Company::scope`); the server-wide duplicate check is `allCompaniesPagesWithIds()` and adds "another company's page" to `same_id` | `L37FacebookNameSameIdTest` | likha keys `['shop l','shop i','shop i2']` | `63feed60` |
 | L38 | AI usage counts on `chatbot/ai-keys/data` | `Company::scope(…, 'page_id', null, 'id')` on the count; needs the index below first | `L38AiUsageCountsTest` | likha `sent => 5, pending => 1`, expected `sent => 2` | `c8c3b330` |
@@ -96,7 +97,7 @@ No commit carries L29.
 | `app/Http/Controllers/MacroImportController.php` (declared `class MacroGsheetController`, no route) | no reference outside itself | `a855c8a2` |
 | `app/Services/SenderMappingService.php` | no caller | `a855c8a2` |
 
-`StaleFilesGoneTest` checks both are gone and the live `MacroGsheetController` is the routed class.
+`D1StaleFilesGoneTest` checks both are gone and the live `MacroGsheetController` is the routed class.
 
 ### Index migration (released on its own, before L38)
 
@@ -104,11 +105,23 @@ No commit carries L29.
 |---|---|---|---|
 | `database/migrations/later/2026_12_15_381000_add_usage_page_index_to_chatbot_ai_requests.php` (`chatbot_ai_usage_page_idx (usage_status, usage_gateway, page_id)`) | `chatbot_ai_requests` | `CREATE INDEX … ALGORITHM=INPLACE LOCK=NONE`; fails instead of locking; waits at most 5 s for the metadata lock; skipped when present | `f1f63237` (migration and its test only) |
 
-It is in `later/`, so a plain `migrate` does not run it:
-`php artisan migrate --path=database/migrations/later/2026_12_15_381000_add_usage_page_index_to_chatbot_ai_requests.php`.
-Release it before the code (L38): without it, L38's count would read every row of the table. The covering index makes
-the count an index-only read. **`chatbot_ai_requests` will grow by about 4.7M rows when the Likha history copy reaches
-it**: build the index before that copy if possible. Build time not measured.
+It is in `later/`, so a plain `migrate` does not run it. `f1f63237` holds only the migration and its test; it is
+cherry-picked onto main by itself.
+
+Runbook, on each server:
+1. **Off-peak.** Check for long transactions first; if one is open on `chatbot_ai_requests`, wait:
+   `SELECT trx_id, trx_started, TIMESTAMPDIFF(SECOND, trx_started, NOW()) AS secs, trx_query FROM information_schema.innodb_trx ORDER BY trx_started;`
+2. `php artisan migrate --path=database/migrations/later/2026_12_15_381000_add_usage_page_index_to_chatbot_ai_requests.php`
+3. The 5 s metadata-lock wait applies at the start **and at the commit step** of the online build: a run that cannot
+   get the lock fails (nothing is left half-built, the table is not locked) and is retried later. A rerun after success
+   is skipped.
+4. Check: `SHOW INDEX FROM chatbot_ai_requests WHERE Key_name = 'chatbot_ai_usage_page_idx';` (3 rows).
+5. **Build it before the Likha history copy reaches `chatbot_ai_requests`**: the copy adds about 4.7M rows. Build time
+   not measured.
+
+The code no longer depends on the order (review item 3): until the index is there, `/chatbot/ai-keys` shows today's
+count of every company and logs one warning per 10 minutes; once `SHOW INDEX` finds it (checked every 10 minutes), the
+count is the company's. The covering index makes that an index-only read.
 
 ### Global by design (each one allow entry; never shown on a screen)
 
@@ -180,8 +193,8 @@ Allow list, statements (global by design or a reviewed harness limit, each with 
 | `delete from ai_checker_logs where created_at < ?` | the 90-day prune |
 | `employee_profiles` × `users` with `u.id not in (…)` | harness limit: the default company's people by NOT IN the other company's ids (`L23StaffListsTest`) |
 | `count(*) from fromgsheet` | **known: no company key** (only `column1`–`column4`), follow-up |
-| `jnt_track_sync_runs` | harness limit: company in `kind` (`JntTrackSyncRunsCompanyTest`) |
-| `access_records` | by design: access report (`OwnerScreensByDesignTest`) |
+| `jnt_track_sync_runs` | harness limit: company in `kind` (`L32JntTrackSyncRunsCompanyTest`) |
+| `access_records` | by design: access report (`L34OwnerScreensByDesignTest`) |
 | `owner/no-company` reads (`pancake_conversations`, `pancake_id`, `from_jnts`, `page_sender_mappings`) | by design: platform owner only (non-owner 404) |
 | `users … password_plain` | `owner/users`: spec 379 binds it per company; check after 379 merges |
 | unmapped Pancake ids (`pancake_conversations` anti-join) | by design: no page, so the default company's (`L28PancakeTest`) |
@@ -216,12 +229,32 @@ Leaks Guard 1 found beyond the spec's list: L23–L28 and L30–L39 (above), all
 - `CompanyScanTest`: no new site, no stale key, every entry has a reason, no key in both files, and the S-381.6 probe
   (`Company::current()` beside an unscoped `DB::table('from_jnts')`) is flagged.
 
+### Review round (skeptic review of `37db43e8..48042c07`)
+
+Red output: `C:\Users\Forbeast\AppData\Local\Temp\claude\2e760ef270dbe960\2fb52c53-4be0-43eb-aa8a-499578a21e95\scratchpad\381-red\R<n>-*.txt`.
+
+| # | Finding | Fix | Test | Red line | Commit |
+|---|---|---|---|---|---|
+| 1 (blocker) | `ai_checker_allowed_user_ids` is one key with both companies' ids (the data move merged it); the page lists one company, so a save dropped the other's | the save replaces only the viewer's company's ids (`UserCompanies::othersOf` kept); a new id of another company: 422 (`UserCompanies::pickedOrRefuse`) | `L23AiCheckerAccessSaveTest` | saved list `[3]`, expected `[2, 3]`; "Expected 422 but received 302" | `5f6503c1` |
+| 2 (major) | checklist toggle posts every assignee: a task with another company's assignee (368d owner rule) got 422; the edit form dropped them | every L39 picker: an id already on the record is never refused, only a new one of another company. Checklist edit and bulk assign keep the task's other-company assignees (server side; edit form carries them as hidden inputs); an existing direct chat with another company's active person opens; adding people skips existing members. One company: the same SQL (368d/M and 368f SQL tests) | `L39ExistingPicksTest` | toggle "received 422"; hidden input count 1, expected 2; bulk assign dropped the assignee; chat direct and members 422 | `21d39b27` |
+| 3 (major) | L38 without the index: a full read; `page_id = ''` on a BIGINT; the default company with two active companies (D9) dropped page ids not in `BotcakeChat::pageMap()` | the count is scoped only when the index is built (cached `SHOW INDEX`, 10 min; else today's count and a log warning); `companyRequests()`: default company `NOT IN` the other companies' page ids (keeps unnamed ids), another company `IN` its own; no NULL / `''` compare. One company: no clause, no index check. Guard 1 builds the index in its setup (the released order) | `L38AiUsageCountsTest` (2 new) | default company `sent => 1`, expected 2 (unnamed id dropped); without the index `sent => 1`, expected 2 | `35e54970` |
+| 4 (major) | index commit placement | `f1f63237` unchanged; runbook above | — | — | — |
+| 5 | `LikhaImportStarter` created a run with no sheets (a company with none) | no run: `started=false`, `reason=no_sheets`; the start button answers 422 "No sheet to import."; the night step "Skipped: no sheet to import" | `L21LikhaImportRunsCompanyTest::…_a_company_with_no_likha_sheet_starts_no_run` | "Failed asserting that true is false" | `f5ab741d` |
+| 6 | allow reasons | `owner/users` `password_plain`: "spec 379 removes every stored copy (migration clears them); until it is released the default-company CEOs see them". `min(sent_at)` unchanged (owner's ruling pending) | Guard 1 | — | `8310500f` |
+| 7 | test names without item id | 17 test files renamed `L<n>…Test` / `D1…Test`; `L34` and `L38` methods renamed (rename only) | — | — | `ff9a1be6` |
+
 ## Tests
 
 | Run | Tests | Assertions | Failing | Skipped |
 |---|---|---|---|---|
 | `tests/Feature/Company/381` (on `ae4cd9d9`) | 82 | 431 | 0 | 0 |
 | `tests/Feature/Company/CompanyScanTest.php` | 6 | 8 | 0 | 0 |
+| Review round, on `ff9a1be6`: `tests/Feature/Company/381` | 94 | 469 | 0 | 0 |
+| Review round: `CompanyScanTest` | 6 | 8 | 0 | 0 |
+| Review round, related: `Company/368d` 118, `368e` 69, `368f` 17, `368g` 22, `368c/S3` 36, `Checklist` 292, `Chat` 204 (9 skipped, as before), Chatblast `AiKey*` / `AiUsage*` (6 files) 44, NightRun `ImportStart`, `NightAstraTick`, `NightImportCommand`, `NightSettings` 37, `--filter AiChecker` 9 | 848 | — | 0 | 9 |
+
+No full suite in the review round: the shared code change is two new methods on `UserCompanies` (no existing method
+changed); every caller's folder is above.
 | Full suite on `ae4cd9d9` (`likha-prun.sh`, 397 units, 12 at a time; assertions summed from the unit logs) | 10,448 | 304,018 | 10 tests in 7 units | 28 |
 
 **Full suite: no new failure.** Each failing test, rerun:
@@ -242,8 +275,15 @@ Guard 1 rerun after Guard 2's code changes: OK (1 test, 3 assertions), the statu
   branch removes its see-all from non-owner lists and pickers (L23, L39) and adds no new use. The access report and
   `owner/no-company` keep it. The single platform owner of spec 379 (`platform.owner_user_id`) replaces it when 379 lands
   (`TODO(379)` on `UserCompanies::ownIds`).
-- **L39 behaviour change:** a pick with any other-company user id is refused as a whole (422), where before the foreign
-  id was skipped silently.
+- **L39 behaviour change:** a pick with a new other-company user id is refused as a whole (422), where before the
+  foreign id was skipped silently. An id already on the record is kept (review item 2).
+- **Checklist "blank = anyone":** on a task that still has another company's assignee, this company's form cannot make
+  the task open to anyone (the other company's assignee is kept); bulk assign's "clear" still clears every assignee.
+- **D9 tension (L38):** with two active companies, `Company::scope` gives the default company only its own page ids
+  (unnamed rows belong to no company, D9). The AI usage count does not follow D9: the default company keeps unnamed page
+  ids (review item 3). Every other `Company::scope(…, 'id')` site still follows D9.
+- **Follow-up (D9 via `owner/no-company`):** `PageRows::settings` leaves out pages with no company row; they show only on
+  `owner/no-company`. Left as is.
 - **`min(sent_at)` on `chatbot/health`** stays global (372u) until the owner says otherwise; if not, an index spec.
 - **No company key:** boardroom (`br_agents`, `br_groups`, `br_group_agents`, `br_credentials`), `prompt_generator_settings`
   (a map table: the prompt settings values are shared), `fromgsheet`. Follow-up.
@@ -260,7 +300,7 @@ Guard 1 rerun after Guard 2's code changes: OK (1 test, 3 assertions), the statu
     another company's user; the daily RTS estimate also runs for the second company (writes that company's own rows);
     `scopeHost` also keeps `''` rows for the default company. With one company every changed statement is the same SQL
     (S-381.3; `OneCompanySqlTest` in 368h/368i).
-  - L38 needs the index first (else a full read of `chatbot_ai_requests` on `/chatbot/ai-keys`).
+  - L38 no longer needs the index first: without it the count stays today's (every company's) and logs a warning.
   - Revert: `git revert` the commits; no data is written differently except the RTS estimate rows of the second company
     and creative rows backfilled with their company.
 - **Index migration** (`f1f63237`):
