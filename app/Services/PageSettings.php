@@ -131,6 +131,31 @@ class PageSettings
     }
 
     /**
+     * Spec 381: the rows of $q (a PageSetting query; ordered by id) that are the current company's: its pages, and its own
+     * rows of a shared channel (368m). The SQL keeps the company's page names (Company::scope) or the rows stamped with its
+     * company (PageRows: host_scope; NULL = the server's own company). Company::ownsPageRows then drops what a NULL stamp
+     * can't tell (a page of no company, another company's page), and visibleRows another company's rows of a shared
+     * channel. Of the "all pages" rows, the company's own stays. One company: no clause, every row (as before).
+     */
+    public static function companyRows($q): Collection
+    {
+        $rows = $q->where(fn ($w) => \App\Support\Company::scope($w, 'page_name')->orWhere(fn ($h) => \App\Support\PageRows::scope($h, 'page_settings')))
+            ->orderBy('id')->get();
+        if (\App\Support\Company::single()) return $rows;
+        $key = fn (string $p) => mb_strtolower(trim($p, ' '), 'UTF-8');
+        $allPage = $key(\App\Support\Company::allPage());
+        $allPages = array_map($key, \App\Support\Company::allPages());
+        $owns = [];
+
+        return self::visibleRows($rows->filter(function ($s) use ($key, $allPage, $allPages, &$owns) {
+            $pk = $key((string) $s->page_name);
+            if (in_array($pk, $allPages, true)) return $pk === $allPage;
+
+            return $owns[$pk] ??= \App\Support\Company::ownsPageRows((string) $s->page_name);
+        }))->values();
+    }
+
+    /**
      * Spec 368m review fix 3: whether the current company may change row $s by its id (deactivate, restore): on a shared
      * channel only its own rows (the hostOf() rule), and the company row (site/company) only of its own page. The caller
      * checks the page itself (ensurePage / ensurePageRows). One company: always.

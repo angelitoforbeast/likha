@@ -60,8 +60,8 @@ class PageSettingsGrid
         $now    = $this->now();
         // Ang "_all" (ang mga pangalan ng Setup box) ay hindi page: wala sa grid; ang mga pangalan ay para sa Setup box.
         // Spec 368m review fix 5: another company's rows of a shared channel are neither shown nor acted on (PageSettings::visibleRows).
-        // Spec 381 L9: the viewer's company's rows only (ownRows).
-        [$all, $active] = $this->ownRows(PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER]))
+        // Spec 381 L9: the viewer's company's rows only (PageSettings::companyRows).
+        [$all, $active] = PageSettings::companyRows(PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER]))
             ->partition(fn ($s) => in_array($this->settings->pageKey($s->page_name), \App\Support\Company::allPages(), true));
         $active = $active->values();
         $names  = $this->userNames($active);
@@ -156,8 +156,8 @@ class PageSettingsGrid
     public function changes(Carbon $since): array
     {
         $now     = $this->now();
-        // Spec 381 L9: the changes of the viewer's company's rows only, as build() (ownRows).
-        $changed = $this->ownRows(PageSetting::where(fn ($q) => $q->where('created_at', '>=', $since)->orWhere('replaced_at', '>=', $since))
+        // Spec 381 L9: the changes of the viewer's company's rows only, as build() (PageSettings::companyRows).
+        $changed = PageSettings::companyRows(PageSetting::where(fn ($q) => $q->where('created_at', '>=', $since)->orWhere('replaced_at', '>=', $since))
             ->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->whereNotIn('page_name', \App\Support\Company::allPages()));
         $names   = $this->userNames($changed->where('active', true));
 
@@ -176,7 +176,7 @@ class PageSettingsGrid
         $info = $runPages ? $this->info($runPages) : [];
         if ($info) {
             $mini = [];
-            $botcake = $this->ownRows(PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', ['page_id', 'token', 'token_status']));
+            $botcake = PageSettings::companyRows(PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', ['page_id', 'token', 'token_status']));
             foreach ($runPages as $pk) $mini[$pk] = ['key' => $pk, 'cells' => [], 'info' => []];
             foreach ($botcake as $s) {
                 $pk = $this->settings->pageKey($s->page_name);
@@ -296,30 +296,6 @@ class PageSettingsGrid
      * Ang "since" ng susunod na poll. Segundo lang ang created_at, at maaaring ma-commit ang save pagkatapos ng query
      * ngunit may naunang segundo: kaya 2 segundong overlap. Ang naulit na cell ay walang pinsala.
      */
-    /**
-     * Spec 381 L9: the page_settings rows of $q (ordered by id) that are the viewer's company's: its pages, and its own rows
-     * of a shared channel (spec 368m). The SQL keeps the company's page names (Company::scope) or the rows stamped with
-     * its company (PageRows: host_scope; NULL = the server's own company). Company::ownsPageRows then drops what a NULL
-     * stamp can't tell (a page of no company, another company's page), and visibleRows another company's rows of a shared
-     * channel. The company's own "_all" row stays. One company: no clause, every row (as before).
-     */
-    private function ownRows($q): Collection
-    {
-        $rows = $q->where(fn ($w) => \App\Support\Company::scope($w, 'page_name')->orWhere(fn ($h) => \App\Support\PageRows::scope($h, 'page_settings')))
-            ->orderBy('id')->get();
-        if (\App\Support\Company::single()) return $rows;
-        $allPage = $this->settings->pageKey(\App\Support\Company::allPage());
-        $allPages = \App\Support\Company::allPages();
-        $owns = [];
-
-        return PageSettings::visibleRows($rows->filter(function ($s) use ($allPage, $allPages, &$owns) {
-            $pk = $this->settings->pageKey((string) $s->page_name);
-            if (in_array($pk, $allPages, true)) return $pk === $allPage;
-
-            return $owns[$pk] ??= \App\Support\Company::ownsPageRows((string) $s->page_name);
-        }))->values();
-    }
-
     /** Kailan nagsimula ang Botcake sync na may hawak ng lock (Manila), o null. Mula sa cache, hindi sa database. */
     private function syncLock(): ?string
     {
