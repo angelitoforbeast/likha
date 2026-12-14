@@ -874,7 +874,17 @@ Route::delete('/owner/private/snapshots/{id}', [\App\Http\Controllers\OwnerPriva
 Route::get('/owner/private/daily', [OwnerPrivateController::class, 'daily'])->name('owner.private.daily');
 Route::get('/owner/private/daily/data', [OwnerPrivateController::class, 'dailyData'])->name('owner.private.daily.data');
 
-// CEO-only Users credentials oversight — view-only list + password edit
+// Spec 379: the company's org chart (CEO and Admin of the company; 404 for anyone else), the same data the bot edits.
+Route::middleware(['auth', 'allowed_ip'])->prefix('org-chart')->controller(\App\Http\Controllers\OrgChartPageController::class)
+    ->name('org-chart')->group(function () {
+        Route::get('/', 'index');
+        Route::post('/boxes', 'add')->name('.boxes');
+        Route::patch('/boxes/{box}', 'patch')->name('.boxes.update');
+        Route::delete('/boxes/{box}', 'remove')->name('.boxes.destroy');
+        Route::post('/moves', 'move')->name('.moves');
+    });
+
+// Users list (CEO and Admin of the company; spec 379, amendment 379-1: no password is shown) + password reset
 Route::get('/owner/users', [\App\Http\Controllers\OwnerUsersController::class, 'index'])
     ->name('owner.users');
 Route::post('/owner/users/{id}/password', [\App\Http\Controllers\OwnerUsersController::class, 'updatePassword'])
