@@ -55,9 +55,13 @@ class ChecklistController extends Controller
             };
         });
 
-        // Load all today's submissions once
+        // Load all today's submissions once. Spec 381 L27: of the viewer's company's tasks only (as the CEO report below);
+        // one company: no clause.
         $todaySubmissions = ChecklistSubmission::with(['user', 'files', 'logs.user', 'latestApproval'])
-            ->where('date', $today)->get();
+            ->where('date', $today)
+            ->when(ViewerRows::companyOf(Auth::user()) !== null,
+                fn ($q) => $q->whereIn('checklist_task_id', $this->scopeCompany(ChecklistTask::withoutGlobalScopes()->select('checklist_tasks.id'))))
+            ->get();
 
         // Group tasks: any user's submission per task
         $submissionsByTask   = $todaySubmissions->keyBy('checklist_task_id');

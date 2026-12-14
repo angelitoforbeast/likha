@@ -263,8 +263,8 @@ class AiFollowups
         $stats = ['enabled' => false, 'candidates' => 0, 'drafted' => 0, 'skipped' => 0, 'failed' => 0, 'budget_reached' => false];
         // Server-wide upkeep (every company's rows): once per run, in the server company's pass (spec 368e merge).
         if (Company::isDefault(Company::current())) {
-            self::expireStale($now);
-            self::syncDone($now);
+            self::expireStaleAllCompanies($now);
+            self::syncDoneAllCompanies($now);
         }
 
         $settings = self::settings();
@@ -563,8 +563,19 @@ class AiFollowups
         ])->save();
     }
 
-    /** Ang draft na hindi na-review hanggang 23:59 ng araw nito ay expired, at hindi kailanman makikita ng staff. */
+    /**
+     * Ang draft na hindi na-review hanggang 23:59 ng araw nito ay expired, at hindi kailanman makikita ng staff. Spec 381
+     * L27: the current company's drafts only (the review screen calls it); one company: no clause.
+     */
     public static function expireStale(Carbon $now): int
+    {
+        return self::ofCompany(ChecklistAiFollowup::where('review_status', 'draft'))
+            ->where('follows_date', '<', $now->copy()->setTimezone(self::TZ)->toDateString())
+            ->update(['review_status' => 'expired', 'updated_at' => now()]);
+    }
+
+    /** Global by design: the scheduled run's server-wide upkeep (every company's drafts), once per run. */
+    public static function expireStaleAllCompanies(Carbon $now): int
     {
         return ChecklistAiFollowup::where('review_status', 'draft')
             ->where('follows_date', '<', $now->copy()->setTimezone(self::TZ)->toDateString())
@@ -637,11 +648,30 @@ class AiFollowups
         if (!Schema::hasTable('staff_events')) {
             return;
         }
+        // Spec 381 L27: the current company's follow-ups only (the review screen calls it); one company: no clause.
         $since = $now->copy()->setTimezone(self::TZ)->subDays(7)->toDateString();
-        $approved = ChecklistAiFollowup::with('assignedUsers:id')
+        self::recordDone(self::ofCompany(ChecklistAiFollowup::with('assignedUsers:id'))
             ->where('review_status', 'approved')
             ->where('follows_date', '>=', $since)
-            ->get();
+            ->get());
+    }
+
+    /** Global by design: the scheduled run's server-wide upkeep (every company's approved follow-ups), once per run. */
+    public static function syncDoneAllCompanies(Carbon $now): void
+    {
+        if (!Schema::hasTable('staff_events')) {
+            return;
+        }
+        $since = $now->copy()->setTimezone(self::TZ)->subDays(7)->toDateString();
+        self::recordDone(ChecklistAiFollowup::with('assignedUsers:id')
+            ->where('review_status', 'approved')
+            ->where('follows_date', '>=', $since)
+            ->get());
+    }
+
+    /** @param Collection<int, ChecklistAiFollowup> $approved */
+    private static function recordDone(Collection $approved): void
+    {
         $done = self::doneIds($approved);
         if (!$done) {
             return;
