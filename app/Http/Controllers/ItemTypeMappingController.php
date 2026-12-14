@@ -34,11 +34,15 @@ class ItemTypeMappingController extends Controller
      */
     public function grouped(Request $request)
     {
-        // Group mappings by item_type — GROUP_CONCAT puts all item_names sa one cell.
+        // Group mappings by item_type — GROUP_CONCAT puts all item_names sa one cell. SQLite (the tests) has no ORDER BY /
+        // SEPARATOR inside GROUP_CONCAT.
+        $names = DB::getDriverName() === 'sqlite'
+            ? "GROUP_CONCAT(item_name, ' | ')"
+            : "GROUP_CONCAT(item_name ORDER BY item_name SEPARATOR ' | ')";
         $grouped = \App\Support\Company::table('item_type_mappings')
             ->selectRaw("item_type,
                          COUNT(*) as variant_count,
-                         GROUP_CONCAT(item_name ORDER BY item_name SEPARATOR ' | ') as item_names")
+                         $names as item_names")
             ->groupBy('item_type')
             ->orderBy('item_type')
             ->get();

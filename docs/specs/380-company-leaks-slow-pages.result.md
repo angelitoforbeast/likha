@@ -108,6 +108,73 @@ company. Expected: "Using index for group-by".
 The test database shows the same in SQLite `EXPLAIN QUERY PLAN`. The remittance and hold tests assert
 `SEARCH … USING INDEX` for every statement, and fail on the old SQL with `SCAN`.
 
+## `/jnt/item-types/grouped`: the unmapped list (A7)
+
+`ItemTypeMappingController::unmapped()` reads every `macro_output` row, before and after this branch (no date range).
+Before, only the `item_type_mappings` subquery was scoped, so a company saw the other company's item names. After, each
+row also passes `OrderPages::scope`: a primary-key probe on `macro_output_pages`, and for an order with no row a second
+probe and the page key list. The scan is the same; the added work is one or two PK probes per row.
+
+Exact SQL, MySQL quoting, as the Incepxion company (dumped from the query builder with two companies; the page keys are
+the test's, so paste the company's own keys: they don't change the plan):
+
+Old (`e53f4590`):
+```sql
+EXPLAIN SELECT DISTINCT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+  AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                  WHERE `itm`.`host_scope` = 'incepxion' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+ORDER BY `mo`.`ITEM_NAME`;
+```
+
+New (this branch):
+```sql
+EXPLAIN SELECT DISTINCT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+WHERE (EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop`
+               WHERE `mop`.`macro_output_id` = `mo`.`id` AND `mop`.`host_scope` = 'incepxion')
+       OR (NOT EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop` WHERE `mop`.`macro_output_id` = `mo`.`id`)
+           AND LOWER(TRIM(COALESCE(mo.PAGE,''))) IN ('_all@incepxion', 'shop i', 'shop i2')))
+  AND `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+  AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                  WHERE `itm`.`host_scope` = 'incepxion' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+ORDER BY `mo`.`ITEM_NAME`;
+```
+
+For the default company the `mop` test is `(mop.host_scope = 'likha' OR mop.host_scope IS NULL)`, the `itm` test is
+`(itm.host_scope = 'likha' OR itm.host_scope IS NULL)`, and the page test is `Company::scope`'s default form (`NOT IN`
+the other company's keys, or `IN (own keys, '')` when unowned pages are hidden).
+
+Expected: old `mo` `ALL` (about 3.1M rows) plus an `itm` lookup on `item_type_mappings_item_company_unique`; new the same,
+plus two `DEPENDENT SUBQUERY` lines on `mop` `eq_ref PRIMARY`. To measure the added cost within the 15 s cap, run each
+as `EXPLAIN ANALYZE SELECT /*+ MAX_EXECUTION_TIME(15000) */ …` with `AND mo.id > <MAX(id) - 400000>` added.
+
+**Cheaper form, proposed, not built.** `macro_output_pages.macro_output_id` is its primary key (at most one row per
+order), so a `LEFT JOIN` gives the same rows with one probe per order instead of up to two:
+```sql
+EXPLAIN SELECT DISTINCT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+LEFT JOIN `macro_output_pages` AS `mop` ON `mop`.`macro_output_id` = `mo`.`id`
+WHERE (`mop`.`host_scope` = 'incepxion'
+       OR (`mop`.`macro_output_id` IS NULL AND LOWER(TRIM(COALESCE(mo.PAGE,''))) IN ('_all@incepxion', 'shop i', 'shop i2')))
+  AND `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+  AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                  WHERE `itm`.`host_scope` = 'incepxion' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+ORDER BY `mo`.`ITEM_NAME`;
+```
+For the default company the join test must be `(mop.macro_output_id IS NOT NULL AND (mop.host_scope = 'likha' OR
+mop.host_scope IS NULL))`: a bare `mop.host_scope IS NULL` is also true for an order with no row.
+
+I did not build it: it still reads all of `macro_output` (the old cost), it saves at most one in-memory PK probe per row,
+and it would be a new scoping style beside `OrderPages::scope` (the spec says no new scoping style). If the
+`EXPLAIN ANALYZE` slices show the new form clearly slower than the old, I'd add it as an `OrderPages` join helper in the
+follow-up spec, which already covers this page's full scan (Accepted findings).
+
+The route test now calls `/jnt/item-types/grouped`, `/jnt/hold/download`, `/jnt/hold/export` and the batch `POST
+/jnt/orders/batch` (a page with a J&T account, Queue and Http faked; it must answer "Batch created."). `grouped()`
+gets a SQLite `GROUP_CONCAT(item_name, ' | ')` branch so the page renders in the tests; MySQL's SQL is unchanged. Each
+GET page is also checked for the other company's item and buyer names: with the old `unmapped()` body (unscoped
+`macro_output`) the predicate check stays green, because `itm.host_scope` is in the statement text, but the names check
+fails on `likha /jnt/item-types/grouped`.
+
 ## Collation check (`LOWER(status)`)
 
 `from_jnts.status` is `varchar(255) utf8mb4_unicode_ci` (case-insensitive), so `LOWER()` was dropped. PostgreSQL keeps `ILIKE`.
@@ -129,7 +196,7 @@ The test database shows the same in SQLite `EXPLAIN QUERY PLAN`. The remittance 
 | S-380.7 | `HoldSpeedTest` (2 tests) | numbers (with an unparseable `TIMESTAMP` row): green before and after; plan: `SCAN mo \| SEARCH fj …` |
 | S-380.8 | `AnalystRtsCompanyTest` (3), `AdPageListTest::test_S_380_8_…`, `AdsPageIndexMigrationTest` (2) | likha keys `shop s, shop i`; daily est `50` instead of `12.5`; the active read has no key prefix; the page list SQL had no inner `DISTINCT host_scope, page_name` |
 | S-380.9 | moved to the follow-up spec (Story changes) | |
-| S-380.10 | `TwoCompanyRoutesTest` | on the e53f4590 app code, 18 statements without a company predicate: remittance ×3 per company, `/item`, `/likha_order/view` ×3, the item-type inline list, `/jnt/supply` |
+| S-380.10 | `TwoCompanyRoutesTest` | on the e53f4590 app code, 18 statements without a company predicate: remittance ×3 per company, `/item`, `/likha_order/view` ×3, the item-type inline list, `/jnt/supply`. Since the review it also calls grouped, the hold download and export and the batch POST, and checks each page for the other company's names: red on the old `unmapped()` body |
 
 The one-company SQL fixtures of 368i and 368m were re-recorded (`3b2de5ab`). The diff is only the 380 statements (the
 analyst key prefixes and the ad page list); every other recorded statement and cache key is unchanged.
@@ -167,7 +234,7 @@ Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature
   so before this branch; with this branch, its reads of the analyst rows are that same company's, consistent with its
   projection. The follow-up spec covers it.
 - **`/jnt/item-types/grouped` reads all of `macro_output`** for distinct item names (no date range). Slow but not in this
-  spec. Follow-up.
+  spec. Follow-up; the company scope adds one or two PK probes per row (see "`/jnt/item-types/grouped`").
 - **The item-summary `macro_output` aggregate** (5.6–7.8 s) goes to the follow-up (reviewer's answer 5).
 
 ## Merge danger
