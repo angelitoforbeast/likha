@@ -91,7 +91,14 @@ Production, read-only, run by the reviewer on 2026-12-15 about 02:55 Manila:
 | `page_settings` analyst `rts_pct:` | `type=index` on PRIMARY, 720,178 rows | `range` on `provider_key_active`, about 15,060 rows (filesort) |
 | `DISTINCT page_name WHERE host_scope='incepxion'` | full index scan of 1.27M | **pending**: run after the index is built (statement below) |
 
-`ts_date` drift over the last 400k ids (280,398 rows): 0 NULL, 0 different from `DATE(STR_TO_DATE(TIMESTAMP))`.
+`ts_date` against the parsed `TIMESTAMP` (the reviewer, production, read-only):
+- Over the last 400k ids (280,398 rows): 0 NULL, 0 different from `DATE(STR_TO_DATE(TIMESTAMP))`.
+- Over all of `macro_output` (about 3.3M rows, ids up to 1,001,326,319): 0 rows where `ts_date` differs from the parsed
+  `TIMESTAMP`.
+- `ts_date` NULL with a non-empty `TIMESTAMP`: 37 rows, all text no format reads (`"2026-08- 10"` ×36, and one
+  sentence). `STR_TO_DATE` with the page's format gives NULL for them too, so the old filter left them out as the new
+  one does: the hold page's result is unchanged. `HoldSpeedTest` seeds one such row (`"2026-08- 10"`, `ts_date` NULL)
+  inside the range; it passes on the new code and on the e53f4590 controller (both leave it out).
 
 **To run after the index is built:**
 `EXPLAIN SELECT DISTINCT host_scope, page_name FROM ads_manager_reports WHERE page_name IS NOT NULL AND host_scope = 'incepxion';`
@@ -119,7 +126,7 @@ The test database shows the same in SQLite `EXPLAIN QUERY PLAN`. The remittance 
 | | `SupplyAdSpendTest` (A2) | the ad spend statement has no `host_scope` |
 | | `OrderChannelGateTest` (A3, 2 tests) | gate `[2, 1, false]` instead of `[1, 0, true]` |
 | S-380.6 | `RemittanceCompanyTest::test_S_380_6_…` | `SCAN from_jnts \| USE TEMP B-TREE FOR GROUP BY` |
-| S-380.7 | `HoldSpeedTest` (2 tests) | numbers: green before and after; plan: `SCAN mo \| SEARCH fj …` |
+| S-380.7 | `HoldSpeedTest` (2 tests) | numbers (with an unparseable `TIMESTAMP` row): green before and after; plan: `SCAN mo \| SEARCH fj …` |
 | S-380.8 | `AnalystRtsCompanyTest` (3), `AdPageListTest::test_S_380_8_…`, `AdsPageIndexMigrationTest` (2) | likha keys `shop s, shop i`; daily est `50` instead of `12.5`; the active read has no key prefix; the page list SQL had no inner `DISTINCT host_scope, page_name` |
 | S-380.9 | moved to the follow-up spec (Story changes) | |
 | S-380.10 | `TwoCompanyRoutesTest` | on the e53f4590 app code, 18 statements without a company predicate: remittance ×3 per company, `/item`, `/likha_order/view` ×3, the item-type inline list, `/jnt/supply` |

@@ -33,6 +33,9 @@ class HoldSpeedTest extends JntCompanyTestCase
         $this->order('Shop L', '2 x Lotion', '12:00 01-12-2026', 'H3');
         $this->order('Shop L', 'Lotion', '12:00 01-12-2026', 'S1');  // shipped: has a J&T row
         $this->order('Shop L', 'Soap', '00:00 02-12-2026', 'H4');   // after the range, inside "within 3 days"
+        // TIMESTAMP text no format reads (production has 37 such rows): the trigger leaves ts_date NULL, and
+        // STR_TO_DATE gives NULL as well, so the old and the new filter both leave it out.
+        $this->macro('Shop L', ['ITEM_NAME' => 'Soap', 'TIMESTAMP' => '2026-08- 10', 'ts_date' => null, 'waybill' => 'U1']);
         $this->jnt('Sender L', ['waybill_number' => 'S1']);
         $this->signIn('likha');
     }
