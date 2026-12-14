@@ -210,6 +210,30 @@ class ReviewRound4Test extends SiteIdentityTestCase
         $this->assertSame(['sess-ceo'], DB::table('sessions')->where('user_id', $ceo->id)->pluck('id')->all());
     }
 
+    // ---- Item 9: the missing cases ----
+
+    public function test_item9_an_admin_cannot_reactivate_a_ceo_and_a_ceo_can(): void
+    {
+        $ceo = $this->person('likha', 'CEO');
+        $gone = $this->person('likha', 'CEO', status: 'Inactive');
+        $admin = $this->person('likha', 'Admin');
+
+        $this->assertError($this->api('POST', "users/{$gone->id}/reactivate", null, $admin), 403, 'ceo_protected');
+        $this->assertSame('Inactive', DB::table('employee_profiles')->where('user_id', $gone->id)->value('status'));
+
+        $this->api('POST', "users/{$gone->id}/reactivate", null, $ceo)->assertOk()->assertJsonPath('user.active', true);
+    }
+
+    public function test_item9_a_marketing_oic_cannot_reactivate_an_admin_or_a_peer_oic(): void
+    {
+        $oic = $this->person('likha', 'Marketing - OIC');
+        foreach (['Admin', 'Marketing - OIC'] as $role) {
+            $p = $this->person('likha', $role, status: 'Inactive');
+            $this->assertError($this->api('POST', "users/{$p->id}/reactivate", null, $oic), 403, 'forbidden');
+            $this->assertSame('Inactive', DB::table('employee_profiles')->where('user_id', $p->id)->value('status'));
+        }
+    }
+
     // ---- Item 3: a Marketing - OIC changes roles only within Marketing, Data Encoder - OIC and Data Encoder ----
 
     public function test_item3_a_marketing_oic_cannot_raise_anyone_to_marketing_oic_or_above(): void
