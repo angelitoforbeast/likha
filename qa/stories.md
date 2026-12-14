@@ -6830,12 +6830,11 @@ in `company.<slug>.config.<config key>` (secrets encrypted). No code names a com
 
 ## Slice 379 – Accounts, roles and org chart for the bot
 
-Spec `docs/specs/379-site-accounts-api.md`, amendment 379-1 (`handoff/379-site-accounts-api/AMENDMENT-1.md`, not committed)
-and the reviewer's rulings (see the result). Tests in `tests/Feature/SiteIdentity/`, each named after its case id. "Last run"
+Spec `docs/specs/379-site-accounts-api.md` with its amendment and the reviewer's decisions, both listed in the result. Tests in `tests/Feature/SiteIdentity/`, each named after its case id. "Last run"
 is the developer run of 2026-12-15 on `feat/379-site-accounts-api`.
 
-Story changes from the spec: C.10 is "5 → 422; 6 and 255 → ok" (ruling 4); C.13 to C.15 are new (amendment 379-1); the
-F-amendment cases and the ruling-3 case are new; B is unchanged with the switch off.
+Story changes from the spec: C.10 is "5 → 422; 6 and 255 → ok"; C.13 to C.15 (the CEO is the top account) are new; F4,
+F5 (no password shown) and B4 (a deactivated person at /login) are new; B is unchanged with the switch off.
 
 ### S-379.A Sign-in check for the bot (P1)
 
@@ -6860,7 +6859,7 @@ F-amendment cases and the ruling-3 case are new; B is unchanged with the switch 
 | S-379.B1 | happy | CEO and Marketing sign in at /login on both addresses, land on `/`; the CEO gets the 30-day remember | `LoginUnchangedTest::test_B_1_…` (2 hosts) | 2026-12-15 pass |
 | S-379.B2 | negative | Wrong password → "Invalid credentials.", no session | `LoginUnchangedTest::test_B_2_…` | 2026-12-15 pass |
 | S-379.B3 | edge | A password changed through the API ends the person's site sessions and remember token | `LoginUnchangedTest::test_B_3_…` | 2026-12-15 pass |
-| S-379.B4 | edge | Ruling 3: with the switch on, a deactivated person gets "Invalid credentials." at /login; off, as before | `LoginUnchangedTest::test_ruling_3_…` | 2026-12-15 pass |
+| S-379.B4 | edge | With the switch on, a deactivated person gets "Invalid credentials." at /login; off, as before | `LoginUnchangedTest::test_a_deactivated_person_is_refused_at_login_…` | 2026-12-15 pass |
 
 ### S-379.C People of one company (P1)
 
@@ -6875,10 +6874,10 @@ F-amendment cases and the ruling-3 case are new; B is unchanged with the switch 
 | S-379.C7 | negative | Unknown role → 422; ` ceo ` saved as `CEO` | `PeopleTest::test_C_7_…` | 2026-12-15 pass |
 | S-379.C8 | edge | Deactivating or demoting the last active CEO → 422 `last_ceo` | `PeopleTest::test_C_8_…` | 2026-12-15 pass |
 | S-379.C9 | edge | Reset: hash and sealed copy, new remember token, sessions ended, password never returned | `PeopleTest::test_C_9_…` | 2026-12-15 pass |
-| S-379.C10 | edge | (changed, ruling 4) Length 5 → 422; 6 and 255 → ok; 256 → 422 | `PeopleTest::test_C_10_…` | 2026-12-15 pass |
+| S-379.C10 | edge | (changed: 6 to 255 characters) Length 5 → 422; 6 and 255 → ok; 256 → 422 | `PeopleTest::test_C_10_…` | 2026-12-15 pass |
 | S-379.C11 | security | `company`, `company_id`, ids in the body are ignored | `PeopleTest::test_C_11_…` | 2026-12-15 pass |
 | S-379.C12 | edge | Same `idempotency_key` twice → one account, same answer; the key with another email → 422 | `PeopleTest::test_C_12_…` | 2026-12-15 pass |
-| S-379.C13 | negative | (new, amendment 379-1) Admin resets, edits, changes the email of, demotes, deactivates or unlinks a CEO → 403 `ceo_protected`, nothing changed | `PeopleTest::test_C_13_…` | 2026-12-15 pass |
+| S-379.C13 | negative | (new) Admin resets, edits, changes the email of, demotes, deactivates or unlinks a CEO → 403 `ceo_protected`, nothing changed | `PeopleTest::test_C_13_…` | 2026-12-15 pass |
 | S-379.C14 | negative | (new) Admin promotes to CEO → 403 `ceo_protected`; a CEO can | `PeopleTest::test_C_14_…` | 2026-12-15 pass |
 | S-379.C15 | negative | (new) Marketing - OIC acts only on Marketing, Data Encoder - OIC, Data Encoder; an Admin on all but CEO; a CEO on all | `PeopleTest::test_C_15_…` (6 data sets + 1) | 2026-12-15 pass |
 
@@ -6913,8 +6912,8 @@ F-amendment cases and the ruling-3 case are new; B is unchanged with the switch 
 | S-379.F1 | happy | Admin in AccountRoles, the picker, the nav matrix and Spatie; its nav rows = Marketing - OIC's plus its three pages; the migration reruns and rolls back | `AdminRoleTest::test_F_1_…` (3 tests) | 2026-12-15 pass |
 | S-379.F2 | happy | Admin opens /accounts/create, /owner/users and /org-chart for its own company only | `AdminRoleTest::test_F_2_…` | 2026-12-15 pass |
 | S-379.F3 | negative | Admin is not exempt from allowed_ips (page and bot sign-in); CEO is | `AdminRoleTest::test_F_3_…` | 2026-12-15 pass |
-| S-379.F4 | security | (new, amendment 379-1) No page shows a password, CEO included; the reset answers without it; the sealed copy is still written | `AdminRoleTest::test_amendment_1_no_page_…` | 2026-12-15 pass |
-| S-379.F5 | negative | (new, amendment 379-1) An Admin can't reset a CEO on /owner/users (403 `ceo_protected`) and sees no reset button there | `AdminRoleTest::test_amendment_1_an_admin_cannot_…` | 2026-12-15 pass |
+| S-379.F4 | security | (new) No page shows a password, CEO included; the reset answers without it; the sealed copy is still written | `AdminRoleTest::test_no_page_renders_a_password_…` | 2026-12-15 pass |
+| S-379.F5 | negative | (new) An Admin can't reset a CEO on /owner/users (403 `ceo_protected`) and sees no reset button there | `AdminRoleTest::test_an_admin_cannot_reset_a_ceo_…` | 2026-12-15 pass |
 
 ### S-379.K Contract (shared with bot spec 090)
 
@@ -6923,7 +6922,7 @@ F-amendment cases and the ruling-3 case are new; B is unchanged with the switch 
 | S-379.K1 | security | The signature fixtures (sign-in and users page 2) give the agreed hex on both signers | `IdentityContractTest::test_the_fixture_…` (2 tests) | 2026-12-15 pass |
 | S-379.K2 | security | A read signature fails on identity routes and an identity signature fails on a read | `IdentityContractTest::test_a_read_api_signature_…` | 2026-12-15 pass |
 | S-379.K3 | edge | Every route registered with the guard, no route beyond the contract; off → 404 for every route; unsigned → 401 | `IdentityContractTest` (2 tests) | 2026-12-15 pass |
-| S-379.K4 | happy | The 200 shapes, the roles answer, ruling 6's chart bodies, ETag and 304 | `IdentityContractTest` (4 tests) | 2026-12-15 pass |
+| S-379.K4 | happy | The 200 shapes, the roles answer, the chart bodies agreed with the bot, ETag and 304 | `IdentityContractTest` (4 tests) | 2026-12-15 pass |
 | S-379.K5 | security | Signer binding; a changed body, a GET with a body, an escaped path or another method → 401 | `IdentityContractTest` (2 tests) | 2026-12-15 pass |
 | S-379.K6 | security | No response serializer can include `password`, `password_plain` or `remember_token` | `IdentityContractTest::test_no_response_serializer_…` | 2026-12-15 pass |
 | S-379.K7 | edge | A one-company server signs with its own secrets | `IdentityContractTest::test_a_server_with_one_company_…` | 2026-12-15 pass |

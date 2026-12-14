@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Spec 379 (ruling 3): run before turning the identity API on. Turning it on also makes /login refuse deactivated
+ * Spec 379: run before turning the identity API on. Turning it on also makes /login refuse deactivated
  * people (employee_profiles.status Inactive), so this lists, per company, the deactivated people who signed in during
  * the last 30 days: they would be signed out of the site after the switch. Counts and user ids only: no names, no emails.
  * Read-only.

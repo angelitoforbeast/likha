@@ -54,7 +54,7 @@ class UsersAccessTest extends JntCompanyTestCase
         $this->assertContains($i->id, $ids);
         $this->assertContains($ceoI->id, $ids);
         $this->assertNotContains($l->id, $ids, 'a likha user is not listed for incepxion');
-        $res->assertDontSee('likha-secret-1')->assertDontSee('incepxion-secret-1'); // amendment 379-1: no password is shown
+        $res->assertDontSee('likha-secret-1')->assertDontSee('incepxion-secret-1'); // no one sees a password, the CEO included
         $this->assertSame([], array_values(array_filter($ids, fn ($id) => Company::ofUser($id) !== 'incepxion')));
     }
 
@@ -74,7 +74,7 @@ class UsersAccessTest extends JntCompanyTestCase
         $ids = collect($res->viewData('users'))->pluck('id')->map(fn ($v) => (int) $v)->all();
         foreach ([$l->id, $untagged->id] as $id) $this->assertContains($id, $ids);
         $this->assertNotContains($i->id, $ids, 'an incepxion user is not listed for the owner');
-        $res->assertDontSee('likha-secret-2')->assertDontSee('incepxion-secret-2'); // amendment 379-1: no password is shown
+        $res->assertDontSee('likha-secret-2')->assertDontSee('incepxion-secret-2'); // no one sees a password, the CEO included
         $res->assertDontSee('data-user-company', false);
     }
 

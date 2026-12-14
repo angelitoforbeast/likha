@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Spec 379 S-379.B: /login on both addresses works as before; a password changed through the API ends the person's site
- * sessions and remember token. Ruling 3: while the API is on, a deactivated person gets "Invalid credentials.".
+ * sessions and remember token. While the API is on, a deactivated person gets "Invalid credentials.".
  */
 class LoginUnchangedTest extends SiteIdentityTestCase
 {
@@ -75,7 +75,7 @@ class LoginUnchangedTest extends SiteIdentityTestCase
         $this->post('/login', ['email' => 'm@example.test', 'password' => 'after-379'])->assertRedirect('/');
     }
 
-    public function test_ruling_3_a_deactivated_person_is_refused_at_login_only_while_the_api_is_on(): void
+    public function test_a_deactivated_person_is_refused_at_login_only_while_the_api_is_on(): void
     {
         $gone = $this->person('likha', 'Marketing', 'gone@example.test', 'Inactive');
         Event::fake([\Illuminate\Auth\Events\Login::class]);

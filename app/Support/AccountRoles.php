@@ -9,7 +9,7 @@ namespace App\Support;
  * Roles are compared trimmed, with inner spaces collapsed and case-insensitively, as the other role checks do.
  *
  * Spec 379: Admin is a sixth role, per company, right below CEO. It manages its own company's people and org chart and
- * gets no other new access. Amendment 379-1: the CEO is the top account; only a CEO acts on a CEO account.
+ * gets no other new access. The CEO is the top account; only a CEO acts on a CEO account.
  */
 class AccountRoles
 {
@@ -26,7 +26,7 @@ class AccountRoles
     /** Spec 379: the role list in the order of the bot's API contract (GET roles). */
     public const CONTRACT_ORDER = [self::CEO, self::ADMIN, self::MARKETING_OIC, self::MARKETING, self::DATA_ENCODER_OIC, self::DATA_ENCODER];
 
-    /** Amendment 379-1: the accounts a Marketing - OIC may reset, edit or deactivate. */
+    /** The accounts a Marketing - OIC may reset, edit or deactivate: never a CEO, an Admin or a peer OIC. */
     public const MARKETING_OIC_TARGETS = [self::MARKETING, self::DATA_ENCODER_OIC, self::DATA_ENCODER];
 
     /** The answers of mayActOn(). */
@@ -81,7 +81,7 @@ class AccountRoles
     }
 
     /**
-     * Amendment 379-1: may the actor reset, edit, deactivate or reactivate an existing account with this role? Null when
+     * May the actor reset, edit, deactivate or reactivate an existing account with this role? Null when
      * yes, else why not: `ceo_protected` (the account is a CEO's and the actor isn't a CEO) or `forbidden`.
      * - CEO: anyone of the company.
      * - Admin: anyone but a CEO.

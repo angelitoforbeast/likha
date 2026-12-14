@@ -7,6 +7,10 @@ Rounds:
 - **1. The plan**, approved with the reviewer's rulings 1 to 10 (below).
 - **2. Amendment 379-1** (the owner's decision, `handoff/379-site-accounts-api/AMENDMENT-1.md`, local only): no one sees a
   password, the CEO is the top account, and who resets whom.
+- **3. Review of the developer rulings**: the three rulings marked "Mine" on the OIC targets, open reads and the 404 on a
+  missing box are confirmed. People reads never return a password or its copy (`UserShape`, and the serializer grep in
+  `IdentityContractTest`). Code comments and test names now state reasons, not ruling or amendment numbers. The sealed
+  copy stays until the owner decides about the stored copies.
 
 ## Changes
 
@@ -141,7 +145,7 @@ Mine:
 
 ## Tests
 
-### New tests (`tests/Feature/SiteIdentity/`, 101 tests)
+### New tests (`tests/Feature/SiteIdentity/`, 98 tests)
 
 | File | Tests | Cases |
 |---|---|---|
@@ -171,10 +175,10 @@ Each change follows amendment 379-1 (no password shown or echoed) or F (Admin in
 - `Accounts/CreateAccountTest`: the CEO's offered roles now include Admin after CEO (F.1).
 - `Accounts/PasswordCopyTest`:
   - A2: the reset answers `{ok, id}`.
-  - B1, B2, B3, D1 and D2 are renamed `…_amended_379_…`. They now assert that the sealed copy is still written and that
+  - B1, B2, B3, D1 and D2 are renamed to say what they now check (for example `test_S_369_B1_a_copy_set_before_the_migration_is_sealed_and_never_shown`). They assert that the sealed copy is still written and that
     no page shows it (B1 to B3), or that the page loads without reading it (D1, D2).
   - B4, A1, A3 and D3 are unchanged.
-- `Accounts/AccountCreatorTest`: the AR3 creator test is renamed `…_amended_379_…`. It asserts the creator is listed
+- `Accounts/AccountCreatorTest`: the AR3 creator test is renamed `test_AR3_an_account_by_a_marketing_oic_is_on_owner_users_with_its_creator_and_no_password`. It asserts the creator is listed
   and the password is not.
 - `Auth/OwnerPasswordChangeTest`, `Auth/EndOpenSessionsTest`: the reset answer has no `password`.
 - `Company/368d/A/UsersAccessTest`: item 1, both tests: the password is no longer seen. The first test is renamed `…_and_no_password`.
@@ -199,7 +203,7 @@ Red lines: each tests commit run before its code.
 | SQL pins (after F code, before re-record) | full run 1 | `368d/A` OneCompanySql + 2 UsersAccess, `368l` OneCompanySql, `368d/M` OneCompanyScreensSql |
 
 Green:
-- `tests/Feature/SiteIdentity`: 101 tests OK.
+- `tests/Feature/SiteIdentity`: OK, 98 tests.
 - `tests/Feature/Accounts`: OK, 79 tests. `tests/Feature/Auth`: OK, 58 tests.
 - `Company/368d/A`: OK, 26. `368l`: OK, 13. `368d/M`: OK, 13.
 - Every changed PHP file passes `php -l`.

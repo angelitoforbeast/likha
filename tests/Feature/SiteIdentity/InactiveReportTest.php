@@ -8,12 +8,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Spec 379 ruling 3: site-identity:inactive-report, run before turn-on. Per company, the deactivated people who signed
+ * Spec 379: site-identity:inactive-report, run before turn-on, because turning the API on refuses deactivated people at /login. Per company, the deactivated people who signed
  * in during the last 30 days: counts and ids, no names, no emails.
  */
 class InactiveReportTest extends SiteIdentityTestCase
 {
-    public function test_ruling_3_the_report_counts_recent_deactivated_sign_ins_per_company_with_ids_only(): void
+    public function test_the_report_counts_recent_deactivated_sign_ins_per_company_with_ids_only(): void
     {
         Schema::table('users', fn (Blueprint $t) => $t->timestamp('last_login_at')->nullable());
         $a = $this->person('likha', 'Marketing', 'secret-a@example.test', 'Inactive', 'Hidden Name A');

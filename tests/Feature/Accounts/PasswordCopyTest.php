@@ -34,7 +34,7 @@ class PasswordCopyTest extends AccountsTestCase
         $this->actingAs($ceo)
             ->postJson(route('owner.users.password', $staff->id), ['password' => 'ceo-set-pass-2'])
             ->assertOk()
-            ->assertExactJson(['ok' => true, 'id' => $staff->id]); // amendment 379-1: the password is not echoed
+            ->assertExactJson(['ok' => true, 'id' => $staff->id]); // the reset never sends the password back
 
         $this->assertSealed('ceo-set-pass-2', $this->rawOf('staff@example.test'));
     }
@@ -54,8 +54,8 @@ class PasswordCopyTest extends AccountsTestCase
 
     // S-369.B ------------------------------------------------------------------------------------------------
 
-    /** Amendment 379-1: the copy is still sealed, but no page shows it, the CEO included. */
-    public function test_S_369_B1_amended_379_a_copy_set_before_the_migration_is_sealed_and_never_shown(): void
+    /** The copy is still sealed, but no page shows it, the CEO included. */
+    public function test_S_369_B1_a_copy_set_before_the_migration_is_sealed_and_never_shown(): void
     {
         $ceo = $this->user('CEO');
         (require base_path(self::MIGRATION))->down();
@@ -70,8 +70,8 @@ class PasswordCopyTest extends AccountsTestCase
         $this->assertStringContainsString('data-reset="' . $old->id . '"', $tr);
     }
 
-    /** Amendment 379-1: passwords set after the migration are not shown either. */
-    public function test_S_369_B2_amended_379_a_password_set_after_the_migration_is_never_shown(): void
+    /** Passwords set after the migration are not shown either. */
+    public function test_S_369_B2_a_password_set_after_the_migration_is_never_shown(): void
     {
         $ceo = $this->user('CEO');
         $staff = $this->user('Marketing', 'Staff', 'staff@example.test');
@@ -87,8 +87,8 @@ class PasswordCopyTest extends AccountsTestCase
         $this->assertStringNotContainsString($this->rawOf('nina@example.test'), $html);
     }
 
-    /** Amendment 379-1: every row the CEO may reset has only the reset button. */
-    public function test_S_369_B3_amended_379_a_user_never_given_a_copy_has_only_the_reset(): void
+    /** Every row the CEO may reset has only the reset button. */
+    public function test_S_369_B3_a_user_never_given_a_copy_has_only_the_reset(): void
     {
         $ceo = $this->user('CEO');
         $this->user('Marketing', 'Old Staff', 'old@example.test');
@@ -121,8 +121,8 @@ class PasswordCopyTest extends AccountsTestCase
 
     // S-369.D ------------------------------------------------------------------------------------------------
 
-    /** Amendment 379-1: the page no longer decrypts anything; it loads whatever the stored copies are. */
-    public function test_S_369_D1_amended_379_a_value_encrypted_with_another_key_is_never_read_and_the_page_loads(): void
+    /** The page no longer decrypts anything; it loads whatever the stored copies are. */
+    public function test_S_369_D1_a_value_encrypted_with_another_key_is_never_read_and_the_page_loads(): void
     {
         $ceo = $this->user('CEO');
         $moved = $this->user('Marketing', 'Moved Staff', 'moved@example.test');
@@ -149,8 +149,8 @@ class PasswordCopyTest extends AccountsTestCase
         }
     }
 
-    /** Amendment 379-1: a damaged copy is never read either. */
-    public function test_S_369_D2_amended_379_a_damaged_or_old_plain_value_is_never_shown(): void
+    /** A damaged copy is never read either. */
+    public function test_S_369_D2_a_damaged_or_old_plain_value_is_never_shown(): void
     {
         $ceo = $this->user('CEO');
         $damaged = $this->user('Marketing', 'Damaged', 'damaged@example.test');

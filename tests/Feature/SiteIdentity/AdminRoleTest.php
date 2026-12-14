@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Spec 379 S-379.F (the Admin role) and amendment 379-1 on /owner/users (no one sees a password; only a CEO resets a CEO).
+ * Spec 379 S-379.F (the Admin role) and /owner/users: no one sees a password, and only a CEO resets a CEO.
  */
 class AdminRoleTest extends SiteIdentityTestCase
 {
@@ -104,7 +104,7 @@ class AdminRoleTest extends SiteIdentityTestCase
         $this->signIn('boss@example.test', ip: '198.51.100.9')->assertOk();
     }
 
-    public function test_amendment_1_no_page_renders_a_password_for_the_ceo_or_the_admin(): void
+    public function test_no_page_renders_a_password_for_the_ceo_or_the_admin(): void
     {
         $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
         $ceo = $this->person('likha', 'CEO');
@@ -133,7 +133,7 @@ class AdminRoleTest extends SiteIdentityTestCase
         }
     }
 
-    public function test_amendment_1_an_admin_cannot_reset_a_ceo_on_owner_users_and_resets_anyone_else(): void
+    public function test_an_admin_cannot_reset_a_ceo_on_owner_users_and_resets_anyone_else(): void
     {
         $this->withoutMiddleware(\App\Http\Middleware\AllowedIpMiddleware::class);
         $admin = $this->person('likha', 'Admin');

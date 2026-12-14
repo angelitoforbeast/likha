@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Hash;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Spec 379 S-379.C and amendment 379-1 (C.13 to C.15): the people of one company through the identity API.
+ * Spec 379 S-379.C, with C.13 to C.15 (the CEO is the top account; an OIC acts only on Marketing and Data Encoders): the people of one company through the identity API.
  */
 class PeopleTest extends SiteIdentityTestCase
 {

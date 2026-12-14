@@ -884,7 +884,7 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('org-chart')->controller(\App\
         Route::post('/moves', 'move')->name('.moves');
     });
 
-// Users list (CEO and Admin of the company; spec 379, amendment 379-1: no password is shown) + password reset
+// Users list (CEO and Admin of the company; spec 379: no password is shown) + password reset
 Route::get('/owner/users', [\App\Http\Controllers\OwnerUsersController::class, 'index'])
     ->name('owner.users');
 Route::post('/owner/users/{id}/password', [\App\Http\Controllers\OwnerUsersController::class, 'updatePassword'])

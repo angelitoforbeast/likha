@@ -71,7 +71,7 @@ class IdentityContractTest extends SiteIdentityTestCase
         ['POST', 'chart/moves', 'site-identity.chart.moves'],
     ];
 
-    /** Ruling 6: the chart edit bodies the bot sends (every write carries `version`, an add carries `add_key`). */
+    /** The chart edit bodies agreed with the bot (every write carries `version`, an add carries `add_key`). */
     public const CHART_BODIES = [
         'add' => ['POST', 'chart/boxes', ['title' => 'Head of Sales', 'parent_id' => null, 'add_key' => '0123456789abcdef0123456789abcdef', 'version' => 0]],
         'rename' => ['PATCH', 'chart/boxes/{box}', ['title' => 'Sales Head', 'version' => 1]],
@@ -200,7 +200,7 @@ class IdentityContractTest extends SiteIdentityTestCase
         }
     }
 
-    public function test_the_chart_edit_bodies_of_ruling_6(): void
+    public function test_the_chart_edit_bodies_agreed_with_the_bot(): void
     {
         $ceo = $this->person('likha', 'CEO');
         $m = $this->person('likha', 'Marketing');

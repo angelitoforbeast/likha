@@ -102,7 +102,7 @@
                   {{ $u->email }}
                 </td>
                 <td>
-                  {{-- Amendment 379-1: no one sees a password here, the CEO included; only a reset. --}}
+                  {{-- No one sees a password here, the CEO included; only a reset. --}}
                   @if($u->can_reset)
                     <button type="button" class="u-btn" style="padding:3px 8px;font-size:11px;background:#0ea5e9;" data-reset="{{ $u->id }}"
                             @click="openEdit({{ $u->id }}, @js($u->email), @js($u->employee_name ?? $u->email))">
@@ -205,7 +205,7 @@
               this.edit.error = j.message || (j.errors ? Object.values(j.errors).flat().join('\n') : 'HTTP ' + r.status);
               return;
             }
-            // Amendment 379-1: the password is never shown; only a note that it was reset.
+            // The password is never shown; only a note that it was reset.
             const cell = document.getElementById('pw-' + this.edit.id);
             if (cell) cell.textContent = 'Password reset.';
             this.edit.open = false;

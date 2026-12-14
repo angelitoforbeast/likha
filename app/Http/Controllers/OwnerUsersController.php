@@ -14,11 +14,11 @@ use Illuminate\Support\Facades\Schema;
 /**
  * The users list at /owner/users: name, role, email, date created, who made the account, and a password reset.
  *
- * Amendment 379-1: no one sees a password here, the CEO included. The page reads no `password_plain` and decrypts
+ * No one sees a password here, the CEO included. The page reads no `password_plain` and decrypts
  * nothing; the reset writes the hash and the sealed copy (kept for now) and answers without the password.
  *
- * Spec 379 F.2: a CEO and an Admin open it, each for their own company only (as ViewerRows scopes the list). Amendment
- * 379-1: only a CEO resets a CEO's password; an Admin gets 403 `ceo_protected` for a CEO's account.
+ * Spec 379 F.2: a CEO and an Admin open it, each for their own company only (as ViewerRows scopes the list). Only a
+ * CEO resets a CEO's password; an Admin gets 403 `ceo_protected` for a CEO's account.
  *
  * Spec 368d item 1 (D12): the owner (a CEO of the server's own company, CompanyNoOwner::isOwner) resets any user; anyone
  * else only their own company's users (404 for any other user). With one company every CEO is the owner.
@@ -100,7 +100,7 @@ class OwnerUsersController extends Controller
         $co = $this->ownCompany();
         if ($co !== null && Company::ofUser($id) !== $co) abort(404, 'User not found.');
 
-        // Amendment 379-1: only a CEO resets a CEO's password.
+        // An Admin may not act on a CEO account: only a CEO resets a CEO's password.
         $targetRole = DB::table('employee_profiles')->where('user_id', $id)->orderBy('id')->value('role');
         $deny = AccountRoles::mayActOn(Auth::user()?->employeeProfile?->role, $targetRole);
         if ($deny !== null) {

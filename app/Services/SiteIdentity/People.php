@@ -22,7 +22,7 @@ use Illuminate\Support\Str;
  * actor's company with UserCompanies::scope, so a person of another company is "not found" (404) for everyone, the
  * server's owner too. Every change re-checks the actor's role on the site:
  * - create: the roles AccountRoles::creatableBy gives the actor;
- * - change, reset, deactivate: AccountRoles::mayActOn (amendment 379-1: only a CEO acts on a CEO);
+ * - change, reset, deactivate: AccountRoles::mayActOn (the CEO is the top account: only a CEO acts on a CEO);
  * - the company keeps at least one active CEO (last_ceo).
  * A password is written as /owner/users writes it (hash, sealed copy, new remember token, the user's sessions ended)
  * and never returned.
