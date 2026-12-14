@@ -249,8 +249,8 @@ class ChatblastSetupCheck
     private function problems(): array
     {
         $pages = [];
-        // Spec 381 L10: the current company's pages only (PageSettings::companyRows; one company: every page, as before).
-        PageSettings::companyRows(PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', [self::CHECK_KEY, self::DELIVERY_KEY, 'flow.shipping'])
+        // Spec 381 L10: the current company's pages only (PageRows::settings; one company: every page, as before).
+        \App\Support\PageRows::settings(PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', [self::CHECK_KEY, self::DELIVERY_KEY, 'flow.shipping'])
             ->whereNotIn('page_name', \App\Support\Company::allPages()))
             ->each(function ($s) use (&$pages) {
                 $pk = $this->settings->pageKey($s->page_name);

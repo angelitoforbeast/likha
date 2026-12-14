@@ -60,8 +60,8 @@ class PageSettingsGrid
         $now    = $this->now();
         // Ang "_all" (ang mga pangalan ng Setup box) ay hindi page: wala sa grid; ang mga pangalan ay para sa Setup box.
         // Spec 368m review fix 5: another company's rows of a shared channel are neither shown nor acted on (PageSettings::visibleRows).
-        // Spec 381 L9: the viewer's company's rows only (PageSettings::companyRows).
-        [$all, $active] = PageSettings::companyRows(PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER]))
+        // Spec 381 L9: the viewer's company's rows only (PageRows::settings).
+        [$all, $active] = \App\Support\PageRows::settings(PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER]))
             ->partition(fn ($s) => in_array($this->settings->pageKey($s->page_name), \App\Support\Company::allPages(), true));
         $active = $active->values();
         $names  = $this->userNames($active);
@@ -156,8 +156,8 @@ class PageSettingsGrid
     public function changes(Carbon $since): array
     {
         $now     = $this->now();
-        // Spec 381 L9: the changes of the viewer's company's rows only, as build() (PageSettings::companyRows).
-        $changed = PageSettings::companyRows(PageSetting::where(fn ($q) => $q->where('created_at', '>=', $since)->orWhere('replaced_at', '>=', $since))
+        // Spec 381 L9: the changes of the viewer's company's rows only, as build() (PageRows::settings).
+        $changed = \App\Support\PageRows::settings(PageSetting::where(fn ($q) => $q->where('created_at', '>=', $since)->orWhere('replaced_at', '>=', $since))
             ->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->whereNotIn('page_name', \App\Support\Company::allPages()));
         $names   = $this->userNames($changed->where('active', true));
 
@@ -176,7 +176,7 @@ class PageSettingsGrid
         $info = $runPages ? $this->info($runPages) : [];
         if ($info) {
             $mini = [];
-            $botcake = PageSettings::companyRows(PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', ['page_id', 'token', 'token_status']));
+            $botcake = \App\Support\PageRows::settings(PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', ['page_id', 'token', 'token_status']));
             foreach ($runPages as $pk) $mini[$pk] = ['key' => $pk, 'cells' => [], 'info' => []];
             foreach ($botcake as $s) {
                 $pk = $this->settings->pageKey($s->page_name);
