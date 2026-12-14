@@ -794,8 +794,9 @@ cannot hide behind a skipped block. Blocks catchup wrote have a new target check
   `macro_output_pages`, then the company rows: every moved user has its `company.user.<id>` row, every source page name
   has the moved company's row (shared channel names: none), the 25 assigned names are the moved company's and none of
   the target's orders under them lacks a row, and `app_settings` holds what setup writes. Every check must be clean.
-- Step 13, right after activation: `--verify --full` over every table. Rows the target changed after the freeze are
-  counted as `changed on the target after the freeze`.
+- Step 13, after both history workers, the final history run (without `--table`) and the resync have finished (372p:
+  verify is refused while a history worker runs): `--verify --full` over every table. Rows the target changed after the
+  freeze are counted as `changed on the target after the freeze`.
 
 #### Tests (`WindowChecksumsTest`, blocks of 2 ids in the tests)
 
@@ -1119,3 +1120,102 @@ A copy made before this fix has those tables' moved rows with `host_scope` NULL:
   ```
 
   This is on the copy only; production has no moved rows yet.
+
+### History speed (372p, 2026-12-14)
+
+A rehearsal history run (`--phase=history --target-is-copy --hold-encrypted`, no throttle) copied `chatbot_replies` at about
+433 rows/s: more than a day for 11.9M `chatbot_replies` and 47.5M `chatbot_events` rows. The source session sat idle; the
+target session was busy on one core, mostly on the existence check `select id from chatbot_replies where id in (<5,000 ids>)`
+(1 to 4 s). EXPLAIN on the rehearsal target: an IN list of 5,000 or 10,000 ids raises warning 3170
+(`range_optimizer_max_mem_size`, 8 MB), and MySQL then scans the whole `chatbot_replies_sent_at_index` (about 67M entries,
+about 10.4 s per batch); `BETWEEN min AND max` is a PRIMARY range (0.001 to 0.004 s); lists of 2,500 ids or fewer stayed
+under the limit (0.006 s at 1,000, 0.015 s at 2,500).
+
+| # | Change | Test |
+|---|---|---|
+| 1 | `Copier::prepare`: the existence check is `whereBetween(pk, [min, max])->pluck(pk)` of the batch's moved ids (ints), not `whereIn(pk, <every id>)`. Callers only use `has()`, so extra ids inside the span do no harm; the moved range holds moved rows only, so the span reads at most the source rows of the same span. The check stays (recent, catchup, resync and a reset range need it). | `HistorySpeedTest::test_the_existence_check_on_the_target_is_a_range_with_at_most_two_bindings` (DB::listen: every check has 2 bindings, `between`), `test_a_resumed_run_with_moved_ids_already_inside_the_batch_span_inserts_only_the_missing_rows`, `test_a_recent_scan_table_with_gaps_in_its_ids_still_adds_only_the_missing_rows` |
+| 2 | Timing per batch in `copyRows`: read (source), prepare (map and existence check), insert (the batch transaction) and sleep (the throttle's pause). The table line always ends with the totals `read_s, prepare_s, insert_s, sleep_s`; with `-v` one line per batch: `<table> batch <n>: rows, written, read, prepare, insert, sleep` (counts and seconds only: no id, value or SQL). | `test_each_batch_is_timed_verbose_per_batch_and_per_table_always_without_values` |
+| 3 | Parallel history workers, one process per table. `--phase=history --table=…` takes a lock per table, `company_move.<co>.t.<table>` (names over 64 characters end in a hash), then refuses while the company lock is in use. Every other run (history without `--table`, setup, recent, catchup, resync, and now `--verify`) takes the company lock, then refuses while any table lock is in use (MySQL: one `IS_FREE_LOCK` query over every Catalog table). Each run takes its own lock(s) before it checks the other side, so of two racing runs at least one sees the other; a refused run releases what it took. The refusal names the lock in use. `keepLock()` (per batch) checks every name it holds; after a reconnect it takes them again when free and then checks the other side again. The SQLite path (tests) does the same in-process. | `test_two_table_workers_on_different_tables_both_get_their_locks_and_the_same_table_twice_is_refused`, `test_a_table_worker_runs_beside_another_and_every_other_run_is_refused_while_a_table_lock_is_held` (history, catchup, verify, resync refused), `MysqlSessionTest::test_372p_*` and the updated `test_the_run_lock_is_checked_per_batch_and_taken_again_after_a_reconnect` |
+| 3 | Stop flag: `--stop` writes the time (`Y-m-d H:i:s.u`) to `company_move.<co>.stop`; a run stops only when that time is later than its own start. The reset to `'0'` at the start of a run is gone (a worker started after a `--stop` would have cancelled it for the others). Old values `'0'`/`'1'` ask nothing. | `test_stop_stops_both_workers_and_a_worker_started_after_it_is_not_stopped`; `PhasesTest::test_history_is_throttled_*` writes a time now |
+| 3 | The first progress row of a table (`Copier::start`) is written through `retrying()` (lock-wait backoff), like a batch. | `test_the_progress_row_of_a_first_touch_is_written_through_the_lock_wait_retry` |
+| 3 | Found by the two-worker test: in `copyRows` the batch closure got the progress by value (an arrow function), so `rows`, `skipped`, `kept` and `secs` were saved per batch, not summed, and the last save wrote `rows 0, secs 0`. The rows per second that the timing estimate reads from the progress rows were wrong. The batch now builds its progress on a copy and the run takes it over after the commit (a retried batch starts again from the committed progress). | `test_progress_and_verify_are_clean_after_two_interleaved_workers_finish` (progress `rows` = the table's rows, `done`, then a full history and `--verify` clean) |
+
+**IN lists in the move code (coordinator's addition).** Every `whereIn`/`whereNotIn` in `app/Support/CompanyMove` and the `company:*` commands whose list grows with a batch or window:
+
+| Site | List | Now |
+|---|---|---|
+| `Copier::prepare` | every moved id of the batch (5,000) | range (change 1) |
+| `Copier::userRows` | the users batch's ids | chunks of 1,000 (`Copier::IN_CHUNK`) |
+| `OrderRows::for` (macro_output batch: target `macro_output`, target and source `macro_output_pages`) | the batch's order ids (5,000) | chunks of 1,000 |
+| `Planner::unmovedLine` | agent ids left out | chunks of 1,000 |
+| `CompanyOwnTags` order walks (`walkOrders`, the order-name scan; `company:tag-own`) | `ORDER_BATCH` = 2,000 order ids | chunks of 1,000 (`IN_CHUNK`) |
+| `Copier::resync` (full target rows), `Copier::expected` and `Planner` skip_on, `Writer::delete`, `AssignedPages` (three), `Verifier::companyRows`, `Planner` e-mails, `CompanyOwnTags` users | already chunks of 500 (users: `BATCH` 200) | unchanged |
+| `Copier::recentFilter` `in` | the fixed status list (`active`, `paused`) | unchanged |
+| catchup and verify windows, `Checksums`, `Maps`, `uniqueHolder`, resync id windows | ranges or whole small tables, no IN list | unchanged |
+
+Test: `test_a_history_batch_of_2500_orders_sends_no_read_with_more_than_1000_ids` (batch 2,500; every non-insert query on both connections has at most 1,000 bindings; failed on `OrderRows` before).
+
+**Runbook: history with 2 workers (replaces step 13's single history run on the live target).**
+- `--max-rows-per-second=N` applies per process. With 2 workers the target gets up to 2 × N: give each worker N ÷ 2 of the rate that keeps the live slow query log quiet.
+- Worker A, the biggest table:
+
+  ```
+  php artisan company:move --from=likha --phase=history --table=chatbot_events --confirm-live=<token> --max-rows-per-second=<N/2>
+  ```
+
+- Worker B, every other history table (a few seconds after A has printed its first line: both write their first progress rows at the start). The list:
+
+  ```
+  php artisan tinker --execute="echo implode(' ', array_map(fn (\$t) => '--table=' . \$t, array_values(array_diff(App\Support\CompanyMove\Phases::all(), App\Support\CompanyMove\Phases::setup(), ['chatbot_events']))));"
+  php artisan company:move --from=likha --phase=history <that list> --confirm-live=<token> --max-rows-per-second=<N/2>
+  ```
+
+- A history run without `--table` (and catchup, resync, verify) is refused while a worker runs; that is the lock, not an error.
+- `--stop` stops both workers after their current batch; rerun each worker's own command to resume. A worker started after a `--stop` is not stopped by it.
+- With `-v` each worker prints one line per batch (read, prepare, insert, sleep seconds): use it on the next rehearsal to see where the time goes.
+- When both are done: `--phase=history` once without `--table` (it finds nothing left), then the last resync and the full `--verify` as in step 13.
+
+Tests (Herd PHP 8.4, sqlite): `php artisan test tests/Feature/CompanyMove` 127 passed (115 before + 10 `HistorySpeedTest` + 2 `MysqlSessionTest`), `tests/Feature/Company/378` 54 passed.
+
+#### Review fixes (372p, the reviewer's verdict: release)
+
+| # | Fix | Test |
+|---|---|---|
+| S1 | The 372j run order line "Step 13, right after activation: `--verify --full`" now says: after both history workers, the final history run and the resync have finished (verify is refused while a worker runs). | (doc) |
+| C1 | `keepLock()` was checked only at the start of a batch. A silent reconnect on a read outside the transaction (prepare's existence check: Laravel retries a lost connection) gave a session without the lock, and the batch committed on it. `keepLock()` is now the first statement inside the batch transaction: a lock that is free is taken again on the new session; one another run holds rolls the batch back and stops the run. | `HistorySpeedTest::test_C1_a_batch_whose_session_lost_the_run_lock_mid_batch_does_not_commit` (the lock taken by another run during the existence check: no row, progress unchanged; only lost: taken again, the batch commits). Fails without the fix. |
+| C2 | A stop time later than now (a host clock ahead, or set by hand) would stop every new run. At its start a run that finds one warns ("The stop time … is in the future … this run ignores it") and ignores that value; a `--stop` written later with a real time still stops it. | `test_C2_a_stop_time_in_the_future_is_ignored_with_a_warning_and_a_later_stop_still_stops` |
+| C3 | The table line's `seconds` was the table's total over every run, beside this run's `inserted` and timings. Now `seconds` is this run's time, and `table_secs` is the table's total (the progress row's `secs`). | `test_C3_seconds_is_this_runs_time_and_table_secs_the_tables_total` |
+
+Tests: `php artisan test tests/Feature/CompanyMove` 130 passed (127 + 3).
+
+### Zero dates (372q, 2026-12-14)
+
+**Rehearsal of 372p (two workers on `043f106e`).** Worker A moved `chatbot_events` (47.5M rows) in 82 min, about 8,000 to
+12,000 rows/s. `chatbot_replies` ran at about 4,000 to 5,000 rows/s (433 before). Worker B stopped at
+`ad_campaign_creatives` with SQLSTATE 22007 / 1292: 493 of its 5,231 source rows (ids 67 to 2393) have
+`updated_at = '0000-00-00 00:00:00'`, and both servers run strict mode with `NO_ZERO_DATE`. Nothing of that table was
+written. Worker B did not get past it, so other tables may hold zero dates too.
+
+The owner's rule: data moves exactly. A zero date stays a zero date (never NULL).
+
+| # | Change | Test |
+|---|---|---|
+| 1 | The phases that write (`runPhase`: setup, recent, catchup, history, resync) call `Context::allowZeroDates()`. On the move's target session only, it reads `@@SESSION.sql_mode` and sets `SET SESSION sql_mode = ?` to that mode minus `NO_ZERO_DATE` and `NO_ZERO_IN_DATE`. `STRICT_*` and every other mode stay. It is set on every target session of the run: before every query (a new PDO is set up once, as the source's read-only settings are) and right after a reconnect (the reconnector is wrapped). It is never `SET GLOBAL`. `--plan`, `--verify`, `--zero-dates` and the other `company:*` commands leave the session as it is. | `MysqlSessionTest::test_372q_the_move_target_session_allows_zero_dates_keeps_strict_and_gets_it_again_after_a_reconnect` (the fake connection: the mode read, the SET with the two modes removed and STRICT kept, once per session, again after a reconnect, nothing set when neither mode is there) |
+| 1 | The source only reads. Strict mode and `NO_ZERO_DATE` govern writes, not reads, and PDO returns a zero date as the string `'0000-00-00 00:00:00'` (the move uses the query builder with no casts). No change. | (the rehearsal read those 493 rows; the failure was the insert) |
+| 2 | The PHP path, checked for the string `'0000-00-00 00:00:00'`. There is no Carbon or date parsing on the move's rows: Mapper, Rows and JsonRemaps pass dates through; Writer inserts and updates them as they are; `Compare::same` compares them as strings; the checksums hash `CAST(col AS BINARY)`, the same bytes on both sides. Catchup compares whole rows, so a zero row that is level is not updated again. The `updated_at` tests (resync `updated_at >= --since`, `changedOnTarget`, verify's "changed on the target after the freeze", `Phases::firstIdSince` against the cutoff) are string comparisons where a zero date sorts first. It counts as old: it is never resynced (the source is frozen) and never flagged as changed on the target. | `ZeroDatesTest::test_zero_dates_copy_exactly_verify_clean_and_catchup_does_not_loop_on_them` (`ad_campaign_creatives` with zero `created_at` and `updated_at` copies byte for byte; a recent `macro_output` row with a zero `updated_at`: warm catchup, then after the freeze two catchups with `updated 0`; `--verify` and `--verify --full` clean with nothing "changed on the target after the freeze") |
+| 3 | `company:move --from=likha --zero-dates [--table=…]`, read only (no guard, no lock, no write). Per date, datetime and timestamp column of the history tables (or `--table`) it counts the source's zero dates (`MONTH(col) = 0 OR DAYOFMONTH(col) = 0`, so `'0000-00-00 …'` and a zero month or day). Each count is one statement under the source session's read cap (`company_move.source_read_ms`, 15 s). A count that runs past it (3024) is skipped and listed as "not counted". It prints a line per column with zero dates, then the skipped ones, then a total. It is a separate check, not a `--plan` line, so the `--plan` right before the freeze does not get longer. | `ZeroDatesTest::test_zero_dates_check_counts_per_column_read_only_and_reports_a_count_past_the_cap` |
+
+**Runbook.** Before the history workers run (rehearsal and live), run `php artisan company:move --from=likha --zero-dates`
+and save its output with the run's notes. The columns it lists are copied as they are. A column "not counted" is a big
+table: its zero dates still move as they are. Then start the workers as in 372p. A worker that stopped on 1292 before this
+change is resumed by rerunning its command: nothing of the failed batch was written.
+
+Tests: `php artisan test tests/Feature/CompanyMove` 133 passed (130 + 2 `ZeroDatesTest` + 1 `MysqlSessionTest`).
+
+#### Review fixes (372q, the reviewer's verdict: release)
+
+- **Null PDO:** `prepareSource` and `prepareTarget` return when the connection has no PDO (after `disconnect()`, before the reconnect, which the wrapped reconnector sets up). Before, `WeakMap[null]` threw a TypeError. Test: `MysqlSessionTest::test_372q_a_disconnected_connection_without_a_pdo_is_left_for_its_reconnect`.
+- **Write session:** the target's `@@SESSION.sql_mode` is read on the write PDO (`selectOne(…, [], false)`), the session the SET changes.
+- **`--zero-dates` scope:** by default every moved table (`Phases::all()`), setup and recent tables too, not only the history tables.
+- **`--zero-dates` cost:** a table whose `information_schema` row estimate is above 2M is not scanned: its columns are listed as "not counted (large: about N rows)". The 15 s cap per count stays.
+- Tests: `ZeroDatesTest` covers a setup table (`users.email_verified_at`) and the large skip. `tests/Feature/CompanyMove` 134 passed.

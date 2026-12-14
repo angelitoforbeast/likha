@@ -62,6 +62,12 @@ class Copier
 
     public const LIVE_BATCH = 1000;
 
+    /**
+     * 372p: the most ids in one IN list. MySQL gives up its range optimizer on a long list (warning 3170,
+     * range_optimizer_max_mem_size: 5,000 ids did, 2,500 did not) and scans a whole index instead.
+     */
+    public const IN_CHUNK = 1000;
+
     public function batch(): int
     {
         $b = max(1, (int) config('company_move.batch', 5000));
@@ -107,13 +113,15 @@ class Copier
         $p = ['w' => $w, 'min' => $min, 'last' => $min > 0 ? $min - 1 : 0, 'top' => $top, 'rows' => 0, 'skipped' => 0, 'kept' => 0,
             'started_at' => now()->toDateTimeString(), 'secs' => 0.0, 'done' => false, 'reserved' => $pk !== 'id' || $reserve];
         if ($reserve) $this->writer->reserve($table, $top); // DDL: outside any transaction (Writer::reserve refuses inside one)
-        $this->ctx->target()->transaction(function () use ($table, $p, $top) {
+        // 372p: a lock wait on the first progress row (two history workers write app_settings side by side) backs off and
+        // tries again like a batch
+        $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $p, $top) {
             if ($table === 'macro_output') {
                 $this->writer->setting('company.' . $this->ctx->co . '.moved.macro_output', json_encode(['offset' => $this->ctx->offset, 'top' => $top]));
                 MovedOrders::flush();
             }
             $this->save($table, $p);
-        });
+        }));
 
         return $p;
     }
@@ -133,7 +141,7 @@ class Copier
     /** @return array{inserted: int, skipped: int, kept: int, seconds: float} */
     public function copyRows(string $table, ?int $upTo = null): array
     {
-        $t0 = microtime(true);
+        $t0 = $runStart = microtime(true);
         $p = $this->start($table);
         if ($upTo !== null && $upTo > $p['w']) {
             if ($this->ctx->offset + $upTo > $p['top']) {
@@ -148,16 +156,29 @@ class Copier
         $inserted = $skipped = $kept = 0;
         // the batch is a row limit; after a 3024 it is halved like an id window (Windows)
         $win = new Windows($table, $pk, $batch);
+        // 372p: where a batch's time goes (seconds): the source read, prepare (map and the existence check on the target),
+        // the insert transaction, and the throttle's pause. Totals per table in the result; one line per batch with -v.
+        $timing = ['read_s' => 0.0, 'prepare_s' => 0.0, 'insert_s' => 0.0, 'sleep_s' => 0.0];
+        $batchNo = 0;
         while (true) {
             $this->checkStop();
             $tb = microtime(true);
             $rows = $win->attempt(
                 fn (int $n) => $this->ctx->source()->table($table)->where($pk, '>', $p['last'])->where($pk, '<=', $p['w'])->orderBy($pk)->limit($n)->get(),
                 fn (int $n) => "the $n rows after id {$p['last']}");
+            $tRead = microtime(true);
             if ($rows->isEmpty()) break;
             [$fresh, $skip] = $this->prepare($table, $rows->map(fn ($r) => (array) $r)->all());
+            $tPrepare = microtime(true);
             $p['last'] = (int) $rows->last()->{$pk};
-            $k = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh, &$p, $skip, $t0) {
+            // 372p: the batch's progress is built on a copy and taken over only after the commit (the arrow function took $p
+            // by value, so rows, skipped, kept and secs were saved per batch, not summed: the run's rows per second were
+            // wrong); a retried batch starts again from the committed progress
+            [$k, $p] = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh, $p, $skip, $t0) {
+                // 372p review C1: the session that commits must hold the run's lock. A silent reconnect (Laravel retries a
+                // lost connection on a read outside a transaction, e.g. prepare's existence check) gives a new session
+                // without it: taken again here when free, else the batch rolls back and the run stops
+                $this->ctx->keepLock();
                 $k = $this->insertLive($table, $fresh);
                 $this->orderRows($table, $fresh);
                 $this->userRows($table, $fresh);
@@ -167,21 +188,35 @@ class Copier
                 $p['secs'] = round(($p['secs'] ?? 0) + microtime(true) - $t0, 3);
                 $this->save($table, $p);
 
-                return $k;
+                return [$k, $p];
             }));
             $t0 = microtime(true);
             $inserted += count($fresh) - $k;
             $skipped += $skip;
             $kept += $k;
-            $this->throttle(count($fresh), microtime(true) - $tb);
+            $slept = $this->throttle(count($fresh), microtime(true) - $tb);
+            $batchTimes = ['read_s' => $tRead - $tb, 'prepare_s' => $tPrepare - $tRead, 'insert_s' => $t0 - $tPrepare, 'sleep_s' => $slept];
+            foreach ($batchTimes as $key => $v) $timing[$key] += $v;
+            $batchNo++;
+            // counts and seconds only: never a value, an id or SQL
+            if ($this->reporter !== null) {
+                ($this->reporter)(sprintf('  %s batch %d: rows %d, written %d, read %.3f s, prepare %.3f s, insert %.3f s, sleep %.3f s',
+                    $table, $batchNo, $rows->count(), count($fresh) - $k, ...array_values($batchTimes)));
+            }
         }
         if (!$p['done']) {
             $p['done'] = true;
             $this->save($table, $p);
         }
 
-        return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => $kept, 'seconds' => (float) ($p['secs'] ?? 0)];
+        // 372p review C3: seconds is this run's time, like inserted and the timings; table_secs is the table's total over
+        // every run (the progress row's secs)
+        return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => $kept, 'seconds' => round(microtime(true) - $runStart, 3),
+            'table_secs' => (float) ($p['secs'] ?? 0)] + array_map(fn ($v) => round($v, 3), $timing);
     }
+
+    /** 372p: set by the command with -v: one line per copyRows batch (table, counts and seconds only). */
+    public ?\Closure $reporter = null;
 
     // ---- recent ------------------------------------------------------------------------------------------------------
 
@@ -477,7 +512,12 @@ class Copier
         $skipped = count($rows) - count($mapped);
         if ($mapped === []) return [[], $skipped];
         $pk = Catalog::pk($table);
-        $have = $this->ctx->target()->table($table)->whereIn($pk, array_column($mapped, $pk))->pluck($pk)->map(fn ($v) => (int) $v)->flip();
+        // 372p: the moved ids of the batch as one primary-key range, not an IN list of every id: MySQL gives up its range
+        // optimizer on a list of 5,000 ids (warning 3170, range_optimizer_max_mem_size) and scans a whole index instead
+        // (1 to 10 s per batch on chatbot_replies). Ids inside the span that are not in the batch do no harm: only has() is
+        // used. The moved range holds moved rows only, so the span reads at most the source rows of the same span.
+        $ids = array_map(fn ($r) => (int) $r[$pk], $mapped);
+        $have = $this->ctx->target()->table($table)->whereBetween($pk, [min($ids), max($ids)])->pluck($pk)->map(fn ($v) => (int) $v)->flip();
 
         return [array_values(array_filter($mapped, fn ($r) => !$have->has((int) $r[$pk]))), $skipped];
     }
@@ -657,8 +697,10 @@ class Copier
     private function userRows(string $table, array $rows): void
     {
         if ($table !== 'users' || $rows === []) return;
-        $ids = $this->ctx->target()->table('users')->whereIn('id', array_column($rows, 'id'))->pluck('id');
-        foreach ($ids as $id) $this->writer->setting(Company::USER_PREFIX . (int) $id, $this->ctx->co);
+        // 372p: IN lists of at most 1,000 ids
+        foreach (array_chunk(array_column($rows, 'id'), self::IN_CHUNK) as $chunk) {
+            foreach ($this->ctx->target()->table('users')->whereIn('id', $chunk)->pluck('id') as $id) $this->writer->setting(Company::USER_PREFIX . (int) $id, $this->ctx->co);
+        }
     }
 
     // ---- live safety -------------------------------------------------------------------------------------------------
@@ -752,11 +794,15 @@ class Copier
         }
     }
 
-    private function throttle(int $rows, float $took): void
+    /** @return float the pause asked for (seconds) */
+    private function throttle(int $rows, float $took): float
     {
-        if ($this->maxRowsPerSecond <= 0 || $rows === 0) return;
+        if ($this->maxRowsPerSecond <= 0 || $rows === 0) return 0.0;
         $need = $rows / $this->maxRowsPerSecond;
-        if ($need > $took) $this->sleep($need - $took);
+        if ($need <= $took) return 0.0;
+        $this->sleep($need - $took);
+
+        return $need - $took;
     }
 
     private function sleep(float $seconds): void
@@ -769,12 +815,12 @@ class Copier
         usleep((int) round($seconds * 1e6));
     }
 
-    /** `company:move --stop`: the running copy ends after its current batch. */
+    /** `company:move --stop`: every run started before the stop ends after its current batch (372p: the stop is a time). */
     private function checkStop(): void
     {
         $this->ctx->keepLock();
         $v = $this->ctx->target()->table('app_settings')->where('key', $this->ctx->stopKey())->value('value');
-        if ($v === '1') throw new StopRequested('Stopped on request after the last committed batch; run the same command again to resume.');
+        if ($this->ctx->stopRequested($v)) throw new StopRequested('Stopped on request after the last committed batch; run the same command again to resume.');
     }
 
     private function save(string $table, array $p): void

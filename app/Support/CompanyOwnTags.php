@@ -37,6 +37,9 @@ final class CompanyOwnTags
 {
     public const BATCH = 200;
     public const ORDER_BATCH = 2000;
+
+    /** 372p: the most ids in one IN list (MySQL drops its range optimizer on long lists: warning 3170). */
+    public const IN_CHUNK = 1000;
     /** How many names the refusal of company:activate prints per kind. */
     public const SHOW = 20;
     public const LOG = 'COMPANY_TAG_OWN';
@@ -136,8 +139,10 @@ final class CompanyOwnTags
             $last = (int) $rows->last()->id;
             $ids = $rows->map(fn ($r) => (int) $r->id)->all();
             $have = []; // order id => its row's company ('' = the server's, NULL host_scope)
-            foreach (DB::table(OrderPages::TABLE)->whereIn('macro_output_id', $ids)->get(['macro_output_id', 'host_scope']) as $s) {
-                $have[(int) $s->macro_output_id] = mb_strtolower(trim((string) ($s->host_scope ?? '')));
+            foreach (array_chunk($ids, self::IN_CHUNK) as $chunk) { // 372p: IN lists of at most 1,000 ids
+                foreach (DB::table(OrderPages::TABLE)->whereIn('macro_output_id', $chunk)->get(['macro_output_id', 'host_scope']) as $s) {
+                    $have[(int) $s->macro_output_id] = mb_strtolower(trim((string) ($s->host_scope ?? '')));
+                }
             }
             $missing = [];
             foreach ($rows as $r) {
@@ -264,8 +269,10 @@ final class CompanyOwnTags
             if ($rows->isEmpty()) break;
             $last = (int) $rows->last()->id;
             $have = [];
-            foreach (DB::table(OrderPages::TABLE)->whereIn('macro_output_id', $rows->map(fn ($r) => (int) $r->id)->all())->get(['macro_output_id', 'host_scope']) as $s) {
-                $have[(int) $s->macro_output_id] = mb_strtolower(trim((string) ($s->host_scope ?? '')));
+            foreach (array_chunk($rows->map(fn ($r) => (int) $r->id)->all(), self::IN_CHUNK) as $chunk) { // 372p: IN lists of at most 1,000 ids
+                foreach (DB::table(OrderPages::TABLE)->whereIn('macro_output_id', $chunk)->get(['macro_output_id', 'host_scope']) as $s) {
+                    $have[(int) $s->macro_output_id] = mb_strtolower(trim((string) ($s->host_scope ?? '')));
+                }
             }
             foreach ($rows as $r) {
                 $k = Company::pageKey($r->PAGE);

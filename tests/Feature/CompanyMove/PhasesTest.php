@@ -78,7 +78,7 @@ class PhasesTest extends MoveTestCase
         $stopAfter = 1;
         \App\Support\CompanyMove\Copier::$sleeper = function (float $s) use (&$stopAfter) {
             $this->slept[] = $s;
-            if (--$stopAfter === 0) $this->tgt()->table('app_settings')->updateOrInsert(['key' => 'company_move.likha.stop'], ['value' => '1']);
+            if (--$stopAfter === 0) $this->tgt()->table('app_settings')->updateOrInsert(['key' => 'company_move.likha.stop'], ['value' => now()->format('Y-m-d H:i:s.u')]); // 372p: a stop is a time
         };
 
         $out = $this->moveOutput(['--phase' => 'history', '--target-is-copy' => true, '--max-rows-per-second' => 1, '--table' => ['macro_output']]);

@@ -38,6 +38,7 @@ class CompanyMove extends Command
         {--skip-undecryptable : Copy values an older source key encrypted unchanged (counted per table and column) instead of refusing}
         {--hold-encrypted : Rehearsal on a copy only (with --target-is-copy): without the source key, write encrypted values as NULL (counted) instead of refusing}
         {--stop : Ask a running copy to stop after its current batch}
+        {--zero-dates : Read only: count the zero dates per date column of the source (every moved table, or --table); tables above 2M rows and counts past the source read cap are not counted}
         {--freeze-mark : Record now as the time the source company site was frozen (maintenance, scheduler, queues and workers stopped)}
         {--target-is-copy : The target is a copy, not the live database}
         {--confirm-live= : The token from --plan, to write to the live target}';
@@ -79,7 +80,22 @@ class CompanyMove extends Command
         }
 
         if ($this->option('plan')) return $this->plan($ctx);
-        if ($this->option('verify')) return $this->verify($ctx, $only);
+        if ($this->option('zero-dates')) {
+            // 372q: read only, the source only (no lock, no guard): what the history phase will copy as zero dates
+            $tables = $only !== [] ? $only : Phases::all();
+            foreach (\App\Support\CompanyMove\ZeroDates::lines(\App\Support\CompanyMove\ZeroDates::count($ctx, $tables)) as $l) $this->line($l);
+
+            return self::SUCCESS;
+        }
+        if ($this->option('verify')) {
+            // 372p: verify takes the company lock like every run but a history worker; it reads tables a worker still writes
+            if (!$ctx->lock()) return $this->lockRefused($ctx);
+            try {
+                return $this->verify($ctx, $only);
+            } finally {
+                $ctx->unlock();
+            }
+        }
 
         $phase = (string) $this->option('phase');
         if (!$this->option('stop') && !$this->option('freeze-mark') && !in_array($phase, Phases::NAMES, true)) {
@@ -135,8 +151,9 @@ class CompanyMove extends Command
             return self::FAILURE;
         }
         if ($this->option('stop')) {
-            (new Copier($ctx))->writer()->setting($ctx->stopKey(), '1');
-            $this->info('Asked the running copy to stop after its current batch.');
+            // 372p: a time, not a flag: every run started before it stops; a run started later neither obeys nor clears it
+            (new Copier($ctx))->writer()->setting($ctx->stopKey(), now()->format(Context::STOP_FORMAT));
+            $this->info('Asked every running copy (all history workers) to stop after its current batch.');
 
             return self::SUCCESS;
         }
@@ -158,16 +175,21 @@ class CompanyMove extends Command
 
             return self::SUCCESS;
         }
-        if (!$ctx->lock()) {
-            $this->error("Refused: another company:move run for {$ctx->co} is running (lock company_move.{$ctx->co} on the target).");
-
-            return self::FAILURE;
-        }
+        // 372p: history with --table is a worker: a lock per table, refused while the company lock is in use; every other
+        // run takes the company lock and is refused while any worker's table lock is in use
+        if (!$ctx->lock($phase === 'history' && $only !== [] ? $only : [])) return $this->lockRefused($ctx);
         try {
             return $this->checkAndRun($ctx, $phase, $only);
         } finally {
             $ctx->unlock();
         }
+    }
+
+    private function lockRefused(Context $ctx): int
+    {
+        $this->error("Refused: another company:move run for {$ctx->co} is running (lock {$ctx->busyLock} on the target).");
+
+        return self::FAILURE;
     }
 
     private function checkAndRun(Context $ctx, string $phase, array $only): int
@@ -200,9 +222,16 @@ class CompanyMove extends Command
 
     private function runPhase(Context $ctx, string $phase, array $only): int
     {
+        // 372q: zero dates are copied exactly (the target session's sql_mode without NO_ZERO_DATE / NO_ZERO_IN_DATE)
+        $ctx->allowZeroDates();
         $copier = new Copier($ctx);
         $writer = $copier->writer();
-        $writer->setting($ctx->stopKey(), '0');
+        // 372p: no reset of the stop flag here (a worker started after a --stop would cancel it for the others): a run obeys
+        // only a stop written after its own start (Context::stopRequested)
+        if ($this->output->isVerbose()) $copier->reporter = fn (string $line) => $this->line($line);
+        if (($future = $ctx->ignoreFutureStop($ctx->target()->table('app_settings')->where('key', $ctx->stopKey())->value('value'))) !== null) {
+            $this->warn("The stop time $future is in the future (a host clock ahead, or set by hand): this run ignores it. --stop writes a new one.");
+        }
         $live = in_array($phase, ['history', 'resync', 'catchup'], true);
         $copier->live($live, (int) $this->option('max-rows-per-second'));
         $copier->liveTarget = $live && !$this->option('target-is-copy'); // history, catchup, resync on the live target: batches of 1,000

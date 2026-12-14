@@ -37,18 +37,21 @@ class OrderRows
         $o = $this->ctx->offset;
         $ids = array_map(fn ($r) => (int) $r['id'], $orders);
         $tgt = $this->ctx->target();
-        $there = $tgt->table('macro_output')->whereIn('id', $ids)->pluck('id')->map(fn ($v) => (int) $v)->flip();
-        $have = $tgt->table(self::TABLE)->whereIn('macro_output_id', $ids)->pluck('macro_output_id')->map(fn ($v) => (int) $v)->flip();
+        $there = $have = [];
         $source = [];
-        if ($this->sourceHasTable()) {
-            foreach ($this->ctx->source()->table(self::TABLE)->whereIn('macro_output_id', array_map(fn ($id) => $id - $o, $ids))->get() as $s) {
+        // 372p: IN lists of at most CHUNK ids (a batch is up to 5,000 orders; MySQL drops its range optimizer on long lists)
+        foreach (array_chunk($ids, Copier::IN_CHUNK) as $chunk) {
+            foreach ($tgt->table('macro_output')->whereIn('id', $chunk)->pluck('id') as $v) $there[(int) $v] = true;
+            foreach ($tgt->table(self::TABLE)->whereIn('macro_output_id', $chunk)->pluck('macro_output_id') as $v) $have[(int) $v] = true;
+            if (!$this->sourceHasTable()) continue;
+            foreach ($this->ctx->source()->table(self::TABLE)->whereIn('macro_output_id', array_map(fn ($id) => $id - $o, $chunk))->get() as $s) {
                 $source[(int) $s->macro_output_id + $o] = $s;
             }
         }
         $out = [];
         foreach ($orders as $r) {
             $id = (int) $r['id'];
-            if (!$there->has($id) || $have->has($id)) continue;
+            if (!isset($there[$id]) || isset($have[$id])) continue;
             $s = $source[$id] ?? null;
             $pageId = $s !== null ? ($s->page_id ?? null) : ($this->pageIds()[Company::pageKey((string) ($r['PAGE'] ?? ''))] ?? null);
             $out[] = ['macro_output_id' => $id, 'page_id' => $pageId, 'host_scope' => $this->ctx->co, 'created_at' => $s->created_at ?? null];

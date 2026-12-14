@@ -29,6 +29,7 @@ class Context
 
     public function __construct(public readonly string $co, ?int $offset = null)
     {
+        $this->startedAt = now()->format(self::STOP_FORMAT);
         $this->offset = $offset ?? (int) config('company_move.offset');
         if ($this->offset < 1) throw new RuntimeException('The offset must be above 0.');
         if (!Company::valid($co)) throw new RuntimeException('Unknown company ' . $co . '.');
@@ -84,6 +85,8 @@ class Context
     public static function prepareSource(Connection $db): void
     {
         $pdo = $db->getPdo();
+        // after disconnect() there is no PDO until the reconnect, which the wrapped reconnector sets up (372q review)
+        if (!$pdo instanceof \PDO) return;
         self::$prepared ??= new \WeakMap();
         if (isset(self::$prepared[$pdo])) return;
         self::$prepared[$pdo] = true;
@@ -116,58 +119,254 @@ class Context
         }
     }
 
-    /** @var array<string, true> run locks held in this process (drivers without GET_LOCK) */
+    /** @var array<string, int> run locks held in this process (drivers without GET_LOCK): name => the holding Context */
     private static array $localLocks = [];
+
+    /** @var array<int, string> the lock names this run holds (lock()) */
+    private array $lockNames = [];
+
+    /** @var array<int, string> the lock names whose being in use refuses this run (the other side) */
+    private array $otherLocks = [];
+
+    /** The lock name that refused lock() (in use), for the refusal message. */
+    public ?string $busyLock = null;
+
+    /** The company lock, or (372p) a history worker's lock on one table. MySQL lock names are at most 64 characters. */
+    public function lockName(?string $table = null): string
+    {
+        $name = 'company_move.' . $this->co;
+        if ($table === null) return $name;
+        $name .= '.t.' . $table;
+
+        return strlen($name) <= 64 ? $name : substr($name, 0, 47) . '.' . substr(sha1($table), 0, 16);
+    }
 
     /**
      * One company:move run at a time per company (spec 372 review 12): MySQL GET_LOCK on the target session (released
      * when the session ends, so a killed run never leaves it held); in-process on other drivers (tests).
+     *
+     * 372p: a history worker (--phase=history --table=...) takes a lock per table (company_move.<co>.t.<table>) and is
+     * refused while the company lock is in use; every other run takes the company lock and is refused while any table
+     * lock is in use. Each run takes its own lock(s) before it looks at the other side, so of two racing runs at least one
+     * sees the other. Refused: the locks taken here are released again, and busyLock names the one in use.
+     *
+     * @param array<int, string> $tables empty: the company lock; else the table locks of a history worker
      */
-    public function lock(): bool
+    public function lock(array $tables = []): bool
     {
-        $name = 'company_move.' . $this->co;
-        $db = $this->target();
-        if ($db->getDriverName() === 'mysql') return $this->locked = (int) ($db->selectOne('SELECT GET_LOCK(?, 0) AS v', [$name])->v ?? 0) === 1;
-        if (isset(self::$localLocks[$name])) return false;
+        $this->busyLock = null;
+        if ($tables === []) {
+            $own = [$this->lockName()];
+            $others = array_map(fn ($t) => $this->lockName($t), array_keys(Catalog::tables()));
+        } else {
+            $own = array_values(array_unique(array_map(fn ($t) => $this->lockName($t), $tables)));
+            sort($own);
+            $others = [$this->lockName()];
+        }
+        $taken = [];
+        foreach ($own as $name) {
+            if (!$this->take($name)) {
+                $this->busyLock = $name;
+                foreach ($taken as $t) $this->release($t);
 
-        return $this->locked = self::$localLocks[$name] = true;
+                return $this->locked = false;
+            }
+            $taken[] = $name;
+        }
+        if (($busy = $this->usedLock($others)) !== null) {
+            $this->busyLock = $busy;
+            foreach ($taken as $t) $this->release($t);
+
+            return $this->locked = false;
+        }
+        $this->lockNames = $own;
+        $this->otherLocks = $others;
+
+        return $this->locked = true;
     }
 
     /** Whether this run took the lock (lock() returned true). */
     private bool $locked = false;
 
-    /**
-     * Per batch (Copier::checkStop): the run still holds its lock. After a target reconnect the new session does not
-     * hold it (GET_LOCK is per session): it is taken again when free, else the run stops (372k minor).
-     */
-    public function keepLock(?Connection $db = null): void
+    private function take(string $name, ?Connection $db = null): bool
     {
-        if (!$this->locked) return;
         $db ??= $this->target();
-        if ($db->getDriverName() !== 'mysql') return;
-        $name = 'company_move.' . $this->co;
-        $r = $db->selectOne('SELECT IS_USED_LOCK(?) AS o, CONNECTION_ID() AS c', [$name]);
-        if ($r !== null && $r->o !== null && (string) $r->o === (string) $r->c) return;
-        if (($r->o ?? null) === null && (int) ($db->selectOne('SELECT GET_LOCK(?, 0) AS v', [$name])->v ?? 0) === 1) return;
-        throw new \RuntimeException("Stopped: the run lock company_move.{$this->co} was lost (target reconnect) and another session holds it.");
+        if ($db->getDriverName() === 'mysql') return (int) ($db->selectOne('SELECT GET_LOCK(?, 0) AS v', [$name])->v ?? 0) === 1;
+        if (isset(self::$localLocks[$name])) return false;
+        self::$localLocks[$name] = spl_object_id($this);
+
+        return true;
     }
 
-    public function unlock(): void
+    private function release(string $name): void
     {
-        $this->locked = false;
-        $name = 'company_move.' . $this->co;
         $db = $this->target();
         if ($db->getDriverName() === 'mysql') {
             $db->selectOne('SELECT RELEASE_LOCK(?) AS v', [$name]);
 
             return;
         }
-        unset(self::$localLocks[$name]);
+        if ((self::$localLocks[$name] ?? null) === spl_object_id($this)) unset(self::$localLocks[$name]);
+    }
+
+    /**
+     * The first of $names that some session holds, or null when all are free. MySQL: one query, IS_FREE_LOCK per name
+     * (CONCAT_WS leaves out the NULLs of the free ones).
+     *
+     * @param array<int, string> $names
+     */
+    private function usedLock(array $names, ?Connection $db = null): ?string
+    {
+        if ($names === []) return null;
+        $db ??= $this->target();
+        if ($db->getDriverName() !== 'mysql') {
+            foreach ($names as $n) {
+                if (isset(self::$localLocks[$n])) return $n;
+            }
+
+            return null;
+        }
+        $sql = "SELECT CONCAT_WS(',', " . implode(', ', array_fill(0, count($names), 'IF(IS_FREE_LOCK(?) = 1, NULL, ?)')) . ') AS v';
+        $bindings = [];
+        foreach ($names as $n) array_push($bindings, $n, $n);
+        $v = (string) ($db->selectOne($sql, $bindings)->v ?? '');
+
+        return $v === '' ? null : explode(',', $v)[0];
+    }
+
+    /**
+     * Per batch (Copier::checkStop): the run still holds every lock it took. After a target reconnect the new session does
+     * not hold them (GET_LOCK is per session): each is taken again when free, and then the other side is checked again (a
+     * run of the other kind may have started in the gap); else the run stops (372k minor, 372p). The same on SQLite.
+     */
+    public function keepLock(?Connection $db = null): void
+    {
+        if (!$this->locked) return;
+        $db ??= $this->target();
+        $mysql = $db->getDriverName() === 'mysql';
+        $retaken = false;
+        foreach ($this->lockNames as $name) {
+            if ($mysql) {
+                $r = $db->selectOne('SELECT IS_USED_LOCK(?) AS o, CONNECTION_ID() AS c', [$name]);
+                if ($r !== null && $r->o !== null && (string) $r->o === (string) $r->c) continue;
+                $free = ($r->o ?? null) === null;
+            } else {
+                $holder = self::$localLocks[$name] ?? null;
+                if ($holder === spl_object_id($this)) continue;
+                $free = $holder === null;
+            }
+            if ($free && $this->take($name, $db)) {
+                $retaken = true;
+                continue;
+            }
+            throw new \RuntimeException("Stopped: the run lock $name was lost (target reconnect) and another session holds it.");
+        }
+        if ($retaken && ($busy = $this->usedLock($this->otherLocks, $db)) !== null) {
+            throw new \RuntimeException("Stopped: the run lock was lost (target reconnect) and another company:move run took $busy meanwhile.");
+        }
+    }
+
+    public function unlock(): void
+    {
+        $this->locked = false;
+        foreach ($this->lockNames as $name) $this->release($name);
+        $this->lockNames = $this->otherLocks = [];
+    }
+
+    /**
+     * 372p: when this run started (microseconds). --stop writes its time; a run stops only for a stop written after its
+     * own start, so a worker started after a --stop neither obeys it nor clears it for the workers before it.
+     */
+    public readonly string $startedAt;
+
+    public const STOP_FORMAT = 'Y-m-d H:i:s.u';
+
+    /** Whether the stop flag (company_move.<co>.stop) asks this run to stop. Older values ('0', '1') ask nothing. */
+    public function stopRequested(?string $value): bool
+    {
+        if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}$/', $value)) return false;
+        if ($this->ignoredStop !== null && $value === $this->ignoredStop) return false;
+
+        return strcmp($value, $this->startedAt) > 0;
+    }
+
+    /** 372p review C2: a stop time later than this run's start clock, found when the run started: ignored by this run. */
+    private ?string $ignoredStop = null;
+
+    /**
+     * 372p review C2: at the start of a run, a stop time in the future (a host with a fast clock, or edited by hand) would
+     * stop every new run; this run ignores that value (a --stop written after it, with a real time, still stops it).
+     * Returns the ignored value, or null.
+     */
+    public function ignoreFutureStop(?string $value): ?string
+    {
+        if (!$this->stopRequested($value) || strcmp((string) $value, now()->format(self::STOP_FORMAT)) <= 0) return null;
+
+        return $this->ignoredStop = $value;
     }
 
     public function target(): Connection
     {
-        return DB::connection();
+        $db = DB::connection();
+        if ($this->zeroDates && in_array($db->getDriverName(), ['mysql', 'mariadb'], true)) {
+            self::$targetHooked ??= new \WeakMap();
+            if (!isset(self::$targetHooked[$db])) {
+                self::$targetHooked[$db] = true;
+                self::hookTarget($db);
+            }
+            self::prepareTarget($db);
+        }
+
+        return $db;
+    }
+
+    /**
+     * 372q: the phases that write (CompanyMove::runPhase) copy zero dates exactly: on the target session only, sql_mode is
+     * the session's own minus NO_ZERO_DATE and NO_ZERO_IN_DATE (STRICT_* and the rest kept). Set on every target session
+     * of this run: before every query (a new PDO is set up once) and right after a reconnect. The global mode and the
+     * app's other processes are never touched; the source only reads (zero dates come back as strings).
+     */
+    public function allowZeroDates(): void
+    {
+        $this->zeroDates = true;
+        $this->target();
+    }
+
+    private bool $zeroDates = false;
+
+    /** @var \WeakMap<Connection, true>|null */
+    private static ?\WeakMap $targetHooked = null;
+
+    /** @var \WeakMap<\PDO, true>|null the target PDOs whose sql_mode allows zero dates */
+    private static ?\WeakMap $targetPrepared = null;
+
+    public static function hookTarget(Connection $db): void
+    {
+        $db->beforeExecuting(fn () => self::prepareTarget($db));
+        $previous = (fn () => $this->reconnector)->call($db);
+        $db->setReconnector(function (Connection $c) use ($previous) {
+            $out = is_callable($previous) ? $previous($c) : null;
+            self::prepareTarget($c);
+
+            return $out;
+        });
+    }
+
+    /** The modes 372q takes out of the target session's sql_mode. */
+    public const ZERO_DATE_MODES = ['NO_ZERO_DATE', 'NO_ZERO_IN_DATE'];
+
+    public static function prepareTarget(Connection $db): void
+    {
+        $pdo = $db->getPdo();
+        // after disconnect() there is no PDO until the reconnect, which the wrapped reconnector sets up (372q review)
+        if (!$pdo instanceof \PDO) return;
+        self::$targetPrepared ??= new \WeakMap();
+        if (isset(self::$targetPrepared[$pdo])) return;
+        self::$targetPrepared[$pdo] = true; // first: the two statements below pass through beforeExecuting too
+        $mode = (string) ($db->selectOne('SELECT @@SESSION.sql_mode AS m', [], false)->m ?? '');
+        $all = array_values(array_filter(array_map('trim', explode(',', $mode)), fn ($m) => $m !== ''));
+        $keep = array_values(array_filter($all, fn ($m) => !in_array(strtoupper($m), self::ZERO_DATE_MODES, true)));
+        if ($keep !== $all) $db->statement('SET SESSION sql_mode = ?', [implode(',', $keep)]);
     }
 
     /** True when source and target are the same database (the tool then refuses). */
