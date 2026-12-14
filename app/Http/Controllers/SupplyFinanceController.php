@@ -378,8 +378,9 @@ class SupplyFinanceController extends Controller
         $monthStart = Carbon::now('Asia/Manila')->startOfMonth()->toDateString();
         $monthEnd   = Carbon::now('Asia/Manila')->endOfMonth()->toDateString();
         // Spec 368b: payments have no company of their own; they are the company's through its suppliers.
-        $paidThisMonth = (float) $this->ownPayments(SupplyPayment::query())
+        $paidThisMonth = (float) SupplyPayment::query()
             ->whereBetween('paid_date', [$monthStart, $monthEnd])
+            ->when(!Company::single(), fn ($q) => $q->whereIn('supplier_id', Company::table('suppliers')->select('id')))
             ->sum('amount');
 
         return view('finance.supply.index', $shell + $this->transactions($request, $shell['can']) + [
