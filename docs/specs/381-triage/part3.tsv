@@ -1,0 +1,265 @@
+site	class	line	affected	sev	reason_or_fix
+app/Console/Commands/AdsFillPageIds.php::handle@ads_manager_reports	SAFE-WRITE	104			update by ids read from the scopeHost'ed select (L72-75)
+app/Console/Commands/AstraDryRun.php::handle@night_run_steps	SAFE-GLOBAL	118			server-wide guard: any company's running Astra step blocks the dry run (commented intent)
+app/Console/Commands/AstraReplayAddressRules.php::report@ai_checker_logs	SAFE-ROW	119			by log ids from the step's night rows
+app/Console/Commands/AstraReplayAddressRules.php::report@macro_output	SAFE-ROW	121			by macro_output ids from the step's night rows
+app/Console/Commands/AutoChatblast.php::handle@BotcakeChat	SAFE-WRITE	36			BotcakeChat::pruneDaily: 90-day retention delete, by age for the whole server
+app/Console/Commands/AutoChatblast.php::handle@chatblast_campaigns	SAFE-GLOBAL	46			Schema::hasTable only; passes run per company via Company::forEachActive (L51)
+app/Console/Commands/BackfillAdCreatedDay.php::handle@ad_catalog	SAFE-WRITE	118			update by ad_id taken from the Company::scope'd catalog rows (L54); created day is a fact of the ad
+app/Console/Commands/BackfillBotcakePsidPageId.php::fill@PageSetting	SAFE-ROW	51			every botcake.page_id row, then filtered by Company::ofPage(...) === $co in PHP (L53)
+app/Console/Commands/BackfillBotcakePsidPageId.php::fill@botcake_psids	SAFE-WRITE	83			update by ids from the Company::scope'd select (L65)
+app/Console/Commands/BackfillCreativesPerAd.php::handle@ad_campaign_creatives	UNSURE	80	new ad_campaign_creatives rows	L	reads are by ad/campaign ids from the scoped report list (L39, L55) but the insertOrIgnore row has no host_scope, so a run for a non-default company files its creatives under the default company; add Company::hostColumns() to $row
+app/Console/Commands/BackfillCreativesPerAd.php::handle@ads_manager_reports	SAFE-ROW	49			by ad ids from the Company::scope'd report list (L39)
+app/Console/Commands/BotcakeSetupDelivered.php::handle@PageSetting	SAFE-JOB	20			all pages' delivery settings, then each checked as its company via PageCompany::each/run (L27-28)
+app/Console/Commands/BotcakeStressPage.php::handle@PageSetting	SAFE-ROW	50			looks up the page name of a 99… stress-test page id (test pages only)
+app/Console/Commands/BotcakeStressPage.php::seed@BotcakePsid	SAFE-WRITE	116			seeds PSIDs for the named stress-test page only
+app/Console/Commands/ChatbotFailedReasons.php::handle@ChatbotReply	SAFE-ROW	45			ChatbotReply::hasRaw is a schema check; the read is Company::scope(...,'page_id',null,'id') at L45
+app/Console/Commands/ChatbotFailedReasons.php::handle@chatbot_replies	SAFE-ROW	45			Schema::hasTable at L30; the read is Company::scope'd by page id at L45
+app/Console/Commands/ChatbotForbeastWatch.php::handle@PageSetting	SAFE-JOB	39			all gateway pages, then each runs as its company via runnable()/PageCompany (L43, L79)
+app/Console/Commands/ChatbotHealSendConfirmations.php::handle@BotcakeChat	SAFE-ROW	55			BotcakeChat::pageMap: id-to-name lookup for rows already Company::scope'd (L42)
+app/Console/Commands/ChatbotHealSendConfirmations.php::handle@chatbot_replies	SAFE-ROW	42			Company::scope'd by page id (L42); the other hits are schema checks
+app/Console/Commands/ChatbotRepliesViaBackfill.php::handle@chatbot_replies	SAFE-WRITE	49			Company::scope'd read (L38), update by ids
+app/Console/Commands/ChatbotResultsCommand.php::handle@BotcakeChat	SAFE-ROW	26			pageMap lookup of the page the operator typed (CLI); the report itself is ChatbotResults
+app/Console/Commands/ChatbotSequenceLateness.php::handle@chatbot_sequence_subscriptions	SAFE-ROW	44			Company::scope'd by page id (L44); Schema::hasTable at L41
+app/Console/Commands/ChatbotSequenceTick.php::handle@chatbot_sequence_subscriptions	SAFE-GLOBAL	26			Schema::hasTable only; work runs as --company when given (L29)
+app/Console/Commands/ChatbotShopDetailsDiff.php::handle@PageSetting	UNSURE	22	page shop details (CLI table)	L	operator CLI lists every company's pages and builds each with the current company's ShopDetails; Company::scope(PageSetting::where(...),'page_name') or run per page via PageCompany::each
+app/Console/Commands/CogsSyncFromMacro.php::handle@ItemSettingsLog	SAFE-WRITE	69			ItemSettingsLog::write is a log write for the company's own cogs row (pairs from OrderPages::scope, L34)
+app/Console/Commands/CogsSyncFromMacro.php::handle@cogs	SAFE-ROW	48			Cogs model has the BelongsToCompany global scope (host_scope); pairs come from OrderPages::scope (L34)
+app/Console/Commands/CompanySenderCheck.php::handle@page_sender_mappings	SAFE-GLOBAL	23			intentional cross-company check: finds senders mapped to pages of two companies
+app/Console/Commands/FillOrderAdIds.php::handle@botcake_psids	SAFE-ROW	35			Schema::hasTable only; orders read through OrderPages::scope (L44) and --page refused if not the company's (L48)
+app/Console/Commands/FillOrderAdIds.php::handle@macro_output	SAFE-ROW	44			Schema::hasColumn at L35; orders read through OrderPages::scope (L44)
+app/Console/Commands/ForbeastRepointWebhooks.php::pages@PageSetting	SAFE-ROW	169			all gateway tokens, then filtered by Company::ofPage($page) !== $co (L171)
+app/Console/Commands/ImportBotcakePageSettings.php::import@MacroOutput	SAFE-ROW	66			exists() for one page key of the company's import (yes/no only)
+app/Console/Commands/ImportBotcakePsid.php::handle@BotcakePsidImportRun	SAFE-WRITE	24			creates the run with runCompany() (its company)
+app/Console/Commands/NormalizeBotcakeChats.php::normalize@botcake_chats	SAFE-WRITE	63			read and update by id from plan($co) (Company::scope'd count at L48)
+app/Console/Commands/OrderEncodeBacktest.php::handle@OrderEncode	SAFE-ROW	40			Company::scope(OrderEncode::..., 'page') at L40
+app/Console/Commands/OrderEncodeBacktest.php::handle@order_encodes	SAFE-ROW	33			Schema::hasTable only; read is Company::scope'd at L40
+app/Console/Commands/OrderEncodeCompare.php::handle@order_encodes	SAFE-ROW	36			Company::scope(OrderEncode::..., 'page') at L36; scheduled per company
+app/Console/Commands/OrderEncodeCompareFinal.php::handle@MacroOutput	SAFE-ROW	39			macro_output by ids of order_encodes found through Company::scope(...,'page') (L36)
+app/Console/Commands/OrderEncodeCompareFinal.php::handle@OrderEncode	SAFE-ROW	38			OrderEncode::findMany by ids from the Company::scope'd chunk (L36)
+app/Console/Commands/OrderEncodeCompareFinal.php::handle@order_encodes	SAFE-ROW	25			Schema checks only; read is Company::scope'd at L36; scheduled per company
+app/Console/Commands/OrderEncodeNotesReview.php::handle@address_notes	SAFE-ROW	46			Schema::hasTable at L27; NoteFilter::query uses AddressNote (BelongsToCompany global scope)
+app/Console/Commands/OrdersPhoneTenDigits.php::handle@macro_output	SAFE-WRITE	63			update by id from the OrderPages::scope'd read (L52)
+app/Console/Commands/SuggestItemCategories.php::collectItems@ItemBaseKey	SAFE-ROW	103			ItemBaseKey::parse is string parsing on names from scoped reads (no query)
+app/Console/Commands/SuggestItemCategories.php::collectItems@item_supplier_quotes	SAFE-ROW	97			Company::table('item_supplier_quotes') (L97); flagged hit is Schema::hasTable
+app/Console/Commands/SuggestItemCategories.php::collectItems@macro_output	SAFE-ROW	88			OrderPages::scope'd (L88); flagged hit is Schema::hasTable
+app/Console/Commands/SuggestItemCategories.php::collectItems@supply_order_items	SAFE-ROW	93			filtered by the company's supply_orders ids (Company::table, L93)
+app/Console/Commands/SuggestItemCategories.php::handle@item_categories	SAFE-ROW	25			Schema::hasTable; reads through Company::table / scopeHost (L34-35, L57)
+app/Console/Commands/SuggestItemCategories.php::handle@item_category_assignments	SAFE-WRITE	69			Schema::hasTable; reads via Company::table, insert with Company::hostColumns()
+app/Jobs/BuildJntWaybillBulkPrint.php::buildItemsForAll@JntWaybillPrintRunItem	SAFE-ROW	460			count by run_id of the company's own run; items built from OrderPages::scope'd orders (L399, L428)
+app/Jobs/BuildJntWaybillBulkPrint.php::buildItemsForAll@jnt_waybill_print_run_items	SAFE-WRITE	456			insertOrIgnore of items selected from OrderPages::scope'd orders (L428)
+app/Jobs/ConsolidateAndMergeJntV2Run.php::phase1Materialize@from_jnts_2_staging	SAFE-ROW	173			by bulk_run_id of this run; winners keep the staging rows' host_scope (L187-188)
+app/Jobs/ConsolidateAndMergeJntV2Run.php::phase1Materialize@from_jnts_2_winners	SAFE-WRITE	184			delete / count by bulk_run_id of this run
+app/Jobs/ConsolidateAndMergeJntV2Run.php::processWinnersBatch@from_jnts_2	SAFE-ROW	338			host_scope read by waybill to drop other companies' waybills (JntRows::owns, L339); count by those waybills
+app/Jobs/ConsolidateAndMergeJntV2Run.php::processWinnersBatch@from_jnts_2_winners	SAFE-WRITE	419			delete by bulk_run_id + waybills of this batch
+app/Jobs/CreateJntOrder.php::book@JntBatchRun	SAFE-ROW	121			JntBatchRun::find by the shipment's run id
+app/Jobs/CreateJntOrder.php::book@JntShipment	SAFE-ROW	113			JntShipment::find by the job's shipment id
+app/Jobs/CreateJntOrder.php::book@macro_output	SAFE-ROW	126			macro_output by the shipment's macro_output_id
+app/Jobs/CreateJntOrder.php::book@setting	SAFE-ROW	181			AppSetting::get('jnt_pickup_days_offset') reads the per-company key (CompanySetting::KEYS)
+app/Jobs/CreateJntOrder.php::resolveSenderOpts@page_sender_mappings	SAFE-ROW	382			Schema::hasTable; the lookups use Company::table('page_sender_mappings') (L385, L393)
+app/Jobs/ExportJntStatusToGsheet.php::handle@macro_output	SAFE-ROW	72			macro_output joined by waybill (a per-parcel key) to the host_scope'd from_jnts rows (L97)
+app/Jobs/ExportJntStatusToGsheet.php::handle@page_sender_mappings	LEAK	78	page column of the J&T status export to Google Sheets	M	psm subquery takes MAX(PAGE) per sender over every company's mappings, so a sender mapped by both companies can print the other company's page name; build psm from Company::table('page_sender_mappings') (or add host_scope = Company::hostValue() inside both raw subqueries, L78 and L87)
+app/Jobs/HandleComment.php::failed@ChatbotCommentEvent	SAFE-WRITE	43			update by the job's own event id
+app/Jobs/HandleGatewayEvent.php::handle@BotcakeChat	SAFE-ROW	193			pageMap lookup only to pick a counter name; the event then runs as its page's company (L191-197)
+app/Jobs/HandleGatewayEvent.php::name@BotcakeChat	SAFE-ROW	320			BotcakeChat by (page_id, psid) of the event
+app/Jobs/HandleGatewayEvent.php::name@BotcakePsid	SAFE-ROW	316			BotcakePsid by psid, kept only if onPage(page_id, pageName) (L317)
+app/Jobs/ImportBotcakePsidFromGoogleSheet.php::addEvent@BotcakePsidImportEvent	SAFE-WRITE	247			creates an event for the job's own run id
+app/Jobs/ImportBotcakePsidFromGoogleSheet.php::getRun@BotcakePsidImportRun	SAFE-ROW	224			find by the job's own run id
+app/Jobs/ImportCancelDetectorFromGoogleSheet.php::findMatchedId@CancelDetector	SAFE-ROW	280			CancelDetector has the BelongsToCompany(Page) global scope; also by page_name of an owned row
+app/Jobs/ImportCancelDetectorFromGoogleSheet.php::handle@CancelDetector	SAFE-WRITE	189			global-scoped model; other companies' rows skipped by CancelDetector::ownsPage (L137); update by matched id
+app/Jobs/ImportConversationTrackerFromGoogleSheet.php::findMatchedId@ConversationTracker	SAFE-ROW	433			ConversationTracker has the company global scope; by page_name + contact/name
+app/Jobs/ImportConversationTrackerFromGoogleSheet.php::handle@ConversationTracker	SAFE-WRITE	166			global-scoped model; ConversationTracker::ownsPage skip (L108); update by matched id
+app/Jobs/ImportLikhaFromGoogleSheet.php::afterImport@daily_page_primary_item	SAFE-JOB	207			recompute runs once per served company via Company::as (L207-208)
+app/Jobs/ImportMacroFromGoogleSheet.php::handle@MacroImportRun	SAFE-ROW	45			MacroImportRun by the job's run id
+app/Jobs/ImportMacroFromGoogleSheet.php::handle@daily_page_primary_item	SAFE-JOB	389			recompute runs once per served company via Company::as (L389-390)
+app/Jobs/LoadStagingV2.php::handle@from_jnts_2_staging	SAFE-WRITE	75			delete / count by this upload's upload_log_id; rows get the uploader's host_scope (L83)
+app/Jobs/MarkChatbotReplied.php::handle@BotcakeChat	SAFE-ROW	31			BotcakeChat::find by the job's chat id
+app/Jobs/MergeWinnersToFromJnts2Pipeline.php::handle@from_jnts_2	SAFE-ROW	100			winners via V2PipelineRuns::scope; from_jnts_2 host_scope read by waybill to drop other companies' rows (L101); counts by kept waybills
+app/Jobs/MergeWinnersToFromJnts2Pipeline.php::handle@from_jnts_2_winners	SAFE-WRITE	189			winners read via V2PipelineRuns::scope (L88); delete by this batch's ids
+app/Jobs/ProcessAdsManagerReportsUpload.php::upsertChunk@ads_manager_reports	SAFE-WRITE	742			read/update keyed by (day, ad_id) of the uploaded rows (one ad = one page); inserts carry AdPages::host (L875)
+app/Jobs/ProcessJntUpload.php::persistChunk@FromJnt	SAFE-WRITE	439			existing rows by waybill with host_scope for the owns check; UPDATE adds $ownSql (L583); logs read with scopeHost (L594)
+app/Jobs/SendOnBotcake.php::handle@ChatbotReply	SAFE-ROW	32			ChatbotReply::find by the job's reply id
+app/Jobs/SyncFromJntStatusByTrack.php::handle@from_jnts	SAFE-ROW	52			from_jnts through Company::scopeHost (L52); updates by id
+app/Jobs/SyncFromJntStatusByTrack.php::handle@jnt_track_sync_runs	SAFE-ROW	49			jnt_track_sync_runs by the job's own run id
+app/Services/AdDeliveryStatus.php::statusGroups@from_jnts	SAFE-ROW	146			from_jnts joined by waybill to orders limited by CompanyView::ordersSql (L127-128) and the page keys
+app/Services/AdDeliveryStatus.php::statusGroups@macro_output	SAFE-ROW	145			macro_output limited by CompanyView::ordersSql (the view's company; ALL only for the owner's view)
+app/Services/AiCheckerRowRunner.php::logDetail@ai_checker_logs	SAFE-GLOBAL	146			Schema::hasColumn only
+app/Services/AiCheckerRowRunner.php::run@MacroOutput	SAFE-ROW	26			MacroOutput::find by the row id; processing runs as the page's company (L58)
+app/Services/AiCheckerRowRunner.php::writeLog@ai_checker_logs	SAFE-WRITE	174			insert of one log row for the processed order
+app/Services/AnalystRts.php::all@page_settings	SAFE-ROW	63			AnalystRts::rows uses PageRows::table('page_settings') (company-scoped); flagged hit is Schema::hasTable
+app/Services/AnalystRtsDaily.php::dayRowsSince@page_settings	SAFE-ROW	293			AnalystRts::rows (PageRows::table, company-scoped)
+app/Services/AnalystRtsDaily.php::pctRows@page_settings	SAFE-ROW	332			AnalystRts::rows (PageRows::table, company-scoped)
+app/Services/AnalystRtsDaily.php::run@page_settings	SAFE-ROW	94			Schema::hasTable only; rows come from the projection service
+app/Services/BotcakeAccounts.php::likhaPages@PageSetting	SAFE-ROW	357			filtered by Company::ofPage(...) === current (L360)
+app/Services/BotcakeChatGuard.php::knownKey@BotcakeChat	SAFE-GLOBAL	102			chat-key hash check across pages (authentication only); the event itself runs as its page's company
+app/Services/BotcakeCustomerMatcher.php::adPageId@BotcakePsid	SAFE-ROW	171			BotcakePsid::pageIdOf for one page name of the caller
+app/Services/BotcakeCustomerMatcher.php::matchPage@BotcakePsid	SAFE-ROW	64			by the page's id / page name (ofPage, L65)
+app/Services/BotcakeCustomerMatcher.php::matchPage@macro_output	SAFE-ROW	85			orders through OrderPages::scope (L85, L130); flagged hit is Schema::hasColumn (L82)
+app/Services/BotcakeCustomerSync.php::lastDoneAt@BotcakePsidImportRun	SAFE-ROW	201			map of last sync per page key, only looked up for the company's planned pages (BotcakeSyncAll L418-419)
+app/Services/BotcakeCustomerSync.php::runsOf@BotcakePsidImportRun	SAFE-ROW	347			runs of one page key
+app/Services/BotcakeMock.php::pages@PageSetting	SAFE-GLOBAL	59			server-wide mock config for 99… stress-test pages only (keyed by test page id)
+app/Services/BotcakePsidMatcher.php::cleanSheet@BotcakePsid	SAFE-ROW	367			by the company's setting_id (BotcakePsidSetting is company-scoped) and the sheet's psids
+app/Services/BotcakePsidMatcher.php::conflictWaiting@BotcakePsid	SAFE-WRITE	120			updateOfPage by the page's id / name
+app/Services/BotcakePsidMatcher.php::pageId@BotcakePsid	SAFE-ROW	114			BotcakePsid::pageIdOf for one page
+app/Services/BotcakePsidMatcher.php::recordWaiting@BotcakePsid	SAFE-ROW	188			by setting_id + page + name + psid
+app/Services/BotcakePsidMatcher.php::tableBase@BotcakePsid	SAFE-ROW	97			base builder; every caller adds ofPage/updateOfPage with the page (L92, L120)
+app/Services/BotcakePsidMatcher.php::writeEmpty@MacroOutput	SAFE-WRITE	338			update by ids from the caller's page-filtered builder
+app/Services/BotcakeSyncAll.php::active@BotcakePsidImportRun	SAFE-ROW	118			ofCompany(..., Company::current()) (L118)
+app/Services/BotcakeSyncAll.php::buildPanel@BotcakePsidImportRun	SAFE-ROW	332			ofCompany(..., current) runs; the api-run lookup is by the current run's page key (L365)
+app/Services/BotcakeSyncAll.php::claimNext@BotcakePsidImportRun	SAFE-WRITE	198			update by the run's id
+app/Services/BotcakeSyncAll.php::closeIfOrphan@BotcakePsidImportRun	SAFE-WRITE	250			update by the run's id
+app/Services/BotcakeSyncAll.php::find@BotcakePsidImportRun	SAFE-ROW	138			by run_key (a uuid of one run)
+app/Services/BotcakeSyncAll.php::pause@BotcakePsidImportRun	SAFE-WRITE	91			update by id of active() (company-scoped)
+app/Services/BotcakeSyncAll.php::release@BotcakePsidImportRun	SAFE-WRITE	148			update by the run's id
+app/Services/BotcakeSyncAll.php::resume@BotcakePsidImportRun	SAFE-WRITE	100			update by id of active() (company-scoped)
+app/Services/BotcakeSyncAll.php::setWaiting@BotcakePsidImportRun	SAFE-WRITE	161			update by the run's id
+app/Services/BotcakeSyncAll.php::start@BotcakePsidImportRun	SAFE-WRITE	70			creates the run with its company in sync_state; lock per company (cacheSuffix)
+app/Services/BotcakeSyncAll.php::stop@BotcakePsidImportRun	SAFE-WRITE	110			update by id of active() (company-scoped)
+app/Services/Broadcast.php::feed@ChatblastBroadcast	SAFE-JOB	507			withoutGlobalScope on purpose: each broadcast is fed as its own company (runAs, L510-514)
+app/Services/CardStatement/CardReconcile.php::upload@card_statements	SAFE-ROW	43			CardStatement has the BelongsToCompany global scope; by file hash + uploader; flagged hit is Schema::hasColumn
+app/Services/Chatblast.php::buildLocked@BotcakeMessage	SAFE-ROW	562			BotcakeMessage through Company::scope(...,'page_name') (L562); updates by id
+app/Services/Chatblast.php::missingByPage@PageSetting	SAFE-ROW	941			map of setup per page key; callers look up only their own Company::scope'd rows' pages
+app/Services/Chatblast.php::recheck@BotcakeMessage	SAFE-ROW	680			Company::scope(...,'page_name') (L680, L699); updates by id
+app/Services/Chatblast.php::recheck@macro_output	SAFE-ROW	682			macro_output by the scoped messages' macro_output_ids
+app/Services/Chatblast.php::rerender@BotcakeMessage	SAFE-ROW	913			Company::scope(...,'page_name') (L913); updates by id
+app/Services/Chatblast.php::sendingPages@ChatblastCampaign	SAFE-JOB	829			withoutGlobalScope on purpose: each page is matched only to campaigns of its own company (PageCompany::of + host_scope check, L832-835)
+app/Services/Chatblast.php::sendingPages@chatblast_campaigns	SAFE-GLOBAL	827			Schema::hasTable only
+app/Services/Chatblast.php::skipStale@BotcakeMessage	SAFE-ROW	723			Company::scope(...,'page_name') (L723); updates by id
+app/Services/Chatblast.php::skipStale@botcake_messages	SAFE-WRITE	750			touch by ids of the scoped rows
+app/Services/Chatblast.php::skipStale@macro_output	SAFE-ROW	726			macro_output ts_date by the scoped rows' macro_output_ids
+app/Services/Chatblast.php::usersOf@ChatblastCampaign	LEAK	188	sequence names in ChatblastMessageController::destroy error ("Still used by …") and editMessage errors	M	usersOf returns every company's sequences (needed: messages are shared), and their names are shown to the user; keep the block/resync but name only the current company's ones, e.g. filter ($c->host_scope ?: Company::default()) === Company::current() for the names and say "N sequence(s) of another company" for the rest
+app/Services/ChatblastNeedsSetup.php::build@BotcakeMessage	SAFE-ROW	187			$own = Company::scope($q,'page_name') on every read (L186-187, L236)
+app/Services/ChatblastNeedsSetup.php::build@botcake_messages	SAFE-ROW	176			Schema::hasTable only; reads Company::scope'd
+app/Services/ChatblastReady.php::fresh@botcake_messages	SAFE-ROW	125			sends of this page's name spellings only
+app/Services/ChatblastReady.php::states@PageSetting	SAFE-ROW	51			map per page key; callers (missingByPage, PageSettingsGrid L91) look up only their own pages
+app/Services/ChatblastSender.php::deliver@BotcakeMessage	SAFE-ROW	325			daily-cap counts by this message's page_name (and kind); row sent as its page's company (L226)
+app/Services/ChatblastSender.php::deliver@macro_output	SAFE-ROW	310			macro_output by the message's macro_output_id
+app/Services/ChatblastSender.php::sendTest@BotcakeMessage	SAFE-ROW	78			findOrFail by id, then Company::ensurePage (L79)
+app/Services/ChatblastSetupCheck.php::problems@PageSetting	LEAK	246	red setup banner on Chatbot / Chatblast screens (banner(), pages()): page names + reasons	M	lists every company's pages with problems, and the cache key 'chatblast:setup-banner' is shared; wrap the read in Company::scope(...,'page_name') (or PageRows::table('page_settings')) and add Company::cacheSuffix() to the cache key (L222, L239)
+app/Services/ChatbotFields.php::columns@PageSetting	LEAK	144	column list of /chatbot/data (custom field labels)	L	distinct chatbot keys over every company's page_settings, so another company's custom field names show as columns; read through PageRows::table('page_settings') / Company::scope(...,'page_name') and make the once() key per company
+app/Services/DailyPrimaryItemService.php::backfillOwnSettingsPrices@PageItemSetting	SAFE-ROW	585			PageItemSetting::table($co) (per company); updates by id
+app/Services/DailyPrimaryItemService.php::backfillSettingsPrices@daily_page_primary_item	SAFE-ROW	482			Schema checks; the unscoped UPDATE…JOIN runs only when Company::single(); two companies go to backfillOwnSettingsPrices (L482)
+app/Services/DailyPrimaryItemService.php::backfillSettingsPrices@item_type_mappings	SAFE-ROW	502			item_type_mappings subquery only on the single-company path (L482)
+app/Services/DailyPrimaryItemService.php::backfillSettingsPrices@page_item_settings	SAFE-ROW	479			Schema checks; single-company path only (L482)
+app/Services/DailyPrimaryItemService.php::recomputeForItemNames@macro_output	SAFE-ROW	77			Schema::hasColumn; dates read through OrderPages::scope (L77)
+app/Services/DailyPrimaryItemService.php::recomputeWhere@daily_page_primary_item	SAFE-WRITE	164			reads and delete through self::scopeKeys(..., $co) (L129, L153); insert of the company's recomputed rows
+app/Services/Imports/MacroImportStarter.php::closeStaleRuns@MacroImportRun	SAFE-ROW	57			self::ownRuns (the company's runs, L57); updates by run id
+app/Services/ItemAliasResolver.php::load@item_type_mappings	SAFE-ROW	84			Company::table('item_type_mappings') (L84); flagged hit is Schema::hasTable
+app/Services/ItemSettingsLog.php::hostColumns@page_item_settings_log	SAFE-GLOBAL	49			Schema::hasColumn only
+app/Services/ItemSettingsLog.php::scope@page_item_settings_log	SAFE-GLOBAL	70			Schema::hasColumn only; this is the scope helper itself
+app/Services/ItemSettingsLog.php::write@page_item_settings_log	SAFE-WRITE	33			insert with noPage(current) and the company's hostColumns()
+app/Services/ItemStockService.php::categories@item_categories	SAFE-ROW	1058			Company::table('item_categories'); flagged hit is Schema::hasTable
+app/Services/ItemStockService.php::categoryByKey@item_categories	SAFE-ROW	1048			Company::table + scopeHost join (L1048-1049)
+app/Services/ItemStockService.php::categoryByKey@item_category_assignments	SAFE-ROW	1048			Company::table('item_category_assignments') (L1048)
+app/Services/ItemStockService.php::demandByBase@ItemBaseKey	SAFE-ROW	914			ItemBaseKey::parse is string parsing; orders through OrderPages::scope (L899)
+app/Services/ItemStockService.php::firstDates@ItemBaseKey	SAFE-ROW	800			ItemBaseKey::key is string parsing; orders through OrderPages::scope (L792); cache key per company host (L788)
+app/Services/ItemStockService.php::incomingByKey@ItemBaseKey	SAFE-ROW	1017			ItemBaseKey::key string parsing over the scoped PO rows
+app/Services/ItemStockService.php::incomingByKey@supply_order_items	SAFE-ROW	1002			items joined to supply_orders with Company::scopeHost (L1003); flagged hit is Schema::hasTable
+app/Services/ItemStockService.php::incomingByKey@supply_orders	SAFE-ROW	1003			Company::scopeHost on the supply_orders join (L1003)
+app/Services/ItemStockService.php::leftRows@from_jnts	SAFE-ROW	945			from_jnts by waybill (first-scan subquery) joined to orders limited by self::rowSql(current) (L951)
+app/Services/ItemStockService.php::leftRows@macro_output	SAFE-ROW	951			macro_output limited by self::rowSql/rowBindings of the current company (L951-953)
+app/Services/ItemStockService.php::lifecycleInputs@ItemBaseKey	SAFE-ROW	773			ItemBaseKey::parse string parsing; orders through OrderPages::scope (L759)
+app/Services/ItemStockService.php::nexusStock@ItemBaseKey	SAFE-ROW	296			ItemBaseKey::parse string parsing of the company's Nexus moves
+app/Services/ItemStockService.php::palugitDefaults@supply_settings	SAFE-ROW	816			Company::table('supply_settings') (L816); flagged hit is Schema::hasTable
+app/Services/ItemStockService.php::receivedByKey@ItemBaseKey	SAFE-ROW	991			ItemBaseKey::key string parsing over the scoped rows
+app/Services/ItemStockService.php::receivedByKey@supply_order_items	SAFE-ROW	979			items joined to supply_orders with Company::scopeHost (L980)
+app/Services/ItemStockService.php::receivedByKey@supply_orders	SAFE-ROW	980			Company::scopeHost on the supply_orders join (L980)
+app/Services/ItemStockService.php::settingsByKey@ItemBaseKey	SAFE-ROW	1033			ItemBaseKey::key string parsing over Company::table rows
+app/Services/ItemStockService.php::settingsByKey@supply_item_settings	SAFE-ROW	1032			Company::table('supply_item_settings') (L1032); flagged hits are Schema checks
+app/Services/ItemStockService.php::shippedSql@from_jnts	SAFE-ROW	670			from_jnts by waybill joined to orders limited by self::rowSql(current) (L677)
+app/Services/ItemStockService.php::shippedSql@macro_output	SAFE-ROW	677			macro_output limited by self::rowSql(Company::current()) (L677)
+app/Services/Jnt/JntAutoTrackSync.php::run@jnt_track_sync_runs	SAFE-WRITE	156			insert of this company's run (kindOf(true,$co)) and update by its id
+app/Services/Jnt/JntAutoTrackSync.php::runIfDue@jnt_latest_scans	SAFE-GLOBAL	134			Schema checks only; slot and lock are per company (L138)
+app/Services/Jnt/JntAutoTrackSync.php::runIfDue@jnt_track_sync_runs	SAFE-GLOBAL	134			Schema::hasColumn only
+app/Services/Jnt/JntCheckerMatcher.php::run@FeeSetting	SAFE-ROW	147			FeeSetting::getRate reads by host_scope of the given host
+app/Services/Jnt/V2PipelineRuns.php::runIds@from_jnts_2_staging	SAFE-ROW	34			distinct run ids, then kept only when the run's uploader is of $co (L41-42)
+app/Services/Jnt/V2PipelineRuns.php::runIds@from_jnts_2_winners	SAFE-ROW	35			distinct run ids, then filtered by owner company (L41-42)
+app/Services/MacroChecker.php::duplicatePhoneRows@macro_output	SAFE-ROW	1182			OrderPages::scope by the row's own company (L1182); flagged hit is Schema::getColumnType
+app/Services/MacroChecker.php::validateRow@FeeSetting	SAFE-ROW	1094			FeeSetting::scopeOf(host) picks the company's refs
+app/Services/MetaAds/AdPages.php::earlierNames@ads_manager_reports	SAFE-ROW	312			scopeHost / Company::scope by $co when two companies (L311-312)
+app/Services/MetaAds/AdPages.php::lookUp@ad_campaign_creatives	SAFE-ROW	479			stored page id per ad_id (an ad belongs to one page); the company's page list decides ownership
+app/Services/MetaAds/AdPages.php::lookUp@ad_catalog	SAFE-ROW	479			as above: by ad_id, checked against the company's page list
+app/Services/MetaAds/AdPages.php::missingPages@ads_manager_reports	SAFE-ROW	341			Company::scopeHost by $co (host_scope column exists: catalog strategy 'host')
+app/Services/MetaAds/AdPages.php::pageList@BotcakeChat	SAFE-ROW	143			pageMap filtered by Company::ofPage === $co (L143)
+app/Services/MetaAds/AdPages.php::renameListed@ad_campaign_creatives	SAFE-WRITE	398			update by ad_id with scopeHost by $co (L398)
+app/Services/MetaAds/AdPages.php::renameListed@ad_catalog	SAFE-WRITE	398			update by ad_id with scopeHost by $co (L398)
+app/Services/MetaAds/AdPages.php::renameListed@ads_manager_reports	SAFE-WRITE	393			read with scopeHost (L382), update by ids
+app/Services/MetaAds/Compare.php::account@ad_campaign_creatives	SAFE-ROW	66			ad id subquery by account id inside the Company::scope'd report query (L64)
+app/Services/MetaAds/Connections.php::names@ad_accounts	SAFE-ROW	249			Company::table('ad_accounts') (L249); flagged hit is Schema::hasTable
+app/Services/MetaAds/DataHealth.php::book@ad_accounts	SAFE-ROW	194			Company::table('ad_accounts') (L194); flagged hit is Schema::hasTable
+app/Services/MetaAds/DataHealth.php::uploads@ad_campaign_creatives	SAFE-ROW	160			account lookups by ad_id / campaign_id of the Company::scope'd report rows (L155)
+app/Services/MetaAds/HourlySpend.php::store@cpp_snapshots	SAFE-WRITE	156			rows kept by ownsPageRows($co), delete/exists via PageRows::table, inserts carry PageRows::hostColumns
+app/Services/MetaAds/HourlyTimeline.php::days@ads_manager_reports	SAFE-ROW	82			Company::scope(...,'page_name') (L82); flagged hit is Schema::hasTable
+app/Services/MetaAds/HourlyTimeline.php::orders@macro_output	SAFE-ROW	156			OrderPages::scope (L156, L174); flagged hits are Schema::hasColumn
+app/Services/MetaAds/Insights.php::pageNames@BotcakeChat	SAFE-ROW	349			pageMap filtered by Company::ofPage === current (L349)
+app/Services/MetaAds/Insights.php::pageNames@page_settings	SAFE-ROW	341			Schema::hasTable only
+app/Services/NavBadgeService.php::missingFeeSettings@fee_settings	SAFE-ROW	126			filtered by host_scope IN (current, '*') by hand (L126)
+app/Services/NavBadgeService.php::noAccountsConfigured@jnt_accounts	SAFE-ROW	137			Company::table('jnt_accounts') (L137)
+app/Services/NavBadgeService.php::unmappedItems@item_type_mappings	SAFE-ROW	107			item_type_mappings subquery with Company::scopeHost (L107)
+app/Services/NavBadgeService.php::unmappedItems@macro_output	SAFE-ROW	102			OrderPages::scope (L102)
+app/Services/NavBadgeService.php::unmappedPagesForJntAccount@macro_output	SAFE-ROW	70			OrderPages::scope (L70)
+app/Services/NavBadgeService.php::unmappedPagesForJntAccount@page_jnt_mappings	SAFE-ROW	77			page_jnt_mappings subquery with Company::scopeHost (L77)
+app/Services/NavBadgeService.php::unmappedPagesForSender@macro_output	SAFE-ROW	86			OrderPages::scope (L86)
+app/Services/NavBadgeService.php::unmappedPagesForSender@page_sender_mappings	SAFE-ROW	93			page_sender_mappings subquery with Company::scopeHost (L93)
+app/Services/Nexus/StockInSync.php::acceptEmpty@ItemStockService	SAFE-ROW	126			ItemStockService::startSetting reads the per-company 'item_stock_start' key (CompanySetting::KEYS); lock per company
+app/Services/Nexus/StockInSync.php::history@ItemStockService	SAFE-ROW	181			as above (per-company setting, per-company lock)
+app/Services/Nexus/StockInSync.php::run@ItemStockService	SAFE-ROW	91			as above (per-company setting, per-company lock)
+app/Services/NightAstraRun.php::importCondition@MacroImportRun	SAFE-ROW	109			MacroImportStarter::ownRuns (L109, L117)
+app/Services/NightAstraRun.php::settle@night_run_steps	SAFE-WRITE	397			update by the step's id
+app/Services/NightAstraRun.php::tickTonight@setting	SAFE-ROW	512			NightRunSettings::read (AppSetting with per-company night_* keys, CompanySetting::KEYS)
+app/Services/NightRunSummary.php::build@night_run_steps	SAFE-ROW	57			NightRunStep has the BelongsToCompany global scope
+app/Services/NightRunSummary.php::imports@macro_import_runs	SAFE-ROW	86			macro_import_runs by ref ids of the company's steps
+app/Services/OrderEncode/Duplicates.php::macroRows@macro_output	SAFE-ROW	73			OrderPages::scope by the order's company (L73); flagged hits are Schema checks
+app/Services/OrderEncode/Duplicates.php::whitelisted@PhoneWhitelist	SAFE-ROW	110			PhoneWhitelist::phonesFor($company) (by host_scope)
+app/Services/OrderEncode/ForbeastOrders.php::companyOfRow@MacroOutput	SAFE-ROW	128			MacroOutput by the row id
+app/Services/OrderEncode/LiveOrder.php::create@MacroOutput	SAFE-ROW	49			MacroOutput::find by the encode's own macro_output_id; new row via OrderPages::create with its company
+app/Services/OrderEncode/Notes.php::available@address_notes	SAFE-GLOBAL	45			Schema::hasTable only
+app/Services/OrderEncode/Notes.php::notes@AddressNote	SAFE-ROW	37			AddressNote global scope (current company) or explicit scopeHost by the order's company (L39)
+app/Services/OrderEncode/NotesBuilder.php::astraFixes@ai_checker_logs	SAFE-ROW	125			limited to OrderPages::scope'd order ids when two companies (L125)
+app/Services/OrderEncode/NotesBuilder.php::build@address_notes	SAFE-ROW	44			Schema::hasTable only; notes written through apply() for the company's orders
+app/Services/OrderEncode/NotesBuilder.php::build@macro_output	SAFE-ROW	55			OrderPages::scope(...)->whereIn('id', ...) (L55)
+app/Services/OrderEncode/NotesBuilder.php::delivered@from_jnts	SAFE-ROW	135			from_jnts by waybill inside an OrderPages::scope'd order query (L134)
+app/Services/OrderEncode/NotesBuilder.php::delivered@macro_output	SAFE-ROW	134			OrderPages::scope (L134)
+app/Services/OrderEncode/OrderPages.php::idOfName@BotcakeChat	SAFE-ROW	299			pageMap lookup of one page name's id
+app/Services/OrderEncode/Runner.php::encode@MacroOutput	SAFE-ROW	155			MacroOutput::find by the encode's own macro_output_id
+app/Services/OwnerPrivate/SummaryDays.php::jntQuery@from_jnts	LEAK	497	owner-private summary J&T counts per page (total, RTS, delivered, in transit) by sender	H	from_jnts parcels are read for every company and only the sender-to-page join is scoped (L523), so when a sender name is used by both companies (what company:sender-check warns about) the other company's parcels are totalled under this company's page; add JntRows::scope($parcels, 'fj', $view) on the parcels subquery (skip for the owner's ALL view)
+app/Services/OwnerPrivate/SummaryDays.php::mappingsPrint@page_sender_mappings	SAFE-GLOBAL	703			md5 fingerprint of all mappings for cache invalidation only (nothing shown)
+app/Services/OwnerPrivate/SummaryDays.php::orders@macro_output	SAFE-ROW	434			CompanyView::orders(..., $this->view()) (L434); flagged hits are Schema::hasColumn
+app/Services/PageDayClaudeActionService.php::pageKeyKnown@daily_page_primary_item	SAFE-ROW	186			DailyPrimaryItemService::scopeKeys(..., current) (L186)
+app/Services/PageSettings.php::activeRows@page_settings	SAFE-ROW	250			by the caller's page names; with two companies rows pass through self::visibleRows (L256)
+app/Services/PageSettings.php::deactivate@page_settings	SAFE-WRITE	478			update of the given setting model; flagged hits are Schema::hasColumn
+app/Services/PageSettings.php::forgetChatPageMap@BotcakeChat	SAFE-GLOBAL	469			cache forget of the page map only
+app/Services/PageSettings.php::pagesWith@PageSetting	UNSURE	760	page lists built on pagesWith()	M	helper returns every company's pages; most callers filter by Company::ofPage (Chatblast L831, Broadcast L81, ChatblastCampaignController L118, RunChatblastSetupCheck L70, BotcakeCustomerMatcher L297) but ChatbotController::pages (L1155), BotcakeCustomerSync::pages (L76), RunPromoAnalysis (L99) and CPPController::adBasedPages (L637) do not visibly; give pagesWith a company filter (Company::ofPage($p) === Company::current(), off for intentional server-wide callers)
+app/Services/PageSettings.php::set@PageSetting	SAFE-WRITE	413			by the page's names, scopeHost when the row has a host (L413); new row stamped with the page's company (L411-412)
+app/Services/PageSettings.php::storedNames@page_settings	SAFE-ROW	199			distinct stored page names, only used to match the caller's page keys (activeRows)
+app/Services/PageSettingsGrid.php::build@PageSetting	LEAK	63	Page Settings grid (/chatblast/page-settings, /grid): page names and setting values	M	visibleRows only drops other companies' rows on shared channels, so every other company's ordinary page and its non-secret values are listed (values()/history() already refuse them via ensurePage); filter $active by Company::ofPage($s->page_name) === Company::current() (or Company::ownsPageRows) before building rows, and the order-count rows the same way
+app/Services/PageSettingsGrid.php::changes@BotcakePsidImportRun	LEAK	170	grid poll (changes): 'info' / next-sync plan per page	M	BotcakePsidImportRun pages of every company feed info() and the next-sync plan returned to the browser; filter $runPages by Company::ofPage(...) === current
+app/Services/PageSettingsGrid.php::changes@PageSetting	LEAK	158	grid poll (changes): changed cells with page names and values	M	changed settings of every company's pages go to the browser; add the same company filter as build (Company::scope(PageSetting::..., 'page_name') or ofPage filter)
+app/Services/PageSettingsGrid.php::customerCounts@BotcakeChat	SAFE-ROW	441			pageMap id-to-name lookup (the leak is in the groups it is given, see readCustomerGroups)
+app/Services/PageSettingsGrid.php::customerGroups@BotcakePsid	SAFE-GLOBAL	395			BotcakePsid::hasPageId schema check and cache handling only
+app/Services/PageSettingsGrid.php::history@page_settings	SAFE-ROW	255			pageQuery of one page; the controller calls ensurePage($page, rows: true) first (PageSettingController L387)
+app/Services/PageSettingsGrid.php::readCustomerGroups@BotcakePsid	LEAK	429	grid customer counts (/chatblast/page-settings/customer-counts)	M	counts per page key of every company are returned to the browser (page names and customer totals); filter the counts in customers() to Company::ofPage(pk) === current (keep the shared cache), or Company::scope(BotcakePsid::..., 'page') with a per-company cache key
+app/Services/PageSettingsGrid.php::values@page_settings	SAFE-ROW	231			names matched to one page key; rows through visibleRows; controller ensurePage(rows: true) first (L214)
+app/Services/SenderMappingService.php::delete@PageSenderMapping	UNSURE	40	page_sender_mappings (unused service)	L	SenderMappingService has no caller (PageSenderMappingController uses Company::table); destroy by id with no company check; delete the service or switch to Company::table('page_sender_mappings')
+app/Services/SenderMappingService.php::getAll@PageSenderMapping	UNSURE	12	page_sender_mappings (unused service)	L	getAll() would list every company's mappings; no caller today; delete the service or use Company::table('page_sender_mappings')
+app/Services/SenderMappingService.php::store@PageSenderMapping	UNSURE	26	page_sender_mappings (unused service)	L	create() without host_scope would file the row under the default company; no caller today; delete or add Company::hostColumns()
+app/Services/SenderMappingService.php::update@PageSenderMapping	UNSURE	31	page_sender_mappings (unused service)	L	findOrFail by id with no company check; no caller today; delete or use Company::table(...)->where('id',$id)
+app/Services/SiteRead/ReplyRows.php::fetch@ChatbotReply	SAFE-ROW	79			rows read through Company::scope(...,'page_id',null,'id') (L79); ChatbotReply::hasVia/hasRoute are schema checks
+app/Services/SiteRead/ReplyRows.php::fetch@chatbot_replies	SAFE-ROW	61			MIN/MAX id bounds over all rows by design (commented L62-63); the rows themselves are Company::scope'd (L79)
+app/Services/SiteRead/ReplyRows.php::pageNames@BotcakeChat	SAFE-ROW	161			pageMap used only as an id-to-name lookup for the scoped rows (SiteReadController L49-50)
+app/Services/Stock/JntReturnedSource.php::bindings@ItemStockService	SAFE-ROW	101			ItemStockService::rowBindings(current) (company bindings)
+app/Services/Stock/JntReturnedSource.php::flags@ItemStockService	SAFE-ROW	151			rowBindings(current) for flagsSql
+app/Services/Stock/JntReturnedSource.php::flagsSql@ItemStockService	SAFE-ROW	138			ItemStockService::rowSql(current) in the SQL
+app/Services/Stock/JntReturnedSource.php::flagsSql@from_jnts	SAFE-ROW	134			from_jnts by waybill joined to orders limited by rowSql(current) (L138)
+app/Services/Stock/JntReturnedSource.php::flagsSql@macro_output	SAFE-ROW	138			macro_output limited by rowSql(current) (L138)
+app/Services/Stock/JntReturnedSource.php::sql@ItemStockService	SAFE-ROW	94			ItemStockService::rowSql(current) in the SQL
+app/Services/Stock/JntReturnedSource.php::sql@from_jnts	SAFE-ROW	90			from_jnts by waybill joined to orders limited by rowSql(current) (L94)
+app/Services/Stock/JntReturnedSource.php::sql@macro_output	SAFE-ROW	94			macro_output limited by rowSql(current) (L94)
+app/Services/ValidationLists.php::for@AddressKeywordBlacklist	SAFE-ROW	29			where('host_scope', $co) (L29)
+app/Services/ValidationLists.php::for@FbnameBlacklist	SAFE-ROW	27			where('host_scope', $co) (L27)
+app/Services/ValidationLists.php::for@KeywordBlacklist	SAFE-ROW	28			where('host_scope', $co) (L28)
+app/Services/ValidationLists.php::for@PhoneWhitelist	SAFE-ROW	26			PhoneWhitelist::phonesFor($co) (by host_scope)
+app/Support/ItemEditLog.php::write@ItemBaseKey	SAFE-ROW	37			ItemBaseKey::key is string parsing
+app/Support/ItemEditLog.php::write@item_edit_logs	SAFE-WRITE	47			insert through Company::table with Company::hostColumns() (L47)
+app/Support/NightRunSettings.php::read@setting	SAFE-ROW	41			CompanySetting::many (per-company app_settings keys)
+app/Support/NightStepFilter.php::fromRequest@night_run_steps	SAFE-ROW	43			NightRunStep has the BelongsToCompany global scope; by id
