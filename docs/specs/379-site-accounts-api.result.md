@@ -326,6 +326,47 @@ WHERE password_plain IS NOT NULL;
 `copies` is the number of rows the migration changes, `batches` the number of updates (one per 5,000 users, about 0.2 s
 apart); after it, `copies` must be 0.
 
+## Release runbook (this release: the switch stays off)
+
+Releases the branch with `site_identity.enabled` unset. What changes for people at the push: no password is shown
+anywhere, the stored password copies are cleared, an Admin never acts on a CEO, and only the platform owner reaches
+another company's people on `/owner/users`, `/accounts` and `/assign-roles`. Everything else behind the switch stays off.
+
+1. **Before the push**, read-only, on each production database (Incepxion's has 3 copies today):
+
+   ```sql
+   SELECT COUNT(*) AS copies, MIN(id) AS first_id, MAX(id) AS last_id,
+          (SELECT COUNT(*) FROM users) DIV 5000 + 1 AS batches
+   FROM users
+   WHERE password_plain IS NOT NULL;
+   ```
+
+   Also confirm the switch is unset (no row):
+   ``SELECT value FROM app_settings WHERE `key` = 'site_identity.enabled';``
+2. **Push.** The Incepxion hook runs `php artisan migrate --force`, so both 379 migrations run at the push:
+   `2026_12_15_379100_site_identity_google_subject_and_admin_role` (the nullable `google_subject` column, the Admin role
+   and its nav rows, an inactive Org Chart link) and `2026_12_15_379200_clear_password_copies` (irreversible). The
+   Likha hook does not migrate: run `php artisan migrate --force` there right after its push.
+3. **After the push**, on each database: the same count gives `copies = 0`; `php artisan migrate:status` shows both 379
+   migrations ran; `php artisan company:check` passes.
+4. **Insert the platform owner row** on each server, with the user id the coordinator gives (read-only check first:
+   the id is an active CEO of that server's company):
+
+   ```sql
+   INSERT INTO app_settings (`key`, `value`, `created_at`, `updated_at`)
+   VALUES ('platform.owner_user_id', '<user id>', NOW(), NOW());
+   ```
+
+   Until it is in, no one resets, creates or changes the role of another company's people (each company's CEOs keep
+   their own). It is read on each request, with no cache, so it takes effect at once.
+5. **The switch stays unset.** Do not run `site-identity:switch on`: the identity API and `/org-chart` answer 404, the Org
+   Chart link stays hidden, and Admin is listed nowhere (`/accounts`, `/assign-roles`, `/roles`, `/owner/nav-settings`).
+   Turning it on later is the "Turn-on steps" below, from step 3.
+6. Smoke, as the owner on each site: `/owner/users` shows no password column values and only "Reset password";
+   `/roles` and `/owner/nav-settings` list no Admin; `GET /api/gateway/site/identity/roles` answers 404.
+
+Rollback: "Rollback" below. The cleared copies never come back.
+
 ## Turn-on steps
 
 Nothing is on until step 5. The migration alone adds a nullable column, the Admin role, its nav rows and an inactive
