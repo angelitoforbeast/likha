@@ -52,7 +52,7 @@ class BackfillCreativesPerAd extends Command
 
             // The account of a campaign, as the readers derive it today (MAX over the campaign's rows).
             $campaigns = array_values(array_unique(array_filter(array_map(fn ($r) => trim((string) $r->campaign_id), $latest))));
-            $accountByCampaign = $creativeAccount && $campaigns ? DB::table('ad_campaign_creatives')->whereIn('campaign_id', $campaigns)
+            $accountByCampaign = $creativeAccount && $campaigns ? \App\Support\Company::table('ad_campaign_creatives')->whereIn('campaign_id', $campaigns)
                 ->whereNotNull('account_id')->where('account_id', '!=', '')
                 ->selectRaw('campaign_id, MAX(account_id) AS account_id')->groupBy('campaign_id')->pluck('account_id', 'campaign_id')->all() : [];
 
@@ -61,8 +61,7 @@ class BackfillCreativesPerAd extends Command
             foreach ($latest as $ad => $r) {
                 $campaign = trim((string) $r->campaign_id);
                 if ($campaign === '') { $noCampaign++; continue; }
-                // Spec 381 L17: the row is the run's company's (host_scope; none for the default company, as before).
-                $row = ['ad_id' => $ad, 'created_at' => $now, 'updated_at' => $now] + \App\Support\Company::hostColumns();
+                $row = ['ad_id' => $ad, 'created_at' => $now, 'updated_at' => $now];
                 foreach (self::FIELDS as $f) {
                     $v = $r->{$f};
                     $row[$f] = is_string($v) && trim($v) === '' ? null : $v;
@@ -78,7 +77,8 @@ class BackfillCreativesPerAd extends Command
             if ($dry) {
                 $wouldCreate += count($insert);
             } elseif ($insert) {
-                $created += DB::table('ad_campaign_creatives')->insertOrIgnore($insert);
+                // Spec 381 L17: the rows are the run's company's (host_scope; none for the default company, as before).
+                $created += DB::table('ad_campaign_creatives')->insertOrIgnore(array_map(fn ($r) => $r + \App\Support\Company::hostColumns(), $insert));
             }
         }
 

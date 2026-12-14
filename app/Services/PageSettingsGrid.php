@@ -431,20 +431,24 @@ class PageSettingsGrid
     {
         $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
 
-        $q = BotcakePsid::where('source', 'api')->where('status', 'available');
-        // Spec 381 L9: the viewer's company's customers, a filter on the rows already read (one company: no clause). A row
-        // with a page id is its page's (a renamed page keeps its customers); a row without one goes by its page name.
-        if (!\App\Support\Company::single()) {
-            $q = $byId
-                ? $q->where(fn ($w) => $w->where(fn ($a) => \App\Support\Company::scope($a->whereNotNull('page_id')->where('page_id', '<>', ''), 'page_id', null, 'id'))
-                    ->orWhere(fn ($b) => \App\Support\Company::scope($b->where(fn ($e) => $e->whereNull('page_id')->orWhere('page_id', '')), 'page')))
-                : \App\Support\Company::scope($q, 'page');
-        }
-
-        return $q
+        return $this->companyCustomers(BotcakePsid::where('source', 'api')->where('status', 'available'), $byId)
             ->selectRaw("LOWER($trim(page)) as pk, " . ($byId ? 'page_id' : 'NULL') . ' as pid, COUNT(*) as n')
             ->groupByRaw("LOWER($trim(page))" . ($byId ? ', page_id' : ''))->get()
             ->map(fn ($c) => [(string) $c->pk, trim((string) $c->pid), (int) $c->n])->all();
+    }
+
+    /**
+     * Spec 381 L9: the viewer's company's customers, a filter on the rows already read (one company: no clause). A row
+     * with a page id is its page's (a renamed page keeps its customers); a row without one goes by its page name.
+     */
+    private function companyCustomers($q, bool $byId)
+    {
+        if (\App\Support\Company::single()) return $q;
+
+        return $byId
+            ? $q->where(fn ($w) => $w->where(fn ($a) => \App\Support\Company::scope($a->whereNotNull('page_id')->where('page_id', '<>', ''), 'page_id', null, 'id'))
+                ->orWhere(fn ($b) => \App\Support\Company::scope($b->where(fn ($e) => $e->whereNull('page_id')->orWhere('page_id', '')), 'page')))
+            : \App\Support\Company::scope($q, 'page');
     }
 
     /** @return array<int|string, int> pageKey => bilang */

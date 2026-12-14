@@ -315,7 +315,8 @@ class SupplyFinanceController extends Controller
         $orderModels = $orderIds->isEmpty() ? collect() : SupplyOrder::withTrashed()
             ->with(['supplier:id,name', 'items', 'reports'])->whereIn('id', $orderIds)->get()->keyBy('id');
         $paymentModels = $paymentIds->isEmpty() ? collect() : SupplyPayment::withTrashed()
-            ->with(['supplier:id,name', 'receipts'])->whereIn('id', $paymentIds)->get()->keyBy('id');
+            ->with(['supplier:id,name', 'receipts'])->whereIn('id', $paymentIds)
+            ->whereIn('supplier_id', \App\Support\Company::table('suppliers')->select('id'))->get()->keyBy('id'); // spec 381 L3: the company's suppliers' payments
 
         $page->setCollection($keys->map(function ($k) use ($orderModels, $paymentModels) {
             $model = $k->kind === 'order' ? $orderModels->get((int) $k->id) : $paymentModels->get((int) $k->id);
