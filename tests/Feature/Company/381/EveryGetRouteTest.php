@@ -41,6 +41,9 @@ class EveryGetRouteTest extends JntCompanyTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Spec 381 L38: the routes as released: the usage page index of chatbot_ai_requests is built before the code.
+        (require base_path('database/migrations/later/2026_12_15_381000_add_usage_page_index_to_chatbot_ai_requests.php'))->up();
+        \Illuminate\Support\Facades\Cache::forget(\App\Services\Chatbot\ChatbotAiUsage::INDEX_CACHE);
         $this->mysqlFunctions();
         $pdo = DB::connection()->getPdo();
         $add = fn (string $name, callable $fn, int $args) => method_exists($pdo, 'createFunction')
