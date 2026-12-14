@@ -358,8 +358,22 @@ analyst key prefixes and the ad page list); every other recorded statement and c
 | Run | Tests | Assertions | Failing | Skipped |
 |---|---|---|---|---|
 | Full suite on `0751d5aa` (`likha-prun.sh`, 396 units, 12 at a time) | 10,344 | 270,294 | 16 tests in 8 units | 28 |
+| Full suite on `e964d5f1` (the final code; `likha-prun.sh`, 396 units, 12 at a time) | 10,363 | 270,600 | 12 tests in 10 units | 28 |
 
-No new failure. Each failing test, rerun:
+**Final run, on `e964d5f1`** (the head adds only this file): no new failure. Each failing test, rerun:
+- **The 3 known ones:** `ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`.
+- **Timing under load (known):** Chatblast `BigBroadcastTest` S_167_1, `SequencePoolThroughputTest` BP_2_H, and
+  NightRun `AstraAddressRulesTest` S_26_18.
+- **Parallel collisions, all pass alone:**
+  - `AdPagesUploadTest` ×2 and MetaAds `AdsManagerUploadCharacterizationTest` / `AdsReportPageVideoColumnsTest` (the
+    shared upload file); rerun: `tests/Feature/Company/368c` OK (121), both MetaAds files OK (1, 4);
+  - `Slice368dC\OneCompanySqlTest` C3 (a 404 on a faked-storage download; rerun: `tests/Feature/Company/368d` OK,
+    118 tests);
+  - Chatblast `ChatbotTestTabTest` S_091_1 (rerun: OK, 6 tests).
+
+The 380 folder: OK (40 tests, 249 assertions).
+
+**Earlier run, on `0751d5aa`:** no new failure. Each failing test, rerun:
 - **The 3 known ones** (372 result): `ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`.
 - **Chatblast speed (2):** `BigBroadcastTest` S_167_1 and `SequencePoolThroughputTest` BP_2_H, timing under load.
   `BigBroadcastTest` fails alone too, and the same way with the e53f4590 app code checked out (3,720 of 5,000). No
@@ -436,10 +450,13 @@ For the follow-up spec; nothing here changes this branch.
 **Release order: the index first, then the code.** Without the index the new page list statement reads the table
 (see "Index migrations"), so the code waits until `SHOW INDEX` shows the index on both sites.
 
+**How it ships: the branch as is, not squashed.** The index sits alone in `677e6d1b` (the migration under `later/` and
+its test, nothing else; no later commit touches either file), so it can go to `main` first without any app code. The
+branch is based on `e53f4590`.
+
 Runbook (each step on Likha, then the same on Incepxion):
-1. **Index file onto `main` alone.** Cherry-pick `677e6d1b` onto `main` (it adds only the migration under `later/` and
-   its test: no app code, nothing runs by itself) and deploy as usual. If you'd rather the branch carry it as its first
-   commit, I can reorder the branch so it fast-forwards; tell me.
+1. **Index file onto `main` alone.** Cherry-pick `677e6d1b` onto `main` and deploy as usual. Nothing runs by itself:
+   the file is under `later/`, which a plain `migrate` does not read.
 2. **Off-peak, check nothing long holds the table:**
    `SELECT id, time, state, LEFT(info, 120) FROM information_schema.processlist WHERE info LIKE '%ads_manager_reports%' AND time > 5;`
    (expect no rows), and `SHOW INDEX FROM ads_manager_reports WHERE Key_name = 'ads_report_host_page_idx';` (expect none).
@@ -451,18 +468,24 @@ Runbook (each step on Likha, then the same on Incepxion):
    Estimate about 1 minute (not measured).
 4. **Verify:** `SHOW INDEX FROM ads_manager_reports WHERE Key_name = 'ads_report_host_page_idx';` shows two rows
    (`host_scope` seq 1, `page_name` seq 2). Then the two EXPLAINs under "EXPLAIN before and after". If the default
-   company's does not use the loose scan, I make the `adPageNames` change named there before step 5.
-5. **Only then the code:** merge the branch to `main` and deploy.
+   company's does not use the loose scan, the `adPageNames` change named there comes before step 5.
+5. **Only then the code:** merge the branch into `main` (the cherry-picked index commit has the same content, so the
+   merge is clean) and deploy.
+6. **After the deploy:** the item-type screen and the three slow nav badges fill their 10-minute caches on first use
+   per company; nothing to warm.
 
 - **Index migration** (`677e6d1b`):
   - Door type: two-way.
-  - Blast radius: `ads_manager_reports` writes during the build (online, `LOCK=NONE`); more disk for one secondary index of two
-    columns over 1.27M rows (not measured; `SHOW TABLE STATUS LIKE 'ads_manager_reports'` gives `Index_length` before and
-    after).
+  - Blast radius: `ads_manager_reports` writes during the build (online, `LOCK=NONE`); more disk for one secondary index
+    of two columns over 1.27M rows (not measured; `SHOW TABLE STATUS LIKE 'ads_manager_reports'` gives `Index_length`
+    before and after).
   - Revert: `migrate:rollback --path=…` (drops the index online), or leave it; an unused index is harmless.
 - **Code** (`fedb7a5a` … the head, everything but `677e6d1b`):
   - Door type: two-way.
   - Blast radius: what the remittance, hold, owner private, item, Likha order, item-type, supply and J&T order pages
-    show. With one company on the server every changed statement returns the same rows (S-380.2, S-380.4, S-380.7, the
-    one-company fixtures). With two companies each page shows only the viewer's company, as intended.
-  - Revert: `git revert` the commits; no data is written differently. The index can stay.
+    show, and the nav badges on every page (unmapped items, sender pages, J&T account pages). With one company on the
+    server every changed statement returns the same rows and nothing new is cached (S-380.2, S-380.4, S-380.7, the
+    one-company fixtures). With two companies each page shows only the viewer's company, as intended. The item-type
+    unmapped list and those three badges are up to 10 minutes late for new orders. Mapping writes (item types, sender
+    names, J&T page mappings) clear them for the writer's company.
+  - Revert: `git revert` the commits; no data is written differently (cache keys only). The index can stay.
