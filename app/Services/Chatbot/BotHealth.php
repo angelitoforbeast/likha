@@ -149,11 +149,12 @@ class BotHealth
     public static function botOfPages(): array
     {
         $settings = app(\App\Services\PageSettings::class);
-        $gateway = \App\Models\PageSetting::where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', 'provider')->where('active', true)
-            ->get(['page_name', 'value', 'is_secret'])->filter(fn ($s) => $s->plainValue() === ChatbotProvider::GATEWAY)
+        // Spec 381: the viewer's pages, and on a shared channel the viewer's own rows (visibleRows), not a name match.
+        $gateway = \App\Services\PageSettings::visibleRows(\App\Support\Company::scope(\App\Models\PageSetting::where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', 'provider')->where('active', true), 'page_name')
+            ->get())->filter(fn ($s) => $s->plainValue() === ChatbotProvider::GATEWAY)
             ->map(fn ($s) => $settings->pageKey((string) $s->page_name))->flip();
-        $chosen = \App\Models\PageSetting::where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', Gateways::KEY)->where('active', true)->orderBy('id')
-            ->get(['page_name', 'value', 'is_secret'])->mapWithKeys(fn ($s) => [$settings->pageKey((string) $s->page_name) => (string) $s->plainValue()]);
+        $chosen = \App\Services\PageSettings::visibleRows(\App\Support\Company::scope(\App\Models\PageSetting::where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', Gateways::KEY)->where('active', true), 'page_name')->orderBy('id')
+            ->get())->mapWithKeys(fn ($s) => [$settings->pageKey((string) $s->page_name) => (string) $s->plainValue()]);
         $out = [];
         foreach (BotcakeChat::pageMap() as $id => $name) {
             $key = $settings->pageKey((string) $name);
@@ -626,8 +627,9 @@ class BotHealth
         $ids = [];
         foreach (BotcakeChat::pageMap() as $id => $name) $ids[$settings->pageKey((string) $name)] = (string) $id;
         $out = [];
-        $rows = \App\Models\PageSetting::where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', 'flow_id')
-            ->get(['page_name', 'value', 'is_secret', 'created_at', 'replaced_at']);
+        // Spec 381: the viewer's pages, and on a shared channel the viewer's own rows (visibleRows), not a name match.
+        $rows = \App\Services\PageSettings::visibleRows(\App\Support\Company::scope(\App\Models\PageSetting::where('provider', \App\Services\ChatbotFields::PROVIDER)->where('key', 'flow_id'), 'page_name')
+            ->get());
         foreach ($rows as $s) {
             $id = $ids[$settings->pageKey((string) $s->page_name)] ?? null;
             if ($id === null || $s->created_at === null || trim((string) $s->plainValue()) === '') continue;
