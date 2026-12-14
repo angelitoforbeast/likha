@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Services\SiteIdentity;
+
+use Illuminate\Http\JsonResponse;
+use RuntimeException;
+
+/**
+ * Spec 379: one refusal of the identity API, rendered as {error, message} (+ extra fields, e.g. the current chart on a
+ * stale write). Never reported: the message is for people and holds no request data beyond what the case names.
+ */
+final class IdentityError extends RuntimeException
+{
+    public const MESSAGES = [
+        'not_found' => 'Not found.',
+        'unauthorized' => 'The request could not be verified.',
+        'invalid_credentials' => 'Invalid credentials.',
+        'too_many_attempts' => 'Too many sign-in attempts. Try again later.',
+        'slow_down' => 'Too many requests. Try again in a minute.',
+        'forbidden' => "You can't do this.",
+        'ceo_protected' => "Only a CEO can change a CEO's account.",
+        'email_taken' => 'This email is already used by another account.',
+        'last_ceo' => 'The company must keep at least one active CEO.',
+        'google_taken' => 'This Google account is already linked to another person.',
+        'not_linked' => 'This Google account is not linked to a site account.',
+        'stale_chart' => 'Someone else changed the chart. Reload.',
+        'chart_unreadable' => "The chart can't be read.",
+        'box_missing' => 'This box is no longer in the chart. Reload.',
+        'idempotency_conflict' => 'This request key was already used for another account.',
+        'too_large' => 'The request is too large.',
+        'unavailable' => 'The site could not answer. Try again.',
+    ];
+
+    public const STATUS = [
+        'not_found' => 404, 'unauthorized' => 401, 'invalid_credentials' => 401, 'not_linked' => 401, 'too_many_attempts' => 429,
+        'slow_down' => 429, 'forbidden' => 403, 'ceo_protected' => 403, 'company_inactive' => 403, 'ip_not_allowed' => 403,
+        'email_taken' => 422, 'invalid' => 422, 'last_ceo' => 422, 'chart_refused' => 422, 'chart_unreadable' => 422,
+        'idempotency_conflict' => 422, 'google_taken' => 409, 'stale_chart' => 409, 'box_missing' => 404, 'too_large' => 413,
+        'unavailable' => 503,
+    ];
+
+    /** @param array<string, mixed> $extra */
+    public function __construct(public readonly string $errorCode, ?string $text = null, public readonly array $extra = [])
+    {
+        parent::__construct($text ?? (self::MESSAGES[$errorCode] ?? 'Not allowed.'));
+    }
+
+    public static function invalid(string $message): self
+    {
+        return new self('invalid', $message);
+    }
+
+    public function status(): int
+    {
+        return self::STATUS[$this->errorCode] ?? 422;
+    }
+
+    public function render(): JsonResponse
+    {
+        return IdentityResponse::json(['error' => $this->errorCode, 'message' => $this->getMessage()] + $this->extra, $this->status());
+    }
+
+    public function report(): bool
+    {
+        return true; // handled: nothing goes to the log
+    }
+}

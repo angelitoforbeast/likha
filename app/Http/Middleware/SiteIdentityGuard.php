@@ -1,0 +1,146 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Services\SiteIdentity\IdentityResponse;
+use App\Services\SiteIdentity\IdentitySigning;
+use App\Services\SiteIdentity\IdentitySwitch;
+use App\Services\SiteRead\SiteReadSigning;
+use App\Support\Company;
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
+
+/**
+ * Spec 379: every check of a signed identity call, before the controller runs. The read API's guard (SiteReadGuard) with
+ * these differences:
+ * - its own key (IdentitySigning), so read and identity signatures never cross;
+ * - bodies are allowed (JSON, at most MAX_BODY bytes) and signed by sha256 of their exact bytes; a GET has none;
+ * - the actor is a site user id, 0 for the sign-in calls;
+ * - the host never chooses the company: every active company's secrets are tried, and exactly one must match. With an
+ *   actor (not 0) the matching company must be the actor's own company, or the answer is the same 401 as a bad signature.
+ *
+ * Off (`site_identity.enabled` unset): 404 for every route, before anything else is read. Every 401 is the same answer.
+ * Nothing is written before the signature passes except the per-address rate-limit counter. The body is never logged.
+ */
+class SiteIdentityGuard
+{
+    public const IP_PER_MINUTE = 300;
+    public const ACTOR_PER_MINUTE = 120;
+    public const SKEW = 60;
+    public const NONCE_SECONDS = 180;
+    public const MAX_BODY = 262144;
+    public const HEADERS = ['x-site-read-version', 'x-site-read-timestamp', 'x-site-read-nonce', 'x-site-read-actor', 'x-site-read-signature'];
+
+    public function handle(Request $request, Closure $next): Response
+    {
+        $started = hrtime(true);
+        $route = (string) $request->route()?->getName();
+        try {
+            if (!IdentitySwitch::enabled()) return IdentityResponse::error('not_found');
+
+            // REMOTE_ADDR: the bot's server (the app trusts every proxy, so X-Forwarded-For is the caller's choice).
+            $ipHits = RateLimiter::increment('site-identity:ip:' . sha1((string) $request->server('REMOTE_ADDR')), 60);
+            if ($ipHits > self::IP_PER_MINUTE) return $this->refuse('slow_down', $route);
+
+            if ($request->headers->has('transfer-encoding')) return $this->refuse('unauthorized', $route);
+            $length = $request->headers->get('content-length');
+            if ($length !== null && (!ctype_digit($length) || (int) $length > self::MAX_BODY)) return $this->refuse('too_large', $route);
+            $body = (string) $request->getContent();
+            if (strlen($body) > self::MAX_BODY) return $this->refuse('too_large', $route);
+            if ($request->getRealMethod() === 'GET' && $body !== '') return $this->refuse('unauthorized', $route);
+
+            $signed = $this->signed($request, $body);
+            if ($signed === null) return $this->refuse('unauthorized', $route);
+            [$gateway, $actor, $nonce, $signer] = $signed;
+            // Signer binding: one company's secret never acts as another company's person.
+            if ($actor !== '0' && $signer !== null && Company::ofUser((int) $actor) !== $signer) return $this->refuse('unauthorized', $route);
+
+            if (!Cache::add('site-identity:nonce:v1:' . ($signer ?? Company::default()) . ':' . $gateway . ':' . $nonce, 1, self::NONCE_SECONDS)) {
+                return $this->refuse('unauthorized', $route);
+            }
+
+            if (RateLimiter::increment('site-identity:actor:' . $gateway . ':' . $actor, 60) > self::ACTOR_PER_MINUTE) {
+                return $this->refuse('slow_down', $route);
+            }
+        } catch (Throwable $e) {
+            self::logException('site identity guard failed', $e, $route);
+
+            return IdentityResponse::error('unavailable');
+        }
+
+        $request->attributes->set('site_identity', ['gateway' => $gateway, 'actor' => (int) $actor, 'signer' => $signer, 'body' => $body]);
+        $response = $next($request);
+        Log::info('site identity', ['route' => $route, 'gateway' => $gateway, 'actor' => (int) $actor, 'status' => $response->getStatusCode(),
+            'ms' => (int) round((hrtime(true) - $started) / 1e6)]);
+
+        return $response;
+    }
+
+    /**
+     * Headers, time and signature. Null = refused (401).
+     *
+     * @return array{0: string, 1: string, 2: string, 3: ?string}|null gateway, actor, nonce, signing company (null: one company)
+     */
+    private function signed(Request $request, string $body): ?array
+    {
+        $h = [];
+        foreach (self::HEADERS as $name) {
+            $values = $request->headers->all($name);
+            if (count($values) !== 1 || !is_string($values[0])) return null;
+            $h[$name] = $values[0];
+        }
+        if ($h['x-site-read-version'] !== IdentitySigning::VERSION) return null;
+        $ts = $h['x-site-read-timestamp'];
+        $nonce = $h['x-site-read-nonce'];
+        $actor = $h['x-site-read-actor'];
+        if (!preg_match('/^[0-9]{1,12}$/D', $ts) || !preg_match('/^[0-9a-f]{32}$/D', $nonce) || !preg_match(IdentitySigning::ACTOR, $actor)
+            || !preg_match('/^v1=([0-9a-f]{64})$/D', $h['x-site-read-signature'], $m)) {
+            return null;
+        }
+        if (abs(now()->getTimestamp() - (int) $ts) > self::SKEW) return null;
+
+        // The raw request URI, exactly as sent. Only plain path characters: no escapes the two sides could read apart.
+        $parts = explode('?', $request->getRequestUri(), 2);
+        $path = $parts[0];
+        if (!str_starts_with($path, IdentitySigning::PREFIX) || !preg_match('#^[A-Za-z0-9/_-]+$#D', $path)) return null;
+        $canonical = SiteReadSigning::canonical($parts[1] ?? '');
+        if ($canonical === null) return null;
+
+        $text = IdentitySigning::text($request->getRealMethod(), $path, $canonical[0], $ts, $nonce, $actor, $body);
+        $cos = Company::several() ? Company::active() : [null];
+        $matches = [];
+        // Every linked gateway of every company is tried (no early exit); exactly one must match.
+        foreach ($cos as $co) {
+            $roots = $co === null ? SiteReadGuard::roots() : Company::as($co, fn () => SiteReadGuard::roots());
+            foreach ($roots as $gateway => $root) {
+                if ($root === '') continue;
+                if (hash_equals(IdentitySigning::sign(IdentitySigning::key($root), $text), $m[1])) $matches[] = [$gateway, $co];
+            }
+        }
+        if (count($matches) !== 1) return null;
+
+        return [$matches[0][0], $actor, $nonce, $matches[0][1]];
+    }
+
+    private function refuse(string $code, string $route): Response
+    {
+        try {
+            if (RateLimiter::increment('site-identity:refusal-log', 60) <= 60) Log::warning('site identity refused', ['route' => $route, 'reason' => $code]);
+        } catch (Throwable) {
+        }
+
+        return IdentityResponse::error($code);
+    }
+
+    /** Only the class and the SQL error code: an exception message can carry bindings (an email, a hash). */
+    public static function logException(string $message, Throwable $e, string $route): void
+    {
+        $code = $e instanceof \Illuminate\Database\QueryException ? ($e->errorInfo[1] ?? null) : null;
+        Log::warning($message, ['route' => $route, 'exception' => $e::class, 'sql_code' => is_scalar($code) ? $code : null]);
+    }
+}

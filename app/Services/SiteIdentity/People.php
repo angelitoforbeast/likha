@@ -1,0 +1,334 @@
+<?php
+
+namespace App\Services\SiteIdentity;
+
+use App\Listeners\RefuseRememberedLoginUnlessCeo;
+use App\Models\AppSetting;
+use App\Models\User;
+use App\Support\AccountRoles;
+use App\Support\Company;
+use App\Support\PasswordCopy;
+use App\Support\UserCompanies;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+
+/**
+ * Spec 379: the people of one company, read and changed for the identity API. Every lookup of a person is scoped to the
+ * actor's company with UserCompanies::scope, so a person of another company is "not found" (404) for everyone, the
+ * server's owner too. Every change re-checks the actor's role on the site:
+ * - create: the roles AccountRoles::creatableBy gives the actor;
+ * - change, reset, deactivate: AccountRoles::mayActOn (amendment 379-1: only a CEO acts on a CEO);
+ * - the company keeps at least one active CEO (last_ceo).
+ * A password is written as /owner/users writes it (hash, sealed copy, new remember token, the user's sessions ended)
+ * and never returned.
+ */
+final class People
+{
+    public const PASSWORD_MIN = 6;
+    public const PASSWORD_MAX = 255;
+    public const PER_PAGE = 100;
+    public const INACTIVE = 'Inactive';
+    public const ACTIVE = 'Active';
+    private const KEY = '/^[A-Za-z0-9_-]{8,64}$/D';
+    private const SUBJECT = '/^[A-Za-z0-9._-]{1,255}$/D';
+    private const MEMO_SECONDS = 86400;
+
+    public static function inactive(?string $status): bool
+    {
+        return mb_strtolower(trim((string) $status)) === 'inactive';
+    }
+
+    /**
+     * The users and their first employee profile, by id (a bounded list of ids).
+     *
+     * @param  list<int>  $ids
+     * @return array<int, array{user: object, profile: ?object}>
+     */
+    public static function rowsOf(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) return [];
+        $cols = ['id', 'name', 'email', 'updated_at'];
+        if (Schema::hasColumn('users', 'google_subject')) $cols[] = 'google_subject';
+        $users = DB::table('users')->whereIn('id', $ids)->get($cols);
+        $profiles = [];
+        foreach (DB::table('employee_profiles')->whereIn('user_id', $ids)->orderBy('id')->get(['user_id', 'name', 'role', 'status', 'updated_at']) as $p) {
+            $profiles[(int) $p->user_id] ??= $p;
+        }
+        $out = [];
+        foreach ($users as $u) $out[(int) $u->id] = ['user' => $u, 'profile' => $profiles[(int) $u->id] ?? null];
+
+        return $out;
+    }
+
+    /** A person of company $co, or null (another company's, or none). */
+    public static function find(string $co, mixed $id): ?array
+    {
+        $id = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) return null;
+        $found = UserCompanies::scope(DB::table('users'), 'users.id', $co)->where('users.id', $id)->value('users.id');
+
+        return $found === null ? null : (self::rowsOf([(int) $found])[(int) $found] ?? null);
+    }
+
+    public static function shape(array $row): array
+    {
+        return UserShape::of($row['user'], $row['profile']);
+    }
+
+    /** GET users/{id}: a person of the actor's company. */
+    public static function show(Actor $actor, mixed $id): array
+    {
+        return self::shape(self::find($actor->company, $id) ?? throw new IdentityError('not_found'));
+    }
+
+    /** GET users: the actor's company, by id, PER_PAGE a page. @return array{users: list<array>, next_page: ?int} */
+    public static function page(Actor $actor, mixed $page): array
+    {
+        $page = filter_var($page ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100000]]);
+        if ($page === false) throw IdentityError::invalid('page must be a whole number from 1.');
+        $ids = UserCompanies::scope(DB::table('users'), 'users.id', $actor->company)->orderBy('users.id')
+            ->offset(($page - 1) * self::PER_PAGE)->limit(self::PER_PAGE + 1)->pluck('users.id')->map(fn ($id) => (int) $id)->all();
+        $more = count($ids) > self::PER_PAGE;
+        $ids = array_slice($ids, 0, self::PER_PAGE);
+        $rows = self::rowsOf($ids);
+
+        return ['users' => array_values(array_map(fn (int $id) => self::shape($rows[$id]), array_filter($ids, fn ($id) => isset($rows[$id])))),
+            'next_page' => $more ? $page + 1 : null];
+    }
+
+    /** POST users. */
+    public static function create(Actor $actor, array $body): array
+    {
+        $creatable = AccountRoles::creatableBy($actor->role);
+        if ($creatable === []) throw new IdentityError('forbidden');
+        $key = $body['idempotency_key'] ?? null;
+        if (!is_string($key) || !preg_match(self::KEY, $key)) throw IdentityError::invalid('Send an idempotency_key of 8 to 64 letters, digits, - or _.');
+        $name = self::name($body['name'] ?? null);
+        $email = self::email($body['email'] ?? null);
+        $password = self::passwordOf($body['password'] ?? null);
+        $role = self::role($body['role'] ?? null);
+        if (!in_array($role, $creatable, true)) throw new IdentityError($role === AccountRoles::CEO ? 'ceo_protected' : 'forbidden');
+
+        $memoKey = 'site-identity:create:v1:' . sha1($actor->company . ':' . $actor->id . ':' . $key);
+        $emailKey = sha1(mb_strtolower($email));
+
+        return Cache::lock($memoKey . ':lock', 15)->block(5, function () use ($actor, $memoKey, $emailKey, $name, $email, $password, $role) {
+            $memo = Cache::get($memoKey);
+            if (is_array($memo)) {
+                if (($memo['email'] ?? null) !== $emailKey) throw new IdentityError('idempotency_conflict');
+                $row = self::find($actor->company, $memo['id'] ?? 0);
+                if ($row !== null) return self::shape($row);
+            }
+            if (self::emailTaken($email)) throw new IdentityError('email_taken');
+
+            $co = $actor->company;
+            $id = DB::transaction(function () use ($actor, $co, $name, $email, $password, $role) {
+                // As AccountController: User::booted makes the profile (Active); the role is set on it.
+                $user = User::create(['name' => $name, 'email' => $email, 'password' => Hash::make($password)]);
+                DB::table('employee_profiles')->where('user_id', $user->id)->update(['role' => $role, 'name' => $name, 'updated_at' => now()]);
+                $extra = [];
+                if (Schema::hasColumn('users', 'password_plain')) $extra['password_plain'] = PasswordCopy::seal($password);
+                if (Schema::hasColumn('users', 'created_by')) $extra['created_by'] = $actor->id;
+                if ($extra) DB::table('users')->where('id', $user->id)->update($extra);
+                // The company is always the actor's (spec 368d item 2: no row for the server's company while it is alone).
+                if ($co !== Company::default() || Company::hidesUnowned()) AppSetting::set(Company::USER_PREFIX . $user->id, $co);
+
+                return (int) $user->id;
+            });
+            Company::flush();
+            Cache::put($memoKey, ['id' => $id, 'email' => $emailKey], self::MEMO_SECONDS);
+
+            return self::shape(self::find($co, $id) ?? throw new IdentityError('unavailable'));
+        });
+    }
+
+    /** PATCH users/{id}: any of name, email, role. */
+    public static function update(Actor $actor, mixed $id, array $body): array
+    {
+        $row = self::target($actor, $id);
+        $uid = (int) $row['user']->id;
+        if (!array_key_exists('name', $body) && !array_key_exists('email', $body) && !array_key_exists('role', $body)) {
+            throw IdentityError::invalid('Send name, email or role.');
+        }
+        $current = AccountRoles::canonical($row['profile']?->role);
+        $users = [];
+        $profile = [];
+        if (array_key_exists('name', $body)) $users['name'] = $profile['name'] = self::name($body['name']);
+        if (array_key_exists('email', $body)) {
+            $users['email'] = self::email($body['email']);
+            if (self::emailTaken($users['email'], $uid)) throw new IdentityError('email_taken');
+        }
+        if (array_key_exists('role', $body)) {
+            $role = self::role($body['role']);
+            if ($role !== $current) {
+                if (!in_array($role, AccountRoles::creatableBy($actor->role), true)) {
+                    throw new IdentityError($role === AccountRoles::CEO ? 'ceo_protected' : 'forbidden');
+                }
+                if ($current === AccountRoles::CEO && !self::inactive($row['profile']?->status) && self::otherActiveCeos($actor->company, $uid) === 0) {
+                    throw new IdentityError('last_ceo');
+                }
+            }
+            $profile['role'] = $role;
+        }
+        DB::transaction(function () use ($uid, $users, $profile) {
+            DB::table('users')->where('id', $uid)->update($users + ['updated_at' => now()]);
+            if ($profile) DB::table('employee_profiles')->where('user_id', $uid)->update($profile + ['updated_at' => now()]);
+        });
+
+        return self::shape(self::find($actor->company, $uid));
+    }
+
+    /** POST users/{id}/password. */
+    public static function password(Actor $actor, mixed $id, array $body): void
+    {
+        $row = self::target($actor, $id);
+        $plain = self::passwordOf($body['password'] ?? null);
+        self::setPassword((int) $row['user']->id, $plain);
+    }
+
+    /** The /owner/users reset and the API reset write the same way: hash, sealed copy, new remember token, sessions ended. */
+    public static function setPassword(int $userId, string $plain, ?string $keepSessionId = null): void
+    {
+        $updates = ['password' => Hash::make($plain), 'remember_token' => Str::random(60), 'updated_at' => now()];
+        if (Schema::hasColumn('users', 'password_plain')) $updates['password_plain'] = PasswordCopy::seal($plain);
+        DB::transaction(function () use ($userId, $updates, $keepSessionId) {
+            DB::table('users')->where('id', $userId)->update($updates);
+            RefuseRememberedLoginUnlessCeo::endSessionsOf($userId, $keepSessionId);
+        });
+    }
+
+    /** POST users/{id}/deactivate and …/reactivate. */
+    public static function setActive(Actor $actor, mixed $id, bool $on): array
+    {
+        $row = self::target($actor, $id);
+        $uid = (int) $row['user']->id;
+        $isInactive = self::inactive($row['profile']?->status);
+        if ($on === !$isInactive) return self::shape($row);
+        if (!$on && AccountRoles::canonical($row['profile']?->role) === AccountRoles::CEO && self::otherActiveCeos($actor->company, $uid) === 0) {
+            throw new IdentityError('last_ceo');
+        }
+        DB::transaction(function () use ($uid, $on) {
+            DB::table('employee_profiles')->where('user_id', $uid)->update(['status' => $on ? self::ACTIVE : self::INACTIVE, 'updated_at' => now()]);
+            $users = ['updated_at' => now()];
+            if (!$on) $users['remember_token'] = Str::random(60);
+            DB::table('users')->where('id', $uid)->update($users);
+            if (!$on) RefuseRememberedLoginUnlessCeo::endSessionsOf($uid);
+        });
+
+        return self::shape(self::find($actor->company, $uid));
+    }
+
+    /** POST users/{id}/google: the person links their own Gmail (E.1). */
+    public static function linkGoogle(Actor $actor, mixed $id, array $body): array
+    {
+        $row = self::find($actor->company, $id) ?? throw new IdentityError('not_found');
+        $uid = (int) $row['user']->id;
+        if ($actor->id !== $uid) throw new IdentityError('forbidden');
+        $subject = $body['google_subject'] ?? null;
+        if (!is_string($subject) || !preg_match(self::SUBJECT, $subject)) throw IdentityError::invalid('Send the google_subject of the Google account.');
+        if (array_key_exists('google_email', $body) && $body['google_email'] !== null) self::email($body['google_email']);
+        if (DB::table('users')->where('google_subject', $subject)->where('id', '<>', $uid)->exists()) throw new IdentityError('google_taken');
+        try {
+            DB::table('users')->where('id', $uid)->update(['google_subject' => $subject, 'updated_at' => now()]);
+        } catch (QueryException) {
+            throw new IdentityError('google_taken'); // the unique index: another link won the race
+        }
+
+        return self::shape(self::find($actor->company, $uid));
+    }
+
+    /** DELETE users/{id}/google: by the person, or their company's CEO or Admin (an Admin never a CEO's). */
+    public static function unlinkGoogle(Actor $actor, mixed $id): array
+    {
+        $row = self::find($actor->company, $id) ?? throw new IdentityError('not_found');
+        $uid = (int) $row['user']->id;
+        if ($actor->id !== $uid) {
+            if (!AccountRoles::managesChart($actor->role)) throw new IdentityError('forbidden');
+            $deny = AccountRoles::mayActOn($actor->role, $row['profile']?->role);
+            if ($deny !== null) throw new IdentityError($deny);
+        }
+        DB::table('users')->where('id', $uid)->update(['google_subject' => null, 'updated_at' => now()]);
+
+        return self::shape(self::find($actor->company, $uid));
+    }
+
+    /** The user linked to a Google subject, or null. */
+    public static function ofGoogle(string $subject): ?object
+    {
+        return DB::table('users')->where('google_subject', $subject)->first(['id', 'password']);
+    }
+
+    // ---- checks ----
+
+    /** A person the actor may change: of the actor's company (else 404), and allowed by mayActOn (else 403). */
+    private static function target(Actor $actor, mixed $id): array
+    {
+        if (!in_array(AccountRoles::canonical($actor->role), [AccountRoles::CEO, AccountRoles::ADMIN, AccountRoles::MARKETING_OIC], true)) {
+            throw new IdentityError('forbidden');
+        }
+        $row = self::find($actor->company, $id) ?? throw new IdentityError('not_found');
+        $deny = AccountRoles::mayActOn($actor->role, $row['profile']?->role);
+        if ($deny !== null) throw new IdentityError($deny);
+
+        return $row;
+    }
+
+    /** The active CEOs of $co other than $exceptId. */
+    public static function otherActiveCeos(string $co, int $exceptId): int
+    {
+        return UserCompanies::scope(DB::table('users')->join('employee_profiles as ep', 'ep.user_id', '=', 'users.id'), 'users.id', $co)
+            ->whereRaw("LOWER(TRIM(ep.role)) = 'ceo'")
+            ->where(fn ($w) => $w->whereNull('ep.status')->orWhereRaw("LOWER(TRIM(ep.status)) <> 'inactive'"))
+            ->where('users.id', '<>', $exceptId)
+            ->distinct()->count('users.id');
+    }
+
+    /** Any account, of any company, with this email in any case. */
+    public static function emailTaken(string $email, int $exceptId = 0): bool
+    {
+        return DB::table('users')->whereRaw('LOWER(email) = ?', [mb_strtolower($email)])->where('id', '<>', $exceptId)->exists();
+    }
+
+    private static function name(mixed $v): string
+    {
+        $v = is_string($v) ? trim($v) : '';
+        if ($v === '' || mb_strlen($v) > 255 || !mb_check_encoding($v, 'UTF-8') || preg_match('/[\x{0000}-\x{001F}\x{007F}-\x{009F}]/u', $v)) {
+            throw IdentityError::invalid('Write a name of 1 to 255 characters, with no line breaks.');
+        }
+
+        return $v;
+    }
+
+    private static function email(mixed $v): string
+    {
+        $v = is_string($v) ? trim($v) : '';
+        if ($v === '' || strlen($v) > 255 || Validator::make(['e' => $v], ['e' => 'email:rfc'])->fails()) {
+            throw IdentityError::invalid('Write a valid email address.');
+        }
+
+        return $v;
+    }
+
+    private static function passwordOf(mixed $v): string
+    {
+        if (!is_string($v) || mb_strlen($v) < self::PASSWORD_MIN || mb_strlen($v) > self::PASSWORD_MAX) {
+            throw IdentityError::invalid('Write a password of ' . self::PASSWORD_MIN . ' to ' . self::PASSWORD_MAX . ' characters.');
+        }
+
+        return $v;
+    }
+
+    private static function role(mixed $v): string
+    {
+        $role = is_string($v) ? AccountRoles::canonical($v) : null;
+        if ($role === null) throw IdentityError::invalid('Choose one of the roles in the list.');
+
+        return $role;
+    }
+}

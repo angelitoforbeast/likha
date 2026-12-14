@@ -215,7 +215,7 @@ class SiteReadGuard
     }
 
     /** @return array<string, string> gateway => site secret of the current company ('' = not linked) */
-    private static function roots(): array
+    public static function roots(): array
     {
         $out = [];
         foreach (Gateways::ALL as $gateway) $out[$gateway] = ForbeastSite::secret($gateway);

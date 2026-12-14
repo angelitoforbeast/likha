@@ -62,3 +62,27 @@ Route::post('/owner/analyst-rts', [\App\Http\Controllers\AnalystRtsController::c
 Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
 });
+
+// Spec 379: the identity API for the bot (accounts, roles, org chart; contract shared with Forbeast spec 090). Its own
+// signing (SiteIdentityGuard, key forbeast-site-identity-v1); off (404) unless app_settings site_identity.enabled = 1.
+Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIdentityGuard::class)
+    ->controller(\App\Http\Controllers\SiteIdentity\SiteIdentityController::class)->name('site-identity.')->group(function () {
+        Route::post('/sign-in', 'signIn')->name('sign-in');
+        Route::post('/sign-in-google', 'signInGoogle')->name('sign-in-google');
+        Route::get('/roles', 'roles')->name('roles');
+        Route::get('/users', 'users')->name('users');
+        Route::post('/users', 'createUser')->name('users.create');
+        Route::get('/users/{id}', 'showUser')->name('users.show');
+        Route::patch('/users/{id}', 'updateUser')->name('users.update');
+        Route::post('/users/{id}/password', 'password')->name('users.password');
+        Route::post('/users/{id}/deactivate', 'deactivate')->name('users.deactivate');
+        Route::post('/users/{id}/reactivate', 'reactivate')->name('users.reactivate');
+        Route::post('/users/{id}/google', 'linkGoogle')->name('users.google');
+        Route::delete('/users/{id}/google', 'unlinkGoogle')->name('users.google.destroy');
+        Route::get('/chart', 'chart')->name('chart');
+        Route::put('/chart', 'importChart')->name('chart.import');
+        Route::post('/chart/boxes', 'addBox')->name('chart.boxes');
+        Route::patch('/chart/boxes/{box}', 'patchBox')->name('chart.boxes.update');
+        Route::delete('/chart/boxes/{box}', 'removeBox')->name('chart.boxes.destroy');
+        Route::post('/chart/moves', 'move')->name('chart.moves');
+    });
