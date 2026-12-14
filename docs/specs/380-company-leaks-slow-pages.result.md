@@ -259,6 +259,37 @@ Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature
   spec. Follow-up; the company scope adds one or two PK probes per row (see "`/jnt/item-types/grouped`").
 - **The item-summary `macro_output` aggregate** (5.6–7.8 s) goes to the follow-up (reviewer's answer 5).
 
+## Follow-up notes (from the review)
+
+For the follow-up spec; nothing here changes this branch.
+
+- **`Company::scopeHost` and `JntRows::owns` disagree on `''`.** `owns()` trims and lower-cases the stored value and
+  gives `''` (and spaces only) to the server's default company. `scopeHost()` compares the column as stored: the
+  default company reads `col = co OR col IS NULL`, another company `col = co`, so a row with `host_scope = ''` is no
+  company's once two companies are active (with one company there is no clause and it shows). The SQL side already
+  ignores case and trailing spaces (`utf8mb4_unicode_ci`, PAD SPACE); `''` is the real gap. A follow-up would count
+  `''` rows per company table (id-bounded) and then either make writes store NULL or add `OR col = ''` to the default
+  company's branch, keeping `scopeHost` and `owns` the same rule.
+- **Orders with no `macro_output_pages` row use the old page-name rule.** `OrderPages::scope` gives an order with a row
+  to its row's company and an order with no row to `Company::scope` on its `PAGE`. So an order made before 368c-5 on a
+  page name that later passed to the other company, without a move, would follow the page's current owner. Low risk:
+  - every order saved since 368c-5 gets its row in the same transaction (`OrderPages::record()`);
+  - every order a company move copies gets its row with the moved company (`CompanyMove\Copier::orderRows`,
+    `OrderRows`), and before a page name changes hands the target's own orders under it are pinned with a row naming
+    the target's company (`AssignedPages::pin`); `company:tag-own` writes rows for a server's own orders;
+  - the orders older than 368c-5 were all made while each server had one company, so the page-name rule and the
+    server's company agree for them unless a page name was reassigned by hand since.
+
+  A follow-up could backfill rows (NULL = the server's company) for the old orders on the page names both companies
+  keep, so no read depends on the page-name fallback.
+- **The route test's predicate check reads the SQL text only.** It passes a statement when `host_scope`, a
+  `macro_output_pages` subquery or a page predicate appears anywhere in it; it does not check that the predicate
+  applies to the company table read, nor its bindings. A3 is the example: `where PAGE = ?` counts as a page predicate,
+  so the shared order channel is tested in `OrderChannelGateTest`; and the old `unmapped()` passed because
+  `itm.host_scope` is in its text. Since the review the route test also checks each GET page for the other company's
+  names, which catches the second case. A statement-level check (which table each predicate is on, as the scan rework
+  designed) belongs to the follow-up with S-380.9.
+
 ## Merge danger
 
 **Release order: the index first, then the code.** Without the index the new page list statement reads the table
