@@ -144,6 +144,9 @@ Mine:
 - B.4 is new (ruling 3). K1 to K8 are the contract cases of "Done when".
 - Amendment 379-1 removed the CEO's password list from `/owner/users`. Spec 369's B-cases ("the CEO sees a password …")
   now read "never shown", and the existing tests were changed to match (below).
+- C.9 in the spec is stale and the spec is left as written: it says a reset sets "the hash and the sealed copy
+  (`PasswordCopy`)". Since amendment 379-2 a reset sets the hash only and clears an old copy, and `PasswordCopy` is gone;
+  the test is `PeopleTest::test_C_9_a_reset_sets_the_hash_only_ends_sessions_and_never_returns_the_password`.
 
 ## Tests
 
@@ -351,9 +354,18 @@ Optional config (defaults shown): `SITE_IDENTITY_UNSIGNED_PER_MINUTE=300` (refus
 - Fast: `php artisan site-identity:switch off`. Every identity route answers 404 again, `/org-chart` is 404 and its link
   hidden, Admin is offered nowhere and an Admin account opens none of the CEO-and-Admin pages, and `/login` stops
   refusing deactivated people. The chart rows, the Admin role and `google_subject` stay and harm nothing.
-- Full: revert the branch's commits and `php artisan migrate:rollback --step=1` (the 379 migration). Its `down()` drops
-  `google_subject` and the Admin role, nav rows and Org Chart link. Move any Admin to another role first: the
-  Admin nav rows go with the role.
+- Full: spec 379 has two migrations. Roll them back **before** reverting the code (the code is what holds their
+  `down()`), newest first, by path, so a later migration of another spec is never rolled back by mistake:
+  1. Move any Admin to another role first: the Admin nav rows go with the role.
+  2. `php artisan migrate:rollback --path=database/migrations/2026_12_15_379200_clear_password_copies.php`. Its `down()`
+     restores nothing: the cleared password copies are gone for good (see "Amendment 379-2").
+  3. `php artisan migrate:rollback --path=database/migrations/2026_12_15_379100_site_identity_google_subject_and_admin_role.php`.
+     Its `down()` drops `google_subject` and the Admin role, its nav rows and the Org Chart link.
+  4. Then revert the branch's commits and deploy.
+
+  `php artisan migrate:rollback --step=2` does the same only while these two are the last migrations run on that
+  server; after any later release, use the paths. The `platform.owner_user_id`, `site_identity.enabled` and chart rows in
+  app_settings stay and are read by nothing after the revert.
 - The `/owner/users` change (no password shown) is the owner's decision (amendment 379-1). It goes live with the
   deploy, not with the switch.
 
@@ -379,7 +391,7 @@ Optional config (defaults shown): `SITE_IDENTITY_UNSIGNED_PER_MINUTE=300` (refus
   - `CompanyNoOwner::isOwner` is unchanged and still decides the other owner screens (no-company rows, nav settings,
     allowed IPs, chat access, page settings); only the three account paths use the new `isPlatformOwner`.
   - The read API is otherwise untouched (`SiteReadAccessTest` passes).
-- **Revert**: `git revert` the 379 commits in reverse order, then the migration rollback above. No data is rewritten by the migration.
+- **Revert**: the two migration rollbacks above first, then `git revert` the 379 commits in reverse order. The 379100 migration rewrites no data; 379200 clears the password copies, which no rollback brings back.
 - **Merge**: touches `routes/api.php`, `routes/web.php`, `OwnerUsersController`, `owner/users.blade.php` and
   `LoginController`. A branch that also changes `/owner/users` or the SQL pin fixtures will conflict on those fixtures:
   re-record them with their switches.
