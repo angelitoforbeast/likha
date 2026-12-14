@@ -166,6 +166,7 @@ return [
     'app/Jobs/CreateJntOrder.php::normalizeMacroRow' => 'no read: normalizes the given order row',
     'app/Jobs/EncodeOrder.php::failed' => 'by row: the encode by id',
     'app/Jobs/EncodeOrder.php::handle' => 'by row: the encode by id',
+    'app/Jobs/ExportJntStatusToGsheet.php::handle' => 'no read of its own: the rows come from rowsQuery() (host_scope and the company\'s sender mappings, spec 381 L12); "item_name" is a row property',
     'app/Jobs/FetchJntLabel.php::handle' => 'by row: the shipment by id and its mailno',
     'app/Jobs/GatewayAfterSend.php::__construct' => 'no read: chatbot_connection is the queue connection name',
     'app/Jobs/HandleComment.php::__construct' => 'no read: chatbot_connection is the queue connection name',
