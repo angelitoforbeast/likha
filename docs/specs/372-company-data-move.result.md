@@ -1211,3 +1211,11 @@ table: its zero dates still move as they are. Then start the workers as in 372p.
 change is resumed by rerunning its command: nothing of the failed batch was written.
 
 Tests: `php artisan test tests/Feature/CompanyMove` 133 passed (130 + 2 `ZeroDatesTest` + 1 `MysqlSessionTest`).
+
+#### Review fixes (372q, the reviewer's verdict: release)
+
+- **Null PDO:** `prepareSource` and `prepareTarget` return when the connection has no PDO (after `disconnect()`, before the reconnect, which the wrapped reconnector sets up). Before, `WeakMap[null]` threw a TypeError. Test: `MysqlSessionTest::test_372q_a_disconnected_connection_without_a_pdo_is_left_for_its_reconnect`.
+- **Write session:** the target's `@@SESSION.sql_mode` is read on the write PDO (`selectOne(…, [], false)`), the session the SET changes.
+- **`--zero-dates` scope:** by default every moved table (`Phases::all()`), setup and recent tables too, not only the history tables.
+- **`--zero-dates` cost:** a table whose `information_schema` row estimate is above 2M is not scanned: its columns are listed as "not counted (large: about N rows)". The 15 s cap per count stays.
+- Tests: `ZeroDatesTest` covers a setup table (`users.email_verified_at`) and the large skip. `tests/Feature/CompanyMove` 134 passed.

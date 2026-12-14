@@ -20,9 +20,12 @@ class ZeroDates
     /** Set by tests: fn (Connection $db, string $table, string $column): int, in place of the count query. */
     public static ?\Closure $counter = null;
 
+    /** 372q review: a table whose row estimate (information_schema) is above this is not scanned: "not counted (large)". */
+    public static int $large = 2000000;
+
     /**
      * @param array<int, string> $tables
-     * @return array<int, array{table: string, column: string, zero: ?int, skipped: bool}> one entry per date column
+     * @return array<int, array{table: string, column: string, zero: ?int, skipped: false|'large'|'cap', rows?: int}> one entry per date column
      */
     public static function count(Context $ctx, array $tables): array
     {
@@ -30,13 +33,20 @@ class ZeroDates
         $out = [];
         foreach ($tables as $table) {
             if (!$src->getSchemaBuilder()->hasTable($table)) continue;
-            foreach (self::columns($src, $table) as $col) {
+            $columns = self::columns($src, $table);
+            if ($columns === []) continue;
+            $rows = self::estimate($src, $table);
+            foreach ($columns as $col) {
+                if ($rows > self::$large) {
+                    $out[] = ['table' => $table, 'column' => $col, 'zero' => null, 'skipped' => 'large', 'rows' => $rows];
+                    continue;
+                }
                 try {
                     $n = self::$counter ? (self::$counter)($src, $table, $col) : self::countColumn($src, $table, $col);
                     $out[] = ['table' => $table, 'column' => $col, 'zero' => $n, 'skipped' => false];
                 } catch (\Throwable $e) {
                     if (!Windows::isTimeout($e)) throw $e;
-                    $out[] = ['table' => $table, 'column' => $col, 'zero' => null, 'skipped' => true];
+                    $out[] = ['table' => $table, 'column' => $col, 'zero' => null, 'skipped' => 'cap'];
                 }
             }
         }
@@ -50,6 +60,16 @@ class ZeroDates
         return collect($db->getSchemaBuilder()->getColumns($table))
             ->filter(fn ($c) => in_array(strtolower((string) ($c['type_name'] ?? '')), self::TYPES, true))
             ->pluck('name')->values()->all();
+    }
+
+    /** The table's row estimate: MySQL information_schema TABLE_ROWS (no scan); other drivers (tests) count. */
+    private static function estimate(Connection $db, string $table): int
+    {
+        if (in_array($db->getDriverName(), ['mysql', 'mariadb'], true)) {
+            return (int) ($db->selectOne('SELECT TABLE_ROWS AS v FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [$table])->v ?? 0);
+        }
+
+        return (int) $db->table($table)->count();
     }
 
     private static function countColumn(Connection $db, string $table, string $col): int
@@ -82,7 +102,8 @@ class ZeroDates
             }
         }
         foreach ($counts as $c) {
-            if ($c['skipped']) $lines[] = sprintf('%s.%s: not counted (the count ran past the source read cap, company_move.source_read_ms)', $c['table'], $c['column']);
+            if ($c['skipped'] === 'cap') $lines[] = sprintf('%s.%s: not counted (the count ran past the source read cap, company_move.source_read_ms)', $c['table'], $c['column']);
+            if ($c['skipped'] === 'large') $lines[] = sprintf('%s.%s: not counted (large: about %d rows)', $c['table'], $c['column'], $c['rows']);
         }
         $skipped = count(array_filter($counts, fn ($c) => $c['skipped']));
         $lines[] = sprintf('Zero dates: %d in %d column(s); %d date column(s) checked, %d not counted.', $total, $cols, count($counts) - $skipped, $skipped);

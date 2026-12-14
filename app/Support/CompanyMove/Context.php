@@ -85,6 +85,8 @@ class Context
     public static function prepareSource(Connection $db): void
     {
         $pdo = $db->getPdo();
+        // after disconnect() there is no PDO until the reconnect, which the wrapped reconnector sets up (372q review)
+        if (!$pdo instanceof \PDO) return;
         self::$prepared ??= new \WeakMap();
         if (isset(self::$prepared[$pdo])) return;
         self::$prepared[$pdo] = true;
@@ -356,10 +358,12 @@ class Context
     public static function prepareTarget(Connection $db): void
     {
         $pdo = $db->getPdo();
+        // after disconnect() there is no PDO until the reconnect, which the wrapped reconnector sets up (372q review)
+        if (!$pdo instanceof \PDO) return;
         self::$targetPrepared ??= new \WeakMap();
         if (isset(self::$targetPrepared[$pdo])) return;
         self::$targetPrepared[$pdo] = true; // first: the two statements below pass through beforeExecuting too
-        $mode = (string) ($db->selectOne('SELECT @@SESSION.sql_mode AS m')->m ?? '');
+        $mode = (string) ($db->selectOne('SELECT @@SESSION.sql_mode AS m', [], false)->m ?? '');
         $all = array_values(array_filter(array_map('trim', explode(',', $mode)), fn ($m) => $m !== ''));
         $keep = array_values(array_filter($all, fn ($m) => !in_array(strtoupper($m), self::ZERO_DATE_MODES, true)));
         if ($keep !== $all) $db->statement('SET SESSION sql_mode = ?', [implode(',', $keep)]);

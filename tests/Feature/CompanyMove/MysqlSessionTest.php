@@ -203,6 +203,14 @@ class MysqlSessionTest extends TestCase
         $ctx->target();
         $this->assertSame(['SELECT @@SESSION.sql_mode AS m'], $db->log);
     }
+    public function test_372q_a_disconnected_connection_without_a_pdo_is_left_for_its_reconnect(): void
+    {
+        $db = $this->fake();
+        $db->setPdo(null);
+        Context::prepareSource($db);
+        Context::prepareTarget($db);
+        $this->assertSame([], $db->log);
+    }
     public function test_13_the_retry_after_a_lost_connection_gets_the_settings_too(): void
     {
         $db = $this->fake();

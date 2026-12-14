@@ -38,7 +38,7 @@ class CompanyMove extends Command
         {--skip-undecryptable : Copy values an older source key encrypted unchanged (counted per table and column) instead of refusing}
         {--hold-encrypted : Rehearsal on a copy only (with --target-is-copy): without the source key, write encrypted values as NULL (counted) instead of refusing}
         {--stop : Ask a running copy to stop after its current batch}
-        {--zero-dates : Read only: count the zero dates per date column of the source (history tables, or --table); each count capped at the source read cap}
+        {--zero-dates : Read only: count the zero dates per date column of the source (every moved table, or --table); tables above 2M rows and counts past the source read cap are not counted}
         {--freeze-mark : Record now as the time the source company site was frozen (maintenance, scheduler, queues and workers stopped)}
         {--target-is-copy : The target is a copy, not the live database}
         {--confirm-live= : The token from --plan, to write to the live target}';
@@ -82,7 +82,7 @@ class CompanyMove extends Command
         if ($this->option('plan')) return $this->plan($ctx);
         if ($this->option('zero-dates')) {
             // 372q: read only, the source only (no lock, no guard): what the history phase will copy as zero dates
-            $tables = $only !== [] ? $only : $this->phaseTables('history', []);
+            $tables = $only !== [] ? $only : Phases::all();
             foreach (\App\Support\CompanyMove\ZeroDates::lines(\App\Support\CompanyMove\ZeroDates::count($ctx, $tables)) as $l) $this->line($l);
 
             return self::SUCCESS;

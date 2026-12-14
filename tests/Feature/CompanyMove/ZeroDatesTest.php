@@ -16,7 +16,7 @@ class ZeroDatesTest extends MoveTestCase
 
     private function data(): void
     {
-        $this->user($this->src(), 1, 'owner@likha.test');
+        $this->user($this->src(), 1, 'owner@likha.test', ['email_verified_at' => self::ZERO]);
         $this->page($this->src(), 'Likha Shop', 'botcake', 'page_id', '111');
         // a history host table (the rehearsal's failure: 493 of 5,231 rows with a zero updated_at)
         $this->src()->table('ad_campaign_creatives')->insert([
@@ -90,8 +90,19 @@ class ZeroDatesTest extends MoveTestCase
         $this->assertStringContainsString('ad_campaign_creatives.created_at: 1 zero date(s) (copied as they are)', $out);
         $this->assertStringContainsString('ad_campaign_creatives.updated_at: 2 zero date(s) (copied as they are)', $out);
         $this->assertStringContainsString('macro_output.updated_at: 1 zero date(s)', $out); // history covers the recent tables below their recent start
+        $this->assertStringContainsString('users.email_verified_at: 1 zero date(s)', $out); // every moved table, setup ones too
         $this->assertSame($before, $this->tgt()->table('app_settings')->count(), 'writes nothing');
 
+        // a table above the row estimate limit is not scanned
+        ZeroDates::$large = 2;
+        try {
+            [$code, $out] = $this->run_(['--zero-dates' => true, '--table' => ['ad_campaign_creatives', 'users']]);
+        } finally {
+            ZeroDates::$large = 2000000;
+        }
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString('ad_campaign_creatives.updated_at: not counted (large: about 3 rows)', $out);
+        $this->assertStringContainsString('users.email_verified_at: 1 zero date(s)', $out);
         // a count that runs past the source read cap (3024) is skipped and said
         ZeroDates::$counter = function ($db, string $table, string $col) {
             if ($table === 'ad_campaign_creatives' && $col === 'updated_at') {
