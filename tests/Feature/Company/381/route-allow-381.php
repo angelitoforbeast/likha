@@ -72,7 +72,7 @@ return [
         '/^select "PAGE", "SENDER_NAME" from "page_sender_mappings" \[\]$/'
             => 'by design: owner/no-company, the platform owner\'s screen only (L34)',
         '/"u"\."password_plain"/'
-            => 'owner/users: left to spec 379, which binds it per company (check after 379 is merged)',
+            => 'owner/users password_plain: spec 379 removes every stored copy (migration clears them); until it is released the default-company CEOs see them',
         '/^select "pc"\."pancake_page_id", COUNT\(\*\) as conversations_count from "pancake_conversations" as "pc" left join "pancake_id" as "pi" on "pi"\."pancake_page_id" = "pc"\."pancake_page_id" where "pi"\."pancake_page_id" is null/'
             => 'by design: the unmapped Pancake page ids (no pancake_id row, so no page and no company) belong to the default company, as Company::scope keeps rows with no page; listed only for it (proof: L28PancakeTest)',
         '/^\s?CREATE TEMPORARY TABLE _jnt_agg AS SELECT/'
