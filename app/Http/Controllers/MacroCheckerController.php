@@ -402,7 +402,11 @@ class MacroCheckerController extends Controller
     {
         if (!$this->isCeo()) abort(403);
 
-        \App\Support\AiCheckerAccess::setAllowedUserIds((array) $request->input('user_ids', []));
+        // Spec 381 L23 (review): the key holds every company's ids and the page lists only this company's people, so the
+        // save replaces only this company's ids; the other companies' allowed ids stay. A new id of another company: 422.
+        $stored = \App\Support\AiCheckerAccess::allowedUserIds();
+        $picked = \App\Support\UserCompanies::pickedOrRefuse(array_map('intval', array_values(array_filter((array) $request->input('user_ids', [])))), $stored, Auth::user(), 'user_ids');
+        \App\Support\AiCheckerAccess::setAllowedUserIds(array_values(array_unique([...$picked, ...\App\Support\UserCompanies::othersOf($stored, Auth::user())])));
 
         return redirect()
             ->route('macro_checker.access')

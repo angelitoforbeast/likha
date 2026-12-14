@@ -83,6 +83,29 @@ final class UserCompanies
         return $own;
     }
 
+    /**
+     * Spec 381 (review): the ids picked for a record that already holds $existing. An id already on the record is never
+     * refused (it may be another company's from before spec 381); a new id of another company is (422 on $field).
+     */
+    public static function pickedOrRefuse(array $picked, array $existing, mixed $viewer, string $field): array
+    {
+        $existing = array_map('intval', $existing);
+        self::ownIdsOrRefuse(array_values(array_filter($picked, fn ($id) => !in_array((int) $id, $existing, true))), $viewer, $field);
+
+        return $picked;
+    }
+
+    /**
+     * Spec 381 (review): the ids of $existing that are not users of $viewer's company. A list the viewer replaces keeps
+     * them: the viewer's screen does not show them, so the viewer can neither keep nor drop them. One company: none.
+     */
+    public static function othersOf(array $existing, mixed $viewer): array
+    {
+        $existing = array_values(array_unique(array_map('intval', $existing)));
+
+        return array_values(array_diff($existing, self::ownIds($existing, $viewer)));
+    }
+
     /** @return array<int, string> user id => company, of the users with a company row (Company::ofUser decides) */
     private static function tagged(): array
     {
