@@ -139,7 +139,8 @@ class BarcodeGeneratorController extends Controller
     {
         $this->checkAccess();
         return view('macro.barcodes.logs', [
-            'logs' => BarcodePrintLog::orderByDesc('id')->limit(500)->get(),
+            // Spec 381 L31: the prints of the viewer's company's people (a log row is its user's company; one company: all).
+            'logs' => \App\Support\ViewerRows::scope(BarcodePrintLog::query(), ['user_id'], Auth::user())->orderByDesc('id')->limit(500)->get(),
         ]);
     }
 }
