@@ -31,7 +31,7 @@ class OwnerPasswordChangeTest extends AuthTestCase
             ->postJson(route('owner.users.password', $target->id), ['password' => self::NEW_PASSWORD]);
 
         $response->assertOk();
-        $response->assertExactJson(['ok' => true, 'id' => $target->id, 'password' => self::NEW_PASSWORD]);
+        $response->assertExactJson(['ok' => true, 'id' => $target->id]); // amendment 379-1: the password is not echoed
         $this->assertTrue(Hash::check(self::NEW_PASSWORD, $target->fresh()->password));
     }
 

@@ -34,7 +34,7 @@ class PasswordCopyTest extends AccountsTestCase
         $this->actingAs($ceo)
             ->postJson(route('owner.users.password', $staff->id), ['password' => 'ceo-set-pass-2'])
             ->assertOk()
-            ->assertExactJson(['ok' => true, 'id' => $staff->id, 'password' => 'ceo-set-pass-2']);
+            ->assertExactJson(['ok' => true, 'id' => $staff->id]); // amendment 379-1: the password is not echoed
 
         $this->assertSealed('ceo-set-pass-2', $this->rawOf('staff@example.test'));
     }
@@ -54,7 +54,8 @@ class PasswordCopyTest extends AccountsTestCase
 
     // S-369.B ------------------------------------------------------------------------------------------------
 
-    public function test_S_369_B1_the_ceo_sees_a_password_set_before_the_migration(): void
+    /** Amendment 379-1: the copy is still sealed, but no page shows it, the CEO included. */
+    public function test_S_369_B1_amended_379_a_copy_set_before_the_migration_is_sealed_and_never_shown(): void
     {
         $ceo = $this->user('CEO');
         (require base_path(self::MIGRATION))->down();
@@ -65,11 +66,12 @@ class PasswordCopyTest extends AccountsTestCase
 
         $tr = $this->rowOf($this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent(), 'old@example.test');
 
-        $this->assertMatchesRegularExpression(
-            '/<span class="pw-cell" data-pw="old-plain-pass" id="pw-' . $old->id . '">old-plain-pass<\/span>/', $tr);
+        $this->assertStringNotContainsString('old-plain-pass', $tr);
+        $this->assertStringContainsString('data-reset="' . $old->id . '"', $tr);
     }
 
-    public function test_S_369_B2_the_ceo_sees_a_password_set_after_the_migration(): void
+    /** Amendment 379-1: passwords set after the migration are not shown either. */
+    public function test_S_369_B2_amended_379_a_password_set_after_the_migration_is_never_shown(): void
     {
         $ceo = $this->user('CEO');
         $staff = $this->user('Marketing', 'Staff', 'staff@example.test');
@@ -79,20 +81,22 @@ class PasswordCopyTest extends AccountsTestCase
         $html = $this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent();
 
         $staffRow = $this->rowOf($html, 'staff@example.test');
-        $this->assertStringContainsString('data-pw="new-pass-&lt;&amp;&gt;&quot;"', $staffRow);
-        $this->assertStringContainsString('>new-pass-&lt;&amp;&gt;&quot;</span>', $staffRow);
-        $this->assertStringContainsString('>nina-pass-1</span>', $this->rowOf($html, 'nina@example.test'));
+        $this->assertStringNotContainsString('new-pass-', $staffRow);
+        $this->assertStringNotContainsString('data-pw', $html);
+        $this->assertStringNotContainsString('nina-pass-1', $html);
         $this->assertStringNotContainsString($this->rawOf('nina@example.test'), $html);
     }
 
-    public function test_S_369_B3_a_user_never_given_a_copy_still_reads_not_set(): void
+    /** Amendment 379-1: every row the CEO may reset has only the reset button. */
+    public function test_S_369_B3_amended_379_a_user_never_given_a_copy_has_only_the_reset(): void
     {
         $ceo = $this->user('CEO');
         $this->user('Marketing', 'Old Staff', 'old@example.test');
 
         $tr = $this->rowOf($this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent(), 'old@example.test');
 
-        $this->assertStringContainsString('— not set via this page —', $tr);
+        $this->assertStringNotContainsString('not set via this page', $tr);
+        $this->assertStringContainsString('Reset password', $tr);
     }
 
     public function test_S_369_B4_a_non_ceo_gets_404_and_no_password(): void
@@ -117,7 +121,8 @@ class PasswordCopyTest extends AccountsTestCase
 
     // S-369.D ------------------------------------------------------------------------------------------------
 
-    public function test_S_369_D1_a_value_encrypted_with_another_key_shows_a_dash_and_the_page_loads(): void
+    /** Amendment 379-1: the page no longer decrypts anything; it loads whatever the stored copies are. */
+    public function test_S_369_D1_amended_379_a_value_encrypted_with_another_key_is_never_read_and_the_page_loads(): void
     {
         $ceo = $this->user('CEO');
         $moved = $this->user('Marketing', 'Moved Staff', 'moved@example.test');
@@ -133,11 +138,10 @@ class PasswordCopyTest extends AccountsTestCase
         $html = $this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent();
 
         $tr = $this->rowOf($html, 'moved@example.test');
-        $this->assertMatchesRegularExpression('/<span class="pw-empty" id="pw-' . $moved->id . '">—<\/span>/', $tr);
-        $this->assertStringNotContainsString('pw-cell', $tr);
+        $this->assertStringContainsString('data-reset="' . $moved->id . '"', $tr);
         $this->assertStringNotContainsString($foreign, $html);
         $this->assertStringNotContainsString('other-server-pass', $html);
-        $this->assertStringContainsString('>readable-pass-6</span>', $this->rowOf($html, 'staff@example.test'));
+        $this->assertStringNotContainsString('readable-pass-6', $html);
         // Nothing about the copy reaches the log (the layout's own unrelated warnings may be there in this test base).
         foreach ($logged as $line) {
             $this->assertDoesNotMatchRegularExpression('/decrypt|MAC|payload|password/i', $line);
@@ -145,7 +149,8 @@ class PasswordCopyTest extends AccountsTestCase
         }
     }
 
-    public function test_S_369_D2_a_damaged_or_old_plain_value_shows_a_dash(): void
+    /** Amendment 379-1: a damaged copy is never read either. */
+    public function test_S_369_D2_amended_379_a_damaged_or_old_plain_value_is_never_shown(): void
     {
         $ceo = $this->user('CEO');
         $damaged = $this->user('Marketing', 'Damaged', 'damaged@example.test');
@@ -154,7 +159,7 @@ class PasswordCopyTest extends AccountsTestCase
         $html = $this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent();
 
         $tr = $this->rowOf($html, 'damaged@example.test');
-        $this->assertMatchesRegularExpression('/<span class="pw-empty" id="pw-' . $damaged->id . '">—<\/span>/', $tr);
+        $this->assertStringContainsString('data-reset="' . $damaged->id . '"', $tr);
         $this->assertStringNotContainsString('not-encrypted-at-all', $html);
     }
 

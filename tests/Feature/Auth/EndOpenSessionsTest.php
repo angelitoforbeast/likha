@@ -152,7 +152,7 @@ class EndOpenSessionsTest extends AuthTestCase
 
         $response->assertStatus($status);
         if ($status === 200) {
-            $response->assertExactJson(['ok' => true, 'id' => $users[$target]->id, 'password' => 'bagong-password']);
+            $response->assertExactJson(['ok' => true, 'id' => $users[$target]->id]); // amendment 379-1: the password is not echoed
         }
 
         foreach ($sessions as $name => $sessionId) {

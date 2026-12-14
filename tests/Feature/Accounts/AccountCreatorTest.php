@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\DB;
  */
 class AccountCreatorTest extends AccountsTestCase
 {
-    public function test_AR3_an_account_by_a_marketing_oic_is_on_owner_users_with_its_password_and_creator(): void
+    /** Amendment 379-1: the account and its creator are listed; its password is stored sealed but never shown. */
+    public function test_AR3_amended_379_an_account_by_a_marketing_oic_is_on_owner_users_with_its_creator_and_no_password(): void
     {
         $oic = $this->user('Marketing - OIC', 'Olivia Cruz', 'olivia@example.test');
         $ceo = $this->user('CEO', 'Rosa Villanueva');
@@ -28,7 +29,7 @@ class AccountCreatorTest extends AccountsTestCase
 
         $tr = $this->rowOf($html, 'nina@example.test');
         $this->assertStringContainsString('Nina Santos', $tr);
-        $this->assertStringContainsString('nina-pass-1', $tr);
+        $this->assertStringNotContainsString('nina-pass-1', $html);
         $this->assertStringContainsString('Olivia Cruz', $tr);
     }
 

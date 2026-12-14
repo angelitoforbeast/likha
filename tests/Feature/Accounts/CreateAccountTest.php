@@ -221,7 +221,8 @@ class CreateAccountTest extends AccountsTestCase
     public function test_AR2_the_page_offers_the_roles_each_creator_may_give_in_order(): void
     {
         $ceoHtml = $this->actingAs($this->user('CEO'))->get('/accounts/create')->assertOk()->getContent();
-        $this->assertSame(['CEO', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], $this->offeredRoles($ceoHtml));
+        // Spec 379 F.1: Admin is offered right below CEO.
+        $this->assertSame(['CEO', 'Admin', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], $this->offeredRoles($ceoHtml));
 
         $oicHtml = $this->actingAs($this->user('Marketing - OIC'))->get('/accounts/create')->assertOk()->getContent();
         $this->assertSame(['Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], $this->offeredRoles($oicHtml));
