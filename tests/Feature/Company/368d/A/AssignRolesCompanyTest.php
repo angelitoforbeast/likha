@@ -84,7 +84,8 @@ class AssignRolesCompanyTest extends JntCompanyTestCase
         DB::enableQueryLog();
         $this->get('/assign-roles')->assertOk();
         $this->postJson('/assign-roles/' . $u->id, ['user_id' => $u->id, 'role_name' => 'Marketing'])->assertOk();
-        $sql = array_column(DB::getQueryLog(), 'query');
+        // Spec 379: the one read of the identity switch (is Admin offered?) is not a company read.
+        $sql = array_column(array_filter(DB::getQueryLog(), fn ($q) => ($q['bindings'] ?? []) !== ['site_identity.enabled']), 'query');
         DB::disableQueryLog();
         $this->assertSame([], array_values(array_filter($sql, fn ($q) => str_contains($q, 'app_settings') || str_contains($q, '"id" in'))),
             'no company read or filter with one company');

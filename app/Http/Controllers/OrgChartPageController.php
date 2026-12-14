@@ -63,6 +63,7 @@ class OrgChartPageController extends Controller
     private function company(): string
     {
         $user = Auth::user();
+        if (!\App\Services\SiteIdentity\IdentitySwitch::enabled()) abort(404); // off: the site as before 379
         if (!AccountRoles::managesChart($user?->employeeProfile?->role) || People::inactive($user?->employeeProfile?->status)) abort(404);
 
         return Company::ofUser($user);

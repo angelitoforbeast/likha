@@ -45,6 +45,8 @@ class RoleAssignmentController extends Controller
         
 
 $roles = Role::pluck('name'); // Dynamic list from roles table
+// Spec 379: Admin is offered only while the identity switch is on.
+if ($roles->contains(\App\Support\AccountRoles::ADMIN) && !\App\Support\AccountRoles::adminLive()) $roles = $roles->reject(fn ($r) => $r === \App\Support\AccountRoles::ADMIN)->values();
 
 
         return view('assign_roles', compact('users', 'roles'));
@@ -62,6 +64,10 @@ $roles = Role::pluck('name'); // Dynamic list from roles table
         ]);
 
         // JSON ang sagot (hindi redirect ng validation) dahil fetch ang tumatawag at JSON ang binabasa nito.
+        // Spec 379: Admin is given only while the identity switch is on.
+        if ($request->role_name === \App\Support\AccountRoles::ADMIN && !\App\Support\AccountRoles::adminLive()) {
+            return response()->json(['success' => false, 'error' => 'Walang ganyang role.'], 422);
+        }
         if (!Role::where('name', $request->role_name)->exists()) {
             return response()->json(['success' => false, 'error' => 'Walang ganyang role.'], 422);
         }

@@ -12,6 +12,9 @@ final class IdentitySwitch
 {
     public const KEY = 'site_identity.enabled';
 
+    /** The Org Chart nav link, active only while the switch is on (site-identity:switch). */
+    public const CHART_LINK = 'org_chart';
+
     public static function enabled(): bool
     {
         try {

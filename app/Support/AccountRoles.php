@@ -60,18 +60,36 @@ class AccountRoles
      */
     public static function creatableBy(?string $actorRole): array
     {
-        return match (self::canonical($actorRole)) {
+        $list = match (self::canonical($actorRole)) {
             self::CEO => self::ALL,
             self::ADMIN => array_values(array_diff(self::ALL, [self::CEO])),
             self::MARKETING_OIC => array_values(array_diff(self::ALL, [self::CEO, self::ADMIN])),
             default => [],
         };
+        // Switch off: the lists of before 379 (no Admin offered; an Admin left from an earlier "on" makes nothing). The
+        // switch is read only for a list that holds Admin or an Admin actor.
+        if (in_array(self::ADMIN, $list, true) && !self::adminLive()) {
+            return self::canonical($actorRole) === self::ADMIN ? [] : array_values(array_diff($list, [self::ADMIN]));
+        }
+
+        return $list;
+    }
+
+    /**
+     * Spec 379: the Admin role works only while the identity switch is on (site_identity.enabled). Off, the site is as
+     * before 379: Admin is offered nowhere and an Admin account opens none of the CEO-and-Admin pages.
+     */
+    public static function adminLive(): bool
+    {
+        return \App\Services\SiteIdentity\IdentitySwitch::enabled();
     }
 
     /** Spec 379: who edits the org chart of their company: CEO and Admin. */
     public static function managesChart(?string $role): bool
     {
-        return in_array(self::canonical($role), [self::CEO, self::ADMIN], true);
+        $role = self::canonical($role);
+
+        return $role === self::CEO || ($role === self::ADMIN && self::adminLive());
     }
 
     /** Spec 379: who opens /owner/users for their own company: CEO and Admin. */
@@ -94,6 +112,7 @@ class AccountRoles
         $actor = self::canonical($actorRole);
         $target = self::canonical($targetRole);
         if ($actor === self::CEO) return null;
+        if ($actor === self::ADMIN && !self::adminLive()) return self::FORBIDDEN;
         if (!in_array($actor, [self::ADMIN, self::MARKETING_OIC], true)) return self::FORBIDDEN;
         if ($target === self::CEO) return self::CEO_PROTECTED;
         if ($actor === self::ADMIN) return null;

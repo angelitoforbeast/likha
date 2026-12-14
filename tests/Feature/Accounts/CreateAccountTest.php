@@ -121,9 +121,15 @@ class CreateAccountTest extends AccountsTestCase
         $this->assertSame($role, DB::table('employee_profiles')->where('user_id', $id)->value('role'));
     }
 
+    /** Spec 379: with the identity switch off (as here) a CEO is offered the roles of before 379, without Admin. */
+    public static function offOffered(): array
+    {
+        return array_values(array_diff(AccountRoles::ALL, [AccountRoles::ADMIN]));
+    }
+
     public static function everyRole(): array
     {
-        return array_combine(AccountRoles::ALL, array_map(fn ($r) => [$r], AccountRoles::ALL));
+        return array_combine(self::offOffered(), array_map(fn ($r) => [$r], self::offOffered()));
     }
 
     public static function rolesBelowCeo(): array
@@ -195,8 +201,8 @@ class CreateAccountTest extends AccountsTestCase
     public static function actorSpellings(): array
     {
         return [
-            'CEO, lower case'                  => ['ceo', AccountRoles::ALL],
-            'CEO, spaces around'               => ['  CEO  ', AccountRoles::ALL],
+            'CEO, lower case'                  => ['ceo', self::offOffered()],
+            'CEO, spaces around'               => ['  CEO  ', self::offOffered()],
             'Marketing - OIC, lower case'      => ['marketing - oic', ['Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder']],
             'Marketing - OIC, doubled spaces'  => [' Marketing  -  OIC ', ['Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder']],
         ];
@@ -221,8 +227,7 @@ class CreateAccountTest extends AccountsTestCase
     public function test_AR2_the_page_offers_the_roles_each_creator_may_give_in_order(): void
     {
         $ceoHtml = $this->actingAs($this->user('CEO'))->get('/accounts/create')->assertOk()->getContent();
-        // Spec 379 F.1: Admin is offered right below CEO.
-        $this->assertSame(['CEO', 'Admin', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], $this->offeredRoles($ceoHtml));
+        $this->assertSame(['CEO', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], $this->offeredRoles($ceoHtml));
 
         $oicHtml = $this->actingAs($this->user('Marketing - OIC'))->get('/accounts/create')->assertOk()->getContent();
         $this->assertSame(['Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], $this->offeredRoles($oicHtml));

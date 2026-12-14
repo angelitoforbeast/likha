@@ -17,6 +17,7 @@
             "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
         ],
         "account": [
+            "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
             "select count(*) as aggregate from \"users\" where \"email\" = ?",
             "insert into \"users\" (\"name\", \"email\", \"password\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
             "insert into \"employee_profiles\" (\"user_id\", \"name\", \"employee_code\", \"status\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",
@@ -104,6 +105,7 @@
             "insert into \"staff_events\" (\"user_id\", \"role\", \"kind\", \"method\", \"status\", \"ref\", \"created_at\") values (?, ?, ?, ?, ?, ?, ?)"
         ],
         "account": [
+            "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
             "select count(*) as aggregate from \"users\" where \"email\" = ?",
             "insert into \"users\" (\"name\", \"email\", \"password\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?)",
             "insert into \"employee_profiles\" (\"user_id\", \"name\", \"employee_code\", \"status\", \"updated_at\", \"created_at\") values (?, ?, ?, ?, ?, ?)",

@@ -83,7 +83,9 @@ return new class extends Migration
         if (!DB::table('nav_links')->where('key', self::CHART_KEY)->exists()) {
             $row = [
                 'key' => self::CHART_KEY, 'label' => 'Org Chart', 'route_url' => '/org-chart', 'icon' => 'fa-solid fa-sitemap',
-                'active_pattern' => 'org-chart*', 'sort_order' => (int) DB::table('nav_links')->max('sort_order') + 1, 'is_active' => true,
+                'active_pattern' => 'org-chart*', 'sort_order' => (int) DB::table('nav_links')->max('sort_order') + 1,
+                // Hidden until site-identity:switch on: with the switch off the site is as before 379.
+                'is_active' => false,
                 'created_at' => $now, 'updated_at' => $now,
             ];
             if (Schema::hasColumn('nav_links', 'section')) $row['section'] = 'Settings';
