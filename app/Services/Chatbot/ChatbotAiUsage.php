@@ -193,7 +193,9 @@ class ChatbotAiUsage
     public static function panel(): array
     {
         if (!self::ready()) return [];
-        $counts = DB::table(ChatbotAiQueue::TABLE)->whereNotNull('usage_status')->groupBy('usage_gateway', 'usage_status')
+        // Spec 381 L38: the company's own usage (its page ids). The (usage_status, usage_gateway, page_id) index covers it
+        // (database/migrations/later/…381000…, released before this code); one company: no clause.
+        $counts = \App\Support\Company::scope(DB::table(ChatbotAiQueue::TABLE)->whereNotNull('usage_status'), 'page_id', null, 'id')->groupBy('usage_gateway', 'usage_status')
             ->selectRaw('usage_gateway, usage_status, COUNT(*) AS n')->get();
         $out = [];
         foreach (Gateways::ALL as $g) {
