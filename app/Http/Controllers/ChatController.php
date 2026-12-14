@@ -94,6 +94,11 @@ class ChatController extends Controller
             throw ValidationException::withMessages(['user_id' => 'You cannot start a chat with yourself.']);
         }
         if (! ChatPeople::activeIds([$other], $me)) { // spec 381 L39: the viewer's company's people only
+            // Spec 381 L39 (review): an existing direct chat with another company's active person (from before 381) opens.
+            $existing = ChatConversation::where('direct_key', ChatConversation::directKey($me->id, $other))->first();
+            if ($existing && ChatPeople::activeIds([$other])) {
+                return response()->json(['id' => $existing->id]);
+            }
             throw ValidationException::withMessages(['user_id' => 'That person is not an active employee.']);
         }
 

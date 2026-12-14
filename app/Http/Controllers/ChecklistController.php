@@ -906,11 +906,15 @@ class ChecklistController extends Controller
         // Ang form na walang extract_fields (hal. ang Disable button) ay hindi nagagalaw ang fields.
         $validated = $this->cleanExtractFields($validated);
 
-        // Sync assigned users (empty array = all users can submit)
-        $userIds = UserCompanies::ownIdsOrRefuse(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user(), 'assigned_users'); // spec 381 L39
+        // Sync assigned users (empty array = all users can submit). Spec 381 L39 (review): a new person of another
+        // company is refused; the task's assignees of another company (from before 381) are never refused and are kept,
+        // because this company's form does not list them.
+        $before = $task->assignedUsers()->pluck('users.id')->map(fn ($v) => (int) $v)->all();
+        $userIds = UserCompanies::pickedOrRefuse(array_map('intval', array_values(array_filter((array) $request->input('assigned_users', [])))), $before, Auth::user(), 'assigned_users');
+        $userIds = array_values(array_unique([...$userIds, ...UserCompanies::othersOf($before, Auth::user())]));
 
-        DB::transaction(function () use ($task, $validated, $userIds) {
-            $beforeIds = $this->idList($task->assignedUsers()->pluck('users.id')->all());
+        DB::transaction(function () use ($task, $validated, $userIds, $before) {
+            $beforeIds = $this->idList($before);
 
             $task->fill($validated);
             $changes = $this->dirtyChanges($task);
@@ -992,20 +996,29 @@ class ChecklistController extends Controller
         ]);
         $this->authorizeManageTasks($request->input('task_ids'));
 
-        // If "clear_assign" is checked, sync to empty (anyone can submit)
-        $userIds = $request->boolean('clear_assign')
+        // If "clear_assign" is checked, sync to empty (anyone can submit). Spec 381 L39 (review): a new person of another
+        // company is refused (one already on every picked task is not); each task keeps its assignees of another company
+        // (from before 381), which this company's picker does not list.
+        $clear = $request->boolean('clear_assign');
+        $before = [];
+        if (!\App\Support\Company::single()) foreach ($request->input('task_ids') as $taskId) {
+            $before[$taskId] = ChecklistTask::find($taskId)?->assignedUsers()->pluck('users.id')->map(fn ($v) => (int) $v)->all() ?? [];
+        }
+        $onEvery = $before === [] ? [] : array_values(array_intersect(...array_values($before)));
+        $userIds = $clear
             ? []
-            : UserCompanies::ownIdsOrRefuse(array_values(array_filter((array) $request->input('user_ids', []))), Auth::user(), 'user_ids'); // spec 381 L39
+            : UserCompanies::pickedOrRefuse(array_map('intval', array_values(array_filter((array) $request->input('user_ids', [])))), $onEvery, Auth::user(), 'user_ids');
         $count   = 0;
-        DB::transaction(function () use ($request, $userIds, &$count) {
+        DB::transaction(function () use ($request, $userIds, $clear, $before, &$count) {
             foreach ($request->input('task_ids') as $taskId) {
                 $task = ChecklistTask::find($taskId);
                 if ($task) {
                     $beforeIds = $this->idList($task->assignedUsers()->pluck('users.id')->all());
-                    $task->assignedUsers()->sync($userIds);
+                    $ids = $clear ? [] : array_values(array_unique([...$userIds, ...UserCompanies::othersOf($before[$taskId] ?? [], Auth::user())]));
+                    $task->assignedUsers()->sync($ids);
                     $count++;
-                    if ($beforeIds !== $this->idList($userIds)) {
-                        $this->logTaskChange($task->id, 'bulk_assigned', ['assigned_users' => [$beforeIds, $this->idList($userIds)]]);
+                    if ($beforeIds !== $this->idList($ids)) {
+                        $this->logTaskChange($task->id, 'bulk_assigned', ['assigned_users' => [$beforeIds, $this->idList($ids)]]);
                     }
                 }
             }
