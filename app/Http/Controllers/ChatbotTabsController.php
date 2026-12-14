@@ -196,7 +196,8 @@ class ChatbotTabsController extends Controller
     {
         $this->checkAccess();
         $names = ChatbotFlow::pluck('name', 'id');
-        $flows = DB::table('page_settings')->where('provider', 'chatbot')->where('key', 'flow_id')->where('active', true)->pluck('value', 'page_name')
+        // Spec 381 L16: the flow of the company's pages only (the flows are shared, the pages are not).
+        $flows = \App\Support\Company::scope(DB::table('page_settings')->where('provider', 'chatbot')->where('key', 'flow_id')->where('active', true), 'page_name')->pluck('value', 'page_name')
             ->map(fn ($id) => $names[(int) $id] ?? null)->filter();
 
         return view('chatbot.test', [

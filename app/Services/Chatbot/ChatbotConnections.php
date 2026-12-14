@@ -92,7 +92,8 @@ class ChatbotConnections
     public function keywordsOnAll(): array
     {
         // Ang pinakabagong hindi-unknown na row lang kada page (ang status ay hindi secret), hindi ang buong history.
-        $q = fn () => PageSetting::where('provider', 'botcake')->where('key', 'keywords');
+        // Spec 381 L16: the company's pages only (the list of /chatbot/data is the company's).
+        $q = fn () => \App\Support\Company::scope(PageSetting::where('provider', 'botcake')->where('key', 'keywords'), 'page_name');
         $ids = $q()->where('is_secret', false)->where('value', 'not like', 'unknown%')->groupBy('page_name')->selectRaw('MAX(id) AS id')->pluck('id')->all();
         $out = [];
         foreach ($q()->whereIn('id', $ids)->orderByDesc('id')->get(['page_name', 'value', 'is_secret']) as $s) {
