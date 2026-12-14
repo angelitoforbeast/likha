@@ -6,9 +6,10 @@
   $runId = request('run_id');
 
   // ✅ Fallback in case controller didn't pass these (duplicate route / wrong view / etc.)
-  $lastAttemptRun = $lastAttemptRun ?? \App\Models\MacroImportRun::orderByDesc('id')->first();
+  // Spec 381 L36: the company's runs only (MacroImportStarter::ownRuns).
+  $lastAttemptRun = $lastAttemptRun ?? \App\Services\Imports\MacroImportStarter::ownRuns(\App\Models\MacroImportRun::orderByDesc('id'))->first();
 
-  $lastSuccessRun = $lastSuccessRun ?? \App\Models\MacroImportRun::where('status', 'done')
+  $lastSuccessRun = $lastSuccessRun ?? \App\Services\Imports\MacroImportStarter::ownRuns(\App\Models\MacroImportRun::where('status', 'done'))
       ->orderByDesc('finished_at')
       ->first();
 @endphp
