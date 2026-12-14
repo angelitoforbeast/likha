@@ -39,7 +39,8 @@ class ChatbotAiController extends Controller
     {
         if (!is_scalar($name)) return null;
         $key = $this->settings->pageKey(mb_substr((string) $name, 0, 255));
-        foreach ($this->settings->pagesWith('botcake', ['page_id', 'token']) as $p) if ($this->settings->pageKey($p) === $key) return $p;
+        // Spec 381 L22: only a page of the viewer's company (pagesWith keeps the current company).
+        foreach ($this->settings->pagesWith('botcake', ['page_id', 'token'], \App\Support\Company::current()) as $p) if ($this->settings->pageKey($p) === $key) return $p;
 
         return null;
     }
