@@ -1297,3 +1297,22 @@ the previous copier. `tests/Feature/CompanyMove` 141 passed (137 + 4).
 Open: recent does not update moved rows, so a source row whose unique key was changed by an UPDATE while a new row took
 its old key still stops the table with the message above: recent always (it never updates), catchup when the table was
 copied whole (its new rows go in through copyRows before the level step updates); a recent-scope catchup updates first.
+
+## 372w: `--plan` gives a token after activation (2026-12-15)
+
+Production: after `company:activate likha`, `company:move --from=likha --plan` refused with "page Sunshine Lopez is
+assigned to likha but 1 of the target's own orders under it have another company's row", so it gave no token for
+`--confirm-live` and history could not run. After activation likha's new orders are made on the target with target-own
+ids and a `likha` company row, which is correct and trips that setup-era check.
+
+Fix in `Planner::plan`: when the moving company is active on the target (`Company::isActive`, as `company:activate`
+and the M1 refusals of setup, recent and catchup read it), the page checks of the shared-pages block (belongs to
+another company / already has rows of the target's own company) and of the assigned-pages block (belongs to another
+company / own orders with another company's row / used in other tables) are notes prefixed `after activation, not a
+blocker: `. They guard setup's decisions, and setup and recent refuse once the company is active (M1). Every other
+blocker stays (`uniqueRefusals`, columns, emails, page ids, encrypted values, settings); the token is made as before.
+Before activation nothing changes. The phase runs read the same plan, so history's own blocker check follows too.
+
+Tests: `tests/Feature/CompanyMove/AssignedPagesTest.php` (3 new, `test_372w_*`): active, with a target-own order under
+an assigned name carrying likha's row: a note, exit 0 and a token; the same data inactive: the same blocker text as
+before, no token; active with the old `chatblast_campaigns (kind)` unique key: still refused, no token.

@@ -95,6 +95,55 @@ class AssignedPagesTest extends MoveTestCase
         $this->assertSame(1, DB::table('macro_output_pages')->count());
     }
 
+    /** 372w: after activation the company's new orders are made here (own ids) with its company row, under its names. */
+    private function newOrderAfterActivation(bool $active): void
+    {
+        $this->rehearsalState();
+        DB::table('macro_output')->insert(['id' => 10, 'PAGE' => 'Samantha Cruz', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('macro_output_pages')->insert(['macro_output_id' => 10, 'page_id' => null, 'host_scope' => 'likha', 'created_at' => null]);
+        if ($active) $this->setting($this->tgt(), Company::activeKey('likha'), '1');
+        Company::flush();
+        $this->assertSame($active, Company::isActive('likha'));
+    }
+
+    public function test_372w_after_activation_the_plan_notes_an_assigned_name_with_the_companys_new_order_and_gives_the_token(): void
+    {
+        $this->newOrderAfterActivation(true);
+
+        [$code, $out] = $this->run_('company:move', ['--from' => 'likha', '--plan' => true]);
+
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString("note: after activation, not a blocker: page Samantha Cruz is assigned to likha but 1 of the target's own orders under it have another company's row", $out);
+        $this->assertStringNotContainsString('Refused', $out);
+        $this->assertMatchesRegularExpression('/No blockers\. Token for --confirm-live today: \S+/', $out);
+    }
+
+    public function test_372w_before_activation_the_same_data_still_refuses(): void
+    {
+        $this->newOrderAfterActivation(false);
+
+        [$code, $out] = $this->run_('company:move', ['--from' => 'likha', '--plan' => true]);
+
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString("- page Samantha Cruz is assigned to likha but 1 of the target's own orders under it have another company's row", $out);
+        $this->assertStringNotContainsString('after activation, not a blocker', $out);
+        $this->assertStringNotContainsString('Token for --confirm-live', $out);
+    }
+
+    public function test_372w_after_activation_a_unique_refusal_still_blocks(): void
+    {
+        $this->newOrderAfterActivation(true);
+        $this->tgt()->statement('DROP INDEX chatblast_campaigns_kind_company_unique');
+        $this->tgt()->statement('CREATE UNIQUE INDEX chatblast_campaigns_kind_unique ON chatblast_campaigns (kind)');
+
+        [$code, $out] = $this->run_('company:move', ['--from' => 'likha', '--plan' => true]);
+
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString('- chatblast_campaigns has a unique key on (kind) without the company (migrate the target: 368210)', $out);
+        $this->assertStringContainsString('note: after activation, not a blocker: page Samantha Cruz', $out);
+        $this->assertStringNotContainsString('Token for --confirm-live', $out);
+    }
+
     public function test_setup_pins_the_target_orders_retags_the_name_and_each_company_sees_its_own_orders(): void
     {
         $this->rehearsalState();

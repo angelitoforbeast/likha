@@ -126,6 +126,13 @@ class Planner
         foreach ($ids['stress'] as $where => $n) $notes[] = "$where: $n row(s) left out (stress test, page ids $sa to $sb)";
         // Owner's ruling (2026-12-13): a channel name of both companies stays shared (each order's company row decides);
         // any other name both use still refuses (SharedChannels).
+        // 372w: the shared and assigned page checks below guard setup's decisions. Once the company is active, setup and
+        // recent refuse (372l M1) and its new orders are made here with its company row, so they only note what they find.
+        $late = Company::isActive($ctx->co);
+        $page = function (string $line) use (&$blockers, &$notes, $late): void {
+            if ($late) $notes[] = 'after activation, not a blocker: ' . $line;
+            else $blockers[] = $line;
+        };
         $shared = SharedChannels::scan($ctx);
         $srcIds = $shared['both'] === [] ? [] : $this->botcakePageIds($ctx->source());
         $tgtIds = $shared['both'] === [] ? [] : $this->botcakePageIds($ctx->target());
@@ -134,8 +141,8 @@ class Planner
             $why = $e['source_channel'] ? " (a channel of {$ctx->co} but not in " . Company::default() . "'s channel list)"
                 : ($e['target_channel'] ? " (a channel of " . Company::default() . " but not in {$ctx->co}'s channel list)" : '');
             $why .= $this->pageIdText($srcIds[$k] ?? null, $tgtIds[$k] ?? null);
-            $blockers[] = $e['theirs'] !== null ? "page {$e['name']} belongs to {$e['theirs']} on the target$why"
-                : "page {$e['name']} already has rows of the target's own company$why";
+            $page($e['theirs'] !== null ? "page {$e['name']} belongs to {$e['theirs']} on the target$why"
+                : "page {$e['name']} already has rows of the target's own company$why");
         }
         $reserved = Company::pageKey(\App\Services\MetaAds\HourlySpend::UNKNOWN_PAGE);
         $channels = array_diff_key($shared['channels'], [$reserved => true]);
@@ -156,13 +163,13 @@ class Planner
                 . ($e['theirs'] !== null && $e['theirs'] !== $ctx->co ? "; setup sets its company row from {$e['theirs']} to {$ctx->co}" : '');
             $notes[] = $line;
             if ($e['theirs'] !== null && !in_array($e['theirs'], [$ctx->co, Company::default()], true)) {
-                $blockers[] = "page {$e['name']} is assigned to {$ctx->co} but belongs to {$e['theirs']} on the target";
+                $page("page {$e['name']} is assigned to {$ctx->co} but belongs to {$e['theirs']} on the target");
             }
             if ($o['other'] !== []) {
-                $blockers[] = "page {$e['name']} is assigned to {$ctx->co} but " . count($o['other']) . " of the target's own orders under it have another company's row";
+                $page("page {$e['name']} is assigned to {$ctx->co} but " . count($o['other']) . " of the target's own orders under it have another company's row");
             }
             if ($e['tables'] !== []) {
-                $blockers[] = "page {$e['name']} is assigned to {$ctx->co} but the target uses it in " . implode(', ', $e['tables']) . ' too (decide those rows first)';
+                $page("page {$e['name']} is assigned to {$ctx->co} but the target uses it in " . implode(', ', $e['tables']) . ' too (decide those rows first)');
             }
         }
         if ($scope === null) array_push($notes, ...$this->leftOut());
