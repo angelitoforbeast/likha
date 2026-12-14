@@ -182,13 +182,22 @@ class ReviewRound4Test extends SiteIdentityTestCase
         $this->assertError($this->api('PATCH', "users/{$a->id}", ['role' => 'Marketing'], $a), 422, 'last_ceo');
     }
 
-    public function test_item7_the_active_ceo_read_locks_every_active_ceo_row_of_the_company(): void
+    /** The lock is taken by primary key inside the transaction, the actor's own row included (details in CeoRaceTest). */
+    public function test_item7_the_ceo_rows_are_locked_inside_the_transaction_the_actors_own_included(): void
     {
-        $q = \App\Services\SiteIdentity\People::activeCeosQuery('likha');
-        $this->assertTrue($q->lock, 'lockForUpdate');
-        $sql = (new \Illuminate\Database\Query\Grammars\MySqlGrammar(DB::connection()))->compileSelect($q);
-        $this->assertStringEndsWith('for update', strtolower($sql));
-        $this->assertStringNotContainsString('`users`.`id` <>', $sql, 'the actor\'s own row is locked too, not only the others');
+        $a = $this->person('likha', 'CEO');
+        $b = $this->person('likha', 'CEO');
+        $base = DB::transactionLevel();
+        $locks = [];
+        DB::listen(function ($q) use (&$locks, $base) {
+            if (preg_match('/^select "id" from "users" where "id" in/', $q->sql)) $locks[] = [DB::transactionLevel() - $base, array_map('intval', $q->bindings)];
+        });
+
+        $this->api('POST', "users/{$b->id}/deactivate", null, $a)->assertOk();
+
+        $this->assertCount(1, $locks);
+        $this->assertGreaterThanOrEqual(1, $locks[0][0]);
+        $this->assertContains($a->id, $locks[0][1], 'the actor\'s own row is locked too, not only the others');
     }
 
     // ---- Item 8: deactivation deletes the person's sessions and clears the remember token ----

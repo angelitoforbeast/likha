@@ -175,10 +175,9 @@ final class People
             }
             $profile['role'] = $role;
         }
-        $demotesCeo = isset($profile['role']) && $profile['role'] !== $current && $current === AccountRoles::CEO && !self::inactive($row['profile']?->status);
-        DB::transaction(function () use ($actor, $uid, $users, $profile, $demotesCeo) {
-            // The last-CEO check reads the company's active CEOs locked, inside this transaction.
-            if ($demotesCeo && self::otherActiveCeos($actor->company, $uid) === 0) throw new IdentityError('last_ceo');
+        DB::transaction(function () use ($actor, $uid, $users, $profile) {
+            // A role change re-reads the target under the lock: it removes a CEO when the target is one now.
+            if (isset($profile['role'])) self::checkLocked($actor, $uid, fn () => $profile['role'] !== AccountRoles::CEO);
             DB::table('users')->where('id', $uid)->update($users + ['updated_at' => now()]);
             if ($profile) DB::table('employee_profiles')->where('user_id', $uid)->update($profile + ['updated_at' => now()]);
         });
@@ -213,10 +212,9 @@ final class People
         $uid = (int) $row['user']->id;
         $isInactive = self::inactive($row['profile']?->status);
         if ($on === !$isInactive) return self::shape($row);
-        $removesCeo = !$on && AccountRoles::canonical($row['profile']?->role) === AccountRoles::CEO;
-        DB::transaction(function () use ($actor, $uid, $on, $removesCeo) {
-            // The last-CEO check reads the company's active CEOs locked, inside this transaction.
-            if ($removesCeo && self::otherActiveCeos($actor->company, $uid) === 0) throw new IdentityError('last_ceo');
+        DB::transaction(function () use ($actor, $uid, $on) {
+            // A deactivation re-reads the target under the lock: it removes a CEO when the target is an active one now.
+            if (!$on) self::checkLocked($actor, $uid, fn () => true);
             DB::table('employee_profiles')->where('user_id', $uid)->update(['status' => $on ? self::ACTIVE : self::INACTIVE, 'updated_at' => now()]);
             $users = ['updated_at' => now()];
             if (!$on) $users['remember_token'] = null; // no remembered sign-in comes back after a deactivation
@@ -282,24 +280,56 @@ final class People
         return $row;
     }
 
-    /**
-     * Every active CEO row of $co, locked (FOR UPDATE), the actor's own included: two writes that each remove a different
-     * CEO wait for each other, so the company never ends with none. Run it inside the write's transaction.
-     */
-    public static function activeCeosQuery(string $co): \Illuminate\Database\Query\Builder
+    /** The ids of $co's active CEOs, read without a lock: lockCeos() then locks those rows by primary key. */
+    public static function activeCeoIdsQuery(string $co): \Illuminate\Database\Query\Builder
     {
         return UserCompanies::scope(DB::table('users')->join('employee_profiles as ep', 'ep.user_id', '=', 'users.id'), 'users.id', $co)
             ->whereRaw("LOWER(TRIM(ep.role)) = 'ceo'")
             ->where(fn ($w) => $w->whereNull('ep.status')->orWhereRaw("LOWER(TRIM(ep.status)) <> 'inactive'"))
-            ->select('users.id')->lockForUpdate();
+            ->select('users.id');
     }
 
-    /** The active CEOs of $co other than $exceptId, read locked (activeCeosQuery): call it inside the transaction. */
-    public static function otherActiveCeos(string $co, int $exceptId): int
+    /** The users rows of $ids locked by primary key, in id order: record locks only, no range or gap lock. */
+    public static function lockUsersQuery(array $ids): \Illuminate\Database\Query\Builder
     {
-        $ids = array_unique(array_map('intval', self::activeCeosQuery($co)->pluck('users.id')->all()));
+        return DB::table('users')->whereIn('id', $ids)->orderBy('id')->select('id')->lockForUpdate();
+    }
 
-        return count(array_filter($ids, fn (int $id) => $id !== $exceptId));
+    /**
+     * Inside the write's transaction: locks the target's users row and every active CEO's of $co, then reads their
+     * profiles again with a locking read, which sees what is committed now. Two writes that each touch a CEO lock the
+     * same rows and wait for each other, so the company never ends with no active CEO.
+     *
+     * @return array{0: ?object, 1: array<int, int>} the target's profile (role, status) and the ids of the active CEOs
+     */
+    private static function lockCeos(string $co, int $uid): array
+    {
+        $ids = array_map('intval', self::activeCeoIdsQuery($co)->pluck('users.id')->all());
+        $ids[] = $uid;
+        $ids = array_values(array_unique($ids));
+        sort($ids);
+        self::lockUsersQuery($ids)->get();
+        $target = null;
+        $ceos = [];
+        foreach (DB::table('employee_profiles')->whereIn('user_id', $ids)->lockForUpdate()->get(['user_id', 'role', 'status']) as $p) {
+            if ((int) $p->user_id === $uid) $target = $p;
+            if (AccountRoles::canonical($p->role) === AccountRoles::CEO && !self::inactive($p->status)) $ceos[] = (int) $p->user_id;
+        }
+
+        return [$target, array_values(array_unique($ceos))];
+    }
+
+    /**
+     * Under lockCeos(): refuses when the target, as it is now, is beyond the actor (an Admin on someone just made CEO),
+     * or when $removesCeo(target now) is true and no other active CEO is left.
+     */
+    private static function checkLocked(Actor $actor, int $uid, callable $removesCeo): void
+    {
+        [$target, $ceos] = self::lockCeos($actor->company, $uid);
+        $deny = AccountRoles::mayActOn($actor->role, $target?->role);
+        if ($deny !== null) throw new IdentityError($deny);
+        $isCeo = AccountRoles::canonical($target?->role) === AccountRoles::CEO && !self::inactive($target?->status);
+        if ($isCeo && $removesCeo() && array_values(array_diff($ceos, [$uid])) === []) throw new IdentityError('last_ceo');
     }
 
     /** Any account, of any company, with this email in any case. */
