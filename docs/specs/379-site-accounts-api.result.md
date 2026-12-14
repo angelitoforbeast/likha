@@ -13,6 +13,7 @@ Rounds:
   copy stays until the owner decides about the stored copies.
 - **4. Code review**: nine items fixed, one commit each, test first (see "Round 4" below). Three points accepted unchanged.
 - **5. Amendment 379-2**: no reversible copy of a password anywhere; the stored copies are cleared (see "Amendment 379-2" below).
+- **6. Release review**: six items, the merge with main `363de7a1` and the release runbook (see "Release review" below).
 
 ## Changes
 
@@ -326,13 +327,50 @@ WHERE password_plain IS NOT NULL;
 `copies` is the number of rows the migration changes, `batches` the number of updates (one per 5,000 users, about 0.2 s
 apart); after it, `copies` must be 0.
 
+## Release review (round 6)
+
+| Item | Commit | Red before the fix | Change |
+|---|---|---|---|
+| 1. Rollback with two migrations | `fd589cce` | doc | "Rollback": both 379 migrations are rolled back first, newest first, by `--path` (`--step=2` only while they are the last run), then the code is reverted. `379200`'s `down()` restores nothing. |
+| 2. No range lock on users | `08da6e33` | `CeoRaceTest` lock shape 1 error, lock scope 1 failure | The active CEO ids are read without a lock (`People::activeCeoIdsQuery`), then `People::lockUsersQuery` locks `users WHERE id IN (the CEOs and the target) ORDER BY id FOR UPDATE`: primary-key record locks only. The profiles of those ids are then read with a locking read (`employee_profiles.user_id` has the foreign-key index, so record locks too). |
+| 3. Re-read the target under the lock | `08da6e33` (same code as item 2) | `CeoRaceTest` 3 failures: a deactivation and a role change of someone made CEO just before the write passed (200), an Admin deactivated someone made CEO just before (200) | Deactivation and role change take the decision from the locked read: the target's role and status as committed now, the other active CEOs among the locked rows (`last_ceo`), and `mayActOn` again (an Admin on someone just made CEO: `ceo_protected`). A fourth case (the other CEO deactivated just before) was already safe; it stays as a guard. |
+| 4. Admin hidden with the switch off | `78b7147c` | `SwitchOffTest` 2 failures (`/roles` listed Admin; `/owner/nav-settings` had an Admin column) | `/roles` leaves the Admin row out while off (filtered after the same `roles` read). `NavSettingsController::roles()` is the list before 379 while off (page, save, reset, new link, view-as); a save while off leaves the Admin rows untouched. `ROLES` keeps all six for the cache reset. The 368d/M SQL pin is re-recorded: two switch reads (the page and the save); the 368e/E2 pin, one on `/roles` (`a78c6ad6`). |
+| 5. Refusal text | `269ccc20` | `PlatformOwnerTest` 1 failure | A non-owner naming another company on `/accounts` gets "You can make accounts only in your own company." (no list is shown to them). |
+| 6. Spec text | `fd589cce` | doc | The spec is left as written; its stale C.9 line is noted under "Story changes". |
+
+Merge with main (two merges; nothing pushed):
+- `d74e8d59` merges `a8e6c490` (380 and 381's index); `363de7a1` was not on GitHub yet. Only conflict: `qa/stories.md`,
+  both sections kept.
+- `6c6a9580` merges `363de7a1` (381) once it was on GitHub. Conflict: `RoleAssignmentController::ownCompany`. 381 L23
+  made `/assign-roles` own-company for everyone ("not an owner screen"); 379 had let the platform owner cross. Kept
+  381's rule: it is stricter and still means nobody but the platform owner reaches another company anywhere. 379's
+  Admin filter on that page stays. `PlatformOwnerTest` now expects 404 for the owner on another company's person there,
+  200 in its own company.
+- 381's route guard (`Company/381/EveryGetRouteTest`) flagged 379's `/owner/users` list for the default company: its
+  scope is `UserCompanies::scope`'s NOT IN form, which the guard cannot read (the same harness limit 381 lists for the
+  staff lists). The allow entry for the old `"u"."password_plain"` query, which 379 removes, is replaced by one for
+  379's query with that reason.
+
+Runs on the merge (`6c6a9580`, then `a78c6ad6`):
+- `SiteIdentity` OK (140), `Accounts` OK (76), `Auth` OK (58), `Company/368d` OK (118), `Company/378` OK (58),
+  `Company/380` OK (41), `Company/381` OK (94), `CompanyMove` OK (147), `Company/CompanyScanTest` OK (6).
+- Full suite on `6c6a9580` (398 groups, 12 at a time): **10,601 tests, 5 groups failing**:
+  - 3 known (`ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`);
+  - `AstraReplayCommandTest`, a parallel flake that passes alone (OK 19);
+  - `Company/368e/E2/OneCompanySqlTest`: the `roles_index` step gains the switch read of item 4 (switch off and on), as
+    expected. Re-recorded in `a78c6ad6` (`S368E_E2_RECORD_FIXTURE`; only those two lines change); `Company/368e` then
+    OK (69).
+
+  No other new failure.
+
 ## Release runbook (this release: the switch stays off)
 
 Releases the branch with `site_identity.enabled` unset. What changes for people at the push: no password is shown
 anywhere, the stored password copies are cleared, an Admin never acts on a CEO, and only the platform owner reaches
-another company's people on `/owner/users`, `/accounts` and `/assign-roles`. Everything else behind the switch stays off.
+another company's people on `/owner/users` and `/accounts` (`/assign-roles` is own-company for everyone since
+381). Everything else behind the switch stays off.
 
-1. **Before the push**, read-only, on each production database (Incepxion's has 3 copies today):
+1. **Before the push**, read-only, on each production database (production has 3 copies today, per the coordinator):
 
    ```sql
    SELECT COUNT(*) AS copies, MIN(id) AS first_id, MAX(id) AS last_id,
@@ -373,7 +411,8 @@ Nothing is on until step 5. The migration alone adds a nullable column, the Admi
 Org Chart link; the API answers 404, `/org-chart` is 404, and Admin is offered nowhere.
 1. **At deploy, before anyone needs another company's people:** set the app_settings row `platform.owner_user_id` to the
    platform owner's user id on each server (review item 1). Until it is set, no one resets, creates or changes the role
-   of another company's people on `/owner/users`, `/accounts` or `/assign-roles`; each company's CEOs keep their own.
+   of another company's people on `/owner/users` or `/accounts`; each company's CEOs keep their own (`/assign-roles` is
+   own-company for everyone, spec 381).
    Read-only check first: `SELECT id FROM users WHERE id = <the id>` and that its profile role is CEO of the server's company.
 2. Run the dry-run count of amendment 379-2 (read-only, below) on each server, then deploy, then `php artisan migrate`. The
    Likha hook does not migrate, so run it on each server. This migrate clears every stored password copy for good,
@@ -417,14 +456,15 @@ Optional config (defaults shown): `SITE_IDENTITY_UNSIGNED_PER_MINUTE=300` (refus
   - no password is shown anywhere (the owner's rule);
   - an Admin never acts on a CEO (the owner's rule; with the switch off an Admin acts on no one);
   - only the platform owner reaches another company's people (review item 1). This one is the visible change at deploy:
-    any other CEO of the server's company loses the cross-company reset, create and role change until the
-    `platform.owner_user_id` row names them.
+    any other CEO of the server's company loses the cross-company reset and create until the
+    `platform.owner_user_id` row names them (the cross-company role change is gone for everyone since 381).
 
-  One SQL difference with the switch off: `/accounts` (for a CEO) and `/assign-roles` read the `site_identity.enabled`
-  row once, to decide whether Admin is offered. One-way in effect: once people are made Admin or charts are saved, a
+  One SQL difference with the switch off: `/accounts` (for a CEO), `/assign-roles`, `/roles` and `/owner/nav-settings`
+  (page and save) read the `site_identity.enabled` row once, to decide whether Admin is listed. One-way in effect: once people are made Admin or charts are saved, a
   code revert leaves those rows (harmless). The cleared password copies cannot come back (amendment 379-2).
 - **Blast radius**:
-  - `/owner/users`, `/accounts`, `/assign-roles` for every CEO (no passwords; cross-company only for the platform owner);
+  - `/owner/users`, `/accounts`, `/assign-roles` for every CEO (no passwords; cross-company only for the platform owner,
+    on `/owner/users` and `/accounts`);
   - `/login`, only while the switch is on;
   - `AccountRoles` (Admin offered only while the switch is on; an OIC's targets are narrower on the API);
   - `NavSettingsController::ROLES` (one more column);
