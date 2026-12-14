@@ -78,7 +78,7 @@ class HoldEncryptedTest extends MoveTestCase
     {
         [$code, $out] = $this->run_(['--plan' => true]);
         $this->assertSame(1, $code);
-        $this->assertStringContainsString('users.password_plain holds 1 encrypted values and the source app key of likha is missing', $out);
+        $this->assertStringNotContainsString('users.password_plain', $out); // spec 379: never carried, so it needs no key
         $this->assertStringContainsString('page_settings.value holds 1 encrypted values and the source app key of likha is missing', $out);
         $this->assertStringContainsString('br_credentials.secret_encrypted holds 1 encrypted values and the source app key of likha is missing', $out);
         $this->assertStringContainsString('app_settings.value holds 1 encrypted values and the source app key of likha is missing', $out);
@@ -124,7 +124,7 @@ class HoldEncryptedTest extends MoveTestCase
     {
         [$code, $out] = $this->run_(['--plan' => true, '--target-is-copy' => true, '--hold-encrypted' => true]);
         $this->assertSame(0, $code, $out);
-        $this->assertStringContainsString('note: users.password_plain: 1 encrypted value(s) held (no source key, rehearsal): written as NULL', $out);
+        $this->assertStringNotContainsString('users.password_plain', $out);
         $this->assertStringContainsString('note: br_credentials.secret_encrypted: 1 encrypted value(s) held', $out);
         $this->assertStringContainsString('note: app_settings.value: 1 encrypted value(s) held (no source key, rehearsal): those settings are not written', $out);
 
@@ -139,14 +139,14 @@ class HoldEncryptedTest extends MoveTestCase
                 $this->assertStringContainsString('br_credentials.secret_encrypted: 1 encrypted value(s) held (no source key, rehearsal)', $out);
             }
         }
-        $this->assertStringContainsString('users.password_plain: 1 encrypted value(s) held (no source key, rehearsal)', $all);
+        $this->assertStringNotContainsString('users.password_plain', $all);
         $this->assertStringContainsString('page_settings.value: 1 encrypted value(s) held (no source key, rehearsal)', $all);
         $this->assertStringContainsString('br_credentials.secret_encrypted: 1 encrypted value(s) held (no source key, rehearsal)', $all);
         $this->assertStringContainsString('app_settings.value: 1 encrypted value(s) held (no source key, rehearsal)', $all);
         foreach (['pw-1', 'k-1', 't-1', 'sk-1'] as $secret) $this->assertStringNotContainsString($secret, $all);
 
         $t = $this->tgt();
-        // held: NULL, '' where the column takes no NULL, the setting not written
+        // held: NULL, '' where the column takes no NULL, the setting not written (the password copy is never carried)
         $this->assertNull($t->table('users')->where('id', self::O + 1)->value('password_plain'));
         $this->assertNull($t->table('page_settings')->where('page_name', 'Likha Shop')->where('key', 'api_key')->value('value'));
         $this->assertSame('', $t->table('br_credentials')->where('id', self::O + 1)->value('secret_encrypted'));
@@ -160,7 +160,7 @@ class HoldEncryptedTest extends MoveTestCase
         [$code, $out] = $this->run_(['--verify' => true, '--target-is-copy' => true, '--hold-encrypted' => true]);
         $this->assertSame(0, $code, $out);
         $this->assertStringContainsString('Verify: every copied table matches.', $out);
-        $this->assertStringContainsString('users.password_plain: 1 encrypted value(s) held (no source key, rehearsal)', $out);
+        $this->assertStringNotContainsString('users.password_plain', $out);
         $this->assertStringContainsString('br_credentials.secret_encrypted: 1 encrypted value(s) held (no source key, rehearsal)', $out);
         $this->assertStringContainsString('page_settings.value: 1 encrypted value(s) held (no source key, rehearsal)', $out);
         $this->assertStringContainsString('app_settings.value: 1 encrypted value(s) held (no source key, rehearsal)', $out);

@@ -21,7 +21,8 @@ namespace App\Support\CompanyMove;
  *   rows for that name stay), drop_empty ([columns] only the source may have, that no code reads: left out when the
  *   target has no such column, and only while every source value is NULL; --plan refuses otherwise), report_unmoved
  *   (with keep_moved: the source rows whose column points at a row the target shares are left out and counted in --plan
- *   and in the phase output: "<table>: N left out (<ref> shared with <target company>)").
+ *   and in the phase output: "<table>: N left out (<ref> shared with <target company>)"). never ([columns] always
+ *   written as NULL on the target, whatever the source holds: users.password_plain, as no password copy is kept, spec 379).
  */
 class Catalog
 {
@@ -62,7 +63,7 @@ class Catalog
             'nav_link_role_visibility' => ['copy', 'S', ['nav_link_id' => 'nav_links'], ['keep_moved' => 'nav_link_id']],
 
             // ---- users and what hangs on them
-            'users' => ['special', 'S', ['created_by' => $u], ['json' => ['nav_pins' => 'navPins'], 'enc' => ['password_plain']]],
+            'users' => ['special', 'S', ['created_by' => $u], ['json' => ['nav_pins' => 'navPins'], 'never' => ['password_plain']]], // spec 379: no password copy is carried
             'model_has_roles' => ['special', 'S', ['role_id' => 'roles', 'model_id' => $u], ['pk' => null]],
             'model_has_permissions' => ['special', 'S', ['permission_id' => 'permissions', 'model_id' => $u], ['pk' => null]],
             'user_roles' => ['copy', 'S', ['user_id' => $u], ['keep' => ['role_level']]],

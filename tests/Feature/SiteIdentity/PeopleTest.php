@@ -4,7 +4,6 @@ namespace Tests\Feature\SiteIdentity;
 
 use App\Models\User;
 use App\Support\Company;
-use App\Support\PasswordCopy;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use PHPUnit\Framework\Attributes\DataProvider;

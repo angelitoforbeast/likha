@@ -2,14 +2,14 @@
 
 namespace Tests\Feature\Accounts;
 
-use App\Support\PasswordCopy;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * S-369.C: the 369 migration encrypts the stored password copies once. Each test starts from the column as it is on
- * the servers today (the 369 migration rolled back: string(255), readable values), then runs it.
+ * S-369.C, as spec 379 left it: the 369 migration changes only the column type of users.password_plain. It never reads,
+ * seals or opens a value (spec 379 keeps no password copy; 2026_12_15_379200 clears them). Each test starts from the
+ * column as it was before 369 (string(255)), then runs it.
  */
 class PasswordCopyMigrationTest extends AccountsTestCase
 {
@@ -23,84 +23,62 @@ class PasswordCopyMigrationTest extends AccountsTestCase
         $this->assertSame('varchar', Schema::getColumnType('users', 'password_plain'));
     }
 
-    public function test_S_369_C1_plain_values_become_encrypted_and_open_to_the_same_text(): void
+    public function test_S_369_C1_up_makes_the_column_text_and_touches_no_value(): void
     {
         $a = $this->userWithCopy('alpha-pass-1');
-        $b = $this->userWithCopy('Ñ ünïcode & <tags> "quoted"');
+        $null = $this->userWithCopy(null);
 
         $this->migration()->up();
 
         $this->assertSame('text', Schema::getColumnType('users', 'password_plain'));
-        foreach ([$a => 'alpha-pass-1', $b => 'Ñ ünïcode & <tags> "quoted"'] as $id => $plain) {
-            $raw = $this->raw($id);
-            $this->assertNotSame($plain, $raw);
-            $this->assertStringNotContainsString($plain, $raw);
-            $this->assertSame($plain, Crypt::decryptString($raw));
-            $this->assertSame($plain, PasswordCopy::open($raw));
-        }
+        $this->assertSame('alpha-pass-1', $this->raw($a)); // left for the clearing migration, never sealed again
+        $this->assertNull($this->raw($null));
     }
 
     public function test_S_369_C2_running_it_twice_changes_nothing(): void
     {
         $a = $this->userWithCopy('alpha-pass-1');
-        $b = $this->userWithCopy(null);
 
         $this->migration()->up();
-        $first = [$this->raw($a), $this->raw($b)];
         $this->migration()->up();
 
-        $this->assertSame($first, [$this->raw($a), $this->raw($b)]);
-        $this->assertSame('alpha-pass-1', PasswordCopy::open($this->raw($a)));
+        $this->assertSame('text', Schema::getColumnType('users', 'password_plain'));
+        $this->assertSame('alpha-pass-1', $this->raw($a));
     }
 
-    public function test_S_369_C3_a_value_already_encrypted_is_left_alone(): void
+    public function test_S_369_C5_down_restores_the_string_column(): void
     {
-        $sealed = Crypt::encryptString('already-sealed');
-        $id = $this->userWithCopy($sealed);
-
-        $this->migration()->up();
-
-        $this->assertSame($sealed, $this->raw($id));
-    }
-
-    public function test_S_369_C4_null_and_empty_stay_as_they_are(): void
-    {
-        $null = $this->userWithCopy(null);
-        $empty = $this->userWithCopy('');
-
-        $this->migration()->up();
-
-        $this->assertNull($this->raw($null));
-        $this->assertSame('', $this->raw($empty));
-    }
-
-    public function test_S_369_C5_down_restores_readable_values_and_the_string_column(): void
-    {
-        $a = $this->userWithCopy('alpha-pass-1');
         $null = $this->userWithCopy(null);
 
         $this->migration()->up();
         $this->migration()->down();
 
         $this->assertSame('varchar', Schema::getColumnType('users', 'password_plain'));
-        $this->assertSame('alpha-pass-1', $this->raw($a));
         $this->assertNull($this->raw($null));
     }
 
-    public function test_S_369_C6_down_keeps_a_value_it_cannot_open_and_never_cuts_it(): void
+    public function test_S_369_C6_down_keeps_a_long_value_and_the_text_column_never_cutting_it(): void
     {
         $this->migration()->up();
-        $foreign = (new \Illuminate\Encryption\Encrypter(random_bytes(32), 'AES-256-CBC'))
-            ->encryptString(str_repeat('long-password-', 10));
-        $this->assertGreaterThan(255, strlen($foreign));
-        $id = $this->userWithCopy($foreign);
-        $a = $this->userWithCopy(Crypt::encryptString('alpha-pass-1'));
+        $long = str_repeat('x', 300);
+        $id = $this->userWithCopy($long);
 
         $this->migration()->down();
 
-        $this->assertSame($foreign, $this->raw($id));
-        $this->assertSame('alpha-pass-1', $this->raw($a));
+        $this->assertSame($long, $this->raw($id));
         $this->assertSame('text', Schema::getColumnType('users', 'password_plain'));
+    }
+
+    /** Spec 379: rolling the 369 migration back never turns a copy into readable text again. */
+    public function test_S_369_C7_down_never_decrypts_a_copy(): void
+    {
+        $this->migration()->up();
+        $sealed = Crypt::encryptString('alpha-pass-1');
+        $id = $this->userWithCopy($sealed);
+
+        $this->migration()->down();
+
+        $this->assertSame($sealed, $this->raw($id));
     }
 
     private function migration(): object

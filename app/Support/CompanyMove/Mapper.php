@@ -54,6 +54,9 @@ class Mapper
         foreach ($o['enc'] ?? [] as $col) {
             if (array_key_exists($col, $row)) $row[$col] = $ctx->reencrypt($row[$col], "$table.$col");
         }
+        foreach ($o['never'] ?? [] as $col) {
+            if (array_key_exists($col, $row)) $row[$col] = null;
+        }
 
         return $row;
     }

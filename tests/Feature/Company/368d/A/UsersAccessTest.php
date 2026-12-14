@@ -6,7 +6,6 @@ require_once __DIR__ . '/../../368b/D/JntCompanyTestCase.php';
 
 use App\Models\User;
 use App\Support\Company;
-use App\Support\PasswordCopy;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Tests\Feature\Company\Slice368bD\JntCompanyTestCase;
@@ -28,7 +27,7 @@ class UsersAccessTest extends JntCompanyTestCase
     {
         $u = User::create(['name' => "Staff {$co} {$role}", 'email' => uniqid($co . '-') . '@example.test', 'password' => Hash::make($password)]);
         $u->employeeProfile()->update(['role' => $role]);
-        DB::table('users')->where('id', $u->id)->update(['password_plain' => PasswordCopy::seal($password)]);
+        DB::table('users')->where('id', $u->id)->update(['password_plain' => \Illuminate\Support\Facades\Crypt::encryptString($password)]);
         \App\Models\AppSetting::set(Company::USER_PREFIX . $u->id, $co);
         Company::flush();
 

@@ -90,7 +90,7 @@ class SwitchOffTest extends SiteIdentityTestCase
     {
         $ceo = $this->person('likha', 'CEO');
         $staff = $this->person('likha', 'Marketing', 'staff-off@example.test');
-        DB::table('users')->where('id', $staff->id)->update(['password_plain' => \App\Support\PasswordCopy::seal('shown-never-379')]);
+        DB::table('users')->where('id', $staff->id)->update(['password_plain' => \Illuminate\Support\Facades\Crypt::encryptString('shown-never-379')]);
         $this->actingAs($ceo)->postJson("/owner/users/{$staff->id}/password", ['password' => 'reset-off-379'])->assertOk()->assertExactJson(['ok' => true, 'id' => $staff->id]);
         $html = $this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent();
         $this->assertStringNotContainsString('shown-never-379', $html);

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Accounts;
 
-use App\Support\PasswordCopy;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -10,12 +9,11 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 
 /**
- * S-369.A, B and D: the password copy is stored encrypted, the CEO still reads it on /owner/users, nobody else gets
- * it, and a value encrypted with another key shows "—" without breaking the page.
+ * S-369.A, B and D, as spec 379 left them: no password copy is written, no page shows a copy left from before (the
+ * CEO included), and a value encrypted with another key is never read and the page loads.
  */
 class PasswordCopyTest extends AccountsTestCase
 {
-    private const MIGRATION = 'database/migrations/2026_12_11_369000_encrypt_password_plain_on_users.php';
 
     // S-369.A ------------------------------------------------------------------------------------------------
 
@@ -57,20 +55,20 @@ class PasswordCopyTest extends AccountsTestCase
 
     // S-369.B ------------------------------------------------------------------------------------------------
 
-    /** The copy is still sealed, but no page shows it, the CEO included. */
-    public function test_S_369_B1_a_copy_set_before_the_migration_is_sealed_and_never_shown(): void
+    /** Spec 379: a copy left from before is never shown, and the clearing migration removes it. */
+    public function test_S_369_B1_a_copy_set_before_is_never_shown_and_the_clearing_migration_removes_it(): void
     {
         $ceo = $this->user('CEO');
-        (require base_path(self::MIGRATION))->down();
         $old = $this->user('Marketing', 'Old Staff', 'old@example.test');
         DB::table('users')->where('id', $old->id)->update(['password_plain' => 'old-plain-pass']);
-        (require base_path(self::MIGRATION))->up();
-        $this->assertSealed('old-plain-pass', $this->rawOf('old@example.test'));
 
         $tr = $this->rowOf($this->actingAs($ceo)->get('/owner/users')->assertOk()->getContent(), 'old@example.test');
 
         $this->assertStringNotContainsString('old-plain-pass', $tr);
         $this->assertStringContainsString('data-reset="' . $old->id . '"', $tr);
+
+        (require base_path('database/migrations/2026_12_15_379200_clear_password_copies.php'))->up();
+        $this->assertNull($this->rawOf('old@example.test'));
     }
 
     /** Passwords set after the migration are not shown either. */
@@ -106,7 +104,7 @@ class PasswordCopyTest extends AccountsTestCase
     {
         $staff = $this->user('Marketing - OIC', 'Olivia', 'olivia@example.test');
         $other = $this->user('Marketing', 'Other', 'other@example.test');
-        DB::table('users')->where('id', $other->id)->update(['password_plain' => PasswordCopy::seal('other-secret-4')]);
+        DB::table('users')->where('id', $other->id)->update(['password_plain' => Crypt::encryptString('other-secret-4')]);
 
         $get = $this->actingAs($staff)->get('/owner/users')->assertNotFound();
         $post = $this->actingAs($staff)
@@ -119,7 +117,7 @@ class PasswordCopyTest extends AccountsTestCase
             $this->assertStringNotContainsString('forged-pass-5', $body);
             $this->assertStringNotContainsString($this->rawOf('other@example.test'), $body);
         }
-        $this->assertSame('other-secret-4', PasswordCopy::open($this->rawOf('other@example.test')));
+        $this->assertSame('other-secret-4', Crypt::decryptString($this->rawOf('other@example.test')));
     }
 
     // S-369.D ------------------------------------------------------------------------------------------------
@@ -132,7 +130,7 @@ class PasswordCopyTest extends AccountsTestCase
         $foreign = (new Encrypter(random_bytes(32), 'AES-256-CBC'))->encryptString('other-server-pass');
         DB::table('users')->where('id', $moved->id)->update(['password_plain' => $foreign]);
         $staff = $this->user('Marketing', 'Staff', 'staff@example.test');
-        DB::table('users')->where('id', $staff->id)->update(['password_plain' => PasswordCopy::seal('readable-pass-6')]);
+        DB::table('users')->where('id', $staff->id)->update(['password_plain' => Crypt::encryptString('readable-pass-6')]);
         $logged = [];
         Event::listen(MessageLogged::class, function (MessageLogged $e) use (&$logged) {
             $logged[] = $e->message . ' ' . json_encode($e->context);
@@ -164,25 +162,6 @@ class PasswordCopyTest extends AccountsTestCase
         $tr = $this->rowOf($html, 'damaged@example.test');
         $this->assertStringContainsString('data-reset="' . $damaged->id . '"', $tr);
         $this->assertStringNotContainsString('not-encrypted-at-all', $html);
-    }
-
-    public function test_S_369_D3_a_value_sealed_with_a_previous_app_key_still_opens(): void
-    {
-        $oldKey = random_bytes(32);
-        $sealed = (new Encrypter($oldKey, 'AES-256-CBC'))->encryptString('previous-key-pass');
-        $this->app->forgetInstance('encrypter');
-        config(['app.previous_keys' => ['base64:' . base64_encode($oldKey)]]);
-        Crypt::clearResolvedInstance('encrypter');
-
-        $this->assertSame('previous-key-pass', PasswordCopy::open($sealed));
-    }
-
-    private function assertSealed(string $plain, ?string $raw): void
-    {
-        $this->assertNotNull($raw);
-        $this->assertNotSame($plain, $raw);
-        $this->assertStringNotContainsString($plain, $raw);
-        $this->assertSame($plain, Crypt::decryptString($raw));
     }
 
     private function rawOf(string $email): ?string

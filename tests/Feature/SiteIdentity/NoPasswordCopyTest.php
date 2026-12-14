@@ -5,7 +5,7 @@ namespace Tests\Feature\SiteIdentity;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Amendment 379-2: no reversible copy of a password is written anywhere. users.password_plain stays NULL after every
+ * Spec 379: no reversible copy of a password is written anywhere. users.password_plain stays NULL after every
  * create and reset (a reset also clears an old copy); the one-way hash is the only stored form. The move tool's copy of
  * users is in Tests\Feature\CompanyMove\PasswordCopyNotMovedTest.
  */
@@ -61,5 +61,22 @@ class NoPasswordCopyTest extends SiteIdentityTestCase
         $m = $this->person('likha', 'Marketing', 'change@example.test');
         $this->api('PATCH', "users/{$m->id}", ['name' => 'Changed', 'email' => 'changed@example.test', 'role' => 'Data Encoder'], $ceo)->assertOk();
         $this->assertNull($this->copyOf('changed@example.test'));
+    }
+
+    public function test_no_code_reads_or_decrypts_a_password_copy(): void
+    {
+        $this->assertFileDoesNotExist(base_path('app/Support/PasswordCopy.php'));
+        $files = array_merge(
+            iterator_to_array(new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('app'), \FilesystemIterator::SKIP_DOTS))),
+            array_map(fn ($p) => new \SplFileInfo($p), glob(base_path('database/migrations/*.php'))),
+            iterator_to_array(new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('resources/views'), \FilesystemIterator::SKIP_DOTS))),
+        );
+        foreach ($files as $file) {
+            $src = file_get_contents($file->getPathname());
+            $this->assertStringNotContainsString('PasswordCopy', $src, $file->getPathname());
+            if (str_contains($src, 'password_plain')) {
+                $this->assertDoesNotMatchRegularExpression('/decrypt/i', $src, $file->getPathname() . ' reads the password copy');
+            }
+        }
     }
 }

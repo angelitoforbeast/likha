@@ -4,7 +4,6 @@ namespace Tests\Feature\SiteIdentity;
 
 use App\Http\Controllers\NavSettingsController;
 use App\Support\AccountRoles;
-use App\Support\PasswordCopy;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
@@ -110,7 +109,7 @@ class AdminRoleTest extends SiteIdentityTestCase
         $ceo = $this->person('likha', 'CEO');
         $admin = $this->person('likha', 'Admin');
         $m = $this->person('likha', 'Marketing');
-        DB::table('users')->where('id', $m->id)->update(['password_plain' => PasswordCopy::seal('visible-plain-379')]);
+        DB::table('users')->where('id', $m->id)->update(['password_plain' => \Illuminate\Support\Facades\Crypt::encryptString('visible-plain-379')]);
         DB::table('users')->where('id', $ceo->id)->update(['password_plain' => 'old-plain-pass-379']);
 
         foreach ([$ceo, $admin] as $viewer) {

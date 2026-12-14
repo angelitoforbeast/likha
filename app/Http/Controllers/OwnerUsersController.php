@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Schema;
 /**
  * The users list at /owner/users: name, role, email, date created, who made the account, and a password reset.
  *
- * No one sees a password here, the CEO included. The page reads no `password_plain` and decrypts
- * nothing; the reset writes only the one-way hash (an old copy is cleared) and answers without the password.
+ * No one sees a password here, the CEO included. The page reads no `password_plain` and no password
+ * copy is kept; the reset writes only the one-way hash (an old copy is cleared) and answers without the password.
  *
  * Spec 379 F.2: a CEO and an Admin open it, each for their own company only (as ViewerRows scopes the list). Only a
  * CEO resets a CEO's password; an Admin gets 403 `ceo_protected` for a CEO's account.

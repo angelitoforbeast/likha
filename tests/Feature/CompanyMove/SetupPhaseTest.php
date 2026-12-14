@@ -89,7 +89,7 @@ class SetupPhaseTest extends MoveTestCase
 
         $moved = $this->tgt()->table('users')->find(self::OFFSET + 2);
         $this->assertSame('staff@likha.test', $moved->email);
-        $this->assertSame('secret-2', decrypt($moved->password_plain, false)); // encrypted again with this server's key
+        $this->assertNull($moved->password_plain); // spec 379: no password copy is carried
         $this->assertSame('likha', $this->targetValue('company.user.' . (self::OFFSET + 2)));
         $this->assertSame('Main (Likha)', $this->tgt()->table('chatbot_flows')->where('id', self::OFFSET + 2)->value('name'));
         $this->assertSame((string) (self::OFFSET + 2), $this->tgt()->table('page_settings')->where('page_name', 'Likha Shop')->where('key', 'flow_id')->value('value'));

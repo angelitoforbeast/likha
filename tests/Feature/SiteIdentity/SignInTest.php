@@ -79,7 +79,7 @@ class SignInTest extends SiteIdentityTestCase
     public function test_A_5_no_answer_error_or_log_line_holds_a_password_its_copy_its_hash_or_the_remember_token(): void
     {
         $u = $this->person('likha', 'Marketing', 'mara@example.test');
-        DB::table('users')->where('id', $u->id)->update(['password_plain' => \App\Support\PasswordCopy::seal(self::PASSWORD), 'remember_token' => 'rt-379-secret-token']);
+        DB::table('users')->where('id', $u->id)->update(['password_plain' => \Illuminate\Support\Facades\Crypt::encryptString(self::PASSWORD), 'remember_token' => 'rt-379-secret-token']);
         $this->allowIp('likha', '203.0.113.7');
         $logged = [];
         Log::listen(function ($m) use (&$logged) {
