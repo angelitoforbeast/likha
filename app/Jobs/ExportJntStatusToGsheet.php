@@ -41,87 +41,7 @@ class ExportJntStatusToGsheet implements ShouldQueue
             return;
         }
 
-        // ===== filters (same logic as your controller) =====
-        $allowed = ['All','Delivered','For Return','Returned','In Transit','Delivering','In Transit + Delivering'];
-        $status = in_array($this->status, $allowed, true) ? $this->status : 'All';
-
-        $defaultStart = Carbon::now('Asia/Manila')->startOfMonth()->subMonth()->startOfDay();
-        $defaultEnd   = Carbon::now('Asia/Manila')->endOfMonth()->endOfDay();
-
-        [$startAt, $endAt] = $this->parseDateRange(trim($this->dateRangeRaw), $defaultStart, $defaultEnd);
-
-        $driver = DB::getDriverName();
-
-        $q = DB::table('from_jnts as j')
-            ->select([
-                'j.submission_time',
-                'j.waybill_number',
-                'j.receiver',
-                'j.sender',
-                'j.cod',
-                'j.status',
-                'j.rts_reason',
-                'j.signingtime',
-                'j.item_name',
-                'mo.botcake_psid as botcake_psid',
-                'psm.page as page',
-            ]);
-
-        $q->leftJoin(DB::raw("
-            (SELECT waybill, MAX(botcake_psid) AS botcake_psid
-             FROM macro_output
-             GROUP BY waybill) mo
-        "), 'mo.waybill', '=', 'j.waybill_number');
-
-        if ($driver === 'mysql') {
-            $q->leftJoin(DB::raw("
-                (SELECT sender_name, MAX(page) AS page
-                 FROM page_sender_mappings
-                 GROUP BY sender_name) psm
-            "), function ($join) {
-                $join->on(DB::raw('BINARY psm.sender_name'), '=', DB::raw('BINARY j.sender'));
-            });
-        } else {
-            $q->leftJoin(DB::raw('
-                (
-                  SELECT "SENDER_NAME" AS sender_name, MAX("PAGE") AS page
-                  FROM page_sender_mappings
-                  GROUP BY "SENDER_NAME"
-                ) psm
-            '), function ($join) {
-                $join->on('psm.sender_name', '=', 'j.sender');
-            });
-        }
-
-        $q->whereBetween('j.submission_time', [$startAt->toDateTimeString(), $endAt->toDateTimeString()]);
-        // Spec 368b, 368c amendment 1: the company's parcels, by host_scope (the job runs as the company that asked for the export).
-        \App\Support\Company::scopeHost($q, 'j.host_scope');
-
-        // Status rules (same as yours)
-        if ($status !== 'All') {
-            if ($status === 'In Transit + Delivering') {
-                $q->where(function ($w) {
-                    $w->where('j.status', 'In Transit')
-                      ->orWhere(function ($d) {
-                          $d->where('j.status', 'Delivering')
-                            ->where(function ($rr) {
-                                $rr->whereNull('j.rts_reason')
-                                   ->orWhere(DB::raw("TRIM(COALESCE(j.rts_reason,''))"), '=', '');
-                            });
-                      });
-                });
-            } elseif ($status === 'Delivering') {
-                $q->where('j.status', 'Delivering')
-                  ->where(function ($rr) {
-                      $rr->whereNull('j.rts_reason')
-                         ->orWhere(DB::raw("TRIM(COALESCE(j.rts_reason,''))"), '=', '');
-                  });
-            } else {
-                $q->where('j.status', '=', $status);
-            }
-        }
-
-        $q->orderByDesc('j.submission_time');
+        $q = $this->rowsQuery();
 
         // ===== Google Sheets service =====
         $client = new GoogleClient();
@@ -165,6 +85,88 @@ class ExportJntStatusToGsheet implements ShouldQueue
         }
 
         Log::info("ExportJntStatusToGsheet: done. rows={$written}");
+    }
+
+    /** The rows the export writes (status and date filters), sorted newest first. */
+    public function rowsQuery(): \Illuminate\Database\Query\Builder
+    {
+        // ===== filters (same logic as your controller) =====
+        $allowed = ['All','Delivered','For Return','Returned','In Transit','Delivering','In Transit + Delivering'];
+        $status = in_array($this->status, $allowed, true) ? $this->status : 'All';
+
+        $defaultStart = Carbon::now('Asia/Manila')->startOfMonth()->subMonth()->startOfDay();
+        $defaultEnd   = Carbon::now('Asia/Manila')->endOfMonth()->endOfDay();
+
+        [$startAt, $endAt] = $this->parseDateRange(trim($this->dateRangeRaw), $defaultStart, $defaultEnd);
+
+        $driver = DB::getDriverName();
+
+        $q = DB::table('from_jnts as j')
+            ->select([
+                'j.submission_time',
+                'j.waybill_number',
+                'j.receiver',
+                'j.sender',
+                'j.cod',
+                'j.status',
+                'j.rts_reason',
+                'j.signingtime',
+                'j.item_name',
+                'mo.botcake_psid as botcake_psid',
+                'psm.page as page',
+            ]);
+
+        $q->leftJoin(DB::raw("
+            (SELECT waybill, MAX(botcake_psid) AS botcake_psid
+             FROM macro_output
+             GROUP BY waybill) mo
+        "), 'mo.waybill', '=', 'j.waybill_number');
+
+        // Spec 381 L12: the exporting company's sender mappings only (host_scope; one company: no clause), so a sender both
+        // companies map prints this company's page.
+        if ($driver === 'mysql') {
+            $q->leftJoinSub(\App\Support\Company::table('page_sender_mappings')
+                ->selectRaw('sender_name, MAX(page) AS page')->groupBy('sender_name'), 'psm', function ($join) {
+                $join->on(DB::raw('BINARY psm.sender_name'), '=', DB::raw('BINARY j.sender'));
+            });
+        } else {
+            $q->leftJoinSub(\App\Support\Company::table('page_sender_mappings')
+                ->selectRaw('"SENDER_NAME" AS sender_name, MAX("PAGE") AS page')->groupBy('SENDER_NAME'), 'psm', function ($join) {
+                $join->on('psm.sender_name', '=', 'j.sender');
+            });
+        }
+
+        $q->whereBetween('j.submission_time', [$startAt->toDateTimeString(), $endAt->toDateTimeString()]);
+        // Spec 368b, 368c amendment 1: the company's parcels, by host_scope (the job runs as the company that asked for the export).
+        \App\Support\Company::scopeHost($q, 'j.host_scope');
+
+        // Status rules (same as yours)
+        if ($status !== 'All') {
+            if ($status === 'In Transit + Delivering') {
+                $q->where(function ($w) {
+                    $w->where('j.status', 'In Transit')
+                      ->orWhere(function ($d) {
+                          $d->where('j.status', 'Delivering')
+                            ->where(function ($rr) {
+                                $rr->whereNull('j.rts_reason')
+                                   ->orWhere(DB::raw("TRIM(COALESCE(j.rts_reason,''))"), '=', '');
+                            });
+                      });
+                });
+            } elseif ($status === 'Delivering') {
+                $q->where('j.status', 'Delivering')
+                  ->where(function ($rr) {
+                      $rr->whereNull('j.rts_reason')
+                         ->orWhere(DB::raw("TRIM(COALESCE(j.rts_reason,''))"), '=', '');
+                  });
+            } else {
+                $q->where('j.status', '=', $status);
+            }
+        }
+
+        $q->orderByDesc('j.submission_time');
+
+        return $q;
     }
 
     private function appendChunk(Sheets $service, string $spreadsheetId, string $range, array $rows): int
