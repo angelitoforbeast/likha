@@ -133,9 +133,9 @@ For the remittance and hold rows of the table, the test database shows the same 
 ## `/jnt/item-types/grouped`: the unmapped list (A7)
 
 `ItemTypeMappingController::unmapped()` reads every `macro_output` row, before and after this branch (no date range).
-Before, only the `item_type_mappings` subquery was scoped, so a company saw the other company's item names. After, each
-row also passes `OrderPages::scope`: a primary-key probe on `macro_output_pages`, and for an order with no row a second
-probe and the page key list. The scan is the same; the added work is one or two PK probes per row.
+Before, only the `item_type_mappings` subquery was scoped, so a company saw the other company's item names. The first fix
+scoped every row with `OrderPages::scope` (one or two primary-key probes on `macro_output_pages` per order); production
+showed it 2.8x slower, so the built form now scopes only the unmapped orders (below).
 
 Exact SQL, MySQL quoting, as the Incepxion company (dumped from the query builder with two companies; the page keys are
 the test's, so paste the company's own keys: they don't change the plan):
@@ -149,7 +149,7 @@ WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
 ORDER BY `mo`.`ITEM_NAME`;
 ```
 
-New (this branch):
+New, first form (replaced, timed below):
 ```sql
 EXPLAIN SELECT DISTINCT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
 WHERE (EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop`
@@ -170,25 +170,71 @@ Expected: old `mo` `ALL` (about 3.1M rows) plus an `itm` lookup on `item_type_ma
 plus two `DEPENDENT SUBQUERY` lines on `mop` `eq_ref PRIMARY`. To measure the added cost within the 15 s cap, run each
 as `EXPLAIN ANALYZE SELECT /*+ MAX_EXECUTION_TIME(15000) */ …` with `AND mo.id > <MAX(id) - 400000>` added.
 
-**Cheaper form, proposed, not built.** `macro_output_pages.macro_output_id` is its primary key (at most one row per
-order), so a `LEFT JOIN` gives the same rows with one probe per order instead of up to two:
-```sql
-EXPLAIN SELECT DISTINCT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
-LEFT JOIN `macro_output_pages` AS `mop` ON `mop`.`macro_output_id` = `mo`.`id`
-WHERE (`mop`.`host_scope` = 'incepxion'
-       OR (`mop`.`macro_output_id` IS NULL AND LOWER(TRIM(COALESCE(mo.PAGE,''))) IN ('_all@incepxion', 'shop i', 'shop i2')))
-  AND `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
-  AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
-                  WHERE `itm`.`host_scope` = 'incepxion' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
-ORDER BY `mo`.`ITEM_NAME`;
-```
-For the default company the join test must be `(mop.macro_output_id IS NOT NULL AND (mop.host_scope = 'likha' OR
-mop.host_scope IS NULL))`: a bare `mop.host_scope IS NULL` is also true for an order with no row.
+**Production timing of the form above** (the reviewer; slice `mo.id > 2046000 AND mo.id <= 2446051`, Incepxion server,
+the default company's forms, two runs each): old 20 rows in 0.25 s, new 20 rows in 0.68–0.71 s, the same rows. About
+2.8× slower (about 2 s to 6 s on the whole table), so it does not ship.
 
-I did not build it: it still reads all of `macro_output` (the old cost), it saves at most one in-memory PK probe per row,
-and it would be a new scoping style beside `OrderPages::scope` (the spec says no new scoping style). If the
-`EXPLAIN ANALYZE` slices show the new form clearly slower than the old, I'd add it as an `OrderPages` join helper in the
-follow-up spec, which already covers this page's full scan (Accepted findings).
+**Built: the scope on the unmapped orders only.** The old statement's work stays first. An inner `SELECT DISTINCT
+mo.id, mo.PAGE, mo.ITEM_NAME` picks the orders whose item name has no mapping (the same scan and `itm` lookup as
+before). Then `OrderPages::scope` runs on those rows only, unchanged, with `u.id` and `u.PAGE`. `DISTINCT` keeps MySQL
+from merging the derived table, and a condition with a subquery is not pushed into it, so the
+`macro_output_pages` lookups run once per unmapped order instead of once or twice per order. With one company there is
+no scope and the statement is the old one, byte for byte. `ItemTypeListsTest::test_S_380_8_…` holds that shape: red on
+the per-order form, where `mop` is probed with `mo.id`. The lists are the same (the two A7 tests, the route test).
+
+Exact SQL on the same slice. The id bound sits inside the derived table, where the real statement has no bound. The page
+key lists are the ones you used: `'_all'`, the default company's keys and `''`; `'_all@likha'` and Likha's keys.
+
+A. Built, the default company (Incepxion on its server):
+```sql
+SELECT DISTINCT `u`.`ITEM_NAME` FROM (
+  SELECT DISTINCT `mo`.`id`, `mo`.`PAGE`, `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+  WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+    AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                    WHERE (`itm`.`host_scope` = 'incepxion' OR `itm`.`host_scope` IS NULL) AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+    AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051
+) AS `u`
+WHERE (EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop`
+               WHERE `mop`.`macro_output_id` = `u`.`id` AND (`mop`.`host_scope` = 'incepxion' OR `mop`.`host_scope` IS NULL))
+       OR (NOT EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop` WHERE `mop`.`macro_output_id` = `u`.`id`)
+           AND LOWER(TRIM(COALESCE(u.PAGE,''))) IN ('_all', /* Incepxion's page keys */ '')))
+ORDER BY `u`.`ITEM_NAME`;
+```
+
+A. Built, the other company (Likha on the Incepxion server):
+```sql
+SELECT DISTINCT `u`.`ITEM_NAME` FROM (
+  SELECT DISTINCT `mo`.`id`, `mo`.`PAGE`, `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+  WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+    AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                    WHERE `itm`.`host_scope` = 'likha' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+    AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051
+) AS `u`
+WHERE (EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop`
+               WHERE `mop`.`macro_output_id` = `u`.`id` AND `mop`.`host_scope` = 'likha')
+       OR (NOT EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop` WHERE `mop`.`macro_output_id` = `u`.`id`)
+           AND LOWER(TRIM(COALESCE(u.PAGE,''))) IN ('_all@likha' /* , Likha's page keys */)))
+ORDER BY `u`.`ITEM_NAME`;
+```
+
+Also useful, to see how many orders the scope reads: the inner `SELECT` alone wrapped in `SELECT COUNT(*) FROM (…) AS u`,
+for each company. `EXPLAIN` of A should show `<derived2>` and the two `mop` subqueries as `DEPENDENT SUBQUERY` on `u`.
+
+B. Not built, a fallback if A misses 1.3× (which would mean many unmapped orders): the same derived table, with the
+scope written as one `LEFT JOIN` (`macro_output_id` is the primary key: at most one row per order), so one lookup per
+unmapped order instead of up to two. Replace the outer `WHERE` with:
+```sql
+LEFT JOIN `macro_output_pages` AS `mop` ON `mop`.`macro_output_id` = `u`.`id`
+WHERE (`mop`.`macro_output_id` IS NOT NULL AND (`mop`.`host_scope` = 'incepxion' OR `mop`.`host_scope` IS NULL))
+   OR (`mop`.`macro_output_id` IS NULL AND LOWER(TRIM(COALESCE(u.PAGE,''))) IN ('_all', /* Incepxion's page keys */ ''))
+```
+For Likha:
+```sql
+WHERE `mop`.`host_scope` = 'likha'
+   OR (`mop`.`macro_output_id` IS NULL AND LOWER(TRIM(COALESCE(u.PAGE,''))) IN ('_all@likha' /* , Likha's page keys */))
+```
+For the default company the `IS NOT NULL` test is required: a bare `mop.host_scope IS NULL`
+is also true for an order with no row. If B wins, I'd add it as an `OrderPages` join helper (the same scope as a join).
 
 The route test now calls `/jnt/item-types/grouped`, `/jnt/hold/download`, `/jnt/hold/export` and the batch `POST
 /jnt/orders/batch` (a page with a J&T account, Queue and Http faked; it must answer "Batch created."). `grouped()`
@@ -245,7 +291,9 @@ After the review items (`b37bea95` … `7f2ced52`): `tests/Feature/Company/380` 
 (14), 368m OK (23), `CompanyScanTest` OK (4); `--filter '/ItemType|Supply|Hold|JntOrder|Batch/'` over `tests/Feature`: 1,002
 tests, 6 errors, all `Chatblast\PagesScreenFixesTest` on `tempnam()`: Herd's temp folder holds 65,553 `scr*` files that
 test leaves behind, past Windows' 65,535 names per prefix. With `-d sys_temp_dir=<an empty folder>` the file passes
-(28 tests). Not this branch (it changes no Chatblast file); the folder needs clearing on this machine.
+(28 tests). Not this branch (it changes no Chatblast file); the folder needs clearing on this machine. After the folder
+was cleared and the unmapped rework: `tests/Feature/Company/380` OK (23 tests, 185 assertions), 368i, 368m and
+`CompanyScanTest` OK, `Chatblast\PagesScreenFixesTest` OK (28 tests).
 
 Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature/Company/380/`, 21 tests) pass, and so do
 `CompanyScanTest` and the re-recorded one-company SQL fixtures.
@@ -262,7 +310,7 @@ Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature
   so before this branch; with this branch, its reads of the analyst rows are that same company's, consistent with its
   projection. The follow-up spec covers it.
 - **`/jnt/item-types/grouped` reads all of `macro_output`** for distinct item names (no date range). Slow but not in this
-  spec. Follow-up; the company scope adds one or two PK probes per row (see "`/jnt/item-types/grouped`").
+  spec. Follow-up; the company scope now reads only the unmapped orders (see "`/jnt/item-types/grouped`").
 - **The item-summary `macro_output` aggregate** (5.6–7.8 s) goes to the follow-up (reviewer's answer 5).
 
 ## Follow-up notes (from the review)

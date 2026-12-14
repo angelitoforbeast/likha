@@ -36,4 +36,23 @@ class ItemTypeListsTest extends JntCompanyTestCase
         $this->signIn('incepxion');
         $this->assertSame(['Soap I', 'Soap I2'], $this->get('/jnt/item-types/inline')->assertOk()->viewData('rows')->pluck('item_name')->values()->all());
     }
+
+    /**
+     * The company scope probes macro_output_pages per order, so it runs only on the unmapped orders (production: the
+     * scope over every order was 2.8x slower than the statement before this spec).
+     */
+    public function test_S_380_8_the_unmapped_list_scopes_only_the_unmapped_orders(): void
+    {
+        $this->seedOrders();
+        $this->signIn('incepxion');
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        \App\Http\Controllers\ItemTypeMappingController::unmapped();
+        $sql = collect(DB::getQueryLog())->pluck('query')->first(fn ($s) => str_contains($s, 'from "macro_output" as "mo"'));
+        $this->assertNotNull($sql);
+        // The inner query picks the unmapped orders; the order scope reads those derived rows, never every order.
+        $this->assertMatchesRegularExpression('/^select distinct "u"\."ITEM_NAME" from \(select distinct "mo"\."id", .*not exists \(select 1 from "item_type_mappings"/', $sql);
+        $this->assertStringContainsString('"mop"."macro_output_id" = "u"."id"', $sql);
+        $this->assertStringNotContainsString('"mop"."macro_output_id" = "mo"."id"', $sql);
+    }
 }

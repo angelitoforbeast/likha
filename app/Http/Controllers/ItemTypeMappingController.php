@@ -56,20 +56,31 @@ class ItemTypeMappingController extends Controller
     /**
      * Unmapped item_names — distinct sa macro_output, not in item_type_mappings. Spec 380 (A7): the current company's
      * orders only (OrderPages::scope), as its mappings.
+     *
+     * The company scope probes macro_output_pages per order, so it runs on the unmapped orders only: the inner DISTINCT
+     * (a derived table MySQL neither merges nor pushes the scope into) picks them first, as the statement before this
+     * spec did, and the scope reads those few. With one company there is no scope and the statement is the old one.
      */
     public static function unmapped(): \Illuminate\Support\Collection
     {
-        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE')
+        $rows = DB::table('macro_output as mo')
             ->whereNotNull('mo.ITEM_NAME')
             ->where('mo.ITEM_NAME', '!=', '')
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
                   ->from('item_type_mappings as itm')->tap(fn ($q) => \App\Support\Company::scopeHost($q, 'itm.host_scope'))
                   ->whereColumn('itm.item_name', 'mo.ITEM_NAME');
-            })
+            });
+        if (\App\Support\Company::single()) {
+            return $rows->distinct()->orderBy('mo.ITEM_NAME')->pluck('mo.ITEM_NAME');
+        }
+
+        $unmappedOrders = $rows->select('mo.id', 'mo.PAGE', 'mo.ITEM_NAME')->distinct();
+
+        return \App\Services\OrderEncode\OrderPages::scope(DB::query()->fromSub($unmappedOrders, 'u'), 'u.PAGE')
             ->distinct()
-            ->orderBy('mo.ITEM_NAME')
-            ->pluck('mo.ITEM_NAME');
+            ->orderBy('u.ITEM_NAME')
+            ->pluck('u.ITEM_NAME');
     }
 
     // ── Option 1: Paste from Sheets ─────────────────────────────────────────
