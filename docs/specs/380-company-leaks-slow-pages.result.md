@@ -202,6 +202,13 @@ Any per-order lookup costs more than the whole old statement.
 4. Values distinct and sorted ignoring case and trailing spaces, as MySQL's `DISTINCT` / `ORDER BY` do with the
    case-insensitive collation.
 
+**Timed by the reviewer on production (`bb631bb6`, the same slices), accepted:**
+
+| Company | Step 1, grouped pass | Old | Step 3, pages step 2 can't decide | Total vs old |
+|---|---|---|---|---|
+| Incepxion | 0.26 s (20 pairs) | 0.25 s | 83 pages, 1,680 orders in the slice: 0.05 s warm, 0.39 s cold; `EXPLAIN` uses `macro_output_page_fb_name_idx` (range, about 16.7k rows) | about 1.2x warm |
+| Likha | 0.42–0.43 s (650 pairs) | 0.37 s | 1 page (the empty one), 2 orders | about 1.16x |
+
 **Known difference to the exact scope:** an order whose `macro_output_pages` row names a company other than its page's
 company row, on a page step 2 calls clear, counts for the page's company. Rows are written with the company of the
 order's page id (`OrderPages::record()`), so on a page with a company row they agree. The exceptions are channels,
@@ -231,10 +238,13 @@ statements, uncached. `NavBadgeSpeedTest`:
 - an item type write and each of the 4 sender writes clearing the writer's counts only. These fail before, and fail
   again with the clearing lines removed.
 
-`unmappedPagesForJntAccount()` has the same per-order shape and is not changed (not asked); it would take the same fix,
-cleared on J&T page mapping writes.
+`unmappedPagesForJntAccount()` (the J&T account badge) had the same per-order shape and takes the same fix: its own
+10-minute key (`nav_badges:unmapped_jnt_pages`), cleared by `forgetMappings()` from `JntAccountController::saveMapping`
+(map and unmap; deleting an account keeps its mapping rows, `nullOnDelete`, so the count does not change).
+`NavBadgeSpeedTest` covers its counts, the 10 minutes and both writes; red before, and the write tests red with the
+clearing line removed.
 
-**SQL to time** (Incepxion server, your slices; the id bound goes in every statement). Each load is step 1 plus, when
+**SQL that was timed** (Incepxion server, your slices; the id bound goes in every statement). Each load is step 1 plus, when
 step 2 finds pages it can't decide, step 3 on those pages.
 
 Step 1, the list, default company (Incepxion, ids 2046000–2446051):
@@ -393,8 +403,7 @@ Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature
 For the follow-up spec; nothing here changes this branch.
 
 - **The nav badges** `unmappedItems()` and `unmappedPagesForSender()` ran the per-order scope over the whole table
-  (live since 368b/368h); fixed in this branch (see "`/jnt/item-types/grouped`"). `unmappedPagesForJntAccount()` has
-  the same shape and is not changed.
+  (live since 368b/368h); fixed in this branch (see "`/jnt/item-types/grouped`"). `unmappedPagesForJntAccount()` too.
 - **`Company::scopeHost` and `JntRows::owns` disagree on `''`.** `owns()` trims and lower-cases the stored value and
   gives `''` (and spaces only) to the server's default company. `scopeHost()` compares the column as stored: the
   default company reads `col = co OR col IS NULL`, another company `col = co`, so a row with `host_scope = ''` is no

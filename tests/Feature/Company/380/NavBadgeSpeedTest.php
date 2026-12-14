@@ -61,10 +61,10 @@ class NavBadgeSpeedTest extends JntCompanyTestCase
         DB::enableQueryLog();
         $this->badges();
         $sql = collect(DB::getQueryLog())->pluck('query')
-            ->filter(fn ($s) => str_contains($s, '"macro_output"') && preg_match('/"(?:item_type|page_sender)_mappings"/', $s))->values();
+            ->filter(fn ($s) => str_contains($s, '"macro_output"') && preg_match('/"(?:item_type|page_sender|page_jnt)_mappings"/', $s))->values();
         $this->assertNotEmpty($sql);
         $grouped = $sql->filter(fn ($s) => str_contains($s, 'group by "macro_output"."PAGE"'));
-        $this->assertCount(2, $grouped, $sql->implode("\n"));
+        $this->assertCount(3, $grouped, $sql->implode("\n"));
         foreach ($grouped as $s) $this->assertStringNotContainsString('macro_output_pages', $s);
         // macro_output_pages only on the pages the name can't decide.
         foreach ($sql->filter(fn ($s) => str_contains($s, 'macro_output_pages')) as $s) {
@@ -139,5 +139,59 @@ class NavBadgeSpeedTest extends JntCompanyTestCase
         $this->assertFalse(Cache::has(NavBadgeService::UNMAPPED_SENDER_PAGES_KEY . ':incepxion'), 'the writer\'s count is cleared');
         $this->assertFalse(Cache::has(NavBadgeService::CACHE_KEY . ':incepxion'), 'and its badge counts');
         $this->assertTrue(Cache::has(NavBadgeService::UNMAPPED_SENDER_PAGES_KEY), 'the other company\'s count stays');
+    }
+    /** The J&T account badge: the company's order pages with no J&T page mapping of the company. */
+    private function jntCount(): ?int
+    {
+        return $this->badges()['jnt_acct_mapping'] ?? null;
+    }
+
+    public function test_S_380_8_the_jnt_account_count_is_each_companys_and_kept_for_10_minutes(): void
+    {
+        $this->seedOrders();
+        $this->signIn('likha');
+        $this->assertSame(3, $this->jntCount()); // Shop L, TELE 1, Old Page
+        $this->signIn('incepxion');
+        $this->assertSame(3, $this->jntCount()); // Shop I, Shop I2, TELE 1
+        $this->assertTrue(Cache::has(NavBadgeService::UNMAPPED_JNT_PAGES_KEY . ':incepxion'));
+        $this->assertTrue(Cache::has(NavBadgeService::UNMAPPED_JNT_PAGES_KEY));
+
+        $this->macro('Shop I3', ['ITEM_NAME' => 'New']);
+        $this->pageOf('Shop I3', 'incepxion');
+        $this->travel(NavBadgeService::CACHE_SECONDS + 1)->seconds();
+        $this->assertSame(3, $this->jntCount());
+        $this->travel(NavBadgeService::UNMAPPED_SECONDS)->seconds();
+        $this->assertSame(4, $this->jntCount());
+    }
+
+    /** @return array<string, array{0: callable}> */
+    public static function jntWrites(): array
+    {
+        return [
+            'map a page' => [fn ($t, int $account) => $t->post('/jnt/accounts/mapping', ['mappings' => ['Shop I2' => $account]])],
+            'unmap a page' => [function ($t, int $account) {
+                $t->post('/jnt/accounts/mapping', ['mappings' => ['Shop I2' => $account]]);
+                Cache::put(NavBadgeService::UNMAPPED_JNT_PAGES_KEY . ':incepxion', 99, 600);
+                $t->post('/jnt/accounts/mapping', ['mappings' => ['Shop I2' => null]]);
+            }],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('jntWrites')]
+    public function test_S_380_8_a_jnt_page_mapping_write_clears_the_companys_count(callable $write): void
+    {
+        $this->seedOrders();
+        $account = DB::table('jnt_accounts')->insertGetId(['label' => 'Acct I', 'eccompanyid' => 'ec', 'customerid' => 'cu',
+            'host_scope' => 'incepxion', 'created_at' => now(), 'updated_at' => now()]);
+        $this->signIn('likha');
+        $this->jntCount();
+        $this->signIn('incepxion');
+        $this->jntCount();
+
+        $write($this, $account);
+
+        $this->assertFalse(Cache::has(NavBadgeService::UNMAPPED_JNT_PAGES_KEY . ':incepxion'), 'the writer\'s count is cleared');
+        $this->assertFalse(Cache::has(NavBadgeService::CACHE_KEY . ':incepxion'), 'and its badge counts');
+        $this->assertTrue(Cache::has(NavBadgeService::UNMAPPED_JNT_PAGES_KEY), 'the other company\'s count stays');
     }
 }
