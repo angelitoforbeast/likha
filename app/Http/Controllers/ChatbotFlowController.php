@@ -69,7 +69,8 @@ class ChatbotFlowController extends Controller
     public function index()
     {
         $this->checkAccess();
-        $usedBy = PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'flow_id')->where('active', true)->get(['page_name', 'value', 'is_secret'])
+        // Spec 381 L5: the flows are shared; "used by" names the viewer's pages only.
+        $usedBy = \App\Support\Company::scope(PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'flow_id')->where('active', true), 'page_name')->get(['page_name', 'value', 'is_secret'])
             ->groupBy(fn ($s) => (string) $s->plainValue())->map(fn ($g) => $g->pluck('page_name')->sort()->values()->all());
 
         return view('chatbot.flows', [
