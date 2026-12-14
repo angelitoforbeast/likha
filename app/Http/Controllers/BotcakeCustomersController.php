@@ -55,6 +55,9 @@ class BotcakeCustomersController extends Controller
 
         // Ang page id muna: nakikita pa rin ang customers bago palitan ang pangalan ng page.
         $q = BotcakePsid::where('source', 'api')->ofPage(BotcakePsid::pageIdOf($apiPage), fn ($w) => $w->where('page', $apiPage));
+        // Spec 381: no page chosen lists the rows with a blank page, which are the server's own company's (Company::scope:
+        // '' = the default company); another company gets none. A chosen page was checked by ensurePage above.
+        if ($page === '') $q = \App\Support\Company::scope($q, 'page');
         if ($status !== 'all') $q->where('status', $status);
         if ($ad === 'with') $q->whereNotNull('ad_id');
         if ($ad === 'without') $q->whereNull('ad_id');
