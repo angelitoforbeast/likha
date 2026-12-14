@@ -26,7 +26,7 @@ class BotcakeSetupCheck extends Command
         $page = trim((string) $this->argument('page'));
         $quiet = (bool) $this->option('chatblast');
         if ($page === '' && !$this->option('all') && !$quiet) { $this->error('Name a page, or use --all or --chatblast.'); return self::FAILURE; }
-        $pages = $page !== '' ? [$page] : ($this->option('all') ? $settings->pagesWith('botcake', ['page_id', 'token']) : $chatblast->sendingPages());
+        $pages = $page !== '' ? [$page] : ($this->option('all') ? $settings->allCompaniesPagesWith('botcake', ['page_id', 'token']) : $chatblast->sendingPages());
         $names = $check->names();
         $this->line('Names: flow "' . $names['flow'] . '", field "' . $names['field'] . '", template "' . $names['template'] . '"' . ($this->option('dry-run') ? ' (dry run: nothing is written)' : ''));
 

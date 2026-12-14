@@ -828,7 +828,7 @@ class Chatblast
         $single = Company::single();
         $campaigns = ChatblastCampaign::withoutGlobalScope('company')->where('active', true)->get($single ? ['id', 'pages'] : ['id', 'pages', 'host_scope']);
 
-        return array_values(array_filter($this->settings->pagesWith('botcake', self::REQUIRED), function ($page) use ($campaigns, $single) {
+        return array_values(array_filter($this->settings->allCompaniesPagesWith('botcake', self::REQUIRED), function ($page) use ($campaigns, $single) {
             $co = \App\Services\Chatbot\PageCompany::of($page);
             if ($co === null) return false; // spec 368c D9/D6 (PageCompany): a page with no company gets no campaign
 

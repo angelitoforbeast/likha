@@ -46,7 +46,7 @@ class SyncBotcakeCustomers extends Command
             $full = $full || now('Asia/Manila')->isSunday();
         }
 
-        $pages = $sync->pages();
+        $pages = $sync->allCompaniesPages(); // spec 381 L16: every company's pages, each run as its company below
 
         if (($shard = $this->option('shard')) !== null) {
             if (!preg_match('#^(\d+)/(\d+)$#', (string) $shard, $m) || (int) $m[2] < 1 || (int) $m[1] < 1 || (int) $m[1] > (int) $m[2]) {

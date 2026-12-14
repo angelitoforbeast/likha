@@ -78,7 +78,7 @@ class Broadcast
     {
         $co = Company::current();
 
-        return array_values(array_filter($this->settings->pagesWith('botcake', Chatblast::REQUIRED), fn ($p) => Company::ofPage((string) $p) === $co));
+        return array_values(array_filter($this->settings->pagesWith('botcake', Chatblast::REQUIRED, $co), fn ($p) => Company::ofPage((string) $p) === $co));
     }
 
     // ---- Input ----

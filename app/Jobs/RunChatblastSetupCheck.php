@@ -67,7 +67,7 @@ class RunChatblastSetupCheck implements ShouldQueue
     {
         // Spec 368d B2: the pages of the company that pressed "Check all" (the job runs as it), with its setup names.
         $co = \App\Support\Company::current();
-        $pages = array_values(array_filter($settings->pagesWith('botcake', ['page_id', 'token']), fn ($p) => \App\Support\Company::ofPage((string) $p) === $co));
+        $pages = array_values(array_filter($settings->pagesWith('botcake', ['page_id', 'token'], $co), fn ($p) => \App\Support\Company::ofPage((string) $p) === $co));
         $p = ['status' => 'running', 'total' => count($pages), 'done' => 0, 'x' => 0, 'failed' => 0, 'by' => $this->by,
             'started_at' => now()->toIso8601String(), 'finished_at' => null];
         Cache::put(self::progressKey(), $p, now()->addDay());

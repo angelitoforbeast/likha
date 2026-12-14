@@ -32,7 +32,7 @@ class ChatbotConnectionsCheck extends Command
         $counts = ['pages' => 0, 'botcake_ok' => 0, 'botcake_bad' => 0, 'blocks' => 0, 'block_failed' => 0, 'not_checked_or_elsewhere' => 0, 'forbeast_ok' => 0, 'forbeast_bad' => 0,
             'facebook_names' => 0, 'facebook_unknown' => 0, 'errors' => 0];
         $started = now();
-        $pages = $settings->pagesWith('botcake', ['page_id', 'token']);
+        $pages = $settings->allCompaniesPagesWith('botcake', ['page_id', 'token']);
         $lookups = []; // page => ang mga gateway na na-probe na sa run na ito
         foreach ($pages as $page) {
             $counts['pages']++;
@@ -71,7 +71,7 @@ class ChatbotConnectionsCheck extends Command
         }
         // Ang page na gateway lang (page ID at gateway token, walang Botcake token) ay nasa listahan din ng /chatbot/pages.
         $listed = array_map(fn ($p) => $settings->pageKey($p), $pages);
-        foreach ($settings->pagesWith('botcake', ['page_id']) as $page) {
+        foreach ($settings->allCompaniesPagesWith('botcake', ['page_id']) as $page) {
             if (in_array($settings->pageKey($page), $listed, true) || \App\Services\Chatbot\PageCompany::why($page) !== null) continue;
             foreach (Gateways::ALL as $gw) {
                 if ($forbeast->on($gw)->token($page) === '') continue;
