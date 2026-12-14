@@ -152,6 +152,45 @@ class ReviewRound4Test extends SiteIdentityTestCase
         $this->assertNull(DB::table('app_settings')->where('key', 'company.likha.org_chart')->value('value'));
     }
 
+    // ---- Item 7: the last-CEO check reads the company's active CEOs locked, inside the write's transaction ----
+
+    /** The transaction level of every query that reads the active CEOs, while $call runs. */
+    private function ceoReadLevels(callable $call): array
+    {
+        $base = DB::transactionLevel();
+        $levels = [];
+        DB::listen(function ($q) use (&$levels, $base) {
+            if (str_contains(strtolower($q->sql), "lower(trim(ep.role)) = 'ceo'")) $levels[] = DB::transactionLevel() - $base;
+        });
+        $call();
+
+        return $levels;
+    }
+
+    public function test_item7_deactivate_and_demote_read_the_active_ceos_inside_the_transaction(): void
+    {
+        $a = $this->person('likha', 'CEO');
+        $b = $this->person('likha', 'CEO');
+        $levels = $this->ceoReadLevels(fn () => $this->api('POST', "users/{$b->id}/deactivate", null, $a)->assertOk());
+        $this->assertNotSame([], $levels);
+        $this->assertGreaterThanOrEqual(1, min($levels), 'the CEO read runs inside the deactivation transaction');
+        $this->assertError($this->api('POST', "users/{$a->id}/deactivate", null, $a), 422, 'last_ceo');
+
+        $c = $this->person('likha', 'CEO');
+        $levels = $this->ceoReadLevels(fn () => $this->api('PATCH', "users/{$c->id}", ['role' => 'Marketing'], $a)->assertOk());
+        $this->assertGreaterThanOrEqual(1, min($levels), 'the CEO read runs inside the role change transaction');
+        $this->assertError($this->api('PATCH', "users/{$a->id}", ['role' => 'Marketing'], $a), 422, 'last_ceo');
+    }
+
+    public function test_item7_the_active_ceo_read_locks_every_active_ceo_row_of_the_company(): void
+    {
+        $q = \App\Services\SiteIdentity\People::activeCeosQuery('likha');
+        $this->assertTrue($q->lock, 'lockForUpdate');
+        $sql = (new \Illuminate\Database\Query\Grammars\MySqlGrammar(DB::connection()))->compileSelect($q);
+        $this->assertStringEndsWith('for update', strtolower($sql));
+        $this->assertStringNotContainsString('`users`.`id` <>', $sql, 'the actor\'s own row is locked too, not only the others');
+    }
+
     // ---- Item 3: a Marketing - OIC changes roles only within Marketing, Data Encoder - OIC and Data Encoder ----
 
     public function test_item3_a_marketing_oic_cannot_raise_anyone_to_marketing_oic_or_above(): void

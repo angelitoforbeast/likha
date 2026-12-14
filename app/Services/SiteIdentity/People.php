@@ -174,13 +174,13 @@ final class People
                 // Data Encoder - OIC and Data Encoder, never up to a peer OIC.
                 $deny = AccountRoles::mayActOn($actor->role, $role);
                 if ($deny !== null) throw new IdentityError($deny);
-                if ($current === AccountRoles::CEO && !self::inactive($row['profile']?->status) && self::otherActiveCeos($actor->company, $uid) === 0) {
-                    throw new IdentityError('last_ceo');
-                }
             }
             $profile['role'] = $role;
         }
-        DB::transaction(function () use ($uid, $users, $profile) {
+        $demotesCeo = isset($profile['role']) && $profile['role'] !== $current && $current === AccountRoles::CEO && !self::inactive($row['profile']?->status);
+        DB::transaction(function () use ($actor, $uid, $users, $profile, $demotesCeo) {
+            // The last-CEO check reads the company's active CEOs locked, inside this transaction.
+            if ($demotesCeo && self::otherActiveCeos($actor->company, $uid) === 0) throw new IdentityError('last_ceo');
             DB::table('users')->where('id', $uid)->update($users + ['updated_at' => now()]);
             if ($profile) DB::table('employee_profiles')->where('user_id', $uid)->update($profile + ['updated_at' => now()]);
         });
@@ -214,10 +214,10 @@ final class People
         $uid = (int) $row['user']->id;
         $isInactive = self::inactive($row['profile']?->status);
         if ($on === !$isInactive) return self::shape($row);
-        if (!$on && AccountRoles::canonical($row['profile']?->role) === AccountRoles::CEO && self::otherActiveCeos($actor->company, $uid) === 0) {
-            throw new IdentityError('last_ceo');
-        }
-        DB::transaction(function () use ($uid, $on) {
+        $removesCeo = !$on && AccountRoles::canonical($row['profile']?->role) === AccountRoles::CEO;
+        DB::transaction(function () use ($actor, $uid, $on, $removesCeo) {
+            // The last-CEO check reads the company's active CEOs locked, inside this transaction.
+            if ($removesCeo && self::otherActiveCeos($actor->company, $uid) === 0) throw new IdentityError('last_ceo');
             DB::table('employee_profiles')->where('user_id', $uid)->update(['status' => $on ? self::ACTIVE : self::INACTIVE, 'updated_at' => now()]);
             $users = ['updated_at' => now()];
             if (!$on) $users['remember_token'] = Str::random(60);
@@ -283,14 +283,24 @@ final class People
         return $row;
     }
 
-    /** The active CEOs of $co other than $exceptId. */
-    public static function otherActiveCeos(string $co, int $exceptId): int
+    /**
+     * Every active CEO row of $co, locked (FOR UPDATE), the actor's own included: two writes that each remove a different
+     * CEO wait for each other, so the company never ends with none. Run it inside the write's transaction.
+     */
+    public static function activeCeosQuery(string $co): \Illuminate\Database\Query\Builder
     {
         return UserCompanies::scope(DB::table('users')->join('employee_profiles as ep', 'ep.user_id', '=', 'users.id'), 'users.id', $co)
             ->whereRaw("LOWER(TRIM(ep.role)) = 'ceo'")
             ->where(fn ($w) => $w->whereNull('ep.status')->orWhereRaw("LOWER(TRIM(ep.status)) <> 'inactive'"))
-            ->where('users.id', '<>', $exceptId)
-            ->distinct()->count('users.id');
+            ->select('users.id')->lockForUpdate();
+    }
+
+    /** The active CEOs of $co other than $exceptId, read locked (activeCeosQuery): call it inside the transaction. */
+    public static function otherActiveCeos(string $co, int $exceptId): int
+    {
+        $ids = array_unique(array_map('intval', self::activeCeosQuery($co)->pluck('users.id')->all()));
+
+        return count(array_filter($ids, fn (int $id) => $id !== $exceptId));
     }
 
     /** Any account, of any company, with this email in any case. */
