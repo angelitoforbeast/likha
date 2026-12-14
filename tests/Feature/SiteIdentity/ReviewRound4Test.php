@@ -191,6 +191,25 @@ class ReviewRound4Test extends SiteIdentityTestCase
         $this->assertStringNotContainsString('`users`.`id` <>', $sql, 'the actor\'s own row is locked too, not only the others');
     }
 
+    // ---- Item 8: deactivation deletes the person's sessions and clears the remember token ----
+
+    public function test_item8_api_deactivation_deletes_the_sessions_and_clears_the_remember_token(): void
+    {
+        config(['session.driver' => 'database', 'session.connection' => null, 'session.table' => 'sessions']);
+        $ceo = $this->person('likha', 'CEO');
+        $m = $this->person('likha', 'Marketing');
+        DB::table('users')->where('id', $m->id)->update(['remember_token' => 'remember-me-379']);
+        foreach ([[$m->id, 'sess-m-1'], [$m->id, 'sess-m-2'], [$ceo->id, 'sess-ceo']] as [$uid, $sid]) {
+            DB::table('sessions')->insert(['id' => $sid, 'user_id' => $uid, 'ip_address' => null, 'user_agent' => null, 'payload' => '', 'last_activity' => time()]);
+        }
+
+        $this->api('POST', "users/{$m->id}/deactivate", null, $ceo)->assertOk()->assertJsonPath('user.active', false);
+
+        $this->assertNull(DB::table('users')->where('id', $m->id)->value('remember_token'));
+        $this->assertSame([], DB::table('sessions')->where('user_id', $m->id)->pluck('id')->all());
+        $this->assertSame(['sess-ceo'], DB::table('sessions')->where('user_id', $ceo->id)->pluck('id')->all());
+    }
+
     // ---- Item 3: a Marketing - OIC changes roles only within Marketing, Data Encoder - OIC and Data Encoder ----
 
     public function test_item3_a_marketing_oic_cannot_raise_anyone_to_marketing_oic_or_above(): void

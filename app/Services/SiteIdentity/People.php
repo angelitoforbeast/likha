@@ -220,7 +220,7 @@ final class People
             if ($removesCeo && self::otherActiveCeos($actor->company, $uid) === 0) throw new IdentityError('last_ceo');
             DB::table('employee_profiles')->where('user_id', $uid)->update(['status' => $on ? self::ACTIVE : self::INACTIVE, 'updated_at' => now()]);
             $users = ['updated_at' => now()];
-            if (!$on) $users['remember_token'] = Str::random(60);
+            if (!$on) $users['remember_token'] = null; // no remembered sign-in comes back after a deactivation
             DB::table('users')->where('id', $uid)->update($users);
             if (!$on) RefuseRememberedLoginUnlessCeo::endSessionsOf($uid);
         });
