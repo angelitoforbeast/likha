@@ -12,6 +12,7 @@ Rounds:
   `IdentityContractTest`). Code comments and test names now state reasons, not ruling or amendment numbers. The sealed
   copy stays until the owner decides about the stored copies.
 - **4. Code review**: nine items fixed, one commit each, test first (see "Round 4" below). Three points accepted unchanged.
+- **5. Amendment 379-2**: no reversible copy of a password anywhere; the stored copies are cleared (see "Amendment 379-2" below).
 
 ## Changes
 
@@ -43,7 +44,7 @@ Rounds:
   - Create checks `creatableBy`. Edit, reset, deactivate and reactivate check `AccountRoles::mayActOn` (amendment 379-1).
   - The company keeps one active CEO (`last_ceo`).
   - Passwords are 6 to 255 characters (ruling 4).
-  - A reset writes the hash, the sealed copy and a new remember token, and ends the user's sessions (`setPassword`, shared with `/owner/users`).
+  - A reset writes the hash only (an old copy is cleared, amendment 379-2) and a new remember token, and ends the user's sessions (`setPassword`, shared with `/owner/users`).
   - Create is idempotent per actor and key (24 h, under a cache lock).
 - **`app/Services/SiteIdentity/SignInCheck.php`**: the sign-in rules.
   - An unknown email still runs one hash check (against a dummy hash).
@@ -73,7 +74,7 @@ Rounds:
   - No `password_plain` is read and nothing is decrypted. The password column holds only a "Reset password" button, or
     "only a CEO resets this account" for a row the viewer may not act on.
   - The reset answers `{ok, id}` without the password, and an Admin resetting a CEO gets 403 `ceo_protected`.
-  - The sealed copy is still written (its removal is pending with the owner).
+  - No password copy is written (amendment 379-2).
   - `/owner/users` keeps its own minimum of 4.
 - **`/login`** (ruling 3): while `site_identity.enabled` is set, a person with `employee_profiles.status = Inactive` gets
   "Invalid credentials." before the login (no Login event, no session). Switch off: as at e53f4590.
@@ -268,6 +269,60 @@ Round 4 runs:
 Accepted unchanged (the reviewer's call): the API password minimum stays 6; actor-0 sign-in may be signed by either
 company's key (the key holder is the bot itself); an Admin may act on another Admin.
 
+## Amendment 379-2 (no password copy)
+
+| Item | Commit | Red before the fix | Change |
+|---|---|---|---|
+| Stop writing the copy | `2069b7ed` | `NoPasswordCopyTest` 3 of 4 (create on `/accounts`, create on the API, reset on `/owner/users` and the API) | `AccountController::store` and `People::create` write only the hash; `People::setPassword` (the `/owner/users` reset and the API reset) writes the hash and sets `password_plain` to NULL, so a reset also clears an old copy. A name, email or role change never touched the column (tested). |
+| Clear the stored copies | `3592d346` | 4 of 4 (no migration yet) | `2026_12_15_379200_clear_password_copies`: `password_plain` to NULL in batches of 5,000 existing ids (keyset by id, so a moved company's ids near 1,000,000,000 cost no empty passes), 0.2 s between batches, `whereNotNull` so a rerun changes nothing. No other column is touched (`password`, `remember_token` and `updated_at` are compared before and after). The column stays. `down()` restores nothing. |
+| Remove every reader | `75de602c` | `PasswordCopyNotMovedTest` 2 of 3 (the move carried the copy and needed the source key for it); `NoPasswordCopyTest` code check 1; `PasswordCopyMigrationTest` C7 1 (the 369 `down()` decrypted copies back to readable text) | `App\Support\PasswordCopy` is deleted. The move tool's catalog marks `users.password_plain` as `never`: written as NULL on the target, never decrypted or re-encrypted, and no longer a reason to need the source key or a "held" line. The 369 migration now changes only the column type, in both directions; it never reads, seals or opens a value. No page, export or view reads the column (`/owner/users` already did not). |
+
+Tests asked for, and where:
+- no code path writes a non-NULL copy after create, reset, change and import: `SiteIdentity/NoPasswordCopyTest` (create
+  on `/accounts` and the API, reset on `/owner/users` and the API, a name, email and role change). No import creates
+  users or sets a password: the org chart import holds titles only, and the move tool is tested below.
+- the migration leaves zero non-NULL copies and does not touch the hashes: `SiteIdentity/ClearPasswordCopiesTest`
+  (also: about 12,000 rows plus one id above 1,000,000,000 clear in 3 or 4 updates, each covering at most 5,000
+  rows; a second run; `down()`).
+- a person still signs in with their unchanged password after the migration: `ClearPasswordCopiesTest` (`/login` and
+  the bot's sign-in).
+- the move tool and `company:check` pass with the column NULL: `CompanyMove/PasswordCopyNotMovedTest` (setup,
+  `--verify` and `company:check`; a source copy without the source key). The CompanyMove folder passes whole (147).
+
+Existing tests changed: `Accounts/PasswordCopyTest` (A1 to A3 assert no copy; B1 runs the clearing migration; D3, which
+tested the deleted class, is removed), `Accounts/PasswordCopyMigrationTest` (C1 to C6 rewritten for a type-only
+migration, C3 and C4 removed, C7 added), `CreateAccountTest` AR-2, `AccountCreatorTest` AR-3, `PeopleTest` C-9 (renamed
+`test_C_9_a_reset_sets_the_hash_only_ends_sessions_and_never_returns_the_password`), `AdminRoleTest`,
+`CompanyMove/HoldEncryptedTest` (no `users.password_plain` line; the other three encrypted columns still refuse or are
+held), `CompanyMove/SetupPhaseTest` (the moved user has NULL). Tests that seeded a copy now use `Crypt` directly. The
+368d/A SQL pin is re-recorded: the account step's `update users set password_plain = ?, created_by = ?` becomes
+`update users set created_by = ?`, and its two column checks (`hasColumn('users', 'password_plain')`) are gone.
+
+Runs on `75de602c`:
+- `SiteIdentity` OK (132), `Accounts` OK (76: D3, C3 and C4 removed, C7 added), `Auth` OK (58), `Company/368d` OK (118),
+  `Company/378` OK (58), `CompanyMove` OK (147), `Boardroom` OK (80, 3 skipped as before).
+- Full suite (396 groups, 12 at a time): **10,456 tests, 7 groups failing**. 3 known (`ExampleTest`,
+  `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`). 4 parallel flakes that pass alone:
+  `SequencePoolThroughputTest` (OK 18), `368c/S4/AdPagesUploadTest` (OK 16), `368d/C/JntCompanyGapsTest` (OK 7) and
+  `MetaAds/AdsUploadVideoColumnsTest` (OK 19). The last one is new on the flake list: it failed in the same run as
+  `AdPagesUploadTest`, on the same ads upload path, which 379 does not touch.
+
+**Irreversible.** Once the migration runs, the copies are gone from the database; nothing can show a password again.
+RDS automated backups and snapshots taken before the release still hold the copies until they expire: encrypted with
+that server's app key in backups after the 369 release, readable text in older ones. A restore of such a backup brings them back, and the migration then has to run again.
+
+**Dry-run count** (read-only, the reviewer runs it on each production database before the release):
+
+```sql
+SELECT COUNT(*) AS copies, MIN(id) AS first_id, MAX(id) AS last_id,
+       (SELECT COUNT(*) FROM users) DIV 5000 + 1 AS batches
+FROM users
+WHERE password_plain IS NOT NULL;
+```
+
+`copies` is the number of rows the migration changes, `batches` the number of updates (one per 5,000 users, about 0.2 s
+apart); after it, `copies` must be 0.
+
 ## Turn-on steps
 
 Nothing is on until step 5. The migration alone adds a nullable column, the Admin role, its nav rows and an inactive
@@ -276,7 +331,9 @@ Org Chart link; the API answers 404, `/org-chart` is 404, and Admin is offered n
    platform owner's user id on each server (review item 1). Until it is set, no one resets, creates or changes the role
    of another company's people on `/owner/users`, `/accounts` or `/assign-roles`; each company's CEOs keep their own.
    Read-only check first: `SELECT id FROM users WHERE id = <the id>` and that its profile role is CEO of the server's company.
-2. Deploy, then `php artisan migrate`. The Likha hook does not migrate, so run it on each server.
+2. Run the dry-run count of amendment 379-2 (read-only, below) on each server, then deploy, then `php artisan migrate`. The
+   Likha hook does not migrate, so run it on each server. This migrate clears every stored password copy for good,
+   whatever the switch says.
 3. `php artisan site-identity:inactive-report` on each server. Every person listed loses `/login` at step 5: reactivate
    them first if they still work.
 4. Check that each company that will call has its incepxionbot (or forbeast) site secret: `ForbeastSite::secret` per
@@ -312,7 +369,7 @@ Optional config (defaults shown): `SITE_IDENTITY_UNSIGNED_PER_MINUTE=300` (refus
 
   One SQL difference with the switch off: `/accounts` (for a CEO) and `/assign-roles` read the `site_identity.enabled`
   row once, to decide whether Admin is offered. One-way in effect: once people are made Admin or charts are saved, a
-  code revert leaves those rows (harmless). The sealed copies: see amendment 379-2.
+  code revert leaves those rows (harmless). The cleared password copies cannot come back (amendment 379-2).
 - **Blast radius**:
   - `/owner/users`, `/accounts`, `/assign-roles` for every CEO (no passwords; cross-company only for the platform owner);
   - `/login`, only while the switch is on;
@@ -341,8 +398,6 @@ Optional config (defaults shown): `SITE_IDENTITY_UNSIGNED_PER_MINUTE=300` (refus
 - `Company::loadRows` reads every `company.%` row, so the stored charts (`company.<slug>.org_chart`, up to about 60 KB
   each) are loaded with the company rows and cached for 600 s. They are ignored there. A narrower read is a one-line
   change in `Company`, left for a later slice because it is shared code.
-- The sealed password copy is still written on every create and reset, though no screen reads it. Its removal waits for
-  the owner (amendment 379-1 says keep writing it).
 - `google_email` sent with a link is validated and dropped. If the bot wants it shown later, it needs a column.
 - `/org-chart` is a list-style tree (indented), not the bot's drawn chart. It has the same actions and rules.
 - No browser run of `/org-chart`: the page tests check the HTML, the JSON calls and the 409 branch of its script. A
