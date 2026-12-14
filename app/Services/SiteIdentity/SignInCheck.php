@@ -25,7 +25,19 @@ final class SignInCheck
     public const IP_FAILURES = 30;
     public const WINDOW = 900;
 
-    private static ?string $dummy = null;
+    /**
+     * Fixed bcrypt hashes of a throwaway value, one per cost, for an unknown email: Hash::check against the one at the
+     * configured cost (hashing.bcrypt.rounds) costs what a real account's check costs, and nothing is hashed on the
+     * first call, so every attempt is one bcrypt, known email or not. A cost not listed uses the nearest one below.
+     */
+    public const DUMMY_HASHES = [
+        4 => '$2y$04$vKQfD9TLuERdkXAMVE.a7O8DYCkXwHSfUWupRCTCpW0jqDCLVqhqK',
+        10 => '$2y$10$tStLHd/J8hwB15lpoYt3Y.2rJLqOtbs9KMzTKD9dVmfdI.5uozupK',
+        11 => '$2y$11$U2deJLa9CeMEDh.EfuVSAuxo0ATeXr4IK0y8g/Kpj84yVrSopjDIC',
+        12 => '$2y$12$4RYlLIqk8aHShGvvdrYwbuLrcJRV/21jggmB10SmldaV9U7IgDko2',
+        13 => '$2y$13$a62LgSTi5HSW3EGTv7H/ie3srYQmCy1hBrCAQK9faJpc8GCrRsKA6',
+        14 => '$2y$14$1Un.CgsG9MyeXjKALRmSU.nKgOxnPOEvpEgEUnIQC2DhqLRbSBXUm',
+    ];
 
     /** POST sign-in. */
     public static function password(array $body): array
@@ -43,7 +55,7 @@ final class SignInCheck
 
         $user = ($emailKey === '' || strlen($emailKey) > 255) ? null
             : DB::table('users')->whereRaw('LOWER(email) = ?', [$emailKey])->orderBy('id')->first(['id', 'password']);
-        $ok = Hash::check($password, $user?->password ?? self::dummy());
+        $ok = Hash::check($password, $user?->password ?? self::dummyHash());
         if ($user === null || !$ok) self::fail($keys);
 
         $row = self::admit((int) $user->id, $ip, $keys);
@@ -112,8 +124,13 @@ final class SignInCheck
         throw new IdentityError('invalid_credentials');
     }
 
-    private static function dummy(): string
+    /** The fixed hash at the configured cost (see DUMMY_HASHES). */
+    public static function dummyHash(): string
     {
-        return self::$dummy ??= Hash::make('site-identity-no-such-account');
+        $cost = (int) config('hashing.bcrypt.rounds', 12);
+        $best = self::DUMMY_HASHES[4];
+        foreach (self::DUMMY_HASHES as $c => $hash) if ($c <= $cost) $best = $hash;
+
+        return $best;
     }
 }
