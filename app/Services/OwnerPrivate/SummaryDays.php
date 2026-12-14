@@ -698,12 +698,16 @@ class SummaryDays
         return $out;
     }
 
-    /** A fingerprint of page_sender_mappings (small): a changed mapping changes what every J&T day counts. */
+    /**
+     * A fingerprint of page_sender_mappings (small): a changed mapping changes what every J&T day counts. Spec 381 L35:
+     * the mappings of the view's pages only, the ones jntQuery joins (another company's mapping is neither read nor
+     * renews these days). One company: every mapping, no clause.
+     */
     private function mappingsPrint(): string
     {
         if (isset($this->memo['psm'])) return $this->memo['psm'];
         try {
-            $rows = DB::table('page_sender_mappings')->orderBy('id')->get(['id', 'PAGE', 'SENDER_NAME'])
+            $rows = Company::scope(DB::table('page_sender_mappings'), 'PAGE', $this->view())->orderBy('id')->get(['id', 'PAGE', 'SENDER_NAME'])
                 ->map(fn ($r) => $r->id . "\x1f" . $r->PAGE . "\x1f" . $r->SENDER_NAME)->all();
             $print = substr(md5(implode("\x1e", $rows)), 0, 12);
         } catch (\Throwable $e) {
