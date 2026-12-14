@@ -77,10 +77,52 @@ class CompanyScanTest extends TestCase
     {
         require_once __DIR__ . '/CompanyReadScan.php';
         $found = CompanyReadScan::unfiltered(self::root());
-        $allow = require __DIR__ . '/scan-allow.php';
+        // Spec 381: the per-statement sites reviewed in spec 381 (triage seeds and the sites 381 added) are in their own file.
+        $allow = (require __DIR__ . '/scan-allow.php') + (require __DIR__ . '/scan-allow-381.php');
 
-        $this->assertSame([], array_values(array_diff($found, array_keys($allow))), 'new unfiltered reads: use Company:: or add a reviewed reason to scan-allow.php');
-        $this->assertSame([], array_values(array_diff(array_keys($allow), $found)), 'converted methods: remove them from scan-allow.php so the list only shrinks');
+        // Spec 380: a site is "file::method@table"; a key "file::method" (from before 380) covers every table of the method.
+        $method = fn (string $site) => explode('@', $site, 2)[0];
+        $new = array_values(array_filter($found, fn ($s) => !isset($allow[$s]) && !isset($allow[$method($s)])));
+        $stale = array_values(array_filter(array_keys($allow), fn ($k) => str_contains($k, '@')
+            ? !in_array($k, $found, true)
+            : !in_array($k, array_map($method, $found), true)));
+        $this->assertSame([], $new, 'new unfiltered reads: use a row scope on the statement, or add a reviewed reason to scan-allow.php');
+        $this->assertSame([], $stale, 'converted methods: remove them from scan-allow.php so the list only shrinks');
+    }
+
+    /** Spec 381 S-381.6: every allow entry carries a reason, and no key is in both allow files. */
+    public function test_S_381_6_every_scan_allow_entry_has_a_reason(): void
+    {
+        $old = require __DIR__ . '/scan-allow.php';
+        $new = require __DIR__ . '/scan-allow-381.php';
+        $this->assertSame([], array_keys(array_filter($old + $new, fn ($r) => !is_string($r) || mb_strlen(trim($r)) < 10)), 'entries without a reason');
+        $this->assertSame([], array_keys(array_intersect_key($old, $new)), 'keys in both allow files');
+    }
+
+    /** Spec 381 S-381.6: a method that asks Company::current() but reads from_jnts unscoped on another statement is flagged. */
+    public function test_S_381_6_an_unscoped_statement_beside_company_current_is_flagged(): void
+    {
+        require_once __DIR__ . '/CompanyReadScan.php';
+        $ctx = CompanyReadScan::context(self::root());
+        $src = <<<'PHP'
+<?php
+class Probe381
+{
+    public function leaky(): array
+    {
+        $co = \App\Support\Company::current();
+        $rows = DB::table('from_jnts')->where('status', 'Delivered')->get();
+
+        return [$co, $rows];
+    }
+
+    public function scoped(): array
+    {
+        return \App\Services\Jnt\JntRows::scope(DB::table('from_jnts'))->where('status', 'Delivered')->get()->all();
+    }
+}
+PHP;
+        $this->assertSame(['leaky@from_jnts'], CompanyReadScan::scanSource($src, $ctx));
     }
 
     /**
