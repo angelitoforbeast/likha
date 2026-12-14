@@ -11,7 +11,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L34 and the owner's "No company" screen: the two owner screens Guard 1 flags for the server company's CEO
  * read every company's rows by design (CompanyNoOwner::isOwner); every other viewer sees only their own company's.
  */
-class OwnerScreensByDesignTest extends JntCompanyTestCase
+class L34OwnerScreensByDesignTest extends JntCompanyTestCase
 {
     public function test_S_381_1_L34_access_report_counts_only_own_people_except_for_the_owner(): void
     {
@@ -30,7 +30,7 @@ class OwnerScreensByDesignTest extends JntCompanyTestCase
         $this->assertSame(['Role incepxion', 'Role likha'], $this->get('/owner/access-report')->assertOk()->viewData('roles')->all());
     }
 
-    public function test_S_381_1_no_company_screen_is_the_owners_only(): void
+    public function test_S_381_1_L34_no_company_screen_is_the_owners_only(): void
     {
         $this->twoCompanies();
         $this->signIn('incepxion');

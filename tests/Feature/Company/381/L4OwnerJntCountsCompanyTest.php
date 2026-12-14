@@ -13,7 +13,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L4: the owner-private J&T counts per page take only the viewer's company's parcels (from_jnts.host_scope),
  * also when both companies ship under one sender name.
  */
-class OwnerJntCountsCompanyTest extends JntCompanyTestCase
+class L4OwnerJntCountsCompanyTest extends JntCompanyTestCase
 {
     private function sharedSender(): void
     {

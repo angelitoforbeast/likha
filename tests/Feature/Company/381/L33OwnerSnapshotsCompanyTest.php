@@ -11,7 +11,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L33: the owner-private snapshots (a company's figures, saved by its CEO) are listed, opened and deleted by the
  * viewer's company only. The table has no company column; a snapshot is the company of the user who saved it (ViewerRows).
  */
-class OwnerSnapshotsCompanyTest extends JntCompanyTestCase
+class L33OwnerSnapshotsCompanyTest extends JntCompanyTestCase
 {
     public function test_S_381_1_L33_owner_snapshots_are_the_viewers_company_only(): void
     {

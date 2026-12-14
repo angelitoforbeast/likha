@@ -11,7 +11,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L3: supplier payments have no company of their own; they are the company's through their supplier. The
  * Supply Finance transactions, the supplier list's payment counts and the supplier page list only the viewer's.
  */
-class SupplyPaymentsCompanyTest extends JntCompanyTestCase
+class L3SupplyPaymentsCompanyTest extends JntCompanyTestCase
 {
     /** @return array{0: int, 1: int} the likha and incepxion supplier ids */
     private function suppliersWithPayments(): array

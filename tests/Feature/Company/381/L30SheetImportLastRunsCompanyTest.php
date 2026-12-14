@@ -12,7 +12,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L30: the "last imported" times per sheet on the cancel detector and conversation tracker pages are read
  * from the viewer's company's sheet settings only (run sheets have no company; their setting has host_scope).
  */
-class SheetImportLastRunsCompanyTest extends JntCompanyTestCase
+class L30SheetImportLastRunsCompanyTest extends JntCompanyTestCase
 {
     /** @return array<string, int> company => setting id */
     private function seedRuns(string $tool): array

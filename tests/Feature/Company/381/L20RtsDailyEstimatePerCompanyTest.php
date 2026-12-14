@@ -15,7 +15,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L20 (S-381.4): the daily Mira RTS estimate runs for each active company, as that company (its own orders,
  * J&T rows and analyst rows), at the base entry's time.
  */
-class RtsDailyEstimatePerCompanyTest extends JntCompanyTestCase
+class L20RtsDailyEstimatePerCompanyTest extends JntCompanyTestCase
 {
     /** @return array<int, \Illuminate\Console\Scheduling\Event> */
     private function events(): array

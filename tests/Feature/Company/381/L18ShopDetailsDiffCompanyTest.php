@@ -18,7 +18,7 @@ use Tests\Feature\Company\Slice368dC\SliceCTestCase;
  * Spec 381 L18: chatbot:shop-details-diff builds each page's SHOP DETAILS as the company of its rows. "TELE" is a channel
  * both companies keep (spec 368m), each with its own fields; "Shop I" is incepxion's.
  */
-class ShopDetailsDiffCompanyTest extends SliceCTestCase
+class L18ShopDetailsDiffCompanyTest extends SliceCTestCase
 {
     private function fields(string $page, string $item, ?string $host): void
     {

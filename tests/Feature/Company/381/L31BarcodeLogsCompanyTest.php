@@ -11,7 +11,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L31: /macro/barcodes/logs lists the prints of the viewer's company's people only (barcode_print_logs has no
  * company column; a row is its user's company, ViewerRows).
  */
-class BarcodeLogsCompanyTest extends JntCompanyTestCase
+class L31BarcodeLogsCompanyTest extends JntCompanyTestCase
 {
     public function test_S_381_1_L31_barcode_print_logs_are_the_viewers_company_only(): void
     {

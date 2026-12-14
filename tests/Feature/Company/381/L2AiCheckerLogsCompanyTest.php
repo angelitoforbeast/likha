@@ -8,7 +8,7 @@ use Tests\Feature\Company\Slice368bD\JntCompanyTestCase;
 require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
 
 /** Spec 381 L2: the AI checker answers and logs pages list only the viewer's company's rows (the page column). */
-class AiCheckerLogsCompanyTest extends JntCompanyTestCase
+class L2AiCheckerLogsCompanyTest extends JntCompanyTestCase
 {
     private function log(string $page, ?string $batch, string $user): void
     {

@@ -12,7 +12,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L12: the page column of the J&T status export comes from the exporting company's sender mappings
  * (host_scope), also when both companies map one sender name.
  */
-class JntStatusExportCompanyTest extends JntCompanyTestCase
+class L12JntStatusExportCompanyTest extends JntCompanyTestCase
 {
     /** @return array<int, array{0: string, 1: string}> waybill and page of the rows the job would write */
     private function rows(string $co): array

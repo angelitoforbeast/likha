@@ -58,11 +58,11 @@ return [
         '/^select count\(\*\) as aggregate from "fromgsheet" \[\]$/'
             => 'known: no company key (fromgsheet has only column1-4), follow-up',
         '/from "jnt_track_sync_runs" where/'
-            => 'harness limit: the company is in "kind" (auto / auto@<company>), which the guard can\'t read as a company predicate (proof: L32 JntTrackSyncRunsCompanyTest)',
+            => 'harness limit: the company is in "kind" (auto / auto@<company>), which the guard can\'t read as a company predicate (proof: L32 L32JntTrackSyncRunsCompanyTest)',
         '/^select "id", "date_from", "date_to", "dry_run", "status", "total", "processed", "updated", "unchanged", "skipped", "unmapped", "failed", "created_at", "finished_at" from "jnt_track_sync_runs"/'
-            => 'harness limit: track-sync history, company in "kind" (proof: L32 JntTrackSyncRunsCompanyTest)',
+            => 'harness limit: track-sync history, company in "kind" (proof: L32 L32JntTrackSyncRunsCompanyTest)',
         '/from "access_records" where "day" >= \?/'
-            => 'by design: the access report; the platform owner counts every company\'s people, others their own (L34 OwnerScreensByDesignTest)',
+            => 'by design: the access report; the platform owner counts every company\'s people, others their own (L34 L34OwnerScreensByDesignTest)',
         '/^select pancake_page_id as k, COUNT\(\*\) as n, MAX\(updated_at\) as last_seen from pancake_conversations where id >= \?/'
             => 'by design: owner/no-company, the platform owner\'s screen only (L34, a non-owner gets 404)',
         '/^select "pancake_page_name", "pancake_page_id" from "pancake_id" \[\]$/'

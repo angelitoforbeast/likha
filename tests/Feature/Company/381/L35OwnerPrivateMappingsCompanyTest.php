@@ -15,7 +15,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * mapping neither shows nor resets them), and /owner/private/daily/data counts the company's own parcels on its own
  * pages (the L4 pattern), also when both companies ship under one sender name.
  */
-class OwnerPrivateMappingsCompanyTest extends JntCompanyTestCase
+class L35OwnerPrivateMappingsCompanyTest extends JntCompanyTestCase
 {
     private function print(string $co): string
     {

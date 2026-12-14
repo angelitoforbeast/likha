@@ -14,7 +14,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L19 and L21: a Likha import run has no company column; it is the company of its sheets' settings
  * (likha_order_settings.host_scope). One company's running Likha import neither blocks nor shows on the other's.
  */
-class LikhaImportRunsCompanyTest extends JntCompanyTestCase
+class L21LikhaImportRunsCompanyTest extends JntCompanyTestCase
 {
     /** @return int the id of a running run of $co's one sheet */
     private function runningRunOf(string $co): int

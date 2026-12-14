@@ -10,7 +10,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * Spec 381 L13: the page column of /jnt/status comes from the viewer's company's sender mappings (host_scope), also when
  * both companies map one sender name.
  */
-class JntStatusPageCompanyTest extends JntCompanyTestCase
+class L13JntStatusPageCompanyTest extends JntCompanyTestCase
 {
     public function test_S_381_1_L13_jnt_status_page_column_is_own_company_page(): void
     {

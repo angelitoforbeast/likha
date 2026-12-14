@@ -12,7 +12,7 @@ require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
  * ('auto' / NULL for the server's default company, 'auto@<co>' / 'manual@<co>' for another); the status read filters by
  * it in SQL.
  */
-class JntTrackSyncRunsCompanyTest extends JntCompanyTestCase
+class L32JntTrackSyncRunsCompanyTest extends JntCompanyTestCase
 {
     private function syncRun(?string $kind, ?string $from = '2026-12-01'): int
     {

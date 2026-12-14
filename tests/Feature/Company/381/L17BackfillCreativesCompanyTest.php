@@ -8,7 +8,7 @@ use Tests\Feature\Company\Slice368bD\JntCompanyTestCase;
 require_once __DIR__ . '/../368b/D/JntCompanyTestCase.php';
 
 /** Spec 381 L17: the per-ad creative rows the backfill creates carry the run's company (host_scope). */
-class BackfillCreativesCompanyTest extends JntCompanyTestCase
+class L17BackfillCreativesCompanyTest extends JntCompanyTestCase
 {
     private function report(string $page, string $ad, ?string $host): void
     {
