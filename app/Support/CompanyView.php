@@ -55,4 +55,25 @@ final class CompanyView
             ? Company::scopeHost($query, $prefix . 'host_scope', $view)
             : Company::scope($query, $prefix . 'page_name', $view);
     }
+
+    /**
+     * Spec 380: the page names of $view's ad rows, trimmed, distinct and sorted (the page filter of /owner/private and
+     * /item; the same list as SELECT DISTINCT TRIM(page_name) … ORDER BY page_name). The inner DISTINCT names only index
+     * columns, (host_scope, page_name) when the rows carry their company, so MySQL reads it with a loose index scan of the
+     * (host_scope, page_name) index (the page_name index with one company) instead of every row; TRIM runs on its few
+     * hundred rows.
+     *
+     * @return array<int, string>
+     */
+    public static function adPageNames(string $view): array
+    {
+        $trim = \Illuminate\Support\Facades\DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
+        $cols = !Company::single() && AdPages::has('ads_manager_reports', 'host_scope') ? ['host_scope', 'page_name'] : ['page_name'];
+        $inner = self::ads(\Illuminate\Support\Facades\DB::table('ads_manager_reports'), $view)
+            ->whereNotNull('page_name')->select($cols)->distinct();
+
+        return \Illuminate\Support\Facades\DB::query()->fromSub($inner, 'p')
+            ->selectRaw("$trim(page_name) AS page_name")->distinct()->orderBy('page_name')
+            ->pluck('page_name')->toArray();
+    }
 }

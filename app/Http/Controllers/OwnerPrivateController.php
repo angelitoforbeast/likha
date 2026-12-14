@@ -439,16 +439,8 @@ class OwnerPrivateController extends Controller
     {
         $this->checkAccess();
 
-        $driver = DB::getDriverName();
-        $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
-
-        $pages = $this->scopeAds(DB::table('ads_manager_reports')) // spec 368i: the viewer's ad rows
-            ->whereNotNull('page_name')
-            ->selectRaw("$trimFn(page_name) AS page_name")
-            ->distinct()
-            ->orderBy('page_name')
-            ->pluck('page_name')
-            ->toArray();
+        // Spec 368i: the viewer's ad rows. Spec 380: read as a loose index scan (CompanyView::adPageNames).
+        $pages = \App\Support\CompanyView::adPageNames($this->view());
 
         $role           = $this->getNormalizedRole();
         $isCEO          = $role === 'CEO';
