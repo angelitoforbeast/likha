@@ -49,9 +49,10 @@ Rounds:
 |---|---|---|---|---|
 | `database/migrations/later/2026_12_15_380000_add_host_scope_page_name_index_to_ads_manager_reports.php` (`ads_report_host_page_idx (host_scope, page_name)`) | `ads_manager_reports` | about 1.27M rows, 792 MB data, 513 MB index | `CREATE INDEX … ALGORITHM=INPLACE LOCK=NONE`; fails instead of locking; waits at most 5 s for the metadata lock; skipped when present | estimate about 1 minute (one read of about 800 MB, then a sort of 1.27M short keys). Not measured |
 
-It is in `later/`, so a plain `migrate` does not run it. Run it with
-`php artisan migrate --path=database/migrations/later/2026_12_15_380000_add_host_scope_page_name_index_to_ads_manager_reports.php`.
-The code works without it; until it exists, the page lists are as slow as before.
+It is in `later/`, so a plain `migrate` does not run it. **It is released and verified before the code** (runbook under
+"Merge danger"). The code does not work well without it: the new page list reads `host_scope, page_name`, which no other
+index holds, so without this index it reads the table (792 MB) where the old statement read an index. That can be
+slower than before, not the same.
 
 ### Scan rework (S-380.9): moved to the follow-up spec, not committed
 
@@ -89,7 +90,7 @@ Production, read-only, run by the reviewer on 2026-12-15 about 02:55 Manila:
 | … with the host filter | | `range` on `rts_cover`, about 421k rows |
 | hold count, 2026-11-30 to 2026-12-14 | 9.2M examined | `range` on `macro_output_ts_date_index`, about 376k rows, plus `fj` `ref` on waybill (rows 1) |
 | `page_settings` analyst `rts_pct:` | `type=index` on PRIMARY, 720,178 rows | `range` on `provider_key_active`, about 15,060 rows (filesort) |
-| `DISTINCT page_name WHERE host_scope='incepxion'` | full index scan of 1.27M | **pending**: run after the index is built (statement below) |
+| `DISTINCT page_name WHERE host_scope='incepxion'` | full index scan of 1.27M | **pending**: run after the index is built, before the code (statements below) |
 
 `ts_date` against the parsed `TIMESTAMP` (the reviewer, production, read-only):
 - Over the last 400k ids (280,398 rows): 0 NULL, 0 different from `DATE(STR_TO_DATE(TIMESTAMP))`.
@@ -100,12 +101,33 @@ Production, read-only, run by the reviewer on 2026-12-15 about 02:55 Manila:
   one does: the hold page's result is unchanged. `HoldSpeedTest` seeds one such row (`"2026-08- 10"`, `ts_date` NULL)
   inside the range; it passes on the new code and on the e53f4590 controller (both leave it out).
 
-**To run after the index is built:**
-`EXPLAIN SELECT DISTINCT host_scope, page_name FROM ads_manager_reports WHERE page_name IS NOT NULL AND host_scope = 'incepxion';`
-Then the same with `AND (host_scope = 'likha' OR host_scope IS NULL)` in place of the `host_scope` test, for the default
-company. Expected: "Using index for group-by".
+**To run after the index is built, read-only.** On the Likha server, as below; on a server whose default company is
+Incepxion, swap the two names. A server with one company sends no `host_scope` test (the inner query is
+`SELECT DISTINCT page_name`, about the cost it had), so these matter where two companies are active.
+1. A company that is not the server's default (Incepxion on Likha):
+   `EXPLAIN SELECT DISTINCT host_scope, page_name FROM ads_manager_reports WHERE page_name IS NOT NULL AND host_scope = 'incepxion';`
+2. The server's default company, the shape `CompanyView::ads` sends for it:
+   `EXPLAIN SELECT DISTINCT host_scope, page_name FROM ads_manager_reports WHERE page_name IS NOT NULL AND (host_scope = 'likha' OR host_scope IS NULL);`
 
-The test database shows the same in SQLite `EXPLAIN QUERY PLAN`. The remittance and hold tests assert
+Expected: `key = ads_report_host_page_idx`, Extra "Using where; Using index for group-by" (a loose scan: a few hundred
+reads, not 1.27M).
+
+If either one shows "Using index" without "for group-by" (a covering scan of the whole slice: for the default company
+likely most of the 1.27M rows), these are the changes I'd make, in `CompanyView::adPageNames` only. Their
+EXPLAINs can run in the same session:
+- **Move `page_name IS NOT NULL` to the outer query** (it runs on the few hundred distinct pairs), so the inner query
+  has only the `host_scope` range on the index's first column. A condition on a later key part can turn the loose
+  scan off.
+  `EXPLAIN SELECT DISTINCT host_scope, page_name FROM ads_manager_reports WHERE (host_scope = 'likha' OR host_scope IS NULL);`
+  (and the same with `host_scope = 'incepxion'`).
+- **If the `OR … IS NULL` still blocks it, one inner `DISTINCT` per `host_scope` value, joined by `UNION ALL`**: each an
+  equality on the first key part. The outer query already does `TRIM`, `DISTINCT` and `ORDER BY`.
+  `EXPLAIN SELECT DISTINCT host_scope, page_name FROM ads_manager_reports WHERE host_scope = 'likha' UNION ALL SELECT DISTINCT host_scope, page_name FROM ads_manager_reports WHERE host_scope IS NULL;`
+
+Either change keeps the returned list the same (the tests in `AdPageListTest` would show it). I would make it only
+after these EXPLAINs, and before the code is released.
+
+For the remittance and hold rows of the table, the test database shows the same in SQLite `EXPLAIN QUERY PLAN`. The remittance and hold tests assert
 `SEARCH … USING INDEX` for every statement, and fail on the old SQL with `SCAN`.
 
 ## `/jnt/item-types/grouped`: the unmapped list (A7)
@@ -239,13 +261,36 @@ Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature
 
 ## Merge danger
 
-- **Code** (`fedb7a5a` … `0751d5aa`, everything but `677e6d1b`):
+**Release order: the index first, then the code.** Without the index the new page list statement reads the table
+(see "Index migrations"), so the code waits until `SHOW INDEX` shows the index on both sites.
+
+Runbook (each step on Likha, then the same on Incepxion):
+1. **Index file onto `main` alone.** Cherry-pick `677e6d1b` onto `main` (it adds only the migration under `later/` and
+   its test: no app code, nothing runs by itself) and deploy as usual. If you'd rather the branch carry it as its first
+   commit, I can reorder the branch so it fast-forwards; tell me.
+2. **Off-peak, check nothing long holds the table:**
+   `SELECT id, time, state, LEFT(info, 120) FROM information_schema.processlist WHERE info LIKE '%ads_manager_reports%' AND time > 5;`
+   (expect no rows), and `SHOW INDEX FROM ads_manager_reports WHERE Key_name = 'ads_report_host_page_idx';` (expect none).
+3. **Build:**
+   `php artisan migrate --path=database/migrations/later/2026_12_15_380000_add_host_scope_page_name_index_to_ads_manager_reports.php`
+   It waits at most 5 s for the table's metadata lock, at the start and again at the end of the build. If a long query
+   or an upload holds the table, it aborts with "Lock wait timeout exceeded" and changes nothing: wait for that query
+   to finish (step 2) and run the same command again. It is skipped when the index already exists, so a rerun is safe.
+   Estimate about 1 minute (not measured).
+4. **Verify:** `SHOW INDEX FROM ads_manager_reports WHERE Key_name = 'ads_report_host_page_idx';` shows two rows
+   (`host_scope` seq 1, `page_name` seq 2). Then the two EXPLAINs under "EXPLAIN before and after". If the default
+   company's does not use the loose scan, I make the `adPageNames` change named there before step 5.
+5. **Only then the code:** merge the branch to `main` and deploy.
+
+- **Index migration** (`677e6d1b`):
+  - Door type: two-way.
+  - Blast radius: `ads_manager_reports` writes during the build (online, `LOCK=NONE`); more disk for one secondary index of two
+    columns over 1.27M rows (not measured; `SHOW TABLE STATUS LIKE 'ads_manager_reports'` gives `Index_length` before and
+    after).
+  - Revert: `migrate:rollback --path=…` (drops the index online), or leave it; an unused index is harmless.
+- **Code** (`fedb7a5a` … the head, everything but `677e6d1b`):
   - Door type: two-way.
   - Blast radius: what the remittance, hold, owner private, item, Likha order, item-type, supply and J&T order pages
     show. With one company on the server every changed statement returns the same rows (S-380.2, S-380.4, S-380.7, the
     one-company fixtures). With two companies each page shows only the viewer's company, as intended.
-  - Revert: `git revert` the commits; no data is written differently.
-- **Index migration** (`677e6d1b`):
-  - Door type: two-way.
-  - Release: its own run, off-peak, with `--path` (above).
-  - Revert: `migrate:rollback --path=…` (drops the index online), or leave it; an unused index is harmless.
+  - Revert: `git revert` the commits; no data is written differently. The index can stay.
