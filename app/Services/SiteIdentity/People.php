@@ -170,6 +170,10 @@ final class People
                 if (!in_array($role, AccountRoles::creatableBy($actor->role), true)) {
                     throw new IdentityError($role === AccountRoles::CEO ? 'ceo_protected' : 'forbidden');
                 }
+                // The new role must be one the actor may act on too: a Marketing - OIC moves people only among Marketing,
+                // Data Encoder - OIC and Data Encoder, never up to a peer OIC.
+                $deny = AccountRoles::mayActOn($actor->role, $role);
+                if ($deny !== null) throw new IdentityError($deny);
                 if ($current === AccountRoles::CEO && !self::inactive($row['profile']?->status) && self::otherActiveCeos($actor->company, $uid) === 0) {
                     throw new IdentityError('last_ceo');
                 }
