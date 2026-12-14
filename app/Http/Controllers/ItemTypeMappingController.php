@@ -43,8 +43,19 @@ class ItemTypeMappingController extends Controller
             ->orderBy('item_type')
             ->get();
 
-        // Unmapped item_names — distinct sa macro_output, not in item_type_mappings.
-        $unmapped = DB::table('macro_output as mo')
+        return view('jnt.item-types-grouped', [
+            'grouped'  => $grouped,
+            'unmapped' => self::unmapped(),
+        ]);
+    }
+
+    /**
+     * Unmapped item_names — distinct sa macro_output, not in item_type_mappings. Spec 380 (A7): the current company's
+     * orders only (OrderPages::scope), as its mappings.
+     */
+    public static function unmapped(): \Illuminate\Support\Collection
+    {
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output as mo'), 'mo.PAGE')
             ->whereNotNull('mo.ITEM_NAME')
             ->where('mo.ITEM_NAME', '!=', '')
             ->whereNotExists(function ($q) {
@@ -55,11 +66,6 @@ class ItemTypeMappingController extends Controller
             ->distinct()
             ->orderBy('mo.ITEM_NAME')
             ->pluck('mo.ITEM_NAME');
-
-        return view('jnt.item-types-grouped', [
-            'grouped'  => $grouped,
-            'unmapped' => $unmapped,
-        ]);
     }
 
     // ── Option 1: Paste from Sheets ─────────────────────────────────────────
@@ -99,8 +105,8 @@ class ItemTypeMappingController extends Controller
 
         $search = trim($request->input('search', ''));
 
-        // All distinct item names from macro_output within date range
-        $itemNames = DB::table('macro_output')
+        // All distinct item names from macro_output within date range. Spec 380 (A7): the current company's orders only.
+        $itemNames = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->select('ITEM_NAME as item_name')
             ->whereBetween('ts_date', [$dateFrom, $dateTo])
             ->whereNotNull('ITEM_NAME')->where('ITEM_NAME', '!=', '')
