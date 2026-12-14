@@ -105,6 +105,7 @@ class PageItemSenderMappingController extends Controller
                 'updated_at' => now(),
             ] + \App\Support\Company::hostColumns()); // spec 368d-C1: the company's row (the server's own: as today)
         }
+        \App\Services\NavBadgeService::forgetMappings(); // spec 380: the company's badge counts
 
         return back()->with('success', "Saved: [{$page}] + [{$itemName}] → {$senderName}");
     }
@@ -121,6 +122,7 @@ class PageItemSenderMappingController extends Controller
             ->where('id', $id)
             ->whereNotNull('item_name')
             ->delete();
+        \App\Services\NavBadgeService::forgetMappings(); // spec 380: the company's badge counts
 
         return back()->with('success', 'Mapping deleted.');
     }

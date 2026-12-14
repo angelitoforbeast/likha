@@ -18,6 +18,7 @@ class ItemTypeMappingController extends Controller
     private function aliasesChanged(array $itemNames): void
     {
         \Illuminate\Support\Facades\Cache::forget(self::unmappedKey()); // spec 380: the company's unmapped list
+        \App\Services\NavBadgeService::forgetMappings(); // and its nav badge counts
         try {
             \App\Jobs\RecomputePrimaryItemsForAliases::forItemNames($itemNames);
         } catch (\Throwable $e) {
@@ -58,9 +59,9 @@ class ItemTypeMappingController extends Controller
      * Unmapped item_names — distinct sa macro_output, not in item_type_mappings. Spec 380 (A7): the current company's
      * orders only, as its mappings.
      *
-     * With more than one company the list reads the company's orders through OrderPages::scopeParts (its orders with
-     * a macro_output_pages row, joined, then its orders with none, by page name) and is kept per company for
-     * UNMAPPED_SECONDS: a company with few mappings still reads most of its orders. A mapping write of the company
+     * With more than one company the list is OrderPages::distinctValues() (one pass grouped by page and name, the
+     * company decided per page; macro_output_pages only for the pages whose name can't decide) and is kept per company
+     * for UNMAPPED_SECONDS. A mapping write of the company
      * clears it (aliasesChanged); a new order's item name shows up to UNMAPPED_SECONDS late. One company: no cache, the
      * statement before this spec.
      */
@@ -96,11 +97,7 @@ class ItemTypeMappingController extends Controller
             return $rows->distinct()->orderBy('mo.ITEM_NAME')->pluck('mo.ITEM_NAME');
         }
 
-        $parts = array_map(fn ($p) => $p->select('mo.ITEM_NAME'), \App\Services\OrderEncode\OrderPages::scopeParts($rows, 'mo.PAGE'));
-        $union = array_shift($parts);
-        foreach ($parts as $p) $union->union($p);
-
-        return $union->orderBy('ITEM_NAME')->pluck('ITEM_NAME');
+        return collect(\App\Services\OrderEncode\OrderPages::distinctValues($rows, 'mo.ITEM_NAME', 'mo.PAGE'));
     }
 
     // ── Option 1: Paste from Sheets ─────────────────────────────────────────

@@ -24,14 +24,18 @@ class ItemTypeListsTest extends JntCompanyTestCase
     public function test_S_380_5_unmapped_item_names_are_the_viewers_company_only(): void
     {
         $this->seedOrders();
-        // Orders with a macro_output_pages row follow the row, not the page name: an Incepxion order on Likha's page,
-        // a Likha order (NULL = the server's default company) and an 'likha' one on Incepxion's page.
+        // Where the page name can't tell, the order's macro_output_pages row does: a channel name (no company row) with
+        // an Incepxion row and a Likha one (NULL = the server's default company), a name of no company with a Likha
+        // row and one with none (no company's, with two companies), and an order with an empty page (the default
+        // company's).
         $row = fn (int $id, ?string $host) => DB::table('macro_output_pages')->insert(['macro_output_id' => $id, 'host_scope' => $host]);
-        $row($this->macro('Shop L', ['ITEM_NAME' => 'Cream I']), 'incepxion');
-        $row($this->macro('Shop I', ['ITEM_NAME' => 'Cream L']), null);
-        $row($this->macro('Shop I2', ['ITEM_NAME' => 'Cream L2']), 'likha');
+        $row($this->macro('TELE 1', ['ITEM_NAME' => 'Cream I']), 'incepxion');
+        $row($this->macro('TELE 1', ['ITEM_NAME' => 'Cream L']), null);
+        $row($this->macro('Old Page', ['ITEM_NAME' => 'Cream L2']), 'likha');
+        $this->macro('Old Page', ['ITEM_NAME' => 'Gone']);
+        $this->macro('', ['ITEM_NAME' => 'Blank']);
         $this->signIn('likha');
-        $this->assertSame(['Cream L', 'Cream L2', 'Soap L'], \App\Http\Controllers\ItemTypeMappingController::unmapped()->all());
+        $this->assertSame(['Blank', 'Cream L', 'Cream L2', 'Soap L'], \App\Http\Controllers\ItemTypeMappingController::unmapped()->all());
         $this->signIn('incepxion');
         $this->assertSame(['Cream I', 'Soap I', 'Soap I2'], \App\Http\Controllers\ItemTypeMappingController::unmapped()->all());
     }
@@ -46,23 +50,25 @@ class ItemTypeListsTest extends JntCompanyTestCase
     }
 
     /**
-     * The company's orders are read as two plain parts (OrderPages::scopeParts): its orders with a macro_output_pages
-     * row, joined, and its orders with none, by page name. Production: the scope inside an OR (a subquery per order)
-     * was 2.8x to 4.5x slower than the statement before this spec.
+     * One pass with no per-order lookup, grouped by page and name; macro_output_pages is read only for the pages whose
+     * name can't decide, and only on those pages. Production: any per-order lookup over every order was 2.8x to 4.5x
+     * slower than the statement before this spec.
      */
-    public function test_S_380_8_the_unmapped_list_reads_the_companys_orders_as_a_join_and_an_anti_join(): void
+    public function test_S_380_8_the_unmapped_list_reads_every_order_once_without_a_per_order_lookup(): void
     {
         $this->seedOrders();
+        $this->macro('TELE 1', ['ITEM_NAME' => 'Cream']);
         $this->signIn('incepxion');
         DB::flushQueryLog();
         DB::enableQueryLog();
         \App\Http\Controllers\ItemTypeMappingController::unmapped();
-        $sql = collect(DB::getQueryLog())->pluck('query')->first(fn ($s) => str_contains($s, 'from "macro_output" as "mo"'));
-        $this->assertNotNull($sql);
-        $this->assertStringContainsString('inner join "macro_output_pages" as "mop" on "mop"."macro_output_id" = "mo"."id"', $sql);
-        $this->assertStringContainsString(' union ', $sql);
-        $this->assertDoesNotMatchRegularExpression('/\bor \(?(?:not )?exists \(select 1 from "macro_output_pages"/', $sql);
-        $this->assertStringNotContainsString('(exists (select 1 from "macro_output_pages"', $sql);
+        $sql = collect(DB::getQueryLog())->pluck('query')->filter(fn ($s) => str_contains($s, '"macro_output" as "mo"'))->values();
+        $this->assertCount(2, $sql, $sql->implode("\n"));
+        $this->assertStringContainsString('group by "mo"."PAGE", "mo"."ITEM_NAME"', $sql[0]);
+        $this->assertStringNotContainsString('macro_output_pages', $sql[0]);
+        // The pages the name can't decide: TELE 1 only.
+        $this->assertStringContainsString('"mo"."PAGE" in (?)', $sql[1]);
+        $this->assertStringContainsString('macro_output_pages', $sql[1]);
     }
 
     public function test_S_380_8_the_unmapped_list_is_cached_per_company(): void

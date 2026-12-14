@@ -145,6 +145,86 @@ final class OrderPages
     }
 
     /**
+     * Spec 380: the distinct values of $valueColumn over the company's orders in $query (macro_output, with the caller's
+     * filters), for the lists that read every order (the unmapped item names and pages). Any per-order lookup of
+     * macro_output_pages costs more than the whole old statement, so:
+     * 1. one pass, no lookup: `$query GROUP BY page, value` (the old scan and filters; pages × values, small);
+     * 2. each page's company in PHP (clearOwner()): a page named by one company's row and no channel, shared or assigned
+     *    name: its values are that company's;
+     * 3. the other pages (no company row, empty, order channels, shared channels, names a company move assigned): those
+     *    pages only, through scopeParts(), where macro_output_pages decides per order.
+     * Values are distinct and sorted ignoring case and trailing spaces, as MySQL's DISTINCT and ORDER BY do with the
+     * tables' case-insensitive collation.
+     *
+     * Known difference to scope(): an order with a macro_output_pages row of another company on a page step 2 calls
+     * clear (a page whose company row changed after the order was saved) counts for the page's company.
+     *
+     * @return array<int, string>
+     */
+    public static function distinctValues($query, string $valueColumn, string $pageColumn, ?string $co = null): array
+    {
+        $co ??= Company::current();
+        $prop = fn (string $col) => substr($col, (int) strrpos('.' . $col, '.'));
+        [$pageProp, $valueProp] = [$prop($pageColumn), $prop($valueColumn)];
+        $cols = array_values(array_unique([$pageColumn, $valueColumn]));
+        $groups = (clone $query)->select($cols)->groupBy($cols)->get();
+
+        $values = [];
+        $tiePages = [];
+        $tieEmpty = false;
+        foreach ($groups as $g) {
+            $page = $g->{$pageProp};
+            $owner = self::clearOwner($page);
+            if ($owner === $co) {
+                $values[] = $g->{$valueProp};
+            } elseif ($owner === null) {
+                if (Company::pageKey($page) === '') $tieEmpty = true;
+                else $tiePages[(string) $page] = true;
+            }
+        }
+        if ($tiePages !== [] || $tieEmpty) {
+            foreach (array_chunk(array_keys($tiePages), 500) ?: [[]] as $i => $pages) {
+                $onPages = (clone $query)->where(function ($w) use ($pages, $pageColumn, $tieEmpty, $i) {
+                    if ($pages !== []) $w->orWhereIn($pageColumn, $pages);
+                    if ($tieEmpty && $i === 0) $w->orWhereNull($pageColumn)->orWhere($pageColumn, '');
+                });
+                $parts = array_map(fn ($p) => $p->select($valueColumn), self::scopeParts($onPages, $pageColumn, $co));
+                $union = array_shift($parts);
+                foreach ($parts as $p) $union->union($p);
+                array_push($values, ...$union->pluck($valueProp)->all());
+            }
+        }
+
+        $out = [];
+        foreach ($values as $v) {
+            $k = mb_strtolower(rtrim((string) $v, ' '), 'UTF-8');
+            $out[$k] ??= (string) $v;
+        }
+        $out = array_values($out);
+        sort($out, SORT_STRING | SORT_FLAG_CASE);
+
+        return $out;
+    }
+
+    /**
+     * Spec 380: the company a page's orders belong to by its name alone, or null when macro_output_pages must decide per
+     * order: no company row, an empty name, an order channel of any company (orders saved under it carry the importing
+     * company's row), a shared channel, or a name a company move assigned (its orders are pinned per company).
+     */
+    public static function clearOwner(?string $page): ?string
+    {
+        if (Company::pageKey($page) === '') return null;
+        $tag = Company::tagOf($page);
+        if ($tag === null || Company::sharedChannel($page)) return null;
+        foreach (Company::active() as $c) {
+            if (OrderChannels::matches(OrderChannels::memoPrefixes((string) $c), $page)) return null;
+        }
+        if (\App\Support\CompanyMove\AssignedPages::owner($page) !== null) return null;
+
+        return $tag;
+    }
+
+    /**
      * Spec 368g: scope() as raw SQL, for the reports that build their statement by hand on `macro_output as $alias`:
      * [the condition (no leading AND), its bindings]. ['', []] when scope() adds no clause (one company on the server:
      * the statement stays as it was). The order id is "$alias.id".

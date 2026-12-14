@@ -185,43 +185,92 @@ It scoped only the unmapped orders, which is cheap where the company has mapping
 (as on its old server), so for a Likha viewer nearly every order of the table, Incepxion's too, is "unmapped", and the
 per-order `macro_output_pages` subqueries ran on about all of it.
 
-**Built: the company's orders as a join and an anti-join, then the mapping check, and a cache.**
-- `OrderPages::scopeParts()` gives `scope()` as two parts whose `UNION` is the same orders. `scope()` keeps its
-  `macro_output_pages` tests inside an `OR`, which MySQL runs as a subquery per order. Here each test is at the top
-  level, so MySQL plans it as a join:
-  - the orders with a row of the company: `macro_output_pages` joined to `macro_output` by primary key (at most one
-    row per order), so the plan can start from `macro_output_pages`;
-  - the orders with no row, by page key: an anti-join.
-- `unmapped()` takes `ITEM_NAME` from each part with the mapping check, `UNION`, `ORDER BY`. One company: the old
-  statement, no cache.
-- **Cache:** with more than one company the list is kept per company for 10 minutes (`item_types:unmapped` plus
-  `Company::cacheSuffix()`, the nav badges' key scheme), and `aliasesChanged()` clears the writing company's key. Every
-  create, update and delete in `ItemTypeMappingController` (paste, one, delete) calls it. A company move's mapping
-  rows (`CompanyMove`) are not cleared; they show within 10 minutes.
-- Tests: `ItemTypeListsTest`:
-  - the A7 list now also has orders with a `macro_output_pages` row (an Incepxion order on Likha's page, a NULL row
-    and a `'likha'` row on Incepxion's pages); it passes on the old per-order form and the new one;
-  - the shape test (a join and an anti-join, no `OR … EXISTS` on `macro_output_pages`) fails on `4108bc96`;
-  - the cache: one key per company, a new order shows only after the 10 minutes, and each write (paste create, one
-    create, one update, paste update, delete) clears the writer's key and leaves the other company's. These fail on
-    `4108bc96`, and the write tests fail with the `forget` line removed.
+**Third form (`17123211`), timed by the reviewer:** `OrderPages::scopeParts()`, the scope as a `UNION` of a join on
+`macro_output_pages` and an anti-join. Incepxion 0.25 s old to 0.88 s, Likha 0.37 s to 1.28–1.30 s: about 3.5x both.
+Any per-order lookup costs more than the whole old statement.
 
-**`SHOW INDEX FROM macro_output_pages`, expected:** `PRIMARY (macro_output_id)` and `macro_output_pages_page_id_index
-(page_id)`; nothing on `host_scope` (only the create migration touches the table). So the join part for a company reads
-`macro_output_pages` in primary-key order and filters `host_scope`; with the slice's id bound that is a range on the
-primary key. I did not add a `host_scope` index (not in this spec). If the Likha time is still over target, an index
-`(host_scope, macro_output_id)` is what would let that part read only Likha's rows; it would be a follow-up.
+**Built: one pass with no per-order lookup, the company decided per page.**
+`OrderPages::distinctValues($query, $valueColumn, $pageColumn)`:
+1. `$query GROUP BY page, value`: the old scan, filters and mapping check, with no `macro_output_pages` read. The result
+   is pages × values, small.
+2. Each page's company in PHP, `OrderPages::clearOwner()`: a page with a company row (`Company::tagOf`) that is not an
+   order channel of any active company (`OrderChannels`), not a shared channel (`Company::sharedChannel`) and not a
+   name a company move assigned (`CompanyMove\AssignedPages::owner`) belongs to that company. Its values are kept for
+   it and dropped for the other.
+3. The other pages (no company row, empty, channels, shared or assigned names: where orders can carry rows of either
+   company), on those pages only (`PAGE IN (…)`, the `(PAGE, fb_name)` index), through `scopeParts()`.
+4. Values distinct and sorted ignoring case and trailing spaces, as MySQL's `DISTINCT` / `ORDER BY` do with the
+   case-insensitive collation.
 
-Exact SQL on your slices (Incepxion server; the page key lists are the ones you used; the id bound is in both parts,
-where the real statement has none):
+**Known difference to the exact scope:** an order whose `macro_output_pages` row names a company other than its page's
+company row, on a page step 2 calls clear, counts for the page's company. Rows are written with the company of the
+order's page id (`OrderPages::record()`), so on a page with a company row they agree. The exceptions are channels,
+shared names and assigned (pinned) names, which step 3 reads exactly. One case remains: a page whose company row changed
+after its orders were saved.
 
-Default company, Incepxion, ids 2046000–2446051:
+One company: the old statements, uncached. The tests in `ItemTypeListsTest` cover the same lists with orders on a
+channel name with rows of each company, a name of no company with and without a row, and an empty page, and they pass
+on the exact scope (`17123211`) as on this one. The shape test (one grouped pass with no `macro_output_pages`, then
+`PAGE IN (?)` for the channel page only) fails on `17123211`.
+
+**Cache, unchanged from `17123211`:** with more than one company the list is kept per company for 10 minutes
+(`item_types:unmapped` plus `Company::cacheSuffix()`), and `aliasesChanged()` clears the writer's key. Every create,
+update and delete in `ItemTypeMappingController` calls it. Mapping rows written by a company move (`CompanyMove`) are
+not cleared; they show within 10 minutes.
+
+**Nav badges** (`NavBadgeService`): `unmappedItems()` and `unmappedPagesForSender()` ran the per-order scope over the
+whole table, live since 368b/368h, cached 60 s. With more than one company they now use `distinctValues()`. They are
+kept per company for 10 minutes in their own keys (`nav_badges:unmapped_items`, `nav_badges:unmapped_sender_pages`, plus
+the suffix); the other badges keep their 60 s. `NavBadgeService::forgetMappings()` clears the company's two counts and
+its badge counts. It is called on every item type write (`aliasesChanged()`) and every sender mapping write
+(`PageSenderMappingController` save and delete, `PageItemSenderMappingController` save and delete). One company: the old
+statements, uncached. `NavBadgeSpeedTest`:
+- the counts for each company (passes before and after);
+- the grouped pass with no `macro_output_pages`, which fails before;
+- the 10 minutes, past the other badges' minute;
+- an item type write and each of the 4 sender writes clearing the writer's counts only. These fail before, and fail
+  again with the clearing lines removed.
+
+`unmappedPagesForJntAccount()` has the same per-order shape and is not changed (not asked); it would take the same fix,
+cleared on J&T page mapping writes.
+
+**SQL to time** (Incepxion server, your slices; the id bound goes in every statement). Each load is step 1 plus, when
+step 2 finds pages it can't decide, step 3 on those pages.
+
+Step 1, the list, default company (Incepxion, ids 2046000–2446051):
+```sql
+SELECT `mo`.`PAGE`, `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
+WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+  AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
+                  WHERE (`itm`.`host_scope` = 'incepxion' OR `itm`.`host_scope` IS NULL) AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+  AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051
+GROUP BY `mo`.`PAGE`, `mo`.`ITEM_NAME`;
+```
+Step 1, the list, Likha (ids 1000926319–1001326319): the same with `` `itm`.`host_scope` = 'likha' `` (no `OR … IS NULL`)
+and that id range.
+
+The pages step 2 can't decide, and their orders, on a slice (approximately as `clearOwner()`: no active company row, or
+a channel prefix; add the names in `database/company_move/pages.php` if it lists any; the prefixes are each active
+company's `company.<slug>.orders.channel_prefixes` in `app_settings`, `4ro,tele,tcp,rid` by the seed):
+```sql
+SELECT `mo`.`PAGE`, COUNT(*) AS orders FROM `macro_output` AS `mo`
+WHERE `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051
+  AND `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
+  AND (LOWER(TRIM(COALESCE(`mo`.`PAGE`, ''))) NOT IN (SELECT LOWER(TRIM(`ps`.`page_name`)) FROM `page_settings` AS `ps`
+                                                     WHERE `ps`.`provider` = 'site' AND `ps`.`key` = 'company' AND `ps`.`active` = 1)
+       OR LOWER(TRIM(`mo`.`PAGE`)) REGEXP '^(4ro|tele|tcp|rid)( |$)')
+GROUP BY `mo`.`PAGE` ORDER BY orders DESC;
+```
+
+Step 3, on those pages (Incepxion; for Likha: `'likha'` without `OR … IS NULL` in both `itm` and `mop`, and Likha's
+page keys with `'_all@likha'` and no `''`):
 ```sql
 (SELECT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
    INNER JOIN `macro_output_pages` AS `mop` ON `mop`.`macro_output_id` = `mo`.`id`
  WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
    AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
                    WHERE (`itm`.`host_scope` = 'incepxion' OR `itm`.`host_scope` IS NULL) AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+   AND `mo`.`PAGE` IN (/* the pages above */)
    AND (`mop`.`host_scope` = 'incepxion' OR `mop`.`host_scope` IS NULL)
    AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051)
 UNION
@@ -229,38 +278,37 @@ UNION
  WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
    AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
                    WHERE (`itm`.`host_scope` = 'incepxion' OR `itm`.`host_scope` IS NULL) AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
+   AND `mo`.`PAGE` IN (/* the pages above */)
    AND NOT EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop` WHERE `mop`.`macro_output_id` = `mo`.`id`)
    AND LOWER(TRIM(COALESCE(mo.PAGE,''))) IN ('_all', /* Incepxion's page keys */ '')
-   AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051)
-ORDER BY `ITEM_NAME`;
+   AND `mo`.`id` > 2046000 AND `mo`.`id` <= 2446051);
 ```
+An empty or NULL page among them goes in as `` OR `mo`.`PAGE` IS NULL OR `mo`.`PAGE` = '' `` beside the `IN`.
 
-Other company, Likha, ids 1000926319–1001326319:
+The nav badges, step 1 (the same shape on `macro_output` without an alias). Items:
 ```sql
-(SELECT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
-   INNER JOIN `macro_output_pages` AS `mop` ON `mop`.`macro_output_id` = `mo`.`id`
- WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
-   AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
-                   WHERE `itm`.`host_scope` = 'likha' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
-   AND `mop`.`host_scope` = 'likha'
-   AND `mo`.`id` > 1000926319 AND `mo`.`id` <= 1001326319)
-UNION
-(SELECT `mo`.`ITEM_NAME` FROM `macro_output` AS `mo`
- WHERE `mo`.`ITEM_NAME` IS NOT NULL AND `mo`.`ITEM_NAME` != ''
-   AND NOT EXISTS (SELECT 1 FROM `item_type_mappings` AS `itm`
-                   WHERE `itm`.`host_scope` = 'likha' AND `itm`.`item_name` = `mo`.`ITEM_NAME`)
-   AND NOT EXISTS (SELECT 1 FROM `macro_output_pages` AS `mop` WHERE `mop`.`macro_output_id` = `mo`.`id`)
-   AND LOWER(TRIM(COALESCE(mo.PAGE,''))) IN ('_all@likha' /* , Likha's page keys */)
-   AND `mo`.`id` > 1000926319 AND `mo`.`id` <= 1001326319)
-ORDER BY `ITEM_NAME`;
+SELECT `macro_output`.`PAGE`, `macro_output`.`ITEM_NAME` FROM `macro_output`
+WHERE `ITEM_NAME` IS NOT NULL AND `ITEM_NAME` != ''
+  AND NOT EXISTS (SELECT 1 FROM `item_type_mappings`
+                  WHERE (`item_type_mappings`.`host_scope` = 'incepxion' OR `item_type_mappings`.`host_scope` IS NULL)
+                    AND `item_type_mappings`.`item_name` = `macro_output`.`ITEM_NAME`)
+  AND `macro_output`.`id` > 2046000 AND `macro_output`.`id` <= 2446051
+GROUP BY `macro_output`.`PAGE`, `macro_output`.`ITEM_NAME`;
 ```
-
-What I expect, not measured: Incepxion near the old time; Likha above it. Its 280k orders are found once by the join (in
-id order) and probed once more by the second part's anti-join, because they sit on Likha's page names but have rows.
-That may land around 2× the old time rather than 1.3×. If your timing confirms that, the 10-minute cache is the guard:
-one uncached load per company per 10 minutes or per mapping write. `EXPLAIN` of each part should show `mop` as a join
-(`eq_ref` on `PRIMARY`, or the first table) and the anti-joins as `Not exists` / antijoin, with no `DEPENDENT
-SUBQUERY` on `macro_output_pages`.
+Sender pages:
+```sql
+SELECT `macro_output`.`PAGE` FROM `macro_output`
+WHERE `PAGE` IS NOT NULL AND `PAGE` != ''
+  AND NOT EXISTS (SELECT 1 FROM `page_sender_mappings`
+                  WHERE `page_sender_mappings`.`PAGE` = `macro_output`.`PAGE`
+                    AND (`page_sender_mappings`.`host_scope` = 'incepxion' OR `page_sender_mappings`.`host_scope` IS NULL))
+  AND `macro_output`.`id` > 2046000 AND `macro_output`.`id` <= 2446051
+GROUP BY `macro_output`.`PAGE`;
+```
+For Likha, `= 'likha'` without `OR … IS NULL`. Their step 3 is the step 3 above with `macro_output` for `mo`, and for
+the sender count `PAGE` in place of `ITEM_NAME` and the `page_sender_mappings` test in place of the `itm` one. The live
+statements these replace are `OrderPages::scope()` over the whole table (the `OR` of per-order subqueries), so the
+before for them is the 2.8–4.5x shape, not the old 0.25 s.
 
 The route test now calls `/jnt/item-types/grouped`, `/jnt/hold/download`, `/jnt/hold/export` and the batch `POST
 /jnt/orders/batch` (a page with a J&T account, Queue and Http faked; it must answer "Batch created."). `grouped()`
@@ -336,19 +384,17 @@ Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature
   so before this branch; with this branch, its reads of the analyst rows are that same company's, consistent with its
   projection. The follow-up spec covers it.
 - **`/jnt/item-types/grouped` reads all of `macro_output`** for distinct item names (no date range). Slow but not in this
-  spec. Follow-up; the list is now a join and an anti-join, cached per company for 10 minutes (see
-  "`/jnt/item-types/grouped`").
+  spec. Follow-up; the list is now one grouped pass decided per page, cached per company for 10
+  minutes (see "`/jnt/item-types/grouped`").
 - **The item-summary `macro_output` aggregate** (5.6–7.8 s) goes to the follow-up (reviewer's answer 5).
 
 ## Follow-up notes (from the review)
 
 For the follow-up spec; nothing here changes this branch.
 
-- **The nav badges run the slow shape now, live since 368b/368h.** `NavBadgeService::unmappedItems()` (and
-  `unmappedPagesForSender()`) read all of `macro_output` through `OrderPages::scope()` (the `OR` of per-order
-  subqueries) with the mapping check, cached per company for only 60 s. For a Likha viewer on the Incepxion server that
-  is the 4.5x shape over the whole table, about once a minute. `OrderPages::scopeParts()` and a longer cache would fit
-  them the same way. Not changed here (not in this spec's pages); worth checking in the slow query log first.
+- **The nav badges** `unmappedItems()` and `unmappedPagesForSender()` ran the per-order scope over the whole table
+  (live since 368b/368h); fixed in this branch (see "`/jnt/item-types/grouped`"). `unmappedPagesForJntAccount()` has
+  the same shape and is not changed.
 - **`Company::scopeHost` and `JntRows::owns` disagree on `''`.** `owns()` trims and lower-cases the stored value and
   gives `''` (and spaces only) to the server's default company. `scopeHost()` compares the column as stored: the
   default company reads `col = co OR col IS NULL`, another company `col = co`, so a row with `host_scope = ''` is no
