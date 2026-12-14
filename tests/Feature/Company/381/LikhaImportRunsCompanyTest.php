@@ -35,6 +35,23 @@ class LikhaImportRunsCompanyTest extends JntCompanyTestCase
             + Company::hostColumns($co));
     }
 
+    public function test_S_381_1_L21_a_company_with_no_likha_sheet_starts_no_run(): void
+    {
+        $this->twoCompanies();
+        $this->ownSetting('likha');
+        $this->signIn('incepxion');
+
+        $starter = app(LikhaImportStarter::class);
+        $starter->lockWait = 0;
+        $result = Company::as('incepxion', fn () => $starter->start());
+        $this->assertFalse($result['started']);
+        $this->assertNull($result['run']);
+        $this->assertSame(0, DB::table('likha_import_runs')->count(), 'no empty run is left running');
+
+        $this->postJson('/likha_order_import/start')->assertStatus(422)->assertJson(['ok' => false, 'message' => 'No sheet to import.']);
+        $this->assertSame(0, DB::table('likha_import_runs')->count());
+    }
+
     public function test_S_381_1_L21_a_likha_import_of_one_company_neither_blocks_nor_shows_on_the_other(): void
     {
         $this->twoCompanies();

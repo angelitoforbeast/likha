@@ -64,6 +64,9 @@ class LikhaOrderImportController extends Controller
     {
         $run = $result['run'];
 
+        if (($result['reason'] ?? null) === LikhaImportStarter::NO_SHEETS) { // spec 381 L21 (review)
+            return response()->json(['ok' => false, 'message' => 'No sheet to import.', 'run_id' => null], 422);
+        }
         if (!$result['started']) {
             return response()->json([
                 'ok' => false,

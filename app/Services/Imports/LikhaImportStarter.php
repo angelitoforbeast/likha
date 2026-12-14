@@ -23,12 +23,15 @@ class LikhaImportStarter
     /** Running pa rin pagkalipas nito mula started_at = patay na (wala pang isang oras ang buong import). */
     public const STALE_MINUTES = 120;
 
+    /** Spec 381 L21 (review): start()'s reason when there is no sheet to import. */
+    public const NO_SHEETS = 'no_sheets';
+
     /** Ilang segundo maghihintay sa lock (0 sa tests para hindi matulog). */
     public int $lockWait = 5;
 
     /**
      * @param  LikhaOrderSetting|null  $only  iisang sheet lang (manual per-gsheet); null = lahat ng hindi archived
-     * @return array{started: bool, run: LikhaImportRun|null}
+     * @return array{started: bool, run: LikhaImportRun|null, reason?: string}
      *   started=false → may running pa (run = iyon), o hindi nakuha ang lock (run = active kung meron, else null).
      */
     public function start(?LikhaOrderSetting $only = null, string $staleMessage = self::STALE_MESSAGE): array
@@ -79,6 +82,10 @@ class LikhaImportStarter
         $settings = $only
             ? collect([$only])
             : LikhaOrderSetting::where('is_archived', false)->orderBy('id')->get();
+        // Spec 381 L21 (review): no sheet to import (e.g. a company with none yet): no run, so none is left running.
+        if ($settings->isEmpty()) {
+            return ['started' => false, 'run' => null, 'reason' => self::NO_SHEETS];
+        }
 
         // Run + run sheets sa iisang transaction — walang maiiwang running run na kulang ang sheets.
         $run = DB::transaction(function () use ($settings) {
