@@ -4,24 +4,281 @@ Branch `feat/379-site-accounts-api`, based on `e53f4590` (live). Nothing was pus
 commit that adds this version of the file (`git log -1`).
 
 Rounds:
-- **1. The spec.** (in progress)
+- **1. The plan**, approved with the reviewer's rulings 1 to 10 (below).
+- **2. Amendment 379-1** (the owner's decision, `handoff/379-site-accounts-api/AMENDMENT-1.md`, local only): no one sees a
+  password, the CEO is the top account, and who resets whom.
 
 ## Changes
 
+### The identity API (`/api/gateway/site/identity/…`, contract shared with bot spec 090)
+
+- **`app/Services/SiteIdentity/IdentitySigning.php`**: key `HMAC-SHA256(root, "forbeast-site-identity-v1")`. The signed
+  text is `SiteReadSigning::text` with `sha256(body bytes)`: `v1\nMETHOD\npath\ncanonical-query\ntimestamp\nnonce\nactor\nsha256hex(body)`,
+  byte for byte the bot's `ReadSigner::signedText`. The canonical query is the read API's. The actor is `0` or a site user id.
+- **`app/Http/Middleware/SiteIdentityGuard.php`**: checks in this order:
+  1. The off switch: 404 `not_found` when `site_identity.enabled` is not `1`.
+  2. A REMOTE_ADDR limit (300 a minute).
+  3. The body: at most 256 KB, no `transfer-encoding`, none on a GET.
+  4. The five `x-site-read-*` headers, 60 s skew, plain path characters only, and the signature. Every active company's
+     secrets are tried (the host never chooses), with no early exit, and exactly one must match.
+  5. Signer binding: for an actor other than 0, the signing company must be the actor's company.
+  6. The nonce: one use in 180 s.
+  7. A per-actor limit (120 a minute).
+
+  Every 401 is the same `{error:"unauthorized"}` body. A log line carries the route, gateway, actor, status and ms, never a body.
+- **`app/Http/Controllers/SiteIdentity/SiteIdentityController.php`** and the routes in `routes/api.php`: the 18 routes of
+  the contract table, nothing more (pinned by the contract test).
+  - It reads the exact signed body bytes (not Laravel's trimmed input).
+  - The sign-in calls need actor 0; every other call re-reads the actor (`Actor::of`: it must exist, be active and belong to an active company; otherwise 403).
+  - Errors are `{error, message}` (+ `chart` on a stale write).
+  - Any other failure is a 503 that logs only the exception class.
+  - `users` and `chart` carry an `ETag`, and `If-None-Match` gives 304.
+- **`app/Services/SiteIdentity/People.php`**: every person lookup is `UserCompanies::scope(…, actor's company)`, so another
+  company's person is 404 for everyone, the owner included.
+  - Create checks `creatableBy`. Edit, reset, deactivate and reactivate check `AccountRoles::mayActOn` (amendment 379-1).
+  - The company keeps one active CEO (`last_ceo`).
+  - Passwords are 6 to 255 characters (ruling 4).
+  - A reset writes the hash, the sealed copy and a new remember token, and ends the user's sessions (`setPassword`, shared with `/owner/users`).
+  - Create is idempotent per actor and key (24 h, under a cache lock).
+- **`app/Services/SiteIdentity/SignInCheck.php`**: the sign-in rules.
+  - An unknown email still runs one hash check (against a dummy hash).
+  - Failures are counted per email (10) and per client IP (30) in 15 minutes, and the count is checked before any hash.
+  - Inactive person → 401. Inactive company → 403 `company_inactive`.
+  - The allowed_ips rule of `AllowedIpMiddleware` is applied to the signed `client_ip`: CEO exempt, loopback refused, the user's company's list.
+- **`app/Services/SiteIdentity/UserShape.php`**: the only serializer, the 8 fields from named columns.
+- **`SiteReadGuard::roots()`** is now public, so both guards read the same per-gateway secrets. Its behaviour is unchanged.
+
+### Roles (F) and amendment 379-1
+
+- **`app/Support/AccountRoles.php`**:
+  - `ADMIN` sits right below CEO in `ALL`.
+  - `creatableBy`: CEO all; Admin all but CEO; Marketing - OIC all but CEO and Admin.
+  - `managesChart` and `managesUsersList`: CEO and Admin.
+  - `mayActOn`: CEO anyone; Admin anyone but a CEO (`ceo_protected`); Marketing - OIC only Marketing, Data Encoder - OIC and Data Encoder.
+  - `CONTRACT_ORDER` is the role list of `GET roles`.
+- **`NavSettingsController::ROLES`** has Admin, so the matrix shows its column.
+- **Migration `2026_12_15_379100_site_identity_google_subject_and_admin_role`**:
+  - `users.google_subject`: nullable, unique. On MySQL 8.4 the column is INSTANT and the index INPLACE, so there is no long lock.
+  - The Spatie `Admin` role.
+  - Admin nav rows: a copy of Marketing - OIC's on every link, plus visible on `/accounts/create`, `/owner/users` and `/org-chart`.
+  - The "Org Chart" nav link (Settings), visible to CEO and Admin only.
+  - It reruns safely, and `down()` removes what it added.
+- **`/owner/users`** (`OwnerUsersController`, `owner/users.blade.php`):
+  - A CEO or an Admin opens it, each for their own company.
+  - No `password_plain` is read and nothing is decrypted. The password column holds only a "Reset password" button, or
+    "only a CEO resets this account" for a row the viewer may not act on.
+  - The reset answers `{ok, id}` without the password, and an Admin resetting a CEO gets 403 `ceo_protected`.
+  - The sealed copy is still written (its removal is pending with the owner).
+  - `/owner/users` keeps its own minimum of 4.
+- **`/login`** (ruling 3): while `site_identity.enabled` is set, a person with `employee_profiles.status = Inactive` gets
+  "Invalid credentials." before the login (no Login event, no session). Switch off: as at e53f4590.
+- **`php artisan site-identity:inactive-report`**: per active company, the deactivated people who signed in during the
+  last 30 days, as counts and user ids (no names, no emails). Read-only.
+
+### The org chart (D)
+
+- **`app/Support/OrgChart/OrgChart.php`**: a port of the bot's `App\Chart\OrgChart` (spec 077) with its texts.
+  - Rules: 500 boxes, titles of 1 to 80 characters (`Str::trim`, no control characters), one person per box, no cycles,
+    a person in one box, 12-hex ids, 32-hex add keys.
+  - The bot's `leavers` is not ported. `adds` keeps 200 keys (ruling 7).
+  - A whole-chart parse (used by import) gives the FULL, CYCLE and TITLE texts instead of the bot's generic "could not be read".
+- **`app/Support/OrgChart/OrgChartStore.php`**: the rows `company.<slug>.org_chart` (JSON `{v, boxes, adds}`) and
+  `company.<slug>.org_chart_version`.
+  - Each change runs in one transaction with `lockForUpdate` on the version row, reads the chart again, and refuses a stale version (409 with the current chart).
+  - A person may sit in a box only while active in the company.
+  - A box whose person left is emptied before it is filled again.
+  - Import works only into an empty chart and only for a CEO (the controller checks), under the same rules.
+- **`/org-chart`** (`OrgChartPageController`, `resources/views/org-chart/index.blade.php`, under `auth` + `allowed_ip`):
+  - CEO or Admin of the company only; anyone else gets 404.
+  - `<x-layout>` with the existing sidebar, an indented tree, and add, rename, move under, fill, empty, move person and remove.
+  - Each change is a JSON call through the same store with the loaded version.
+  - On a 409 the page shows "Someone else changed the chart. Reload." and returns before it replaces the chart or clears a form.
+  - An unreadable chart shows "The chart can't be read." and no controls.
+
 ## Rulings
+
+From the reviewer (round 1):
+- Ruling: the identity label is `forbeast-site-identity-v1` and actor `0` is the sign-in actor — agreed with 090 — the
+  bot's `ReadSigner::ACTOR` refuses 0, so 090 needs its own actor rule.
+- Ruling: signer binding for actor ≠ 0 (the same 401 body as a bad signature); sign-in accepts either company's
+  signature and answers the user's own company — a leaked secret of one company can't manage the other's people — none.
+- Ruling: deactivated = `employee_profiles.status = 'Inactive'`. While the API is on, it also blocks `/login`.
+  `site-identity:inactive-report` runs before turn-on — cost if wrong: deactivated people still in use lose `/login`
+  at turn-on (the report lists them first).
+- Ruling: API create and reset take 6 to 255 characters; `/owner/users` keeps 4; C.10 changed — none.
+- Ruling: an Admin on `/owner/users` lists and resets their own company's people and never sees `password_plain`
+  (superseded by amendment 379-1: no one sees it).
+- Ruling: the chart write shapes. `PATCH boxes/{box}` takes exactly one of `{title}`, `{parent_id}` or `{user_id}`
+  (null empties the box), `POST moves` takes `{user_id, box_id}`, every write carries `version` and an add carries
+  `add_key`. They are pinned in `IdentityContractTest::CHART_BODIES`.
+- Ruling: `adds` keeps 200; both limits of A.8; the ETag; the local-environment IP exemption mirrored.
+
+Mine:
+- Ruling: Marketing - OIC's narrow target list (Marketing, Data Encoder - OIC, Data Encoder) applies to edit, deactivate
+  and reactivate too, not only reset — the amendment says "the same limits" — cost if wrong: an OIC can't edit a peer
+  OIC (a CEO or Admin can).
+- Ruling: making or changing a CEO account by a non-CEO is `ceo_protected`. Any other role the actor may not give is
+  `forbidden` — C.3 names no code — cost if wrong: the bot shows another message.
+- Ruling: reads (`GET users`, `users/{id}`, `roles`, `chart`) are open to any active person of the company; writes
+  follow the role rules — the bot decides who sees which screen — cost if wrong: a Marketing person can list their
+  company's people through the bot (only the 8 safe fields).
+- Ruling: deleting a box that is not in the company's chart is 404 `box_missing`. The bot's own chart treats "already
+  gone" as no change. The version check already refuses a stale double submit, and D.3 asks for 404 — cost if wrong: the
+  bot must treat a 404 on delete as done.
+- Ruling: `chart_unreadable` is 422 (D.8 asks only for "not 500") — none.
+- Ruling: `google_email` is checked as an email when sent but not stored (the spec stores only the subject) — none.
+- Ruling: deactivating also rotates the remember token and ends the person's sessions, like a reset — cost if wrong: none.
+- Ruling: the users page and the API share one password write (`People::setPassword`). The page keeps the session of
+  the person resetting — as before — none.
+
+## Story changes
+
+- C.10: "5 → 422; 6 and 255 → ok" (ruling 4).
+- C.13 to C.15 are new (amendment 379-1). F.4 and F.5 are new (amendment 379-1: no password shown; an Admin can't reset a CEO on `/owner/users`).
+- B.4 is new (ruling 3). K1 to K8 are the contract cases of "Done when".
+- Amendment 379-1 removed the CEO's password list from `/owner/users`. Spec 369's B-cases ("the CEO sees a password …")
+  now read "never shown", and the existing tests were changed to match (below).
 
 ## Tests
 
-### New tests that fail before the change and pass after
+### New tests (`tests/Feature/SiteIdentity/`, 101 tests)
+
+| File | Tests | Cases |
+|---|---|---|
+| `SiteIdentityTestCase.php` | base | migrations, two companies, an independent signer (not the app's), `api()`, `signIn()`, `assertError()` |
+| `SignInTest.php` | 14 | A.1 to A.11, actor 0 only |
+| `PeopleTest.php` | 28 | C.1 to C.15, list (100 a page), deactivate and reactivate, an inactive actor |
+| `GoogleLinkTest.php` | 6 | E.1 to E.5 |
+| `LoginUnchangedTest.php` | 5 | B.1 (both addresses), B.2, B.3, ruling 3 at `/login` |
+| `ChartApiTest.php` | 10 | D.2 to D.9 through the API, who writes, remove refusals |
+| `OrgChartPageTest.php` | 6 | D.1, D.3, D.5, D.6, D.8 on `/org-chart`; CEO and Admin only |
+| `ChartRulesTest.php` | 6 | the ported rules and texts, `adds` 200, unparseable stored charts |
+| `AdminRoleTest.php` | 8 | F.1 to F.3, amendment 379-1 on `/owner/users` |
+| `IdentityContractTest.php` | 14 | the fixtures, cross-rejection with the read key, every route, off switch, shapes, ruling 6 bodies, ETag, signer binding, tamper, errors, the serializer grep, a one-company server |
+| `InactiveReportTest.php` | 1 | ruling 3's report |
+
+The contract fixtures for 090 (`IdentityContractTest::FIXTURES`):
+- sign-in, root `test-root-secret-379`, `POST /api/gateway/site/identity/sign-in`, ts `1765800000`, nonce
+  `0123456789abcdef0123456789abcdef`, actor `0`, body `{"email":"ana@example.test","password":"pw-379","client_ip":"203.0.113.7"}`:
+  - body sha256 `db1812593ce4707f20e2228a550d7c03e670da2c94e0030432b47076653e7eb6`;
+  - identity signature `1394f1cfaa3b8cd3dc5d14c26750e8200641c793929997b84333d39349786e92`;
+  - the same request under the read key: `b4cfba36f297ab35bbb117ed5003aeee6eaf5f5d81db9c2671f2423c3d9e1225`.
+- `GET users?page=2`, actor `12`: `0c6f61bdae56e35e476ff2bb7c46b7807d9b0aee4b33457b2fcdf8a8fdd77a32`.
 
 ### Existing tests changed
 
+Each change follows amendment 379-1 (no password shown or echoed) or F (Admin in the role list); nothing else was loosened.
+- `Accounts/CreateAccountTest`: the CEO's offered roles now include Admin after CEO (F.1).
+- `Accounts/PasswordCopyTest`:
+  - A2: the reset answers `{ok, id}`.
+  - B1, B2, B3, D1 and D2 are renamed `…_amended_379_…`. They now assert that the sealed copy is still written and that
+    no page shows it (B1 to B3), or that the page loads without reading it (D1, D2).
+  - B4, A1, A3 and D3 are unchanged.
+- `Accounts/AccountCreatorTest`: the AR3 creator test is renamed `…_amended_379_…`. It asserts the creator is listed
+  and the password is not.
+- `Auth/OwnerPasswordChangeTest`, `Auth/EndOpenSessionsTest`: the reset answer has no `password`.
+- `Company/368d/A/UsersAccessTest`: item 1, both tests: the password is no longer seen. The first test is renamed `…_and_no_password`.
+- The three one-company SQL pins were re-recorded with their own switches:
+  - `368d/A` (`S368D_RECORD_FIXTURE`), `368l` (`S368L_RECORD_FIXTURE`), `368d/M` (`S368D_M_RECORD_FIXTURE`);
+  - each diff was read before re-recording, and the only changes are on `/owner/users`;
+  - the list has no `password_plain` and one fewer column check;
+  - the reset gains one read of the target's role (the CEO protection), and its update writes the same columns in another order;
+  - the nav settings screen lists one more link id (Org Chart).
+
 ### Runs
+
+Red lines: each tests commit run before its code.
+
+| Slice | Tests commit | Result there |
+|---|---|---|
+| F + amendment | `9cd375c9` | AdminRoleTest 8 errors; PasswordCopy 6, AccountCreator 1, CreateAccount 1, OwnerPasswordChange 1, EndOpenSessions 2 failures |
+| A, C, E + contract | `d4e33fbc` | SignIn 14/14, People 28/28, GoogleLink 6/6 fail; IdentityContract 12 failures + 2 errors of 14 |
+| B (ruling 3) | `dfb9476a` | LoginUnchanged 1 failure of 5 (B.1 to B.3 already pass: `/login` is unchanged) |
+| D | `05d9938d` | ChartApi 9 failures + 1 error of 10, OrgChartPage 6/6, ChartRules 6 errors |
+| Inactive report | `3bc3a582` | 1 error |
+| SQL pins (after F code, before re-record) | full run 1 | `368d/A` OneCompanySql + 2 UsersAccess, `368l` OneCompanySql, `368d/M` OneCompanyScreensSql |
+
+Green:
+- `tests/Feature/SiteIdentity`: 101 tests OK.
+- `tests/Feature/Accounts`: OK, 79 tests. `tests/Feature/Auth`: OK, 58 tests.
+- `Company/368d/A`: OK, 26. `368l`: OK, 13. `368d/M`: OK, 13.
+- Every changed PHP file passes `php -l`.
+
+Full suite on `265541d1` (`C:\tools\likha-prun.sh`, 396 groups, 12 at a time; the tree to merge, plus this doc and
+`qa/stories.md`): **10,422 tests, 7 failing, 28 skipped** (272,352 assertions in the logs).
+
+The 7 failures, none from this branch:
+- 3 known (372 result): `ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`.
+- 4 parallel flakes that pass alone on the same tree, all in timing or bulk tests this branch does not touch:
+  - `Chatblast/BigBroadcastTest` S_167_1: 10 tests pass, 1 PHPUnit deprecation;
+  - `Chatblast/SequencePoolThroughputTest` BP_2_H: OK, 18;
+  - `MetaAds/MetaAdsAdLinkTest` S1: OK, 24;
+  - `NightRun/AstraAddressRulesTest` S_26_18: OK, 100.
+
+The first full run (before the SQL pins were re-recorded) also had 5 other flakes that passed alone:
+`Company/368c/S4/AdPagesUploadTest` (OK 16), `368d/C/JntCompanyGapsTest` (OK 7), `368f/ChatPerCompanyTest` (OK 12),
+`Jnt/JntLabelsAheadTest` (OK 20) and `SequencePoolThroughputTest`.
+
 
 ## Turn-on steps
 
+Nothing is on until step 4. The migration alone adds a nullable column, a role and nav rows; the API answers 404.
+1. Deploy, then `php artisan migrate`. The Likha hook does not migrate, so run it on each server.
+2. `php artisan site-identity:inactive-report` on each server. Every person listed loses `/login` at step 4: reactivate
+   them first if they still work.
+3. Check that each company that will call has its incepxionbot (or forbeast) site secret: `ForbeastSite::secret` per
+   company, `company:check`. The bot (090) must sign with `HMAC-SHA256(that secret, "forbeast-site-identity-v1")`.
+4. Set the app_settings row `site_identity.enabled` = `1` (one row per database; both companies on that server).
+5. Smoke: an unsigned `GET /api/gateway/site/identity/roles` answers 401 (not 404); the bot's sign-in works for a test
+   account of the test database first.
+
+The same values go to Likha and Incepxion.
+
 ## Rollback
+
+- Fast: set `site_identity.enabled` to `0` (or delete the row). Every identity route answers 404 again and `/login`
+  stops refusing deactivated people. The chart rows, the Admin role and `google_subject` stay and harm nothing.
+- Full: revert the branch's commits and `php artisan migrate:rollback --step=1` (the 379 migration). Its `down()` drops
+  `google_subject` and the Admin role, nav rows and Org Chart link. Move any Admin to another role first: the
+  Admin nav rows go with the role.
+- The `/owner/users` change (no password shown) is the owner's decision (amendment 379-1). It goes live with the
+  deploy, not with the switch.
 
 ## Merge danger
 
-## Not fixed
+- **Door**: mostly two-way. The API, the `/login` refusal and the chart sit behind `site_identity.enabled` and are
+  undone by unsetting it. One-way in effect: once people are made Admin or charts are saved, a code revert leaves those
+  rows (harmless, but the Admin role has no meaning without the code). The `/owner/users` password column is gone from
+  the deploy on; the sealed copies are still written, so it can come back.
+- **Blast radius**:
+  - `/owner/users` for every CEO (no passwords, Admin access);
+  - `/login`, only while the switch is on;
+  - `AccountRoles` (the account picker offers Admin, and an OIC's targets are narrower on the API);
+  - `NavSettingsController::ROLES` (one more column);
+  - `SiteReadGuard::roots()` (visibility only).
+  - The read API is otherwise untouched (`SiteReadAccessTest` passes).
+- **Revert**: `git revert` the 379 commits in reverse order, then the migration rollback above. No data is rewritten by the migration.
+- **Merge**: touches `routes/api.php`, `routes/web.php`, `OwnerUsersController`, `owner/users.blade.php` and
+  `LoginController`. A branch that also changes `/owner/users` or the SQL pin fixtures will conflict on those fixtures:
+  re-record them with their switches.
+
+## Accepted findings
+
+- The reviewer's round-1 points, all taken (rulings 1 to 10 above).
+- Amendment 379-1, taken whole. One reading to confirm: the OIC's limits apply to edits and deactivation too (ruling above).
+- Found while building, accepted:
+  - a box not in the chart is 404 on delete as well (ruling above);
+  - Laravel's `TrimStrings` would change a signed body, so the API reads the raw bytes;
+  - any exception inside an identity call is a 503 that logs only the class, so no SQL binding (an email) reaches the log.
+
+## Not fixed (deferred minors)
+
+- `Company::loadRows` reads every `company.%` row, so the stored charts (`company.<slug>.org_chart`, up to about 60 KB
+  each) are loaded with the company rows and cached for 600 s. They are ignored there. A narrower read is a one-line
+  change in `Company`, left for a later slice because it is shared code.
+- The sealed password copy is still written on every create and reset, though no screen reads it. Its removal waits for
+  the owner (amendment 379-1 says keep writing it).
+- `google_email` sent with a link is validated and dropped. If the bot wants it shown later, it needs a column.
+- `/org-chart` is a list-style tree (indented), not the bot's drawn chart. It has the same actions and rules.
+- No browser run of `/org-chart`: the page tests check the HTML, the JSON calls and the 409 branch of its script. A
+  click-through on the test database is a QA step.

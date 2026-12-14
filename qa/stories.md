@@ -6827,3 +6827,104 @@ in `company.<slug>.config.<config key>` (secrets encrypted). No code names a com
 | S-368.1-12 | edge | The item-table migration stopped part way: the rerun finishes the unique swap and the host_scope index, a second run changes nothing, `down()` skips a missing index; on MySQL the swap is one ALTER (old index kept on failure) | `ItemTablesTest` (4 tests) | 2026-12-11 pass |
 | S-368.1-13 | negative | Saving an item's COGS copies only the saving company's missing days to CEO COGS, as that company's rows; with one company as today; postgres conflicts on the per-company key | `CogsCeoMirrorTest` (4 tests, the statement sent) | 2026-12-11 pass |
 | S-368.1-14 | happy | The queue clear dialogs warn "This clears the whole queue for all companies." | `QueueClearLogTest` (warning text) | 2026-12-11 pass |
+
+## Slice 379 – Accounts, roles and org chart for the bot
+
+Spec `docs/specs/379-site-accounts-api.md`, amendment 379-1 (`handoff/379-site-accounts-api/AMENDMENT-1.md`, not committed)
+and the reviewer's rulings (see the result). Tests in `tests/Feature/SiteIdentity/`, each named after its case id. "Last run"
+is the developer run of 2026-12-15 on `feat/379-site-accounts-api`.
+
+Story changes from the spec: C.10 is "5 → 422; 6 and 255 → ok" (ruling 4); C.13 to C.15 are new (amendment 379-1); the
+F-amendment cases and the ruling-3 case are new; B is unchanged with the switch off.
+
+### S-379.A Sign-in check for the bot (P1)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-379.A1 | happy | Active Likha Marketing, right email and password → 200 `{user}` (8 fields), company `likha`; either company's signature | `SignInTest::test_A_1_…` (2 tests) | 2026-12-15 pass |
+| S-379.A2 | negative | Wrong password and unknown email: the same 401 `invalid_credentials` body, one hash check each | `SignInTest::test_A_2_…` | 2026-12-15 pass |
+| S-379.A3 | negative | Company inactive on this server → 403 `company_inactive` (the /login message), no Login event, no session | `SignInTest::test_A_3_…` | 2026-12-15 pass |
+| S-379.A4 | negative | Deactivated person → 401 `invalid_credentials` | `SignInTest::test_A_4_…` | 2026-12-15 pass |
+| S-379.A5 | security | No answer or log line holds `password`, `password_plain`, the hash, the copy or `remember_token` | `SignInTest::test_A_5_…` | 2026-12-15 pass |
+| S-379.A6 | security | Bad signature, missing header, timestamp 61 s off, other secret → the same 401 before any hash check | `SignInTest::test_A_6_…` | 2026-12-15 pass |
+| S-379.A7 | security | A replayed nonce → 401 | `SignInTest::test_A_7_…` | 2026-12-15 pass |
+| S-379.A8 | security | 10 failures per email or 30 per client IP in 15 min → 429, the right password too, until the window ends | `SignInTest::test_A_8_…` (2 tests) | 2026-12-15 pass |
+| S-379.A9 | edge | Email in other case with spaces matches; ñ round-trips unescaped | `SignInTest::test_A_9_…` | 2026-12-15 pass |
+| S-379.A10 | edge | No `company.user.<id>` row → the default company | `SignInTest::test_A_10_…` | 2026-12-15 pass |
+| S-379.A11 | security | Non-CEO from an IP not on their company's list → 403 `ip_not_allowed` with the site's message; CEO exempt | `SignInTest::test_A_11_…` | 2026-12-15 pass |
+
+### S-379.B Site login unchanged (P1)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-379.B1 | happy | CEO and Marketing sign in at /login on both addresses, land on `/`; the CEO gets the 30-day remember | `LoginUnchangedTest::test_B_1_…` (2 hosts) | 2026-12-15 pass |
+| S-379.B2 | negative | Wrong password → "Invalid credentials.", no session | `LoginUnchangedTest::test_B_2_…` | 2026-12-15 pass |
+| S-379.B3 | edge | A password changed through the API ends the person's site sessions and remember token | `LoginUnchangedTest::test_B_3_…` | 2026-12-15 pass |
+| S-379.B4 | edge | Ruling 3: with the switch on, a deactivated person gets "Invalid credentials." at /login; off, as before | `LoginUnchangedTest::test_ruling_3_…` | 2026-12-15 pass |
+
+### S-379.C People of one company (P1)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-379.C1 | happy | Likha CEO creates a Data Encoder → user, profile, company row likha; signs in on the bot and at /login | `PeopleTest::test_C_1_…` | 2026-12-15 pass |
+| S-379.C2 | happy | Admin creates a Marketing - OIC; that OIC creates a Marketing | `PeopleTest::test_C_2_…` | 2026-12-15 pass |
+| S-379.C3 | negative | OIC makes CEO (`ceo_protected`) or Admin (`forbidden`), Admin makes CEO (`ceo_protected`) → 403, nothing made | `PeopleTest::test_C_3_…` (3 data sets) | 2026-12-15 pass |
+| S-379.C4 | negative | The other company's person: show, list, edit, reset, deactivate, reactivate, unlink → 404, nothing changed, the owner too | `PeopleTest::test_C_4_…` | 2026-12-15 pass |
+| S-379.C5 | negative | Marketing, Data Encoder, Data Encoder - OIC: every write → 403 | `PeopleTest::test_C_5_…` (3 data sets) | 2026-12-15 pass |
+| S-379.C6 | negative | Email used in any case, any company → 422 `email_taken` (create and edit) | `PeopleTest::test_C_6_…` | 2026-12-15 pass |
+| S-379.C7 | negative | Unknown role → 422; ` ceo ` saved as `CEO` | `PeopleTest::test_C_7_…` | 2026-12-15 pass |
+| S-379.C8 | edge | Deactivating or demoting the last active CEO → 422 `last_ceo` | `PeopleTest::test_C_8_…` | 2026-12-15 pass |
+| S-379.C9 | edge | Reset: hash and sealed copy, new remember token, sessions ended, password never returned | `PeopleTest::test_C_9_…` | 2026-12-15 pass |
+| S-379.C10 | edge | (changed, ruling 4) Length 5 → 422; 6 and 255 → ok; 256 → 422 | `PeopleTest::test_C_10_…` | 2026-12-15 pass |
+| S-379.C11 | security | `company`, `company_id`, ids in the body are ignored | `PeopleTest::test_C_11_…` | 2026-12-15 pass |
+| S-379.C12 | edge | Same `idempotency_key` twice → one account, same answer; the key with another email → 422 | `PeopleTest::test_C_12_…` | 2026-12-15 pass |
+| S-379.C13 | negative | (new, amendment 379-1) Admin resets, edits, changes the email of, demotes, deactivates or unlinks a CEO → 403 `ceo_protected`, nothing changed | `PeopleTest::test_C_13_…` | 2026-12-15 pass |
+| S-379.C14 | negative | (new) Admin promotes to CEO → 403 `ceo_protected`; a CEO can | `PeopleTest::test_C_14_…` | 2026-12-15 pass |
+| S-379.C15 | negative | (new) Marketing - OIC acts only on Marketing, Data Encoder - OIC, Data Encoder; an Admin on all but CEO; a CEO on all | `PeopleTest::test_C_15_…` (6 data sets + 1) | 2026-12-15 pass |
+
+### S-379.D Org chart stored on the site (P1)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-379.D1 | happy | Add, rename, move, fill, empty, remove on /org-chart; the bot's rules and texts | `OrgChartPageTest::test_D_1_…`, `ChartRulesTest::test_D_1_…` (4) | 2026-12-15 pass |
+| S-379.D2 | happy | `GET chart` gives boxes with site user ids and a version | `ChartApiTest::test_D_2_…` | 2026-12-15 pass |
+| S-379.D3 | negative | The other company's chart (page or API) → 404, nothing changed | `ChartApiTest::test_D_3_…`, `OrgChartPageTest::test_D_3_…` | 2026-12-15 pass |
+| S-379.D4 | negative | Cycle, 501st box, 81-character title, other company's or deactivated person → 422 with the bot's texts, nothing stored | `ChartApiTest::test_D_4_…` | 2026-12-15 pass |
+| S-379.D5 | edge | A deactivated person's box shows "vacant (left)" and takes a new person, no 500 | `ChartApiTest::test_D_5_…`, `OrgChartPageTest::test_D_5_…` | 2026-12-15 pass |
+| S-379.D6 | edge | Stale version → 409 `stale_chart` with the current chart; the page says "Someone else changed the chart. Reload." and keeps the edit | `ChartApiTest::test_D_6_…`, `OrgChartPageTest::test_D_6_…` | 2026-12-15 pass |
+| S-379.D7 | edge | Same `add_key` twice → one box; `adds` keeps the last 200 | `ChartApiTest::test_D_7_…`, `ChartRulesTest::test_D_7_…` | 2026-12-15 pass |
+| S-379.D8 | edge | An unparseable stored chart: page and API say "chart can't be read", 422 `chart_unreadable`, no 500 | `ChartApiTest::test_D_8_…`, `OrgChartPageTest::test_D_8_…`, `ChartRulesTest::test_D_8_…` | 2026-12-15 pass |
+| S-379.D9 | happy | `PUT chart` import: empty chart only, CEO only, same rules | `ChartApiTest::test_D_9_…` | 2026-12-15 pass |
+
+### S-379.E Google link (P1)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-379.E1 | happy | The person links their own Gmail subject; no one links it for someone else | `GoogleLinkTest::test_E_1_…` (2 tests) | 2026-12-15 pass |
+| S-379.E2 | negative | A subject linked to another person → 409 `google_taken` | `GoogleLinkTest::test_E_2_…` | 2026-12-15 pass |
+| S-379.E3 | happy | `sign-in-google` → the linked person, with the A.3, A.4 and A.11 checks | `GoogleLinkTest::test_E_3_…` | 2026-12-15 pass |
+| S-379.E4 | negative | Unknown subject → 401 `not_linked`, no email fallback | `GoogleLinkTest::test_E_4_…` | 2026-12-15 pass |
+| S-379.E5 | happy | The person, their CEO or Admin unlinks; a Marketing - OIC can't | `GoogleLinkTest::test_E_5_…` | 2026-12-15 pass |
+
+### S-379.F Admin role (P1)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-379.F1 | happy | Admin in AccountRoles, the picker, the nav matrix and Spatie; its nav rows = Marketing - OIC's plus its three pages; the migration reruns and rolls back | `AdminRoleTest::test_F_1_…` (3 tests) | 2026-12-15 pass |
+| S-379.F2 | happy | Admin opens /accounts/create, /owner/users and /org-chart for its own company only | `AdminRoleTest::test_F_2_…` | 2026-12-15 pass |
+| S-379.F3 | negative | Admin is not exempt from allowed_ips (page and bot sign-in); CEO is | `AdminRoleTest::test_F_3_…` | 2026-12-15 pass |
+| S-379.F4 | security | (new, amendment 379-1) No page shows a password, CEO included; the reset answers without it; the sealed copy is still written | `AdminRoleTest::test_amendment_1_no_page_…` | 2026-12-15 pass |
+| S-379.F5 | negative | (new, amendment 379-1) An Admin can't reset a CEO on /owner/users (403 `ceo_protected`) and sees no reset button there | `AdminRoleTest::test_amendment_1_an_admin_cannot_…` | 2026-12-15 pass |
+
+### S-379.K Contract (shared with bot spec 090)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-379.K1 | security | The signature fixtures (sign-in and users page 2) give the agreed hex on both signers | `IdentityContractTest::test_the_fixture_…` (2 tests) | 2026-12-15 pass |
+| S-379.K2 | security | A read signature fails on identity routes and an identity signature fails on a read | `IdentityContractTest::test_a_read_api_signature_…` | 2026-12-15 pass |
+| S-379.K3 | edge | Every route registered with the guard, no route beyond the contract; off → 404 for every route; unsigned → 401 | `IdentityContractTest` (2 tests) | 2026-12-15 pass |
+| S-379.K4 | happy | The 200 shapes, the roles answer, ruling 6's chart bodies, ETag and 304 | `IdentityContractTest` (4 tests) | 2026-12-15 pass |
+| S-379.K5 | security | Signer binding; a changed body, a GET with a body, an escaped path or another method → 401 | `IdentityContractTest` (2 tests) | 2026-12-15 pass |
+| S-379.K6 | security | No response serializer can include `password`, `password_plain` or `remember_token` | `IdentityContractTest::test_no_response_serializer_…` | 2026-12-15 pass |
+| S-379.K7 | edge | A one-company server signs with its own secrets | `IdentityContractTest::test_a_server_with_one_company_…` | 2026-12-15 pass |
+| S-379.K8 | edge | `site-identity:inactive-report`: per company, recent deactivated sign-ins, ids only | `InactiveReportTest` | 2026-12-15 pass |
