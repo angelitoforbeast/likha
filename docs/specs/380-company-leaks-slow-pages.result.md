@@ -370,7 +370,7 @@ analyst key prefixes and the ad page list); every other recorded statement and c
 |---|---|---|---|---|
 | Full suite on `0751d5aa` (`likha-prun.sh`, 396 units, 12 at a time) | 10,344 | 270,294 | 16 tests in 8 units | 28 |
 | Full suite on `e964d5f1` (the final code; `likha-prun.sh`, 396 units, 12 at a time) | 10,363 | 270,600 | 12 tests in 10 units | 28 |
-| After the skeptic review fix: `tests/Feature/Company/380` and `--filter '/ItemType|Badge|Sender|JntAccount|OrderPages|Channel/'` | 41 + 93 | 252 + 782 | 0 | 0 + 1 |
+| After the skeptic review fix (`6ce25409`): `tests/Feature/Company/380`, then the ItemType, Badge, Sender, JntAccount, OrderPages and Channel tests by filter | 41 + 93 | 252 + 782 | 0 | 0 + 1 |
 
 **Final run, on `e964d5f1`** (the head adds only this file): no new failure. Each failing test, rerun:
 - **The 3 known ones:** `ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`.
