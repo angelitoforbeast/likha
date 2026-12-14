@@ -15,6 +15,10 @@ use RuntimeException;
  * (outside the moved range, e.g. a botfield the bot saved after the switch) is left out and counted as "kept"; the
  * target's newer row wins. A hit on a moved row stops the table. Throttle, lock-wait backoff and a stop flag keep the
  * run safe for hours.
+ *
+ * 372v: the source is live; a row it deletes and inserts again gets a new id with the same unique key. The moved row of
+ * the old id (its source row gone) is stale: before a batch is written it is deleted in the batch's transaction and
+ * counted as "replaced" (recent, catchup and every other insert path).
  */
 class Copier
 {
@@ -138,7 +142,7 @@ class Copier
         $this->save($table, $p);
     }
 
-    /** @return array{inserted: int, skipped: int, kept: int, seconds: float} */
+    /** @return array{inserted: int, skipped: int, kept: int, seconds: float, replaced: int} */
     public function copyRows(string $table, ?int $upTo = null): array
     {
         $t0 = $runStart = microtime(true);
@@ -153,7 +157,7 @@ class Copier
         if ($p['w'] > $p['last']) $this->reserve($table, $p);
         $pk = Catalog::pk($table);
         $batch = $this->batch();
-        $inserted = $skipped = $kept = 0;
+        $inserted = $skipped = $kept = $replaced = 0;
         // the batch is a row limit; after a 3024 it is halved like an id window (Windows)
         $win = new Windows($table, $pk, $batch);
         // 372p: where a batch's time goes (seconds): the source read, prepare (map and the existence check on the target),
@@ -174,12 +178,12 @@ class Copier
             // 372p: the batch's progress is built on a copy and taken over only after the commit (the arrow function took $p
             // by value, so rows, skipped, kept and secs were saved per batch, not summed: the run's rows per second were
             // wrong); a retried batch starts again from the committed progress
-            [$k, $p] = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh, $p, $skip, $t0) {
+            [$k, $p, $r] = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh, $p, $skip, $t0) {
                 // 372p review C1: the session that commits must hold the run's lock. A silent reconnect (Laravel retries a
                 // lost connection on a read outside a transaction, e.g. prepare's existence check) gives a new session
                 // without it: taken again here when free, else the batch rolls back and the run stops
                 $this->ctx->keepLock();
-                $k = $this->insertLive($table, $fresh);
+                [$k, $r] = $this->insertLive($table, $fresh);
                 $this->orderRows($table, $fresh);
                 $this->userRows($table, $fresh);
                 $p['rows'] += count($fresh) - $k;
@@ -188,12 +192,13 @@ class Copier
                 $p['secs'] = round(($p['secs'] ?? 0) + microtime(true) - $t0, 3);
                 $this->save($table, $p);
 
-                return [$k, $p];
+                return [$k, $p, $r];
             }));
             $t0 = microtime(true);
             $inserted += count($fresh) - $k;
             $skipped += $skip;
             $kept += $k;
+            $replaced += $r;
             $slept = $this->throttle(count($fresh), microtime(true) - $tb);
             $batchTimes = ['read_s' => $tRead - $tb, 'prepare_s' => $tPrepare - $tRead, 'insert_s' => $t0 - $tPrepare, 'sleep_s' => $slept];
             foreach ($batchTimes as $key => $v) $timing[$key] += $v;
@@ -212,7 +217,7 @@ class Copier
         // 372p review C3: seconds is this run's time, like inserted and the timings; table_secs is the table's total over
         // every run (the progress row's secs)
         return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => $kept, 'seconds' => round(microtime(true) - $runStart, 3),
-            'table_secs' => (float) ($p['secs'] ?? 0)] + array_map(fn ($v) => round($v, 3), $timing);
+            'table_secs' => (float) ($p['secs'] ?? 0)] + array_map(fn ($v) => round($v, 3), $timing) + ['replaced' => $replaced];
     }
 
     /** 372p: set by the command with -v: one line per copyRows batch (table, counts and seconds only). */
@@ -223,8 +228,11 @@ class Copier
     /**
      * The recent rows of $table (Phases::RECENT). The reservation is made first; the history watermark is not moved.
      *
+     * 372v: a unique key held by a row the target made itself leaves the source row out (kept, as history does); a stale
+     * moved row (its source row deleted, the key inserted again under a new id) is replaced.
+     *
      * @param array<string, ?int> $firstIds the first recent id of each table done so far (parents before children)
-     * @return array{inserted: int, skipped: int, kept: int, seconds: float, from: ?int}
+     * @return array{inserted: int, skipped: int, kept: int, replaced: int, seconds: float, from: ?int}
      */
     public function copyRecent(string $table, string $cutoff, array &$firstIds): array
     {
@@ -248,7 +256,7 @@ class Copier
             if (($firstIds[$parent] ?? null) === null) $none = true;
             elseif ($pk === $col) $from = max((int) $from, (int) $firstIds[$parent]);
         }
-        $inserted = $skipped = 0;
+        $inserted = $skipped = $kept = $replaced = 0;
         if (!$none) {
             $filter = $this->recentFilter($rule, $cutoff, $firstIds);
             $lo = $from ?? (int) $src->table($table)->min($pk);
@@ -256,15 +264,19 @@ class Copier
             if ($hi > 0) {
                 $this->reserve($table, $started);
                 $read = fn (int $a, int $b) => $src->table($table)->whereBetween($pk, [$a, $b])->where($filter)->orderBy($pk)->get()->map(fn ($r) => (array) $r)->all();
-                Windows::walk($table, $pk, $lo, $hi, $window, $read, function (array $rows) use ($table, &$inserted, &$skipped) {
+                Windows::walk($table, $pk, $lo, $hi, $window, $read, function (array $rows) use ($table, &$inserted, &$skipped, &$kept, &$replaced) {
                     if ($rows === []) return;
                     [$fresh, $skip] = $this->prepare($table, $rows);
-                    $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
-                        $this->writer->insert($table, $fresh);
+                    [$k, $r] = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
+                        $kr = $this->insertLive($table, $fresh, true);
                         $this->orderRows($table, $fresh);
+
+                        return $kr;
                     }));
-                    $inserted += count($fresh);
+                    $inserted += count($fresh) - $k;
                     $skipped += $skip;
+                    $kept += $k;
+                    $replaced += $r;
                 });
             }
         }
@@ -274,7 +286,7 @@ class Copier
         $p['recent'] = ['cutoff' => $cutoff, 'from' => $none ? null : $from, 'hi' => $hi, 'rows' => $inserted, 'at' => now()->toDateTimeString()];
         $this->save($table, $p);
 
-        return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => 0, 'seconds' => round(microtime(true) - $t0, 3), 'from' => $none ? null : $from];
+        return ['inserted' => $inserted, 'skipped' => $skipped, 'kept' => $kept, 'replaced' => $replaced, 'seconds' => round(microtime(true) - $t0, 3), 'from' => $none ? null : $from];
     }
 
     /** The rows a recent rule picks beyond the id range (parent ids, scan conditions). */
@@ -341,12 +353,12 @@ class Copier
      * and every new row it picks) and ones the source no longer has deleted. insert_only tables get their new rows only.
      * Run warm too (before the freeze) to see the time; only a run after the freeze mark lets company:activate go on.
      *
-     * @return array{inserted: int, updated: int, deleted: int, kept: int, seconds: float}
+     * @return array{inserted: int, updated: int, deleted: int, kept: int, replaced: int, seconds: float}
      */
     public function catchup(string $table): array
     {
         $t0 = microtime(true);
-        $out = ['inserted' => 0, 'updated' => 0, 'deleted' => 0, 'kept' => 0, 'seconds' => 0.0];
+        $out = ['inserted' => 0, 'updated' => 0, 'deleted' => 0, 'kept' => 0, 'replaced' => 0, 'seconds' => 0.0];
         if (Catalog::strategy($table) === 'skip' || $table === OrderRows::TABLE) return $out;
         $specials = new Specials($this->ctx, $this);
         if (in_array($table, Specials::OWN, true)) {
@@ -370,6 +382,7 @@ class Copier
             $s = $this->copyRows($table, $max);
             $out['inserted'] += $s['inserted'];
             $out['kept'] += $s['kept'];
+            $out['replaced'] += $s['replaced'];
             $walkHi = $scope['hi'];
         } else {
             if ($this->ctx->offset + $max > (int) $p['top']) {
@@ -442,15 +455,17 @@ class Copier
                     }
                 }
                 if ($fresh !== []) {
-                    $k = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
-                        $k = $this->insertLive($table, $fresh);
+                    [$k, $r] = $this->retrying(fn () => $this->ctx->target()->transaction(function () use ($table, $fresh) {
+                        $kr = $this->insertLive($table, $fresh);
                         $this->orderRows($table, $fresh);
                         $this->userRows($table, $fresh);
 
-                        return $k;
+                        return $kr;
                     }));
                     $out['inserted'] += count($fresh) - $k;
                     $out['kept'] += $k;
+                    $out['replaced'] += $r;
+                    $written += $r;
                     $written += count($fresh);
                 }
                 if ($todo !== null) {
@@ -705,19 +720,25 @@ class Copier
 
     // ---- live safety -------------------------------------------------------------------------------------------------
 
-    /** Insert; live, a unique hit on a row the target made itself leaves the source row out. @return int rows left out */
-    private function insertLive(string $table, array $rows): int
+    /**
+     * Insert; live (or $keep: recent), a unique hit on a row the target made itself leaves the source row out. Stale moved
+     * rows that hold a unique key of the batch are deleted first (replaceStale), in the caller's transaction.
+     *
+     * @return array{0: int, 1: int} rows left out (kept), stale moved rows deleted (replaced)
+     */
+    private function insertLive(string $table, array $rows, bool $keep = false): array
     {
-        if ($rows === []) return 0;
-        if (!$this->live) {
+        if ($rows === []) return [0, 0];
+        $replaced = $this->replaceStale($table, $rows);
+        if (!$this->live && !$keep) {
             $this->writer->insert($table, $rows);
 
-            return 0;
+            return [0, $replaced];
         }
         try {
             $this->ctx->target()->transaction(fn () => $this->writer->insert($table, $rows));
 
-            return 0;
+            return [0, $replaced];
         } catch (QueryException $e) {
             if (!self::isUnique($e)) throw $e;
         }
@@ -736,7 +757,95 @@ class Copier
             }
         }
 
-        return $kept;
+        return [$kept, $replaced];
+    }
+
+    /**
+     * 372v: the moved rows that hold a unique key of $rows (the batch, moved ids) while their source row is gone: the
+     * source deleted the row and inserted the key again under a new id (CustomerFields::clear, then an upsert). They are
+     * deleted in the caller's transaction so the batch can be written. A moved holder whose source row still exists
+     * stops the table (the source cannot hold one key twice); a holder the target made itself is left to insertLive.
+     *
+     * Bounded: holders are looked up by the batch's own key tuples, at most IN_CHUNK values per query, never by a scan.
+     *
+     * @param array<int, array<string, mixed>> $rows
+     * @return int stale moved rows deleted
+     */
+    private function replaceStale(string $table, array $rows): int
+    {
+        $pk = Catalog::pk($table);
+        // a shared table's moved id is not source id + offset (Maps)
+        if ($rows === [] || $pk === null || Catalog::mapped($table)) return 0;
+        $indexes = $this->uniqueIndexes($table);
+        if ($indexes === []) return 0;
+        $tgt = $this->ctx->target();
+        $incoming = array_flip(array_map(fn ($r) => (int) $r[$pk], $rows));
+        [$lo, $hi] = $this->ctx->range($table);
+        $moved = [];
+        foreach ($indexes as $cols) {
+            $tuples = [];
+            foreach ($rows as $r) {
+                $t = [];
+                foreach ($cols as $c) {
+                    $v = $c === 'host_key' ? (string) ($r['host_scope'] ?? '') : ($r[$c] ?? null);
+                    if ($v === null) continue 2; // NULLs never collide
+                    $t[$c] = $v;
+                }
+                $tuples[] = $t;
+            }
+            foreach (array_chunk($tuples, max(1, intdiv(self::IN_CHUNK, count($cols)))) as $chunk) {
+                $q = $tgt->table($table);
+                if (count($cols) === 1 && $cols[0] !== 'host_key') {
+                    $q->whereIn($cols[0], array_column($chunk, $cols[0]));
+                } else {
+                    $q->where(function ($any) use ($chunk) {
+                        foreach ($chunk as $t) {
+                            $any->orWhere(function ($all) use ($t) {
+                                foreach ($t as $c => $v) {
+                                    if ($c === 'host_key') $all->whereRaw("coalesce(host_scope, '') = ?", [$v]);
+                                    else $all->where($c, $v);
+                                }
+                            });
+                        }
+                    });
+                }
+                foreach ($q->pluck($pk) as $id) {
+                    $id = (int) $id;
+                    if ($id >= $lo && $id <= $hi && !isset($incoming[$id])) $moved[$id] = true;
+                }
+            }
+        }
+        if ($moved === []) return 0;
+        $o = $this->ctx->offset;
+        $ids = array_keys($moved);
+        $alive = [];
+        foreach (array_chunk($ids, self::IN_CHUNK) as $chunk) {
+            foreach ($this->ctx->source()->table($table)->whereIn($pk, array_map(fn ($id) => $id - $o, $chunk))->pluck($pk) as $v) $alive[(int) $v + $o] = true;
+        }
+        if ($alive !== []) {
+            $first = min(array_keys($alive));
+            throw new RuntimeException("Stopped: $table: " . count($alive) . ' moved rows hold a unique key of rows being copied while their source rows still exist (first: moved id '
+                . $first . ', source id ' . ($first - $o) . '). The source cannot hold one key twice; nothing of this batch was written.');
+        }
+
+        return $this->writer->delete($table, $ids);
+    }
+
+    /** @var array<string, array<int, array<int, string>>> */
+    private array $uniqueIndexes = [];
+
+    /** The columns of each unique key of $table on the target, but the primary key. @return array<int, array<int, string>> */
+    private function uniqueIndexes(string $table): array
+    {
+        if (isset($this->uniqueIndexes[$table])) return $this->uniqueIndexes[$table];
+        $pk = Catalog::pk($table) ?? 'id';
+        $out = [];
+        foreach ($this->ctx->target()->getSchemaBuilder()->getIndexes($table) as $ix) {
+            if (empty($ix['unique']) || !empty($ix['primary']) || $ix['columns'] === [$pk]) continue;
+            $out[] = array_values($ix['columns']);
+        }
+
+        return $this->uniqueIndexes[$table] = $out;
     }
 
     /** The id of the target row that holds one of the row's unique keys, or null. */
