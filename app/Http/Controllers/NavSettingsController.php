@@ -30,6 +30,24 @@ class NavSettingsController extends Controller
         'Data Encoder',
     ];
 
+    /** The matrix as before spec 379: Admin is left out while the identity switch is off. */
+    public const ROLES_BEFORE_379 = [
+        'CEO',
+        'Marketing - OIC',
+        'Marketing',
+        'Data Encoder - OIC',
+        'Data Encoder',
+    ];
+
+    /**
+     * The roles the page lists, saves, resets and previews: with the switch off, the list before spec 379, so the page and
+     * its writes are as before and the Admin rows the migration added stay untouched.
+     */
+    public static function roles(): array
+    {
+        return \App\Support\AccountRoles::adminLive() ? self::ROLES : self::ROLES_BEFORE_379;
+    }
+
     /**
      * Strict CEO-only access. Aborts 403 for any other role / anonymous user.
      */
@@ -63,7 +81,7 @@ class NavSettingsController extends Controller
 
         return view('owner.nav_settings', [
             'links'              => $links,
-            'roles'              => self::ROLES,
+            'roles'              => self::roles(),
             // Sidebar sections (spec 295); null while the section migration has not run.
             'sections'           => Schema::hasColumn('nav_links', 'section') ? \App\Support\NavSections::names() : null,
             'visibilityMap'      => $visibilityMap,
@@ -95,7 +113,8 @@ class NavSettingsController extends Controller
         $sectionPayload    = Schema::hasColumn('nav_links', 'section') ? array_filter($validated['section'] ?? []) : [];
         $now = now();
 
-        DB::transaction(function () use ($visibilityPayload, $sortPayload, $sectionPayload, $now) {
+        $roles = self::roles(); // read once, not per link
+        DB::transaction(function () use ($visibilityPayload, $sortPayload, $sectionPayload, $now, $roles) {
             // Iterate ALL nav_links — para mag-save din yung "all-unchecked" rows.
             // If the row's id isn't sa $visibilityPayload, we treat it as
             // "everything false" (which is the correct intent: user unchecked all
@@ -103,7 +122,7 @@ class NavSettingsController extends Controller
             $allLinkIds = NavLink::pluck('id');
             foreach ($allLinkIds as $linkId) {
                 $perRole = (array) ($visibilityPayload[$linkId] ?? []);
-                foreach (self::ROLES as $role) {
+                foreach ($roles as $role) {
                     $isVisible = !empty($perRole[$role]);
                     NavLinkRoleVisibility::updateOrCreate(
                         ['nav_link_id' => (int) $linkId, 'role' => $role],
@@ -187,7 +206,7 @@ class NavSettingsController extends Controller
         ]);
 
         // Default visibility: CEO only
-        foreach (self::ROLES as $role) {
+        foreach (self::roles() as $role) {
             NavLinkRoleVisibility::create([
                 'nav_link_id' => $link->id,
                 'role'        => $role,
@@ -215,7 +234,7 @@ class NavSettingsController extends Controller
 
         $defaults = NavLink::defaultData();
         $now = now();
-        $allRoles = self::ROLES;
+        $allRoles = self::roles();
 
         $hasSection = Schema::hasColumn('nav_links', 'section');
 
@@ -269,7 +288,7 @@ class NavSettingsController extends Controller
         if ($role === '' || $role === 'CEO') {
             // Clear → revert to actual role view.
             session()->forget('nav_view_as_role');
-        } elseif (in_array($role, self::ROLES, true)) {
+        } elseif (in_array($role, self::roles(), true)) {
             session(['nav_view_as_role' => $role]);
         }
         return back();

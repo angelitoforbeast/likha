@@ -96,4 +96,43 @@ class SwitchOffTest extends SiteIdentityTestCase
         $this->assertStringNotContainsString('shown-never-379', $html);
         $this->assertStringNotContainsString('reset-off-379', $html);
     }
+
+    // ---- the role lists: Admin is listed only while the switch is on (/roles, /owner/nav-settings) ----
+
+    public function test_off_the_roles_page_does_not_list_admin_and_on_it_does(): void
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasColumn('roles', 'access_level')) {
+            \Illuminate\Support\Facades\Schema::table('roles', fn ($t) => $t->integer('access_level')->nullable()); // the page reads it; the test schema lacks it
+        }
+        $owner = $this->person('incepxion', 'CEO');
+        $html = $this->actingAs($owner)->get('/roles/index')->assertOk()->getContent();
+        $this->assertStringContainsString('Data Encoder - OIC', $html);
+        $this->assertDoesNotMatchRegularExpression('/value="Admin"|>\s*Admin\s*</', $html);
+
+        $this->identityOn(true);
+        $html = $this->actingAs($owner)->get('/roles/index')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/value="Admin"|>\s*Admin\s*</', $html);
+    }
+
+    public function test_off_nav_settings_has_no_admin_column_its_save_leaves_the_admin_rows_and_view_as_admin_is_ignored(): void
+    {
+        $owner = $this->person('incepxion', 'CEO');
+        $html = $this->actingAs($owner)->get('/owner/nav-settings')->assertOk()->getContent();
+        $this->assertStringContainsString('[Data Encoder - OIC]', $html);
+        $this->assertStringNotContainsString('[Admin]', $html);
+        $this->assertSame(\App\Http\Controllers\NavSettingsController::ROLES_BEFORE_379, \App\Http\Controllers\NavSettingsController::roles());
+
+        $before = DB::table('nav_link_role_visibility')->where('role', 'Admin')->orderBy('id')->get(['id', 'is_visible', 'updated_at'])->all();
+        $this->assertNotSame([], $before);
+        $this->actingAs($owner)->post('/owner/nav-settings', ['visibility' => []])->assertRedirect();
+        $this->assertEquals($before, DB::table('nav_link_role_visibility')->where('role', 'Admin')->orderBy('id')->get(['id', 'is_visible', 'updated_at'])->all());
+
+        $this->actingAs($owner)->post('/nav/view-as', ['role' => 'Admin']);
+        $this->assertNull(session('nav_view_as_role'));
+
+        $this->identityOn(true);
+        $html = $this->actingAs($owner)->get('/owner/nav-settings')->assertOk()->getContent();
+        $this->assertStringContainsString('[Admin]', $html);
+        $this->assertContains('Admin', \App\Http\Controllers\NavSettingsController::roles());
+    }
 }

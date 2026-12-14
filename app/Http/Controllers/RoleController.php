@@ -21,7 +21,11 @@ class RoleController extends Controller
     public function index()
     {
         $this->abortUnlessCeo();
+        // Spec 379: the Admin role is listed only while the identity switch is on (off, the page is as before).
         $roles = DB::table('roles')->get();
+        if ($roles->contains(fn ($r) => $r->name === 'Admin') && !\App\Support\AccountRoles::adminLive()) {
+            $roles = $roles->reject(fn ($r) => $r->name === 'Admin')->values();
+        }
         return view('roles.index', compact('roles'));
     }
 
