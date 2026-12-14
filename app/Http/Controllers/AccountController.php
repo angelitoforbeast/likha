@@ -125,7 +125,7 @@ class AccountController extends Controller
         $own = Company::current();
 
         return ['company' => ['nullable', 'string', function (string $attribute, mixed $value, \Closure $fail) use ($own) {
-            if ($value !== null && $value !== '' && $value !== $own) $fail('Choose one of the companies in the list.');
+            if ($value !== null && $value !== '' && $value !== $own) $fail('You can make accounts only in your own company.');
         }]];
     }
 

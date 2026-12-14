@@ -59,7 +59,7 @@ class PlatformOwnerTest extends SiteIdentityTestCase
         $this->actingAs($otherCeo)->postJson("/owner/users/{$staffL->id}/password", ['password' => 'taken-over'])->assertNotFound();
         $this->assertSame($before, DB::table('users')->where('id', $staffL->id)->value('password'));
 
-        $this->actingAs($otherCeo)->post('/accounts', $this->form('cross-i@example.test', 'likha'))->assertSessionHasErrors('company');
+        $this->actingAs($otherCeo)->post('/accounts', $this->form('cross-i@example.test', 'likha'))->assertSessionHasErrors(['company' => 'You can make accounts only in your own company.']); // no company list is shown to them
         $this->assertNull(DB::table('users')->where('email', 'cross-i@example.test')->value('id'));
         $this->actingAs($otherCeo)->get('/accounts/create')->assertOk()->assertDontSee('name="company"', false);
 
