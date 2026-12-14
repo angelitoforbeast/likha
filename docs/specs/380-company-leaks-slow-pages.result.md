@@ -90,7 +90,7 @@ Production, read-only, run by the reviewer on 2026-12-15 about 02:55 Manila:
 | … with the host filter | | `range` on `rts_cover`, about 421k rows |
 | hold count, 2026-11-30 to 2026-12-14 | 9.2M examined | `range` on `macro_output_ts_date_index`, about 376k rows, plus `fj` `ref` on waybill (rows 1) |
 | `page_settings` analyst `rts_pct:` | `type=index` on PRIMARY, 720,178 rows | `range` on `provider_key_active`, about 15,060 rows (filesort) |
-| `DISTINCT page_name WHERE host_scope='incepxion'` | full index scan of 1.27M | **pending**: run after the index is built, before the code (statements below) |
+| `DISTINCT page_name WHERE host_scope='incepxion'` | full index scan of 1.27M | Incepxion, after the index (built in 17 s, live): both statements below "Using index for group-by", 0.003 s |
 
 `ts_date` against the parsed `TIMESTAMP` (the reviewer, production, read-only):
 - Over the last 400k ids (280,398 rows): 0 NULL, 0 different from `DATE(STR_TO_DATE(TIMESTAMP))`.
@@ -211,9 +211,20 @@ Any per-order lookup costs more than the whole old statement.
 
 **Known difference to the exact scope:** an order whose `macro_output_pages` row names a company other than its page's
 company row, on a page step 2 calls clear, counts for the page's company. Rows are written with the company of the
-order's page id (`OrderPages::record()`), so on a page with a company row they agree. The exceptions are channels,
-shared names and assigned (pinned) names, which step 3 reads exactly. One case remains: a page whose company row changed
-after its orders were saved.
+order's page id (`OrderPages::record()`), so on a page with a company row they usually agree. The exceptions are
+channels, shared names and assigned (pinned) names, which step 3 reads exactly. Two cases remain:
+- a page whose company row changed after its orders were saved;
+- the skeptic review's wider case: an order with no page id gets `Company::current()` in `record()`, so an order on a
+  page tagged for one company, saved by a user of the other, has the saver's row but counts for the tagged company.
+
+Both are accepted: on these lists (unmapped item names and pages, and their badges) a page name goes to its tagged
+owner.
+
+**Digit-only page names** (skeptic review): the pages step 3 reads were PHP array keys, so a name like `123` became an
+integer and was bound as a number in `PAGE IN (…)`. MySQL then compares PAGE as a number: no `(PAGE, fb_name)` index,
+the whole table on each cache miss (production has one such name in Likha's recent orders). They are bound as strings
+now; `ItemTypeListsTest::test_S_380_8_a_digit_only_page_name_is_bound_as_a_string` failed before (the binding was
+`123`, an integer).
 
 One company: the old statements, uncached. The tests in `ItemTypeListsTest` cover the same lists with orders on a
 channel name with rows of each company, a name of no company with and without a row, and an empty page, and they pass
@@ -359,6 +370,7 @@ analyst key prefixes and the ad page list); every other recorded statement and c
 |---|---|---|---|---|
 | Full suite on `0751d5aa` (`likha-prun.sh`, 396 units, 12 at a time) | 10,344 | 270,294 | 16 tests in 8 units | 28 |
 | Full suite on `e964d5f1` (the final code; `likha-prun.sh`, 396 units, 12 at a time) | 10,363 | 270,600 | 12 tests in 10 units | 28 |
+| After the skeptic review fix: `tests/Feature/Company/380` and `--filter '/ItemType|Badge|Sender|JntAccount|OrderPages|Channel/'` | 41 + 93 | 252 + 782 | 0 | 0 + 1 |
 
 **Final run, on `e964d5f1`** (the head adds only this file): no new failure. Each failing test, rerun:
 - **The 3 known ones:** `ExampleTest`, `ItemTableFitScriptTest`, `SharedPagesBasePinTest` `/owner/private`.
@@ -416,6 +428,15 @@ Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature
 
 For the follow-up spec; nothing here changes this branch.
 
+- **Minors from the skeptic review** (release accepted with them):
+  - a page settings change (a page's company row, an order channel list) does not clear the 10-minute caches of the
+    item-type list and the three slow badges; they catch up within 10 minutes;
+  - `clearOwner()` reads names with `Company::pageKey()` (inner whitespace collapsed), where SQL `TRIM` only trims
+    spaces at the ends, so an odd spelling can be decided differently in step 2 than `Company::scope` would;
+  - the PHP dedupe ignores case and trailing spaces but not accents, where the `utf8mb4_unicode_ci` `DISTINCT` also
+    folds accents; two spellings that differ only by an accent count twice;
+  - the cache fill is not locked: two first loads at once both run the read;
+  - the new tests' labels `S_380_8_*` sit under S-380.8 (index / page list) though they cover A7 and the badges.
 - **The nav badges** `unmappedItems()` and `unmappedPagesForSender()` ran the per-order scope over the whole table
   (live since 368b/368h); fixed in this branch (see "`/jnt/item-types/grouped`"). `unmappedPagesForJntAccount()` too.
 - **`Company::scopeHost` and `JntRows::owns` disagree on `''`.** `owns()` trims and lower-cases the stored value and

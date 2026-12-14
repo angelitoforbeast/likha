@@ -71,6 +71,24 @@ class ItemTypeListsTest extends JntCompanyTestCase
         $this->assertStringContainsString('macro_output_pages', $sql[1]);
     }
 
+    /**
+     * A page named with digits only goes into `PAGE IN (…)` as a string: bound as a number, MySQL compares PAGE as a
+     * number ("123abc" = 123), can't use the (PAGE, fb_name) index and reads the whole table.
+     */
+    public function test_S_380_8_a_digit_only_page_name_is_bound_as_a_string(): void
+    {
+        $this->seedOrders();
+        $this->macro('123', ['ITEM_NAME' => 'Cream']); // no company row: read through macro_output_pages
+        $this->signIn('incepxion');
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        \App\Http\Controllers\ItemTypeMappingController::unmapped();
+        $tie = collect(DB::getQueryLog())->first(fn ($q) => str_contains($q['query'], '"mo"."PAGE" in (?)'));
+        $this->assertNotNull($tie);
+        $this->assertContains('123', $tie['bindings']);
+        $this->assertNotContains(123, $tie['bindings'], 'an integer binding');
+    }
+
     public function test_S_380_8_the_unmapped_list_is_cached_per_company(): void
     {
         $this->seedOrders();

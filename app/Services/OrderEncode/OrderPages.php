@@ -183,7 +183,9 @@ final class OrderPages
             }
         }
         if ($tiePages !== [] || $tieEmpty) {
-            foreach (array_chunk(array_keys($tiePages), 500) ?: [[]] as $i => $pages) {
+            // As strings: PHP makes a digit-only name an integer key, and an integer binding makes MySQL compare PAGE
+            // as a number (no index, every row).
+            foreach (array_chunk(array_map('strval', array_keys($tiePages)), 500) ?: [[]] as $i => $pages) {
                 $onPages = (clone $query)->where(function ($w) use ($pages, $pageColumn, $tieEmpty, $i) {
                     if ($pages !== []) $w->orWhereIn($pageColumn, $pages);
                     if ($tieEmpty && $i === 0) $w->orWhereNull($pageColumn)->orWhere($pageColumn, '');
