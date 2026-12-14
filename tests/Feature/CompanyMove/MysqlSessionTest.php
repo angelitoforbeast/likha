@@ -32,9 +32,13 @@ class MysqlSessionTest extends TestCase
                 parent::__construct($pdo, 'db', '', ['driver' => 'mysql', 'name' => 'fake']);
             }
 
+            /** @var array<int, array> the bindings of each statement() */
+            public array $bound = [];
+
             public function statement($query, $bindings = []): bool
             {
                 $this->log[] = $query;
+                $this->bound[] = $bindings;
                 foreach ($this->fail as $prefix => $codes) {
                     if (str_starts_with($query, $prefix) && $codes !== []) {
                         $code = array_shift($this->fail[$prefix]);
@@ -160,6 +164,44 @@ class MysqlSessionTest extends TestCase
         $this->assertSame(count(\App\Support\CompanyMove\Catalog::tables()), substr_count($db->log[1], 'IS_FREE_LOCK(?)'));
         $this->assertSame('company_move.likha.t.chatbot_events', $ctx->lockName('chatbot_events'));
         $this->assertLessThanOrEqual(64, strlen($ctx->lockName(str_repeat('x', 60))));
+    }
+    public function test_372q_the_move_target_session_allows_zero_dates_keeps_strict_and_gets_it_again_after_a_reconnect(): void
+    {
+        config(['company.default' => 'incepxion']);
+        $strict = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
+        $db = $this->fake();
+        $db->answers = [(object) ['m' => $strict]];
+        DB::shouldReceive('connection')->andReturn($db);
+        $ctx = new Context('likha');
+
+        // not a writing phase: the session is left as it is
+        $ctx->target();
+        $this->assertSame([], $db->log);
+
+        $ctx->allowZeroDates();
+        $this->assertSame(['SELECT @@SESSION.sql_mode AS m', 'SET SESSION sql_mode = ?'], $db->log);
+        $this->assertSame([['ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION']], $db->bound);
+        $this->assertStringNotContainsString('GLOBAL', implode(' ', $db->log));
+
+        // the same session: once only
+        $ctx->target();
+        $this->assertCount(2, $db->log);
+
+        // a new session (a reconnect, here Laravel's reconnector): set again on it
+        $db->setReconnector(fn ($c) => $c->setPdo(new RecordingPdo()));
+        Context::hookTarget($db);
+        $db->log = $db->bound = [];
+        $db->answers = [(object) ['m' => 'STRICT_ALL_TABLES,NO_ZERO_DATE']];
+        $db->reconnect();
+        $this->assertSame(['SELECT @@SESSION.sql_mode AS m', 'SET SESSION sql_mode = ?'], $db->log);
+        $this->assertSame([['STRICT_ALL_TABLES']], $db->bound);
+
+        // a session whose mode has neither: nothing set
+        $db->setPdo(new RecordingPdo());
+        $db->log = $db->bound = [];
+        $db->answers = [(object) ['m' => 'STRICT_TRANS_TABLES']];
+        $ctx->target();
+        $this->assertSame(['SELECT @@SESSION.sql_mode AS m'], $db->log);
     }
     public function test_13_the_retry_after_a_lost_connection_gets_the_settings_too(): void
     {

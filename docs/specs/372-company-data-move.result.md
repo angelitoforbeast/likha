@@ -1187,3 +1187,27 @@ Tests (Herd PHP 8.4, sqlite): `php artisan test tests/Feature/CompanyMove` 127 p
 | C3 | The table line's `seconds` was the table's total over every run, beside this run's `inserted` and timings. Now `seconds` is this run's time, and `table_secs` is the table's total (the progress row's `secs`). | `test_C3_seconds_is_this_runs_time_and_table_secs_the_tables_total` |
 
 Tests: `php artisan test tests/Feature/CompanyMove` 130 passed (127 + 3).
+
+### Zero dates (372q, 2026-12-14)
+
+**Rehearsal of 372p (two workers on `043f106e`).** Worker A moved `chatbot_events` (47.5M rows) in 82 min, about 8,000 to
+12,000 rows/s. `chatbot_replies` ran at about 4,000 to 5,000 rows/s (433 before). Worker B stopped at
+`ad_campaign_creatives` with SQLSTATE 22007 / 1292: 493 of its 5,231 source rows (ids 67 to 2393) have
+`updated_at = '0000-00-00 00:00:00'`, and both servers run strict mode with `NO_ZERO_DATE`. Nothing of that table was
+written. Worker B did not get past it, so other tables may hold zero dates too.
+
+The owner's rule: data moves exactly. A zero date stays a zero date (never NULL).
+
+| # | Change | Test |
+|---|---|---|
+| 1 | The phases that write (`runPhase`: setup, recent, catchup, history, resync) call `Context::allowZeroDates()`. On the move's target session only, it reads `@@SESSION.sql_mode` and sets `SET SESSION sql_mode = ?` to that mode minus `NO_ZERO_DATE` and `NO_ZERO_IN_DATE`. `STRICT_*` and every other mode stay. It is set on every target session of the run: before every query (a new PDO is set up once, as the source's read-only settings are) and right after a reconnect (the reconnector is wrapped). It is never `SET GLOBAL`. `--plan`, `--verify`, `--zero-dates` and the other `company:*` commands leave the session as it is. | `MysqlSessionTest::test_372q_the_move_target_session_allows_zero_dates_keeps_strict_and_gets_it_again_after_a_reconnect` (the fake connection: the mode read, the SET with the two modes removed and STRICT kept, once per session, again after a reconnect, nothing set when neither mode is there) |
+| 1 | The source only reads. Strict mode and `NO_ZERO_DATE` govern writes, not reads, and PDO returns a zero date as the string `'0000-00-00 00:00:00'` (the move uses the query builder with no casts). No change. | (the rehearsal read those 493 rows; the failure was the insert) |
+| 2 | The PHP path, checked for the string `'0000-00-00 00:00:00'`. There is no Carbon or date parsing on the move's rows: Mapper, Rows and JsonRemaps pass dates through; Writer inserts and updates them as they are; `Compare::same` compares them as strings; the checksums hash `CAST(col AS BINARY)`, the same bytes on both sides. Catchup compares whole rows, so a zero row that is level is not updated again. The `updated_at` tests (resync `updated_at >= --since`, `changedOnTarget`, verify's "changed on the target after the freeze", `Phases::firstIdSince` against the cutoff) are string comparisons where a zero date sorts first. It counts as old: it is never resynced (the source is frozen) and never flagged as changed on the target. | `ZeroDatesTest::test_zero_dates_copy_exactly_verify_clean_and_catchup_does_not_loop_on_them` (`ad_campaign_creatives` with zero `created_at` and `updated_at` copies byte for byte; a recent `macro_output` row with a zero `updated_at`: warm catchup, then after the freeze two catchups with `updated 0`; `--verify` and `--verify --full` clean with nothing "changed on the target after the freeze") |
+| 3 | `company:move --from=likha --zero-dates [--table=…]`, read only (no guard, no lock, no write). Per date, datetime and timestamp column of the history tables (or `--table`) it counts the source's zero dates (`MONTH(col) = 0 OR DAYOFMONTH(col) = 0`, so `'0000-00-00 …'` and a zero month or day). Each count is one statement under the source session's read cap (`company_move.source_read_ms`, 15 s). A count that runs past it (3024) is skipped and listed as "not counted". It prints a line per column with zero dates, then the skipped ones, then a total. It is a separate check, not a `--plan` line, so the `--plan` right before the freeze does not get longer. | `ZeroDatesTest::test_zero_dates_check_counts_per_column_read_only_and_reports_a_count_past_the_cap` |
+
+**Runbook.** Before the history workers run (rehearsal and live), run `php artisan company:move --from=likha --zero-dates`
+and save its output with the run's notes. The columns it lists are copied as they are. A column "not counted" is a big
+table: its zero dates still move as they are. Then start the workers as in 372p. A worker that stopped on 1292 before this
+change is resumed by rerunning its command: nothing of the failed batch was written.
+
+Tests: `php artisan test tests/Feature/CompanyMove` 133 passed (130 + 2 `ZeroDatesTest` + 1 `MysqlSessionTest`).

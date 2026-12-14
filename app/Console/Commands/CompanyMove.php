@@ -38,6 +38,7 @@ class CompanyMove extends Command
         {--skip-undecryptable : Copy values an older source key encrypted unchanged (counted per table and column) instead of refusing}
         {--hold-encrypted : Rehearsal on a copy only (with --target-is-copy): without the source key, write encrypted values as NULL (counted) instead of refusing}
         {--stop : Ask a running copy to stop after its current batch}
+        {--zero-dates : Read only: count the zero dates per date column of the source (history tables, or --table); each count capped at the source read cap}
         {--freeze-mark : Record now as the time the source company site was frozen (maintenance, scheduler, queues and workers stopped)}
         {--target-is-copy : The target is a copy, not the live database}
         {--confirm-live= : The token from --plan, to write to the live target}';
@@ -79,6 +80,13 @@ class CompanyMove extends Command
         }
 
         if ($this->option('plan')) return $this->plan($ctx);
+        if ($this->option('zero-dates')) {
+            // 372q: read only, the source only (no lock, no guard): what the history phase will copy as zero dates
+            $tables = $only !== [] ? $only : $this->phaseTables('history', []);
+            foreach (\App\Support\CompanyMove\ZeroDates::lines(\App\Support\CompanyMove\ZeroDates::count($ctx, $tables)) as $l) $this->line($l);
+
+            return self::SUCCESS;
+        }
         if ($this->option('verify')) {
             // 372p: verify takes the company lock like every run but a history worker; it reads tables a worker still writes
             if (!$ctx->lock()) return $this->lockRefused($ctx);
@@ -214,6 +222,8 @@ class CompanyMove extends Command
 
     private function runPhase(Context $ctx, string $phase, array $only): int
     {
+        // 372q: zero dates are copied exactly (the target session's sql_mode without NO_ZERO_DATE / NO_ZERO_IN_DATE)
+        $ctx->allowZeroDates();
         $copier = new Copier($ctx);
         $writer = $copier->writer();
         // 372p: no reset of the stop flag here (a worker started after a --stop would cancel it for the others): a run obeys

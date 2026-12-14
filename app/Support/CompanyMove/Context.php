@@ -305,7 +305,64 @@ class Context
 
     public function target(): Connection
     {
-        return DB::connection();
+        $db = DB::connection();
+        if ($this->zeroDates && in_array($db->getDriverName(), ['mysql', 'mariadb'], true)) {
+            self::$targetHooked ??= new \WeakMap();
+            if (!isset(self::$targetHooked[$db])) {
+                self::$targetHooked[$db] = true;
+                self::hookTarget($db);
+            }
+            self::prepareTarget($db);
+        }
+
+        return $db;
+    }
+
+    /**
+     * 372q: the phases that write (CompanyMove::runPhase) copy zero dates exactly: on the target session only, sql_mode is
+     * the session's own minus NO_ZERO_DATE and NO_ZERO_IN_DATE (STRICT_* and the rest kept). Set on every target session
+     * of this run: before every query (a new PDO is set up once) and right after a reconnect. The global mode and the
+     * app's other processes are never touched; the source only reads (zero dates come back as strings).
+     */
+    public function allowZeroDates(): void
+    {
+        $this->zeroDates = true;
+        $this->target();
+    }
+
+    private bool $zeroDates = false;
+
+    /** @var \WeakMap<Connection, true>|null */
+    private static ?\WeakMap $targetHooked = null;
+
+    /** @var \WeakMap<\PDO, true>|null the target PDOs whose sql_mode allows zero dates */
+    private static ?\WeakMap $targetPrepared = null;
+
+    public static function hookTarget(Connection $db): void
+    {
+        $db->beforeExecuting(fn () => self::prepareTarget($db));
+        $previous = (fn () => $this->reconnector)->call($db);
+        $db->setReconnector(function (Connection $c) use ($previous) {
+            $out = is_callable($previous) ? $previous($c) : null;
+            self::prepareTarget($c);
+
+            return $out;
+        });
+    }
+
+    /** The modes 372q takes out of the target session's sql_mode. */
+    public const ZERO_DATE_MODES = ['NO_ZERO_DATE', 'NO_ZERO_IN_DATE'];
+
+    public static function prepareTarget(Connection $db): void
+    {
+        $pdo = $db->getPdo();
+        self::$targetPrepared ??= new \WeakMap();
+        if (isset(self::$targetPrepared[$pdo])) return;
+        self::$targetPrepared[$pdo] = true; // first: the two statements below pass through beforeExecuting too
+        $mode = (string) ($db->selectOne('SELECT @@SESSION.sql_mode AS m')->m ?? '');
+        $all = array_values(array_filter(array_map('trim', explode(',', $mode)), fn ($m) => $m !== ''));
+        $keep = array_values(array_filter($all, fn ($m) => !in_array(strtoupper($m), self::ZERO_DATE_MODES, true)));
+        if ($keep !== $all) $db->statement('SET SESSION sql_mode = ?', [implode(',', $keep)]);
     }
 
     /** True when source and target are the same database (the tool then refuses). */
