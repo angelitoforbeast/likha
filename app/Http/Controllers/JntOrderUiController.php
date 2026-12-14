@@ -157,9 +157,7 @@ class JntOrderUiController extends Controller
     if (!$run && $page !== '') {
         $statusGate->enabled = true;
 
-        $gateBase = DB::table('macro_output')
-            ->whereBetween('ts_date', [$dayStart, $dayEnd])
-            ->where('PAGE', $page);
+        $gateBase = $this->pageOrders($dayStart, $dayEnd, $page, $co);
 
         $statusGate->total_all = (int) (clone $gateBase)->count();
 
@@ -485,9 +483,7 @@ class JntOrderUiController extends Controller
     $dayStart = Carbon::parse($date, 'Asia/Manila')->startOfDay();
     $dayEnd   = Carbon::parse($date, 'Asia/Manila')->endOfDay();
 
-    $gateBase = DB::table('macro_output')
-        ->whereBetween('ts_date', [$dayStart, $dayEnd])
-        ->where('PAGE', $page);
+    $gateBase = $this->pageOrders($dayStart, $dayEnd, $page, Company::current());
 
     $totalAll = (int) (clone $gateBase)->count();
 
@@ -520,9 +516,7 @@ class JntOrderUiController extends Controller
     }
 
     // ✅ Only PROCEED + validated rows are eligible
-    $macroQ = DB::table('macro_output')
-        ->whereBetween('ts_date', [$dayStart, $dayEnd])
-        ->where('PAGE', $page)
+    $macroQ = $this->pageOrders($dayStart, $dayEnd, $page, Company::current())
         ->where('STATUS', 'PROCEED')
         ->where('validate_1', 1)
         ->where('validate_2', 1)
@@ -827,6 +821,18 @@ class JntOrderUiController extends Controller
             'Content-Type'        => 'application/pdf',
             'Content-Disposition' => 'inline; filename="'.$filename.'"',
         ]);
+    }
+
+    /**
+     * Spec 380 (A3): the orders of $page on one day that are $co's. ensurePageName() lets a company open one of its
+     * own order channels, and a shared channel name can also carry the other company's orders (their macro_output_pages
+     * row), so the page name alone is not enough: OrderPages::scope keeps $co's orders (one company: no clause).
+     */
+    private function pageOrders(Carbon $dayStart, Carbon $dayEnd, string $page, string $co): \Illuminate\Database\Query\Builder
+    {
+        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE', $co)
+            ->whereBetween('ts_date', [$dayStart, $dayEnd])
+            ->where('PAGE', $page);
     }
 
     /**

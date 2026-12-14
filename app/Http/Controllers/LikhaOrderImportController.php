@@ -137,7 +137,8 @@ class LikhaOrderImportController extends Controller
             return redirect('/likha_order/view')->with('status', '🗑️ All records deleted.');
         }
 
-        $query = LikhaOrder::query();
+        // Spec 380 (A6): only the viewer's company's orders and pages (page name, as deleteAll above).
+        $query = \App\Support\Company::scope(LikhaOrder::query(), 'page_name');
 
         if ($request->filled('search')) {
             $search = $request->input('search');
@@ -157,7 +158,7 @@ class LikhaOrderImportController extends Controller
         }
 
         $orders = $query->latest()->paginate(100);
-        $pages = LikhaOrder::select('page_name')->distinct()->pluck('page_name');
+        $pages = \App\Support\Company::scope(LikhaOrder::select('page_name'), 'page_name')->distinct()->pluck('page_name');
 
         return view('likha_order.view', compact('orders', 'pages'));
     }

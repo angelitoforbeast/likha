@@ -17,6 +17,8 @@ class ItemTypeMappingController extends Controller
      */
     private function aliasesChanged(array $itemNames): void
     {
+        \Illuminate\Support\Facades\Cache::forget(self::unmappedKey()); // spec 380: the company's unmapped list
+        \App\Services\NavBadgeService::forgetMappings(); // and its nav badge counts
         try {
             \App\Jobs\RecomputePrimaryItemsForAliases::forItemNames($itemNames);
         } catch (\Throwable $e) {
@@ -34,32 +36,68 @@ class ItemTypeMappingController extends Controller
      */
     public function grouped(Request $request)
     {
-        // Group mappings by item_type — GROUP_CONCAT puts all item_names sa one cell.
+        // Group mappings by item_type — GROUP_CONCAT puts all item_names sa one cell. SQLite (the tests) has no ORDER BY /
+        // SEPARATOR inside GROUP_CONCAT.
+        $names = DB::getDriverName() === 'sqlite'
+            ? "GROUP_CONCAT(item_name, ' | ')"
+            : "GROUP_CONCAT(item_name ORDER BY item_name SEPARATOR ' | ')";
         $grouped = \App\Support\Company::table('item_type_mappings')
             ->selectRaw("item_type,
                          COUNT(*) as variant_count,
-                         GROUP_CONCAT(item_name ORDER BY item_name SEPARATOR ' | ') as item_names")
+                         $names as item_names")
             ->groupBy('item_type')
             ->orderBy('item_type')
             ->get();
 
-        // Unmapped item_names — distinct sa macro_output, not in item_type_mappings.
-        $unmapped = DB::table('macro_output as mo')
+        return view('jnt.item-types-grouped', [
+            'grouped'  => $grouped,
+            'unmapped' => self::unmapped(),
+        ]);
+    }
+
+    /**
+     * Unmapped item_names — distinct sa macro_output, not in item_type_mappings. Spec 380 (A7): the current company's
+     * orders only, as its mappings.
+     *
+     * With more than one company the list is OrderPages::distinctValues() (one pass grouped by page and name, the
+     * company decided per page; macro_output_pages only for the pages whose name can't decide) and is kept per company
+     * for UNMAPPED_SECONDS. A mapping write of the company
+     * clears it (aliasesChanged); a new order's item name shows up to UNMAPPED_SECONDS late. One company: no cache, the
+     * statement before this spec.
+     */
+    public static function unmapped(): \Illuminate\Support\Collection
+    {
+        if (\App\Support\Company::single()) return self::unmappedNow();
+
+        return collect(\Illuminate\Support\Facades\Cache::remember(self::unmappedKey(), self::UNMAPPED_SECONDS,
+            fn () => self::unmappedNow()->all()));
+    }
+
+    /** Spec 380: the cache of unmapped(), one key per company (Company::cacheSuffix(), as the nav badges). */
+    public const UNMAPPED_KEY = 'item_types:unmapped';
+    public const UNMAPPED_SECONDS = 600;
+
+    public static function unmappedKey(?string $co = null): string
+    {
+        return self::UNMAPPED_KEY . \App\Support\Company::cacheSuffix($co);
+    }
+
+    /** The unmapped list, read now. */
+    private static function unmappedNow(): \Illuminate\Support\Collection
+    {
+        $rows = DB::table('macro_output as mo')
             ->whereNotNull('mo.ITEM_NAME')
             ->where('mo.ITEM_NAME', '!=', '')
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
                   ->from('item_type_mappings as itm')->tap(fn ($q) => \App\Support\Company::scopeHost($q, 'itm.host_scope'))
                   ->whereColumn('itm.item_name', 'mo.ITEM_NAME');
-            })
-            ->distinct()
-            ->orderBy('mo.ITEM_NAME')
-            ->pluck('mo.ITEM_NAME');
+            });
+        if (\App\Support\Company::single()) {
+            return $rows->distinct()->orderBy('mo.ITEM_NAME')->pluck('mo.ITEM_NAME');
+        }
 
-        return view('jnt.item-types-grouped', [
-            'grouped'  => $grouped,
-            'unmapped' => $unmapped,
-        ]);
+        return collect(\App\Services\OrderEncode\OrderPages::distinctValues($rows, 'mo.ITEM_NAME', 'mo.PAGE'));
     }
 
     // ── Option 1: Paste from Sheets ─────────────────────────────────────────
@@ -99,8 +137,8 @@ class ItemTypeMappingController extends Controller
 
         $search = trim($request->input('search', ''));
 
-        // All distinct item names from macro_output within date range
-        $itemNames = DB::table('macro_output')
+        // All distinct item names from macro_output within date range. Spec 380 (A7): the current company's orders only.
+        $itemNames = \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE')
             ->select('ITEM_NAME as item_name')
             ->whereBetween('ts_date', [$dateFrom, $dateTo])
             ->whereNotNull('ITEM_NAME')->where('ITEM_NAME', '!=', '')

@@ -28,6 +28,23 @@ class AnalystRts
             && (str_starts_with($key, self::PCT) || str_starts_with($key, self::REASON) || str_starts_with($key, AnalystRtsDaily::DAY));
     }
 
+    /**
+     * Spec 380: the analyst rows (page_settings, provider "analyst") of $co (default: the current company; PageRows:
+     * host_scope, NULL = the server's default company) whose key starts with one of $prefixes. LIKE's `_` and `%` are
+     * escaped, so the (provider, key, active) index range stops at the prefix: an unescaped "rts_pct:%" ranges over
+     * "rts" (every rts_day: row) and reads the whole table.
+     */
+    public static function rows(array $prefixes, ?string $co = null): \Illuminate\Database\Query\Builder
+    {
+        $q = \App\Support\PageRows::table('page_settings', $co)->where('provider', self::PROVIDER);
+        $col = $q->getGrammar()->wrap('key');
+        $like = $q->getConnection()->getDriverName() === 'sqlite' ? "$col LIKE ? ESCAPE '\\'" : "$col LIKE ?";
+
+        return $q->where(function ($w) use ($prefixes, $like) {
+            foreach ($prefixes as $p) $w->orWhereRaw($like, [addcslashes($p, '\\_%') . '%']);
+        });
+    }
+
     /** Ang value na isinusulat: hanggang 2 decimal, walang trailing zero (hal. "33", "32.5"). */
     public static function format(float $pct): string
     {
@@ -43,8 +60,7 @@ class AnalystRts
         $reasons = [];
         $cols = ['page_name', 'key', 'value', 'created_at'];
         if (Schema::hasColumn('page_settings', 'source')) $cols[] = 'source';
-        $rows = DB::table('page_settings')->where('provider', self::PROVIDER)->where('active', true)
-            ->orderBy('id')->get($cols);
+        $rows = self::rows([self::PCT, self::REASON])->where('active', true)->orderBy('id')->get($cols);
         foreach ($rows as $r) {
             $pk = strtolower(trim((string) $r->page_name));
             if (str_starts_with($r->key, self::PCT)) {
@@ -61,7 +77,7 @@ class AnalystRts
         if ($out === []) return $out;
 
         // Dating value = pinakabagong pinalitang row ng parehong key.
-        $old = DB::table('page_settings')->where('provider', self::PROVIDER)->where('active', false)->where('key', 'like', self::PCT . '%')
+        $old = self::rows([self::PCT])->where('active', false)
             ->orderBy('id')->get(['page_name', 'key', 'value']);
         foreach ($old as $r) {
             $k = strtolower(trim((string) $r->page_name)) . '||' . substr($r->key, strlen(self::PCT));

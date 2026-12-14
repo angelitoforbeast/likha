@@ -290,7 +290,7 @@ class AnalystRtsDaily
     private function dayRowsSince(Carbon $since, ?Carbon $until = null): array
     {
         if (!Schema::hasTable('page_settings')) return [];
-        $q = DB::table('page_settings')->where('provider', AnalystRts::PROVIDER)->where('key', 'like', self::DAY . '%')
+        $q = AnalystRts::rows([self::DAY])
             ->where('created_at', '>=', $since->toDateTimeString());
         if ($until) $q->where('created_at', '<=', $until->toDateTimeString());
         $out = [];
@@ -329,7 +329,7 @@ class AnalystRtsDaily
     {
         $cols = ['page_name', 'key', 'value'];
         if (Schema::hasColumn('page_settings', 'source')) $cols[] = 'source';
-        $q = DB::table('page_settings')->where('provider', AnalystRts::PROVIDER)->where('key', 'like', AnalystRts::PCT . '%')
+        $q = AnalystRts::rows([AnalystRts::PCT])
             ->where('created_at', '>=', $since->toDateTimeString());
         if ($until) $q->where('created_at', '<=', $until->toDateTimeString());
         if ($activeOnly) $q->where('active', true);

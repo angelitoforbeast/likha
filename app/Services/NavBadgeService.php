@@ -67,47 +67,90 @@ class NavBadgeService
     private static function unmappedPagesForJntAccount(): int
     {
         if (!Schema::hasTable('page_jnt_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
+        $orders = DB::table('macro_output')
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
-            ->distinct()
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
                   ->from('page_jnt_mappings')
                   ->whereColumn('page_jnt_mappings.page', 'macro_output.PAGE');
                 \App\Support\Company::scopeHost($q, 'page_jnt_mappings.host_scope'); // spec 368d-C1: the company's own mappings (one company: no clause)
-            })
-            ->count('PAGE');
+            });
+        if (\App\Support\Company::single()) {
+            return \App\Services\OrderEncode\OrderPages::scope($orders, 'PAGE')->distinct()->count('PAGE');
+        }
+
+        // Spec 380: one pass with no per-order lookup, kept per company (slowCount()).
+        return self::slowCount(self::UNMAPPED_JNT_PAGES_KEY, fn () => count(
+            \App\Services\OrderEncode\OrderPages::distinctValues($orders, 'macro_output.PAGE', 'macro_output.PAGE')));
     }
 
     /** Count of distinct `macro_output.PAGE` not in `page_sender_mappings.PAGE`. */
     private static function unmappedPagesForSender(): int
     {
         if (!Schema::hasTable('page_sender_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
+        $orders = DB::table('macro_output')
             ->whereNotNull('PAGE')->where('PAGE', '!=', '')
-            ->distinct()
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
                   ->from('page_sender_mappings')
                   ->whereColumn('page_sender_mappings.PAGE', 'macro_output.PAGE');
                 \App\Support\Company::scopeHost($q, 'page_sender_mappings.host_scope'); // spec 368d-C1: the company's own mappings (one company: no clause)
-            })
-            ->count('PAGE');
+            });
+        if (\App\Support\Company::single()) {
+            return \App\Services\OrderEncode\OrderPages::scope($orders, 'PAGE')->distinct()->count('PAGE');
+        }
+
+        // Spec 380: one pass with no per-order lookup, kept per company (slowCount()).
+        return self::slowCount(self::UNMAPPED_SENDER_PAGES_KEY, fn () => count(
+            \App\Services\OrderEncode\OrderPages::distinctValues($orders, 'macro_output.PAGE', 'macro_output.PAGE')));
     }
 
     /** Count of distinct `macro_output.ITEM_NAME` not in `item_type_mappings.item_name`. */
     private static function unmappedItems(): int
     {
         if (!Schema::hasTable('item_type_mappings') || !Schema::hasTable('macro_output')) return 0;
-        return \App\Services\OrderEncode\OrderPages::scope(DB::table('macro_output'), 'PAGE') // spec 368b: the company's orders
+        $orders = DB::table('macro_output')
             ->whereNotNull('ITEM_NAME')->where('ITEM_NAME', '!=', '')
-            ->distinct()
             ->whereNotExists(function ($q) {
                 $q->select(DB::raw(1))
                   ->from('item_type_mappings')->tap(fn ($q) => \App\Support\Company::scopeHost($q, 'item_type_mappings.host_scope'))
                   ->whereColumn('item_type_mappings.item_name', 'macro_output.ITEM_NAME');
-            })
-            ->count('ITEM_NAME');
+            });
+        if (\App\Support\Company::single()) {
+            return \App\Services\OrderEncode\OrderPages::scope($orders, 'PAGE')->distinct()->count('ITEM_NAME');
+        }
+
+        // Spec 380: one pass with no per-order lookup, kept per company (slowCount()).
+        return self::slowCount(self::UNMAPPED_ITEMS_KEY, fn () => count(
+            \App\Services\OrderEncode\OrderPages::distinctValues($orders, 'macro_output.ITEM_NAME', 'macro_output.PAGE')));
+    }
+
+    /**
+     * Spec 380: the three counts that read every order (unmapped items, sender pages and J&T account pages) are kept
+     * per company for UNMAPPED_SECONDS, longer than the other badges (CACHE_SECONDS). forgetMappings() clears them on
+     * a mapping write.
+     */
+    public const UNMAPPED_ITEMS_KEY = 'nav_badges:unmapped_items';
+    public const UNMAPPED_SENDER_PAGES_KEY = 'nav_badges:unmapped_sender_pages';
+    public const UNMAPPED_JNT_PAGES_KEY = 'nav_badges:unmapped_jnt_pages';
+    public const UNMAPPED_SECONDS = 600;
+
+    private static function slowCount(string $key, callable $count): int
+    {
+        return (int) \Illuminate\Support\Facades\Cache::remember($key . \App\Support\Company::cacheSuffix(), self::UNMAPPED_SECONDS, $count);
+    }
+
+    /**
+     * Spec 380: after a write to $co's item type, sender or J&T page mappings (default: the current company), its slow
+     * counts and its badge counts are read again on the next page. One company: nothing is cached, nothing to clear.
+     */
+    public static function forgetMappings(?string $co = null): void
+    {
+        $suffix = \App\Support\Company::cacheSuffix($co);
+        foreach ([self::UNMAPPED_ITEMS_KEY, self::UNMAPPED_SENDER_PAGES_KEY, self::UNMAPPED_JNT_PAGES_KEY, self::CACHE_KEY] as $key) {
+            \Illuminate\Support\Facades\Cache::forget($key . $suffix);
+        }
+        self::$cache = null;
     }
 
     /**

@@ -160,6 +160,7 @@ class PageSenderMappingController extends Controller
         $parts = [];
         if (count($rowsToInsert)) {
             DB::table('page_sender_mappings')->insert($rowsToInsert);
+            \App\Services\NavBadgeService::forgetMappings(); // spec 380: the company's badge counts
             $parts[] = count($rowsToInsert) . ' inserted';
         }
         if ($skippedCount) $parts[] = $skippedCount . ' skipped (already exist)';
@@ -182,6 +183,7 @@ class PageSenderMappingController extends Controller
             abort(404);
         }
         DB::table('page_sender_mappings')->where('id', $id)->delete();
+        \App\Services\NavBadgeService::forgetMappings(); // spec 380: the company's badge counts
         return back()->with('success', 'Deleted successfully.');
     }
 }

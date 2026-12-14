@@ -28,6 +28,39 @@ class JntSupplyController extends Controller
         return \App\Services\OrderEncode\OrderPages::scope($query, $pageColumn);
     }
 
+    /**
+     * Ads per (day, page_key) — mirrors /owner/private: DATE(day) so DATETIME columns don't fragment groups by
+     * timestamp, and the money cast strips ₱ / , / spaces from amount_spent_php before SUM. Spec 380 (A2): the current
+     * company's ad rows only (host_scope; NULL = the server's default company), as its orders (orders()).
+     *
+     * @return array<string, array<string, float>> day => page key => spend
+     */
+    private function adSpend(string $from, string $to): array
+    {
+        $driver = DB::getDriverName();
+        $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
+        $castMoneyAds = $driver === 'pgsql'
+            ? "COALESCE(NULLIF(REGEXP_REPLACE(COALESCE((amount_spent_php)::text, ''), '[^0-9\\.\\-]', '', 'g'), '')::numeric, 0)"
+            : "CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
+        $adsPageKeyExpr = "LOWER($trimFn(COALESCE(page_name,'')))";
+        $adsRows = \App\Support\CompanyView::ads(DB::table('ads_manager_reports'), \App\Support\Company::current())
+            ->whereRaw('DATE(day) BETWEEN ? AND ?', [$from, $to])
+            ->selectRaw("
+                DATE(day) AS d,
+                $adsPageKeyExpr AS pg,
+                SUM($castMoneyAds) AS spent
+            ")
+            ->groupByRaw("DATE(day), $adsPageKeyExpr")
+            ->get();
+
+        $adsMap = [];
+        foreach ($adsRows as $r) {
+            $adsMap[(string) $r->d][(string) $r->pg] = (float) $r->spent;
+        }
+
+        return $adsMap;
+    }
+
     // -----------------------------------------------------------------------
     // Helper: strip quantity prefix from item name
     // "2x SHOE CLEANER" → [2, "SHOE CLEANER"]
@@ -522,27 +555,7 @@ class JntSupplyController extends Controller
             $ordersLiveMap[$ik][$dd][$pk] = ($ordersLiveMap[$ik][$dd][$pk] ?? 0) + (int) $pr->orders_live;
         }
 
-        // Ads per (day, page_key) — mirrors /owner/private exactly (line 1367-1381):
-        //   1) DATE(day) cast so DATETIME columns don't fragment groups by timestamp.
-        //   2) $castMoney sanitizes ₱/,/spaces from amount_spent_php before SUM.
-        $castMoneyAds = $driver === 'pgsql'
-            ? "COALESCE(NULLIF(REGEXP_REPLACE(COALESCE((amount_spent_php)::text, ''), '[^0-9\\.\\-]', '', 'g'), '')::numeric, 0)"
-            : "CAST(REPLACE(REPLACE(REPLACE(COALESCE(amount_spent_php,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
-        $adsPageKeyExpr = "LOWER($trimFn(COALESCE(page_name,'')))";
-        $adsRows = DB::table('ads_manager_reports')
-            ->whereRaw('DATE(day) BETWEEN ? AND ?', [$profitFrom, $asOfDate])
-            ->selectRaw("
-                DATE(day) AS d,
-                $adsPageKeyExpr AS pg,
-                SUM($castMoneyAds) AS spent
-            ")
-            ->groupByRaw("DATE(day), $adsPageKeyExpr")
-            ->get();
-
-        $adsMap = [];
-        foreach ($adsRows as $r) {
-            $adsMap[(string) $r->d][(string) $r->pg] = (float) $r->spent;
-        }
+        $adsMap = $this->adSpend($profitFrom, $asOfDate);
 
         // COGS as-of asOfDate — keyed by QTY-EXACT item name (mirrors /owner/private).
         //

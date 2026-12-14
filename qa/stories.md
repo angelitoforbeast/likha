@@ -6927,3 +6927,20 @@ F5 (no password shown) and B4 (a deactivated person at /login) are new; B is unc
 | S-379.K6 | security | No response serializer can include `password`, `password_plain` or `remember_token` | `IdentityContractTest::test_no_response_serializer_…` | 2026-12-15 pass |
 | S-379.K7 | edge | A one-company server signs with its own secrets | `IdentityContractTest::test_a_server_with_one_company_…` | 2026-12-15 pass |
 | S-379.K8 | edge | `site-identity:inactive-report`: per company, recent deactivated sign-ins, ids only | `InactiveReportTest` | 2026-12-15 pass |
+
+## Slice 380 – Company leaks and slow pages
+
+Spec `docs/specs/380-company-leaks-slow-pages.md`. Result `docs/specs/380-company-leaks-slow-pages.result.md`. Tests in `tests/Feature/Company/380/` (`test_S_380_*`). "Last run" is the developer run of 2026-12-15 on this branch.
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-380.1 | negative | One Likha and one Incepxion delivered `from_jnts` row on the same date with different COD: each company's user sees only its own delivered COD, shipping, pickups and SF anomalies on `/jnt/remittance` | `RemittanceCompanyTest::test_S_380_1_…` | 2026-12-15 pass |
+| S-380.2 | happy | One company's data only: the remittance totals are e53f4590's for the same rows | `RemittanceCompanyTest::test_S_380_2_…` | 2026-12-15 pass |
+| S-380.3 | edge | `host_scope` NULL rows count as the default company, as `JntRows::scope` | `RemittanceCompanyTest::test_S_380_3_…` | 2026-12-15 pass |
+| S-380.4 | edge | Nov 30 to Dec 1 with rows at 23:59:59 and 00:00:00 on both sides: the same rows and dates as the old `DATE()` filter | `RemittanceCompanyTest::test_S_380_4_…` | 2026-12-15 pass |
+| S-380.5 | negative | Two companies: `/item` page filter (A4), `/likha_order/view` (A6), the item-type screens (A7), `/jnt/supply` ad spend (A2) and the `/jnt/orders` gate and batch on a shared channel name (A3) show only the viewer's company | `AdPageListTest`, `LikhaOrdersListTest`, `ItemTypeListsTest`, `SupplyAdSpendTest`, `OrderChannelGateTest` (`test_S_380_5_…`) | 2026-12-15 pass |
+| S-380.6 | happy | Each remittance query reads an index range (SQLite `EXPLAIN QUERY PLAN` on the production indexes; production `EXPLAIN` in the result) | `RemittanceCompanyTest::test_S_380_6_…` | 2026-12-15 pass |
+| S-380.7 | happy | `/jnt/hold` filters on `ts_date`: every hold statement is an index range on `ts_date`; one company's numbers are e53f4590's | `HoldSpeedTest` (2 tests) | 2026-12-15 pass |
+| S-380.8 | happy | `/owner/private` item summary: the analyst RTS rows are the viewer's company's and read with an escaped key prefix; the ad page list reads `DISTINCT (host_scope, page_name)`; the `(host_scope, page_name)` index builds online and reruns safely | `AnalystRtsCompanyTest` (3 tests), `AdPageListTest::test_S_380_8_…`, `AdsPageIndexMigrationTest` | 2026-12-15 pass |
+| S-380.9 | negative | The read scan catches the remittance shape (statement-level check) | moved to the follow-up spec: option B still flags 209–304 unreviewed sites, the strict scan 733; S-380.10 guards this branch | moved |
+| S-380.10 | happy | Both companies seeded in `from_jnts`, `macro_output`, `likha_orders`, `ads_manager_reports`; every route of this spec, as a Likha and then an Incepxion user, sends no statement on them without a company predicate | `TwoCompanyRoutesTest` | 2026-12-15 pass |

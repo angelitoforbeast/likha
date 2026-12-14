@@ -62,13 +62,8 @@ class ItemController extends Controller
     {
         $this->checkAccess();
 
-        $driver = DB::getDriverName();
-        $trimFn = $driver === 'pgsql' ? 'BTRIM' : 'TRIM';
-
-        $pages = DB::table('ads_manager_reports')
-            ->whereNotNull('page_name')
-            ->selectRaw("$trimFn(page_name) AS page_name")
-            ->distinct()->orderBy('page_name')->pluck('page_name')->toArray();
+        // Spec 380 (A4): only the viewer's company's ad pages, read as a loose index scan.
+        $pages = \App\Support\CompanyView::adPageNames(\App\Support\CompanyView::of(\Illuminate\Support\Facades\Auth::user()));
 
         $role           = $this->getNormalizedRole();
         $isCEO          = $role === 'CEO';

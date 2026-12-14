@@ -87,9 +87,18 @@ class JntRemittanceController extends Controller
         $dateSignExpr = $driver === 'pgsql' ? "CAST(signingtime AS DATE)"      : "DATE(signingtime)";
         $dateSubExpr  = $driver === 'pgsql' ? "CAST(submission_time AS DATE)" : "DATE(submission_time)";
 
+        // Spec 380: from_jnts.status is utf8mb4_unicode_ci (case-insensitive), so LIKE needs no LOWER() and the
+        // (signingtime, status) index serves it.
         $statusDelivered = $driver === 'pgsql'
             ? "status ILIKE 'delivered%'"
-            : "LOWER(status) LIKE 'delivered%'";
+            : "status LIKE 'delivered%'";
+
+        // Spec 380: the dates as index ranges, [start 00:00:00, end + 1 day 00:00:00); DATE() stays in SELECT / GROUP BY.
+        $from  = Carbon::parse($start)->startOfDay()->format('Y-m-d H:i:s');
+        $until = Carbon::parse($end)->addDay()->startOfDay()->format('Y-m-d H:i:s');
+        $range = fn ($q, string $col) => $q->where($col, '>=', $from)->where($col, '<', $until);
+        // Spec 380 (A1): only the viewer's company's J&T rows (host_scope; NULL = the server's default company).
+        $rows = fn () => \App\Services\Jnt\JntRows::scope(DB::table('from_jnts'));
 
         // Robust COD cast (strip commas, blanks -> 0)
         if ($driver === 'pgsql') {
@@ -101,30 +110,24 @@ class JntRemittanceController extends Controller
         }
 
         // Delivered by signingtime date — now includes actual shipping cost sum
-        $delivered = DB::table('from_jnts')
+        $delivered = $range($rows(), 'signingtime')
             ->selectRaw("$dateSignExpr AS d, COUNT(*) AS delivered_count, COALESCE(SUM($codExpr),0) AS cod_sum, COALESCE(SUM($sfExpr),0) AS actual_ship_cost")
             ->whereRaw($statusDelivered)
-            ->whereNotNull('signingtime')
-            ->whereBetween(DB::raw($dateSignExpr), [$start, $end])
             ->groupBy('d')
             ->orderBy('d')
             ->get();
 
         // Pickups by submission_time date — now includes actual shipping cost sum
-        $picked = DB::table('from_jnts')
+        $picked = $range($rows(), 'submission_time')
             ->selectRaw("$dateSubExpr AS d, COUNT(*) AS picked_count, COALESCE(SUM($sfExpr),0) AS picked_ship_cost")
-            ->whereNotNull('submission_time')
-            ->whereBetween(DB::raw($dateSubExpr), [$start, $end])
             ->groupBy('d')
             ->orderBy('d')
             ->get();
 
         // SF anomaly detection per date — each date uses its OWN expected SF (handles mid-range rate changes)
         $sfAnomalies = [];
-        $anomalyQuery = DB::table('from_jnts')
+        $anomalyQuery = $range($rows(), 'submission_time')
             ->selectRaw("$dateSubExpr AS d, total_shipping_cost AS sf_value, COUNT(*) AS cnt")
-            ->whereNotNull('submission_time')
-            ->whereBetween(DB::raw($dateSubExpr), [$start, $end])
             ->groupBy('d', 'total_shipping_cost')
             ->orderBy('d')
             ->get();

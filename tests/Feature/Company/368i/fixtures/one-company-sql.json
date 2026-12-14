@@ -28,7 +28,7 @@
                     ]
                 ],
                 [
-                    "select distinct TRIM(page_name) AS page_name from \"ads_manager_reports\" where \"page_name\" is not null order by \"page_name\" asc",
+                    "select distinct TRIM(page_name) AS page_name from (select distinct \"page_name\" from \"ads_manager_reports\" where \"page_name\" is not null) as \"p\" order by \"page_name\" asc",
                     []
                 ],
                 [
@@ -484,17 +484,19 @@
                     []
                 ],
                 [
-                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and \"active\" = ? order by \"id\" asc",
+                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and (\"key\" LIKE ? ESCAPE '\\' or \"key\" LIKE ? ESCAPE '\\') and \"active\" = ? order by \"id\" asc",
                     [
                         "analyst",
+                        "rts\\_pct:%",
+                        "rts\\_reason:%",
                         true
                     ]
                 ],
                 [
-                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and \"key\" like ? and \"created_at\" >= ? order by \"id\" asc",
+                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and (\"key\" LIKE ? ESCAPE '\\') and \"created_at\" >= ? order by \"id\" asc",
                     [
                         "analyst",
-                        "rts_day:%",
+                        "rts\\_day:%",
                         "2026-11-26 00:00:00"
                     ]
                 ],
@@ -1145,7 +1147,7 @@
                     ]
                 ],
                 [
-                    "select distinct TRIM(page_name) AS page_name from \"ads_manager_reports\" where \"page_name\" is not null order by \"page_name\" asc",
+                    "select distinct TRIM(page_name) AS page_name from (select distinct \"page_name\" from \"ads_manager_reports\" where \"page_name\" is not null) as \"p\" order by \"page_name\" asc",
                     []
                 ],
                 [
@@ -1521,17 +1523,19 @@
                     []
                 ],
                 [
-                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and \"active\" = ? order by \"id\" asc",
+                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and (\"key\" LIKE ? ESCAPE '\\' or \"key\" LIKE ? ESCAPE '\\') and \"active\" = ? order by \"id\" asc",
                     [
                         "analyst",
+                        "rts\\_pct:%",
+                        "rts\\_reason:%",
                         true
                     ]
                 ],
                 [
-                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and \"key\" like ? and \"created_at\" >= ? order by \"id\" asc",
+                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and (\"key\" LIKE ? ESCAPE '\\') and \"created_at\" >= ? order by \"id\" asc",
                     [
                         "analyst",
-                        "rts_day:%",
+                        "rts\\_day:%",
                         "2026-11-26 00:00:00"
                     ]
                 ],

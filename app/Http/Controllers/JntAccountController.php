@@ -110,6 +110,7 @@ class JntAccountController extends Controller
                 PageJntMapping::where('page', $page)->delete();
             }
         }
+        \App\Services\NavBadgeService::forgetMappings(); // spec 380: the company's badge counts
 
         return back()->with('success', 'Page mappings saved.');
     }
