@@ -30,6 +30,15 @@ class PancakeConversationIndexController extends Controller
         $query = PancakeConversation::query()
             ->with(['page']); // ✅ eager load page name
 
+        // Spec 381 L28: the conversations of the viewer's company's pages (their pancake_id row). A Pancake page id with no
+        // mapping has no page, so it is the server's default company's (spec 368b, as /pancake/retrieve2). One company: no clause.
+        if (!\App\Support\Company::single()) {
+            $own = \App\Support\Company::scope(PancakeId::query()->select('pancake_page_id'), 'pancake_page_name');
+            $query->where(function ($w) use ($own) {
+                $w->whereIn('pancake_page_id', $own);
+                if (\App\Support\Company::isDefault()) $w->orWhereNotIn('pancake_page_id', PancakeId::query()->select('pancake_page_id'));
+            });
+        }
         // date filters (by created_at date)
         if ($startDate !== '') $query->whereDate('created_at', '>=', $startDate);
         if ($endDate !== '')   $query->whereDate('created_at', '<=', $endDate);
