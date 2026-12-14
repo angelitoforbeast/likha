@@ -1,6 +1,6 @@
 <x-layout>
   <x-slot name="title">Users</x-slot>
-  <x-slot name="heading">👥 Users — Credentials Oversight (CEO only)</x-slot>
+  <x-slot name="heading">👥 Users</x-slot>
 
   <style>
     .u-card { background:#fff; border:1px solid #e5e7eb; border-radius:12px; box-shadow:0 1px 2px rgba(0,0,0,0.04); }
@@ -47,7 +47,7 @@
       <div class="u-card-header">
         <div class="u-title">
           👥 Users ({{ count($users) }} total)
-          <span style="font-weight:400;color:#94a3b8;margin-left:6px;">— read-only listing · password edit only</span>
+          <span style="font-weight:400;color:#94a3b8;margin-left:6px;">— read-only listing · password reset only</span>
         </div>
         <div style="display:flex;align-items:center;gap:6px;">
           {{-- Spec 298: dito na gumagawa ng account (CEO at Marketing - OIC). --}}
@@ -63,7 +63,7 @@
               <th style="min-width:200px;">Name</th>
               <th style="min-width:160px;">Role</th>
               <th style="min-width:220px;">Email</th>
-              <th style="min-width:220px;">Password</th>
+              <th style="min-width:160px;">Password</th>
               <th style="min-width:160px;">Date Created</th>
               <th style="min-width:180px;">Created by</th>
               @if(!empty($showCompany))
@@ -102,18 +102,16 @@
                   {{ $u->email }}
                 </td>
                 <td>
-                  @if(!empty($u->password_plain))
-                    <span class="pw-cell" data-pw="{{ $u->password_plain }}" id="pw-{{ $u->id }}">{{ $u->password_plain }}</span>
-                  @elseif(!empty($u->password_unreadable))
-                    {{-- Spec 369: a copy this server's key cannot decrypt (e.g. moved from another server). --}}
-                    <span class="pw-empty" id="pw-{{ $u->id }}">—</span>
+                  {{-- Amendment 379-1: no one sees a password here, the CEO included; only a reset. --}}
+                  @if($u->can_reset)
+                    <button type="button" class="u-btn" style="padding:3px 8px;font-size:11px;background:#0ea5e9;" data-reset="{{ $u->id }}"
+                            @click="openEdit({{ $u->id }}, @js($u->email), @js($u->employee_name ?? $u->email))">
+                      ✎ Reset password
+                    </button>
+                    <span class="pw-empty" id="pw-{{ $u->id }}"></span>
                   @else
-                    <span class="pw-empty" id="pw-{{ $u->id }}">— not set via this page —</span>
+                    <span class="pw-empty">— only a CEO resets this account —</span>
                   @endif
-                  <button type="button" class="u-btn" style="margin-left:8px;padding:3px 8px;font-size:11px;background:#0ea5e9;"
-                          @click="openEdit({{ $u->id }}, @js($u->email), @js($u->employee_name ?? $u->email))">
-                    ✎ Edit
-                  </button>
                 </td>
                 <td style="font-family:ui-monospace,monospace;font-size:11.5px;color:#64748b;">
                   {{ $u->created_at ? \Carbon\Carbon::parse($u->created_at)->format('Y-m-d H:i') : '—' }}
@@ -136,7 +134,7 @@
       </div>
 
       <div style="padding:9px 14px;font-size:10.5px;color:#94a3b8;border-top:1px solid #f1f5f9;">
-        ⚠ A copy of each password is kept encrypted with the app key in <code>users.password_plain</code>. Only populated after a CEO-driven password set via this page, or when an account is made at /accounts/create. "—" means this server's key cannot read the copy.
+        Passwords are never shown. A reset sets a new password and signs the person out everywhere.
       </div>
     </div>
 
@@ -145,7 +143,7 @@
       <div class="modal-backdrop" @click.self="edit.open = false">
         <div class="modal-card">
           <div class="modal-section" style="border-bottom:1px solid #e2e8f0;">
-            <div style="font-size:10.5px;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Edit Password</div>
+            <div style="font-size:10.5px;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Reset Password</div>
             <div style="font-size:15px;font-weight:700;color:#0f172a;margin-top:4px;" x-text="edit.label"></div>
             <div style="font-size:12px;color:#475569;margin-top:2px;font-family:ui-monospace,monospace;" x-text="edit.email"></div>
           </div>
@@ -153,7 +151,7 @@
             <label>New Password</label>
             <input type="text" x-model="edit.password" maxlength="255" placeholder="Type the new password (plaintext)" autofocus>
             <div style="font-size:10.5px;color:#94a3b8;margin-top:6px;">
-              Saving will overwrite both bcrypt hash + the plaintext column. User can login with this value immediately.
+              The person signs in with this password from now on. It is not shown again.
             </div>
           </div>
           <template x-if="edit.error">
@@ -207,14 +205,9 @@
               this.edit.error = j.message || (j.errors ? Object.values(j.errors).flat().join('\n') : 'HTTP ' + r.status);
               return;
             }
-            // Update the cell in-place
+            // Amendment 379-1: the password is never shown; only a note that it was reset.
             const cell = document.getElementById('pw-' + this.edit.id);
-            if (cell) {
-              cell.textContent = j.password;
-              cell.classList.remove('pw-empty');
-              cell.classList.add('pw-cell');
-              cell.setAttribute('data-pw', j.password);
-            }
+            if (cell) cell.textContent = 'Password reset.';
             this.edit.open = false;
           } catch (e) {
             console.error(e);

@@ -2,51 +2,35 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\SiteIdentity\People;
+use App\Support\AccountRoles;
 use App\Support\Company;
 use App\Support\CompanyNoOwner;
-use App\Support\PasswordCopy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * CEO-only oversight view ng employee credentials.
+ * The users list at /owner/users: name, role, email, date created, who made the account, and a password reset.
  *
- * View at /owner/users:
- *   - Lists every user with: name (from employee_profiles), role, email,
- *     password (decrypted from `password_plain` if set; "—" if it cannot be
- *     decrypted), date created.
- *   - Read-only listing — walang Create/Delete actions.
- *   - Inline "Edit Password" action lang ang sole mutation: CEO can set a
- *     new password, na sini-store sa BOTH `password` (bcrypt hash) at
- *     `password_plain` (encrypted with the app key, spec 369, para makita ulit later).
+ * Amendment 379-1: no one sees a password here, the CEO included. The page reads no `password_plain` and decrypts
+ * nothing; the reset writes the hash and the sealed copy (kept for now) and answers without the password.
  *
- * Security: route guarded by CEO role check. Plaintext exposure is intentional
- * per CEO request. Walang password_plain sa response kung non-CEO accesses
- * (defense in depth: kahit may bug sa frontend gate, server response strips it).
+ * Spec 379 F.2: a CEO and an Admin open it, each for their own company only (as ViewerRows scopes the list). Amendment
+ * 379-1: only a CEO resets a CEO's password; an Admin gets 403 `ceo_protected` for a CEO's account.
  *
- * Spec 368d item 1 (D12): the owner (a CEO of the server's own company, CompanyNoOwner::isOwner) sees and resets every
- * user; a CEO of another company sees and resets only their own company's users (404 for any other user). With one
- * company every CEO is the owner: the SQL is today's.
- * Spec 368l (iii), "sariling company lang": the list shows only the signed-in CEO's own company's users, the owner too;
- * the reset is not changed.
+ * Spec 368d item 1 (D12): the owner (a CEO of the server's own company, CompanyNoOwner::isOwner) resets any user; anyone
+ * else only their own company's users (404 for any other user). With one company every CEO is the owner.
  */
 class OwnerUsersController extends Controller
 {
     private function checkAccess(): void
     {
-        $raw  = Auth::user()?->employeeProfile?->role ?? '';
-        $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        if (!preg_match('/^ceo$/iu', $norm)) abort(404);
+        if (!AccountRoles::managesUsersList(Auth::user()?->employeeProfile?->role)) abort(404);
     }
 
-    /**
-     * Spec 368d item 1: the password reset: null for the owner (resets any user), else the signed-in CEO's company (only
-     * its users). With one company nothing is read: every CEO is the owner. Spec 368l (iii): the list no longer uses it
-     * (ViewerRows); the reset is not changed.
-     */
+    /** The reset's company: null for the owner (any user), else the signed-in user's company. One company: null. */
     private function ownCompany(): ?string
     {
         if (Company::single()) return null;
@@ -60,7 +44,6 @@ class OwnerUsersController extends Controller
     {
         $this->checkAccess();
 
-        $hasPlain = Schema::hasColumn('users', 'password_plain');
         $hasCreator = Schema::hasColumn('users', 'created_by');
 
         $query = DB::table('users as u')
@@ -69,7 +52,6 @@ class OwnerUsersController extends Controller
                 'u.id',
                 'u.email',
                 'u.created_at',
-                $hasPlain ? 'u.password_plain' : DB::raw('NULL as password_plain'),
                 'ep.name as employee_name',
                 'ep.role',
                 'ep.employment_type',
@@ -77,7 +59,6 @@ class OwnerUsersController extends Controller
             ]);
 
         // Sino ang gumawa ng account sa /accounts/create (spec 298): pangalan sa employee_profiles, email kung wala.
-        // Subquery ang pangalan (hindi join) para hindi dumoble ang row kahit may dalawang profile ang gumawa.
         if ($hasCreator) {
             $query->leftJoin('users as cu', 'cu.id', '=', 'u.created_by')
                 ->addSelect('cu.email as created_by_email')
@@ -89,26 +70,16 @@ class OwnerUsersController extends Controller
             $query->addSelect(DB::raw('NULL as created_by_email'), DB::raw('NULL as created_by_name'));
         }
 
-        // Spec 368d item 1, 368l (iii) "sariling company lang": every CEO, the owner too, lists only their own company's
-        // users, scoped as ViewerRows scopes (the server's company: every user without another company's row). One
-        // company: no clause.
+        // Spec 368d item 1, 368l (iii): only the viewer's own company's users. One company: no clause.
         \App\Support\ViewerRows::scope($query, ['u.id'], Auth::user());
 
-        $rows = $query
-            ->orderBy('ep.role')
-            ->orderBy('ep.name')
-            ->orderBy('u.email')
-            ->get();
+        $rows = $query->orderBy('ep.role')->orderBy('ep.name')->orderBy('u.email')->get();
 
-        // Spec 369: the stored copy is encrypted. The page gets the readable value; one that cannot be decrypted
-        // (another server's key, a damaged value) is shown as "—" and never breaks the page.
+        $viewerRole = Auth::user()?->employeeProfile?->role;
         foreach ($rows as $row) {
-            $stored = $row->password_plain;
-            $row->password_plain = PasswordCopy::open($stored);
-            $row->password_unreadable = $stored !== null && $stored !== '' && $row->password_plain === null;
+            $row->can_reset = AccountRoles::mayActOn($viewerRole, $row->role) === null;
         }
 
-        // Spec 368l (iii): every row is the viewer's company, so the company column is not shown.
         return view('owner.users', [
             'users' => $rows,
             'showCompany' => false,
@@ -124,38 +95,21 @@ class OwnerUsersController extends Controller
             'password' => 'required|string|min:4|max:255',
         ]);
 
-        $newPlain = (string) $validated['password'];
-
-        $exists = DB::table('users')->where('id', $id)->exists();
-        if (!$exists) abort(404, 'User not found.');
-        // Spec 368d item 1: another company's user is not found for a CEO who is not the owner.
+        if (!DB::table('users')->where('id', $id)->exists()) abort(404, 'User not found.');
+        // Spec 368d item 1: another company's user is not found for anyone but the owner.
         $co = $this->ownCompany();
         if ($co !== null && Company::ofUser($id) !== $co) abort(404, 'User not found.');
 
-        $updates = ['password' => Hash::make($newPlain)];
-        if (Schema::hasColumn('users', 'password_plain')) {
-            $updates['password_plain'] = PasswordCopy::seal($newPlain);
+        // Amendment 379-1: only a CEO resets a CEO's password.
+        $targetRole = DB::table('employee_profiles')->where('user_id', $id)->orderBy('id')->value('role');
+        $deny = AccountRoles::mayActOn(Auth::user()?->employeeProfile?->role, $targetRole);
+        if ($deny !== null) {
+            return response()->json(['ok' => false, 'error' => $deny, 'message' => "Only a CEO can change a CEO's account."], 403);
         }
-        // Bagong remember token sa parehong update, para patay na ang
-        // lahat ng remember cookie na inilabas bago ang palit ng password (60 chars, gaya ng framework).
-        $updates['remember_token'] = \Illuminate\Support\Str::random(60);
-        $updates['updated_at'] = now();
 
-        // Tapos na rin ang mga session na bukas na ng user na ito sa ibang browser.
-        // Naiiwan ang session ng gumagawa ng request: kapag ibang user ang pinalitan, hindi naman kanya ang
-        // mga row na iyon; kapag sarili niyang password, ito lang ang natitira sa kanya.
-        // Iisang transaction: kapag pumalya ang pagbura ng sessions, hindi rin napapalitan ang password.
-        $keepSessionId = $request->session()->getId();
-        DB::transaction(function () use ($id, $updates, $keepSessionId) {
-            DB::table('users')->where('id', $id)->update($updates);
+        // Hash, sealed copy, new remember token; the user's other sessions end (the request's own session stays).
+        People::setPassword($id, (string) $validated['password'], $request->session()->getId());
 
-            \App\Listeners\RefuseRememberedLoginUnlessCeo::endSessionsOf($id, $keepSessionId);
-        });
-
-        return response()->json([
-            'ok'       => true,
-            'id'       => $id,
-            'password' => $newPlain, // echo back so UI updates the cell
-        ]);
+        return response()->json(['ok' => true, 'id' => $id]);
     }
 }

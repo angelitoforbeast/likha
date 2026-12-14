@@ -23,6 +23,7 @@ class NavSettingsController extends Controller
     /** Roles supported in the matrix. Matches employee_profiles.role values. */
     public const ROLES = [
         'CEO',
+        'Admin', // spec 379
         'Marketing - OIC',
         'Marketing',
         'Data Encoder - OIC',
