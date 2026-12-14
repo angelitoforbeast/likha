@@ -5,6 +5,7 @@ namespace Tests\Feature\Company\S368b\A;
 use App\Services\Chatbot\RealSendTime;
 use App\Support\Company;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Chatblast\ChatblastTestCase;
 
@@ -60,6 +61,108 @@ class RealSendTimeCompanyTest extends ChatblastTestCase
         DB::table('chatbot_replies')->where('page_id', 2001)->delete();
         $this->assertFalse(Company::as('incepxion', fn () => $rst->available()));
         $this->assertTrue(Company::as('likha', fn () => $rst->available()));
+    }
+
+    private function firstConfirmed(): ?string
+    {
+        $rst = app(RealSendTime::class);
+
+        return (fn () => $this->firstConfirmed())->call($rst);
+    }
+
+    /** Spec 372u: the other company's page has the oldest confirmed send, so a scoped read would differ per company. */
+    private function seedFirstConfirms(): void
+    {
+        $this->reply('2001', '2026-10-20 08:00:00', '2026-10-20 08:00:05', 7101);
+        $this->reply('1001', '2026-10-22 09:00:00', '2026-10-22 09:00:05', 7102);
+    }
+
+    public function test_372u_first_confirmed_is_the_same_with_one_and_two_companies(): void
+    {
+        $this->seedFirstConfirms();
+        $one = $this->firstConfirmed();
+        $this->assertSame('2026-10-20 08:00:00', $one);
+
+        $this->twoCompanies();
+        Cache::flush();
+        $this->assertSame($one, Company::as('likha', fn () => $this->firstConfirmed()));
+        Cache::flush();
+        $this->assertSame($one, Company::as('incepxion', fn () => $this->firstConfirmed()));
+
+        $this->deactivate(); // production today: two companies, one inactive
+        Cache::flush();
+        $this->assertSame($one, Company::as('likha', fn () => $this->firstConfirmed()));
+    }
+
+    public function test_372u_first_confirmed_query_has_no_page_clause_with_two_companies(): void
+    {
+        $this->twoCompanies();
+        $this->deactivate();
+        $this->seedFirstConfirms();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        Company::as('likha', fn () => $this->firstConfirmed());
+        $queries = array_values(array_filter(array_column(DB::getQueryLog(), 'query'), fn ($q) => str_contains($q, 'chatbot_replies')));
+        DB::disableQueryLog();
+
+        $this->assertNotEmpty($queries);
+        foreach ($queries as $q) {
+            $this->assertStringContainsString('min(', strtolower($q));
+            $this->assertStringNotContainsString('page_id', $q);
+        }
+    }
+
+    public function test_372u_first_confirmed_is_cached_under_one_key_for_every_company(): void
+    {
+        $this->twoCompanies();
+        $this->seedFirstConfirms();
+        $this->assertSame('2026-10-20 08:00:00', Company::as('likha', fn () => $this->firstConfirmed()));
+        $this->assertSame(['at' => '2026-10-20 08:00:00'], Cache::get(RealSendTime::FIRST_CONFIRMED_KEY));
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->assertSame('2026-10-20 08:00:00', Company::as('incepxion', fn () => $this->firstConfirmed()));
+        $this->assertSame([], DB::getQueryLog()); // the other company reads the same cached value
+        DB::disableQueryLog();
+
+        $this->travel(11)->minutes();
+        DB::table('chatbot_replies')->delete();
+        $this->assertNull($this->firstConfirmed()); // 10 minutes: read again
+    }
+
+    public function test_372u_a_null_first_confirmed_is_kept_60_seconds_only(): void
+    {
+        $this->assertNull($this->firstConfirmed());
+        $this->seedFirstConfirms();
+        $this->assertNull($this->firstConfirmed()); // still the cached null
+
+        $this->travel(61)->seconds();
+        $this->assertSame('2026-10-20 08:00:00', $this->firstConfirmed());
+    }
+
+    public function test_372u_the_other_reads_still_scope_per_company(): void
+    {
+        $this->twoCompanies();
+        $this->deactivate();
+        $this->seedReplies();
+        $this->seedFirstConfirms();
+        $rst = app(RealSendTime::class);
+        $this->firstConfirmed(); // cached: only the scoped reads are logged below
+
+        foreach ([
+            'available' => fn () => $rst->available(),
+            'pending' => fn () => $rst->pending(null),
+            'unconfirmed' => fn () => $rst->unconfirmed('2026-10-01 00:00:00', '2026-10-27 00:00:00', null),
+            'lags' => fn () => $rst->lags('2026-10-01 00:00:00', '2026-10-27 00:00:00', null),
+        ] as $read => $call) {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            Company::as('likha', $call);
+            $sql = implode("\n", array_column(DB::getQueryLog(), 'query'));
+            DB::disableQueryLog();
+            $this->assertMatchesRegularExpression('/"?(r\.)?"?page_id"? not in/', $sql, "$read keeps the company scope");
+        }
+        $this->assertSame([1001], array_keys(Company::as('likha', fn () => $rst->pending(null))));
     }
 
     public function test_S_368b_4_one_company_reads_every_page_with_todays_sql(): void

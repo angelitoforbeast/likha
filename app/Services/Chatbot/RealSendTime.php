@@ -4,6 +4,7 @@ namespace App\Services\Chatbot;
 
 use App\Models\ChatbotReply;
 use App\Support\Company;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -12,12 +13,18 @@ use Illuminate\Support\Facades\DB;
  * sa pagtanggap hanggang sa padala. Ang Botcake ay sabay, kaya walang pending. Hangga't walang send_status sa huling
  * 24 oras (hindi pa naka-deploy sa Forbeast), "not available": walang pending na ipinapakita at walang alarm.
  *
- * Spec 368b: every read keeps the current company's pages (Company::scope on page_id; no clause with one company).
+ * Spec 368b: every read keeps the current company's pages (Company::scope on page_id; no clause with one company),
+ * except firstConfirmed() (spec 372u, see there).
  */
 class RealSendTime
 {
     public const WINDOW_SECONDS = 86400;
     public const PENDING_RED = 120;
+
+    /** Spec 372u: the cache of firstConfirmed(), one key for every company (its value is the same for all). */
+    public const FIRST_CONFIRMED_KEY = 'real_send_time:first_confirmed';
+    public const FIRST_CONFIRMED_TTL = 600;
+    public const FIRST_CONFIRMED_NULL_TTL = 60;
 
     /** May mga column na (client_ref, confirmed_*, via)? */
     public static function ready(): bool
@@ -40,13 +47,24 @@ class RealSendTime
      * Ang sent_at ng pinakaunang kumpirmadong padala ng Forbeast (kailanman); null = wala pa. Ang mas luma rito ay hindi
      * kailanman makakakuha ng send_status (bago ito naka-deploy sa Forbeast), kaya hindi pending o unconfirmed. Isang seek
      * sa index kada status.
+     *
+     * Spec 372u: no Company::scope here, on purpose. The date Forbeast's send_status first existed is one global fact with
+     * no per-company meaning (the same for every company), and the scope's (page_id NOT IN (...) OR page_id IS NULL)
+     * defeats the MIN() seek on (via, confirmed_status, sent_at): with two companies it scanned ~36M rows for 30 minutes.
+     * The callers still scope their own rows. Cached under one company-free key for 10 minutes; a null (none yet) for
+     * 60 s only, so the first send_status shows soon (Cache::remember would not keep a null at all).
      */
     private function firstConfirmed(): ?string
     {
-        $mins = array_filter(array_map(fn ($s) => Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->whereIn('via', Gateways::ALL)->where('confirmed_status', $s)->min('sent_at'),
-            SendStatus::STATUSES));
+        $hit = Cache::get(self::FIRST_CONFIRMED_KEY);
+        if (is_array($hit) && array_key_exists('at', $hit)) return $hit['at'];
 
-        return $mins ? min($mins) : null;
+        $mins = array_filter(array_map(fn ($s) => DB::table('chatbot_replies')->whereIn('via', Gateways::ALL)->where('confirmed_status', $s)->min('sent_at'),
+            SendStatus::STATUSES));
+        $at = $mins ? (string) min($mins) : null;
+        Cache::put(self::FIRST_CONFIRMED_KEY, ['at' => $at], $at === null ? self::FIRST_CONFIRMED_NULL_TTL : self::FIRST_CONFIRMED_TTL);
+
+        return $at;
     }
 
     /**
