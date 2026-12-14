@@ -524,17 +524,19 @@
                     []
                 ],
                 [
-                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and \"active\" = ? order by \"id\" asc",
+                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and (\"key\" LIKE ? ESCAPE '\\' or \"key\" LIKE ? ESCAPE '\\') and \"active\" = ? order by \"id\" asc",
                     [
                         "analyst",
+                        "rts\\_pct:%",
+                        "rts\\_reason:%",
                         true
                     ]
                 ],
                 [
-                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and \"key\" like ? and \"created_at\" >= ? order by \"id\" asc",
+                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and (\"key\" LIKE ? ESCAPE '\\') and \"created_at\" >= ? order by \"id\" asc",
                     [
                         "analyst",
-                        "rts_day:%",
+                        "rts\\_day:%",
                         "2026-11-25 00:00:00"
                     ]
                 ],
@@ -1994,17 +1996,19 @@
                     []
                 ],
                 [
-                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and \"active\" = ? order by \"id\" asc",
+                    "select \"page_name\", \"key\", \"value\", \"created_at\", \"source\" from \"page_settings\" where \"provider\" = ? and (\"key\" LIKE ? ESCAPE '\\' or \"key\" LIKE ? ESCAPE '\\') and \"active\" = ? order by \"id\" asc",
                     [
                         "analyst",
+                        "rts\\_pct:%",
+                        "rts\\_reason:%",
                         true
                     ]
                 ],
                 [
-                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and \"key\" like ? and \"created_at\" >= ? order by \"id\" asc",
+                    "select \"page_name\", \"key\", \"value\" from \"page_settings\" where \"provider\" = ? and (\"key\" LIKE ? ESCAPE '\\') and \"created_at\" >= ? order by \"id\" asc",
                     [
                         "analyst",
-                        "rts_day:%",
+                        "rts\\_day:%",
                         "2026-11-25 00:00:00"
                     ]
                 ],
