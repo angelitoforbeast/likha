@@ -92,7 +92,8 @@ class ChatbotConnections
     public function keywordsOnAll(): array
     {
         // Ang pinakabagong hindi-unknown na row lang kada page (ang status ay hindi secret), hindi ang buong history.
-        $q = fn () => PageSetting::where('provider', 'botcake')->where('key', 'keywords');
+        // Spec 381 L16: the company's pages only (the list of /chatbot/data is the company's).
+        $q = fn () => \App\Support\Company::scope(PageSetting::where('provider', 'botcake')->where('key', 'keywords'), 'page_name');
         $ids = $q()->where('is_secret', false)->where('value', 'not like', 'unknown%')->groupBy('page_name')->selectRaw('MAX(id) AS id')->pluck('id')->all();
         $out = [];
         foreach ($q()->whereIn('id', $ids)->orderByDesc('id')->get(['page_name', 'value', 'is_secret']) as $s) {
@@ -151,9 +152,13 @@ class ChatbotConnections
         if ($pageId === '' || $token === '') return $this->fail(422, 'error', 'A Botcake Page ID and a token are needed.');
         if ($errors = $this->settings->validate($page, 'botcake', 'page_id', $pageId)) return $this->fail(422, 'error', reset($errors));
         // Isang Botcake ID, isang page: ang pangalawang page na may parehong ID ay aagaw sa mga chat ng una.
-        $owner = PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->where('value', $pageId)
-            ->pluck('page_name')->first(fn ($p) => $this->settings->pageKey($p) !== $this->settings->pageKey($page));
-        if ($owner !== null) return $this->fail(422, 'error', "Botcake ID {$pageId} is already used by {$owner}.");
+        // Spec 381 L14: the check spans every company; another company's page is not named.
+        $owner = $this->allCompaniesPageWithBotcakeId($pageId, $page);
+        if ($owner !== null) {
+            $name = \App\Support\Company::ofPage($owner) === \App\Support\Company::current() ? $owner : "another company's page";
+
+            return $this->fail(422, 'error', "Botcake ID {$pageId} is already used by {$name}.");
+        }
 
         // Ang token test, ang Default Reply (takeover check) at ang mga keyword ay sabay na basa: walang umaasa sa isa't
         // isa. Ang resulta ay ginagamit lang kapag gumana ang token, sa parehong ayos ng dati.
@@ -503,6 +508,16 @@ class ChatbotConnections
     private function askMove(string $host): array
     {
         return ['http' => 409, 'body' => ['status' => 'confirm', 'host' => $host, 'message' => "Connected to {$host} now. Move it to this site?"]];
+    }
+
+    /**
+     * Global by design (spec 381 L14): one Botcake ID, one page, on the whole server (a second page with the ID would take
+     * the first one's chats), so every company's pages are checked. The caller names the page only when it is the viewer's.
+     */
+    private function allCompaniesPageWithBotcakeId(string $pageId, string $except): ?string
+    {
+        return PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->where('value', $pageId)
+            ->pluck('page_name')->first(fn ($p) => $this->settings->pageKey($p) !== $this->settings->pageKey($except));
     }
 
     private function fail(int $http, string $status, string $error): array

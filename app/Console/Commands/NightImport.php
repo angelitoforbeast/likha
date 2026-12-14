@@ -73,9 +73,11 @@ class NightImport extends Command
             return self::SUCCESS;
         }
 
-        $reason = $result['run']
-            ? "Skipped: run #{$result['run']->id} was still running"
-            : 'Skipped: another start was in progress';
+        $reason = match (true) {
+            ($result['reason'] ?? null) === LikhaImportStarter::NO_SHEETS => 'Skipped: no sheet to import', // spec 381 L21 (review)
+            (bool) $result['run'] => "Skipped: run #{$result['run']->id} was still running",
+            default => 'Skipped: another start was in progress',
+        };
         NightRunStep::where('id', $stepId)->update(['state' => 'skipped', 'reason' => $reason]);
         $this->info("night:import {$kind} {$slot}: {$reason}");
 

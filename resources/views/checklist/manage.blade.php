@@ -658,6 +658,10 @@
                             {{ $u->name }}
                           </label>
                         @endforeach
+                        {{-- Spec 381 L39 (review): an assignee of another company (from before 381) is not listed here; it stays assigned. --}}
+                        @foreach(array_diff($assignedIds, $allUsers->pluck('id')->all()) as $uid)
+                          <input type="hidden" name="assigned_users[]" value="{{ $uid }}">
+                        @endforeach
                       </div>
                     </div>
                     <div class="flex gap-2 pt-1">

@@ -69,7 +69,8 @@ class ChatbotFlowController extends Controller
     public function index()
     {
         $this->checkAccess();
-        $usedBy = PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'flow_id')->where('active', true)->get(['page_name', 'value', 'is_secret'])
+        // Spec 381 L5: the flows are shared; "used by" names the viewer's pages only.
+        $usedBy = \App\Support\Company::scope(PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'flow_id')->where('active', true), 'page_name')->get(['page_name', 'value', 'is_secret'])
             ->groupBy(fn ($s) => (string) $s->plainValue())->map(fn ($g) => $g->pluck('page_name')->sort()->values()->all());
 
         return view('chatbot.flows', [
@@ -100,7 +101,8 @@ class ChatbotFlowController extends Controller
         if ($error = $this->nameError($name, $flow->id)) return response()->json(['error' => $error], 422);
 
         DB::transaction(function () use ($flow, $name) {
-            foreach ($this->pagesUsing($flow->id) as $page) $this->settings->set($page, ChatbotFields::PROVIDER, 'flow', $name, false, Auth::id());
+            // Spec 381 L1: the flow is shared; every company's page keeps its name (nothing is shown).
+            foreach (app(\App\Services\Chatbot\ChatbotPage::class)->allCompaniesUsingFlow($flow->id) as $page) $this->settings->set($page, ChatbotFields::PROVIDER, 'flow', $name, false, Auth::id());
             $flow->update(['name' => $name, 'updated_by' => Auth::id()]);
         });
 
@@ -125,10 +127,14 @@ class ChatbotFlowController extends Controller
     {
         $this->checkAccess();
         $flow = ChatbotFlow::findOrFail($id);
+        // Spec 381 L1: a flow in use by any company stays; the error names the viewer's pages only.
         $pages = $this->pagesUsing($flow->id);
+        $foreign = count(app(\App\Services\Chatbot\ChatbotPage::class)->allCompaniesUsingFlow($flow->id)) > count($pages);
         if ($pages) {
-            return response()->json(['error' => implode(', ', $pages) . ' ' . (count($pages) === 1 ? 'uses' : 'use') . ' this flow. Pick another flow for ' . (count($pages) === 1 ? 'it' : 'them') . ' first.'], 422);
+            return response()->json(['error' => implode(', ', $pages) . ' ' . (count($pages) === 1 ? 'uses' : 'use') . ' this flow'
+                . ($foreign ? ', and so do pages of another company' : '') . '. Pick another flow for ' . (count($pages) === 1 ? 'it' : 'them') . ' first.'], 422);
         }
+        if ($foreign) return response()->json(['error' => 'Pages of another company use this flow, so it can\'t be deleted.'], 422);
         DB::transaction(function () use ($flow) {
             DB::table('chatbot_flow_versions')->where('flow_id', $flow->id)->delete();
             $flow->delete();

@@ -5137,6 +5137,40 @@ class OwnerPrivateController extends Controller
      * ~8 batched queries for the entire range, then computes the
      * itemSummary slice-profit formula in PHP per (date, page) slice.
      */
+    /**
+     * The J&T counts per (page, item, COD) of /owner/private/daily/data over the submission days $from..$to: from_jnts
+     * joined to page_sender_mappings by sender (spec 381 L35): the company's own parcels (host_scope) on its own pages,
+     * as SummaryDays::jntQuery. One company: no clause.
+     */
+    public static function dailyJntQuery(string $from, string $to): \Illuminate\Database\Query\Builder
+    {
+        $jntCodClean = "CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
+        $co = \App\Support\Company::current();
+        $parcels = \App\Services\Jnt\JntRows::scope(DB::table('from_jnts as fj'), 'fj', $co);
+
+        return \App\Support\Company::scope($parcels, 'psm.PAGE', $co)
+            ->join('page_sender_mappings as psm', function ($join) {
+                $join->on(
+                    DB::raw("LOWER(TRIM(COALESCE(fj.sender,'')))"),
+                    '=',
+                    DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))")
+                );
+            })
+            ->whereRaw("DATE(fj.submission_time) BETWEEN ? AND ?", [$from, $to])
+            ->whereRaw("TRIM(COALESCE(fj.sender,'')) != ''")
+            ->whereRaw("TRIM(COALESCE(fj.item_name,'')) != ''")
+            ->whereNotNull('fj.status')
+            ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
+            ->selectRaw("
+                        LOWER(TRIM(COALESCE(psm.`PAGE`,''))) AS page_key,
+                        LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(fj.item_name,'')),' ',''),'-',''),'_','')) AS item_key,
+                        ROUND($jntCodClean) AS cod_val,
+                        COUNT(*) AS total,
+                        SUM(CASE WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1 ELSE 0 END) AS rts_cnt
+                    ")
+            ->groupByRaw("LOWER(TRIM(COALESCE(psm.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(fj.item_name,'')),' ',''),'-',''),'_','')), ROUND($jntCodClean)");
+    }
+
     public function dailyData(Request $request)
     {
         $this->checkCEOAccess();
@@ -5407,29 +5441,7 @@ class OwnerPrivateController extends Controller
         $jntStatsMap = \Illuminate\Support\Facades\Cache::remember($jntCacheKey, 3600, function () use ($jntFrom, $jntTo) {
             $map = [];
             try {
-                $jntCodClean = "CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
-                $jntRows = DB::table('from_jnts as fj')
-                    ->join('page_sender_mappings as psm', function ($join) {
-                        $join->on(
-                            DB::raw("LOWER(TRIM(COALESCE(fj.sender,'')))"),
-                            '=',
-                            DB::raw("LOWER(TRIM(COALESCE(psm.`SENDER_NAME`,'')))")
-                        );
-                    })
-                    ->whereRaw("DATE(fj.submission_time) BETWEEN ? AND ?", [$jntFrom, $jntTo])
-                    ->whereRaw("TRIM(COALESCE(fj.sender,'')) != ''")
-                    ->whereRaw("TRIM(COALESCE(fj.item_name,'')) != ''")
-                    ->whereNotNull('fj.status')
-                    ->whereRaw("TRIM(COALESCE(psm.`PAGE`,'')) != ''")
-                    ->selectRaw("
-                        LOWER(TRIM(COALESCE(psm.`PAGE`,''))) AS page_key,
-                        LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(fj.item_name,'')),' ',''),'-',''),'_','')) AS item_key,
-                        ROUND($jntCodClean) AS cod_val,
-                        COUNT(*) AS total,
-                        SUM(CASE WHEN LOWER(fj.status) LIKE '%return%' OR LOWER(fj.status) LIKE '%rts%' THEN 1 ELSE 0 END) AS rts_cnt
-                    ")
-                    ->groupByRaw("LOWER(TRIM(COALESCE(psm.`PAGE`,''))), LOWER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(fj.item_name,'')),' ',''),'-',''),'_','')), ROUND($jntCodClean)")
-                    ->get();
+                $jntRows = self::dailyJntQuery($jntFrom, $jntTo)->get();
                 foreach ($jntRows as $r) {
                     $k = (string)$r->page_key . '||' . (string)$r->item_key . '||' . (int)round((float)$r->cod_val);
                     if (isset($map[$k])) {

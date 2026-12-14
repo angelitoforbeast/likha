@@ -70,10 +70,16 @@ class BotcakeCustomerSync
     ) {
     }
 
-    /** @return array<int, string> mga page na may page id at token */
+    /** @return array<int, string> mga page na may page id at token (spec 381 L16: the current company's) */
     public function pages(): array
     {
         return $this->settings->pagesWith('botcake', ['page_id', 'token']);
+    }
+
+    /** @return array<int, string> every company's pages with a page id and token: the hourly sync, which runs each page as its company */
+    public function allCompaniesPages(): array
+    {
+        return $this->settings->allCompaniesPagesWith('botcake', ['page_id', 'token']);
     }
 
     /** Ang lock ng isang page (ayon sa pageKey, kaya iisa ang "Page Uno" at " page uno "). */

@@ -428,7 +428,8 @@ PRC;
     {
         try {
             if (Schema::hasTable('prompt_generator_prompt_versions')) {
-                return PromptGeneratorPromptVersion::where('prompt_key', $key)->orderByDesc('id')->limit(40)
+                // Spec 381 L25: the versions saved by the viewer's company's users. One company: no clause.
+                return \App\Support\UserCompanies::scope(PromptGeneratorPromptVersion::where('prompt_key', $key), 'user_id')->orderByDesc('id')->limit(40)
                     ->get(['id', 'content', 'created_at'])
                     ->map(fn ($r) => [
                         'id'      => $r->id,
@@ -510,7 +511,7 @@ PRC;
         if (! array_key_exists($d['key'], $this->promptCatalog())) {
             return response()->json(['ok' => false, 'message' => 'Invalid prompt key.'], 200);
         }
-        $v = PromptGeneratorPromptVersion::where('prompt_key', $d['key'])->where('id', $d['version_id'])->first();
+        $v = \App\Support\UserCompanies::scope(PromptGeneratorPromptVersion::where('prompt_key', $d['key']), 'user_id')->where('id', $d['version_id'])->first();
         if (! $v) return response()->json(['ok' => false, 'message' => 'Version not found.'], 200);
         PromptGeneratorSetting::updateOrCreate(['key' => 'PROMPT_' . $d['key']], ['value' => $v->content]);
         PromptGeneratorPromptVersion::create(['prompt_key' => $d['key'], 'content' => $v->content, 'user_id' => Auth::id(), 'created_at' => now()]);
@@ -763,7 +764,8 @@ PRC;
     {
         $this->checkAccess();
         return view('prompt_generator.history', [
-            'rows' => PromptGeneration::orderByDesc('id')->limit(300)->get(),
+            // Spec 381 L25: the generations of the viewer's company's users. One company: no clause.
+            'rows' => \App\Support\UserCompanies::scope(PromptGeneration::query(), 'user_id')->orderByDesc('id')->limit(300)->get(),
         ]);
     }
 
@@ -771,7 +773,7 @@ PRC;
     public function historyDetail(int $id)
     {
         $this->checkAccess();
-        return view('prompt_generator.detail', ['row' => PromptGeneration::findOrFail($id)]);
+        return view('prompt_generator.detail', ['row' => \App\Support\UserCompanies::scope(PromptGeneration::query(), 'user_id')->findOrFail($id)]);
     }
 
     /** Instruction para sa vision extraction (JSON only). */

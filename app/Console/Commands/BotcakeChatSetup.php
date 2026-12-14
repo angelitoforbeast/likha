@@ -41,7 +41,7 @@ class BotcakeChatSetup extends Command
         }
 
         $targets = [];
-        foreach ($settings->pagesWith('botcake', ['page_id', 'token']) as $name) {
+        foreach ($settings->allCompaniesPagesWith('botcake', ['page_id', 'token']) as $name) {
             $pageId = trim((string) $settings->get($name, 'botcake', 'page_id'));
             if ($all || $settings->pageKey($name) === $settings->pageKey($page) || $pageId === $page) $targets[$name] = $pageId;
         }

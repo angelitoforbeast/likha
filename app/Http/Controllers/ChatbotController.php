@@ -89,7 +89,7 @@ class ChatbotController extends Controller
         $this->checkAccess();
         $listed = array_map(fn ($p) => $this->settings->pageKey($p), $this->pages());
         // Para sa "+ Page": ang mga page sa page settings na wala pa sa listahan.
-        $others = PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->whereNotIn('page_name', \App\Support\Company::allPages())->distinct()->orderBy('page_name')->pluck('page_name')
+        $others = Company::scope(PageSetting::where('active', true)->whereNotIn('provider', [\App\Services\AnalystRts::PROVIDER, \App\Services\Chatbot\AdGroups::PROVIDER])->whereNotIn('page_name', \App\Support\Company::allPages()), 'page_name')->distinct()->orderBy('page_name')->pluck('page_name')
             ->unique(fn ($p) => $this->settings->pageKey($p))->reject(fn ($p) => in_array($this->settings->pageKey($p), $listed, true))
             ->filter(fn ($p) => Company::ofPage((string) $p) === Company::current())->values(); // spec 368b: the company's pages only
 

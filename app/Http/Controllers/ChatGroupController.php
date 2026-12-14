@@ -61,7 +61,7 @@ class ChatGroupController extends Controller
     public function addMembers(Request $request, int $conversation): JsonResponse
     {
         [$c, $me] = $this->manageable($request, $conversation);
-        $ids = $this->activeOthers($request->validate($this->groupRules())['user_ids'], $me);
+        $ids = $this->activeOthers($request->validate($this->groupRules())['user_ids'], $me, $c);
         if (! ChatAccess::fitsCompany($c, $me, $ids)) { // spec 368f item 4: the conversation's company (the owner: anyone)
             throw ValidationException::withMessages(['user_ids' => "Pick people from this conversation's company only."]);
         }
@@ -175,13 +175,20 @@ class ChatGroupController extends Controller
         return [$c, $me, $member];
     }
 
-    /** Ang mga aktibong empleyado sa listahan (hindi kasama ang sarili); 422 kapag may hindi aktibo o wala. @return int[] */
-    private function activeOthers(array $ids, User $me): array
+    /**
+     * Ang mga aktibong empleyado sa listahan (hindi kasama ang sarili); 422 kapag may hindi aktibo o wala. @return int[]
+     * Spec 381 L39 (review): with $c, a person already in the group (another company's, from before 381) is skipped, not
+     * refused; only a new person of another company is.
+     */
+    private function activeOthers(array $ids, User $me, ?ChatConversation $c = null): array
     {
         $ids = array_values(array_diff(array_unique(array_map('intval', $ids)), [$me->id]));
-        $active = ChatPeople::activeIds($ids, $me); // spec 368d (D12): the viewer's company's people (the owner: all)
+        $active = ChatPeople::activeIds($ids, $me); // spec 381 L39: the viewer's company's people only
         if (! $ids || count($active) !== count($ids)) {
-            throw ValidationException::withMessages(['user_ids' => 'Pick active employees only.']);
+            $members = $c && $ids ? ChatMember::where('conversation_id', $c->id)->whereNull('left_at')->pluck('user_id')->map(fn ($v) => (int) $v)->all() : [];
+            if (! $ids || array_diff($ids, $active, $members) !== []) {
+                throw ValidationException::withMessages(['user_ids' => 'Pick active employees only.']);
+            }
         }
 
         return $active;

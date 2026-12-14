@@ -27,15 +27,16 @@ class ChatCeoAdminCompanyTest extends ChatCompanyTestCase
         $ceoI2 = $this->person('incepxion', 'CEO', 'Other Boss Two');
         $staffL = $this->person('likha', 'Data Encoder', 'Lara');
 
-        // Created with them in it.
-        $id = (int) $this->actingAs($owner)->postJson('/chat/groups', ['title' => 'Bosses', 'user_ids' => [$ceoI->id, $ceoL2->id, $staffL->id]])
+        // Spec 381 L39: the owner can no longer pick another company's people (on create or on add): refused.
+        $this->actingAs($owner)->postJson('/chat/groups', ['title' => 'Bosses', 'user_ids' => [$ceoI->id, $ceoL2->id, $staffL->id]])->assertStatus(422);
+        $id = (int) $this->actingAs($owner)->postJson('/chat/groups', ['title' => 'Bosses', 'user_ids' => [$ceoL2->id, $staffL->id]])
             ->assertOk()->json('id');
-        $this->assertSame(ChatMember::MEMBER, $this->roleOf($id, $ceoI->id));
         $this->assertSame(ChatMember::ADMIN, $this->roleOf($id, $ceoL2->id), "a CEO of the conversation's company is still its admin");
+        $this->actingAs($owner)->postJson("/chat/$id/members", ['user_ids' => [$ceoI2->id]])->assertStatus(422);
+        $this->assertNull($this->roleOf($id, $ceoI2->id));
 
-        // Added later.
-        $this->actingAs($owner)->postJson("/chat/$id/members", ['user_ids' => [$ceoI2->id]])->assertOk();
-        $this->assertSame(ChatMember::MEMBER, $this->roleOf($id, $ceoI2->id));
+        // A group made before 381 L39 can still hold another company's CEO: a plain member.
+        ChatMember::create(['conversation_id' => $id, 'user_id' => $ceoI->id, 'role' => ChatMember::MEMBER, 'joined_at' => now()]);
 
         // A plain member: no rename, no removing people.
         $this->actingAs($ceoI)->patchJson("/chat/$id", ['title' => 'Renamed'])->assertForbidden();
@@ -43,9 +44,9 @@ class ChatCeoAdminCompanyTest extends ChatCompanyTestCase
         $this->assertSame(ChatMember::MEMBER, $this->roleOf($id, $staffL->id));
         $this->assertNull(ChatMember::where('conversation_id', $id)->where('user_id', $staffL->id)->value('left_at'));
 
-        // Removed and added again: still a plain member.
+        // Removed, then added again: refused (spec 381 L39); the row stays a plain member's.
         $this->actingAs($owner)->deleteJson("/chat/$id/members/{$ceoI->id}")->assertOk();
-        $this->actingAs($owner)->postJson("/chat/$id/members", ['user_ids' => [$ceoI->id]])->assertOk();
+        $this->actingAs($owner)->postJson("/chat/$id/members", ['user_ids' => [$ceoI->id]])->assertStatus(422);
         $this->assertSame(ChatMember::MEMBER, $this->roleOf($id, $ceoI->id));
 
         // In their own company's group a CEO is an admin, as in spec 296.

@@ -24,6 +24,8 @@ class FacebookName
 {
     public const PROVIDER = 'facebook';
     public const UNKNOWN = 'unknown';
+    /** Spec 381 L37: how a same-ID page of another company is named. */
+    public const ANOTHER_COMPANY = "another company's page";
     public const META_ADS = 'meta-ads';
     /** Ang Graph lookup ay sa Test at sa gabi-gabing run: maikli, at walang ulit sa rate limit (isang tawag bawat connection). */
     private const GRAPH_TIMEOUT = 10;
@@ -125,16 +127,19 @@ class FacebookName
      */
     public function overview(): array
     {
+        // Spec 381 L37: the company's pages only; another company's page with the same ID is "another company's page".
         $ids = [];
-        foreach (PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->whereNotIn('page_name', \App\Support\Company::allPages())
-            ->orderBy('id')->get(['page_name', 'value']) as $s) {
+        foreach (\App\Support\Company::scope(PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)
+            ->whereNotIn('page_name', \App\Support\Company::allPages()), 'page_name')->orderBy('id')->get(['page_name', 'value']) as $s) {
             $id = trim((string) $s->value);
             if ($id !== '') $ids[$this->settings->pageKey($s->page_name)] = ['page' => (string) $s->page_name, 'id' => $id];
         }
         if (!$ids) return [];
+        $foreign = $this->allCompaniesPagesWithIds(array_keys($ids), array_unique(array_column($ids, 'id')));
 
         $rows = [];
-        foreach (PageSetting::where('provider', self::PROVIDER)->whereIn('key', ['name', 'name_checked'])->where('active', true)->orderBy('id')->get(['page_name', 'key', 'value']) as $s) {
+        foreach (\App\Support\Company::scope(PageSetting::where('provider', self::PROVIDER)->whereIn('key', ['name', 'name_checked'])->where('active', true), 'page_name')
+            ->orderBy('id')->get(['page_name', 'key', 'value']) as $s) {
             $rows[$this->settings->pageKey($s->page_name)][$s->key] = (string) $s->value;
         }
         // Ang pangalan bawat page ID: ang nabasa ng isang row (ng anumang row na may ID na iyon), ang huling nabasa nang maayos muna.
@@ -154,6 +159,7 @@ class FacebookName
             $fb = $named[$p['id']] ?? null;
             $others = array_values(array_diff_key($byId[$p['id']], [$key => true]));
             sort($others, SORT_NATURAL | SORT_FLAG_CASE);
+            if (isset($foreign[$p['id']])) $others[] = self::ANOTHER_COMPANY;
             $match = null;
             if ($fb !== null) {
                 foreach ($byId[$p['id']] as $k => $name) if ($k === $this->settings->pageKey($fb['name'])) $match = $name;
@@ -162,6 +168,23 @@ class FacebookName
                 // Trim, case-insensitive at pinagsamang espasyo lang (PageSettings::pageKey): walang ibang paghula.
                 'differs' => $fb !== null && $this->settings->pageKey($fb['name']) !== $key,
                 'same_id' => $others, 'match' => $match];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Spec 381 L37, global by design: the server-wide duplicate check (one page ID, one page). Which of $ids is also kept by a
+     * page outside $ownKeys (another company's page). Returns only the IDs; that page's name never leaves this method.
+     * @return array<string, true>
+     */
+    private function allCompaniesPagesWithIds(array $ownKeys, array $ids): array
+    {
+        $own = array_flip($ownKeys);
+        $out = [];
+        foreach (PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)->whereIn('value', $ids)
+            ->whereNotIn('page_name', \App\Support\Company::allPages())->get(['page_name', 'value']) as $s) {
+            if (!isset($own[$this->settings->pageKey($s->page_name)])) $out[trim((string) $s->value)] = true;
         }
 
         return $out;

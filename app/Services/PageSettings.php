@@ -751,15 +751,35 @@ class PageSettings
         }
     }
     /**
-     * Mga page na may active na lahat ng key na ito (pangalan gaya ng naitala).
+     * Mga page na may active na lahat ng key na ito (pangalan gaya ng naitala). Spec 381 L16: the pages of $co (default:
+     * the current company); with one company, every page as before.
      * @return array<int, string>
      */
-    public function pagesWith(string $provider, array $keys): array
+    public function pagesWith(string $provider, array $keys, ?string $co = null): array
     {
         $keys = array_values(array_unique($keys));
-        $rows = PageSetting::where('provider', $provider)->whereIn('key', $keys)->where('active', true)->whereNotIn('page_name', \App\Support\Company::allPages())
-            ->orderBy('id')->get(['page_name', 'key']);
 
+        return $this->withAll(\App\Support\Company::scope(PageSetting::where('provider', $provider)->whereIn('key', $keys)->where('active', true)
+            ->whereNotIn('page_name', \App\Support\Company::allPages()), 'page_name', $co)->orderBy('id')->get(['page_name', 'key']), $keys);
+    }
+
+    /**
+     * Global by design (spec 381 L16): pagesWith() over every company, for the server-wide commands and jobs that work
+     * each page as its own company (Botcake checks, the content check, the daily promo run, the hourly customer sync).
+     * Never shown as one company's list.
+     * @return array<int, string>
+     */
+    public function allCompaniesPagesWith(string $provider, array $keys): array
+    {
+        $keys = array_values(array_unique($keys));
+
+        return $this->withAll(PageSetting::where('provider', $provider)->whereIn('key', $keys)->where('active', true)
+            ->whereNotIn('page_name', \App\Support\Company::allPages())->orderBy('id')->get(['page_name', 'key']), $keys);
+    }
+
+    /** @return array<int, string> the names of the pages that have every key of $keys among $rows */
+    private function withAll(\Illuminate\Support\Collection $rows, array $keys): array
+    {
         return $rows->groupBy(fn ($r) => $this->pageKey($r->page_name))
             ->filter(fn ($g) => $g->pluck('key')->unique()->count() === count($keys))
             ->map(fn ($g) => $g->first()->page_name)

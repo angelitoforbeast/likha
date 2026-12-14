@@ -128,6 +128,8 @@ class ChatblastCampaignController extends Controller
         $page = $request->input('page');
         $pages = $this->settings->pagesWith('botcake', Chatblast::REQUIRED);
         $match = is_string($page) ? collect($pages)->first(fn ($p) => $this->settings->pageKey($p) === $this->settings->pageKey($page)) : null;
+        // Spec 381 L16: the list is the viewer's pages; another company's page stays "not found" (spec 368b).
+        if ($match === null && is_string($page) && Company::ofPage($page) !== null) Company::ensurePage($page);
         if ($match === null) return response()->json(['error' => 'This page has no chatblast settings.'], 422);
         Company::ensurePage($match); // spec 368b
         @set_time_limit(55); // tatlong tawag sa Botcake, tig-10 s

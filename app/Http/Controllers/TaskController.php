@@ -45,7 +45,7 @@ class TaskController extends Controller
 
     public function showCreateForm()
 {
-    $roles = DB::table('employee_profiles')
+    $roles = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id') // spec 381 L23: own company's roles
         ->whereNotNull('role')
         ->distinct()
         ->pluck('role');
@@ -53,8 +53,8 @@ class TaskController extends Controller
     $usersByRole = DB::table('employee_profiles')
         ->whereNotNull('role')
         ->join('users', 'employee_profiles.user_id', '=', 'users.id')
-        // Spec 368d (D12): the viewer's company's staff; the owner sees every company's. One company: no clause.
-        ->tap(fn ($q) => \App\Support\UserCompanies::forViewer($q, 'users.id', auth()->user()))
+        // Spec 381 L23: the viewer's company's staff (the default company's CEO too). One company: no clause.
+        ->tap(fn ($q) => \App\Support\UserCompanies::scope($q, 'users.id'))
         ->select('employee_profiles.role', 'employee_profiles.name', 'users.id')
         ->get()
         ->groupBy('role');
@@ -74,8 +74,8 @@ class TaskController extends Controller
         'target_users' => 'required|array|min:1',
     ]);
 
-    // Spec 368d (D12): a person of another company is skipped, as on the picker (the owner may pick anyone).
-    foreach (\App\Support\UserCompanies::idsForViewer((array) $request->target_users, auth()->user()) as $userId) {
+    // Spec 381 L39: a person of another company is refused (the default company's CEO too).
+    foreach (\App\Support\UserCompanies::ownIdsOrRefuse((array) $request->target_users, auth()->user(), 'target_users') as $userId) {
         $employee = DB::table('employee_profiles')->where('user_id', $userId)->first();
         if (!$employee) continue;
 

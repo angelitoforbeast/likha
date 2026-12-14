@@ -109,7 +109,8 @@ class NightAstraRun
         if (\App\Services\Imports\MacroImportStarter::ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->exists()) {
             return ['ok' => false, 'reason' => 'an import was still running (macro)'];
         }
-        if (LikhaImportRun::where('status', 'running')->exists()) {
+        // Spec 381 L19: this company's Likha import only (a run is the company of its sheets' settings).
+        if (\App\Services\Imports\LikhaImportStarter::ownRuns(LikhaImportRun::where('status', 'running'))->exists()) {
             return ['ok' => false, 'reason' => 'an import was still running (Likha)'];
         }
 

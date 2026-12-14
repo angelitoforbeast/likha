@@ -219,7 +219,7 @@ class ChatblastSetupCheck
     public function banner(): ?array
     {
         try {
-            $list = Cache::remember('chatblast:setup-banner', self::BANNER_SECONDS, fn () => $this->problems());
+            $list = Cache::remember(self::bannerKey(), self::BANNER_SECONDS, fn () => $this->problems());
         } catch (Throwable $e) {
             report($e);
             return null;
@@ -236,15 +236,22 @@ class ChatblastSetupCheck
      */
     public function pages(): array
     {
-        return Cache::remember('chatblast:setup-banner', self::BANNER_SECONDS, fn () => $this->problems());
+        return Cache::remember(self::bannerKey(), self::BANNER_SECONDS, fn () => $this->problems());
+    }
+
+    /** Spec 381 L10: the banner's cache, one per company (the server's own company keeps today's key). */
+    private static function bannerKey(): string
+    {
+        return 'chatblast:setup-banner' . \App\Support\Company::cacheSuffix();
     }
 
     /** @return array<int, array{page: string, reason: string, setup: bool}> ayon sa pangalan ng page */
     private function problems(): array
     {
         $pages = [];
-        PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', [self::CHECK_KEY, self::DELIVERY_KEY, 'flow.shipping'])
-            ->whereNotIn('page_name', \App\Support\Company::allPages())->orderBy('id')->get(['page_name', 'key', 'value'])
+        // Spec 381 L10: the current company's pages only (PageRows::settings; one company: every page, as before).
+        \App\Support\PageRows::settings(PageSetting::where('active', true)->where('provider', 'botcake')->whereIn('key', [self::CHECK_KEY, self::DELIVERY_KEY, 'flow.shipping'])
+            ->whereNotIn('page_name', \App\Support\Company::allPages()))
             ->each(function ($s) use (&$pages) {
                 $pk = $this->settings->pageKey($s->page_name);
                 $pages[$pk]['name'] ??= $s->page_name;

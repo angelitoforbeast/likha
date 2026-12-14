@@ -17,6 +17,15 @@ use Illuminate\Support\Facades\Schema;
  */
 class OwnerPrivateSnapshotsController extends Controller
 {
+    /**
+     * Spec 381 L33: the viewer's company's snapshots. The table has no company column: a snapshot is the company of the
+     * user who saved it (ViewerRows; one company: every row, no clause).
+     */
+    private static function ownSnapshots(): \Illuminate\Database\Query\Builder
+    {
+        return \App\Support\ViewerRows::scope(DB::table('owner_private_snapshots'), ['user_id'], Auth::user());
+    }
+
     /** CEO-only gate. */
     private function checkAccess(): void
     {
@@ -89,7 +98,7 @@ class OwnerPrivateSnapshotsController extends Controller
             $cols[] = 'partial_date';
         }
 
-        $snapshots = DB::table('owner_private_snapshots')
+        $snapshots = self::ownSnapshots()
             ->select($cols)
             ->orderByDesc('snapshot_at')
             ->paginate(50);
@@ -104,7 +113,7 @@ class OwnerPrivateSnapshotsController extends Controller
     {
         $this->checkAccess();
 
-        $snapshot = DB::table('owner_private_snapshots')->where('id', $id)->first();
+        $snapshot = self::ownSnapshots()->where('id', $id)->first();
         if (!$snapshot) abort(404, 'Snapshot not found');
 
         $payload = json_decode($snapshot->payload ?? '{}', true) ?: [];
@@ -120,7 +129,7 @@ class OwnerPrivateSnapshotsController extends Controller
     {
         $this->checkAccess();
 
-        $deleted = DB::table('owner_private_snapshots')->where('id', $id)->delete();
+        $deleted = self::ownSnapshots()->where('id', $id)->delete();
 
         return response()->json([
             'ok'      => true,

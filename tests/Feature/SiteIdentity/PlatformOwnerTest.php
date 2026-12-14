@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\Hash;
 /**
  * Spec 379 review, item 1: reaching another company's people is for the single platform owner only (the account named
  * by the app_settings row platform.owner_user_id, a CEO of the server's company). Every other CEO, Admin and
- * Marketing - OIC is bound to their own company on /owner/users, /accounts and /assign-roles, as on the API.
+ * Marketing - OIC is bound to their own company on /owner/users and /accounts, as on the API. /assign-roles is bound to
+ * the viewer's company for everyone, the platform owner included (spec 381).
  */
 class PlatformOwnerTest extends SiteIdentityTestCase
 {
@@ -81,7 +82,10 @@ class PlatformOwnerTest extends SiteIdentityTestCase
         Company::flush();
         $this->assertSame('likha', Company::ofUser($id));
 
-        $this->actingAs($owner)->postJson('/assign-roles/' . $staffL->id, ['user_id' => $staffL->id, 'role_name' => 'Marketing'])->assertOk();
+        // /assign-roles is not an owner screen (spec 381): the platform owner too changes roles in its own company only.
+        $this->actingAs($owner)->postJson('/assign-roles/' . $staffL->id, ['user_id' => $staffL->id, 'role_name' => 'Marketing'])->assertNotFound();
+        $staffI = $this->person('incepxion', 'Marketing');
+        $this->actingAs($owner)->postJson('/assign-roles/' . $staffI->id, ['user_id' => $staffI->id, 'role_name' => 'Marketing'])->assertOk();
     }
 
     public function test_item1_with_no_platform_owner_row_no_one_reaches_another_company(): void

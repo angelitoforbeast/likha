@@ -25,7 +25,7 @@ class BotcakeImageFlowCheck extends Command
 
             return self::FAILURE;
         }
-        $pages = $page !== '' ? [$page] : $settings->pagesWith('botcake', ['page_id', 'token']);
+        $pages = $page !== '' ? [$page] : $settings->allCompaniesPagesWith('botcake', ['page_id', 'token']);
         $rows = [];
         $counts = ['ok' => 0, 'not ok' => 0, 'failed' => 0];
         // Spec 368d B2: each page is checked as its company; a page with no company (D9) or of an inactive company (D6) is

@@ -22,8 +22,9 @@ class ButtonPages
     {
         $flows = self::reaching($flowId);
         $pages = [];
-        $rows = PageSetting::where('active', true)->where(fn ($q) => $q->where(fn ($q) => $q->where('provider', ChatbotFields::PROVIDER)->where('key', 'flow_id'))
-            ->orWhere(fn ($q) => $q->where('provider', AdGroups::PROVIDER)->where('key', 'like', 'g%.flow_id')))->get(['page_name', 'provider', 'key', 'value', 'is_secret']);
+        // Spec 381 L8: the flow is shared; only the viewer's pages are named.
+        $rows = \App\Support\Company::scope(PageSetting::where('active', true)->where(fn ($q) => $q->where(fn ($q) => $q->where('provider', ChatbotFields::PROVIDER)->where('key', 'flow_id'))
+            ->orWhere(fn ($q) => $q->where('provider', AdGroups::PROVIDER)->where('key', 'like', 'g%.flow_id'))), 'page_name')->get(['page_name', 'provider', 'key', 'value', 'is_secret']);
         foreach ($rows as $s) {
             if ($s->provider === AdGroups::PROVIDER && !preg_match('/^g\d+\.flow_id$/', (string) $s->key)) continue;
             if (isset($flows[(int) trim((string) $s->plainValue())])) $pages[(string) $s->page_name] = true;

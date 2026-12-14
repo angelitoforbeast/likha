@@ -4,6 +4,7 @@ namespace App\Services\OwnerPrivate;
 
 use App\Services\DailyPrimaryItemService;
 use App\Services\ItemAliasResolver;
+use App\Services\Jnt\JntRows;
 use App\Services\OrderEncode\OrderPages;
 use App\Services\RtsProjection;
 use App\Support\Company;
@@ -494,7 +495,9 @@ class SummaryDays
         $sender = Schema::hasColumn('from_jnts', 'sender_norm') ? 'fj.sender_norm' : "LOWER(TRIM(COALESCE(fj.sender,'')))";
         $jntCodClean = "CAST(REPLACE(REPLACE(REPLACE(COALESCE(fj.cod,''), '₱',''), ',', ''), ' ', '') AS DECIMAL(18,2))";
 
-        $parcels = DB::table('from_jnts as fj')
+        // Spec 381 L4: the view's company's parcels only (host_scope, a residual filter on the submission_time range); one
+        // company on the server: no clause.
+        $parcels = JntRows::scope(DB::table('from_jnts as fj'), 'fj', $view)
             ->where('fj.submission_time', '>=', $from)
             ->where('fj.submission_time', '<', date('Y-m-d', strtotime($to . ' +1 day')))
             ->whereRaw("TRIM(COALESCE(fj.sender,'')) != ''")
@@ -695,12 +698,16 @@ class SummaryDays
         return $out;
     }
 
-    /** A fingerprint of page_sender_mappings (small): a changed mapping changes what every J&T day counts. */
+    /**
+     * A fingerprint of page_sender_mappings (small): a changed mapping changes what every J&T day counts. Spec 381 L35:
+     * the mappings of the view's pages only, the ones jntQuery joins (another company's mapping is neither read nor
+     * renews these days). One company: every mapping, no clause.
+     */
     private function mappingsPrint(): string
     {
         if (isset($this->memo['psm'])) return $this->memo['psm'];
         try {
-            $rows = DB::table('page_sender_mappings')->orderBy('id')->get(['id', 'PAGE', 'SENDER_NAME'])
+            $rows = Company::scope(DB::table('page_sender_mappings'), 'PAGE', $this->view())->orderBy('id')->get(['id', 'PAGE', 'SENDER_NAME'])
                 ->map(fn ($r) => $r->id . "\x1f" . $r->PAGE . "\x1f" . $r->SENDER_NAME)->all();
             $print = substr(md5(implode("\x1e", $rows)), 0, 12);
         } catch (\Throwable $e) {

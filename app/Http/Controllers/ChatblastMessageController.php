@@ -131,9 +131,9 @@ class ChatblastMessageController extends Controller
 
         return DB::transaction(function () use ($id) {
             $m = ChatblastMessage::whereKey($id)->lockForUpdate()->firstOrFail();
-            $users = $this->chatblast->usersOf([$m->id]);
+            $users = $this->chatblast->allCompaniesUsersOf([$m->id]);
             if ($users->isNotEmpty()) {
-                return response()->json(['error' => 'Still used by ' . $users->pluck('name')->implode(', ') . '; change that step first.'], 422);
+                return response()->json(['error' => 'Still used by ' . Chatblast::usedBy($users) . '; change that step first.'], 422);
             }
             $m->delete();
 

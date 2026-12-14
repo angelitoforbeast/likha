@@ -106,11 +106,28 @@ class ForbeastSendHealth
         return ['at' => is_string($d['at'] ?? null) ? $d['at'] : null, 'overall' => $overall, 'pages' => $pages, 'thresholds' => $t];
     }
 
-    /** Ang mga page na nasa Forbeast ngayon: Facebook page ID => pangalan sa Likha, ayon sa pagkakasunod ng setting. */
+    /**
+     * Ang mga page na nasa Forbeast ngayon: Facebook page ID => pangalan sa Likha, ayon sa pagkakasunod ng setting.
+     * Spec 381 L7: the viewer's company's pages only (the panel of Bot Health).
+     */
     public function forbeastPages(): array
     {
+        return $this->onForbeast(\App\Support\Company::scope(PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'provider')->where('active', true), 'page_name')->orderBy('id')->get());
+    }
+
+    /**
+     * Global by design (spec 381 L7): every company's Forbeast pages, for the alarm and pending checks (one Forbeast
+     * service for the server); never shown.
+     */
+    public function allCompaniesForbeastPages(): array
+    {
+        return $this->onForbeast(PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'provider')->where('active', true)->orderBy('id')->get());
+    }
+
+    /** @return array<string, string> page id => name of the rows whose page is on Forbeast */
+    private function onForbeast(\Illuminate\Support\Collection $rows): array
+    {
         $out = [];
-        $rows = PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'provider')->where('active', true)->orderBy('id')->get();
         foreach ($rows as $s) {
             // Ang sa Forbeast lang (ang health na ito ay ng Forbeast): ang page na nasa incepxionbot ay hindi.
             if ($s->plainValue() !== ChatbotProvider::GATEWAY || Gateways::active((string) $s->page_name) !== Gateways::FORBEAST) continue;
@@ -125,7 +142,7 @@ class ForbeastSendHealth
 
     private function alarmCheck(array $snap): void
     {
-        $pages = $this->forbeastPages();
+        $pages = $this->allCompaniesForbeastPages();
         if ($pages === []) {
             // Walang page sa Forbeast: walang alarm na dapat manatili sa screen.
             Cache::forget(self::STATE);
@@ -179,7 +196,7 @@ class ForbeastSendHealth
      */
     public function pendingCheck(): void
     {
-        $pages = $this->forbeastPages();
+        $pages = $this->allCompaniesForbeastPages();
         if ($pages === []) return; // alarmCheck ang nagbubura ng estado
         $rst = app(RealSendTime::class);
         $state = (array) Cache::get(self::STATE, []) + ['active' => false, 'high' => 0, 'page_high' => [], 'low' => 0, 'last' => 0];

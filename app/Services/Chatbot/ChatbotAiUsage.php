@@ -20,6 +20,8 @@ class ChatbotAiUsage
 {
     public const PENDING = 'pending';
     public const NO_GATEWAY = 'no_gateway';
+    /** Spec 381 L38: the cache key of the check that the usage page index (chatbot_ai_usage_page_idx) is built. */
+    public const INDEX_CACHE = 'chatbot-ai-usage-page-index';
 
     /**
      * Ang gateway na tatanggap ng usage ng page (chatbot.gateway, o ang default), kapag may URL at site key ito; o null.
@@ -193,7 +195,11 @@ class ChatbotAiUsage
     public static function panel(): array
     {
         if (!self::ready()) return [];
-        $counts = DB::table(ChatbotAiQueue::TABLE)->whereNotNull('usage_status')->groupBy('usage_gateway', 'usage_status')
+        // Spec 381 L38: the company's own usage (its page ids), read through the (usage_status, usage_gateway, page_id) index
+        // (database/migrations/later/…381000…). Until that index is built, today's count of every company: without it the
+        // page id filter would read every row of the table. One company: no clause and no index check.
+        $q = DB::table(ChatbotAiQueue::TABLE)->whereNotNull('usage_status');
+        $counts = (!\App\Support\Company::single() && self::usageIndexReady() ? self::companyRequests($q) : $q)->groupBy('usage_gateway', 'usage_status')
             ->selectRaw('usage_gateway, usage_status, COUNT(*) AS n')->get();
         $out = [];
         foreach (Gateways::ALL as $g) {
@@ -206,5 +212,43 @@ class ChatbotAiUsage
         if ($none > 0) $out[] = ['gateway' => null, 'label' => 'No gateway', 'counts' => ['no_gateway' => $none], 'paused' => null];
 
         return $out;
+    }
+
+    /**
+     * Spec 381 L38: the requests of the current company's pages. page_id is a BIGINT, never NULL or empty. The default
+     * company keeps every page id but the other companies' (an id no company row names is its own, as before the
+     * second company); another company keeps only its own page ids. One company: no clause.
+     */
+    private static function companyRequests($q)
+    {
+        $co = \App\Support\Company::current();
+        if (\App\Support\Company::isDefault($co)) {
+            $foreign = \App\Support\Company::foreignPageIds($co);
+
+            return $foreign === [] ? $q : $q->whereNotIn('page_id', $foreign);
+        }
+        $own = \App\Support\Company::pageIds($co);
+
+        return $own === [] ? $q->whereRaw('1 = 0') : $q->whereIn('page_id', $own);
+    }
+
+    /** Spec 381 L38: is the usage page index built? Checked once per 10 minutes; while it is not, one log line each time. */
+    public static function usageIndexReady(): bool
+    {
+        return Cache::remember(self::INDEX_CACHE, 600, function () {
+            $name = 'chatbot_ai_usage_page_idx';
+            try {
+                $ready = DB::getDriverName() === 'mysql'
+                    ? DB::select('SHOW INDEX FROM `' . ChatbotAiQueue::TABLE . '` WHERE Key_name = ?', [$name]) !== []
+                    : collect(Schema::getIndexes(ChatbotAiQueue::TABLE))->contains(fn ($i) => strtolower((string) $i['name']) === $name);
+            } catch (Throwable) {
+                $ready = false;
+            }
+            if (!$ready) {
+                \Illuminate\Support\Facades\Log::warning("chatbot AI usage: index {$name} is not built yet; the usage counts on /chatbot/ai-keys are every company's (spec 381 L38)");
+            }
+
+            return $ready;
+        });
     }
 }

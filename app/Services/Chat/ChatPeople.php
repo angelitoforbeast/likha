@@ -32,13 +32,13 @@ class ChatPeople
     }
 
     /**
-     * @param  int[]  $ids  @return int[] ang mga aktibo sa kanila. Spec 368d (D12): with $viewer, only the people the viewer
-     * may pick (their company's; the owner every company's). One company: no clause.
+     * @param  int[]  $ids  @return int[] ang mga aktibo sa kanila. Spec 381 L39: with $viewer, only the people of the viewer's
+     * company (the default company's CEO too). One company: no clause.
      */
     public static function activeIds(array $ids, ?User $viewer = null): array
     {
         $ids = array_values(array_unique(array_map('intval', $ids)));
-        if ($viewer !== null) $ids = UserCompanies::idsForViewer($ids, $viewer);
+        if ($viewer !== null) $ids = UserCompanies::ownIds($ids, $viewer); // spec 381 L39: no owner exception
 
         return $ids ? self::activeQuery()->whereIn('u.id', $ids)->distinct()->pluck('u.id')->map(fn ($id) => (int) $id)->all() : [];
     }
@@ -50,7 +50,8 @@ class ChatPeople
     public static function search(string $q, int $exceptUserId, int $limit = 30, ?User $viewer = null): array
     {
         $query = self::activeQuery()->where('u.id', '!=', $exceptUserId);
-        if ($viewer !== null) UserCompanies::forViewer($query, 'u.id', $viewer);
+        // Spec 381 L23: the viewer's company's people only (the default company's CEO too). One company: no clause.
+        if ($viewer !== null) UserCompanies::scope($query, 'u.id', \App\Support\Company::ofUser($viewer));
         $q = trim($q);
         if ($q !== '') {
             $like = '%' . addcslashes(mb_strtolower($q), '%_!') . '%';

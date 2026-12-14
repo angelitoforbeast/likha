@@ -146,7 +146,7 @@ class CommentCheck
         $own = $this->settings->pageKey($page);
         $co = Company::ofPage($page);
 
-        return array_values(array_filter($this->settings->pagesWith('botcake', ['page_id']),
+        return array_values(array_filter($this->settings->pagesWith('botcake', ['page_id'], $co),
             fn ($p) => ($k = $this->settings->pageKey($p)) !== $own && mb_strlen($k) >= 3 && !str_contains($own, $k) && $co !== null && Company::ofPage($p) === $co));
     }
 

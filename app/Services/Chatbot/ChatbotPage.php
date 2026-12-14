@@ -68,11 +68,31 @@ class ChatbotPage
         $this->settings->set($page, ChatbotFields::PROVIDER, 'flow_id', (string) $flow->id, false, $userId, true, $source);
     }
 
-    /** @return array<int, string> ang mga page na nakatali sa flow na ito (ayon sa id) */
-    public function pagesUsing(int $flowId): array
+    /**
+     * @return array<int, string> ang mga page na nakatali sa flow na ito (ayon sa id). Spec 381 L1: the flow is shared, so
+     * only the pages of $co (default: the current company); the other company's pages are never listed.
+     */
+    public function pagesUsing(int $flowId, ?string $co = null): array
     {
-        return \App\Models\PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'flow_id')->where('active', true)->get(['page_name', 'value', 'is_secret'])
-            ->filter(fn ($s) => (string) $s->plainValue() === (string) $flowId)->pluck('page_name')->unique()->sort()->values()->all();
+        return self::bound(\App\Support\Company::scope(\App\Models\PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'flow_id')->where('active', true), 'page_name', $co)
+            ->get(['page_name', 'value', 'is_secret']), $flowId);
+    }
+
+    /**
+     * Global by design (spec 381 L1): the pages of every company bound to this flow. Only for the rename (each page keeps
+     * the flow's name) and the delete check (a flow in use anywhere stays); never shown.
+     * @return array<int, string>
+     */
+    public function allCompaniesUsingFlow(int $flowId): array
+    {
+        return self::bound(\App\Models\PageSetting::where('provider', ChatbotFields::PROVIDER)->where('key', 'flow_id')->where('active', true)
+            ->get(['page_name', 'value', 'is_secret']), $flowId);
+    }
+
+    /** @return array<int, string> the page names of the flow_id rows that point at $flowId */
+    private static function bound(\Illuminate\Support\Collection $rows, int $flowId): array
+    {
+        return $rows->filter(fn ($s) => (string) $s->plainValue() === (string) $flowId)->pluck('page_name')->unique()->sort()->values()->all();
     }
 
     /** @var array<string, array<string, array{key: string, id: int}>> page key => pangalan (naka-norm) => botfield at row id */

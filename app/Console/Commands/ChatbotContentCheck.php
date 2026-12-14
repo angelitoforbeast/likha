@@ -29,7 +29,7 @@ class ChatbotContentCheck extends Command
         }
         if (!$this->option('json')) return self::SUCCESS;
 
-        $pages = $page !== null ? [$page] : $settings->pagesWith('botcake', ['page_id', 'token']);
+        $pages = $page !== null ? [$page] : $settings->allCompaniesPagesWith('botcake', ['page_id', 'token']);
         usort($pages, 'strcasecmp');
         $out = [];
         // Spec 368d B2: each page as its company; a page with no company or of an inactive company is left out.

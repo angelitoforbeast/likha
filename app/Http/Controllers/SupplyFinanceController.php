@@ -105,7 +105,7 @@ class SupplyFinanceController extends Controller
             ->selectRaw('supplier_id, COALESCE(SUM(total_cost),0) as t')
             ->pluck('t', 'supplier_id');
 
-        $paid = SupplyPayment::query()
+        $paid = $this->ownPayments(SupplyPayment::query())
             ->groupBy('supplier_id')
             ->selectRaw('supplier_id, COALESCE(SUM(amount),0) as t')
             ->pluck('t', 'supplier_id');
@@ -125,6 +125,15 @@ class SupplyFinanceController extends Controller
             ];
         }
         return $map;
+    }
+
+    /**
+     * Spec 381 L3: payments have no company of their own; they are the company's through their supplier (suppliers.host_scope).
+     * One company on the server: the query as it is.
+     */
+    private function ownPayments($query)
+    {
+        return $query->when(!Company::single(), fn ($q) => $q->whereIn('supplier_id', Company::table('suppliers')->select('id')));
     }
 
     /** [user_id => name] for the given ids. */
@@ -283,7 +292,7 @@ class SupplyFinanceController extends Controller
             ->when($filters['from'], fn ($q, $v) => $q->where('order_date', '>=', $v))
             ->when($before, fn ($q, $v) => $q->where('order_date', '<', $v))
             ->when($type === 'uncounted', fn ($q) => $q->where('status', 'delivered'));
-        $payments = DB::table('supply_payments')
+        $payments = $this->ownPayments(DB::table('supply_payments'))
             ->selectRaw("'payment' as kind, id, supplier_id, paid_date as tx_date, created_at")
             ->when(!$filters['deleted'], fn ($q) => $q->whereNull('deleted_at'))
             ->when($filters['supplier'], fn ($q, $v) => $q->where('supplier_id', $v))
@@ -306,7 +315,8 @@ class SupplyFinanceController extends Controller
         $orderModels = $orderIds->isEmpty() ? collect() : SupplyOrder::withTrashed()
             ->with(['supplier:id,name', 'items', 'reports'])->whereIn('id', $orderIds)->get()->keyBy('id');
         $paymentModels = $paymentIds->isEmpty() ? collect() : SupplyPayment::withTrashed()
-            ->with(['supplier:id,name', 'receipts'])->whereIn('id', $paymentIds)->get()->keyBy('id');
+            ->with(['supplier:id,name', 'receipts'])->whereIn('id', $paymentIds)
+            ->whereIn('supplier_id', \App\Support\Company::table('suppliers')->select('id'))->get()->keyBy('id'); // spec 381 L3: the company's suppliers' payments
 
         $page->setCollection($keys->map(function ($k) use ($orderModels, $paymentModels) {
             $model = $k->kind === 'order' ? $orderModels->get((int) $k->id) : $paymentModels->get((int) $k->id);
@@ -371,7 +381,7 @@ class SupplyFinanceController extends Controller
         // Spec 368b: payments have no company of their own; they are the company's through its suppliers.
         $paidThisMonth = (float) SupplyPayment::query()
             ->whereBetween('paid_date', [$monthStart, $monthEnd])
-            ->when(!Company::single(), fn ($q) => $q->whereIn('supplier_id', Supplier::query()->select('id')))
+            ->when(!Company::single(), fn ($q) => $q->whereIn('supplier_id', Company::table('suppliers')->select('id')))
             ->sum('amount');
 
         return view('finance.supply.index', $shell + $this->transactions($request, $shell['can']) + [
@@ -399,7 +409,7 @@ class SupplyFinanceController extends Controller
                 MAX(CASE WHEN status IN ('delivered','counted') THEN delivered_at END) as last_delivered_at,
                 MAX(CASE WHEN status IN ('delivered','counted') THEN order_date END) as last_delivered_order")
             ->get()->keyBy('supplier_id');
-        $paymentCounts = SupplyPayment::query()->groupBy('supplier_id')
+        $paymentCounts = $this->ownPayments(SupplyPayment::query())->groupBy('supplier_id')
             ->selectRaw('supplier_id, COUNT(*) as n')->pluck('n', 'supplier_id');
 
         $rows = $this->supplierRows($bal)->map(function ($r) use ($orderStats, $paymentCounts) {
@@ -530,7 +540,7 @@ class SupplyFinanceController extends Controller
             // Spec 368b: only the users of the signed-in user's company (a user belongs to one company).
             $mine = fn ($id) => Company::ofUser((int) $id) === Company::current();
             $grants = SupplyAccess::grants()->filter(fn ($l, $id) => $mine($id));
-            $profiles = DB::table('employee_profiles as e')->join('users as u', 'u.id', '=', 'e.user_id')
+            $profiles = \App\Support\UserCompanies::scope(DB::table('employee_profiles as e'), 'u.id')->join('users as u', 'u.id', '=', 'e.user_id')
                 ->orderBy('u.name')->get(['u.id', 'u.name', 'e.role'])->filter(fn ($p) => $mine($p->id))->values();
             $ceos = $profiles->filter(fn ($p) => preg_match('/^ceo$/iu', preg_replace('/\s+/u', ' ', trim((string) $p->role))));
             $ceoIds = $ceos->pluck('id')->map(fn ($v) => (int) $v)->all();

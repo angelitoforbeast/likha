@@ -48,7 +48,7 @@ class RunPromoAnalysis implements ShouldQueue, ShouldBeUnique
         $started = microtime(true);
         $deadline = $started + self::budget($this->mode);
         // The daily run and the save sweep: pages with the bot On. One page (Re-analyse) or all of a company: as asked.
-        $pages = $this->page !== null ? [$this->page] : self::pages($settings, $this->mode !== 'force');
+        $pages = $this->page !== null ? [$this->page] : self::pages($settings, $this->mode !== 'force', $this->company);
         if ($this->company !== null) $pages = array_values(array_filter($pages, fn ($p) => Company::ofPage((string) $p) === $this->company));
         $count = [];
         $byCompany = [];
@@ -91,16 +91,18 @@ class RunPromoAnalysis implements ShouldQueue, ShouldBeUnique
 
     /**
      * The pages of the chatbot list (a Botcake ID and token, or a Botcake ID and a gateway token, as /chatbot/pages lists
-     * them); $activeOnly: the bot is On.
+     * them); $activeOnly: the bot is On. Spec 381 L16: $co: that company's pages; null: every company's (the daily run
+     * works each page as its own company).
      * @return array<int, string>
      */
-    public static function pages(PageSettings $settings, bool $activeOnly = true): array
+    public static function pages(PageSettings $settings, bool $activeOnly = true, ?string $co = null): array
     {
-        $pages = $settings->pagesWith('botcake', ['page_id', 'token']);
+        $with = fn (string $provider, array $keys) => $co === null ? $settings->allCompaniesPagesWith($provider, $keys) : $settings->pagesWith($provider, $keys, $co);
+        $pages = $with('botcake', ['page_id', 'token']);
         $listed = array_map(fn ($p) => $settings->pageKey($p), $pages);
-        $withId = array_map(fn ($p) => $settings->pageKey($p), $settings->pagesWith('botcake', ['page_id']));
+        $withId = array_map(fn ($p) => $settings->pageKey($p), $with('botcake', ['page_id']));
         foreach (\App\Services\Chatbot\Gateways::ALL as $gw) {
-            foreach ($settings->pagesWith($gw, ['token']) as $p) {
+            foreach ($with($gw, ['token']) as $p) {
                 $key = $settings->pageKey($p);
                 if (in_array($key, $withId, true) && !in_array($key, $listed, true)) { $pages[] = $p; $listed[] = $key; }
             }

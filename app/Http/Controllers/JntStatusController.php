@@ -60,24 +60,17 @@ class JntStatusController extends Controller
              GROUP BY waybill) mo
         "), 'mo.waybill', '=', 'j.waybill_number');
 
-        // ✅ page_sender_mappings: safe 1 row per sender
+        // ✅ page_sender_mappings: safe 1 row per sender. Spec 381 L13: the user's company's mappings only (host_scope; one
+        // company: no clause), so a sender both companies map shows this company's page.
         if ($driver === 'mysql') {
-            $q->leftJoin(DB::raw("
-                (SELECT sender_name, MAX(page) AS page
-                 FROM page_sender_mappings
-                 GROUP BY sender_name) psm
-            "), function ($join) {
+            $q->leftJoinSub(\App\Support\Company::table('page_sender_mappings')
+                ->selectRaw('sender_name, MAX(page) AS page')->groupBy('sender_name'), 'psm', function ($join) {
                 $join->on(DB::raw('BINARY psm.sender_name'), '=', DB::raw('BINARY j.sender'));
             });
         } else {
             // ✅ Postgres: columns are case-sensitive if created as "SENDER_NAME", "PAGE"
-            $q->leftJoin(DB::raw('
-                (
-                  SELECT "SENDER_NAME" AS sender_name, MAX("PAGE") AS page
-                  FROM page_sender_mappings
-                  GROUP BY "SENDER_NAME"
-                ) psm
-            '), function ($join) {
+            $q->leftJoinSub(\App\Support\Company::table('page_sender_mappings')
+                ->selectRaw('"SENDER_NAME" AS sender_name, MAX("PAGE") AS page')->groupBy('SENDER_NAME'), 'psm', function ($join) {
                 $join->on('psm.sender_name', '=', 'j.sender');
             });
         }

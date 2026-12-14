@@ -58,13 +58,52 @@ final class UserCompanies
         return self::scope($query, $column, Company::ofUser($viewer));
     }
 
-    /** forViewer() for a list of user ids: the ids $viewer may see (in their order). One company: $ids as they are. */
-    public static function idsForViewer(array $ids, mixed $viewer): array
+    /**
+     * Spec 381 L39: the ids of $ids that are users of $viewer's company (in their order), for the people pickers' POSTs
+     * (tasks, everyday tasks, checklist assignment, chat). No owner exception: these are not owner screens, and the default
+     * company's CEO picks only its own people too. One company: $ids as they are.
+     * TODO(379): an owner screen that picks people may let the single platform owner of spec 379 pick every company's.
+     */
+    public static function ownIds(array $ids, mixed $viewer): array
     {
-        if ($ids === [] || Company::single() || CompanyNoOwner::isOwner($viewer)) return $ids;
+        if ($ids === [] || Company::single()) return $ids;
         $co = Company::ofUser($viewer);
 
         return array_values(array_filter($ids, fn ($id) => Company::ofUser((int) $id) === $co));
+    }
+
+    /** ownIds(), refused (a validation error on $field: 422 for JSON) when any id is another company's user. */
+    public static function ownIdsOrRefuse(array $ids, mixed $viewer, string $field): array
+    {
+        $own = self::ownIds($ids, $viewer);
+        if (count($own) !== count($ids)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([$field => "A person of another company can't be picked."]);
+        }
+
+        return $own;
+    }
+
+    /**
+     * Spec 381 (review): the ids picked for a record that already holds $existing. An id already on the record is never
+     * refused (it may be another company's from before spec 381); a new id of another company is (422 on $field).
+     */
+    public static function pickedOrRefuse(array $picked, array $existing, mixed $viewer, string $field): array
+    {
+        $existing = array_map('intval', $existing);
+        self::ownIdsOrRefuse(array_values(array_filter($picked, fn ($id) => !in_array((int) $id, $existing, true))), $viewer, $field);
+
+        return $picked;
+    }
+
+    /**
+     * Spec 381 (review): the ids of $existing that are not users of $viewer's company. A list the viewer replaces keeps
+     * them: the viewer's screen does not show them, so the viewer can neither keep nor drop them. One company: none.
+     */
+    public static function othersOf(array $existing, mixed $viewer): array
+    {
+        $existing = array_values(array_unique(array_map('intval', $existing)));
+
+        return array_values(array_diff($existing, self::ownIds($existing, $viewer)));
     }
 
     /** @return array<int, string> user id => company, of the users with a company row (Company::ofUser decides) */

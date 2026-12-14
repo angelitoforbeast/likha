@@ -166,9 +166,10 @@ class Chatblast
             $versions = $change((array) $m->versions);
             if (($error = $this->invalid([$versions])) !== null) throw new InvalidArgumentException(str_replace('Day 1', 'Message', $error));
             // Ang bawat sequence na gagamit nito ay dapat kasya pa rin (hal. ang laki ng lahat ng text).
-            foreach ($this->usersOf([$messageId]) as $c) {
+            foreach ($this->allCompaniesUsersOf([$messageId]) as $c) {
                 $days = $this->resolve((array) $c->step_messages, [$messageId => array_map('trim', $versions)]);
-                if (($error = $this->invalid($days)) !== null) throw new InvalidArgumentException($c->name . ': ' . $error);
+                // Spec 381 L11: another company's sequence is checked too, but not named.
+                if (($error = $this->invalid($days)) !== null) throw new InvalidArgumentException((self::ownSequence($c) ? $c->name : 'A sequence of another company') . ': ' . $error);
             }
             $m->versions = array_map('trim', $versions);
             self::log($m, $userId, $entry);
@@ -181,13 +182,33 @@ class Chatblast
     /**
      * Ang mga sequence na gumagamit ng alinman sa mga mensaheng ito (maliit ang table: sinasala dito). Spec 368b: the
      * messages are shared, so the sequences of every company (with host_scope, to run each as its company; one company:
-     * today's query).
+     * today's query). Global by design (spec 381 L11): for the delete block, the edit check and the resync only; a screen
+     * names them through usedBy(), never this list.
      */
-    public function usersOf(array $messageIds): \Illuminate\Support\Collection
+    public function allCompaniesUsersOf(array $messageIds): \Illuminate\Support\Collection
     {
         return ChatblastCampaign::withoutGlobalScope('company')->whereNotNull('step_messages')->orderBy('id')
             ->get(Company::single() ? ChatblastCampaign::COLUMNS : [...ChatblastCampaign::COLUMNS, 'host_scope'])
             ->filter(fn ($c) => array_intersect(array_map('intval', (array) $c->step_messages), array_map('intval', $messageIds)))->values();
+    }
+
+    /** Spec 381 L11: whether sequence $c (a row of allCompaniesUsersOf) is the current company's (NULL = the server's own). */
+    public static function ownSequence(ChatblastCampaign $c): bool
+    {
+        return Company::single() || ($c->host_scope ?: Company::default()) === Company::current();
+    }
+
+    /**
+     * Spec 381 L11: the sequences of $users (allCompaniesUsersOf) as an error names them: the current company's by name,
+     * the rest as "N sequence(s) of another company".
+     */
+    public static function usedBy(\Illuminate\Support\Collection $users): string
+    {
+        [$own, $other] = $users->partition(fn ($c) => self::ownSequence($c));
+        $names = $own->pluck('name')->all();
+        if ($other->isNotEmpty()) $names[] = $other->count() . ' ' . ($other->count() === 1 ? 'sequence' : 'sequences') . ' of another company';
+
+        return implode(', ', $names);
     }
 
     /**
@@ -210,7 +231,7 @@ class Chatblast
     private function resync(array $messageIds, ?int $exceptCampaign = null): int
     {
         $changed = 0;
-        foreach ($this->usersOf($messageIds) as $c) {
+        foreach ($this->allCompaniesUsersOf($messageIds) as $c) {
             if ($c->id === $exceptCampaign) continue;
             // Spec 368b: another company's sequence is changed as that company (its own rows and scope).
             $co = Company::single() ? Company::current() : ($c->host_scope ?: Company::default());
@@ -828,7 +849,7 @@ class Chatblast
         $single = Company::single();
         $campaigns = ChatblastCampaign::withoutGlobalScope('company')->where('active', true)->get($single ? ['id', 'pages'] : ['id', 'pages', 'host_scope']);
 
-        return array_values(array_filter($this->settings->pagesWith('botcake', self::REQUIRED), function ($page) use ($campaigns, $single) {
+        return array_values(array_filter($this->settings->allCompaniesPagesWith('botcake', self::REQUIRED), function ($page) use ($campaigns, $single) {
             $co = \App\Services\Chatbot\PageCompany::of($page);
             if ($co === null) return false; // spec 368c D9/D6 (PageCompany): a page with no company gets no campaign
 

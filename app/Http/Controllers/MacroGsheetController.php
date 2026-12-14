@@ -24,7 +24,12 @@ class MacroGsheetController extends Controller
         // running/queued run (para sa Force-stop button)
         $running = $this->ownRuns(MacroImportRun::whereIn('status', ['queued', 'running']))->latest('id')->first();
 
-        return view('macro.gsheet.import', compact('settings', 'latestRun', 'running'));
+        // Spec 381 L36: the page's last attempted and last successful import are the company's too (the view's fallback
+        // read every company's runs).
+        $lastAttemptRun = $latestRun;
+        $lastSuccessRun = $this->ownRuns(MacroImportRun::where('status', 'done'))->orderByDesc('finished_at')->first();
+
+        return view('macro.gsheet.import', compact('settings', 'latestRun', 'running', 'lastAttemptRun', 'lastSuccessRun'));
     }
 
     // Cancel/Force-stop ang running/queued run.

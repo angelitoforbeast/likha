@@ -131,7 +131,8 @@ class ChatblastChatController extends Controller
     private function setup(): array
     {
         $withKey = [];
-        foreach (PageSetting::where('provider', 'botcake')->where('key', 'chat.key')->where('active', true)->pluck('page_name') as $name) {
+        // Spec 381: the chat.key flags of the company's pages only (the list below is the company's pages).
+        foreach (Company::scope(PageSetting::where('provider', 'botcake')->where('key', 'chat.key')->where('active', true), 'page_name')->pluck('page_name') as $name) {
             $withKey[$this->settings->pageKey((string) $name)] = true;
         }
         $pages = [];

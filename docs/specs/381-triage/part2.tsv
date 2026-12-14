@@ -1,0 +1,142 @@
+site	class	line	screen	sev	reason_or_fix
+app/Services/Chatbot/AdGroups.php::metaToken@ad_accounts	SAFE-ROW	-	-	-	no ad_accounts query in the method (array key of Connections::all); runs as the page's company (Company::as)
+app/Services/Chatbot/AdGroups.php::metaToken@ads_manager_reports	SAFE-ROW	-	-	-	L425 account_ids of one page, inside Company::as(page's company); only picks a token, nothing shown
+app/Services/Chatbot/AdGroups.php::storeParents@ad_catalog	SAFE-WRITE	-	-	-	insertOrIgnore with hostColumns, then update keyed by Meta ad_id
+app/Services/Chatbot/BotHealth.php::adOpensWithoutMessage@botcake_chats	SAFE-ROW	-	-	-	L501 per page_id taken from the Company::scope'd read at L485
+app/Services/Chatbot/BotHealth.php::botOfPages@BotcakeChat	SAFE-ROW	-	-	-	pageMap id->name lookup; callers only read ids from scoped rows
+app/Services/Chatbot/BotHealth.php::botOfPages@PageSetting	SAFE-ROW	-	-	-	page->bot lookup map; consumers use it for ids from scoped reads (RealSendTime::pending is scoped). Shared-channel name collision ignores host_scope (minor)
+app/Services/Chatbot/BotHealth.php::buildProblems@BotcakeChat	SAFE-ROW	-	-	-	pageMap names for ids from Company::scope'd chatbot_replies (L287)
+app/Services/Chatbot/BotHealth.php::comments@chatbot_comment_events	SAFE-ROW	-	-	-	query already Company::scope on page_id (L707); flagged statement is Schema::hasTable
+app/Services/Chatbot/BotHealth.php::flowSpans@BotcakeChat	SAFE-ROW	-	-	-	pageMap lookup
+app/Services/Chatbot/BotHealth.php::flowSpans@PageSetting	SAFE-ROW	-	-	-	flow_id spans map; consumer inbound() drops pages not of the company (L585)
+app/Services/Chatbot/BotHealth.php::inbound@botcake_chats	SAFE-ROW	-	-	-	botcake_chats by page ids that passed Company::ofPageId (L585)
+app/Services/Chatbot/BotHealth.php::inbound@chatbot_replies	SAFE-ROW	-	-	-	exists() per page after Company::ofPageId check (L585-586)
+app/Services/Chatbot/BotHealth.php::pendingNow@BotcakeChat	SAFE-ROW	-	-	-	pageMap names only; pending rows come from Company::scope'd RealSendTime::pending
+app/Services/Chatbot/BotHealth.php::reasonSql@ChatbotReply	SAFE-GLOBAL	-	-	-	ChatbotReply::hasRaw is a schema check, no rows read
+app/Services/Chatbot/BotHealth.php::slow@chatbot_replies	SAFE-ROW	-	-	-	chat ids / chat_id from the scoped inbound() rows (L833, L835)
+app/Services/Chatbot/BotHealth.php::switches@BotcakeChat	SAFE-ROW	-	-	-	pageMap name lookup; the PageSetting read is Company::scope'd (L553)
+app/Services/Chatbot/BotHealth.php::unreachableSkips@botcake_messages	SAFE-ROW	-	-	-	botcake_messages per page_name after Company::ofPageId check (L785-786)
+app/Services/Chatbot/BotcakeOutbox.php::recordRow@ChatbotReply	SAFE-WRITE	-	-	-	ChatbotReply::create of a send result
+app/Services/Chatbot/BotcakeSendPool.php::mismatch@BotcakeChat	SAFE-ROW	-	-	-	find by chat_id of a queue row, compared to the row's page/psid
+app/Services/Chatbot/BotcakeSendQueue.php::finishChatbot@BotcakeChat	SAFE-JOB	-	-	-	send-queue worker; pageMap lookup for the row's own page
+app/Services/Chatbot/ButtonPages.php::textOnly@PageSetting	LEAK	25	flow editor GET /chatbot/flows/{id} (textOnlyPages warning) and POST /chatbot/flows/{id}/publish notice	M	every company's pages bound to the shared flow are named. Fix: Company::scope(PageSetting::where('active', true)->where(...), 'page_name')
+app/Services/Chatbot/ChatEchoes.php::build@BotcakeChat	SAFE-ROW	-	-	-	chats of pages filtered by Company::ofPage (L348)
+app/Services/Chatbot/ChatEchoes.php::warm@botcake_chats	SAFE-JOB	-	-	-	Schema::hasTable; build() run per company via Company::as, stored per company cache key
+app/Services/Chatbot/ChatEchoes.php::warm@chatbot_events	SAFE-JOB	-	-	-	same as above
+app/Services/Chatbot/ChatbotAiKeys.php::delete@page_settings	SAFE-WRITE	-	-	-	pageQuery(Company::allPage()) = the current company's own all-pages row
+app/Services/Chatbot/ChatbotConnections.php::clearBotcake@BotcakeChat	SAFE-WRITE	-	-	-	forgetPageMap cache only; settings deactivated via pageQuery($page)
+app/Services/Chatbot/ChatbotConnections.php::keywordsOnAll@PageSetting	SAFE-ROW	-	-	-	map keyed by page; ChatbotController L335 reads only the company's listed pages
+app/Services/Chatbot/ChatbotConnections.php::saveBotcake@BotcakeChat	SAFE-WRITE	-	-	-	forgetPageMap cache only
+app/Services/Chatbot/ChatbotConnections.php::saveBotcake@PageSetting	LEAK	154	POST /chatbot/connections/botcake (Connections, save Botcake)	L	global one-ID-one-page check is right, but the error names the other company's page. Fix: keep the check, show $owner only if Company::ofPage($owner) === Company::current(), else "another company's page"
+app/Services/Chatbot/ChatbotEvents.php::prune@chatbot_events	SAFE-JOB	-	-	-	prune runs per company with Company::scope (L62), delete by those ids
+app/Services/Chatbot/ChatbotPage.php::pagesUsing@PageSetting	LEAK	74	GET /chatbot/flows/{id}/sheet-customers (other company's customer names + page), POST /chatbot/flows/{id}/sheet-preview (runs on their chat/customer fields), GET /chatbot/flows/{id}/graph 'pages', DELETE flow error text	H	shared flow -> every company's pages. Fix: Company::scope(PageSetting::where(...), 'page_name') in pagesUsing; destroy() keeps a separate unscoped exists() check without names
+app/Services/Chatbot/ChatbotPageCheck.php::prints@chatbot_content_answers	SAFE-ROW	-	-	-	already Company::scope on page_name (L127); flagged statement is Schema::hasTable
+app/Services/Chatbot/ChatbotResults.php::bySequenceStep@chatbot_sequence_subscriptions	SAFE-ROW	-	-	-	already Company::scope on page_id (L791); sequence names are shared
+app/Services/Chatbot/ChatbotResults.php::deliveries@BotcakeChat	SAFE-ROW	-	-	-	pageMap lookup
+app/Services/Chatbot/ChatbotResults.php::deliveries@from_jnts	SAFE-ROW	-	-	-	from_jnts by waybills of OrderPages-scoped macro_output (L945, L966)
+app/Services/Chatbot/ChatbotResults.php::deliveries@jnt_latest_scans	SAFE-ROW	-	-	-	jnt_latest_scans by the same scoped waybills (L968)
+app/Services/Chatbot/ChatbotResults.php::deliveries@macro_output	SAFE-ROW	-	-	-	OrderPages::scope(macro_output,'PAGE') at L945; flagged statement is Schema::hasTable
+app/Services/Chatbot/ChatbotResults.php::settingInfo@PageSetting	LEAK	674	GET /chatbot/results(.json) compare, kind=botfield, a/b = any page_settings id (also L922 key)	M	label, date and non-secret value of another company's botfield by a user-typed id. Fix: Company::scope(PageSetting::whereIn('id', $ids), 'page_name') (and the same on L922)
+app/Services/Chatbot/ChatbotRunner.php::handle@BotcakeChat	SAFE-JOB	-	-	-	chat run as its page's company; reads by page_id+psid
+app/Services/Chatbot/ChatbotRunner.php::resume@BotcakeChat	SAFE-JOB	-	-	-	resume ticket by request_id, runs as page's company; chat by chat_id
+app/Services/Chatbot/ChatbotRunner.php::skip@BotcakeChat	SAFE-JOB	-	-	-	wait by id, runs as page's company; chats by page_id+psid
+app/Services/Chatbot/ChatbotRunner.php::skip@chatbot_waits	SAFE-JOB	-	-	-	chatbot_waits by id (job)
+app/Services/Chatbot/ChatbotSequences.php::abandon@ChatbotSequenceSubscription	SAFE-WRITE	-	-	-	update keyed by subscription id + send_request_id
+app/Services/Chatbot/ChatbotSequences.php::advance@ChatbotSequenceSubscription	SAFE-WRITE	-	-	-	update keyed by subscription id
+app/Services/Chatbot/ChatbotSequences.php::complete@ChatbotSequenceSubscription	SAFE-WRITE	-	-	-	update keyed by subscription id
+app/Services/Chatbot/ChatbotSequences.php::continueStep@ChatbotSequenceSubscription	SAFE-JOB	-	-	-	ticket resume, runs as page's company
+app/Services/Chatbot/ChatbotSequences.php::handOffFailed@ChatbotSequenceSubscription	SAFE-WRITE	-	-	-	update keyed by subscription id
+app/Services/Chatbot/ChatbotSequences.php::holdOf@BotcakeChat	SAFE-ROW	-	-	-	pageMap lookup of the given page id
+app/Services/Chatbot/ChatbotSequences.php::resumeEncode@ChatbotSequenceSubscription	SAFE-JOB	-	-	-	encode ticket resume, runs as page's company; subscription by id
+app/Services/Chatbot/ChatbotSequences.php::resumePaused@BotcakeChat	SAFE-JOB	-	-	-	pageMap lookup in the sequence tick
+app/Services/Chatbot/ChatbotSequences.php::resumePaused@chatbot_sequence_subscriptions	SAFE-JOB	-	-	-	tick; $co scopes via Company::scope (L276), null = every page by design; update per page_id
+app/Services/Chatbot/ChatbotSequences.php::runStep@BotcakeChat	SAFE-JOB	-	-	-	step run as page's company; chats by page_id+psid
+app/Services/Chatbot/ChatbotSequences.php::runStep@ChatbotSequenceSubscription	SAFE-JOB	-	-	-	subscription by id
+app/Services/Chatbot/ChatbotSequences.php::runStep@chatbot_sequence_subscriptions	SAFE-JOB	-	-	-	subscription by id + claim
+app/Services/Chatbot/ChatbotSequences.php::settleInFlight@chatbot_sequence_subscriptions	SAFE-JOB	-	-	-	$co scopes via Company::scope (L1115); pool recovery
+app/Services/Chatbot/ChatbotSequences.php::subscribe@BotcakeChat	SAFE-ROW	-	-	-	pageMap lookup of the given page id
+app/Services/Chatbot/ChatbotSequences.php::subscribe@ChatbotSequenceSubscription	SAFE-ROW	-	-	-	by sequence+page_id+psid; callers: flow run, inbox (target() -> Company::ensurePage), AddressQuestion
+app/Services/Chatbot/ChatbotSequences.php::undo@ChatbotSequenceSubscription	SAFE-WRITE	-	-	-	update keyed by subscription id + ticket
+app/Services/Chatbot/ChatbotSequences.php::unsubscribe@ChatbotSequenceSubscription	SAFE-ROW	-	-	-	by page_id+psid; inbox caller checked with Company::ensurePage
+app/Services/Chatbot/ChatbotSequences.php::waitEncode@ChatbotSequenceSubscription	SAFE-WRITE	-	-	-	update keyed by subscription id + step
+app/Services/Chatbot/ChatbotTags.php::backfill@BotcakeChat	SAFE-JOB	-	-	-	backfill walks page ids one by one; writes tags only
+app/Services/Chatbot/ChatbotTags.php::replyChats@BotcakeChat	SAFE-JOB	-	-	-	query helper of backfill, filtered by page_id+psid by the caller
+app/Services/Chatbot/CommentReplies.php::answeredToday@ChatbotCommentEvent	SAFE-ROW	-	-	-	by the event's page_id + from_id
+app/Services/Chatbot/CommentReplies.php::handle@BotcakeChat	SAFE-JOB	-	-	-	comment job by event id; pageMap lookup
+app/Services/Chatbot/CommentReplies.php::handle@ChatbotCommentEvent	SAFE-JOB	-	-	-	event by id; updates keyed by id
+app/Services/Chatbot/CommentReplies.php::receive@ChatbotCommentEvent	SAFE-WRITE	-	-	-	create runs as page's company; duplicate check by comment_id
+app/Services/Chatbot/CommentReplies.php::receive@chatbot_comment_events	SAFE-WRITE	-	-	-	Schema::hasTable guard before create
+app/Services/Chatbot/CommentReplies.php::skipReason@ChatbotCommentEvent	SAFE-ROW	-	-	-	exists by reply_comment_id from the webhook
+app/Services/Chatbot/CommentReplies.php::throttled@ChatbotCommentEvent	SAFE-WRITE	-	-	-	update keyed by event id
+app/Services/Chatbot/FacebookName.php::overview@PageSetting	SAFE-ROW	-	-	-	map keyed by page; ChatbotController L344 reads only the company's pages (same_id may name another company's page sharing a FB id, rare)
+app/Services/Chatbot/FlowEngine.php::history@BotcakeChat	SAFE-ROW	-	-	-	chats by run's page_id+psid
+app/Services/Chatbot/FlowEngine.php::history@ChatbotReply	SAFE-ROW	-	-	-	replies by run's page_id+psid
+app/Services/Chatbot/FlowRun.php::forgetAi@BotcakeChat	SAFE-ROW	-	-	-	max chat id by run's page_id+psid
+app/Services/Chatbot/FlowRun.php::forgetAi@ChatbotReply	SAFE-ROW	-	-	-	reply id by run's page_id+psid
+app/Services/Chatbot/FlowRun.php::via@BotcakeChat	SAFE-ROW	-	-	-	find by the run's chat_id
+app/Services/Chatbot/ForbeastSendHealth.php::forbeastPages@PageSetting	LEAK	113	GET /chatbot/health, Forbeast send panel (panel() L246-279)	M	every company's Forbeast pages with their send lag and queued sends. Fix: in panel() keep only ids with Company::ofPageId($id) === Company::current() (alarmCheck/pendingCheck jobs stay global)
+app/Services/Chatbot/ForbeastWatch.php::afterResult@BotcakeChat	SAFE-JOB	-	-	-	watcher; pageMap lookup by result's page id
+app/Services/Chatbot/ForbeastWatch.php::answerLate@BotcakeChat	SAFE-JOB	-	-	-	watcher; chats by ids of that page
+app/Services/Chatbot/ForbeastWatch.php::answered@BotcakeChat	SAFE-ROW	-	-	-	find by chat id from the webhook
+app/Services/Chatbot/ForbeastWatch.php::heldRow@PageSetting	SAFE-JOB	-	-	-	internal gateway hold state from watcher events; not shown
+app/Services/Chatbot/ForbeastWatch.php::inbound@BotcakeChat	SAFE-JOB	-	-	-	watcher; chats by page_id
+app/Services/Chatbot/ForbeastWatch.php::prune@BotcakeChat	SAFE-JOB	-	-	-	prune per company via Company::scope (L1316)
+app/Services/Chatbot/ForbeastWatch.php::prune@botcake_chats	SAFE-JOB	-	-	-	same
+app/Services/Chatbot/ForbeastWatch.php::rerunFailed@BotcakeChat	SAFE-JOB	-	-	-	watcher; chats by page_id
+app/Services/Chatbot/ForbeastWatch.php::rerunFailed@ChatbotReply	SAFE-JOB	-	-	-	replies by chat ids of that page
+app/Services/Chatbot/ForbeastWatch.php::runChats@ChatbotReply	SAFE-JOB	-	-	-	replies by page_id+psid
+app/Services/Chatbot/ForbeastWatch.php::runStandby@BotcakeChat	SAFE-JOB	-	-	-	watcher; chats by page_id
+app/Services/Chatbot/ForbeastWatch.php::tallyResult@BotcakeChat	SAFE-JOB	-	-	-	watcher; pageMap lookup
+app/Services/Chatbot/ForbeastWatch.php::twin@BotcakeChat	SAFE-ROW	-	-	-	chats by the chat's page_id+psid
+app/Services/Chatbot/GatewayFailover.php::begin@BotcakeChat	SAFE-JOB	-	-	-	failover; pageMap lookup of reply's page
+app/Services/Chatbot/GatewayFailover.php::begin@ChatbotReply	SAFE-JOB	-	-	-	exists by client_ref
+app/Services/Chatbot/GatewayFailover.php::delivered@BotcakeChat	SAFE-JOB	-	-	-	pageMap lookup of reply's page
+app/Services/Chatbot/GatewayFailover.php::noFallback@BotcakeChat	SAFE-JOB	-	-	-	max received_at by reply's page_id+psid
+app/Services/Chatbot/GatewayFailover.php::wants@BotcakeChat	SAFE-JOB	-	-	-	pageMap lookup of reply's page
+app/Services/Chatbot/Inbox.php::lastIncomingAt@BotcakeChat	SAFE-ROW	-	-	-	by page_id+psid; inbox routes pass target() -> Company::ensurePage
+app/Services/Chatbot/Inbox.php::media@BotcakeChat	SAFE-ROW	-	-	-	same
+app/Services/Chatbot/Inbox.php::merge@ChatbotReply	SAFE-ROW	-	-	-	hasLife schema check on rows already read for the checked page
+app/Services/Chatbot/LiveFeed.php::customerState@botcake_chats	SAFE-ROW	-	-	-	Company::scope via $pid (L258); follow-up reads by those page/psid keys
+app/Services/Chatbot/LiveFeed.php::customerState@chatbot_ai_requests	SAFE-ROW	-	-	-	same ($pid on chatbot_ai_requests L279; join by chat_id)
+app/Services/Chatbot/LiveFeed.php::customerState@chatbot_events	SAFE-ROW	-	-	-	same
+app/Services/Chatbot/LiveFeed.php::customerState@chatbot_replies	SAFE-ROW	-	-	-	same
+app/Services/Chatbot/LiveFeed.php::events@BotcakeChat	SAFE-ROW	-	-	-	pageMap names for scoped events
+app/Services/Chatbot/LiveFeed.php::notes@BotcakeChat	SAFE-ROW	-	-	-	pageMap names for scoped rows
+app/Services/Chatbot/MissedReplies.php::window@BotcakeChat	SAFE-ROW	-	-	-	picked ids checked with Company::ofPage (L94)
+app/Services/Chatbot/PageExpectedItem.php::orders@macro_output	SAFE-ROW	-	-	-	OrderPages::scope (L74); flagged statement is Schema::hasTable
+app/Services/Chatbot/PageRestriction.php::delivered@BotcakeChat	SAFE-JOB	-	-	-	pageMap lookup on a send result
+app/Services/Chatbot/PageRestriction.php::restrict@BotcakeChat	SAFE-JOB	-	-	-	pageMap lookup on a send result
+app/Services/Chatbot/PageRestriction.php::until@BotcakeChat	SAFE-ROW	-	-	-	pageMap lookup of the given page id
+app/Services/Chatbot/PageTransfers.php::page@BotcakeChat	SAFE-ROW	-	-	-	pageMap lookup; callers: site-key gateway API (GatewaySiteController) and owners hold lookup
+app/Services/Chatbot/ProblemsPanel.php::advertising@ads_manager_reports	SAFE-ROW	-	-	-	Company::scope on page_name (L715); Schema check flagged
+app/Services/Chatbot/ProblemsPanel.php::events@PageSetting	SAFE-JOB	-	-	-	unscoped events, but the warm keeps only the company's lines before storing (L125)
+app/Services/Chatbot/ProblemsPanel.php::name@BotcakeChat	SAFE-ROW	-	-	-	pageMap lookup
+app/Services/Chatbot/ProblemsPanel.php::quiet@BotcakeChat	SAFE-ROW	-	-	-	Company::scope (L419) + Company::ofPageId (L424)
+app/Services/Chatbot/ProblemsPanel.php::quiet@botcake_chats	SAFE-ROW	-	-	-	same; flagged statement is Schema::hasTable
+app/Services/Chatbot/ProblemsPanel.php::selling@macro_output	SAFE-ROW	-	-	-	OrderPages::scope (L698)
+app/Services/Chatbot/ProblemsPanel.php::slow@botcake_chats	SAFE-ROW	-	-	-	Schema check; rows from ResponseSpeed filtered by Company::ofPageId (L398)
+app/Services/Chatbot/ProblemsPanel.php::slow@chatbot_replies	SAFE-ROW	-	-	-	same
+app/Services/Chatbot/PromoStages.php::activeAds@ad_campaign_creatives	SAFE-ROW	-	-	-	creatives by ad ids of the scoped reports (L216)
+app/Services/Chatbot/PromoStages.php::activeAds@ads_manager_reports	SAFE-ROW	-	-	-	Company::scope on page_name (L182)
+app/Services/Chatbot/RealSendTime.php::ready@ChatbotReply	SAFE-GLOBAL	-	-	-	schema checks only (hasConfirm, hasVia)
+app/Services/Chatbot/ReplyLife.php::answer@ChatbotReply	SAFE-ROW	-	-	-	hasLife schema check; row passed in
+app/Services/Chatbot/ReplyLife.php::detail@ChatbotReply	SAFE-ROW	-	-	-	hasLife schema check; row passed in
+app/Services/Chatbot/ReplyLife.php::ids@ChatbotReply	SAFE-ROW	-	-	-	hasLife schema check only
+app/Services/Chatbot/ReplyLife.php::status@ChatbotReply	SAFE-ROW	-	-	-	hasLife schema check; row passed in
+app/Services/Chatbot/ResponseSpeed.php::aiTimes@chatbot_ai_requests	SAFE-ROW	-	-	-	Company::scope (L1151); Schema check flagged
+app/Services/Chatbot/ResponseSpeed.php::buildAll@BotcakeChat	SAFE-ROW	-	-	-	names filtered by Company::ofPageId (L663), chats scoped (L668)
+app/Services/Chatbot/ResponseSpeed.php::chatblastCounts@botcake_messages	SAFE-ROW	-	-	-	Company::scope on page_name (L870)
+app/Services/Chatbot/ResponseSpeed.php::replies@ChatbotReply	SAFE-ROW	-	-	-	Company::scope (L1103); hasConfirm/hasVia schema checks
+app/Services/Chatbot/ResponseSpeed.php::sequenceCounts@chatbot_replies	SAFE-ROW	-	-	-	sequence ids (shared table) then Company::scope'd replies (L849)
+app/Services/Chatbot/ResponseSpeed.php::sequences@BotcakeChat	SAFE-ROW	-	-	-	Company::scope (L1366); L1402 bound per scoped page/psid pair
+app/Services/Chatbot/ResponseSpeed.php::stepSends@ChatbotReply	SAFE-ROW	-	-	-	hasConfirm/hasVia schema checks
+app/Services/Chatbot/ResponseSpeed.php::stepSends@chatbot_replies	SAFE-ROW	-	-	-	Company::scope (L1497)
+app/Services/Chatbot/ResultsPieces.php::readBotfield@chatbot_replies	SAFE-ROW	-	-	-	replies by ids from Company::scope'd chatbot_reply_tags (L446)
+app/Services/Chatbot/ResultsPieces.php::readMessages@chatbot_replies	SAFE-ROW	-	-	-	replies by ids from Company::scope'd tags (L381)
+app/Services/Chatbot/ResultsPieces.php::viaColumn@ChatbotReply	SAFE-GLOBAL	-	-	-	hasVia schema check
+app/Services/Chatbot/SendStatus.php::receive@ChatbotReply	SAFE-WRITE	-	-	-	runs as page's company; update keyed by reply id
+app/Services/Chatbot/SendStatus.php::receive@chatbot_replies	SAFE-WRITE	-	-	-	update keyed by reply id
+app/Services/Chatbot/TableSources.php::all@page_settings	SAFE-ROW	-	-	-	reads the current company's Company::allPage() row
+app/Services/Chatbot/TableSources.php::wipeSecret@page_settings	SAFE-WRITE	-	-	-	pageQuery(Company::allPage()), company's own row
+app/Services/Chatbot/WebhookDestinations.php::delete@page_settings	SAFE-WRITE	-	-	-	pageQuery(Company::allPage()), company's own row
+app/Services/Chatbot/WebhookDestinations.php::forEditor@page_settings	SAFE-ROW	-	-	-	all() reads the company's Company::allPage() row

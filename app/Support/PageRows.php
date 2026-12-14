@@ -56,6 +56,32 @@ final class PageRows
         return Company::scopeHost($query, $column ?? $table . '.host_scope', $co);
     }
 
+    /**
+     * Spec 381: the page_settings rows of $q (a PageSetting query; ordered by id) that are the current company's: its
+     * pages, and its own rows of a shared channel (368m). The SQL keeps the company's page names (Company::scope) or the
+     * rows stamped with its company (host_scope; NULL = the server's own company). Company::ownsPageRows then drops what a
+     * NULL stamp can't tell (a page of no company, another company's page), and PageSettings::visibleRows another
+     * company's rows of a shared channel. Of the "all pages" rows, the company's own stays. One company: no clause, every
+     * row (as before).
+     */
+    public static function settings($q): \Illuminate\Support\Collection
+    {
+        $rows = $q->where(fn ($w) => Company::scope($w, 'page_name')->orWhere(fn ($h) => self::scope($h, 'page_settings')))
+            ->orderBy('id')->get();
+        if (Company::single()) return $rows;
+        $key = fn (string $p) => mb_strtolower(trim($p, ' '), 'UTF-8');
+        $allPage = $key(Company::allPage());
+        $allPages = array_map($key, Company::allPages());
+        $owns = [];
+
+        return \App\Services\PageSettings::visibleRows($rows->filter(function ($s) use ($key, $allPage, $allPages, &$owns) {
+            $pk = $key((string) $s->page_name);
+            if (in_array($pk, $allPages, true)) return $pk === $allPage;
+
+            return $owns[$pk] ??= Company::ownsPageRows((string) $s->page_name);
+        }))->values();
+    }
+
     /** The host_scope of a new row of $co (default: the current company): none with one company or before the migration. */
     public static function hostColumns(string $table, ?string $co = null): array
     {

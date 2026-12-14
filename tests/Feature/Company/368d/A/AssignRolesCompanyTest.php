@@ -56,7 +56,8 @@ class AssignRolesCompanyTest extends JntCompanyTestCase
         $this->assertSame('Marketing', $this->roleOf($i));
     }
 
-    public function test_the_owner_lists_and_changes_every_user(): void
+    /** Spec 381 L23: /assign-roles is not an owner screen; the default company's CEO lists and changes only its users. */
+    public function test_the_default_company_ceo_lists_and_changes_only_its_users(): void
     {
         $l = $this->staff('likha');
         $i = $this->staff('incepxion');
@@ -66,10 +67,11 @@ class AssignRolesCompanyTest extends JntCompanyTestCase
         DB::table('app_settings')->insert(['key' => \App\Support\CompanyNoOwner::PLATFORM_OWNER_KEY, 'value' => (string) $owner->id, 'created_at' => now(), 'updated_at' => now()]);
 
         $ids = collect($this->get('/assign-roles')->assertOk()->viewData('users'))->pluck('id')->all();
-        $this->assertContains($i->id, $ids);
+        $this->assertNotContains($i->id, $ids);
         $this->assertContains($l->id, $ids);
-        $this->postJson('/assign-roles/' . $i->id, ['user_id' => $i->id, 'role_name' => 'Marketing'])->assertOk();
-        $this->assertSame('Marketing', $this->roleOf($i));
+        $before = $this->roleOf($i);
+        $this->postJson('/assign-roles/' . $i->id, ['user_id' => $i->id, 'role_name' => 'Marketing'])->assertNotFound();
+        $this->assertSame($before, $this->roleOf($i));
     }
 
     public function test_one_company_the_sql_is_today_s(): void

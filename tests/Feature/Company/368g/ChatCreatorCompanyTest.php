@@ -76,7 +76,9 @@ class ChatCreatorCompanyTest extends ChatCompanyTestCase
         $bStaff = $this->person('incepxion', 'Data Encoder', 'B staff');
         $bCeo = $this->person('incepxion', 'CEO');
         $g = $this->group($owner, [], 'Owner group');
-        $this->actingAs($owner)->postJson('/chat/' . $g->id . '/members', ['user_ids' => [$bStaff->id]])->assertSuccessful();
+        // Spec 381 L39: the owner can no longer add another company's person; a group made before keeps one.
+        $this->actingAs($owner)->postJson('/chat/' . $g->id . '/members', ['user_ids' => [$bStaff->id]])->assertStatus(422);
+        ChatMember::create(['conversation_id' => $g->id, 'user_id' => $bStaff->id, 'role' => ChatMember::MEMBER, 'joined_at' => now()]);
 
         $this->assertSame('likha', ChatAccess::companyOf($g->fresh()));
         $this->assertNotContains($g->id, $this->listIds($bCeo->fresh()));

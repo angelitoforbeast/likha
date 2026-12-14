@@ -183,7 +183,7 @@ class BotcakeRepointChat extends Command
     private function pages(PageSettings $settings, string $co): array
     {
         $out = [];
-        foreach ($settings->pagesWith('botcake', ['page_id', 'token']) as $page) {
+        foreach ($settings->allCompaniesPagesWith('botcake', ['page_id', 'token']) as $page) {
             $page = (string) $page;
             if (Company::ofPage($page) !== $co) continue;
             $id = trim((string) $settings->get($page, 'botcake', 'page_id'));

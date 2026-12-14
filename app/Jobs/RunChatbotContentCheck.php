@@ -41,7 +41,7 @@ class RunChatbotContentCheck implements ShouldQueue, ShouldBeUnique
     public function handle(PageSettings $settings, PageContentCheck $check): void
     {
         $started = microtime(true);
-        $pages = $this->page !== null ? [$this->page] : $settings->pagesWith('botcake', ['page_id', 'token']);
+        $pages = $this->page !== null ? [$this->page] : $settings->allCompaniesPagesWith('botcake', ['page_id', 'token']);
         // Spec 368d B2: each page is checked as its company; a page with no company (D9) or of an inactive company (D6) is
         // skipped and counted (PageCompany). One company: every page, as today.
         foreach (PageCompany::each($pages) as $page => $co) {

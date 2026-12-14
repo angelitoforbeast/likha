@@ -33,7 +33,9 @@ class CancelDetectorImportController extends Controller
             ->first();
 
         // Per-setting last-success timestamp for "Last Imported" column in UI.
+        // Spec 381 L30: the sheets of the user's company only (a run sheet is the company of its setting; one company: no clause).
         $lastImportedMap = CancelDetectorRunSheet::query()
+            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('setting_id', \App\Support\Company::table('cancel_detector_settings')->select('id')))
             ->where('status', 'done')
             ->whereNotNull('finished_at')
             ->where('processed_count', '>', 0)

@@ -55,9 +55,13 @@ class ChecklistController extends Controller
             };
         });
 
-        // Load all today's submissions once
+        // Load all today's submissions once. Spec 381 L27: of the viewer's company's tasks only (as the CEO report below);
+        // one company: no clause.
         $todaySubmissions = ChecklistSubmission::with(['user', 'files', 'logs.user', 'latestApproval'])
-            ->where('date', $today)->get();
+            ->where('date', $today)
+            ->when(ViewerRows::companyOf(Auth::user()) !== null,
+                fn ($q) => $q->whereIn('checklist_task_id', $this->scopeCompany(ChecklistTask::withoutGlobalScopes()->select('checklist_tasks.id'))))
+            ->get();
 
         // Group tasks: any user's submission per task
         $submissionsByTask   = $todaySubmissions->keyBy('checklist_task_id');
@@ -614,8 +618,8 @@ class ChecklistController extends Controller
         }
 
         $allTasks = $query->get();
-        // Spec 368d (D12): the viewer's company's staff; the owner sees every company's. One company: no clause.
-        $allUsers = User::with('employeeProfile')->tap(fn ($q) => UserCompanies::forViewer($q, 'users.id', Auth::user()))->orderBy('name')->get();
+        // Spec 381 L23: the viewer's company's staff (the default company's CEO too: not an owner screen). One company: no clause.
+        $allUsers = User::with('employeeProfile')->tap(fn ($q) => UserCompanies::scope($q, 'users.id'))->orderBy('name')->get();
         // "History" link: sa mga task lang na puwede mong i-edit
         $editableIds = $allTasks->filter(fn ($t) => $this->canEditTaskContent($t))->pluck('id')->all();
 
@@ -845,8 +849,8 @@ class ChecklistController extends Controller
         ], self::EXTRACT_FIELD_MESSAGES);
         $validated = $this->cleanExtractFields($validated);
 
-        // Spec 368d (D12): a person of another company is skipped, as on the picker (the owner may pick anyone).
-        $userIds = UserCompanies::idsForViewer(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user());
+        // Spec 381 L39: a person of another company is refused (the default company's CEO too).
+        $userIds = UserCompanies::ownIdsOrRefuse(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user(), 'assigned_users'); // spec 381 L39
 
         DB::transaction(function () use ($validated, $userIds) {
             $task = ChecklistTask::create([
@@ -902,11 +906,15 @@ class ChecklistController extends Controller
         // Ang form na walang extract_fields (hal. ang Disable button) ay hindi nagagalaw ang fields.
         $validated = $this->cleanExtractFields($validated);
 
-        // Sync assigned users (empty array = all users can submit)
-        $userIds = UserCompanies::idsForViewer(array_values(array_filter((array) $request->input('assigned_users', []))), Auth::user());
+        // Sync assigned users (empty array = all users can submit). Spec 381 L39 (review): a new person of another
+        // company is refused; the task's assignees of another company (from before 381) are never refused and are kept,
+        // because this company's form does not list them.
+        $before = $task->assignedUsers()->pluck('users.id')->map(fn ($v) => (int) $v)->all();
+        $userIds = UserCompanies::pickedOrRefuse(array_map('intval', array_values(array_filter((array) $request->input('assigned_users', [])))), $before, Auth::user(), 'assigned_users');
+        $userIds = array_values(array_unique([...$userIds, ...UserCompanies::othersOf($before, Auth::user())]));
 
-        DB::transaction(function () use ($task, $validated, $userIds) {
-            $beforeIds = $this->idList($task->assignedUsers()->pluck('users.id')->all());
+        DB::transaction(function () use ($task, $validated, $userIds, $before) {
+            $beforeIds = $this->idList($before);
 
             $task->fill($validated);
             $changes = $this->dirtyChanges($task);
@@ -988,20 +996,29 @@ class ChecklistController extends Controller
         ]);
         $this->authorizeManageTasks($request->input('task_ids'));
 
-        // If "clear_assign" is checked, sync to empty (anyone can submit)
-        $userIds = $request->boolean('clear_assign')
+        // If "clear_assign" is checked, sync to empty (anyone can submit). Spec 381 L39 (review): a new person of another
+        // company is refused (one already on every picked task is not); each task keeps its assignees of another company
+        // (from before 381), which this company's picker does not list.
+        $clear = $request->boolean('clear_assign');
+        $before = [];
+        if (!\App\Support\Company::single()) foreach ($request->input('task_ids') as $taskId) {
+            $before[$taskId] = ChecklistTask::find($taskId)?->assignedUsers()->pluck('users.id')->map(fn ($v) => (int) $v)->all() ?? [];
+        }
+        $onEvery = $before === [] ? [] : array_values(array_intersect(...array_values($before)));
+        $userIds = $clear
             ? []
-            : UserCompanies::idsForViewer(array_values(array_filter((array) $request->input('user_ids', []))), Auth::user());
+            : UserCompanies::pickedOrRefuse(array_map('intval', array_values(array_filter((array) $request->input('user_ids', [])))), $onEvery, Auth::user(), 'user_ids');
         $count   = 0;
-        DB::transaction(function () use ($request, $userIds, &$count) {
+        DB::transaction(function () use ($request, $userIds, $clear, $before, &$count) {
             foreach ($request->input('task_ids') as $taskId) {
                 $task = ChecklistTask::find($taskId);
                 if ($task) {
                     $beforeIds = $this->idList($task->assignedUsers()->pluck('users.id')->all());
-                    $task->assignedUsers()->sync($userIds);
+                    $ids = $clear ? [] : array_values(array_unique([...$userIds, ...UserCompanies::othersOf($before[$taskId] ?? [], Auth::user())]));
+                    $task->assignedUsers()->sync($ids);
                     $count++;
-                    if ($beforeIds !== $this->idList($userIds)) {
-                        $this->logTaskChange($task->id, 'bulk_assigned', ['assigned_users' => [$beforeIds, $this->idList($userIds)]]);
+                    if ($beforeIds !== $this->idList($ids)) {
+                        $this->logTaskChange($task->id, 'bulk_assigned', ['assigned_users' => [$beforeIds, $this->idList($ids)]]);
                     }
                 }
             }

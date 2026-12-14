@@ -354,8 +354,8 @@ class BotcakeAccounts
      */
     private function likhaPages(): array
     {
-        $rows = PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)
-            ->whereNotIn('page_name', \App\Support\Company::allPages())->orderBy('id')->get(['page_name', 'value']);
+        $rows = \App\Support\Company::scope(PageSetting::where('provider', 'botcake')->where('key', 'page_id')->where('active', true)
+            ->whereNotIn('page_name', \App\Support\Company::allPages()), 'page_name')->orderBy('id')->get(['page_name', 'value']);
         $co = \App\Support\Company::current();
         $rows = $rows->filter(fn ($r) => \App\Support\Company::ofPage((string) $r->page_name) === $co)->values();
         $this->settings->preload($rows->pluck('page_name')->all());

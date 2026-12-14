@@ -451,6 +451,8 @@ Schedule::command('stock:warm --closed-days=7')
     $each('supply:refresh-primary-items --last=14', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('03:50')->withoutOverlapping());
     $each('chatbot:ai-load', fn ($e) => $e->everyMinute()->withoutOverlapping(5)->runInBackground());
     $each('rts:learn', fn ($e) => $e->timezone('Asia/Manila')->dailyAt('04:40')->withoutOverlapping());
+    // Spec 381 L20: the daily Mira RTS estimate of the company (its own projection and analyst rows), as the base entry.
+    $each('rts:daily-estimate', fn ($e) => $e->timezone('Asia/Manila')->dailyAt(\App\Services\AnalystRtsDaily::RUN_AT)->withoutOverlapping(60)->onOneServer());
     $each('meta-ads:sync --scheduled', fn ($e) => $e->everyMinute()->when($as(fn () => \App\Services\MetaAds\Sync::writeMode()))
         ->withoutOverlapping(\App\Services\MetaAds\Sync::OVERLAP_MINUTES)->runInBackground());
     $each('meta-ads:hourly --scheduled', fn ($e) => $e->timezone('Asia/Manila')->hourlyAt(10)->when($as(fn () => \App\Services\MetaAds\Sync::writeMode()))
