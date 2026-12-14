@@ -49,7 +49,8 @@ class EncoderTimetableController extends Controller
         $jnt = $this->jnt($from, $to);
         $waybill = $this->waybills($from, $to);
         $excel = $this->excel($from, $to);
-        $oldest = Schema::hasTable('staff_events') ? DB::table('staff_events')->min('created_at') : null;
+        // Spec 381 L23: the oldest event of the viewer's company's staff (index user_id, created_at). One company: as before.
+        $oldest = Schema::hasTable('staff_events') ? \App\Support\UserCompanies::scope(DB::table('staff_events'), 'user_id')->min('created_at') : null;
         $oldestDay = $oldest ? Carbon::parse($oldest)->toDateString() : null;
 
         $rows = [];
@@ -395,17 +396,8 @@ class EncoderTimetableController extends Controller
      */
     private function byCreator($query, bool $single)
     {
-        if ($single) return $query;
-        $co = Company::current();
-        $ids = DB::table('users')->pluck('id')->map(fn ($id) => (int) $id);
-        if ($co === Company::default()) {
-            $foreign = $ids->filter(fn ($id) => Company::ofUser($id) !== $co)->values()->all();
-
-            return $foreign === [] ? $query : $query->where(fn ($q) => $q->whereNull('created_by')->orWhereNotIn('created_by', $foreign));
-        }
-        $own = $ids->filter(fn ($id) => Company::ofUser($id) === $co)->values()->all();
-
-        return $own === [] ? $query->whereRaw('1 = 0') : $query->whereIn('created_by', $own);
+        // Spec 381 L23: the same rule through UserCompanies, without reading every user id.
+        return $single ? $query : \App\Support\UserCompanies::scope($query, 'created_by', Company::current());
     }
 
     private function json(string $column, string $key): string

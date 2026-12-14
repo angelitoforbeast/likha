@@ -132,7 +132,8 @@ class MergeItemsCompanyTest extends SliceE2TestCase
 
     // ---- E2 Q2: the checklist badge's team count ----
 
-    public function test_368e_m_the_badge_team_count_is_the_viewer_s_company_s_and_the_owner_s_is_everyone_s(): void
+    /** Spec 381 L23: the owner's (default company's CEO's) team count is its company's too, not everyone's. */
+    public function test_368e_m_the_badge_team_count_is_the_viewer_s_company_s_the_owner_s_too(): void
     {
         $this->lateTask($this->person('likha', 'Marketing'));
         $this->lateTask($this->person('incepxion', 'Marketing'));
@@ -141,7 +142,7 @@ class MergeItemsCompanyTest extends SliceE2TestCase
         $owner = $this->person('likha', 'CEO');
 
         $this->assertSame(2, ChecklistBadge::forUser($ceoI)['team']);
-        $this->assertSame(3, ChecklistBadge::forUser($owner)['team']);
+        $this->assertSame(1, ChecklistBadge::forUser($owner)['team']);
     }
 
     // ---- E1 Q2: the owner's No company list ----

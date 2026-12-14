@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Models\EmployeeProfile;
 use App\Support\Company;
-use App\Support\CompanyNoOwner;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Spatie\Permission\Models\Role; // ← idagdag sa taas ng file
@@ -20,15 +19,14 @@ class RoleAssignmentController extends Controller
     }
 
     /**
-     * Spec 368d (D12, as /owner/users): null for the owner (every user), else the signed-in CEO's company (only its users).
-     * One company: nothing is read, every CEO is the owner.
+     * Spec 381 L23: the signed-in CEO's company (only its users), the default company's CEO too: this is not an owner
+     * screen. One company: null, nothing is read and every user is listed.
      */
     private function ownCompany(): ?string
     {
         if (Company::single()) return null;
-        $user = Auth::user();
 
-        return CompanyNoOwner::isOwner($user) ? null : Company::ofUser($user);
+        return Company::ofUser(Auth::user());
     }
 
     public function index()
@@ -39,7 +37,7 @@ class RoleAssignmentController extends Controller
 
         $co = $this->ownCompany();
         $users = User::with('employeeProfile')
-            ->when($co !== null, fn ($q) => ($ids = Company::users($co)) === [] ? $q->whereRaw('1 = 0') : $q->whereIn('id', $ids))
+            ->when($co !== null, fn ($q) => \App\Support\UserCompanies::scope($q, 'users.id', $co))
             ->get();
         
 

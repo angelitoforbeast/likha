@@ -93,7 +93,8 @@ class ChatbotInboxController extends Controller
         // Spec 368b: the pages of the user's company only (every page with one company).
         $pages = array_filter(array_flip(BotcakeChat::pageMap()), fn ($id, $name) => Company::ofPage((string) $name) === Company::current(), ARRAY_FILTER_USE_BOTH);
         ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
-        $roles = $this->role() === 'CEO' ? DB::table('employee_profiles')->whereNotNull('role')->distinct()->orderBy('role')->pluck('role')
+        // Spec 381 L23: the roles of the viewer's company's people only. One company: no clause.
+        $roles = $this->role() === 'CEO' ? \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')->whereNotNull('role')->distinct()->orderBy('role')->pluck('role')
             ->map(fn ($r) => preg_replace('/\s+/u', ' ', trim((string) $r)))->filter()->unique()->values()->all() : [];
 
         return view('chatbot.inbox', [

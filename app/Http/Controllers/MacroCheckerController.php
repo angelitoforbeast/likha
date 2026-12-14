@@ -378,7 +378,8 @@ class MacroCheckerController extends Controller
 
         $allowedIds = \App\Support\AiCheckerAccess::allowedUserIds();
 
-        $users = \App\Models\User::with('employeeProfile')
+        // Spec 381 L23: the users of the signed-in CEO's company only. One company: no clause.
+        $users = \App\Models\User::with('employeeProfile')->tap(fn ($q) => \App\Support\UserCompanies::scope($q, 'users.id'))
             ->orderBy('name')
             ->get()
             ->map(function ($u) use ($allowedIds) {

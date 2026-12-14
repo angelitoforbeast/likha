@@ -123,7 +123,8 @@ class ChecklistBadge
             return [];
         }
 
-        $ids = DB::table('employee_profiles as ep')
+        // Spec 381 L23: the viewer's company's staff only (the default company's CEO too). One company: no clause.
+        $ids = \App\Support\UserCompanies::scope(DB::table('employee_profiles as ep'), 'ep.user_id', \App\Support\Company::ofUser($user))
             ->where('ep.user_id', '!=', $user->id)
             ->where(function ($q) {
                 $q->whereNull('ep.status')
@@ -136,9 +137,7 @@ class ChecklistBadge
             ->values()
             ->all();
 
-        // Spec 368e merge (E2 open question 2): the viewer's company's staff; the owner counts every company's. One
-        // company: the ids as they are, nothing read.
-        return \App\Support\UserCompanies::idsForViewer($ids, $user);
+        return $ids;
     }
 
     /**

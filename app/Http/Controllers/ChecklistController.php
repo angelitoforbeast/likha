@@ -614,8 +614,8 @@ class ChecklistController extends Controller
         }
 
         $allTasks = $query->get();
-        // Spec 368d (D12): the viewer's company's staff; the owner sees every company's. One company: no clause.
-        $allUsers = User::with('employeeProfile')->tap(fn ($q) => UserCompanies::forViewer($q, 'users.id', Auth::user()))->orderBy('name')->get();
+        // Spec 381 L23: the viewer's company's staff (the default company's CEO too: not an owner screen). One company: no clause.
+        $allUsers = User::with('employeeProfile')->tap(fn ($q) => UserCompanies::scope($q, 'users.id'))->orderBy('name')->get();
         // "History" link: sa mga task lang na puwede mong i-edit
         $editableIds = $allTasks->filter(fn ($t) => $this->canEditTaskContent($t))->pluck('id')->all();
 

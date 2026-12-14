@@ -539,7 +539,7 @@ class SupplyFinanceController extends Controller
             // Spec 368b: only the users of the signed-in user's company (a user belongs to one company).
             $mine = fn ($id) => Company::ofUser((int) $id) === Company::current();
             $grants = SupplyAccess::grants()->filter(fn ($l, $id) => $mine($id));
-            $profiles = DB::table('employee_profiles as e')->join('users as u', 'u.id', '=', 'e.user_id')
+            $profiles = \App\Support\UserCompanies::scope(DB::table('employee_profiles as e'), 'u.id')->join('users as u', 'u.id', '=', 'e.user_id')
                 ->orderBy('u.name')->get(['u.id', 'u.name', 'e.role'])->filter(fn ($p) => $mine($p->id))->values();
             $ceos = $profiles->filter(fn ($p) => preg_match('/^ceo$/iu', preg_replace('/\s+/u', ' ', trim((string) $p->role))));
             $ceoIds = $ceos->pluck('id')->map(fn ($v) => (int) $v)->all();

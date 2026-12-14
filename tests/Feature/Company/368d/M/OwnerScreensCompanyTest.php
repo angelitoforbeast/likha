@@ -99,13 +99,14 @@ class OwnerScreensCompanyTest extends JntCompanyTestCase
         return collect($users)->map(fn ($u) => (int) $u->id)->sort()->values()->all();
     }
 
-    public function test_368d_m_r3_task_pickers_list_the_viewer_s_company_staff_and_the_owner_sees_all(): void
+    /** Spec 381 L23: the task pickers are not owner screens; the owner (default company's CEO) lists its company's staff. */
+    public function test_368d_m_r3_task_pickers_list_the_viewer_s_company_staff_the_owner_too(): void
     {
         foreach (['/task/create', '/task/create-everyday-task'] as $url) {
             $this->actingAs($this->ceoI);
             $this->assertSame($this->ids($this->staffI, $this->ceoI), $this->pickable($url), $url);
             $this->actingAs($this->owner);
-            $this->assertSame($this->ids($this->staffL, $this->staffI, $this->ceoI, $this->owner), $this->pickable($url), $url);
+            $this->assertSame($this->ids($this->staffL, $this->owner), $this->pickable($url), $url);
         }
     }
 
@@ -123,7 +124,7 @@ class OwnerScreensCompanyTest extends JntCompanyTestCase
 
     // ---- ruling 3: chat people (direct chats and group pickers) ----
 
-    public function test_368d_m_r3_chat_people_and_picks_keep_to_the_viewer_s_company_and_the_owner_sees_all(): void
+    public function test_368d_m_r3_chat_people_and_picks_keep_to_the_viewer_s_company_the_owner_too(): void
     {
         $this->actingAs($this->ceoI);
         $people = collect($this->getJson('/chat/people')->assertOk()->json('people'))->pluck('id')->sort()->values()->all();
@@ -132,9 +133,10 @@ class OwnerScreensCompanyTest extends JntCompanyTestCase
         $this->postJson('/chat/groups', ['title' => 'Team', 'user_ids' => [$this->staffI->id, $this->staffL->id]])->assertStatus(422);
         $this->postJson('/chat/groups', ['title' => 'Team', 'user_ids' => [$this->staffI->id]])->assertOk();
 
+        // Spec 381 L23: the people list is the owner's company's too (the direct-chat pick by id keeps the 368d rule).
         $this->actingAs($this->owner);
         $people = collect($this->getJson('/chat/people')->assertOk()->json('people'))->pluck('id')->sort()->values()->all();
-        $this->assertSame($this->ids($this->staffL, $this->staffI, $this->ceoI), $people);
+        $this->assertSame($this->ids($this->staffL), $people);
         $this->postJson('/chat/direct', ['user_id' => $this->staffI->id])->assertOk();
     }
 }
