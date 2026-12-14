@@ -24,7 +24,9 @@ class ConversationTrackerImportController extends Controller
             ->orderByDesc('finished_at')
             ->first();
 
+        // Spec 381 L30: the sheets of the user's company only (a run sheet is the company of its setting; one company: no clause).
         $lastImportedMap = ConversationTrackerRunSheet::query()
+            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('setting_id', \App\Support\Company::table('conversation_tracker_settings')->select('id')))
             ->where('status', 'done')
             ->whereNotNull('finished_at')
             ->select('setting_id', DB::raw('MAX(finished_at) as last_success_at'))
