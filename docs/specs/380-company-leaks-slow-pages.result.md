@@ -241,6 +241,12 @@ No new failure. Each failing test, rerun:
   - `AstraAddressRulesTest` S_26_18 is a timing bound (30.6 s against 25 s); `AstraReplayCommandTest` S_31_3 also
     failed in the parallel run. Both files pass alone (100 and 19 tests).
 
+After the review items (`b37bea95` … `7f2ced52`): `tests/Feature/Company/380` OK (22 tests, 181 assertions); 368i OK
+(14), 368m OK (23), `CompanyScanTest` OK (4); `--filter '/ItemType|Supply|Hold|JntOrder|Batch/'` over `tests/Feature`: 1,002
+tests, 6 errors, all `Chatblast\PagesScreenFixesTest` on `tempnam()`: Herd's temp folder holds 65,553 `scr*` files that
+test leaves behind, past Windows' 65,535 names per prefix. With `-d sys_temp_dir=<an empty folder>` the file passes
+(28 tests). Not this branch (it changes no Chatblast file); the folder needs clearing on this machine.
+
 Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature/Company/380/`, 21 tests) pass, and so do
 `CompanyScanTest` and the re-recorded one-company SQL fixtures.
 
