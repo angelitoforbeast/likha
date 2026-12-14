@@ -11,6 +11,14 @@ Rounds:
   chose option B for this branch.
 - **3. Fixes and the scan, option B.** All the fixes are built. Option B also flags more than 30 sites (304, or 209
   with the narrowest trigger), so the scan rework is **not committed**; I stopped and report it here (see "Scan rework").
+- **4. The reviewer's ruling.** S-380.9 moves to the follow-up spec. No unreviewed site is allow-listed (that would bless
+  it). The two-company route test (S-380.10) is this branch's guard.
+
+## Story changes
+
+- **S-380.9 moved to the follow-up spec.** Option B still flags 209–304 unreviewed sites, and the strict scan flags 733.
+  On this branch, the two-company route test (S-380.10) guards the routes of this spec instead. The follow-up also covers
+  `rts:daily-estimate` running only for the default company (see accepted findings).
 
 ## Changes
 
@@ -45,7 +53,7 @@ It is in `later/`, so a plain `migrate` does not run it. Run it with
 `php artisan migrate --path=database/migrations/later/2026_12_15_380000_add_host_scope_page_name_index_to_ads_manager_reports.php`.
 The code works without it; until it exists, the page lists are as slow as before.
 
-### Scan rework (S-380.9): not committed, over the limit
+### Scan rework (S-380.9): moved to the follow-up spec, not committed
 
 - **Strict, per statement everywhere:** 733 new sites in 522 methods (362 direct table reads, 371 model reads), and 165
   allow keys go stale. The full list is
@@ -62,6 +70,8 @@ The code works without it; until it exists, the page lists are as slow as before
   - Lists: `scan-380-optionB-sites.txt` and `scan-380-optionB-host-current-sites.txt`, same folder.
   - Patch: `scan-380-optionB.patch`. It keeps the method check byte for byte, adds the statement check, the
     Catalog-built table list and the model list.
+  - The strict scan's patch, `scan-380-wip.patch`, is in the same folder. Both patches and all three lists are kept there
+    for the follow-up spec.
 - The 165 stale keys were not dropped: option B keeps the old method-level check, under which they are not stale.
 - Every fix above is caught by the option-B scan before its fix. In the strict list: `JntRemittanceController::index@from_jnts`,
   `ItemController::index@ads_manager_reports`, `LikhaOrderImportController::view@LikhaOrder`, `ItemTypeMappingController::inline@macro_output`,
@@ -111,7 +121,7 @@ The test database shows the same in SQLite `EXPLAIN QUERY PLAN`. The remittance 
 | S-380.6 | `RemittanceCompanyTest::test_S_380_6_…` | `SCAN from_jnts \| USE TEMP B-TREE FOR GROUP BY` |
 | S-380.7 | `HoldSpeedTest` (2 tests) | numbers: green before and after; plan: `SCAN mo \| SEARCH fj …` |
 | S-380.8 | `AnalystRtsCompanyTest` (3), `AdPageListTest::test_S_380_8_…`, `AdsPageIndexMigrationTest` (2) | likha keys `shop s, shop i`; daily est `50` instead of `12.5`; the active read has no key prefix; the page list SQL had no inner `DISTINCT host_scope, page_name` |
-| S-380.9 | not committed (above) | |
+| S-380.9 | moved to the follow-up spec (Story changes) | |
 | S-380.10 | `TwoCompanyRoutesTest` | on the e53f4590 app code, 18 statements without a company predicate: remittance ×3 per company, `/item`, `/likha_order/view` ×3, the item-type inline list, `/jnt/supply` |
 
 The one-company SQL fixtures of 368i and 368m were re-recorded (`3b2de5ab`). The diff is only the 380 statements (the
@@ -148,7 +158,7 @@ Every PHP file the branch changes passes `php -l`. The new tests (`tests/Feature
 - **`rts:daily-estimate` runs once, as the server's default company.** It is not in the per-company schedule loop, and its
   projection rows are the current company's, so the second company gets no daily Mira RTS estimate. This was already
   so before this branch; with this branch, its reads of the analyst rows are that same company's, consistent with its
-  projection. Follow-up.
+  projection. The follow-up spec covers it.
 - **`/jnt/item-types/grouped` reads all of `macro_output`** for distinct item names (no date range). Slow but not in this
   spec. Follow-up.
 - **The item-summary `macro_output` aggregate** (5.6–7.8 s) goes to the follow-up (reviewer's answer 5).
