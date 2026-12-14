@@ -66,6 +66,11 @@ return [
     'ai_followups.php_per_usd' => 'company',
     'ai_followups.input_usd_per_1m' => 'company',
     'ai_followups.output_usd_per_1m' => 'company',
+    // spec 372r: only in the source on the first production --plan; per company (CompanySetting::KEYS)
+    'breakdown_cols' => 'company',
+    'breakdown_col_format' => 'company',
+    'astra_encoder_api_key' => 'company',
+    'order_encode_model_extract' => 'company',
     'meta_ads.app.*' => 'company',
 
     // A migration's own undo note (2026_11_29_299100): this database's nav_links ids and their old places. The

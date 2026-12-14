@@ -1219,3 +1219,48 @@ Tests: `php artisan test tests/Feature/CompanyMove` 133 passed (130 + 2 `ZeroDat
 - **`--zero-dates` scope:** by default every moved table (`Phases::all()`), setup and recent tables too, not only the history tables.
 - **`--zero-dates` cost:** a table whose `information_schema` row estimate is above 2M is not scanned: its columns are listed as "not counted (large: about N rows)". The 15 s cap per count stays.
 - Tests: `ZeroDatesTest` covers a setup table (`users.email_verified_at`) and the large skip. `tests/Feature/CompanyMove` 134 passed.
+
+## 372r: four more settings per company (2026-12-14)
+
+The first production `company:move --from=likha --plan` refused on four `app_settings` keys that only the source has:
+`breakdown_cols`, `breakdown_col_format`, `astra_encoder_api_key`, `order_encode_model_extract`. The owner's ruling: all
+four are per company, so the moved company keeps exactly its own values and nothing changes for it after the move.
+
+What changed:
+
+- `App\Support\CompanySetting::KEYS` lists the four keys (comment "spec 372r"), and `database/company_move/settings.php`
+  marks each `company` (CatalogTest keeps the two lists equal).
+- `App\Services\AstraEncoder` read, deleted and upserted `astra_encoder_api_key` with raw `app_settings` queries. All three
+  now go through `CompanySetting::readKey()` (`apiKeyInfo`) and `writeKey()` (`storeApiKey`, delete and upsert).
+- Already scoped, no change: `OwnerColumnSettingsController` reads and writes `breakdown_cols` / `breakdown_col_format`
+  (through `keyFor()` / `colFormatKey()`, also the `_default` snapshot and reset) with `readKey()` / `writeKey()`;
+  `OrderEncode\Settings::modelExtract()` reads through `AppSetting::get`. No view, job, command, seeder or migration reads
+  the four keys directly (the chatbot editor only names `order_encode_model_extract` in its help text and gets the model
+  from `Settings::modelExtract()`).
+- The move: `Specials::settingsPlan()` already writes a per-company key as `company.<co>.<key>`, and `appSettings()` passes
+  every non-union value through `Context::reencrypt()`, so the Astra key is decrypted with the source key and encrypted
+  again with the target's key. No change to the move code; covered by the new test below.
+- The server's own company keeps reading and writing the plain key (one company: always; with more companies: unless its
+  own `company.<co>.<key>` row exists, as for every per-company key since 368).
+
+Files touched: `app/Support/CompanySetting.php`, `database/company_move/settings.php`, `app/Services/AstraEncoder.php`,
+`tests/Feature/Company/PerCompanySettings372rTest.php` (new), `tests/Feature/CompanyMove/PerCompanySettings372rTest.php`
+(new), this file.
+
+Tests added:
+
+- `Tests\Feature\Company\PerCompanySettings372rTest` (5): the four keys are scoped; a one-company server reads and writes
+  the plain keys (no `company.*` row, Astra key clear deletes the plain row); the server company with two companies keeps
+  the plain keys; a second company writes and reads `company.<co>.<key>` for all four (controller `loadConfig` /
+  `loadColFormat`, `AstraEncoder::storeApiKey` / `resolveApiKey`, `Settings::modelExtract`) while the server company still
+  reads its plain values, and clearing its Astra key deletes only its own row; a moved-in company (own-only row) without
+  its own rows sees none of the server company's values (catalog default, no key, `Settings::DEFAULT_EXTRACT`).
+- `Tests\Feature\CompanyMove\PerCompanySettings372rTest` (3): the plan has no blocker for the four source-only keys and
+  writes them only as `company.likha.<key>`; an unmarked source-only key still refuses; setup writes Likha's values under
+  `company.likha.<key>`, the Astra key re-encrypted (stored value differs from the source's, decrypts with this server's
+  key to the same plain text), the plain keys untouched (Incepxion's model stays), Likha reads exactly its values and
+  Incepxion reads as before, and a second setup writes nothing new.
+
+Tests run: `tests/Feature/CompanyMove` 137 passed (134 + 3); `tests/Feature/Company` 922 passed (1 skipped, as before);
+`tests/Feature/NightRun` 574, `tests/Feature/OrderEncode` 1561, `tests/Feature/OwnerPrivate` column settings and Claude
+action tests 214, `tests/Feature/PancakePsid` 42, all passed.

@@ -126,7 +126,8 @@ class AstraEncoder
     public static function apiKeyInfo(): array
     {
         try {
-            $enc = DB::table('app_settings')->where('key', self::SETTING_KEY)->value('value');
+            // spec 372r: per company (CompanySetting); the server's own company keeps the plain key
+            $enc = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(self::SETTING_KEY))->value('value');
             if ($enc) {
                 $k = trim(Crypt::decryptString((string) $enc));
                 if ($k !== '') return ['key' => $k, 'source' => 'settings', 'masked' => '…' . substr($k, -4)];
@@ -150,11 +151,11 @@ class AstraEncoder
     {
         $key = trim((string) $key);
         if ($key === '') {
-            DB::table('app_settings')->where('key', self::SETTING_KEY)->delete();
+            DB::table('app_settings')->where('key', \App\Support\CompanySetting::writeKey(self::SETTING_KEY))->delete();
             return;
         }
         DB::table('app_settings')->updateOrInsert(
-            ['key' => self::SETTING_KEY],
+            ['key' => \App\Support\CompanySetting::writeKey(self::SETTING_KEY)],
             ['value' => Crypt::encryptString($key), 'updated_at' => now(), 'created_at' => now()]
         );
     }

@@ -37,6 +37,9 @@ final class CompanySetting
         // auto-approve, monthly budget and prices (AiFollowups::DEFAULTS).
         'ai_followups.enabled', 'ai_followups.auto_approve', 'ai_followups.monthly_cap_php', 'ai_followups.php_per_usd',
         'ai_followups.input_usd_per_1m', 'ai_followups.output_usd_per_1m',
+        // Spec 372r: the breakdown column settings, the Astra API key (encrypted) and the order-encode extract model;
+        // the moved company keeps its own values.
+        'breakdown_cols', 'breakdown_col_format', 'astra_encoder_api_key', 'order_encode_model_extract',
     ];
 
     /** Keys made of a prefix and a name or id (each such key is per company). */
