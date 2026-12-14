@@ -20,10 +20,10 @@ class LikhaOrderImportController extends Controller
         // with the start() method na hindi rin ipo-process ang archives.
         $settings = LikhaOrderSetting::where('is_archived', false)->orderBy('id')->get();
 
-        // ✅ Global: last attempt + last successful
-        $lastAttemptRun = LikhaImportRun::orderByDesc('id')->first();
+        // ✅ The company's last attempt + last successful (spec 381 L21: its runs only, through their sheets' settings)
+        $lastAttemptRun = LikhaImportStarter::ownRuns(LikhaImportRun::query())->orderByDesc('id')->first();
 
-        $lastSuccessRun = LikhaImportRun::where('status', 'done')
+        $lastSuccessRun = LikhaImportStarter::ownRuns(LikhaImportRun::where('status', 'done'))
             ->orderByDesc('finished_at')
             ->first();
 
@@ -32,6 +32,7 @@ class LikhaOrderImportController extends Controller
         // (e.g., dupes only) no longer refresh the timestamp — gives a true
         // "last time this sheet brought in new data" signal for stale detection.
         $lastImportedMap = LikhaImportRunSheet::query()
+            ->when(!\App\Support\Company::single(), fn ($q) => $q->whereIn('setting_id', LikhaImportStarter::ownSettingIds()))
             ->where('status', 'done')
             ->whereNotNull('finished_at')
             ->where('processed_count', '>', 0)
@@ -92,7 +93,8 @@ class LikhaOrderImportController extends Controller
     public function status(Request $request)
     {
         $runId = (int) $request->query('run_id');
-        $run = LikhaImportRun::with(['sheets.setting'])->findOrFail($runId);
+        // Spec 381 L21: another company's run is not found.
+        $run = LikhaImportStarter::ownRuns(LikhaImportRun::with(['sheets.setting']))->findOrFail($runId);
 
         return response()->json([
             'run' => [

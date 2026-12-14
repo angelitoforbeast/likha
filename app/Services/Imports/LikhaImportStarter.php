@@ -6,6 +6,7 @@ use App\Jobs\ImportLikhaFromGoogleSheet;
 use App\Models\LikhaImportRun;
 use App\Models\LikhaImportRunSheet;
 use App\Models\LikhaOrderSetting;
+use App\Support\Company;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -44,7 +45,25 @@ class LikhaImportStarter
 
     private function activeRun(): ?LikhaImportRun
     {
-        return LikhaImportRun::where('status', 'running')->latest('id')->first();
+        return self::ownRuns(LikhaImportRun::where('status', 'running'))->latest('id')->first();
+    }
+
+    /**
+     * Spec 381 L21: the Likha import runs of the current company. A run has no company column: it is the company of its
+     * sheets' settings (likha_order_settings.host_scope, NULL = the server's default company). One company on the
+     * server: the query as it is.
+     */
+    public static function ownRuns($query)
+    {
+        if (Company::single()) return $query;
+
+        return $query->whereHas('sheets', fn ($s) => $s->whereIn('setting_id', self::ownSettingIds()));
+    }
+
+    /** The ids of the current company's Likha sheet settings (a subquery). */
+    public static function ownSettingIds(): \Illuminate\Database\Query\Builder
+    {
+        return Company::table('likha_order_settings')->select('id');
     }
 
     private function startLocked(?LikhaOrderSetting $only, string $staleMessage): array
@@ -94,7 +113,8 @@ class LikhaImportStarter
         $cutoff = now()->subMinutes(self::STALE_MINUTES);
 
         // Walang started_at (lumang run) → created_at ang batayan, para hindi ito manatiling running habambuhay.
-        $staleIds = LikhaImportRun::where('status', 'running')
+        // Spec 381 L21: this company's stale runs only (another company's run is closed by its own next start).
+        $staleIds = self::ownRuns(LikhaImportRun::where('status', 'running'))
             ->where(function ($q) use ($cutoff) {
                 $q->where('started_at', '<', $cutoff)
                     ->orWhere(function ($q) use ($cutoff) {
