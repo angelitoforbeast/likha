@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\SiteIdentityGuard;
 use App\Services\GoogleSignIn\GmailLinks;
 use App\Services\SiteIdentity\Actor;
+use App\Services\SiteIdentity\BotSignOn;
 use App\Services\SiteIdentity\IdentityError;
 use App\Services\SiteIdentity\IdentityResponse;
 use App\Services\SiteIdentity\People;
 use App\Services\SiteIdentity\SignInCheck;
+use App\Services\SiteIdentity\SiteMenu;
 use App\Support\AccountRoles;
 use App\Support\OrgChart\ChartEditor;
 use App\Support\OrgChart\OrgChart;
@@ -197,6 +199,35 @@ class SiteIdentityController extends Controller
         }
 
         return $data;
+    }
+
+    /** Spec 392 GET menu: the site's sidebar for the actor (SiteMenu). 404 unless bot sign-on is on. */
+    public function menu(Request $request): Response
+    {
+        return $this->run($request, fn (array $body, Actor $actor) => SiteMenu::of(self::botSignOn($actor)));
+    }
+
+    /** Spec 392 POST sign-on: a one-time ticket for the actor (BotSignOn). 404 unless bot sign-on is on. */
+    public function signOn(Request $request): Response
+    {
+        return $this->run($request, fn (array $body, Actor $actor) => BotSignOn::issue(self::botSignOn($actor)));
+    }
+
+    /** Spec 392 POST sign-on/match (actor 0): the account of the signing company with that email. */
+    public function signOnMatch(Request $request): Response
+    {
+        $signer = ((array) $request->attributes->get('site_identity', []))['signer'] ?? null;
+
+        return $this->run($request, function (array $body) use ($signer) {
+            if (!BotSignOn::enabled()) throw new IdentityError('not_found');
+
+            return BotSignOn::match($body, is_string($signer) ? $signer : null);
+        }, signIn: true);
+    }
+
+    private static function botSignOn(Actor $actor): Actor
+    {
+        return BotSignOn::enabled() ? $actor : throw new IdentityError('not_found');
     }
 
     private static function withOrg(OrgChart $chart, int $version, Actor $actor): array
