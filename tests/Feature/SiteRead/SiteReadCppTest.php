@@ -220,36 +220,73 @@ class SiteReadCppTest extends SiteReadTestCase
         $this->assertSame(['Shop A', 'shop  a'], array_column($this->okData($this->read('cpp', self::RANGE . '&pages=1001'))['rows'], 'page'));
     }
 
-    public function test_S_388_A_6_more_ad_rows_than_the_cap_is_too_large_never_partial(): void
+    /** Inserts $n rows into $table, 500 at a time; $row($i) is the i-th row. */
+    private function many(string $table, int $n, \Closure $row): void
     {
         $rows = [];
-        for ($i = 0; $i <= CppRead::MAX_ADS_ROWS; $i++) {
-            $rows[] = ['day' => '2026-12-03', 'page_name' => 'Shop A', 'ad_id' => 'x' . $i, 'amount_spent_php' => 1];
+        for ($i = 0; $i < $n; $i++) {
+            $rows[] = $row($i);
             if (count($rows) === 500) {
-                DB::table('ads_manager_reports')->insert($rows);
+                DB::table($table)->insert($rows);
                 $rows = [];
             }
         }
-        if ($rows) DB::table('ads_manager_reports')->insert($rows);
+        if ($rows) DB::table($table)->insert($rows);
+    }
+
+    public function test_S_388_A_6_the_live_volume_of_one_day_is_read_counted_not_row_by_row(): void
+    {
+        // 60,001 orders and 20,001 ad rows of one page on one day (more than a day of the live site) fold into one group
+        // each: the read answers, with every row counted.
+        $this->many('macro_output', 60001, fn ($i) => ['PAGE' => 'Shop Z', 'ts_date' => '2026-12-03', 'TIMESTAMP' => '10:00 03-12-2026',
+            'STATUS' => $i % 4 === 0 ? 'CANNOT PROCEED' : 'PROCEED', 'ITEM_NAME' => 'Tripod', 'COD' => '499']);
+        $this->many('ads_manager_reports', 20001, fn ($i) => ['day' => '2026-12-03', 'page_name' => 'Shop Z', 'ad_id' => 'x' . $i,
+            'amount_spent_php' => 1, 'messaging_conversations_started' => 1, 'impressions' => 1000]);
+
+        $data = $this->okData($this->read('cpp', self::RANGE));
+
+        $z = collect($data['rows'])->firstWhere('page', 'Shop Z');
+        $this->assertSame([20001.0, 60001], [(float) $z['spent'], $z['orders']]);
+        $this->assertEqualsWithDelta(15001 / 60001 * 100, $z['tcpr_pct'], 1e-9);
+    }
+
+    public function test_S_388_A_6_more_ad_rows_than_the_cap_is_too_large_before_any_order_is_read(): void
+    {
+        $this->many('ads_manager_reports', CppRead::MAX_AD_ROWS + 1, fn ($i) => ['day' => '2026-12-0' . (1 + $i % 5),
+            'page_name' => 'Shop A', 'ad_id' => 'x' . $i, 'amount_spent_php' => 1]);
+        $orders = 0;
+        DB::listen(function ($q) use (&$orders) { if (str_contains($q->sql, 'macro_output')) $orders++; });
+
+        $this->assertError($this->read('cpp', self::RANGE), 503, 'too_large');
+        $this->assertSame(0, $orders);
+    }
+
+    public function test_S_388_A_6_more_order_groups_than_the_cap_is_too_large_never_partial(): void
+    {
+        // A group is one (day, page, item, price, status): half the rows differ by item, half by status.
+        $this->many('macro_output', CppRead::MAX_ORDER_GROUPS + 1, fn ($i) => ['PAGE' => 'Shop A', 'ts_date' => '2026-12-03',
+            'TIMESTAMP' => '10:00 03-12-2026', 'STATUS' => $i % 2 ? 'S' . $i : 'PROCEED', 'ITEM_NAME' => $i % 2 ? 'Tripod' : 'Item ' . $i, 'COD' => '499']);
 
         $this->assertError($this->read('cpp', self::RANGE), 503, 'too_large');
         // The cap is on what the range reads: a range without them still answers.
         $this->okData($this->read('cpp', 'from=2026-12-01&to=2026-12-02'));
     }
-
-    public function test_S_388_A_6_more_order_rows_than_the_cap_is_too_large(): void
+    public function test_S_388_A_1_names_spelled_two_ways_are_two_items_as_on_the_page(): void
     {
-        $rows = [];
-        for ($i = 0; $i <= CppRead::MAX_ORDER_ROWS; $i++) {
-            $rows[] = ['PAGE' => 'Shop A', 'ts_date' => '2026-12-03', 'TIMESTAMP' => '10:00 03-12-2026', 'STATUS' => 'PROCEED', 'ITEM_NAME' => 'Tripod', 'COD' => '499'];
-            if (count($rows) === 500) {
-                DB::table('macro_output')->insert($rows);
-                $rows = [];
-            }
+        // MySQL's collation would group these; the read groups by the bytes, so the cell is the page's: two items, and the
+        // (item, price) pair of "Lamp" and "Lamp " is one pair (the page trims the name for the pair).
+        foreach (['Lamp', 'lamp', 'Lamp ', 'Lamp'] as $name) {
+            DB::table('macro_output')->insert(['PAGE' => 'Shop Z', 'ts_date' => '2026-12-03', 'TIMESTAMP' => '10:00 03-12-2026',
+                'STATUS' => 'PROCEED', 'ITEM_NAME' => $name, 'COD' => '₱350']);
         }
-        if ($rows) DB::table('macro_output')->insert($rows);
+        $this->spend('Shop Z', '2026-12-03', 100);
 
-        $this->assertError($this->read('cpp', self::RANGE), 503, 'too_large');
+        $matrix = \App\Services\SiteRead\CppRead::matrix('2026-12-03', '2026-12-03', fn ($q, $cap) => $q->get()->all());
+
+        $cell = $matrix['Shop Z']['2026-12-03'];
+        $this->assertSame(['Lamp', 'lamp', 'Lamp '], $cell['item_names']);
+        $this->assertSame([['i' => 'Lamp', 'c' => '350', 'n' => 3], ['i' => 'lamp', 'c' => '350', 'n' => 1]], $cell['item_pairs']);
+        $this->assertSame(4, $cell['orders']);
     }
 
     public function test_S_388_A_6_more_pages_than_the_cap_is_too_large(): void

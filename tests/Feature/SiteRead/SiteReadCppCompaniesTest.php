@@ -103,6 +103,45 @@ class SiteReadCppCompaniesTest extends SiteReadTestCase
         $this->assertStringNotContainsString('Tripod', $r->getContent());
     }
 
+    public function test_S_388_A_1_with_the_368d_side_table_each_order_counts_for_the_company_of_its_row(): void
+    {
+        // Spec 368d: an order with a macro_output_pages row belongs to that row's company, whatever its page name; the
+        // read reads the two scope parts (orders with a row, orders without) and adds them up, as the page counts them.
+        \Illuminate\Support\Facades\Artisan::call('migrate', ['--path' => 'database/migrations/2026_12_11_368320_create_macro_output_pages_table.php']);
+        $this->flushOrderPagesTable();
+        $ids = [];
+        foreach ([['Shop I', 'likha', 'Mug'], ['Shop L', 'incepxion', 'Fan'], ['Shop L', 'likha', 'Tripod'], ['Shop L', null, 'Tripod']] as [$page, $co, $item]) {
+            $this->sale($page, '2026-12-03', 'PROCEED', $item, '250');
+            $id = (int) \Illuminate\Support\Facades\DB::table('macro_output')->max('id');
+            if ($co !== null) \Illuminate\Support\Facades\DB::table('macro_output_pages')->insert(['macro_output_id' => $id, 'page_id' => '1', 'host_scope' => $co]);
+            $ids[] = $id;
+        }
+        $this->assertTrue(\App\Services\OrderEncode\OrderPages::hasTable());
+        $this->assertCount(2, Company::as('likha', fn () => \App\Services\OrderEncode\OrderPages::scopeParts(\App\Models\MacroOutput::query(), 'PAGE')));
+
+        $this->host = 'https://likhaaitech.com';
+        $likha = json_decode($this->read('cpp', self::RANGE, ['secret' => self::$likhaSecret])->assertOk()->getContent(), true)['data'];
+        $this->host = null;
+        $incepxion = json_decode($this->read('cpp', self::RANGE)->assertOk()->getContent(), true)['data'];
+
+        $this->assertEquals($this->expected('likha', '2026-12-01', '2026-12-05'), $likha);
+        $this->assertEquals($this->expected('incepxion', '2026-12-01', '2026-12-05'), $incepxion);
+        // Likha: Shop L's 3 orders and its two new ones (its own row, and no row); the order of Shop L moved to Incepxion is
+        // not Likha's. The order of Shop I moved to Likha is a Likha "Shop I" cell, without spend, so it is not a row (as on
+        // the page), and the moved Shop L order is likewise no Incepxion row.
+        $this->assertSame(['Shop L'], array_column($likha['rows'], 'page'), 'Shop I has no Likha spend, so no Likha row');
+        $this->assertSame(5, $likha['total']['orders']);
+        $this->assertSame(3, $incepxion['total']['orders']);
+        $cells = Company::as('likha', fn () => CppRead::matrix('2026-12-03', '2026-12-03', fn ($q, $cap) => $q->get()->all()));
+        $this->assertSame([['i' => 'Mug', 'c' => '250', 'n' => 1]], $cells['Shop I']['2026-12-03']['item_pairs']);
+    }
+
+    private function flushOrderPagesTable(): void
+    {
+        $p = new \ReflectionProperty(\App\Services\OrderEncode\OrderPages::class, 'tables');
+        $p->setValue(null, null);
+    }
+
     public function test_S_388_A_4_a_page_list_of_the_other_company_is_refused_never_read(): void
     {
         $this->actors('forbeast:*');

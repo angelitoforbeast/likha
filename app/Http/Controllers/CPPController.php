@@ -288,33 +288,6 @@ class CPPController extends Controller
     }
 
     /**
-     * Spec 388: how buildData() reads its ads and order rows. Null (always, for this page and the snapshot) is ->get(),
-     * as before; the signed CPP read sets it only for its own call, to put its row cap and time limit on the statements.
-     */
-    private ?\Closure $rows = null;
-
-    private function rowsOf($query)
-    {
-        return $this->rows === null ? $query->get() : ($this->rows)($query);
-    }
-
-    /**
-     * Spec 388: the CPP table's matrix (page => date => cell) for the signed read, from this page's own calculation:
-     * buildData() without ad groups and freshness (the read returns neither), so the numbers are the page's. $rows reads
-     * each statement's rows in place of ->get() (same rows, or an exception). Reads only; writes nothing.
-     * @param \Closure(\Illuminate\Database\Eloquent\Builder): \Illuminate\Support\Collection $rows
-     */
-    public function matrixForRead(string $start, string $end, \Closure $rows): array
-    {
-        $this->rows = $rows;
-        try {
-            return $this->buildData($start, $end)[0];
-        } finally {
-            $this->rows = null;
-        }
-    }
-
-    /**
      * Build matrix + full date list for the given range.
      * - Filters in DB
      * - Handles MySQL/Postgres timestamp parsing
@@ -331,9 +304,10 @@ class CPPController extends Controller
 
         // 1) ADS (filtered). Spec 368b: the spend and the orders of the signed-in company's pages only (also the
         //    snapshot saved from this matrix).
-        $adsRows = $this->rowsOf(Company::scope(AdsManagerReport::query(), 'page_name')
+        $adsRows = Company::scope(AdsManagerReport::query(), 'page_name')
             ->whereBetween('day', [$start, $end])
-            ->select(array_merge(['day', 'page_name', 'amount_spent_php', 'messaging_conversations_started', 'impressions'], $adBased ? ['ad_id', 'ad_set_id', 'campaign_id'] : [])));
+            ->select(array_merge(['day', 'page_name', 'amount_spent_php', 'messaging_conversations_started', 'impressions'], $adBased ? ['ad_id', 'ad_set_id', 'campaign_id'] : []))
+            ->get();
 
         $adsByKey = $adsRows->groupBy(function ($row) use ($normalize) {
             $date = $row->day instanceof Carbon ? $row->day->format('Y-m-d') : (string) $row->day;
@@ -348,22 +322,26 @@ class CPPController extends Controller
 
         if ($tsCol) {
             $q = $driver === 'pgsql' ? '"' : '`';
-            $orderRows = $this->rowsOf(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("{$q}ts_date{$q} AS ts_date, {$q}PAGE{$q}, {$q}ITEM_NAME{$q}, {$q}COD{$q}, {$q}STATUS{$q}" . ($orderAdCol ? ", {$q}botcake_ad_id{$q}" : '') . ($withFreshness ? ", {$q}TIMESTAMP{$q}" : ''))
-                ->whereBetween('ts_date', [$start, $end]))
+                ->whereBetween('ts_date', [$start, $end])
+                ->get()
                 ->each(function ($row) { $row->ts_date = substr((string) $row->ts_date, 0, 10); });
         } elseif ($driver === 'mysql') {
-            $orderRows = $this->rowsOf(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) AS ts_date, `PAGE`, `ITEM_NAME`, `COD`, `STATUS`" . ($orderAdCol ? ', `botcake_ad_id`' : '') . ($withFreshness ? ', `TIMESTAMP`' : ''))
-                ->whereRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) BETWEEN ? AND ?", [$start, $end]));
+                ->whereRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) BETWEEN ? AND ?", [$start, $end])
+                ->get();
         } elseif ($driver === 'pgsql') {
-            $orderRows = $this->rowsOf(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date AS ts_date, \"PAGE\", \"ITEM_NAME\", \"COD\", \"STATUS\"" . ($orderAdCol ? ', "botcake_ad_id"' : '') . ($withFreshness ? ', "TIMESTAMP"' : ''))
-                ->whereRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date BETWEEN ? AND ?", [$start, $end]));
+                ->whereRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date BETWEEN ? AND ?", [$start, $end])
+                ->get();
         } else {
             // Fallback: parse in PHP then filter
-            $orderRows = $this->rowsOf(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
-                ->select(array_merge(['TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD', 'STATUS'], $orderAdCol ? ['botcake_ad_id'] : [])))
+            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
+                ->select(array_merge(['TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD', 'STATUS'], $orderAdCol ? ['botcake_ad_id'] : []))
+                ->get()
                 ->transform(function ($row) {
                     try {
                         $row->ts_date = Carbon::createFromFormat('H:i d-m-Y', (string) $row->TIMESTAMP)->format('Y-m-d');
@@ -594,30 +572,52 @@ class CPPController extends Controller
      */
     private function cell($ads, $orders): array
     {
-        $spent       = (float) $ads->sum('amount_spent_php');
-        $messages    = (int)   $ads->sum('messaging_conversations_started');
-        $impressions = (int)   $ads->sum('impressions');
+        $statuses = [];
+        foreach ($orders as $o) $statuses[] = [$o->STATUS ?? null, 1];
 
+        return self::cellOf(
+            (float) $ads->sum('amount_spent_php'),
+            (int)   $ads->sum('messaging_conversations_started'),
+            (int)   $ads->sum('impressions'),
+            $orders->map(fn ($o) => [$o->ITEM_NAME ?? null, $o->COD ?? null, 1])->all(),
+            $statuses,
+        );
+    }
+
+    /**
+     * One (date, page) cell from its sums: the spend, messages and impressions, and its orders as [ITEM_NAME, COD, count]
+     * and [STATUS, count] in the order of their first row (an order row is a count of 1). Spec 388: the signed CPP read
+     * builds its cells here from grouped counts, so its numbers are this page's.
+     * @param list<array{0: mixed, 1: mixed, 2: int}> $items
+     * @param list<array{0: mixed, 1: int}> $statuses
+     */
+    public static function cellOf(float $spent, int $messages, int $impressions, array $items, array $statuses): array
+    {
         // Your definitions
         $cpm = $messages    > 0 ? round($spent / $messages, 2) : null;               // "cost per message"
         $cpi = $impressions > 0 ? round(($spent * 1000) / $impressions, 2) : null;   // per 1k impressions
-        $ordersCount = $orders->count();
+        $ordersCount = 0;
+        $cannotProceed = 0;
+        $proceedCount  = 0;
+        foreach ($statuses as [$status, $n]) {
+            $ordersCount += $n;
+            $status = strtoupper(trim((string) ($status ?? '')));
+            if ($status === 'CANNOT PROCEED') $cannotProceed += $n;
+            if ($status === 'PROCEED') $proceedCount += $n;
+        }
         $cpp         = $ordersCount > 0 ? round($spent / $ordersCount, 2) : null;
-
-        $cannotProceed = $orders->filter(fn($o) => strtoupper(trim((string)($o->STATUS ?? ''))) === 'CANNOT PROCEED')->count();
-        $proceedCount  = $orders->filter(fn($o) => strtoupper(trim((string)($o->STATUS ?? ''))) === 'PROCEED')->count();
 
         // (item + COD) pair counts → mode pair per day sa view (dala na ang presyo).
         $pairCounts = [];
-        foreach ($orders as $o) {
-            $itemName = trim((string) ($o->ITEM_NAME ?? ''));
+        foreach ($items as [$name, $codRaw, $n]) {
+            $itemName = trim((string) ($name ?? ''));
             if ($itemName === '') continue;
-            $cod = preg_replace('/[^\d.]/', '', (string) ($o->COD ?? '')); // normalize: digits + dot lang
+            $cod = preg_replace('/[^\d.]/', '', (string) ($codRaw ?? '')); // normalize: digits + dot lang
             $key = $itemName . '|||' . $cod;
             if (!isset($pairCounts[$key])) {
                 $pairCounts[$key] = ['i' => $itemName, 'c' => $cod, 'n' => 0];
             }
-            $pairCounts[$key]['n']++;
+            $pairCounts[$key]['n'] += $n;
         }
 
         return [
@@ -626,9 +626,9 @@ class CPPController extends Controller
             'cpm'        => $cpm,
             'cpi'        => $cpi,
             'spent'      => $spent,
-            'item_names' => $orders->pluck('ITEM_NAME')->filter()->unique()->values()->all(),
+            'item_names' => collect(array_column($items, 0))->filter()->unique()->values()->all(),
             'item_pairs' => array_values($pairCounts), // [{i:item, c:cod, n:count}] → mode pair (item + presyo)
-            'cods'       => $orders->pluck('COD')->filter()->unique()->values()->all(),
+            'cods'       => collect(array_column($items, 1))->filter()->unique()->values()->all(),
             'tcpr_fail'  => $cannotProceed,
             'proceed'    => $proceedCount,
         ];

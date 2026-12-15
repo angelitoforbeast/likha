@@ -3,35 +3,45 @@
 namespace App\Services\SiteRead;
 
 use App\Http\Controllers\CPPController;
+use App\Models\AdsManagerReport;
 use App\Models\BotcakeChat;
+use App\Models\MacroOutput;
+use App\Services\OrderEncode\OrderPages;
+use App\Support\Company;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 
 /**
- * Spec 388: the CPP table (/ads_manager/cpp) for the signed read, view only. The numbers are the page's: the matrix comes
- * from CPPController's own calculation (matrixForRead), and the rows, the TOTAL row and "Performance by Date" are summed
- * here exactly as the page's script sums them (cpp.blade.php: rowSums, refreshAll, renderTables, dailyModeLines). Only
- * the order rows' page, item, price, status and date are read; nothing of a customer.
+ * Spec 388: the CPP table (/ads_manager/cpp) for the signed read, view only. The numbers are the page's: each (date, page)
+ * cell is CPPController::cellOf, the page's own cell math, and the rows, the TOTAL row and "Performance by Date" are
+ * summed here exactly as the page's script sums them (cpp.blade.php: rowSums, refreshAll, renderTables, dailyModeLines).
+ * Only the order rows' page, item, price, status and date are read; nothing of a customer.
  *
- * Bounded (357 section 4): the two statements of the matrix (ads by `day`, orders by the indexed `ts_date`) read at most
- * their cap + 1 rows, and both share one 3 s limit, set on each statement alone. Over a cap: too_large; over the time:
+ * Orders grouped in SQL: the page loads every order row of the range (about 13,000 a day live, 400,000 in 31 days) into
+ * PHP; the read asks the database for the same rows already counted, grouped by the exact bytes of every column the cell
+ * uses (ts_date, PAGE, ITEM_NAME, COD, STATUS), with each group's count and first row id. A group is many identical rows,
+ * so the counts, the item names and the (item, price) pairs (in the order of their first row, as the page meets them)
+ * come out the same. Ads, far fewer, are the page's own statement, streamed and summed as the page sums them.
+ * The statements carry the page's own company scope (Company::scope; OrderPages::scopeParts for the orders, the parts
+ * MySQL plans as joins) and range (`day`, the indexed `ts_date`). Each reads at most its cap + 1 rows, streamed; all
+ * share one time budget, and each has the time left as its own statement limit: over a cap too_large, over the time
  * too_slow. Never a partial table.
  *
- * Page scope (360): the listed Page ids are mapped to their names (BotcakeChat::pickerPages: the company's pages, as Replies and Results show
- * them) and only those pages' rows are kept; the totals are summed from the kept rows only. An id with no page is
- * ignored. The matrix is already the current company's (Company::scope in buildData), and SiteReadGuard runs the read
- * as the signing company.
+ * Page scope (360): the listed Page ids are mapped to their names (BotcakeChat::pickerPages: the company's pages, as
+ * Replies and Results show them) and only those pages' rows are kept; the totals are summed from the kept rows only. An
+ * id with no page is ignored. SiteReadGuard runs the read as the signing company.
  */
 final class CppRead
 {
     /** The longest range, in days (the CPP hourly totals' limit, CPPController::TOTALS_MAX_DAYS). */
     public const MAX_DAYS = 31;
-    /** Rows read at most per statement; one more is too_large. */
-    public const MAX_ADS_ROWS = 20000;
-    public const MAX_ORDER_ROWS = 60000;
+    /** Ad rows and order groups read at most per statement; one more is too_large. */
+    public const MAX_AD_ROWS = 200000;
+    public const MAX_ORDER_GROUPS = 200000;
     /** Rows of the table at most; more is too_large. */
     public const MAX_PAGES = 500;
-    public const LIMIT_MS = ReplyRows::LIMIT_MS;
-
+    /** The time for the three statements together, in ms (the bot waits 5 s for the whole answer). */
+    public const LIMIT_MS = 4000;
     /**
      * @param array<int, string>|null $pages a Page list (PageList), or null for every page of the company
      * @param string|null $item the page's item filter: an exact item name
@@ -42,32 +52,122 @@ final class CppRead
     {
         $started = hrtime(true);
         $left = fn (): int => self::LIMIT_MS - (int) ((hrtime(true) - $started) / 1e6);
-        $matrix = app(CPPController::class)->matrixForRead($from, $to, fn ($query) => self::rows($query, $left()));
+        $matrix = self::matrix($from, $to, fn ($query, int $cap) => self::rows($query, $left(), $cap));
         if ($pages !== null) $matrix = self::scoped($matrix, $pages);
         if (count($matrix) > self::MAX_PAGES) throw new CppReadRefused('too_large');
 
         return self::table($matrix, $from, $to, $item);
     }
 
-    /** One statement of the matrix, capped and limited. Same rows as ->get(), as models, or an exception. */
-    private static function rows($query, int $ms)
+    /**
+     * The page's matrix (page => date => cell, CPPController::buildData without ad groups and freshness) from grouped
+     * statements. $rows runs a statement with its cap and yields its rows.
+     * @param \Closure(\Illuminate\Database\Query\Builder, int): iterable $rows
+     */
+    public static function matrix(string $from, string $to, \Closure $rows): array
+    {
+        $driver = DB::connection()->getDriverName();
+        $q = $driver === 'pgsql' ? '"' : '`';
+        // GROUP BY on the bytes: MySQL's default collation would put "Lamp" and "lamp " in one group; the page tells them apart.
+        $mysql = $driver === 'mysql' || $driver === 'mariadb';
+        $bin = fn (string $c) => ($mysql ? 'BINARY ' : '') . "{$q}{$c}{$q}";
+        $mo = fn (string $c) => $bin("macro_output{$q}.{$q}{$c}");
+
+        // The page's keys: date + the page name without spaces, lower case; the cell's name is its first row's.
+        $cells = [];
+        $first = function (array &$cell, string $side, $name, int $id) {
+            if (!isset($cell[$side]) || $id < $cell[$side][1]) $cell[$side] = [$name, $id];
+        };
+
+        // Ads: the page's own statement (same columns, same scope and range, so the same plan and order), streamed and
+        // summed row by row as the page's Collection::sum adds them (from 0, in row order): the spend is then the page's
+        // float to the last bit, and a cost that is an exact half cent rounds as it does on the page. Ad rows are few
+        // (one per ad and day); they are summed as they come and never held.
+        foreach ($rows(Company::scope(AdsManagerReport::query(), 'page_name')
+            ->whereBetween('day', [$from, $to])
+            ->select(['day', 'page_name', 'amount_spent_php', 'messaging_conversations_started', 'impressions'])->toBase(), self::MAX_AD_ROWS) as $r) {
+            $key = substr((string) $r->day, 0, 10) . '__' . self::key($r->page_name);
+            $cell = &$cells[$key];
+            if (!isset($cell['ad'])) $cell = ($cell ?? []) + ['ad' => [$r->page_name], 'spent' => 0, 'messages' => 0, 'impressions' => 0];
+            $cell['spent'] = $cell['spent'] + $r->amount_spent_php;
+            $cell['messages'] = $cell['messages'] + $r->messaging_conversations_started;
+            $cell['impressions'] = $cell['impressions'] + $r->impressions;
+            unset($cell);
+        }
+
+        // Orders: OrderPages::scopeParts, the page's company scope as parts MySQL plans as a join (one part with one
+        // company or no 368d side table); every order is in exactly one part, so the parts' counts add up.
+        foreach (OrderPages::scopeParts(MacroOutput::query(), 'PAGE') as $part) {
+            $part = $part->toBase();
+            // MySQL: the range by the ts_date index. With 31 of the table's days in range the optimizer may scan the whole
+            // table instead, which grows with the table; the part that starts from the side table (a join) keeps its plan.
+            if ($mysql && $part->joins === null && self::tsIndex()) $part->forceIndex(self::TS_INDEX);
+            $part = $part->whereBetween('macro_output.ts_date', [$from, $to])
+                ->selectRaw("{$q}macro_output{$q}.{$q}ts_date{$q} AS ts_date, {$mo('PAGE')} AS page, {$mo('ITEM_NAME')} AS item, "
+                    . "{$mo('COD')} AS cod, {$mo('STATUS')} AS status, COUNT(*) AS n, MIN({$q}macro_output{$q}.{$q}id{$q}) AS first_id")
+                ->groupByRaw("{$q}macro_output{$q}.{$q}ts_date{$q}, {$mo('PAGE')}, {$mo('ITEM_NAME')}, {$mo('COD')}, {$mo('STATUS')}");
+            foreach ($rows($part, self::MAX_ORDER_GROUPS) as $r) {
+                if ($r->ts_date === null) continue;
+                $key = substr((string) $r->ts_date, 0, 10) . '__' . self::key($r->page);
+                $cell = &$cells[$key];
+                $n = (int) $r->n;
+                $id = (int) $r->first_id;
+                // One entry per (item, price) and per status, with its count and its first row.
+                $ik = serialize([$r->item, $r->cod]);
+                if (isset($cell['items'][$ik])) {
+                    $cell['items'][$ik][2] += $n;
+                    if ($id < $cell['items'][$ik][3]) $cell['items'][$ik][3] = $id;
+                } else {
+                    $cell['items'][$ik] = [$r->item, $r->cod, $n, $id];
+                }
+                $sk = serialize($r->status);
+                $cell['statuses'][$sk] = [$r->status, ($cell['statuses'][$sk][1] ?? 0) + $n];
+                $first($cell, 'order', $r->page, $id);
+                unset($cell);
+            }
+        }
+
+        $matrix = [];
+        foreach ($cells as $key => $c) {
+            $date = substr($key, 0, 10);
+            $name = $c['ad'][0] ?? $c['order'][0] ?? '[Unknown Page]';
+            // The item names and pairs in the order the page meets them: by each one's first row.
+            $items = array_values($c['items'] ?? []);
+            usort($items, fn ($x, $y) => $x[3] <=> $y[3]);
+            $matrix[$name][$date] = CPPController::cellOf((float) ($c['spent'] ?? 0), (int) ($c['messages'] ?? 0),
+                (int) ($c['impressions'] ?? 0), array_map(fn ($i) => [$i[0], $i[1], $i[2]], $items), array_values($c['statuses'] ?? []));
+        }
+        ksort($matrix);
+
+        return $matrix;
+    }
+
+    /** macro_output's index on ts_date (2025_12_17 migration). */
+    private const TS_INDEX = 'macro_output_ts_date_index';
+
+    private static ?bool $tsIndex = null;
+
+    private static function tsIndex(): bool
+    {
+        return self::$tsIndex ??= \Illuminate\Support\Facades\Schema::hasIndex('macro_output', self::TS_INDEX);
+    }
+
+    /** One grouped statement, capped and limited: its rows one by one, or an exception (before the table is made). */
+    private static function rows($query, int $ms, int $cap): \Generator
     {
         if ($ms < 1) throw new CppReadRefused('too_slow');
-        $eloquent = $query instanceof \Illuminate\Database\Eloquent\Builder;
-        $table = $eloquent ? $query->getModel()->getTable() : (string) $query->from;
-        $cap = $table === 'macro_output' ? self::MAX_ORDER_ROWS : self::MAX_ADS_ROWS;
-        $base = ($eloquent ? $query->toBase() : clone $query)->limit($cap + 1);
+        $query = (clone $query)->limit($cap + 1);
+        $seen = 0;
         try {
-            $found = $base->getConnection()->select(ReplyRows::limited($base->toSql(), $ms), $base->getBindings());
+            foreach ($query->getConnection()->cursor(ReplyRows::limited($query->toSql(), $ms), $query->getBindings()) as $row) {
+                if (++$seen > $cap) throw new CppReadRefused('too_large');
+                yield $row;
+            }
         } catch (QueryException $e) {
             if (in_array((int) ($e->errorInfo[1] ?? 0), ReplyRows::TIMEOUT_CODES, true)) throw new CppReadRefused('too_slow');
             throw $e;
         }
-        if (count($found) > $cap) throw new CppReadRefused('too_large');
-
-        return $eloquent ? $query->hydrate($found) : collect($found);
     }
-
     /** The CPP page's page key: all whitespace removed, lower case (buildData's $normalize). */
     private static function key(mixed $page): string
     {
