@@ -8,9 +8,12 @@ Branch `feat/388-site-read-cpp`, base `af861555`. The bot's side is spec 091 in 
 |--------|------|
 | `f6f9b938` | The spec, saved as given. |
 | `570b7885` | Pin of `/ads_manager/cpp` and `/ads_manager/cpp/data` for a CEO and a marketer, recorded on `af861555` before any change (`tests/Feature/CPP/CppPagePin388Test.php`, fixture `tests/Feature/CPP/fixtures/388-pin.json`). |
-| `22854955` | `CPPController::buildData` reads its 5 statements (ads, and the 4 order branches) through `rowsOf()`. The page passes nothing, so it still calls `->get()`. The new `matrixForRead()` lets the read put a row cap and a time limit on each statement. The page's numbers, HTML and data are unchanged (the pin and the 145 CPP tests pass). |
+| `22854955` | `CPPController::buildData` read its statements through a `rowsOf()` hook so the read could cap them. Undone by `cafd301b`. |
 | `edfdd1bb` | The read: `GET /api/gateway/site/reads/cpp` (`SiteReadController::cpp`, `App\Services\SiteRead\CppRead`, `CppReadRefused`), its signing path, and the tests. |
 | `1b41d270` | The page scope maps Page ids through `BotcakeChat::pickerPages()` (the company's own pages) instead of the all-company map. `CompanyScanTest` gets the reasons for the read's two statements. |
+| `4430eda9` | This result and qa slice 388. |
+| `cafd301b` | **Grouped read, sized for live volume.** Orders are counted in SQL instead of loaded row by row (see "How the read counts"). `CPPController` is back to the base file plus `cellOf()`, the cell math the page and the read now share; the page's statements are unchanged. Caps: 200,000 ad rows, 200,000 order groups; budget 4 s. |
+| (this commit) | This result and the qa rows, updated for `cafd301b`. |
 
 ## API contract
 
@@ -31,10 +34,11 @@ Any other parameter, an array value, or a broken rule gives **422** `{"v":1,"err
 Other answers:
 - 401 `refused`, 403 `actor`, 404 `not_enabled` / `company`, 405 `method` (POST, HEAD, PUT, PATCH, DELETE), 413 `body` and 429 `slow_down` work as in spec 357.
 - 503 `too_large` is returned for:
-  - over 20,000 ad rows or 60,000 order rows in the range;
+  - over 200,000 ad rows in the range;
+  - over 200,000 order groups (one group is one day, page, item, price and status);
   - over 500 pages;
   - an answer over 1 MiB.
-- 503 `too_slow` is returned when the 3 s budget runs out (one budget across the statements).
+- 503 `too_slow` is returned when the 4 s budget runs out (one budget across the statements; each statement's MySQL limit is the time left).
 - 503 `unavailable` is returned for anything else; it is logged.
 - A refused read never returns part of the table.
 
@@ -89,45 +93,78 @@ The data above is made up; it is what the tests' Likha line returns.
    - Sign one read from the bot's Sites → CPP screen for each site.
    - Open `/ads_manager/cpp` as CEO and as Marketing; it should look as before.
 
-**Way back:** revert `1b41d270`, `edfdd1bb` and `22854955`, then deploy. The route is gone, so the bot shows its error state; nothing to undo in data. The pin test (`570b7885`) can stay.
+**Way back:** revert `cafd301b`, `1b41d270`, `edfdd1bb` and `22854955`, then deploy. The route is gone, so the bot shows its error state; nothing to undo in data. The pin test (`570b7885`) can stay. `cafd301b` alone cannot be reverted to go back to the row-by-row read: that read refused live volume.
+
+## How the read counts
+
+The page (`CPPController::buildData`) loads every ad and order row of the range into PHP. Live has about 13,000 orders a day (410,740 in the last 31 days, both companies), so the first version of the read, which loaded the same rows with a 60,000-row cap, refused even the default 7 days. The read now asks MySQL for the orders already counted:
+
+- **Orders:** one statement per company scope part (`OrderPages::scopeParts`), grouped by the exact bytes of `ts_date`, `PAGE`, `ITEM_NAME`, `COD` and `STATUS` (`GROUP BY BINARY …`, so "Lamp", "lamp" and "Lamp " stay apart as in the page's PHP), with `COUNT(*)` and `MIN(id)` per group.
+  - The parts: with one company on the server, or no 368d side table, one statement with the page's name rule. With the side table and two companies, two: orders with a `macro_output_pages` row of the company (a join), and orders without a row whose page name is the company's (an anti-join). Every order is in exactly one part, so the counts add up; `test_S_388_A_1_with_the_368d_side_table…` checks this against `buildData`.
+  - On MySQL the part without a join is read by the `ts_date` index (`FORCE INDEX`, only if the index exists). Without it MySQL picked a full table scan for 31 days, which grows with the whole table.
+  - Rows are streamed with a cursor and added into the cells as they come; PHP holds the cells, not the rows.
+- **Ads:** few rows (one per ad and day), so the read runs the page's own ad statement and sums it row by row, in the page's row order. The spend is then the page's float to the last bit. (`SUM()` in SQL is exact decimal; the page adds floats one by one, and a cost of exactly half a cent then rounded differently in 22 of 3,100 test cells. Summing as the page does removes that.)
+- **The cell:** `CPPController::cellOf()`, now used by both the page and the read: counts from the status groups; item names and (item, price) pairs from the item groups in order of each one's first row id, which is the order the page meets them.
+- **The page name** of a cell is its first ad row's (page order), else its first order's (lowest id). The page uses its first order row in its statement order; for a page spelled two ways on the same day with no ads those could differ in spelling only, and the page itself gives no order for that case.
+
+**Same numbers on live-sized data (local MySQL, below):** the read's matrix and the page's `buildData` matrix for 31 days, 7 days and 1 day were compared as JSON: all 3,100 cells (100 pages x 31 days) identical, every field, every float. The Node test (`CppReadSameNumbersTest`) still runs the page's real script against the read.
 
 ## Tests
 
 | File | Tests | Stories |
 |------|-------|---------|
-| `tests/Feature/SiteRead/SiteReadCppTest.php` | 33 | A.1, A.3, A.4, A.6, and "writes nothing" |
-| `tests/Feature/SiteRead/SiteReadCppCompaniesTest.php` | 3 | A.1, A.2, A.4 (two companies) |
+| `tests/Feature/SiteRead/SiteReadCppTest.php` | 35 | A.1, A.3, A.4, A.6, and "writes nothing" |
+| `tests/Feature/SiteRead/SiteReadCppCompaniesTest.php` | 4 | A.1, A.2, A.4 (two companies; with and without the 368d side table) |
 | `tests/Feature/CPP/CppReadSameNumbersTest.php` | 1 (14 comparisons) | A.1: the real page script in Node and the read compare cell for cell (every page; every page picked with TOTAL; item Tripod; item Lamp; a page list) |
 | `tests/Feature/CPP/CppPagePin388Test.php` | 1 | A.5: status, view data and HTML hash for CEO and marketer, 4 requests each, against the base recording |
 
 - `tests/Feature/CPP`: 146 tests pass.
-- `tests/Feature/SiteRead`: 204 tests pass (the 357/360/378 read tests unchanged).
+- `tests/Feature/SiteRead`: 207 tests pass (the 357/360/378 read tests unchanged).
 
-Full suite (`likha-prun.sh`, 403 units, 10,715 tests, on `1b41d270`): 8 failures in 6 units.
+Full suite (`likha-prun.sh`, 403 units, 10,718 tests, on `cafd301b`): 4 failures in 4 units.
 - Known on main: `ExampleTest` and `ItemTableFitScriptTest`.
 - Parallel-only, each passes when run alone on this branch:
-  - `SequencePoolThroughputTest` (18 pass);
-  - `AdPagesUploadTest` (2), as part of `Company/368c` (121 pass);
-  - `OneCompanySqlTest` (368d C, 7 pass);
-  - `AdsDataHealthAfterUploadTest` (2), as part of `MetaAds` (372 pass).
+  - `AstraReplayCommandTest` (19 pass), known parallel-only;
+  - `GatewaySendStallsTest` "100 rows" drive-gap timing (14 pass).
 - No new failures.
+
+The earlier run on `1b41d270` (10,715 tests) had 8 failures in 6 units, all known or parallel-only: `SequencePoolThroughputTest`, `AdPagesUploadTest` (`Company/368c`), `OneCompanySqlTest` (368d C) and `AdsDataHealthAfterUploadTest` (`MetaAds`), each passing alone.
 
 The first run, before `1b41d270`, also failed `CompanyScanTest`. That was this change's: the two new reads had no reason in `scan-allow.php`, and it is fixed.
 
-## EXPLAIN (local MySQL 8.0.42, made-up data)
+## Timings and EXPLAIN (local MySQL 8.0.42, made-up data)
 
-The data was 200,000 ad rows and 1,000,000 orders over 400 days and 60 pages, with the indexes of the site's migrations. The statements are the read's own, with the `MAX_EXECUTION_TIME(3000)` hint and the `LIMIT cap+1`.
+A throwaway MySQL 8.0.42 on this PC (1 GB buffer pool), `utf8mb4_unicode_ci`, the site's indexes, strict `ONLY_FULL_GROUP_BY`:
 
-| Statement | Key | Rows read | Time |
-|-----------|-----|-----------|------|
-| ads, 7 days, one company | `day…` unique (range) | 3,499 | 29 ms |
-| ads, 31 days, 10 pages (several companies) | `(page_name, day)` (range) | 2,590 | 48 ms |
-| orders, 7 days, one company | `ts_date` (range, MRR) | 17,499 | 43 ms |
-| orders, 31 days, 10 pages | `ts_date` (range) + filter on `PAGE` | 12,920 kept of 77,500 | 169 ms |
+- `macro_output`: 1.56 M orders over 120 days, 13,000 a day; **403,000 in the 31 days** 2026-11-15..12-15. 100 pages, half Likha's, half Incepxion's; 4 items, 3 price spellings, 5 statuses.
+- `macro_output_pages` (368d side table): rows for 30% of orders (468,000), `host_scope` likha or incepxion.
+- `ads_manager_reports`: 72,000 rows, 600 a day (18,600 in 31 days).
 
-- Every statement is a range scan; there are no full scans.
-- A 1 ms hint on a full scan stops with MySQL error 3024. `ReplyRows::TIMEOUT_CODES` turns that into `too_slow`.
-- The page's sqlite and "no `ts_date`" fallback branches are bounded by the time limit only (the live sites have `ts_date`).
+**End to end in the app** (`CppRead::read()`, real statements, one company on the server, so all 403,000 orders in one statement, the biggest case), 3 runs each:
+
+| Range | Read | Groups | PHP peak | Answer | Page's `buildData` on the same rows |
+|-------|------|--------|----------|--------|------------------|
+| 31 days | 1.62–2.27 s (with the `ts_date` index forced: 1.71–1.86 s) | 45,365 | 81 MB | 45 KB | 9.1–11.9 s, 724 MB |
+| 7 days | 0.28–0.39 s | | 51 MB | 39 KB | |
+| 1 day | 26–37 ms | | 43 MB | 22 KB | |
+
+**Each statement, per company with the side table** (`EXPLAIN ANALYZE`, the app's SQL with Likha's name list as `Company::scope` writes it; 2 runs):
+
+| Statement (31 days) | Plan | Rows | Time |
+|---------------------|------|------|------|
+| ads, the page's statement | table scan on this small table (on live it is the same statement the page already runs) | 18,600 | 16–26 ms |
+| orders, one company on the server | range on `macro_output_ts_date_index`, aggregate in a temporary table | 403,000 read, 45,365 groups | 1.48–1.58 s |
+| orders, Likha by name list (no side table) | range on `ts_date`, filter on the name list | 24,180 groups | 1.00–1.05 s |
+| orders, Likha part 1: side-table rows with `host_scope = 'likha'` | scan of `macro_output_pages`, eq_ref on `macro_output` PRIMARY | 40,300 orders, 4,960 groups | 0.35–0.53 s |
+| orders, Likha part 2: no side-table row, name list | range on `ts_date`, anti-join on the materialized side table | 161,200 orders, 19,220 groups | 1.53 s |
+
+So one company with the side table is about **2.0–2.1 s of SQL** for 31 days, and Incepxion the same. The 4 s budget leaves about 2x margin and stays under the bot's 5 s transport timeout. Times on this PC varied up to ±30% between runs; without the forced index, part 2 took 2.35–2.5 s (full table scan).
+
+Other shapes measured and not used: the page's `EXISTS … OR …` scope in one statement (5.4–8 s, once over the limit); one `LEFT JOIN` statement grouping `host_scope` too (3.3–3.5 s); separate item and status statements (each a full pass, about 2x the work).
+
+- **Time limit in the app on MySQL:** the order statement with 50 ms left was stopped by MySQL and answered `too_slow` after 100 ms.
+- **Byte grouping on MySQL:** in a `utf8mb4_unicode_ci` column, a plain `GROUP BY` made "Lamp", "lamp", "Lamp ", "Lamp" and "Lámp" one group of 5; the read's `GROUP BY BINARY` gave four groups (Lamp 2, lamp 1, "Lamp " 1, Lámp 1), as the page's PHP does.
+- **Growth:** part 1 reads the whole side table (it has no `host_scope` or date index); it grows with the side table, not the range. At 468,000 rows it is 0.35–0.53 s. If the side table grows several times over, an index on `(host_scope, macro_output_id)` would be the next step; not added here (no migration in this spec).
 
 ## Not decided by the spec (decisions made)
 
@@ -139,10 +176,10 @@ The data was 200,000 ad rows and 1,000,000 orders over 400 days and 60 pages, wi
 - **Left out of the answer:**
   - Days running: computing it can queue work through `SummaryDays::want`, and the read must write nothing.
   - Ad group rows, data freshness, charts, "other items" and the single-page layout extras.
-- **Caps:** 20,000 ad rows, 60,000 order rows, 500 pages, 1 MiB, and one 3 s budget for all statements.
-  - These are constants in `CppRead`, raised in code if needed.
-  - With about 2,000 orders a day across the company, 31 days goes over 60,000 and answers `too_large`; the bot then asks for a shorter range.
-  - **Check the live order volume before release** and raise `MAX_ORDER_ROWS` if 31 days should fit. The rows are summed per page, so the 1 MiB answer does not grow with orders.
+- **Caps:** 200,000 ad rows, 200,000 order groups, 500 pages, 1 MiB, and one 4 s budget for all statements (constants in `CppRead`).
+  - Groups, not orders, are capped: 31 days of live volume are about 45,000 groups on the test data (100 pages, 4 items, 3 prices, 5 statuses); live may have more items, prices and statuses per page, so the cap is about 4x that. Groups grow with variety, not with order count.
+  - The budget is 4 s, up from 3 s: one company is about 2 s of SQL for 31 days at live volume. The bot's transport timeout is 5 s, unchanged.
+  - The statement limit stays at most the budget (well under the 15 s query cap).
 - **`/ads_manager/cpp/data` answers 500 at base:** `CPPController::data()` does not exist, and spec 381's route list already names it.
   - The spec says it should answer "as before", so the pin records the 500 and the route is left as is.
   - This is a spec/code mismatch to note, not fixed here.
@@ -155,15 +192,16 @@ The data was 200,000 ad rows and 1,000,000 orders over 400 days and 60 pages, wi
 
 ## Correctness review
 
-- **Same numbers.** The read rebuilds the page's aggregation in PHP. Three checks show the two give the same numbers:
+- **Same numbers.** The read counts orders in SQL and rebuilds the page's table in PHP. Four checks show the two give the same numbers:
   - the Node test runs the page's real script on the same data;
   - the read's output is compared cell by cell, formatted with the page's own functions;
-  - the two-company test equals `buildData` + `CppRead::table` under `Company::as`.
-- **Company.** `buildData`'s statements are scoped by `Company::scope` / `OrderPages::scope`, and the guard runs the read as the signing company.
+  - the two-company tests equal `buildData` + `CppRead::table` under `Company::as`, with and without the side table;
+  - on local MySQL with 403,000 orders, the read's matrix equals `buildData`'s for 31, 7 and 1 days, every cell and float.
+- **Company.** The read's statements use the page's scopes (`Company::scope` for ads, `OrderPages::scopeParts` for orders: the same rows as the page's `OrderPages::scope`), and the guard runs the read as the signing company.
   - The page-name map is the company's own (`1b41d270`).
   - Another company's rows never appear in the tests.
-- **Bounds.** Each statement is capped at cap + 1 rows; going over refuses the whole read, never part of it. The time budget is shared: a statement starting with less than 1 ms left is refused as `too_slow`.
+- **Bounds.** Each statement is capped at cap + 1 rows, streamed; going over refuses the whole read, never part of it. The time budget is shared: a statement starting with less than 1 ms left is refused as `too_slow`, and each statement's MySQL limit is the time left.
 - **Not tested:**
-  - `too_slow` on MySQL inside the app. Only the hint and error 3024 were checked on local MySQL; sqlite has no time limit.
-  - The Postgres order branch (the live sites are MySQL).
-- **Parallel-only failures.** Both full-suite runs had a few failures that change from run to run and pass alone; none is in this change's area. The first run had `BigBroadcastTest` and `AdsDataRefusalTest`; the second is listed under Tests.
+  - Two companies end to end in the app on MySQL: the per-company statements were timed directly (the app's SQL, table above), and the two-part sum is tested on sqlite.
+  - Postgres (the live sites are MySQL). The grouping there is by value without `BINARY`, which is already byte-exact.
+- **Parallel-only failures.** Both full-suite runs had a few failures that change from run to run and pass alone; none is in this change's area. The first run had `BigBroadcastTest` and `AdsDataRefusalTest`; the later ones are listed under Tests.
