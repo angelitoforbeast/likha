@@ -33,4 +33,9 @@ return [
     'cpp_hourly_totals' => Pages\CppHourlyTotalsRead::class,
     'retrieve' => Pages\RetrieveRead::class,
     'retrieve_export' => Pages\RetrieveExportRead::class,
+    // Spec 397: the shipping pages.
+    'rts' => Pages\Shipping\RtsRead::class,
+    'hold' => Pages\Shipping\HoldRead::class,
+    'hold-download' => Pages\Shipping\HoldDownloadRead::class,
+    'supply' => Pages\Shipping\SupplyRead::class,
 ];

@@ -1,0 +1,41 @@
+{
+    "asOfDateStr": "2026-12-10",
+    "byItem": [
+        {
+            "item_name": "Soap",
+            "hold_count": 3
+        },
+        {
+            "item_name": "3x Soap",
+            "hold_count": 1
+        },
+        {
+            "item_name": "2 x Soap",
+            "hold_count": 0
+        }
+    ],
+    "colTotals": [],
+    "dateKeys": [],
+    "dateRange": "2026-11-01 to 2026-12-10",
+    "dayLabels": [],
+    "grandTotal": 0,
+    "group": "item_name",
+    "holdsCount": 4,
+    "inProgressTaskCount": 0,
+    "includeBlank": true,
+    "itemsWithHoldsCount": 3,
+    "lookbackDays": 7,
+    "monthGroups": [],
+    "pendingTaskCount": 0,
+    "perDate": false,
+    "pivotRows": [],
+    "q": "soap",
+    "rangeEnd": "2026-12-10",
+    "rangeSta": "2026-11-01",
+    "recentGrand": 3,
+    "recentMap": {
+        "3x Soap": 1,
+        "Soap": 2
+    },
+    "uiDate": null
+}

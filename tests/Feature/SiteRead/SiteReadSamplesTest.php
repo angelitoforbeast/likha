@@ -186,6 +186,26 @@ class SiteReadSamplesTest extends SiteReadTestCase
         for ($i = 0; $i < 60; $i++) $this->send('GET', '/api/gateway/site/reads/nav');
         $this->keep('error-429-slow-down', 'GET', 'nav', '', $this->assertCode($this->read('nav'), 'slow_down'));
 
+        // Spec 397: a page export with no rows (a CEO, who reads every page; the export itself is stubbed to find none).
+        $this->travel(61)->seconds();
+        $this->actors('forbeast:42');
+        \Illuminate\Support\Facades\Artisan::call('migrate', ['--path' => [
+            'database/migrations/0001_01_01_000000_create_users_table.php',
+            'database/migrations/2025_07_08_154202_create_employee_profiles_table.php',
+            'database/migrations/2025_07_08_160206_rename_position_to_role_in_employee_profiles_table.php',
+            'database/migrations/2025_07_11_104025_add_supervisor_id_to_employee_profiles_table.php',
+        ]]);
+        $this->app->bind(\App\Services\SiteReads\Pages\Shipping\HoldDownloadExport::class, fn () => new class extends \App\Services\SiteReads\Pages\Shipping\HoldDownloadExport {
+            public function export(array $params, \App\Models\User $siteUser): ?array
+            {
+                return null;
+            }
+        });
+        $ceo = \App\Models\User::create(['name' => 'Sample CEO', 'email' => 'sample-ceo@example.test', 'password' => 'secret-password']);
+        $ceo->employeeProfile()->update(['role' => 'CEO', 'status' => 'Active']);
+        $q = 'site_user=' . $ceo->id;
+        $this->keep('error-409-empty', 'GET', 'export/hold-download', $q, $this->assertCode($this->read('export/hold-download', $q), 'empty'));
+
         $this->assertSame(array_keys(SiteReadResponse::STATUS), array_values(array_intersect(array_keys(SiteReadResponse::STATUS),
             array_map(fn ($e) => json_decode((string) file_get_contents(base_path(self::DIR . '/' . $e['file'])), true)['error'] ?? null, $this->index))), 'every error code');
         $this->compareOrWrite('index.json', json_encode($this->index, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");

@@ -44,6 +44,8 @@ Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGu
     Route::any('/cpp', 'cpp')->name('site-read.cpp');
     // Spec 393: one site page for the bot, by key (config/site_page_reads.php), for the signed site_user.
     Route::any('/page/{key}', [\App\Http\Controllers\SitePageReadController::class, 'show'])->where('key', '[^/]+')->name('site-read.page');
+    // Spec 397: a page's export file (config/site_page_exports.php), the same checks as a page read.
+    Route::any('/export/{key}', [\App\Http\Controllers\SitePageReadController::class, 'export'])->where('key', '[a-z0-9][a-z0-9-]{0,63}')->name('site-read.export');
 });
 
 // Spec 396: the one-time download of a Retrieve export, made by the signed `retrieve_export` page read. The 64-hex token

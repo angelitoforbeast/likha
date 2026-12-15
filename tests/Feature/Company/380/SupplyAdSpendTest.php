@@ -48,8 +48,8 @@ class SupplyAdSpendTest extends JntCompanyTestCase
         $ad('Shop S', '40', 'incepxion');  // the same page name, the other company
         $ad('Shop L', '7', null);
         $ad('Shop I', '3', 'incepxion');
-        $spend = new \ReflectionMethod(\App\Http\Controllers\JntSupplyController::class, 'adSpend');
-        $read = fn () => $spend->invoke(app(\App\Http\Controllers\JntSupplyController::class), '2026-12-01', '2026-12-01');
+        $spend = new \ReflectionMethod(\App\Services\Jnt\SupplyReport::class, 'adSpend');
+        $read = fn () => $spend->invoke(app(\App\Services\Jnt\SupplyReport::class), '2026-12-01', '2026-12-01');
 
         $this->signIn('likha');
         $likha = $read();

@@ -229,5 +229,16 @@
         "status": 429,
         "content_type": "application/json",
         "cache_control": "no-store, private"
+    },
+    {
+        "file": "error-409-empty.json",
+        "request": {
+            "method": "GET",
+            "path": "/api/gateway/site/reads/export/hold-download",
+            "query": "site_user=1"
+        },
+        "status": 409,
+        "content_type": "application/json",
+        "cache_control": "no-store, private"
     }
 ]

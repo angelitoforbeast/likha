@@ -1,0 +1,95 @@
+{
+    "from": "2026-12-01",
+    "full": {
+        "total": 9,
+        "totalRts": 3,
+        "totalDelivered": 4,
+        "totalTransit": 2,
+        "pctRts": 33.3,
+        "pctDelivered": 44.4,
+        "pctTransit": 22.2
+    },
+    "itemOptions": [
+        "1 x Lamp",
+        "Fan",
+        "Lotion",
+        "Soap"
+    ],
+    "projection": {
+        "total": 9,
+        "totalRts": 3,
+        "totalDelivered": 4,
+        "totalTransit": 2,
+        "pctRts": 33.3,
+        "pctDelivered": 44.4,
+        "pctTransit": 22.2
+    },
+    "rangeNotice": null,
+    "results": [
+        {
+            "date_range": "2026-12-01 to 2026-12-01",
+            "start": "2026-12-01",
+            "sender": "Sender L",
+            "item": "1 x Lamp",
+            "cod": "499",
+            "quantity": 1,
+            "rts_count": 0,
+            "delivered_count": 0,
+            "transit_count": 1,
+            "rts_percent": 0.0,
+            "delivered_percent": 0.0,
+            "transit_percent": 100.0,
+            "current_rts": "N/A",
+            "max_rts": 100.0
+        },
+        {
+            "date_range": "2026-12-05 to 2026-12-05",
+            "start": "2026-12-05",
+            "sender": "Sender L",
+            "item": "Lotion",
+            "cod": "420",
+            "quantity": 1,
+            "rts_count": 1,
+            "delivered_count": 0,
+            "transit_count": 0,
+            "rts_percent": 100.0,
+            "delivered_percent": 0.0,
+            "transit_percent": 0.0,
+            "current_rts": 100.0,
+            "max_rts": 100.0
+        },
+        {
+            "date_range": "2026-12-02 to 2026-12-07",
+            "start": "2026-12-02",
+            "sender": "Sender L",
+            "item": "Soap",
+            "cod": "350",
+            "quantity": 4,
+            "rts_count": 1,
+            "delivered_count": 2,
+            "transit_count": 1,
+            "rts_percent": 25.0,
+            "delivered_percent": 50.0,
+            "transit_percent": 25.0,
+            "current_rts": 33.33,
+            "max_rts": 50.0
+        },
+        {
+            "date_range": "2026-12-03 to 2026-12-08",
+            "start": "2026-12-03",
+            "sender": "Sender L2",
+            "item": "Fan",
+            "cod": "899",
+            "quantity": 3,
+            "rts_count": 1,
+            "delivered_count": 2,
+            "transit_count": 0,
+            "rts_percent": 33.33,
+            "delivered_percent": 66.67,
+            "transit_percent": 0.0,
+            "current_rts": 33.33,
+            "max_rts": 33.33
+        }
+    ],
+    "to": "2026-12-10"
+}
