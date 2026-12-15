@@ -288,6 +288,33 @@ class CPPController extends Controller
     }
 
     /**
+     * Spec 388: how buildData() reads its ads and order rows. Null (always, for this page and the snapshot) is ->get(),
+     * as before; the signed CPP read sets it only for its own call, to put its row cap and time limit on the statements.
+     */
+    private ?\Closure $rows = null;
+
+    private function rowsOf($query)
+    {
+        return $this->rows === null ? $query->get() : ($this->rows)($query);
+    }
+
+    /**
+     * Spec 388: the CPP table's matrix (page => date => cell) for the signed read, from this page's own calculation:
+     * buildData() without ad groups and freshness (the read returns neither), so the numbers are the page's. $rows reads
+     * each statement's rows in place of ->get() (same rows, or an exception). Reads only; writes nothing.
+     * @param \Closure(\Illuminate\Database\Eloquent\Builder): \Illuminate\Support\Collection $rows
+     */
+    public function matrixForRead(string $start, string $end, \Closure $rows): array
+    {
+        $this->rows = $rows;
+        try {
+            return $this->buildData($start, $end)[0];
+        } finally {
+            $this->rows = null;
+        }
+    }
+
+    /**
      * Build matrix + full date list for the given range.
      * - Filters in DB
      * - Handles MySQL/Postgres timestamp parsing
@@ -304,10 +331,9 @@ class CPPController extends Controller
 
         // 1) ADS (filtered). Spec 368b: the spend and the orders of the signed-in company's pages only (also the
         //    snapshot saved from this matrix).
-        $adsRows = Company::scope(AdsManagerReport::query(), 'page_name')
+        $adsRows = $this->rowsOf(Company::scope(AdsManagerReport::query(), 'page_name')
             ->whereBetween('day', [$start, $end])
-            ->select(array_merge(['day', 'page_name', 'amount_spent_php', 'messaging_conversations_started', 'impressions'], $adBased ? ['ad_id', 'ad_set_id', 'campaign_id'] : []))
-            ->get();
+            ->select(array_merge(['day', 'page_name', 'amount_spent_php', 'messaging_conversations_started', 'impressions'], $adBased ? ['ad_id', 'ad_set_id', 'campaign_id'] : [])));
 
         $adsByKey = $adsRows->groupBy(function ($row) use ($normalize) {
             $date = $row->day instanceof Carbon ? $row->day->format('Y-m-d') : (string) $row->day;
@@ -322,26 +348,22 @@ class CPPController extends Controller
 
         if ($tsCol) {
             $q = $driver === 'pgsql' ? '"' : '`';
-            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = $this->rowsOf(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("{$q}ts_date{$q} AS ts_date, {$q}PAGE{$q}, {$q}ITEM_NAME{$q}, {$q}COD{$q}, {$q}STATUS{$q}" . ($orderAdCol ? ", {$q}botcake_ad_id{$q}" : '') . ($withFreshness ? ", {$q}TIMESTAMP{$q}" : ''))
-                ->whereBetween('ts_date', [$start, $end])
-                ->get()
+                ->whereBetween('ts_date', [$start, $end]))
                 ->each(function ($row) { $row->ts_date = substr((string) $row->ts_date, 0, 10); });
         } elseif ($driver === 'mysql') {
-            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = $this->rowsOf(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) AS ts_date, `PAGE`, `ITEM_NAME`, `COD`, `STATUS`" . ($orderAdCol ? ', `botcake_ad_id`' : '') . ($withFreshness ? ', `TIMESTAMP`' : ''))
-                ->whereRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) BETWEEN ? AND ?", [$start, $end])
-                ->get();
+                ->whereRaw("DATE(STR_TO_DATE(`TIMESTAMP`, '%H:%i %d-%m-%Y')) BETWEEN ? AND ?", [$start, $end]));
         } elseif ($driver === 'pgsql') {
-            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
+            $orderRows = $this->rowsOf(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
                 ->selectRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date AS ts_date, \"PAGE\", \"ITEM_NAME\", \"COD\", \"STATUS\"" . ($orderAdCol ? ', "botcake_ad_id"' : '') . ($withFreshness ? ', "TIMESTAMP"' : ''))
-                ->whereRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date BETWEEN ? AND ?", [$start, $end])
-                ->get();
+                ->whereRaw("to_timestamp(\"TIMESTAMP\", 'HH24:MI DD-MM-YYYY')::date BETWEEN ? AND ?", [$start, $end]));
         } else {
             // Fallback: parse in PHP then filter
-            $orderRows = \App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
-                ->select(array_merge(['TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD', 'STATUS'], $orderAdCol ? ['botcake_ad_id'] : []))
-                ->get()
+            $orderRows = $this->rowsOf(\App\Services\OrderEncode\OrderPages::scope(MacroOutput::query(), 'PAGE')
+                ->select(array_merge(['TIMESTAMP', 'PAGE', 'ITEM_NAME', 'COD', 'STATUS'], $orderAdCol ? ['botcake_ad_id'] : [])))
                 ->transform(function ($row) {
                     try {
                         $row->ts_date = Carbon::createFromFormat('H:i d-m-Y', (string) $row->TIMESTAMP)->format('Y-m-d');
