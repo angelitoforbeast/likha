@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\Http\Controllers\JntSupplyController;
+use App\Services\Jnt\SupplyReport as JntSupplyController; // spec 397: the helpers moved with the page's work
 use App\Support\ItemLifecycle;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
