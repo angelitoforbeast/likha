@@ -792,10 +792,7 @@ class ChatbotResults
             $subs = Company::scope(DB::table('chatbot_sequence_subscriptions'), 'page_id', null, 'id')->where('status', 'unsubscribed')->where('updated_at', '>=', $start)->where('updated_at', '<', $end)
                 ->tap(fn ($q) => self::byPages($q, $f))->limit(50000)->get(['sequence_id', 'page_id', 'psid', 'updated_at']);
             foreach ($subs->chunk(1000) as $chunk) {
-                $sent = Company::scope(DB::table('chatbot_replies'), 'page_id', null, 'id')->whereIn('psid', $chunk->pluck('psid')->unique()->values()->all())->whereNotNull('sequence_id')
-                    ->where('sent_at', '>=', $start->copy()->subDays(self::MAX_DAYS))->where('sent_at', '<', $end)
-                    ->orderBy('sent_at')->get(['page_id', 'psid', 'sequence_id', 'sequence_step', 'sent_at'])
-                    ->groupBy(fn ($r) => $r->page_id . ':' . $r->psid . ':' . $r->sequence_id);
+                $sent = $this->sequenceSends($chunk, $start->copy()->subDays(self::MAX_DAYS), $end);
                 foreach ($chunk as $s) {
                     $last = ($sent[$s->page_id . ':' . $s->psid . ':' . $s->sequence_id] ?? collect())->filter(fn ($r) => (string) $r->sent_at <= (string) $s->updated_at)->last();
                     if ($last) $unsub[$key($last->sequence_id, $last->sequence_step)] = ($unsub[$key($last->sequence_id, $last->sequence_step)] ?? 0) + 1;
@@ -821,6 +818,46 @@ class ChatbotResults
             'sent' => $r['sent'], 'replied' => $r['replied'], 'replied_pct' => self::pct($r['replied'], $r['sent']),
             'unsubscribed' => $unsub[$key($r['sequence_id'], $r['step'])] ?? 0,
             'orders' => $ordered[$key($r['sequence_id'], $r['step'])]['orders'] ?? 0, 'delivered' => $ordered[$key($r['sequence_id'], $r['step'])]['delivered'] ?? 0], array_slice($rows, 0, self::MAX_ROWS)));
+    }
+
+    /**
+     * Spec 390: the sequence sends of a chunk of unsubscribers, one statement per page: `page_id = ?` and that page's psids
+     * (so MySQL reads the (page_id, psid, sent_at) index), never the company scope OR'ed over every page. A send counts
+     * only for a subscription of its own page (the key below is page:psid:sequence), so reading page by page drops no
+     * send that the one statement of before counted. Rows of one key come from one statement, in sent_at order.
+     * @return Collection<string, Collection> sends by "page_id:psid:sequence_id"
+     */
+    private function sequenceSends(Collection $chunk, Carbon $from, Carbon $end): Collection
+    {
+        $rows = [];
+        foreach ($chunk->groupBy(fn ($s) => (string) $s->page_id) as $page => $subs) {
+            $psids = $subs->pluck('psid')->unique()->values()->all();
+            array_push($rows, ...self::onePage(DB::table('chatbot_replies'), (string) $page)->whereIn('psid', $psids)->whereNotNull('sequence_id')
+                ->where('sent_at', '>=', $from)->where('sent_at', '<', $end)
+                ->orderBy('sent_at')->orderBy('id')->get(['page_id', 'psid', 'sequence_id', 'sequence_step', 'sent_at'])->all());
+        }
+
+        return collect($rows)->groupBy(fn ($r) => $r->page_id . ':' . $r->psid . ':' . $r->sequence_id);
+    }
+
+    /**
+     * Spec 390: the rows of one page id, kept by the rule of Company::scope($q, $column, null, 'id') worked out here for
+     * that one id, so the statement has a single `page_id = ?` and no OR. A page id the current company does not read
+     * (another company's page, or an unowned one while two companies are active) reads nothing.
+     */
+    private static function onePage($q, string $id, string $column = 'page_id')
+    {
+        $co = Company::current();
+        $foreign = in_array($id, Company::foreignPageIds($co), true);
+        $own = in_array($id, Company::pageIds($co), true);
+        $keeps = match (true) {
+            Company::isDefault($co) && !Company::hidesUnowned() => !$foreign, // scope(): NOT IN the other companies' ids
+            Company::isDefault($co) => $own || $id === '',                    // scope(): own ids, or the empty page id
+            default => $own,                                                   // scope(): own ids only
+        };
+        if (!$keeps) return $q->whereRaw('1 = 0');
+
+        return $q->where($column, ctype_digit($id) ? (int) $id : $id);
     }
 
     /** Kada ad (page at petsa lang): ilang customer ang naabot ng bot (unyon ng mga araw), ilang order, ilang delivered; ang pangalan mula sa ads_manager_reports. */
