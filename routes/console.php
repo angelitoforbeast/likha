@@ -105,6 +105,14 @@ Schedule::command('chatbot:sequence-tick')
     ->everyMinute()
     ->withoutOverlapping(5);
 
+// Spec 387: the number of bot reply pools, by how long replies wait (only with BOTCAKE_REPLY_POOLS_AUTO on). It writes the
+// number; the botcake:reply-pool shards follow it by themselves (supervisor runs the ceiling's number of them).
+Schedule::command('botcake:reply-pool-scale')
+    ->everyMinute()
+    ->when(fn () => \App\Services\Chatbot\ReplyPoolScale::auto())
+    ->withoutOverlapping(5) // 5 min: a crashed run never blocks the next ones for long
+    ->onOneServer();
+
 // Chatbot Speed (/chatbot/speed): ang default na view ng ngayon (at ng kahapon kapag oras na) ay kinukuwenta bago ito mag-expire,
 // para ang nagbubukas ng page ay hindi naghihintay ng buong kuwenta (mga 12 s sa isang abalang araw). Isang takbo lang sa isang server.
 Schedule::command('chatbot:speed-warm')

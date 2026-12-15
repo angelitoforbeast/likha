@@ -172,6 +172,29 @@ return [
         // of them together hold no more than one did. 1 = one process (as before). N > 1: supervisor numprocs=N with
         // --shard=%(process_num)s, then restart botcake:send-pool too (it takes the replies of a dead share's pages).
         'reply_pools' => (int) env('BOTCAKE_REPLY_POOLS', 1),
+        // Spec 387: the reply pools scale by themselves (botcake:reply-pool-scale, every minute) between reply_pools (the
+        // floor) and reply_pools_max (the ceiling; absent = the floor, never above 32). Off = spec 384 exactly. On: supervisor
+        // runs the ceiling's number of botcake:reply-pool processes; the ones at or above the current number stand by.
+        'reply_pools_auto' => (bool) env('BOTCAKE_REPLY_POOLS_AUTO', false),
+        'reply_pools_max' => env('BOTCAKE_REPLY_POOLS_MAX'),
+        // The controller's rules: step, at most one change per min_change_seconds, the signals over window_seconds of bot
+        // replies; up after up_runs runs in a row with p90 claim wait > up_p90 s or more than up_waiting replies unclaimed for
+        // over wait_seconds; down after quiet_seconds with p90 < down_p90 s and none waiting. check_after_seconds after an
+        // increase: not better while the time per reply rose by over worse_ratio → one step back and no increase for hold_seconds.
+        'reply_pools_scale' => [
+            'step' => (int) env('BOTCAKE_REPLY_POOLS_STEP', 4),
+            'min_change_seconds' => (int) env('BOTCAKE_REPLY_POOLS_MIN_CHANGE_SECONDS', 600),
+            'window_seconds' => 300,
+            'wait_seconds' => 5,
+            'up_p90' => (float) env('BOTCAKE_REPLY_POOLS_UP_P90', 2.0),
+            'up_waiting' => (int) env('BOTCAKE_REPLY_POOLS_UP_WAITING', 50),
+            'up_runs' => 2,
+            'down_p90' => (float) env('BOTCAKE_REPLY_POOLS_DOWN_P90', 0.5),
+            'quiet_seconds' => (int) env('BOTCAKE_REPLY_POOLS_QUIET_SECONDS', 1800),
+            'check_after_seconds' => 600,
+            'hold_seconds' => (int) env('BOTCAKE_REPLY_POOLS_HOLD_SECONDS', 3600),
+            'worse_ratio' => 1.1,
+        ],
         // Ilang segundo ng padala kada page ang puwedeng hawak nang sabay (ticket = segundo × rate_per_page). Ang ticket ay
         // hawak hanggang sumagot ang Botcake: 10 s ay sapat kahit 7 s ang sagot ng Botcake sa peak.
         'lane_seconds' => (float) env('BOTCAKE_LANE_SECONDS', 3),

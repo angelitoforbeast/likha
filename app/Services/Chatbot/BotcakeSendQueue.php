@@ -387,8 +387,8 @@ class BotcakeSendQueue
     /** Ang mga hakbang ng sweep, ang bawat SELECT sa loob ng $limit. */
     private static function sweepWithin(SweepLimit $limit, array &$out): void
     {
-        // Spec 384: with N reply pools, never what a live reply share holds (one reply pool: as before).
-        if (!BotcakeSendPool::alive(self::DEAD_POOL_SECONDS)) self::recover(BotcakeReplyPool::pools() > 1 ? BotcakeReplyPool::liveOwners(self::DEAD_POOL_SECONDS) : null, $limit);
+        // Spec 384: with N reply pools, never what a live reply share holds (one reply pool: as before). Spec 387: the same with the auto scale on.
+        if (!BotcakeSendPool::alive(self::DEAD_POOL_SECONDS)) self::recover(BotcakeReplyPool::scoped() ? BotcakeReplyPool::liveOwners(self::DEAD_POOL_SECONDS) : null, $limit);
 
         // Sa index (status, priority, id): ang pending na hindi sequence lang ang binabasa, hindi ang buong table.
         foreach ($limit->cap(self::on(self::STATUS_PRIORITY_INDEX)->where('status', 'pending')->where('priority', '<', self::SEQUENCE_PRIORITY)

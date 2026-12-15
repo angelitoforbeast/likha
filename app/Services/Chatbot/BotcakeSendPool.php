@@ -106,7 +106,8 @@ class BotcakeSendPool extends TicketPool
     protected function recover(): void
     {
         // Spec 384: with N reply pools, never what a live reply share holds (one pool: every other "sending" ticket, as before).
-        BotcakeSendQueue::recover(BotcakeReplyPool::pools() > 1 ? array_values(array_unique(array_merge([$this->owner], BotcakeReplyPool::liveOwners(BotcakeSendQueue::DEAD_POOL_SECONDS)))) : $this->owner);
+        // Spec 387: the same with the auto scale on, whatever N is.
+        BotcakeSendQueue::recover(BotcakeReplyPool::scoped() ? array_values(array_unique(array_merge([$this->owner], BotcakeReplyPool::liveOwners(BotcakeSendQueue::DEAD_POOL_SECONDS)))) : $this->owner);
     }
 
     /** [owner] of botcake:send-pool when its beat is in the last $seconds, else []. */
@@ -138,7 +139,8 @@ class BotcakeSendPool extends TicketPool
             // share's pages only (part(): null for one pool, every page).
             $gw = $this->gatewayJobs();
             $n = max(0, $this->replyMax() - (count($this->jobs) - $gw)) + max(0, $this->gatewayCap() - $gw);
-            $started = count(BotcakeSendQueue::claim($this->owner, min($n, self::claimPerTick()), fn (object $c) => $this->room($c), $take, [], $this->fullPages(true), true, false, false, $this->part()));
+            // Spec 387: never a page another process still holds (claimExclusions: none with the auto scale off).
+            $started = count(BotcakeSendQueue::claim($this->owner, min($n, self::claimPerTick()), fn (object $c) => $this->room($c), $take, [], array_merge($this->fullPages(true), $this->claimExclusions()), true, false, false, $this->part()));
         } elseif ($claim) {
             // Ang sagot ng bot at ang chatblast ay may kanya-kanyang max() na puwesto: ang chatblast na puno ang pool ay hindi
             // humaharang sa pagkuha ng sagot (nauuna sila sa claim ayon sa priority). While botcake:reply-pool is alive it
@@ -159,6 +161,8 @@ class BotcakeSendPool extends TicketPool
         $this->lanes();
         $t4 = microtime(true);
         $this->clock($t1 - $t0, ($t2 - $t1) + ($t4 - $t3), $t3 - $t2);
+        $this->work[0] += ($t4 - $t0) * 1000;
+        $this->work[1] += $this->handled;
         $this->slowTick($t4 - $t0, $t1 - $t0, ($t2 - $t1) + ($t4 - $t3), $t3 - $t2, $started);
 
         return $started;
@@ -232,6 +236,61 @@ class BotcakeSendPool extends TicketPool
         }
     }
 
+    /** Spec 387: the pool's busy time (ms, claim + lanes + answers) and the answers it handled, since it started. */
+    private array $work = [0.0, 0];
+
+    /** Spec 387: [busy ms, answers handled] since the start (botcake:reply-pool-scale reads the time per reply from it). */
+    protected function work(): array
+    {
+        return [(int) round($this->work[0]), $this->work[1]];
+    }
+
+    /** Spec 387: the pages a reply share never claims now (pages other processes still hold); none here. */
+    protected function claimExclusions(): array
+    {
+        return [];
+    }
+
+    /** Spec 387: the request ids this process holds now. */
+    protected function heldIds(): array
+    {
+        return array_map('strval', array_keys($this->jobs));
+    }
+
+    /** Spec 387: the page names of the bot replies held now (of $ids only, when given). */
+    protected function heldReplyPages(?array $ids = null): array
+    {
+        $pages = [];
+        foreach ($ids === null ? $this->jobs : array_intersect_key($this->jobs, array_flip($ids)) as $job) {
+            if (self::bot($job['row'])) $pages[(string) $job['row']->page_name] = true;
+        }
+
+        return array_keys($pages);
+    }
+
+    /**
+     * Spec 387: gives back every bot reply this process holds that was not called yet (pending again, its holder cleared;
+     * the condition is the row's own: sending, ours, called_at empty), so another process may claim it; never one already
+     * called (it stays until its answer). @return int how many
+     */
+    protected function handBack(): int
+    {
+        $n = 0;
+        foreach ($this->jobs as $id => $job) {
+            $row = $job['row'];
+            if (!self::bot($row)) continue;
+            $back = DB::table(BotcakeSendQueue::TABLE)->where('id', $row->id)->where('status', 'sending')->where('claimed_by', $this->owner)->whereNull('called_at')
+                ->update(['status' => 'pending', 'claimed_by' => null, 'updated_at' => now()]);
+            if ($back !== 1) continue;
+            $lane = $job['lane'];
+            if (isset($this->lanes[$lane])) $this->lanes[$lane]['queue'] = array_values(array_diff($this->lanes[$lane]['queue'], [(string) $id]));
+            $this->forget((string) $id);
+            $n++;
+        }
+
+        return $n;
+    }
+
     /** true in botcake:reply-pool (BotcakeReplyPool): it claims the bot's replies only. */
     protected function onlyReplies(): bool
     {
@@ -277,6 +336,8 @@ class BotcakeSendPool extends TicketPool
      */
     private function replyFallback(): array
     {
+        // Spec 387: while the reply shares hand their pages over, no reply (the pages are changing hands).
+        if (ReplyPoolScale::auto() && ReplyPoolScale::handingOver()) return [true, null];
         $pools = BotcakeReplyPool::pools();
         if ($pools === 1) return [$this->replyPoolAlive(), null];
         $dead = $this->deadReplyShards();
@@ -774,9 +835,13 @@ class BotcakeSendPool extends TicketPool
         $n = max(1, $t['ticks']);
         $this->timing = ['ticks' => 0, 'claim' => 0.0, 'claim_max' => 0.0, 'lanes' => 0.0, 'lanes_max' => 0.0, 'pump' => 0.0, 'pump_max' => 0.0];
 
+        // Spec 387: with the auto scale on, the pages of the bot replies botcake:send-pool holds (a dead share's): no share claims them meanwhile.
+        $held = !$this->onlyReplies() && ReplyPoolScale::auto() ? $this->heldReplyPages() : [];
+
         return ['excludes_sequence' => 1, 'jobs' => count($this->jobs), 'ticks' => $t['ticks'],
             'ms' => ['claim' => round($t['claim'] / $n, 1), 'claim_max' => round($t['claim_max']), 'lanes' => round($t['lanes'] / $n, 1),
-                'lanes_max' => round($t['lanes_max']), 'pump' => round($t['pump'] / $n, 1), 'pump_max' => round($t['pump_max'])]];
+                'lanes_max' => round($t['lanes_max']), 'pump' => round($t['pump'] / $n, 1), 'pump_max' => round($t['pump_max'])]]
+            + ($held ? ['held' => $held] : []);
     }
 
     /** Patay ang pool, o buhay at iniiwan ang sequence ticket: ligtas ipasa ang sequence step sa chatbot:sequence-pool. */
