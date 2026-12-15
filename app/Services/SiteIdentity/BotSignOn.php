@@ -7,6 +7,7 @@ use App\Support\UserCompanies;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Spec 392: signing in once from incepxionbot. The bot asks (signed, server to server) for a one-time ticket for one
@@ -26,6 +27,11 @@ final class BotSignOn
     public const KEY = 'bot_sign_on.enabled';
     public const TTL = 60;
     public const SOURCE = 'incepxionbot';
+
+    /** sign-on/match lookups per signing company per minute (the bot asks once per person, site and 5 minutes). */
+    public const MATCH_PER_MINUTE = 30;
+
+    private const MATCH_LIMIT_KEY = 'bot-sign-on-match:';
     private const PREFIX = 'bot-sign-on:v1:';
     private const TICKET = '/^[0-9a-f]{64}$/D';
     private const MAX_PATH = 2000;
@@ -84,6 +90,8 @@ final class BotSignOn
         if ($email === '' || strlen($email) > 255 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) throw IdentityError::invalid('Send a valid email.');
 
         $co = $signer ?? Company::default();
+        // Actor 0 has no actor bucket in SiteIdentityGuard: this lookup has its own, per signing company.
+        if (!RateLimiter::attempt(self::MATCH_LIMIT_KEY . $co, self::MATCH_PER_MINUTE, fn () => true, 60)) throw new IdentityError('too_many_attempts');
         $ids = UserCompanies::scope(DB::table('users'), 'users.id', $co)->whereRaw('LOWER(users.email) = ?', [$email])
             ->orderBy('users.id')->limit(2)->pluck('users.id')->all();
         if (count($ids) !== 1) throw new IdentityError('no_account');

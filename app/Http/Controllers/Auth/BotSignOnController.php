@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Listeners\RefuseRememberedLoginUnlessCeo;
 use App\Listeners\StaffLoginActivity;
 use App\Models\User;
 use App\Services\SiteIdentity\BotSignOn;
@@ -12,6 +13,7 @@ use App\Support\Company;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -24,8 +26,8 @@ use Throwable;
  * - the company active on this server (/login's message), a deactivated person ("Invalid credentials.", as /login), and
  *   the allow-list rule of AllowedIpMiddleware for this browser's IP (its message), CEO and Owner exempt;
  * - LoginController::finish, as the password and Google sign-ins: the CEO's 30-day remember and a new session id (no
- *   fixation). Another person's
- *   session in this browser is ended first, so nothing of theirs is carried over;
+ *   fixation). Another person's sign-in in this browser (a session, or a remember cookie) is ended first, with their
+ *   remember cookies dropped;
  * - the login row of staff_events marked `incepxionbot`.
  * Then the browser goes to `to` when it is a path on this host (BotSignOn::safePath), else to "/". Every refusal goes to
  * /login with one plain message; a bad, used, expired or other-company ticket all read the same.
@@ -62,9 +64,7 @@ class BotSignOnController extends Controller
             return self::refuse(self::BAD_TICKET);
         }
 
-        if (Auth::check() && (int) Auth::id() !== (int) $user->id) {
-            $request->session()->invalidate();
-        }
+        self::endOtherSignIn($request, (int) $user->id);
         $request->attributes->set(StaffLoginActivity::SOURCE, BotSignOn::SOURCE);
         Auth::login($user);
         Log::info('bot sign-on', ['user_id' => (int) $user->id, 'company' => $found['company']]);
@@ -80,6 +80,33 @@ class BotSignOnController extends Controller
         $host = Company::ofRequestHost($request);
 
         return $host === null || $host === $company;
+    }
+
+    /**
+     * Another person signed in to this browser (a live session, or a remembered CEO with none) is ended: their session
+     * data dropped and their remember and since cookies forgotten, so this browser never falls back to them. The same
+     * person keeps their session.
+     */
+    private static function endOtherSignIn(Request $request, int $userId): void
+    {
+        $guard = Auth::guard();
+        // A person already in hand (read earlier in this request) or the session's own id; never the remember cookie, which
+        // would sign them back in (a Login event and a login row) only to sign them out.
+        $current = $guard->hasUser() ? $guard->id() : $request->session()->get($guard->getName());
+        $remembered = $request->cookies->has($guard->getRecallerName());
+
+        if (($current === null || (int) $current === $userId) && ! $remembered) {
+            return;
+        }
+
+        if ($current !== null && (int) $current !== $userId) {
+            $request->session()->invalidate();
+        }
+
+        if ($remembered) {
+            Cookie::queue(Cookie::forget($guard->getRecallerName()));
+            Cookie::queue(Cookie::forget(RefuseRememberedLoginUnlessCeo::SINCE_COOKIE));
+        }
     }
 
     private static function refuse(string $message): RedirectResponse

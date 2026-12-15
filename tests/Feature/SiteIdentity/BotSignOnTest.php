@@ -4,6 +4,7 @@ namespace Tests\Feature\SiteIdentity;
 
 use App\Listeners\RefuseRememberedLoginUnlessCeo;
 use App\Models\User;
+use App\Services\SiteIdentity\BotSignOn;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -126,6 +127,19 @@ class BotSignOnTest extends SiteIdentityTestCase
         $this->assertError($this->api('POST', 'sign-on/match', ['email' => 'ana@example.test'], 0, ['co' => 'likha']), 404, 'not_found');
     }
 
+    public function test_S_095_4_match_is_limited_per_signing_company(): void
+    {
+        $this->person('likha', 'Marketing', 'ana@example.test');
+
+        for ($i = 0; $i < BotSignOn::MATCH_PER_MINUTE; $i++) {
+            $this->api('POST', 'sign-on/match', ['email' => "n{$i}@example.test"], 0, ['co' => 'likha'])->assertNotFound();
+        }
+
+        $this->assertError($this->api('POST', 'sign-on/match', ['email' => 'ana@example.test'], 0, ['co' => 'likha']), 429, 'too_many_attempts');
+        // The other company has its own count.
+        $this->assertError($this->api('POST', 'sign-on/match', ['email' => 'ana@example.test'], 0, ['co' => 'incepxion']), 404, 'no_account');
+    }
+
     // ---- GET /auth/bot-sign-on ----
 
     public function test_S_392_2_the_ticket_signs_the_person_in_and_goes_to_the_safe_path(): void
@@ -165,6 +179,28 @@ class BotSignOnTest extends SiteIdentityTestCase
         $this->assertAuthenticatedAs($mkt);
         $this->assertNotSame($before, session()->getId());
         $this->assertNull(session('keep_me'));
+    }
+
+    public function test_S_392_2_a_remembered_ceo_in_this_browser_is_signed_out_and_their_remember_cookies_are_dropped(): void
+    {
+        $ceo = $this->person('likha', 'CEO');
+        $ceo->setRememberToken('remember-token-of-the-ceo-0123456789abcdef0123456789abcdef0123');
+        $ceo->save();
+        $mkt = $this->person('likha', 'Marketing');
+        $this->allowIp('likha', self::PERSON_IP);
+        $ticket = $this->ticketFor($mkt);
+        $recaller = Auth::guard()->getRecallerName();
+        $this->withCookie($recaller, $ceo->id . '|' . $ceo->getRememberToken() . '|' . $ceo->getAuthPassword());
+
+        $r = $this->browser('ticket=' . $ticket . '&to=/');
+
+        $this->assertAuthenticatedAs($mkt);
+        // The site's web middleware reads the remembered CEO on every page (their usual remembered-visit row); this page
+        // then ends that sign-in: the browser does not fall back to the CEO later.
+        $this->assertSame([], array_filter($this->loginRows($ceo->id), fn ($row) => $row['source'] !== null));
+        $forgotten = collect($r->headers->getCookies())->filter(fn ($c) => $c->getExpiresTime() > 0 && $c->getExpiresTime() < time())->map(fn ($c) => $c->getName())->values()->all();
+        $this->assertContains($recaller, $forgotten);
+        $this->assertContains(RefuseRememberedLoginUnlessCeo::SINCE_COOKIE, $forgotten);
     }
 
     public function test_S_392_2_a_ceo_gets_the_password_logins_30_day_remember(): void
