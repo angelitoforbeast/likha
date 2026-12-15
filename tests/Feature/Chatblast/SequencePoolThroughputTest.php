@@ -717,6 +717,9 @@ class SequencePoolThroughputTest extends SequenceHandoffTestCase
             app(ChatblastSender::class)->process($m->id);
         }
         $this->assertSame(40, DB::table(BotcakeSendQueue::TABLE)->where('kind', 'chatblast')->count());
+        // Spec 383: at most claim_per_tick (20) per tick, so three ticks; the lane still stops at 30.
+        $this->replyPool->tick();
+        $this->replyPool->tick();
         $this->replyPool->tick();
         $this->assertSame(30, DB::table(BotcakeSendQueue::TABLE)->where('kind', 'chatblast')->where('status', 'sending')->count());
     }

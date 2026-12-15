@@ -121,6 +121,79 @@ class GatewaySendStallsTest extends ChatblastTestCase
         return $id;
     }
 
+    /** $count pending bot replies spread over the three pages, inserted in batches (a large backlog). */
+    private function backlog(int $count, int $from = 1000): void
+    {
+        $pages = [['Page Uno', '1001'], ['Page Dos', '1002'], ['Page Tres', '1003']];
+        $rows = [];
+        for ($n = $from; $n < $from + $count; $n++) {
+            [$page, $pageId] = $pages[$n % 3];
+            $psid = (string) (6012345678900000 + $n);
+            $rows[] = ['request_id' => (string) Str::uuid(), 'kind' => 'chatbot', 'priority' => 0, 'customer' => BotcakeSendQueue::chatbotCustomer($pageId, $psid),
+                'page_id' => (int) $pageId, 'page_name' => $page, 'psid' => $psid, 'chat_id' => null, 'flow_id' => null, 'node_id' => 'n2', 'run_id' => 'r' . $n,
+                'payload' => json_encode(['messages' => [['type' => 'text', 'text' => 'Reply ' . $n, 'ai' => false]]]), 'context' => '[]',
+                'status' => 'pending', 'deadline_at' => now()->addSeconds(BotcakeSendQueue::CHATBOT_SECONDS), 'created_at' => now(), 'updated_at' => now()];
+            if (count($rows) === 200) {
+                DB::table(BotcakeSendQueue::TABLE)->insert($rows);
+                $rows = [];
+            }
+        }
+        if ($rows) DB::table(BotcakeSendQueue::TABLE)->insert($rows);
+    }
+
+    /**
+     * The reply pool, with the start of every pump counted as a drive too: on curl, pump() runs CurlMultiHandler::tick(),
+     * which drives every transfer (the fake handler has no tick of its own).
+     */
+    private function pumpedPool(): BotcakeSendPool
+    {
+        $handler = $this->handler;
+        $pool = new class($handler, $this->clock) extends BotcakeReplyPool {
+            public ?\Closure $onPump = null;
+
+            protected function pump(): void
+            {
+                if ($this->onPump) ($this->onPump)();
+                parent::pump();
+            }
+        };
+        $pool->onPump = fn () => $handler->drive();
+        $this->assertTrue($pool->start());
+
+        return $pool;
+    }
+
+    /**
+     * The in-flight call as curl sees it (A.1): a gap of more than 250 ms between drives times its handshake out; driven for
+     * 300 ms in all, the gateway's 202 is in. Installed as the fake handler's onDrive.
+     */
+    private function transfer(array $call, ?float $start = null): void
+    {
+        $call['at'] = $start ?? $call['at'];
+        $last = $call['at'];
+        $this->handler->onDrive = function () use ($call, &$last) {
+            $now = microtime(true);
+            if ($call['p']->getState() !== 'pending') return;
+            if ($now - $last > 0.25) {
+                $call['p']->reject(new ConnectException('cURL error 28: SSL connection timeout', $call['req'], null,
+                    ['errno' => 28, 'error' => 'SSL connection timeout', 'connect_time' => 0.01, 'total_time' => $now - $call['at']]));
+            } elseif ($now - $call['at'] >= 0.3) {
+                $call['p']->resolve(new Response(202, ['Content-Type' => 'application/json'], json_encode(['id' => 'snd_1', 'status' => 'queued'])));
+            }
+            $last = $now;
+        };
+    }
+
+    /** @return array{0: float, 1: int} the longest gap (ms) between consecutive drive times from $t0, and the drives */
+    private static function longestGap(array $drives, float $t0, float $end): array
+    {
+        $points = array_merge([$t0], array_values(array_filter($drives, fn ($t) => $t >= $t0 && $t <= $end)), [$end]);
+        $max = 0.0;
+        for ($i = 1; $i < count($points); $i++) $max = max($max, ($points[$i] - $points[$i - 1]) * 1000);
+
+        return [$max, count($points) - 2];
+    }
+
     private static function ref(array $call): string
     {
         return (string) json_decode((string) $call['req']->getBody(), true)['client_ref'];
@@ -321,6 +394,98 @@ class GatewaySendStallsTest extends ChatblastTestCase
         $this->assertSame(30, count(array_filter((array) $queries, fn ($q) => $q[0] === 'done')), 'each answer finished its ticket once');
         $this->assertSame(array_map(fn ($c) => self::ref($c), $order), ChatbotReply::orderBy('id')->pluck('client_ref')->all(), 'handled in the order they arrived');
         $this->assertSame(30, DB::table(BotcakeSendQueue::TABLE)->where('status', 'done')->where('attempts', 1)->count());
+        $this->assertSame(0, $pool->inflight());
+    }
+
+    public static function backlogs(): array
+    {
+        return ['100 rows' => [100], '1,000 rows' => [1000], '5,000 rows' => [5000]];
+    }
+
+    /**
+     * Amendment 383-1 #1: the gap does not grow with the backlog. The A.1 setup (one call in flight, every claimed row 10 ms
+     * slower) with 100, 1,000 and 5,000 rows to claim and room for all of them in flight: the pool ticks as its loop does
+     * (pumps counted as drives) until the in-flight answer is handled and for at least 1 s.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('backlogs')]
+    public function test_S_383_A_4_the_drive_gap_stays_under_50_ms_however_large_the_backlog(int $rows): void
+    {
+        config(['services.gateway.pool_in_flight' => 10000, 'services.gateway.pool_per_page' => 10000]);
+        $pool = $this->pumpedPool();
+        $first = $this->ticket(0);
+        $pool->tick();
+        $this->assertCount(1, $this->handler->calls);
+        $inFlight = $this->handler->calls[0];
+        // The backlog lands while the call is in flight (the insert itself is not the pool's time: the call starts after it).
+        $this->backlog($rows);
+        $this->transfer($inFlight, microtime(true));
+        $this->watchQueries(10);
+
+        $this->handler->drives = [];
+        $t0 = microtime(true);
+        $ticks = 0;
+        $claimed = 0;
+        while (($this->ticketStatus($first) === 'sending' || microtime(true) - $t0 < 1.0) && $ticks < 200) {
+            $claimed += $pool->tick();
+            $ticks++;
+            usleep(BotcakeSendPool::pause(true)); // the loop's pause between ticks (5 ms busy)
+        }
+        $end = microtime(true);
+
+        [$gap, $drives] = self::longestGap($this->handler->drives, $t0, $end);
+        if (getenv('SPEC383_PRINT')) fwrite(STDERR, sprintf("A4 %d rows: %d ticks, %d claimed, %d drives, max gap %.1f ms, %.2f s\n", $rows, $ticks, $claimed, $drives, $gap, $end - $t0));
+        $this->assertLessThanOrEqual(50, $gap, $rows . ' rows: the longest gap between drives was ' . round($gap) . ' ms');
+        $this->assertSame('fulfilled', $inFlight['p']->getState(), 'the handshake never timed out');
+        $this->assertSame('done', $this->ticketStatus($first));
+        $this->assertSame('sent', ChatbotReply::where('client_ref', self::ref($inFlight))->value('status'));
+        $this->assertLessThanOrEqual($ticks * BotcakeSendPool::claimPerTick(), $claimed);
+        $this->assertGreaterThan(0, $claimed);
+    }
+
+    /**
+     * Amendment 383-1 #2: answers are bounded per pump too. 500 answers arrive at once, each answer's finish 10 ms slower:
+     * the A.4 gap rule holds for a call still in flight, and each answer is handled exactly once.
+     */
+    public function test_S_383_A_5_500_answers_at_once_keep_the_drive_gap_and_are_each_handled_once(): void
+    {
+        config(['services.gateway.pool_in_flight' => 10000, 'services.gateway.pool_per_page' => 10000]);
+        $pool = $this->pumpedPool();
+        $this->backlog(500);
+        for ($i = 0; $i < 30 && count($this->handler->calls) < 500; $i++) $pool->tick();
+        $this->assertCount(500, $answered = $this->handler->calls);
+        $last = $this->ticket(0);
+        $pool->tick();
+        $this->assertCount(501, $this->handler->calls);
+        $inFlight = $this->handler->calls[500];
+        $this->transfer($inFlight);
+
+        // The 500 answers are in at once (one curl tick would resolve them all), each finish slowed by 10 ms.
+        $queries = $this->watchQueries();
+        DB::listen(function ($q) {
+            $sql = strtolower($q->sql);
+            if (str_starts_with($sql, 'update') && str_contains($sql, BotcakeSendQueue::TABLE) && str_contains($sql, '"done_at"')) usleep(10_000);
+        });
+        foreach ($answered as $c) $c['p']->resolve(new Response(202, ['Content-Type' => 'application/json'], '{"status":"queued"}'));
+
+        $this->handler->drives = [];
+        $t0 = microtime(true);
+        $ticks = 0;
+        while ((ChatbotReply::count() < 501 || $this->ticketStatus($last) === 'sending') && $ticks < 200) {
+            $pool->tick(false);
+            $ticks++;
+            usleep(BotcakeSendPool::pause(true));
+        }
+        $end = microtime(true);
+
+        [$gap, $drives] = self::longestGap($this->handler->drives, $t0, $end);
+        if (getenv('SPEC383_PRINT')) fwrite(STDERR, sprintf("A5 500 answers: %d ticks, %d drives, max gap %.1f ms, %.2f s\n", $ticks, $drives, $gap, $end - $t0));
+        $this->assertLessThanOrEqual(50, $gap, 'the longest gap between drives was ' . round($gap) . ' ms');
+        $this->assertGreaterThanOrEqual(25, $ticks, '500 answers at 20 per pump');
+        $this->assertSame('fulfilled', $inFlight['p']->getState(), 'the in-flight handshake never timed out');
+        $this->assertSame(501, ChatbotReply::count());
+        $this->assertSame(501, ChatbotReply::distinct()->count('client_ref'), 'one reply row per ticket');
+        $this->assertSame(501, count(array_filter((array) $queries, fn ($q) => $q[0] === 'done')), 'each answer finished its ticket once');
+        $this->assertSame(501, DB::table(BotcakeSendQueue::TABLE)->where('status', 'done')->count());
         $this->assertSame(0, $pool->inflight());
     }
 
