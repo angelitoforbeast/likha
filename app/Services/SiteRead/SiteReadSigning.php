@@ -17,6 +17,16 @@ final class SiteReadSigning
     public const PATHS = ['replies' => '/api/gateway/site/reads/replies', 'results' => '/api/gateway/site/reads/results', 'nav' => '/api/gateway/site/reads/nav',
         'cpp' => '/api/gateway/site/reads/cpp'];
 
+    /** Specs 393/394: the generic page read's path prefix and key form. */
+    public const PAGE_PREFIX = '/api/gateway/site/reads/page/';
+    public const PAGE_KEY = '/^[a-z0-9][a-z0-9-]{0,63}$/D';
+
+    /** The signed path of the page read of $key, or null for a key that isn't one. */
+    public static function pagePath(mixed $key): ?string
+    {
+        return is_string($key) && preg_match(self::PAGE_KEY, $key) ? self::PAGE_PREFIX . $key : null;
+    }
+
     /** K: 32 raw bytes. */
     public static function key(string $rootSecret): string
     {

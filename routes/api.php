@@ -42,6 +42,8 @@ Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGu
     Route::any('/nav', 'nav')->name('site-read.nav');
     // Spec 388: the CPP table of the signing company, view only.
     Route::any('/cpp', 'cpp')->name('site-read.cpp');
+    // Specs 393/394: one site page's read by key (config/site_page_reads.php), as the signed site_user.
+    Route::any('/page/{key}', [\App\Http\Controllers\SitePageReadController::class, 'show'])->where('key', '[a-z0-9][a-z0-9-]{0,63}')->name('site-read.page');
 });
 
 // Read-only feed ng kusang lipat ng provider ng chatbot, para sa assistant ng owner (header X-CHATBOT-EVENTS-KEY, sariling key).
@@ -88,3 +90,8 @@ Route::prefix('/gateway/site/identity')->middleware(\App\Http\Middleware\SiteIde
         Route::delete('/chart/boxes/{box}', 'removeBox')->name('chart.boxes.destroy');
         Route::post('/chart/moves', 'move')->name('chart.moves');
     });
+
+// Spec 394: the signed page writes for the bot (SiteWriteGuard: its own key FORBEAST_SITE_WRITES_KEY, nonce,
+// Idempotency-Key); off (404) unless app_settings site_writes.enabled = 1. Every method reaches the guard (405 but POST).
+Route::any('/gateway/site/writes/{action}', [\App\Http\Controllers\SiteWriteController::class, 'handle'])
+    ->where('action', '[a-z0-9][a-z0-9-]{0,63}')->middleware(\App\Http\Middleware\SiteWriteGuard::class)->name('site-write');

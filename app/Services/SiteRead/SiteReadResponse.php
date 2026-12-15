@@ -15,6 +15,8 @@ final class SiteReadResponse
     public const STATUS = [
         'refused' => 401, 'actor' => 403, 'not_enabled' => 404, 'company' => 404, 'method' => 405, 'body' => 413, 'filters' => 422,
         'slow_down' => 429, 'unavailable' => 503, 'too_slow' => 503, 'too_large' => 503,
+        // Specs 393/394: the generic page read of an unknown key.
+        'not_found' => 404,
     ];
 
     public static function error(string $code): Response
