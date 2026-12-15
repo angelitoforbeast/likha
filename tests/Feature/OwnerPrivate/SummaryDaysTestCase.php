@@ -306,8 +306,9 @@ abstract class SummaryDaysTestCase extends MacroOutputTestCase
             if (!is_array($v)) return $v;
             $out = array_map($walk, $v);
             // rts_basis (spec 358) is a display tag that did not exist when the fixtures were written;
-            // it changes no number, so the old payloads are compared without it.
-            if (!array_is_list($out)) unset($out['rts_basis']);
+            // it changes no number, so the old payloads are compared without it. adspent_last_day (spec 386) is a new
+            // field too: the 1D day's spend, already inside the fixtures' PROF(1D); AdspentOneDayTest checks it.
+            if (!array_is_list($out)) unset($out['rts_basis'], $out['adspent_last_day']);
             if (!array_is_list($out)) ksort($out);
 
             return $out;

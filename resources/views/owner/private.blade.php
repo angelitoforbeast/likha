@@ -793,6 +793,11 @@
                     <span style="color:#111;font-weight:500;" x-text="money(row.adspent)"></span>
                   </template>
 
+                  <!-- adspent_1d — ad spend of the 1D day (end date, or the partial date), the one PROF(1D) uses (spec 386) -->
+                  <template x-if="col.id==='adspent_1d'">
+                    <span style="color:#111;font-weight:500;" x-text="money(row.adspent_last_day)"></span>
+                  </template>
+
                   <!-- orders -->
                   <template x-if="col.id==='orders'">
                     <span style="color:#111;" x-text="num(row.orders)"></span>
@@ -1485,6 +1490,9 @@
                   <template x-if="col.id==='adspent'">
                     <span x-text="money(tot().adspent)"></span>
                   </template>
+                  <template x-if="col.id==='adspent_1d'">
+                    <span x-text="money(tot().adspent_last_day)"></span>
+                  </template>
                   <template x-if="col.id==='orders'">
                     <span x-text="num(tot().orders)"></span>
                   </template>
@@ -1566,7 +1574,7 @@
                   <template x-if="col.id==='proj_prof_7d'">
                     <span style="font-weight:700;" x-text="md(tot().projected_profit_last_7d)"></span>
                   </template>
-                  <template x-if="!['adspent','orders','orders_1d','cpp','proceed','pcpp','tcpr','breakeven_cpp','proj_profit','per_order','np_per_order','np_per_order_3d','np_per_order_7d','np_per_order_1m','proj_pct','proj_pct_1d','proj_pct_3d','proj_pct_7d','proj_prof_1d','proj_prof_1d_m','proj_prof_3d','proj_prof_7d','proj_prof_1d_mira'].includes(col.id)">
+                  <template x-if="!['adspent','adspent_1d','orders','orders_1d','cpp','proceed','pcpp','tcpr','breakeven_cpp','proj_profit','per_order','np_per_order','np_per_order_3d','np_per_order_7d','np_per_order_1m','proj_pct','proj_pct_1d','proj_pct_3d','proj_pct_7d','proj_prof_1d','proj_prof_1d_m','proj_prof_3d','proj_prof_7d','proj_prof_1d_mira'].includes(col.id)">
                     <span></span>
                   </template>
                 </td>
@@ -2854,7 +2862,7 @@
 
       // ── Totals ────────────────────────────────────────────────────────────
       tot() {
-        const t = { adspent:0, orders:0, orders_last_day:0, orders_last_3d:0, orders_last_7d:0, proceed_orders:0, gross_sales:0, projected_profit:null, cpp:null, proceed_cpp:null, proj_profit_per_order:null, proj_pct:null,
+        const t = { adspent:0, adspent_last_day:0, orders:0, orders_last_day:0, orders_last_3d:0, orders_last_7d:0, proceed_orders:0, gross_sales:0, projected_profit:null, cpp:null, proceed_cpp:null, proj_profit_per_order:null, proj_pct:null,
                     projected_profit_last_day:null, gross_sales_last_day:0, proj_pct_1d:null,
                     projected_profit_last_day_m:null, projected_profit_last_day_mira:null, projected_profit_mira:null,
                     projected_profit_last_3d:null, gross_sales_last_3d:0, proj_pct_3d:null,
@@ -2862,6 +2870,7 @@
         let hasP=false, hasG=false, hasP1=false, hasP1M=false, hasP1Mira=false, hasP3=false, hasP7=false;
         for (const r of this.filteredRows()) {
           t.adspent         += Number(r.adspent         ||0);
+          t.adspent_last_day += Number(r.adspent_last_day ||0);
           t.orders          += Number(r.orders          ||0);
           t.orders_last_day += Number(r.orders_last_day ||0);
           t.orders_last_3d  += Number(r.orders_last_3d  ||0);
@@ -3053,6 +3062,7 @@
           case 'np_per_order_1m': return (row.projected_profit != null && row.orders > 0)
                                      ? (row.projected_profit / row.orders) : null;
           case 'adspent':       return row.adspent;
+          case 'adspent_1d':    return row.adspent_last_day;
           case 'orders':        return row.orders;
           case 'orders_1d':     return row.orders_last_day;
           case 'proceed':       return row.proceed_orders;

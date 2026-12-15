@@ -29,6 +29,8 @@ final class OwnerPrivateColumns
         // Days from the date the current primary item became primary to the range end (inclusive).
         ['id' => 'days_running', 'label' => 'Days running', 'sort' => 'days_running', 'align' => 'center', 'minw' => 80],
         ['id' => 'adspent', 'label' => 'Adspent', 'sort' => 'adspent', 'align' => 'center', 'minw' => 90],
+        // Spec 386: the ad spend of the 1D day (end date, or the partial date), the one PROF(1D) subtracts.
+        ['id' => 'adspent_1d', 'label' => 'Adspent (1D)', 'sort' => 'adspent_last_day', 'align' => 'center', 'minw' => 90],
         ['id' => 'orders', 'label' => 'Orders', 'sort' => 'orders', 'align' => 'center', 'minw' => 65],
         ['id' => 'orders_1d', 'label' => 'Orders (1D)', 'sort' => 'orders_last_day', 'align' => 'center', 'minw' => 80],
         ['id' => 'cpp', 'label' => 'CPP', 'sort' => 'cpp', 'align' => 'center', 'minw' => 75],

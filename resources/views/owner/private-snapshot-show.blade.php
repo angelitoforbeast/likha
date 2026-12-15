@@ -239,6 +239,9 @@
       case 'adspent':
         $html = '<span style="color:#111;font-weight:500;">'.$money($r['adspent'] ?? null).'</span>';
         break;
+      case 'adspent_1d':   // spec 386: snapshots saved before it have no adspent_last_day and show ₱0.00
+        $html = '<span style="color:#111;font-weight:500;">'.$money($r['adspent_last_day'] ?? null).'</span>';
+        break;
       case 'orders':
         $html = '<span style="color:#111;">'.$num($r['orders'] ?? null).'</span>';
         break;
@@ -398,7 +401,7 @@
 
   // ── Totals (computed kasi hindi kasama sa current payload structure) ──
   $tot = [
-    'adspent'      => 0, 'orders'    => 0, 'orders_last_day' => 0,
+    'adspent'      => 0, 'adspent_last_day' => 0, 'orders'    => 0, 'orders_last_day' => 0,
     'proceed_orders' => 0, 'projected_profit' => 0, 'gross_sales' => 0,
     'projected_profit_last_day' => 0, 'projected_profit_last_3d' => 0, 'projected_profit_last_7d' => 0,
     'gross_sales_last_day' => 0, 'gross_sales_last_3d' => 0, 'gross_sales_last_7d' => 0,
@@ -440,6 +443,7 @@
     $h = '';
     switch ($id) {
       case 'adspent':       $h = $money($tot['adspent']); break;
+      case 'adspent_1d':    $h = $money($tot['adspent_last_day']); break;
       case 'orders':        $h = $num($tot['orders']); break;
       case 'orders_1d':     $h = $num($tot['orders_last_day']); break;
       case 'cpp':           $h = $totCpp !== null ? '<span style="color:#475569;">'.$md($totCpp).'</span>' : '—'; break;

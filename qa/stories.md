@@ -7051,3 +7051,18 @@ Spec `docs/specs/384-reply-pool-shards.md`. Result `docs/specs/384-reply-pool-sh
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-384.D.1 | measure | Spec 383's setup (gateway answering at once, SQLite in memory), 1,200 replies: 1 share and 4 shares, each reply done once; each share's own tick time is under 0.6 of the single pool's. Numbers in the result (`SPEC384_PRINT=1`, `SPEC384_ROWS`) | `ReplyPoolShardsTest::test_S_384_D_1_…` | 2026-12-15 pass |
+
+## Slice 386 – An Adspent (1D) column on the Page Summary (/owner/private)
+
+Spec `docs/specs/386-adspent-1d.md`. Result `docs/specs/386-adspent-1d.result.md`. Tests in `tests/Feature/OwnerPrivate/AdspentOneDayTest.php` and `tests/Feature/Company/386/AdspentOneDayCompanyTest.php` (`test_S_386_*`). "Last run" is the developer run of 2026-12-15 on this branch.
+
+### S-386.A Adspent (1D)
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-386.A.1 | happy | Range Oct 8–9: a page spends ₱1,000 then ₱4,000: Adspent ₱5,000, Adspent (1D) ₱4,000, and PROF(1D) (8,662.788) + Adspent (1D) = 12,662.788 (the spend PROF(1D) subtracted). A page with spend only on Oct 8: Adspent (1D) 0 (₱0.00, the Adspent format). Marketing gets the same value. The page cell and the TOTAL use `money()` like Adspent | `AdspentOneDayTest::test_S_386_A_1_…` (2 tests) | 2026-12-15 pass |
+| S-386.A.2 | happy | `?partial_date=2026-10-10` after end date Oct 9 (spec 024's page D): Adspent (1D) ₱3,000 and PROF(1D) 9,156.27648 + 3,000 = 12,156.27648. A partial date inside the range: that day's spend; a page with no slice that day: 0, as Orders (1D) | `AdspentOneDayTest::test_S_386_A_2_…` | 2026-12-15 pass |
+| S-386.A.3 | happy | The column sorts by `adspent_last_day`: the rendered page's own `sortedRows()` run in Node orders three pages by last-day spend (desc and asc), differently from Adspent | `AdspentOneDayTest::test_S_386_A_3_…` | 2026-12-15 pass |
+| S-386.A.4 | happy | `adspent_1d` is in the settings catalog right after `adspent` (same align/width); nothing saved: on for CEO, off for Marketing and Marketing - OIC; a config saved before it: placed right after `adspent` on the page and the settings page, still off for the roles; ticked for Marketing: Marketing sees it, OIC does not | `AdspentOneDayTest::test_S_386_A_4_…` | 2026-12-15 pass |
+| S-386.A.5 | happy | A conditional-format rule on `adspent_1d` (value 5000) and a rule on `adspent` referencing `adspent_1d` save and load; the page reads the cell's value through `cellValueFor` (`row.adspent_last_day`) | `AdspentOneDayTest::test_S_386_A_5_…` | 2026-12-15 pass |
+| S-386.A.6 | negative | Two companies, one day: likha's staff and owner see Shop L 50 and TELE 1 20 (likha's spend only), never Shop I; incepxion's CEO sees Shop I 70 and TELE 1 30 | `AdspentOneDayCompanyTest::test_S_386_A_6_…` | 2026-12-15 pass |

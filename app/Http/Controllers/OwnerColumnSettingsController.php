@@ -205,9 +205,10 @@ class OwnerColumnSettingsController extends Controller
 
     /**
      * New columns that a saved order gets right after the catalog column before them (like CEO_COLUMNS), not at the end:
-     * the video views (spec 244) belong next to Link clicks, and their rates (spec 246) next to the video views.
+     * the video views (spec 244) belong next to Link clicks, their rates (spec 246) next to the video views, and the
+     * Page Summary's Adspent (1D) (spec 386) next to Adspent.
      */
-    private const PLACED_AFTER_PREVIOUS = ['video_plays_3s', 'video_thruplays', 'video_p50', 'hook_rate', 'hold_rate', 'hold_rate_50'];
+    private const PLACED_AFTER_PREVIOUS = ['video_plays_3s', 'video_thruplays', 'video_p50', 'hook_rate', 'hold_rate', 'hold_rate_50', 'adspent_1d'];
 
     /**
      * Default visibility per column when nothing has been saved yet.
@@ -219,7 +220,7 @@ class OwnerColumnSettingsController extends Controller
         'owner_private' => [
             // Initial defaults derived from existing /owner/private layout.
             // Everything is visible by default — admins shrink as needed.
-            'days_running', 'adspent', 'orders', 'orders_1d', 'cpp', 'proceed', 'pcpp',
+            'days_running', 'adspent', 'adspent_1d', 'orders', 'orders_1d', 'cpp', 'proceed', 'pcpp',
             'tcpr', 'breakeven_cpp',
             'proj_profit', 'proj_profit_mira', 'per_order', 'np_per_order', 'np_per_order_3d', 'np_per_order_7d', 'np_per_order_1m', 'proj_pct',
             'proj_pct_1d', 'proj_pct_3d', 'proj_pct_7d',

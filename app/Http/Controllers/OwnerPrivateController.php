@@ -2678,6 +2678,9 @@ class OwnerPrivateController extends Controller
             $projProfitLastDay   = null; $grossSalesLastDay   = 0.0; $ordersLastDay   = 0; $procOrdersLastDay   = 0;
             $projProfitLastDayMira = null;   // Prof 1D (Mira): PROF(1D) na Mira RTS ang gamit sa halip na Set RTS
             $projProfitLastDayM  = null;   // PROF(1D)-M — end-date slice lang, ProfitDayM formula
+            // Adspent (1D), spec 386: the ad spend of the 1D day, the same value PROF(1D) subtracts
+            // (the 1D slice's adspent, or $pdAdspent under the partial-date override below).
+            $adspentLastDay      = 0.0;
             $projProfitLast3Day  = null; $grossSalesLast3Day  = 0.0; $ordersLast3Day  = 0; $procOrdersLast3Day  = 0;
             $projProfitLast7Day  = null; $grossSalesLast7Day  = 0.0; $ordersLast7Day  = 0; $procOrdersLast7Day  = 0;
 
@@ -2703,7 +2706,7 @@ class OwnerPrivateController extends Controller
                     $inLast7D  = ($dTs >= $start7DTs && $dTs <= $endTs);
                     $ord       = (int)($slice['orders']  ?? 0);
                     $proc      = (int)($slice['proceed'] ?? 0);
-                    if ($isLastDay) { $ordersLastDay  += $ord; $procOrdersLastDay  += $proc; }
+                    if ($isLastDay) { $ordersLastDay  += $ord; $procOrdersLastDay  += $proc; $adspentLastDay += (float)($slice['adspent'] ?? 0); }
                     if ($inLast3D)  { $ordersLast3Day += $ord; $procOrdersLast3Day += $proc; }
                     if ($inLast7D)  { $ordersLast7Day += $ord; $procOrdersLast7Day += $proc; }
                 }
@@ -2895,6 +2898,7 @@ class OwnerPrivateController extends Controller
 
                     $ordersLastDay     = $pdOrders;
                     $procOrdersLastDay = (int) round($projectedProceedPd);
+                    $adspentLastDay    = $pdAdspent;   // spec 386: the spend PROF(1D) subtracts below
 
                     // Spec 376: the partial day's Set RTS is the one at ITS exact price (null when
                     // none). The gate stays "this page + item has an RTS setting" ($hasRtsHist,
@@ -2940,6 +2944,7 @@ class OwnerPrivateController extends Controller
                     // or different primary item). Reset 1D to 0 / null.
                     $ordersLastDay     = 0;
                     $procOrdersLastDay = 0;
+                    $adspentLastDay    = 0.0;
                     $projProfitLastDay = null;
                     $projProfitLastDayMira = null;
                     $projProfitLastDayM = null;
@@ -3001,6 +3006,8 @@ class OwnerPrivateController extends Controller
                 'projected_profit_last_day_mira' => $projProfitLastDayMira,
                 'proj_pct_last_day'         => $projPctLastDay,
                 'orders_last_day'           => $ordersLastDay,
+                // Adspent (1D), spec 386: the 1D day's ad spend, the one PROF(1D) uses.
+                'adspent_last_day'          => $adspentLastDay,
                 'proceed_last_day'          => $procOrdersLastDay,
                 'gross_sales_last_day'      => $grossSalesLastDay,
                 'projected_profit_last_3d'  => $projProfitLast3Day,
