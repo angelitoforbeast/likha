@@ -49,7 +49,7 @@ class ShippingPagePinTest extends JntCompanyTestCase
         return array_combine(array_keys(self::PAGES), array_map(fn ($k) => [$k], array_keys(self::PAGES)));
     }
 
-    /** @dataProvider pages */
+    #[\PHPUnit\Framework\Attributes\DataProvider('pages')]
     public function test_S_397_1_the_page_answers_as_before(string $name): void
     {
         $this->freezeNow();

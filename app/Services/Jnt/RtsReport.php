@@ -20,6 +20,22 @@ class RtsReport
     public const MAX_DAYS = 93;
 
     /**
+     * Spec 397 (389 team scope): the page names a bot reader's team may see, or null for every page (the site page itself
+     * never sets it). Set by the signed page read from its `_team_pages`.
+     *
+     * @var list<string>|null
+     */
+    private ?array $teamPages = null;
+
+    /** @param list<string>|null $pages */
+    public function forTeam(?array $pages): static
+    {
+        $this->teamPages = $pages;
+
+        return $this;
+    }
+
+    /**
      * The page's data for a range of real dates: results, full, projection, itemOptions; or, over MAX_DAYS, no results
      * and the page's rangeNotice.
      *
@@ -187,9 +203,23 @@ private function rtsRange(Carbon $fromDt, Carbon $toDt, bool $cover, string $co)
 {
     // Spec 368c amendment 1: only $co's rows (host_scope); with one company no clause is added. With two companies the
     // cover index still bounds the range, and each row of it is looked up for its host_scope.
-    return \App\Services\Jnt\JntRows::scope(DB::table('from_jnts')
+    $q = \App\Services\Jnt\JntRows::scope(DB::table('from_jnts')
         ->when($cover, fn ($q) => $q->forceIndex('idx_from_jnts_rts_cover'))
         ->whereBetween('submission_time', [$fromDt, $toDt]), '', $co);
+    if ($this->teamPages === null) return $q;
+
+    // Spec 397: a bot reader's team (389) keeps the senders mapped to its pages, compared as the company scope does.
+    $senders = [];
+    if (\Illuminate\Support\Facades\Schema::hasTable('page_sender_mappings')) {
+        foreach (DB::table('page_sender_mappings')->get(['PAGE', 'SENDER_NAME']) as $m) {
+            if (\App\Services\SiteReads\Pages\TeamFilter::keeps($this->teamPages, $m->PAGE)) $senders[] = Company::sqlKey($m->SENDER_NAME);
+        }
+    }
+    $senders = array_values(array_unique(array_filter($senders, fn ($s) => $s !== '')));
+    if ($senders === []) return $q->whereRaw('1 = 0');
+    $trim = DB::getDriverName() === 'pgsql' ? 'BTRIM' : 'TRIM';
+
+    return $q->whereIn(DB::raw("LOWER($trim(COALESCE(sender,'')))"), $senders);
 }
 
 /**

@@ -28,9 +28,25 @@ class SupplyReport
      * before), for the hold, velocity, lifecycle, class and proceed counts. $pageColumn: the PAGE column as the query
      * names it.
      */
+    /**
+     * Spec 397 (389 team scope): the page names a bot reader's team may see, or null for every page (the site page itself
+     * never sets it). Set by the signed page read from its `_team_pages`.
+     *
+     * @var list<string>|null
+     */
+    private ?array $teamPages = null;
+
+    /** @param list<string>|null $pages */
+    public function forTeam(?array $pages): static
+    {
+        $this->teamPages = $pages;
+
+        return $this;
+    }
+
     private function orders($query, string $pageColumn = 'PAGE')
     {
-        return \App\Services\OrderEncode\OrderPages::scope($query, $pageColumn);
+        return \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope($query, $pageColumn), $pageColumn, $this->teamPages);
     }
 
     /**

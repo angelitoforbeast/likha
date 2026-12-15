@@ -18,6 +18,22 @@ class HoldReport
     private const MO_WAYBILL_COL = 'waybill';
     private const FJ_WAYBILL_COL = 'waybill_number';
 
+    /**
+     * Spec 397 (389 team scope): the page names a bot reader's team may see, or null for every page (the site page itself
+     * never sets it). Set by the signed page read from its `_team_pages`.
+     *
+     * @var list<string>|null
+     */
+    private ?array $teamPages = null;
+
+    /** @param list<string>|null $pages */
+    public function forTeam(?array $pages): static
+    {
+        $this->teamPages = $pages;
+
+        return $this;
+    }
+
     /** @return array<string, mixed> the view data of jnt.hold */
     public function build(Request $request): array
     {
@@ -93,7 +109,7 @@ class HoldReport
         // 1) HOLD base query (rows considered "hold")
         // -----------------------------------------------
         // Spec 368b: only the orders of the user's company's pages (one company: no clause).
-        $base = \App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE')
+        $base = \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), 'mo.PAGE', $this->teamPages)
             ->leftJoin($fj, 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
             ->whereNull('fj.' . self::FJ_WAYBILL_COL);
 
@@ -119,7 +135,7 @@ class HoldReport
         // -----------------------------------------------
         $universe = collect(); // labels (page | item_name | item base)
         if ($group === 'page') {
-            $uv = \App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE')->selectRaw("$moPageRef as label");
+            $uv = \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), 'mo.PAGE', $this->teamPages)->selectRaw("$moPageRef as label");
             if ($startAt && $endAt) $tsRange($uv, $startAt, $endAt);
             if ($q !== '') {
                 $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
@@ -134,7 +150,7 @@ class HoldReport
                            ->filter(fn($v) => $v !== '')
                            ->unique()->sort()->values();
         } else {
-            $uv = \App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE')->selectRaw("$moItemRef as label");
+            $uv = \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), 'mo.PAGE', $this->teamPages)->selectRaw("$moItemRef as label");
             if ($startAt && $endAt) $tsRange($uv, $startAt, $endAt);
             if ($q !== '') {
                 $uv->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {
@@ -225,7 +241,7 @@ class HoldReport
         $recentMap   = [];  // label => count (or units for 'item')
         $recentGrand = 0;
 
-        $recentBase = $tsRange(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), $withinStart->toDateString(), $withinEnd->toDateString());
+        $recentBase = $tsRange(\App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE'), 'mo.PAGE', $this->teamPages), $withinStart->toDateString(), $withinEnd->toDateString());
 
         if ($q !== '') {
             $recentBase->where(function ($w) use ($q, $likeOp, $moItemRef, $moWaybillRef, $moPageRef) {

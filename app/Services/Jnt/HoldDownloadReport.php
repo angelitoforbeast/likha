@@ -19,6 +19,22 @@ class HoldDownloadReport
     private const FJ_WAYBILL_COL = 'waybill_number';
 
     /**
+     * Spec 397 (389 team scope): the page names a bot reader's team may see, or null for every page (the site page itself
+     * never sets it). Set by the signed page read from its `_team_pages`.
+     *
+     * @var list<string>|null
+     */
+    private ?array $teamPages = null;
+
+    /** @param list<string>|null $pages */
+    public function forTeam(?array $pages): static
+    {
+        $this->teamPages = $pages;
+
+        return $this;
+    }
+
+    /**
      * Build the base HOLD query: macro_output rows that have a waybill
      * but no matching record in from_jnts.
      * Always filtered to STATUS = 'PROCEED' only.
@@ -29,7 +45,7 @@ class HoldDownloadReport
         $fj = self::FJ_TABLE . ' as fj';
 
         // Spec 368b: only the orders of $co's pages (one company: no clause).
-        return \App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE', $co)
+        return \App\Services\SiteReads\Pages\TeamFilter::sql(\App\Services\OrderEncode\OrderPages::scope(DB::table($mo), 'mo.PAGE', $co), 'mo.PAGE', $this->teamPages)
             ->leftJoin($fj, 'fj.' . self::FJ_WAYBILL_COL, '=', 'mo.' . self::MO_WAYBILL_COL)
             ->whereNull('fj.' . self::FJ_WAYBILL_COL)
             ->whereRaw("NULLIF(TRIM(mo." . self::MO_WAYBILL_COL . "), '') IS NOT NULL")
