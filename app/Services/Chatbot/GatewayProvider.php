@@ -81,16 +81,18 @@ class GatewayProvider implements MessagingProvider
     /**
      * Ang detalye ng walang sagot (HTTP 0): ang cURL error number at text, at ang connect/total time, mula sa handler
      * context ng Guzzle (o ang "cURL error N: …" ng mensahe). Walang URL, token o laman ng mensahe.
-     * @return array{curl_errno: ?int, curl_error: ?string, connect_time: ?float, total_time: ?float}
+     * Spec 383: also appconnect, pretransfer and starttransfer time (where a stalled call stopped: TLS, before the request
+     * left, before the first byte); only the log shows them, the reply's error text keeps connect and total.
+     * @return array{curl_errno: ?int, curl_error: ?string, connect_time: ?float, appconnect_time: ?float, pretransfer_time: ?float, starttransfer_time: ?float, total_time: ?float}
      */
     public static function noAnswer(?Throwable $e): array
     {
-        $out = ['curl_errno' => null, 'curl_error' => null, 'connect_time' => null, 'total_time' => null];
+        $out = ['curl_errno' => null, 'curl_error' => null, 'connect_time' => null, 'appconnect_time' => null, 'pretransfer_time' => null, 'starttransfer_time' => null, 'total_time' => null];
         for ($x = $e; $x !== null; $x = $x->getPrevious()) {
             $ctx = method_exists($x, 'getHandlerContext') ? (array) $x->getHandlerContext() : [];
             if (isset($ctx['errno']) && is_numeric($ctx['errno'])) $out['curl_errno'] = (int) $ctx['errno'];
             if (isset($ctx['error']) && is_string($ctx['error']) && trim($ctx['error']) !== '') $out['curl_error'] = trim($ctx['error']);
-            foreach (['connect_time', 'total_time'] as $t) if (isset($ctx[$t]) && is_numeric($ctx[$t])) $out[$t] = (float) $ctx[$t];
+            foreach (['connect_time', 'appconnect_time', 'pretransfer_time', 'starttransfer_time', 'total_time'] as $t) if (isset($ctx[$t]) && is_numeric($ctx[$t])) $out[$t] = (float) $ctx[$t];
             if ($out['curl_errno'] === null && preg_match('/cURL error (\d+): (.*?)(?: \(see https?:[^)]*\))?(?: for https?:\/\/\S*)?$/s', $x->getMessage(), $m)) {
                 $out['curl_errno'] = (int) $m[1];
                 $out['curl_error'] ??= trim($m[2]);

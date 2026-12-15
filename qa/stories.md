@@ -6987,3 +6987,30 @@ Spec `docs/specs/382-pancake-id-auto-map.md`. Result `docs/specs/382-pancake-id-
 | S-382.B.3 | edge | An id of unknown company shows to the default company only | `UnmappedPerCompanyTest::test_S_382_B_3_…` | 2026-12-15 pass |
 | S-382.B.4 | negative | Store, update and delete of another company's page are still 404; its own page still saves | `UnmappedPerCompanyTest::test_S_382_B_4_…` | 2026-12-15 pass |
 | S-382.B.5 | happy | One company: the list is every unmapped id, as before, with no catalog read | `UnmappedPerCompanyTest::test_S_382_B_5_…` | 2026-12-15 pass |
+
+## Slice 383 – Bot replies through the gateway stall when the send pool loop is busy
+
+Spec `docs/specs/383-gateway-send-stalls.md`. Result `docs/specs/383-gateway-send-stalls.result.md`. Tests in `tests/Feature/Chatblast/GatewaySendStallsTest.php` (`test_S_383_*`). "Last run" is the developer run of 2026-12-15 on this branch.
+
+### S-383.A Transfers keep moving
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-383.A.1 | happy | A gateway call is in flight; the next tick claims 100 rows, each 10 ms slower (a claim of over 1 s): the call is driven at least every ~50 ms (gaps measured), its handshake never times out and its 202 is handled after the claim | `GatewaySendStallsTest::test_S_383_A_1_…` | 2026-12-15 pass |
+| S-383.A.2 | negative | Answers that come in during the claim (one through Guzzle's own task queue run) are never handled inside the claim or the lanes; one claim per tick, no lane inside it | `GatewaySendStallsTest::test_S_383_A_2_…` | 2026-12-15 pass |
+| S-383.A.3 | happy | 30 answers over 3 pages, arriving interleaved: each finishes its ticket once, in arrival order; each page's calls went out in its lane order; one pump handles 20 | `GatewaySendStallsTest::test_S_383_A_3_…` | 2026-12-15 pass |
+
+### S-383.B Bounded ticks
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-383.B.1 | happy | A backlog of 100: each tick claims at most `claim_per_tick` (20, 20, 20, 20, 20, 0); no row left pending, each claimed once (attempts 1), one call each; on both `botcake:reply-pool` and `botcake:send-pool` | `GatewaySendStallsTest::test_S_383_B_1_…` (2 cases) | 2026-12-15 pass |
+| S-383.B.2 | edge | No `BOTCAKE_CLAIM_PER_TICK` / `BOTCAKE_ANSWERS_PER_PUMP`, or the setting removed: 20 each | `GatewaySendStallsTest::test_S_383_B_2_…` | 2026-12-15 pass |
+| S-383.B.3 | negative | `pool_in_flight` and `pool_per_page` hold as before under the cap; one answer frees one place; the existing pool tests stay green | `GatewaySendStallsTest::test_S_383_B_3_…`, `GatewayRepliesPoolTest`, `BotLaneShareTest`, `BotRepliesBeforeBlastsTest`, `BigBroadcastTest` | 2026-12-15 pass |
+
+### S-383.C Logging
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-383.C.1 | happy | A tick over 1 s writes one `send pool: slow tick` warning (pool, ms, claim/lanes/pump ms, claimed, answers, jobs); a second slow tick 9 s later writes none; 11 s after the first, one more; a fast tick none | `GatewaySendStallsTest::test_S_383_C_1_…` | 2026-12-15 pass |
+| S-383.C.2 | happy | A gateway no-answer warning carries `appconnect_time`, `pretransfer_time` and `starttransfer_time` next to connect and total; the reply's error text is unchanged | `GatewaySendStallsTest::test_S_383_C_2_…` | 2026-12-15 pass |

@@ -88,12 +88,18 @@ class BotcakeSendPool extends TicketPool
     public function tick(bool $claim = true): int
     {
         $started = 0;
+        $this->handled = 0;
         $t0 = microtime(true);
+        // Spec 383: after each claimed row the in-flight transfers are driven (TicketPool::drive), never an answer handled.
+        $take = function (object $row) {
+            $this->take($row);
+            $this->drive();
+        };
         if ($claim && $this->onlyReplies()) {
             // botcake:reply-pool: the bot's replies only, in a loop that chatblast never weighs down.
             $gw = $this->gatewayJobs();
             $n = max(0, $this->max() - (count($this->jobs) - $gw)) + max(0, self::gatewayMax() - $gw);
-            $started = count(BotcakeSendQueue::claim($this->owner, $n, fn (object $c) => $this->room($c), fn (object $row) => $this->take($row), [], $this->fullPages(true), true));
+            $started = count(BotcakeSendQueue::claim($this->owner, min($n, self::claimPerTick()), fn (object $c) => $this->room($c), $take, [], $this->fullPages(true), true));
         } elseif ($claim) {
             // Ang sagot ng bot at ang chatblast ay may kanya-kanyang max() na puwesto: ang chatblast na puno ang pool ay hindi
             // humaharang sa pagkuha ng sagot (nauuna sila sa claim ayon sa priority). While botcake:reply-pool is alive it
@@ -103,7 +109,7 @@ class BotcakeSendPool extends TicketPool
             $blasts = max(0, $this->blastMax() - (count($this->jobs) - $bots));
             $gw = $this->gatewayJobs(); // spec 361: their own places (gatewayMax), never the Botcake replies'
             $n = ($replyPool ? 0 : max(0, $this->max() - ($bots - $gw)) + max(0, self::gatewayMax() - $gw)) + $blasts;
-            $started = count(BotcakeSendQueue::claim($this->owner, $n, fn (object $c) => $this->room($c), fn (object $row) => $this->take($row), $this->fullPages(false), $this->fullPages(true), !$replyPool && $blasts === 0, false, $replyPool));
+            $started = count(BotcakeSendQueue::claim($this->owner, min($n, self::claimPerTick()), fn (object $c) => $this->room($c), $take, $this->fullPages(false), $this->fullPages(true), !$replyPool && $blasts === 0, false, $replyPool));
         }
         $t1 = microtime(true);
         $this->lanes();
@@ -111,9 +117,78 @@ class BotcakeSendPool extends TicketPool
         $this->pump();
         $t3 = microtime(true);
         $this->lanes();
-        $this->clock($t1 - $t0, ($t2 - $t1) + (microtime(true) - $t3), $t3 - $t2);
+        $t4 = microtime(true);
+        $this->clock($t1 - $t0, ($t2 - $t1) + ($t4 - $t3), $t3 - $t2);
+        $this->slowTick($t4 - $t0, $t1 - $t0, ($t2 - $t1) + ($t4 - $t3), $t3 - $t2, $started);
 
         return $started;
+    }
+
+    /** Spec 383: tickets claimed per tick at most (services.botcake.claim_per_tick, default 20). */
+    public static function claimPerTick(): int
+    {
+        return self::perTick('services.botcake.claim_per_tick');
+    }
+
+    /** Spec 383: answers handled per pump at most (services.botcake.answers_per_pump, default 20). */
+    public static function answersPerPump(): int
+    {
+        return self::perTick('services.botcake.answers_per_pump');
+    }
+
+    private static function perTick(string $key): int
+    {
+        $v = config($key);
+
+        return is_numeric($v) && (int) $v >= 1 ? (int) $v : 20;
+    }
+
+    /** Spec 383: a tick over this many ms writes "send pool: slow tick", at most once per SLOW_TICK_EVERY seconds. */
+    public const SLOW_TICK_MS = 1000;
+    public const SLOW_TICK_EVERY = 10;
+    private float $slowLoggedAt = -INF;
+
+    private function slowTick(float $total, float $claim, float $lanes, float $pump, int $claimed): void
+    {
+        if ($total * 1000 <= self::SLOW_TICK_MS) return;
+        $now = $this->clock->now();
+        if ($now - $this->slowLoggedAt < self::SLOW_TICK_EVERY) return;
+        $this->slowLoggedAt = $now;
+        Log::warning('send pool: slow tick', ['pool' => $this->onlyReplies() ? 'botcake:reply-pool' : 'botcake:send-pool',
+            'ms' => (int) round($total * 1000), 'claim_ms' => (int) round($claim * 1000), 'lanes_ms' => (int) round($lanes * 1000), 'pump_ms' => (int) round($pump * 1000),
+            'claimed' => $claimed, 'answers' => $this->handled, 'answers_waiting' => count($this->answers), 'jobs' => count($this->jobs), 'gateway_jobs' => $this->gatewayJobs()]);
+    }
+
+    /**
+     * Spec 383: the answers that arrived (promise callbacks and the mock's timers only file them here), handled in pump() in
+     * arrival order, answersPerPump() at most; the rest in the next pump, milliseconds later. No answer is handled inside
+     * a claim, a lane or another answer, wherever Guzzle's task queue runs.
+     * @var array<int, array{0: string, 1: int, 2: mixed, 3: ?string, 4: ?Throwable}>
+     */
+    private array $answers = [];
+    /** Answers handled in this tick (for the slow tick line). */
+    private int $handled = 0;
+
+    private function arrived(string $id, int $status, mixed $body, ?string $retryAfter, ?Throwable $error = null): void
+    {
+        $this->answers[] = [$id, $status, $body, $retryAfter, $error];
+    }
+
+    /** HTTP, promises and timers (TicketPool::pump), then the answers that arrived, answersPerPump() at most. */
+    protected function pump(): void
+    {
+        parent::pump();
+        $max = self::answersPerPump();
+        for ($n = 0; $n < $max && $this->answers; $n++) {
+            [$id, $status, $body, $retryAfter, $error] = array_shift($this->answers);
+            try {
+                $this->respond($id, $status, $body, $retryAfter, $error);
+            } catch (Throwable $e) {
+                report($e); // as inside the promise callback before: one answer never stops the pool
+            }
+            $this->handled++;
+            $this->drive();
+        }
     }
 
     /** true in botcake:reply-pool (BotcakeReplyPool): it claims the bot's replies only. */
@@ -390,6 +465,7 @@ class BotcakeSendPool extends TicketPool
                     if (($this->jobs[$id]['notBefore'] ?? 0.0) > $now) continue;
                     $this->lanes[$key]['queue'] = array_values(array_diff($this->lanes[$key]['queue'], [$id]));
                     $this->issue($id);
+                    $this->drive(); // spec 383: between issued tickets
                 }
                 continue;
             }
@@ -433,6 +509,7 @@ class BotcakeSendPool extends TicketPool
             // Ang susunod na puwede ay mula sa oras na talagang lumabas ang tawag (hindi sa oras ng pasya): eksaktong interval.
             $bot = self::bot($this->jobs[$id]['row']);
             $at = $this->issue($id);
+            $this->drive(); // spec 383: between issued tickets
             if ($at === null) continue;
             $this->lanes[$key]['next'] = $at + $interval;
             $this->lanes[$key]['last'] = $at;
@@ -500,7 +577,7 @@ class BotcakeSendPool extends TicketPool
         $mock = BotcakeClient::mockAnswer($q['method'], $q['path'], $q['data']);
         if ($mock !== null) {
             $ms = (int) (BotcakeMock::pages()[(string) $row->page_id]['latency'] ?? 0);
-            $this->after($id, $ms, fn () => $this->respond($id, $mock[0], $mock[1], null));
+            $this->after($id, $ms, fn () => $this->arrived($id, $mock[0], $mock[1], null));
             return $at;
         }
         // Ang send_content ng chatbot ay hinihintay nang mas matagal (BotcakeProvider::timeout()); ang chatblast ay TIMEOUT pa rin.
@@ -510,9 +587,9 @@ class BotcakeSendPool extends TicketPool
         $this->http->requestAsync($q['method'], BotcakeClient::BASE . $q['path'], $options)->then(
             function (ResponseInterface $res) use ($id) {
                 $text = (string) $res->getBody();
-                $this->respond($id, $res->getStatusCode(), json_decode($text, true) ?? $text, $res->getHeaderLine('Retry-After'));
+                $this->arrived($id, $res->getStatusCode(), json_decode($text, true) ?? $text, $res->getHeaderLine('Retry-After'));
             },
-            fn ($e) => $this->respond($id, 0, null, null),
+            fn ($e) => $this->arrived($id, 0, null, null),
         );
 
         return $at;
@@ -764,9 +841,9 @@ class BotcakeSendPool extends TicketPool
             'json' => $q['body'], 'timeout' => $q['timeout'], 'connect_timeout' => min(5, $q['timeout'])] + Gateways::httpOptions())->then(
             function (ResponseInterface $res) use ($id) {
                 $text = (string) $res->getBody();
-                $this->respond($id, $res->getStatusCode(), json_decode($text, true) ?? $text, null);
+                $this->arrived($id, $res->getStatusCode(), json_decode($text, true) ?? $text, null);
             },
-            fn ($e) => $this->respond($id, 0, null, null, $e instanceof Throwable ? $e : null),
+            fn ($e) => $this->arrived($id, 0, null, null, $e instanceof Throwable ? $e : null),
         );
     }
 

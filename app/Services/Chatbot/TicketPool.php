@@ -144,6 +144,46 @@ abstract class TicketPool
         $this->timers[$id . ':' . count($this->timers) . ':' . mt_rand()] = [$this->nowMs() + max(0, $ms), $then];
     }
 
+    /** Spec 383: the light driver runs at most once per this many ms (a busy tick calls it after every row, ticket and answer). */
+    public const DRIVE_MS = 5;
+    private float $drivenAt = 0.0;
+
+    /**
+     * Spec 383: moves the in-flight transfers on while the tick does other work (claim, lanes, answers), so a TLS handshake
+     * or a request body is never left undriven for seconds and timed out with 0 bytes sent. Only curl_multi_exec: it never
+     * reads the finished transfers (curl keeps them for pump()), never resolves a promise and never runs a callback, so no
+     * claim, lane or answer handler can run inside it. A handler that is not curl multi (a test fake) is driven through its
+     * own drive() method when it has one.
+     */
+    protected function drive(): void
+    {
+        $now = microtime(true);
+        if (($now - $this->drivenAt) * 1000 < static::DRIVE_MS) return;
+        $this->drivenAt = $now;
+        if (!$this->inflight) return;
+        if ($this->handler instanceof CurlMultiHandler) {
+            self::driveCurl($this->handler);
+        } elseif (is_object($this->handler) && method_exists($this->handler, 'drive')) {
+            $this->handler->drive();
+        }
+    }
+
+    /** curl_multi_exec on the handler's multi handle (none yet: no transfer was ever added, nothing to drive). */
+    private static function driveCurl(CurlMultiHandler $handler): void
+    {
+        static $handle = null;
+        // The multi handle is private to Guzzle; read it in its scope. isset() never creates one (that is __get's job).
+        $handle ??= \Closure::bind(static fn (CurlMultiHandler $h) => isset($h->_mh) ? $h->_mh : null, null, CurlMultiHandler::class);
+        $mh = $handle($handler);
+        if ($mh === null) return;
+        $active = 0;
+        try {
+            while (curl_multi_exec($mh, $active) === CURLM_CALL_MULTI_PERFORM);
+        } catch (Throwable $e) {
+            report($e); // never stops the tick: pump() drives them as before
+        }
+    }
+
     /** Paandarin ang HTTP at ang mga promise, saka ang mga timer na due na. */
     protected function pump(): void
     {

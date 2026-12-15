@@ -162,6 +162,11 @@ return [
         'send_concurrency' => (int) env('BOTCAKE_SEND_CONCURRENCY', 100),
         // Ilang chatblast ang sabay sa send pool (hindi lalampas sa send_concurrency): ang natitira ay laging para sa sagot ng bot.
         'chatblast_in_flight' => (int) env('BOTCAKE_CHATBLAST_IN_FLIGHT', 60),
+        // Spec 383: botcake:send-pool and botcake:reply-pool claim at most this many tickets per tick, and handle at most
+        // answers_per_pump answers per pump; the rest wait for the next tick (milliseconds later). A long tick left the
+        // in-flight gateway handshakes undriven until they timed out. The in-flight limits are unchanged.
+        'claim_per_tick' => (int) env('BOTCAKE_CLAIM_PER_TICK', 20),
+        'answers_per_pump' => (int) env('BOTCAKE_ANSWERS_PER_PUMP', 20),
         // Ilang segundo ng padala kada page ang puwedeng hawak nang sabay (ticket = segundo × rate_per_page). Ang ticket ay
         // hawak hanggang sumagot ang Botcake: 10 s ay sapat kahit 7 s ang sagot ng Botcake sa peak.
         'lane_seconds' => (float) env('BOTCAKE_LANE_SECONDS', 3),
