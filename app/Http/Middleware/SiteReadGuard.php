@@ -191,7 +191,8 @@ class SiteReadGuard
         // The raw request URI, exactly as sent: Laravel's parsed query would turn "+" into a space and "a[]" into arrays.
         $parts = explode('?', $request->getRequestUri(), 2);
         $path = $parts[0];
-        if (!isset(SiteReadSigning::PATHS[$route]) || $path !== SiteReadSigning::PATHS[$route]) return null;
+        $expected = SiteReadSigning::pathOf($route, $request->route('key'));
+        if ($expected === null || $path !== $expected) return null;
         $canonical = SiteReadSigning::canonical($parts[1] ?? '');
         if ($canonical === null) return null;
 

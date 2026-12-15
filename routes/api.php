@@ -42,6 +42,9 @@ Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGu
     Route::any('/nav', 'nav')->name('site-read.nav');
     // Spec 388: the CPP table of the signing company, view only.
     Route::any('/cpp', 'cpp')->name('site-read.cpp');
+    // The shared contract's page reads (one site page for the bot, as the signed site user) and spec 397's exports.
+    Route::any('/page/{key}', [\App\Http\Controllers\SitePageReadController::class, 'show'])->where('key', '[a-z0-9][a-z0-9-]{0,63}')->name('site-read.page');
+    Route::any('/export/{key}', [\App\Http\Controllers\SitePageReadController::class, 'export'])->where('key', '[a-z0-9][a-z0-9-]{0,63}')->name('site-read.export');
 });
 
 // Read-only feed ng kusang lipat ng provider ng chatbot, para sa assistant ng owner (header X-CHATBOT-EVENTS-KEY, sariling key).

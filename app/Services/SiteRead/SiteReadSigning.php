@@ -15,7 +15,21 @@ final class SiteReadSigning
     public const CONTEXT = 'forbeast-site-read-v1';
     public const CURSOR_CONTEXT = 'cursor-v1';
     public const PATHS = ['replies' => '/api/gateway/site/reads/replies', 'results' => '/api/gateway/site/reads/results', 'nav' => '/api/gateway/site/reads/nav',
-        'cpp' => '/api/gateway/site/reads/cpp'];
+        'cpp' => '/api/gateway/site/reads/cpp',
+        // The shared contract's page reads and spec 397's exports: the prefix; the signed path is the prefix, "/" and the key.
+        'page' => '/api/gateway/site/reads/page', 'export' => '/api/gateway/site/reads/export'];
+
+    /** A page key: lowercase letters, digits and dashes, 1 to 64. */
+    public const KEY = '/^[a-z0-9][a-z0-9-]{0,63}$/D';
+
+    /** The exact path a read of $route signs (for `page` and `export`, with the route's key), or null. */
+    public static function pathOf(string $route, mixed $key): ?string
+    {
+        if (!isset(self::PATHS[$route])) return null;
+        if ($route !== 'page' && $route !== 'export') return self::PATHS[$route];
+
+        return is_string($key) && preg_match(self::KEY, $key) ? self::PATHS[$route] . '/' . $key : null;
+    }
 
     /** K: 32 raw bytes. */
     public static function key(string $rootSecret): string

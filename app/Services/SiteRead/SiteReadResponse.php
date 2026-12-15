@@ -15,6 +15,8 @@ final class SiteReadResponse
     public const STATUS = [
         'refused' => 401, 'actor' => 403, 'not_enabled' => 404, 'company' => 404, 'method' => 405, 'body' => 413, 'filters' => 422,
         'slow_down' => 429, 'unavailable' => 503, 'too_slow' => 503, 'too_large' => 503,
+        // The shared contract's page reads: an unknown key; spec 397's exports: nothing matches the filters.
+        'not_found' => 404, 'empty' => 409,
     ];
 
     public static function error(string $code): Response
