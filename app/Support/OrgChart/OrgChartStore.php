@@ -274,7 +274,10 @@ final class OrgChartStore
         return self::change($co, $body, function (OrgChart $c) use ($co, $body) {
             if ($c->boxes() !== []) throw new ChartRefused(self::IMPORT_EMPTY);
             $given = is_array($body['chart'] ?? null) ? $body['chart'] : [];
-            $new = OrgChart::parse(['v' => $given['v'] ?? null, 'boxes' => $given['boxes'] ?? null])->withoutAdds();
+            $raw = ['v' => $given['v'] ?? null, 'boxes' => $given['boxes'] ?? null];
+            // Spec 389: levels and the role map edited while the chart was empty are kept (no box has meta yet).
+            if ($c->hasOrg()) $raw['org'] = ['boxes' => [], 'held' => []] + $c->org();
+            $new = OrgChart::parse($raw)->withoutAdds();
             foreach ($new->boxes() as $box) {
                 if ($box['user_id'] !== null) self::eligible($co, $box['user_id']);
             }

@@ -75,5 +75,11 @@ class ChartApiOrgTest extends Org389TestCase
         // Removing the box takes its level with it; the chart reads back without the box.
         $this->w($ceo, 'DELETE', 'chart/boxes/aaaaaaaaaaaa', [])->assertOk()->assertExactJson(['chart' => ['v' => 1, 'version' => 3, 'boxes' => []]]);
         $this->assertSame([], (array) $this->stored()['org']['boxes']);
+
+        // A role map edited on the empty chart survives the bot's import, and the import's answer is still the 379 one.
+        $this->w($ceo, 'PUT', 'chart', ['mode' => 'roles', 'roles' => ['CEO' => 'ceo', 'Marketing' => 'manager']])->assertOk();
+        $this->api('PUT', 'chart', ['mode' => 'import', 'version' => 4, 'chart' => ['v' => 1, 'boxes' => [['id' => 'bbbbbbbbbbbb', 'title' => 'Top', 'parent_id' => null, 'user_id' => null]]]], $ceo)
+            ->assertOk()->assertExactJson(['chart' => ['v' => 1, 'version' => 5, 'boxes' => [['id' => 'bbbbbbbbbbbb', 'title' => 'Top', 'parent_id' => null, 'user_id' => null]]]]);
+        $this->assertSame(['CEO' => 'ceo', 'Marketing' => 'manager'], $this->stored()['org']['roles']);
     }
 }
