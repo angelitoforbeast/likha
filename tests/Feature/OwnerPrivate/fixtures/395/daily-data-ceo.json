@@ -1,0 +1,51 @@
+{
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"rows\":[],\"totals\":[],\"error\":\"Illuminate\\\\Database\\\\QueryException: SQLSTATE[HY000]: General error: 1 no such column: messaging_conversations_started (Connection: sqlite, SQL: select DATE(day) AS d,\\n                COALESCE(SUM(amount_spent_php),0) AS adspent,\\n                COALESCE(SUM(messaging_conversations_started),0) AS messages from \\\"ads_manager_reports\\\" where DATE(day) BETWEEN 2026-11-22 AND 2026-11-28 group by DATE(day))\"}",
+    "sql": [
+        [
+            "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" = ? and \"employee_profiles\".\"user_id\" is not null limit 1",
+            [
+                1
+            ]
+        ],
+        [
+            "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+            [
+                "company.%",
+                "company.user.%"
+            ]
+        ],
+        [
+            "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+            [
+                "cod_fee_rate",
+                "likha",
+                "2026-11-28"
+            ]
+        ],
+        [
+            "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+            [
+                "cod_fee_vat_rate",
+                "likha",
+                "2026-11-28"
+            ]
+        ],
+        [
+            "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
+            [
+                "shipping_fee_per_order",
+                "likha",
+                "2026-11-28"
+            ]
+        ],
+        [
+            "select mo.ts_date AS d,\n                COUNT(*) AS orders,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'proceed' THEN 1 ELSE 0 END) AS proceed,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'cannotproceed' THEN 1 ELSE 0 END) AS cannot,\n                SUM(CASE WHEN LOWER(REPLACE(REPLACE(TRIM(mo.`STATUS`),' ',''),'_','')) = 'odz' THEN 1 ELSE 0 END) AS odz from \"macro_output\" as \"mo\" where mo.ts_date BETWEEN ? AND ? group by mo.ts_date",
+            [
+                "2026-11-22",
+                "2026-11-28"
+            ]
+        ]
+    ]
+}
