@@ -7157,3 +7157,45 @@ Spec `docs/specs/388-site-read-cpp.md`. Result `docs/specs/388-site-read-cpp.res
 | S-388.A.4 | negative | A `*` actor must send pages; it gets only those pages' rows and totals. Unknown ids are ignored, and a list of only unknown ids is an empty table. An exact pair may send a list or not. "shop  a" counts as Shop A. Another company's page list is 404 `company`, never read | `SiteReadCppTest::test_S_388_A_4_…` (3 methods), `SiteReadCppCompaniesTest::test_S_388_A_4_…` | 2026-12-15 pass |
 | S-388.A.5 | happy | `/ads_manager/cpp` (range, reversed range with a page, default) and `/ads_manager/cpp/data` answer exactly as recorded on `af861555` for a CEO and a marketer: status, view data and HTML. `/data` was a 500 at base and still is | `CppPagePin388Test::test_S_388_A_5_…` | 2026-12-15 pass |
 | S-388.A.6 | edge | A day with 60,001 orders and 20,001 ad rows on one page answers with the right counts (orders are counted in SQL, not loaded). 200,001 ad rows (refused before any order is read), 200,001 order groups (day, page, item, price, status), 502 pages or an answer over 1 MiB is 503 `too_large`, never part of the table; the read writes nothing but the nonce | `SiteReadCppTest::test_S_388_A_6_…` (5 methods), `test_S_388_the_read_writes_nothing` | 2026-12-16 pass |
+
+## Slice 389 – Teams in the org chart: levels, one team per Team Leader, pages tied to the team
+
+Spec `docs/specs/389-org-teams-pages.md`. Result `docs/specs/389-org-teams-pages.result.md`. Tests in `tests/Feature/Org389/` (`test_S_389_*`) and `tests/Feature/SiteRead/SiteReadTeamScopeTest.php`. Default levels CEO > Manager > Team Leader > Marketing Staff; "Last run" is the developer run of 2026-12-16 on this branch.
+
+### S-389.A Levels and the role map
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-389.A.1 | happy | The CEO adds "Supervisor" between Manager and Team Leader, renames it, reorders the levels: ids stay, boxes keep their levels. Removing a level used by a box: 422 `"X" is the level of N box(es). Give it/them another level first.`; used by a role: `"X" is the level of the role "R". Change the role's level first.`; fewer than 2 levels, a blank or repeated name: refused with the message; nothing saved | `LevelsTest::test_S_389_A_1_…` | 2026-12-16 pass |
+| S-389.A.2 | happy | The CEO maps "Marketing - OIC" to Manager: the OIC's pages change from their team's to every team under their box | `LevelsTest::test_S_389_A_2_…` | 2026-12-16 pass |
+
+### S-389.B Teams and pages
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-389.B.1 | happy | A Manager box with teams A (P1, P2) and B (P3): staff of A see P1, P2; the Manager P1..P3; the CEO and the Owner every page | `TeamPagesTest::test_S_389_B_1_…` | 2026-12-16 pass |
+| S-389.B.2 | happy | Giving P1 (team A) to team B: 422 `pages_held` naming the page and team A, nothing saved; again with `confirm_move: true`: P1 moves, team A no longer sees it | `TeamPagesTest::test_S_389_B_2_…` | 2026-12-16 pass |
+| S-389.B.3 | edge | A team with "all pages" sees a page added to the company later, and not the pages another team lists | `TeamPagesTest::test_S_389_B_3_…` | 2026-12-16 pass |
+
+### S-389.C Who edits
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-389.C.1 | negative | Manager M1 builds a team under their box: allowed. M1 edits a box under M2, gives a page held by M2's team, sets "all pages" or a level not below their own: 403 `forbidden`, nothing saved. An Admin keeps the 379 box changes but not levels, roles, box levels or teams | `ManagerEditTest::test_S_389_C_1_…` (2) | 2026-12-16 pass |
+| S-389.C.2 | negative | A Team Leader or staff member: every change 403. Another company's CEO: 404 as in 379 | `ManagerEditTest::test_S_389_C_2_…` | 2026-12-16 pass |
+| S-389.C.3 | negative | Two editors save from the same version: one 409 `stale_chart`, the other's change kept | `ManagerEditTest::test_S_389_C_3_…` | 2026-12-16 pass |
+
+### S-389.D Unchanged for others, the bot's reads, the API
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-389.D.1 | happy | A person not in the chart, a role on no level, a box with no level or no team, the identity switch off: every page, as today | `TeamPagesTest::test_S_389_D_1_…` | 2026-12-16 pass |
+| S-389.D.2 | happy | Replies and Results with `site_user` of team A's staff: only team A's pages (with or without a list; a list of none of theirs: 403 `actor`); the CEO, someone not placed, no `site_user`, switch off: as before; an unknown or deactivated person 403, a malformed id 422. Results read the team's copy, never the whole-site one. CPP not covered (388 not on main) | `SiteReadTeamScopeTest::test_S_389_D_2_…` (2, both sites) | 2026-12-16 pass |
+| S-389.D.3 | happy | `GET chart?org=1` gives levels, the role map, box levels, team pages and the actor's pages; `GET chart` and every 379 write answer exactly as before (chart keys v/version/boxes, box keys id/title/parent_id/user_id); the bot's import keeps an edited role map. 379 contract tests unchanged | `ChartApiOrgTest::test_S_389_D_3_…` (2), `tests/Feature/SiteIdentity` | 2026-12-16 pass |
+
+### S-389.E The seed and the page
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-389.E.1 | happy | `org:seed-one-team --company=likha --dry-run` prints the plan (user ids, no names) and writes nothing; the real run adds the box "Likha" with all pages under the CEO's box, the first OIC as its Team Leader, the other OICs and marketers as Marketing Staff, leaves people placed elsewhere (printed); a second run "Nothing to do."; Incepxion's chart and version untouched; refused when another team holds all pages or the company is unknown | `SeedOneTeamTest::test_S_389_E_1_…` (2) | 2026-12-16 pass |
+| S-389.E.2 | happy | /org-chart as CEO (desktop and phone): levels editor, role map, box levels, team boxes with search + multi-select of the company's pages showing which team holds each, the move confirmation, errors under their box; a Manager's page has no levels editor and edits only below their box. Screenshots `docs/specs/389-*.png` | `OrgChartPageTeamsTest::test_S_389_E_2_…` (2) | 2026-12-16 pass |
