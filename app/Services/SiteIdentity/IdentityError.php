@@ -19,8 +19,10 @@ final class IdentityError extends RuntimeException
         'slow_down' => 'Too many requests. Try again in a minute.',
         'forbidden' => "You can't do this.",
         'ceo_protected' => "Only a CEO can change a CEO's account.",
+        'owner_protected' => "Only the Owner can change the Owner's account or give the Owner role.",
+        'owner_taken' => 'This company already has an active Owner. A company has one Owner.',
         'email_taken' => 'This email is already used by another account.',
-        'last_ceo' => 'The company must keep at least one active CEO.',
+        'last_ceo' => 'The company must keep at least one active CEO or Owner.',
         'google_taken' => 'This Google account is already linked to another person.',
         'not_linked' => 'This Google account is not linked to a site account.',
         'stale_chart' => 'Someone else changed the chart. Reload.',
@@ -34,7 +36,7 @@ final class IdentityError extends RuntimeException
 
     public const STATUS = [
         'not_found' => 404, 'unauthorized' => 401, 'invalid_credentials' => 401, 'not_linked' => 401, 'too_many_attempts' => 429,
-        'slow_down' => 429, 'forbidden' => 403, 'ceo_protected' => 403, 'company_inactive' => 403, 'ip_not_allowed' => 403,
+        'slow_down' => 429, 'forbidden' => 403, 'ceo_protected' => 403, 'owner_protected' => 403, 'owner_taken' => 422, 'company_inactive' => 403, 'ip_not_allowed' => 403,
         'email_taken' => 422, 'invalid' => 422, 'last_ceo' => 422, 'chart_refused' => 422, 'chart_unreadable' => 422, 'chart_too_large' => 422,
         'idempotency_conflict' => 422, 'google_taken' => 409, 'stale_chart' => 409, 'box_missing' => 404, 'too_large' => 413,
         'unavailable' => 503,

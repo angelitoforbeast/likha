@@ -38,13 +38,13 @@ class ItemController extends Controller
      */
     private function canSupplierWork(): bool
     {
-        return in_array($this->getNormalizedRole(), ['CEO', 'Marketing - OIC'], true);
+        return \App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()) || $this->getNormalizedRole() === 'Marketing - OIC';
     }
 
     private function checkAccess(): void
     {
         $role = $this->getNormalizedRole();
-        if (!in_array($role, ['CEO', 'Marketing - OIC', 'Marketing'], true)) {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC', 'Marketing'], true)) {
             abort(404);
         }
     }
@@ -66,7 +66,7 @@ class ItemController extends Controller
         $pages = \App\Support\CompanyView::adPageNames(\App\Support\CompanyView::of(\Illuminate\Support\Facades\Auth::user()));
 
         $role           = $this->getNormalizedRole();
-        $isCEO          = $role === 'CEO';
+        $isCEO          = \App\Support\AccountRoles::isCeoOrOwner($role);
         $isMarketingOIC = $role === 'Marketing - OIC';
 
         $viewAs = strtolower(trim((string) $request->input('view_as', 'ceo')));
@@ -423,7 +423,7 @@ class ItemController extends Controller
 
         $viewAs = strtolower(trim((string) $request->query('view_as', 'ceo')));
         if (!in_array($viewAs, ['ceo', 'marketing'], true)) $viewAs = 'ceo';
-        $withCeoValue = $this->getNormalizedRole() === 'CEO' && $viewAs === 'ceo';
+        $withCeoValue = \App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()) && $viewAs === 'ceo';
 
         return response()->json(app(\App\Services\ItemStockService::class)->build($start, $end, $withCeoValue));
     }

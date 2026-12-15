@@ -33,7 +33,7 @@ class ChatbotAiKeyController extends Controller
     /** CEO lang, sa parehong check ng ibang CEO-only na screen ng /chatbot (role === 'CEO'). */
     public static function allowed(): bool
     {
-        return self::role() === 'CEO';
+        return \App\Support\AccountRoles::isCeoOrOwner(self::role());
     }
 
     private function checkAccess(): void

@@ -223,22 +223,21 @@ Route::get('/allowed-ips', function () {
 
 Route::post('/allowed-ips', function () {
     $role = auth()->user()->employeeProfile?->role;
-    $createAllowed = ['CEO', 'Data Encoder - OIC', 'Marketing - OIC'];
-    if (!$role || !in_array($role, $createAllowed)) abort(403);
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Data Encoder - OIC', 'Marketing - OIC']))) abort(403);
 
     return app(AllowedIpController::class)->store(request());
 })->name('allowed_ips.store');
 
 Route::put('/allowed-ips/{allowedIp}', function (\App\Models\AllowedIp $allowedIp) {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || !in_array($role, ['CEO'])) abort(403);
+    if (!$role || !\App\Support\AccountRoles::isCeoOrOwner($role)) abort(403);
 
     return app(AllowedIpController::class)->update(request(), $allowedIp);
 })->name('allowed_ips.update');
 
 Route::delete('/allowed-ips/{allowedIp}', function (\App\Models\AllowedIp $allowedIp) {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || !in_array($role, ['CEO'])) abort(403);
+    if (!$role || !\App\Support\AccountRoles::isCeoOrOwner($role)) abort(403);
 
     return app(AllowedIpController::class)->destroy($allowedIp);
 })->name('allowed_ips.destroy');
@@ -1227,7 +1226,7 @@ Route::delete('/macro/gsheet/delete-all', [MacroGsheetController::class, 'delete
     Route::get('/task/index', [TaskController::class, 'index'])->name('task.index');
     Route::get('/task/create', function () {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || !in_array($role, ['CEO', 'Marketing - OIC'])) abort(403);
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC']))) abort(403);
     return app(\App\Http\Controllers\TaskController::class)->showCreateForm();
 })->name('task.create.form');
 Route::post('/task/create', [TaskController::class, 'create'])->name('task.create');
@@ -1236,7 +1235,7 @@ Route::post('/task/create', [TaskController::class, 'create'])->name('task.creat
     Route::post('/task/update-creator-remarks', [TaskController::class, 'updateCreatorRemarks'])->name('task.updateCreatorRemarks');
     Route::get('/task/team-tasks', function () {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || !in_array($role, ['CEO', 'Marketing - OIC'])) abort(403);
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC']))) abort(403);
     return app(\App\Http\Controllers\TaskController::class)->teamTasks(request());
 })->name('task.team-tasks');
 
@@ -1259,7 +1258,7 @@ Route::post('/task/update-team-task', [TaskController::class, 'updateTeamTask'])
     
     Route::get('/cpp', function () {
     $role = auth()->user()->employeeProfile?->role;
-    if (!$role || !in_array($role, ['Marketing', 'CEO', 'Marketing - OIC'])) abort(403);
+    if (!$role || (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing', 'Marketing - OIC']))) abort(403);
     return app(\App\Http\Controllers\CPPReportController::class)->index();
 });
 
@@ -1589,7 +1588,7 @@ Route::post('/jnt/status/export-to-gsheet', [JntStatusController::class, 'export
     Route::get('/profit-calculator', function () {
         $roleRaw  = \Illuminate\Support\Facades\Auth::user()?->employeeProfile?->role ?? '';
         $roleNorm = preg_replace('/\s+/u', ' ', trim((string) $roleRaw));
-        $isCEO    = preg_match('/^ceo$/iu', $roleNorm) === 1;
+        $isCEO    = \App\Support\AccountRoles::isCeoOrOwner($roleNorm);
         if (!$isCEO) abort(404);
         return view('profit_calculator');
     })->name('profit-calculator');

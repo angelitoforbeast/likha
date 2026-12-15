@@ -1366,7 +1366,7 @@ class ChecklistController extends Controller
 
     private function isCeo(): bool
     {
-        return $this->checklistRole() === 'CEO';
+        return \App\Support\AccountRoles::isCeoOrOwner($this->checklistRole());
     }
 
     private function isOic(): bool

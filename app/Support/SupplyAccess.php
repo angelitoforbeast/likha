@@ -34,12 +34,12 @@ class SupplyAccess
         if ($raw === null) return null;
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
 
-        return preg_match('/^ceo$/iu', $norm) ? 'CEO' : $norm;
+        return \App\Support\AccountRoles::isCeoOrOwner($norm) ? AccountRoles::canonical($norm) : $norm;
     }
 
     public static function isCeo(?User $user): bool
     {
-        return self::role($user) === 'CEO';
+        return \App\Support\AccountRoles::isCeoOrOwner(self::role($user));
     }
 
     /** The grant row of a user (view|encode|full), or null. */

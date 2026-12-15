@@ -21,7 +21,7 @@ class AiCheckerAccess
     public static function roleAllowed(?string $role): bool
     {
         $r = preg_replace('/\s+/u', ' ', trim((string) $role));
-        return (bool) preg_match('/^(ceo|marketing|marketing\s*[-–—]\s*oic)$/iu', $r);
+        return AccountRoles::isCeoOrOwner($r) || (bool) preg_match('/^(marketing|marketing\s*[-–—]\s*oic)$/iu', $r);
     }
 
     /** Extra na pinayagang user IDs (bukod sa default roles). */
@@ -53,7 +53,7 @@ class AiCheckerAccess
         if (!$u) return false;
 
         $actualRole = $u->employeeProfile?->role ?? null;
-        $viewAs     = ($actualRole === 'CEO') ? session('nav_view_as_role') : null;
+        $viewAs     = (\App\Support\AccountRoles::isCeoOrOwner($actualRole)) ? session('nav_view_as_role') : null;
         $effective  = $viewAs ?: $actualRole;
 
         if (self::roleAllowed($effective)) return true;

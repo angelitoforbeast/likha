@@ -36,7 +36,7 @@ class CPPController extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        $isCEO       = preg_match('/^ceo$/iu', $norm) === 1;
+        $isCEO       = \App\Support\AccountRoles::isCeoOrOwner($norm);
         $isMOIC      = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm) === 1;
         $isMarketing = preg_match('/^marketing$/iu', $norm) === 1;
         if (!($isCEO || $isMOIC || $isMarketing)) abort(404);

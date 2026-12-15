@@ -16,7 +16,7 @@ class NavAccess
     public static function allows(?string $role, string|array $url): bool
     {
         $role = preg_replace('/\s+/u', ' ', trim((string) $role));
-        if ($role === 'CEO') return true;
+        if (\App\Support\AccountRoles::isCeoOrOwner($role)) return true;
         if ($role === '' || !Schema::hasTable('nav_links') || !Schema::hasTable('nav_link_role_visibility')) return false;
 
         $urls = array_map(fn ($u) => '/' . ltrim($u, '/'), (array) $url);

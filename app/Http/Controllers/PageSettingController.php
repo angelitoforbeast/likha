@@ -97,7 +97,7 @@ class PageSettingController extends Controller
         $this->checkAccess();
         $problems = app(\App\Services\ChatblastNeedsSetup::class)->screen();
 
-        return view('page_settings.index', ['grid' => $grid->build(), 'isCeo' => $this->getNormalizedRole() === 'CEO',
+        return view('page_settings.index', ['grid' => $grid->build(), 'isCeo' => \App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()),
             'needsSetup' => $problems['box'], 'unreachable' => $problems['unreachable'], 'utilityTries' => app(ChatblastSender::class)->utilityTries()]);
     }
 
@@ -126,7 +126,7 @@ class PageSettingController extends Controller
     public function saveUtilityTries(Request $request)
     {
         $this->checkAccess();
-        if ($this->getNormalizedRole() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole())) abort(403);
         $tries = ChatblastSender::validTries($request->input('tries'));
         if ($tries === null) {
             return response()->json(['error' => 'Tries of send_flow: a whole number from ' . ChatblastSender::UTILITY_TRIES_MIN . ' to ' . ChatblastSender::UTILITY_TRIES_MAX . '.'], 422);
@@ -529,7 +529,7 @@ class PageSettingController extends Controller
     public function markTested(Request $request, PageSettingsGrid $grid)
     {
         $this->checkAccess();
-        if ($this->getNormalizedRole() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole())) abort(403);
 
         $page = $this->settings->normPage((string) $request->input('page_name', ''));
         $this->ensurePage($page, rows: true);

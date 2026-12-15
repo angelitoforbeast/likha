@@ -49,7 +49,7 @@ class JntUploadV2Controller extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        $isCEO  = preg_match('/^ceo$/iu', $norm) === 1;
+        $isCEO  = \App\Support\AccountRoles::isCeoOrOwner($norm);
         $isMOIC = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm) === 1;
         if (!($isCEO || $isMOIC)) abort(404);
     }
@@ -59,7 +59,7 @@ class JntUploadV2Controller extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        if (preg_match('/^ceo$/iu', $norm) !== 1) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($norm)) abort(404);
     }
 
     public function index()
@@ -96,7 +96,7 @@ class JntUploadV2Controller extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        return preg_match('/^ceo$/iu', $norm) === 1;
+        return \App\Support\AccountRoles::isCeoOrOwner($norm);
     }
 
     /**

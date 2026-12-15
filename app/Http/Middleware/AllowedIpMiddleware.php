@@ -33,7 +33,7 @@ class AllowedIpMiddleware
             ?? null;
 
         // ✅ CEO exempted kahit anong IP
-        if ($role === 'CEO') {
+        if (\App\Support\AccountRoles::isCeoOrOwner($role)) {
             return $next($request);
         }
 

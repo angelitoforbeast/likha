@@ -201,7 +201,7 @@ class ChatGroupController extends Controller
      */
     private function ceoIds(array $ids, ChatConversation $c): array
     {
-        $ceo = $ids ? DB::table('employee_profiles')->whereIn('user_id', $ids)->whereRaw('TRIM(role) = ?', ['CEO'])
+        $ceo = $ids ? DB::table('employee_profiles')->whereIn('user_id', $ids)->whereRaw('TRIM(role) IN (?, ?)', \App\Support\AccountRoles::TOP)
             ->pluck('user_id')->map(fn ($id) => (int) $id)->all() : [];
         if ($ceo === [] || \App\Support\Company::single()) return $ceo;
         $co = ChatAccess::companyOf($c);

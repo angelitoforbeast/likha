@@ -25,7 +25,7 @@ class OrderEncodeForbeastController extends Controller
     /** CEO lang, sa parehong check ng ibang CEO-only na screen (role === 'CEO'). */
     private function checkAccess(): void
     {
-        if ($this->getNormalizedRole() !== 'CEO' ||!Schema::hasTable('order_encodes') || !Schema::hasColumn('order_encodes', 'forbeast_state')) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()) ||!Schema::hasTable('order_encodes') || !Schema::hasColumn('order_encodes', 'forbeast_state')) abort(404);
     }
 
     public function index()

@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\EmployeeProfile;
+use App\Support\AccountRoles;
 use App\Support\Company;
+use App\Support\CompanyOwners;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Spatie\Permission\Models\Role; // ← idagdag sa taas ng file
@@ -15,7 +17,7 @@ class RoleAssignmentController extends Controller
     private function isCeo(): bool
     {
         $role = (string) (Auth::user()?->employeeProfile?->role ?? '');
-        return strcasecmp(trim($role), 'CEO') === 0;
+        return \App\Support\AccountRoles::isCeoOrOwner($role);
     }
 
     /**
@@ -44,9 +46,14 @@ class RoleAssignmentController extends Controller
 $roles = Role::pluck('name'); // Dynamic list from roles table
 // Spec 379: Admin is offered only while the identity switch is on.
 if ($roles->contains(\App\Support\AccountRoles::ADMIN) && !\App\Support\AccountRoles::adminLive()) $roles = $roles->reject(fn ($r) => $r === \App\Support\AccountRoles::ADMIN)->values();
+// Spec 385: Owner is offered only to the Owner (whether or not the roles table has the row); an Owner's row is shown, not
+// changeable, to anyone else.
+$viewerIsOwner = \App\Support\AccountRoles::isOwner(Auth::user()?->employeeProfile?->role);
+$roles = $roles->reject(fn ($r) => \App\Support\AccountRoles::isOwner($r))->values();
+if ($viewerIsOwner) $roles = $roles->prepend(\App\Support\AccountRoles::OWNER)->values();
 
 
-        return view('assign_roles', compact('users', 'roles'));
+        return view('assign_roles', compact('users', 'roles', 'viewerIsOwner'));
     }
 
     public function update(Request $request)
@@ -65,7 +72,9 @@ if ($roles->contains(\App\Support\AccountRoles::ADMIN) && !\App\Support\AccountR
         if ($request->role_name === \App\Support\AccountRoles::ADMIN && !\App\Support\AccountRoles::adminLive()) {
             return response()->json(['success' => false, 'error' => 'Walang ganyang role.'], 422);
         }
-        if (!Role::where('name', $request->role_name)->exists()) {
+        // Spec 385: Owner is a role of the code (AccountRoles), given here without a roles-table row.
+        $givesOwner = AccountRoles::isOwner($request->role_name);
+        if (!$givesOwner && !Role::where('name', $request->role_name)->exists()) {
             return response()->json(['success' => false, 'error' => 'Walang ganyang role.'], 422);
         }
 
@@ -79,7 +88,20 @@ if ($roles->contains(\App\Support\AccountRoles::ADMIN) && !\App\Support\AccountR
             return response()->json(['success' => false, 'error' => 'Employee profile not found.']);
         }
 
-        $profile->role = $request->role_name;
+        // Spec 385: only the Owner gives the Owner role or changes the Owner's, and a company has one active Owner. The
+        // user is of the Owner's own company (ownCompany above; one company: the only one).
+        $actorRole = Auth::user()?->employeeProfile?->role;
+        if (($givesOwner || AccountRoles::isOwner($profile->role)) && !AccountRoles::isOwner($actorRole)) {
+            return response()->json(['success' => false, 'error' => AccountRoles::MESSAGES[AccountRoles::OWNER_PROTECTED]], 403);
+        }
+        $newRole = $givesOwner ? AccountRoles::OWNER : $request->role_name;
+        $taken = $givesOwner && !AccountRoles::isOwner($profile->role)
+            && CompanyOwners::taken(Company::ofUser((int) $request->user_id), (int) $request->user_id);
+        if ($taken) {
+            return response()->json(['success' => false, 'error' => CompanyOwners::TAKEN_MESSAGE], 422);
+        }
+
+        $profile->role = $newRole;
         $profile->save();
 
         return response()->json([

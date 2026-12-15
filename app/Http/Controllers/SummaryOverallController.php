@@ -88,7 +88,7 @@ class SummaryOverallController extends Controller
     /** Profit ng owner ang page na ito: CEO lang. */
     private function checkAccess(): void
     {
-        if (preg_match('/^ceo$/iu', $this->getNormalizedRole()) !== 1) abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole())) abort(403);
     }
 
     public function index()
@@ -113,7 +113,7 @@ class SummaryOverallController extends Controller
         $userRoleRaw    = Auth::user()?->employeeProfile?->role ?? '';
         $roleNorm       = preg_replace('/\s+/u', ' ', trim((string)$userRoleRaw));
         $isMarketingOIC = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $roleNorm) === 1;
-        $isCEO          = preg_match('/^ceo$/iu', $roleNorm) === 1;
+        $isCEO          = \App\Support\AccountRoles::isCeoOrOwner($roleNorm);
 
         return view('summary.overall', compact('pages', 'isCEO', 'isMarketingOIC'));
     }
@@ -451,7 +451,7 @@ class SummaryOverallController extends Controller
         $isCEO = (function () {
             $raw  = \Illuminate\Support\Facades\Auth::user()?->employeeProfile?->role ?? '';
             $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-            return preg_match('/^ceo$/iu', $norm) === 1;
+            return \App\Support\AccountRoles::isCeoOrOwner($norm);
         })();
 
         $cogsTable = ($isCEO && \Illuminate\Support\Facades\Schema::hasTable('cogs_ceo'))

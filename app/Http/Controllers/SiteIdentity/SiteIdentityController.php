@@ -103,7 +103,7 @@ class SiteIdentityController extends Controller
     public function importChart(Request $request): Response
     {
         return $this->run($request, function (array $body, Actor $actor) {
-            if (!$actor->is(AccountRoles::CEO)) throw new IdentityError('forbidden');
+            if (!AccountRoles::isCeoOrOwner($actor->role)) throw new IdentityError('forbidden');
 
             return ['chart' => OrgChartStore::import($actor->company, $body)];
         });

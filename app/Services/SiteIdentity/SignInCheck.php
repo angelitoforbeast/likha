@@ -101,7 +101,7 @@ final class SignInCheck
     /** AllowedIpMiddleware's rule, for the person's IP sent by the bot: CEO exempt (exact role, as there). */
     private static function ipAllowed(int $id, ?string $role, string $ip): bool
     {
-        if ($role === 'CEO') return true;
+        if (\App\Support\AccountRoles::isCeoOrOwner($role)) return true;
         if (app()->environment('local')) return true;
         if (in_array($ip, ['127.0.0.1', '::1'], true)) return false;
 

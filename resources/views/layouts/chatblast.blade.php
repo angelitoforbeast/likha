@@ -180,7 +180,7 @@
         {{-- Sa ilalim ng listahan (kasabay nitong bukas/sarado): ang Acknowledge all / Done all (CEO lang) at ang iisang form
              ng Acknowledge/Done (note, at sa Acknowledge, hanggang kailan), na inililipat sa ilalim ng pinindot na linya. --}}
         <div id="cb-problems-actions" class="border-t border-slate-200 bg-white px-4 py-1.5 text-slate-800 sm:px-6" hidden>
-            @php($cbIsCeo = preg_replace('/\s+/u', ' ', trim((string) $cbRole)) === 'CEO')
+            @php($cbIsCeo = \App\Support\AccountRoles::isCeoOrOwner($cbRole))
             @if($cbIsCeo && count($cbProblems['pages']))
                 <div class="flex flex-wrap gap-2" data-ack-all>
                     <button type="button" class="cb-ack-all rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100" data-status="ack">Acknowledge all</button>

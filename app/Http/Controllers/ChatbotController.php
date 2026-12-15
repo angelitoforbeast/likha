@@ -56,7 +56,8 @@ class ChatbotController extends Controller
     // Ang mga key ng Botcake at Forbeast na nasa Changes: ID at token (huling 4 lang), ang resulta ng bawat Test, ang chat block at ang keywords.
     private const SETUP_LABELS = ['botcake.page_id' => 'Botcake ID', 'botcake.token' => 'Botcake token', 'botcake.token_status' => 'Botcake test',
         'botcake.chat_block' => 'Botcake chat block', 'botcake.keywords' => 'Botcake keywords', 'forbeast.token' => 'Forbeast token', 'forbeast.token_status' => 'Forbeast test'];
-    private const SETUP_ROLES = ['CEO', 'Marketing - OIC', 'Marketing'];
+    /** Besides a CEO and the Owner (AccountRoles::isCeoOrOwner). */
+    private const SETUP_ROLES = ['Marketing - OIC', 'Marketing'];
 
     public function __construct(private PageSettings $settings, private ChatbotFields $fields)
     {
@@ -81,7 +82,7 @@ class ChatbotController extends Controller
 
     private function canSetUp(): bool
     {
-        return in_array($this->role(), self::SETUP_ROLES, true);
+        return \App\Support\AccountRoles::isCeoOrOwner($this->role()) || in_array($this->role(), self::SETUP_ROLES, true);
     }
 
     public function index()
@@ -363,7 +364,7 @@ class ChatbotController extends Controller
             // Ang mga field lang na kinokopya at pine-paste ng Copy (spec 343).
             + ['copy_fields' => array_values(array_filter(array_column($columns, 'key'), ChatbotFields::isCopyable(...)))]
             // Spec 377: the CEO's Re-analyse of the Promo (AI) column.
-            + ['promo_reanalyse' => $this->role() === 'CEO']
+            + ['promo_reanalyse' => \App\Support\AccountRoles::isCeoOrOwner($this->role())]
             + ($first ? ['later' => true] : []);
         $t->step('json');
 
@@ -377,7 +378,7 @@ class ChatbotController extends Controller
     public function promo(Request $request)
     {
         $this->checkAccess();
-        if ($this->role() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role())) abort(403);
         $name = $this->str($request, 'page_name');
         $page = $name === '' ? null : $this->listedPage($name);
         if ($name !== '' && $page === null) return response()->json(['error' => 'This page is not on the chatbot list.'], 422);
@@ -689,7 +690,7 @@ class ChatbotController extends Controller
      */
     private function newTokenGateway(): ?string
     {
-        return $this->role() === 'CEO' ? ForbeastSite::gateway() : null;
+        return \App\Support\AccountRoles::isCeoOrOwner($this->role()) ? ForbeastSite::gateway() : null;
     }
 
     /**
@@ -699,7 +700,7 @@ class ChatbotController extends Controller
      */
     public function newToken(Request $request)
     {
-        if ($this->role() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role())) abort(403);
         if (!ForbeastSite::linked()) return response()->json(['error' => 'This site is not linked to Forbeast.'], 422);
         $page = $this->listedPage($this->str($request, 'page_name'));
         if ($page === null) return response()->json(['error' => 'This page is not on the chatbot list.'], 422);

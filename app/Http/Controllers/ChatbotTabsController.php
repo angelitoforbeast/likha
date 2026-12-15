@@ -370,7 +370,7 @@ class ChatbotTabsController extends Controller
     public function customerFields(Request $request)
     {
         $this->checkAccess();
-        if ($this->role() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role())) abort(403);
         $pageId = $this->str($request, 'page_id', 20);
         $psid = $this->str($request, 'psid', 20);
         $raw = $this->str($request, 'key', 100);

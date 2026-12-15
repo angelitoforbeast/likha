@@ -203,7 +203,7 @@ class PaymentActivityController extends Controller
         ->get();
 
     $user = auth()->user();
-    $isCEO = $user && strtolower(trim($user->role ?? '')) === 'ceo';
+    $isCEO = $user && \App\Support\AccountRoles::isCeoOrOwner($user->role ?? '');
 
     return view('ads_manager.payment.records.index', [
         'rows'                 => $rows,
@@ -247,7 +247,7 @@ class PaymentActivityController extends Controller
     public function destroy(Request $request)
     {
         $user = auth()->user();
-        $isCEO = $user && strtolower(trim($user->role ?? '')) === 'ceo';
+        $isCEO = $user && \App\Support\AccountRoles::isCeoOrOwner($user->role ?? '');
 
         if (!$isCEO) {
             return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);

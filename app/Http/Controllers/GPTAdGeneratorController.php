@@ -1081,7 +1081,7 @@ class GPTAdGeneratorController extends Controller
     {
         $user = Auth::user();
         $role = strtoupper(trim((string)($user?->employeeProfile?->role ?? '')));
-        $isCEO = $role === 'CEO';
+        $isCEO = \App\Support\AccountRoles::isCeoOrOwner($role);
 
         $q = GptVideoAnalysis::query()->orderByDesc('analyzed_at')->limit(50);
         if (!$isCEO && $user) {

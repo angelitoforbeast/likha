@@ -72,7 +72,7 @@
         </div>
       @endif
 
-      @php $isCeo = Auth::user()?->employeeProfile?->role === 'CEO'; @endphp
+      @php $isCeo = \App\Support\AccountRoles::isCeoOrOwner(Auth::user()?->employeeProfile?->role); @endphp
 
       @if($tasks->isEmpty())
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-14 text-center">

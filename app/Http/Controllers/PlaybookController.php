@@ -32,7 +32,7 @@ class PlaybookController extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        if (preg_match('/^ceo$/iu', $norm)) return 'CEO';
+        if (\App\Support\AccountRoles::isCeoOrOwner($norm)) return \App\Support\AccountRoles::canonical($norm);
         if (preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm)) return 'Marketing - OIC';
         if (preg_match('/^marketing$/iu', $norm)) return 'Marketing';
         return $norm;
@@ -40,12 +40,12 @@ class PlaybookController extends Controller
     /** View + create + edit — CEO + Marketing-OIC + Marketing. */
     private function checkAccess(): void
     {
-        if (!in_array($this->role(), ['CEO', 'Marketing - OIC', 'Marketing'], true)) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role()) && !in_array($this->role(), ['Marketing - OIC', 'Marketing'], true)) abort(404);
     }
     /** Delete — CEO + Marketing-OIC only. */
     private function checkDeleteAccess(): void
     {
-        if (!in_array($this->role(), ['CEO', 'Marketing - OIC'], true)) abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role()) && $this->role() !== 'Marketing - OIC') abort(403);
     }
 
     /** Spec 368e E2.3: a problem belongs to the company of the one who wrote it (created_by). */
@@ -112,7 +112,7 @@ class PlaybookController extends Controller
             'p'           => $p,
             'attachments' => $attachments,
             'canWrite'    => true,
-            'canDelete'   => in_array($this->role(), ['CEO', 'Marketing - OIC'], true),
+            'canDelete'   => \App\Support\AccountRoles::isCeoOrOwner($this->role()) || $this->role() === 'Marketing - OIC',
         ]);
     }
 

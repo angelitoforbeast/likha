@@ -58,9 +58,10 @@ class ChatbotInboxController extends Controller
         return array_values(array_unique(array_merge(['CEO'], $roles)));
     }
 
+    /** Spec 385: the Owner sends as the CEO does (the list above names the CEO only, as the settings answer shows it). */
     private function canSend(): bool
     {
-        return in_array($this->role(), self::replyRoles(), true);
+        return \App\Support\AccountRoles::isCeoOrOwner($this->role()) || in_array($this->role(), self::replyRoles(), true);
     }
 
     private function str(Request $request, string $key, int $max = 255): string
@@ -94,11 +95,11 @@ class ChatbotInboxController extends Controller
         $pages = array_filter(array_flip(BotcakeChat::pageMap()), fn ($id, $name) => Company::ofPage((string) $name) === Company::current(), ARRAY_FILTER_USE_BOTH);
         ksort($pages, SORT_NATURAL | SORT_FLAG_CASE);
         // Spec 381 L23: the roles of the viewer's company's people only. One company: no clause.
-        $roles = $this->role() === 'CEO' ? \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')->whereNotNull('role')->distinct()->orderBy('role')->pluck('role')
+        $roles = \App\Support\AccountRoles::isCeoOrOwner($this->role()) ? \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')->whereNotNull('role')->distinct()->orderBy('role')->pluck('role')
             ->map(fn ($r) => preg_replace('/\s+/u', ' ', trim((string) $r)))->filter()->unique()->values()->all() : [];
 
         return view('chatbot.inbox', [
-            'pages' => $pages, 'canSend' => $this->canSend(), 'isCeo' => $this->role() === 'CEO',
+            'pages' => $pages, 'canSend' => $this->canSend(), 'isCeo' => \App\Support\AccountRoles::isCeoOrOwner($this->role()),
             'replyRoles' => self::replyRoles(), 'allRoles' => $roles, 'repliesOn' => BotcakeOutbox::enabled(), 'botPause' => (bool) config('chatbot.inbox_bot_pause'),
         ]);
     }
@@ -179,7 +180,7 @@ class ChatbotInboxController extends Controller
         $this->checkAccess();
         [$pageId, $page, $psid] = $this->target($request);
 
-        return response()->json($this->inbox->panel($pageId, $page, $psid) + ['can_edit' => $this->role() === 'CEO', 'can_send' => $this->canSend()]);
+        return response()->json($this->inbox->panel($pageId, $page, $psid) + ['can_edit' => \App\Support\AccountRoles::isCeoOrOwner($this->role()), 'can_send' => $this->canSend()]);
     }
 
     /**
@@ -260,9 +261,9 @@ class ChatbotInboxController extends Controller
     public function roles(Request $request)
     {
         $this->checkAccess();
-        if ($this->role() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role())) abort(403);
         $roles = array_values(array_unique(array_filter(array_map(fn ($r) => is_string($r) ? mb_substr(preg_replace('/\s+/u', ' ', trim($r)), 0, 100) : '',
-            (array) $request->input('roles', [])), fn ($r) => $r !== '' && $r !== 'CEO')));
+            (array) $request->input('roles', [])), fn ($r) => $r !== '' && !\App\Support\AccountRoles::isCeoOrOwner($r))));
         DB::table('app_settings')->updateOrInsert(['key' => self::ROLES_SETTING], ['value' => json_encode(array_slice($roles, 0, 50)), 'updated_at' => now(), 'created_at' => now()]);
 
         return response()->json(['roles' => self::replyRoles()]);

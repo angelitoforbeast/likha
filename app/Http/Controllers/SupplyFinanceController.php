@@ -542,7 +542,7 @@ class SupplyFinanceController extends Controller
             $grants = SupplyAccess::grants()->filter(fn ($l, $id) => $mine($id));
             $profiles = \App\Support\UserCompanies::scope(DB::table('employee_profiles as e'), 'u.id')->join('users as u', 'u.id', '=', 'e.user_id')
                 ->orderBy('u.name')->get(['u.id', 'u.name', 'e.role'])->filter(fn ($p) => $mine($p->id))->values();
-            $ceos = $profiles->filter(fn ($p) => preg_match('/^ceo$/iu', preg_replace('/\s+/u', ' ', trim((string) $p->role))));
+            $ceos = $profiles->filter(fn ($p) => \App\Support\AccountRoles::isCeoOrOwner($p->role));
             $ceoIds = $ceos->pluck('id')->map(fn ($v) => (int) $v)->all();
             $byId = $profiles->keyBy('id');
             $data['access'] = [

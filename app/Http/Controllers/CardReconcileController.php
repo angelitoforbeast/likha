@@ -27,14 +27,14 @@ class CardReconcileController extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        if (preg_match('/^ceo$/iu', $norm)) return 'CEO';
+        if (\App\Support\AccountRoles::isCeoOrOwner($norm)) return \App\Support\AccountRoles::canonical($norm);
 
         return $norm;
     }
 
     private function ceoOnly(): void
     {
-        abort_unless($this->getNormalizedRole() === 'CEO', 404);
+        abort_unless(\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()), 404);
     }
 
     public function index()

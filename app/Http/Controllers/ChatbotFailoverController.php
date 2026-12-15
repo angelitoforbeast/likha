@@ -34,12 +34,12 @@ class ChatbotFailoverController extends Controller
         if (!NavAccess::allows($this->role(), '/chatblast')) abort(403);
 
         return view('chatbot.failover', ['rules' => $this->failover->rules(), 'numbers' => $this->failover->numbers(), 'on' => GatewayFailover::on(),
-            'newCodes' => $this->failover->newCodes(), 'classes' => GatewayFailover::CLASSES, 'labels' => GatewayFailover::LABELS, 'isCeo' => $this->role() === 'CEO']);
+            'newCodes' => $this->failover->newCodes(), 'classes' => GatewayFailover::CLASSES, 'labels' => GatewayFailover::LABELS, 'isCeo' => \App\Support\AccountRoles::isCeoOrOwner($this->role())]);
     }
 
     public function save(Request $request)
     {
-        if ($this->role() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role())) abort(403);
 
         $rules = ['numbers' => ['required', 'array'], 'enabled' => ['nullable', 'in:0,1'], 'rules' => ['nullable', 'array'], 'add' => ['nullable', 'array']];
         foreach (GatewayFailover::NUMBERS as $k => [$min, $max]) $rules['numbers.' . $k] = ['required', 'integer', 'min:' . $min, 'max:' . $max];

@@ -11,7 +11,7 @@ class EnsureCeo
     {
         $role = auth()->user()->employeeProfile?->role;
 
-        if ($role !== 'CEO') {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) {
             abort(403);
         }
 

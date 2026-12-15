@@ -23,7 +23,7 @@ class OwnerPrivateController extends Controller
     private function checkAccess(): void
     {
         $role = $this->getNormalizedRole();
-        if (!in_array($role, ['CEO', 'Marketing - OIC', 'Marketing'], true)) {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC', 'Marketing'], true)) {
             abort(404);
         }
     }
@@ -32,27 +32,27 @@ class OwnerPrivateController extends Controller
     private function checkWriteAccess(): void
     {
         $role = $this->getNormalizedRole();
-        if (!in_array($role, ['CEO', 'Marketing - OIC'], true)) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && $role !== 'Marketing - OIC') abort(404);
     }
 
     /** Audit-log viewer — same role gate as write access. */
     private function checkLogsAccess(): void
     {
         $role = $this->getNormalizedRole();
-        if (!in_array($role, ['CEO', 'Marketing - OIC'], true)) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && $role !== 'Marketing - OIC') abort(404);
     }
 
     /** Action note write gate — CEO + Marketing-OIC + Marketing (mas maluwag). */
     private function checkActionWriteAccess(): void
     {
         $role = $this->getNormalizedRole();
-        if (!in_array($role, ['CEO', 'Marketing - OIC', 'Marketing'], true)) abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role) && !in_array($role, ['Marketing - OIC', 'Marketing'], true)) abort(403);
     }
 
     /** True if the current user is the CEO. */
     private function isCEO(): bool
     {
-        return $this->getNormalizedRole() === 'CEO';
+        return \App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole());
     }
 
     /**
@@ -185,7 +185,7 @@ class OwnerPrivateController extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        if (preg_match('/^ceo$/iu', $norm)) return 'CEO';
+        if (\App\Support\AccountRoles::isCeoOrOwner($norm)) return \App\Support\AccountRoles::canonical($norm);
         if (preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm)) return 'Marketing - OIC';
         if (preg_match('/^marketing$/iu', $norm)) return 'Marketing';
         return $norm;
@@ -443,7 +443,7 @@ class OwnerPrivateController extends Controller
         $pages = \App\Support\CompanyView::adPageNames($this->view());
 
         $role           = $this->getNormalizedRole();
-        $isCEO          = $role === 'CEO';
+        $isCEO          = \App\Support\AccountRoles::isCeoOrOwner($role);
         $isMarketingOIC = $role === 'Marketing - OIC';
 
         // CEO-only "view as" mode. Default 'ceo'. When CEO toggles to 'marketing',
@@ -3841,7 +3841,7 @@ class OwnerPrivateController extends Controller
         // CEO sees all; Marketing/MOIC see only granted columns. CEO can preview
         // a role via ?view_as=marketing (mirrors the main view).
         $role   = $this->getNormalizedRole();
-        $isCEO  = $role === 'CEO';
+        $isCEO  = \App\Support\AccountRoles::isCeoOrOwner($role);
         $viewAs = strtolower(trim((string) $request->input('view_as', 'ceo')));
         if (!in_array($viewAs, ['ceo', 'marketing'], true)) $viewAs = 'ceo';
         $viewRoleForCols = ($isCEO && $viewAs === 'marketing') ? 'Marketing' : $role;
@@ -3862,7 +3862,7 @@ class OwnerPrivateController extends Controller
             'colFormatRules' => $colFormatRules,
             'breakevenPct'   => $breakevenPct,
             // Inline edit/delete ng Set RTS% / Promo / Item Value — CEO + MOIC lang.
-            'canEdit'        => in_array($role, ['CEO', 'Marketing - OIC'], true),
+            'canEdit'        => \App\Support\AccountRoles::isCeoOrOwner($role) || $role === 'Marketing - OIC',
         ]);
     }
 
@@ -5102,7 +5102,7 @@ class OwnerPrivateController extends Controller
     private function checkCEOAccess(): void
     {
         $role = $this->getNormalizedRole();
-        if ($role !== 'CEO') abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) abort(404);
     }
 
     /**

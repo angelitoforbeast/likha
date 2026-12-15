@@ -24,13 +24,13 @@ class PhoneWhitelistController extends Controller
     private function canAccess(): bool
     {
         $role = $this->userRole();
-        return preg_match('/^(ceo|marketing|marketing\s*[-–—]\s*oic)$/iu', $role) === 1;
+        return \App\Support\AccountRoles::isCeoOrOwner($role) || preg_match('/^(marketing|marketing\s*[-–—]\s*oic)$/iu', $role) === 1;
     }
 
     private function canDelete(): bool
     {
         $role = $this->userRole();
-        return preg_match('/^(ceo|marketing\s*[-–—]\s*oic)$/iu', $role) === 1;
+        return \App\Support\AccountRoles::isCeoOrOwner($role) || preg_match('/^(marketing\s*[-–—]\s*oic)$/iu', $role) === 1;
     }
 
     /* ─── Full Page ─── */

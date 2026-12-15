@@ -53,7 +53,7 @@ class MacroCheckerController extends Controller
     private function isCeo(): bool
     {
         $role = preg_replace('/\s+/u', ' ', trim((string) (Auth::user()?->employeeProfile?->role ?? '')));
-        return preg_match('/^ceo$/iu', $role) === 1;
+        return \App\Support\AccountRoles::isCeoOrOwner($role);
     }
 
     /**

@@ -136,6 +136,6 @@ class RefuseRememberedLoginUnlessCeo
         $raw  = $user?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
 
-        return (bool) preg_match('/^ceo$/iu', $norm);
+        return \App\Support\AccountRoles::isCeoOrOwner($norm);
     }
 }

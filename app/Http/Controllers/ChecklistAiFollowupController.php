@@ -254,7 +254,7 @@ class ChecklistAiFollowupController extends Controller
     private function authorizeCeo(): void
     {
         $role = strtoupper(trim((string) (Auth::user()?->employeeProfile?->role ?? '')));
-        if ($role !== 'CEO') {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) {
             if (request()->expectsJson()) {
                 throw new HttpResponseException(response()->json(['ok' => false, 'message' => 'Only the CEO can review AI follow-ups.'], 403));
             }

@@ -20,7 +20,7 @@ class OrderEncodeTelesmsController extends Controller
     private function checkAccess(): void
     {
         $raw = Auth::user()?->employeeProfile?->role ?? Auth::user()?->role ?? '';
-        if (preg_replace('/\s+/u', ' ', trim((string) $raw)) !== 'CEO' || !TelesmsOrders::ready()) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner(preg_replace('/\s+/u', ' ', trim((string) $raw))) || !TelesmsOrders::ready()) abort(404);
     }
 
     public function index(Request $request)

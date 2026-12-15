@@ -77,8 +77,10 @@ class OwnerUsersController extends Controller
         $rows = $query->orderBy('ep.role')->orderBy('ep.name')->orderBy('u.email')->get();
 
         $viewerRole = Auth::user()?->employeeProfile?->role;
+        $viewerCo = Company::single() ? null : Company::ofUser(Auth::user());
         foreach ($rows as $row) {
-            $row->can_reset = AccountRoles::mayActOn($viewerRole, $row->role) === null;
+            $row->can_reset = AccountRoles::mayActOn($viewerRole, $row->role) === null
+                && !(AccountRoles::isOwner($row->role) && $viewerCo !== null && Company::ofUser((int) $row->id) !== $viewerCo);
         }
 
         return view('owner.users', [
@@ -101,11 +103,15 @@ class OwnerUsersController extends Controller
         $co = $this->ownCompany();
         if ($co !== null && Company::ofUser($id) !== $co) abort(404, 'User not found.');
 
-        // An Admin may not act on a CEO account: only a CEO resets a CEO's password.
+        // An Admin may not act on a CEO account: only a CEO (or the Owner) resets a CEO's password. Spec 385: only the Owner
+        // resets the Owner's, and only the Owner of the same company (the platform owner never another company's Owner).
         $targetRole = DB::table('employee_profiles')->where('user_id', $id)->orderBy('id')->value('role');
         $deny = AccountRoles::mayActOn(Auth::user()?->employeeProfile?->role, $targetRole);
+        if ($deny === null && AccountRoles::isOwner($targetRole) && !Company::single() && Company::ofUser($id) !== Company::ofUser(Auth::user())) {
+            $deny = AccountRoles::OWNER_PROTECTED;
+        }
         if ($deny !== null) {
-            return response()->json(['ok' => false, 'error' => $deny, 'message' => "Only a CEO can change a CEO's account."], 403);
+            return response()->json(['ok' => false, 'error' => $deny, 'message' => AccountRoles::MESSAGES[$deny] ?? AccountRoles::MESSAGES[AccountRoles::FORBIDDEN]], 403);
         }
 
         // Hash only (no copy), new remember token; the user's other sessions end (the request's own session stays).

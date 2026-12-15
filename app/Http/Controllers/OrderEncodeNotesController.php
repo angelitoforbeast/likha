@@ -28,7 +28,7 @@ class OrderEncodeNotesController extends Controller
 
     private function checkAccess(): void
     {
-        if ($this->getNormalizedRole() !== 'CEO' || !Schema::hasTable('address_notes')) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()) || !Schema::hasTable('address_notes')) abort(404);
     }
 
     private function reviewer(): string

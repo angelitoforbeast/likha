@@ -186,7 +186,7 @@
 
   @php
     $role = Auth::user()?->employeeProfile?->role ?? null;
-    $canEditItemAndCod = in_array($role, ['CEO', 'Marketing - OIC', 'Data Encoder - OIC']);
+    $canEditItemAndCod = \App\Support\AccountRoles::isCeoOrOwner($role) || in_array($role, ['Marketing - OIC', 'Data Encoder - OIC']);
     $canSeeDownloadAll = ($role === 'Marketing - OIC');
 
     /**

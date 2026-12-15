@@ -25,7 +25,7 @@ class OrderEncodeController extends Controller
 
     private function checkAccess(): void
     {
-        if (!in_array($this->getNormalizedRole(), ['CEO', 'Marketing - OIC', 'Marketing'], true)) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()) && !in_array($this->getNormalizedRole(), ['Marketing - OIC', 'Marketing'], true)) abort(404);
     }
 
     private function date(mixed $v, Carbon $default): Carbon

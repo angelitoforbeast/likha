@@ -55,7 +55,7 @@ class ChatbotProblemAckController extends Controller
     public function storeAll(Request $request): JsonResponse
     {
         $role = preg_replace('/\s+/u', ' ', trim((string) ($request->user()?->employeeProfile?->role ?? $request->user()?->role ?? '')));
-        if ($role !== 'CEO') return response()->json(['error' => 'Only the CEO can acknowledge or mark all done.'], 403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) return response()->json(['error' => 'Only the CEO can acknowledge or mark all done.'], 403);
         $data = $request->validate([
             'status' => ['required', 'in:ack,done'],
             'note' => ['required', 'string', 'max:' . ProblemAcks::MAX_NOTE],

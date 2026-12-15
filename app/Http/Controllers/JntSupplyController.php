@@ -996,7 +996,7 @@ class JntSupplyController extends Controller
         $itemsWithHolds   = count(array_filter($items, fn($i) => $i['hold_units'] > 0));
 
         // CEO check for threshold editor
-        $isCeo = Auth::user()?->employeeProfile?->role === 'CEO';
+        $isCeo = \App\Support\AccountRoles::isCeoOrOwner(Auth::user()?->employeeProfile?->role);
 
         // Days-Last-Order color rules (CEO-editable in /jnt/supply/config).
         $dloColorRules = $this->loadColorRules();
@@ -1035,7 +1035,7 @@ class JntSupplyController extends Controller
     // -----------------------------------------------------------------------
     public function config()
     {
-        $isCeo = Auth::user()?->employeeProfile?->role === 'CEO';
+        $isCeo = \App\Support\AccountRoles::isCeoOrOwner(Auth::user()?->employeeProfile?->role);
         if (!$isCeo) abort(403);
 
         $classRules        = ItemClassRule::ordered()->get();
@@ -1076,7 +1076,7 @@ class JntSupplyController extends Controller
     public function saveDloColorRules(Request $request)
     {
         $role = Auth::user()?->employeeProfile?->role;
-        if ($role !== 'CEO') return response()->json(['error' => 'Unauthorized'], 403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) return response()->json(['error' => 'Unauthorized'], 403);
 
         $rules = $request->input('rules');
         if (is_string($rules)) {
@@ -1185,7 +1185,7 @@ class JntSupplyController extends Controller
     {
         // CEO-only guard
         $role = Auth::user()?->employeeProfile?->role;
-        if ($role !== 'CEO') {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
@@ -1203,7 +1203,7 @@ class JntSupplyController extends Controller
     public function saveSupplySetting(Request $request)
     {
         $role = Auth::user()?->employeeProfile?->role;
-        if ($role !== 'CEO') {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
@@ -1304,7 +1304,7 @@ class JntSupplyController extends Controller
     private function ensureCeo()
     {
         $role = Auth::user()?->employeeProfile?->role;
-        if ($role !== 'CEO') {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) {
             abort(response()->json(['error' => 'Unauthorized'], 403));
         }
     }

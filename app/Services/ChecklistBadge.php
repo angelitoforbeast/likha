@@ -114,7 +114,7 @@ class ChecklistBadge
     private static function teamIds(User $user): array
     {
         $role = strtoupper(trim((string) ($user->employeeProfile?->role ?? '')));
-        $isCeo = $role === 'CEO';
+        $isCeo = \App\Support\AccountRoles::isCeoOrOwner($role);
         if (!$isCeo && !str_contains($role, 'OIC')) {
             return [];
         }

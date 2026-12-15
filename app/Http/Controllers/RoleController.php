@@ -15,7 +15,7 @@ class RoleController extends Controller
         // owner may list, add or rename them (404 for anyone else). One active company: as before.
         \App\Support\ViewerRows::ownerOnlyWhenShared(Auth::user());
         $role = strtoupper(trim((string) (Auth::user()?->employeeProfile?->role ?? '')));
-        if ($role !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) abort(403);
     }
 
     public function index()

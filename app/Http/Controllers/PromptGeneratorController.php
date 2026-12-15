@@ -232,7 +232,7 @@ PRC;
     private function checkAccess(): void
     {
         $n  = $this->getNormalizedRole();
-        $ok = preg_match('/^ceo$/iu', $n)
+        $ok = \App\Support\AccountRoles::isCeoOrOwner($n)
             || preg_match('/^marketing$/iu', $n)
             || preg_match('/^marketing\s*[-–—]\s*oic$/iu', $n);
         if (!$ok) abort(404);

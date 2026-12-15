@@ -39,6 +39,9 @@
                   <th class="px-3 py-2 text-center" style="min-width:100px;">
                     <div class="flex flex-col items-center gap-1">
                       <span class="font-semibold">{{ $role }}</span>
+                      @if($role === \App\Support\AccountRoles::rowRole(\App\Support\AccountRoles::OWNER))
+                        <span class="text-[10px] text-gray-500" title="The Owner sees what the CEO sees">and Owner</span>
+                      @endif
                       <button type="button"
                               class="text-[10px] text-blue-600 hover:underline"
                               onclick="toggleAllForRole(this, '{{ $role }}')"

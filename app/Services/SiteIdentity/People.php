@@ -7,6 +7,7 @@ use App\Models\AppSetting;
 use App\Models\User;
 use App\Support\AccountRoles;
 use App\Support\Company;
+use App\Support\CompanyOwners;
 use App\Support\UserCompanies;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
@@ -21,8 +22,10 @@ use Illuminate\Support\Str;
  * actor's company with UserCompanies::scope, so a person of another company is "not found" (404) for everyone, the
  * server's owner too. Every change re-checks the actor's role on the site:
  * - create: the roles AccountRoles::creatableBy gives the actor;
- * - change, reset, deactivate: AccountRoles::mayActOn (the CEO is the top account: only a CEO acts on a CEO);
- * - the company keeps at least one active CEO (last_ceo).
+ * - change, reset, deactivate: AccountRoles::mayActOn (only a CEO or the Owner acts on a CEO; only the Owner on the
+ *   Owner);
+ * - the company keeps at least one active CEO or Owner (last_ceo);
+ * - spec 385: at most one active Owner per company (owner_taken), and only an Owner gives the role (owner_protected).
  * A password is written as /owner/users writes it (the one-way hash only, a new remember token, the user's sessions ended)
  * and never returned.
  */
@@ -112,7 +115,9 @@ final class People
         $email = self::email($body['email'] ?? null);
         $password = self::passwordOf($body['password'] ?? null);
         $role = self::role($body['role'] ?? null);
-        if (!in_array($role, $creatable, true)) throw new IdentityError($role === AccountRoles::CEO ? 'ceo_protected' : 'forbidden');
+        $deny = AccountRoles::giveRefusal($actor->role, $role);
+        if ($deny !== null) throw new IdentityError($deny);
+        if ($role === AccountRoles::OWNER && CompanyOwners::taken($actor->company)) throw new IdentityError(CompanyOwners::TAKEN);
 
         $memoKey = 'site-identity:create:v1:' . sha1($actor->company . ':' . $actor->id . ':' . $key);
         $emailKey = sha1(mb_strtolower($email));
@@ -128,6 +133,8 @@ final class People
 
             $co = $actor->company;
             $id = DB::transaction(function () use ($actor, $co, $name, $email, $password, $role) {
+                // Spec 385 B.3: read again inside the write, so a second Owner is refused even after the check above.
+                if ($role === AccountRoles::OWNER && CompanyOwners::taken($co, lock: true)) throw new IdentityError(CompanyOwners::TAKEN);
                 // As AccountController: User::booted makes the profile (Active); the role is set on it.
                 $user = User::create(['name' => $name, 'email' => $email, 'password' => Hash::make($password)]);
                 DB::table('employee_profiles')->where('user_id', $user->id)->update(['role' => $role, 'name' => $name, 'updated_at' => now()]);
@@ -165,9 +172,9 @@ final class People
         if (array_key_exists('role', $body)) {
             $role = self::role($body['role']);
             if ($role !== $current) {
-                if (!in_array($role, AccountRoles::creatableBy($actor->role), true)) {
-                    throw new IdentityError($role === AccountRoles::CEO ? 'ceo_protected' : 'forbidden');
-                }
+                $refusal = AccountRoles::giveRefusal($actor->role, $role);
+                if ($refusal !== null) throw new IdentityError($refusal);
+                if ($role === AccountRoles::OWNER && CompanyOwners::taken($actor->company, $uid)) throw new IdentityError(CompanyOwners::TAKEN);
                 // The new role must be one the actor may act on too: a Marketing - OIC moves people only among Marketing,
                 // Data Encoder - OIC and Data Encoder, never up to a peer OIC.
                 $deny = AccountRoles::mayActOn($actor->role, $role);
@@ -176,8 +183,12 @@ final class People
             $profile['role'] = $role;
         }
         DB::transaction(function () use ($actor, $uid, $users, $profile) {
-            // A role change re-reads the target under the lock: it removes a CEO when the target is one now.
-            if (isset($profile['role'])) self::checkLocked($actor, $uid, fn () => $profile['role'] !== AccountRoles::CEO);
+            // A role change re-reads the target under the lock: it removes a CEO (or the Owner) when the target is one now
+            // and the new role is neither.
+            if (isset($profile['role'])) {
+                self::checkLocked($actor, $uid, fn () => !AccountRoles::isCeoOrOwner($profile['role']));
+                if ($profile['role'] === AccountRoles::OWNER && CompanyOwners::taken($actor->company, $uid, lock: true)) throw new IdentityError(CompanyOwners::TAKEN);
+            }
             DB::table('users')->where('id', $uid)->update($users + ['updated_at' => now()]);
             if ($profile) DB::table('employee_profiles')->where('user_id', $uid)->update($profile + ['updated_at' => now()]);
         });
@@ -212,7 +223,11 @@ final class People
         $uid = (int) $row['user']->id;
         $isInactive = self::inactive($row['profile']?->status);
         if ($on === !$isInactive) return self::shape($row);
-        DB::transaction(function () use ($actor, $uid, $on) {
+        // Spec 385 B.3: an Owner comes back only when the company has no other active Owner.
+        $isOwner = AccountRoles::isOwner($row['profile']?->role);
+        if ($on && $isOwner && CompanyOwners::taken($actor->company, $uid)) throw new IdentityError(CompanyOwners::TAKEN);
+        DB::transaction(function () use ($actor, $uid, $on, $isOwner) {
+            if ($on && $isOwner && CompanyOwners::taken($actor->company, $uid, lock: true)) throw new IdentityError(CompanyOwners::TAKEN);
             // A deactivation re-reads the target under the lock: it removes a CEO when the target is an active one now.
             if (!$on) self::checkLocked($actor, $uid, fn () => true);
             DB::table('employee_profiles')->where('user_id', $uid)->update(['status' => $on ? self::ACTIVE : self::INACTIVE, 'updated_at' => now()]);
@@ -270,7 +285,7 @@ final class People
     /** A person the actor may change: of the actor's company (else 404), and allowed by mayActOn (else 403). */
     private static function target(Actor $actor, mixed $id): array
     {
-        if (!in_array(AccountRoles::canonical($actor->role), [AccountRoles::CEO, AccountRoles::ADMIN, AccountRoles::MARKETING_OIC], true)) {
+        if (!AccountRoles::isCeoOrOwner($actor->role) && !in_array(AccountRoles::canonical($actor->role), [AccountRoles::ADMIN, AccountRoles::MARKETING_OIC], true)) {
             throw new IdentityError('forbidden');
         }
         $row = self::find($actor->company, $id) ?? throw new IdentityError('not_found');
@@ -280,11 +295,14 @@ final class People
         return $row;
     }
 
-    /** The ids of $co's active CEOs, read without a lock: lockCeos() then locks those rows by primary key. */
+    /**
+     * The ids of $co's active CEOs and its Owner (spec 385: the Owner counts as a CEO for last_ceo), read without a lock:
+     * lockCeos() then locks those rows by primary key.
+     */
     public static function activeCeoIdsQuery(string $co): \Illuminate\Database\Query\Builder
     {
         return UserCompanies::scope(DB::table('users')->join('employee_profiles as ep', 'ep.user_id', '=', 'users.id'), 'users.id', $co)
-            ->whereRaw("LOWER(TRIM(ep.role)) = 'ceo'")
+            ->whereRaw('LOWER(TRIM(ep.role)) IN (?, ?)', array_map('mb_strtolower', AccountRoles::TOP))
             ->where(fn ($w) => $w->whereNull('ep.status')->orWhereRaw("LOWER(TRIM(ep.status)) <> 'inactive'"))
             ->select('users.id');
     }
@@ -313,7 +331,7 @@ final class People
         $ceos = [];
         foreach (DB::table('employee_profiles')->whereIn('user_id', $ids)->lockForUpdate()->get(['user_id', 'role', 'status']) as $p) {
             if ((int) $p->user_id === $uid) $target = $p;
-            if (AccountRoles::canonical($p->role) === AccountRoles::CEO && !self::inactive($p->status)) $ceos[] = (int) $p->user_id;
+            if (AccountRoles::isCeoOrOwner($p->role) && !self::inactive($p->status)) $ceos[] = (int) $p->user_id;
         }
 
         return [$target, array_values(array_unique($ceos))];
@@ -328,7 +346,7 @@ final class People
         [$target, $ceos] = self::lockCeos($actor->company, $uid);
         $deny = AccountRoles::mayActOn($actor->role, $target?->role);
         if ($deny !== null) throw new IdentityError($deny);
-        $isCeo = AccountRoles::canonical($target?->role) === AccountRoles::CEO && !self::inactive($target?->status);
+        $isCeo = AccountRoles::isCeoOrOwner($target?->role) && !self::inactive($target?->status);
         if ($isCeo && $removesCeo() && array_values(array_diff($ceos, [$uid])) === []) throw new IdentityError('last_ceo');
     }
 

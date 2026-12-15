@@ -22,12 +22,17 @@
             <td class="border px-4 py-2 text-center">{{ $user->name }}</td>
             <td class="border px-4 py-2 text-center">{{ $user->email }}</td>
             <td class="border px-4 py-2 text-center">
+              @if(\App\Support\AccountRoles::isOwner($role) && !($viewerIsOwner ?? false))
+                {{-- Spec 385: only the Owner changes the Owner's role. --}}
+                <span title="Only the Owner changes the Owner's role">{{ \App\Support\AccountRoles::OWNER }}</span>
+              @else
               <select class="border px-2 py-1 rounded role-select" data-user-id="{{ $user->id }}">
                 <option value="">— Select Role —</option>
                 @foreach ($roles as $r)
                   <option value="{{ $r }}" {{ $r === $role ? 'selected' : '' }}>{{ $r }}</option>
                 @endforeach
               </select>
+              @endif
             </td>
           </tr>
         @endforeach

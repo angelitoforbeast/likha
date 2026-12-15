@@ -28,6 +28,8 @@ class NavLink extends Model
     public static function visibleFor(?string $role)
     {
         if (!$role) return collect();
+        // Spec 385: the Owner sees the CEO's links (the CEO column of /owner/nav-settings is the Owner's too).
+        $role = \App\Support\AccountRoles::rowRole($role);
 
         return static::query()
             ->where('is_active', true)

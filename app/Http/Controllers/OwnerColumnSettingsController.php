@@ -262,7 +262,7 @@ class OwnerColumnSettingsController extends Controller
     {
         $roleRaw  = Auth::user()?->employeeProfile?->role ?? '';
         $roleNorm = preg_replace('/\s+/u', ' ', trim((string) $roleRaw));
-        $isCEO    = preg_match('/^ceo$/iu', $roleNorm) === 1;
+        $isCEO    = \App\Support\AccountRoles::isCeoOrOwner($roleNorm);
         if (!$isCEO) abort(404);
     }
 
@@ -848,7 +848,8 @@ class OwnerColumnSettingsController extends Controller
      */
     public function roleSeesClaudeAction(string $role): bool
     {
-        if ($role === 'CEO') return true;
+        // Exact names only, as before 385 (S-339.1.8: a made-up spelling such as "ceo" sees nothing): CEO or Owner.
+        if (in_array($role, \App\Support\AccountRoles::TOP, true)) return true;
         if (!in_array($role, self::NON_CEO_ROLES, true)) return false;
         try {
             $value = DB::table('app_settings')->where('key', \App\Support\CompanySetting::readKey(self::KEY_OWNER_PRIVATE))->value('value');
@@ -929,7 +930,7 @@ class OwnerColumnSettingsController extends Controller
         }
 
         // Resolve the hidden list per role.
-        if ($role === null || $role === 'CEO') {
+        if ($role === null || \App\Support\AccountRoles::isCeoOrOwner($role)) {
             $hidden = $hiddenCEO;
         } else {
             // Breakdown: default = ALL VISIBLE kapag WALA pang naka-save na per-role

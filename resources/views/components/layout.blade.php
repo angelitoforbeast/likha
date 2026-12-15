@@ -222,8 +222,10 @@
 
   // CEO-only "view as role" override. Stored sa session via /nav/view-as.
   // Only honored when actual role is CEO (defense in depth — non-CEO can't fake it).
-  $viewAsRole = ($actualRole === 'CEO') ? session('nav_view_as_role') : null;
+  $viewAsRole = \App\Support\AccountRoles::isCeoOrOwner($actualRole) ? session('nav_view_as_role') : null;
   $effectiveRole = $viewAsRole ?: $actualRole;
+  // Spec 385: the "(actual)" choice of the view-as menu names the viewer's own role (an Owner or a CEO).
+  $actualRoleLabel = \App\Support\AccountRoles::canonical($actualRole) ?? 'CEO';
 
   // DB-driven nav — manage at /owner/nav-settings (CEO only). Grouped in sections in the sidebar (spec 295);
   // Iisang Chatblast link para sa Chatblast at Page Settings (ChatblastNav::mainLinks, inside NavMenu::links).
@@ -290,16 +292,16 @@
 
           {{-- CEO-only "view as role": posts to /nav/view-as, which stores it in session; the nav above re-renders per
                chosen role. Auth/access still based on actual CEO role — this is preview only. --}}
-          @if($actualRole === 'CEO')
+          @if(\App\Support\AccountRoles::isCeoOrOwner($actualRole))
             <form method="POST" action="{{ route('nav.view-as') }}" class="border-t border-gray-100 px-2.5 py-2">
               @csrf
               <label for="nav-view-as" class="mb-1 flex items-center justify-between text-xs font-medium text-gray-500">
                 <span>View nav as</span>
-                @if($viewAsRole)<span class="lk-chip" title="Showing the nav as {{ $viewAsRole }}. Choose CEO (actual) to undo.">Preview</span>@endif
+                @if($viewAsRole)<span class="lk-chip" title="Showing the nav as {{ $viewAsRole }}. Choose {{ $actualRoleLabel }} (actual) to undo.">Preview</span>@endif
               </label>
               <select id="nav-view-as" name="role" onchange="this.form.submit()"
                       class="w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/30">
-                <option value="" {{ empty($viewAsRole) ? 'selected' : '' }}>CEO (actual)</option>
+                <option value="" {{ empty($viewAsRole) ? 'selected' : '' }}>{{ $actualRoleLabel }} (actual)</option>
                 @foreach(['Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'] as $r)
                   <option value="{{ $r }}" {{ $viewAsRole === $r ? 'selected' : '' }}>{{ $r }}</option>
                 @endforeach

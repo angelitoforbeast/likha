@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Support\AccountRoles;
 use App\Support\Company;
 use App\Support\CompanyNoOwner;
+use App\Support\CompanyOwners;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,8 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * New accounts, made inside the app (spec 298): only a CEO or a Marketing - OIC, with the role set at creation.
+ * New accounts, made inside the app (spec 298): only a CEO (or the Owner, spec 385) or a Marketing - OIC, with the role set
+ * at creation.
  *
  * The password is stored only as its one-way hash (bcrypt in `password`; no reversible copy, spec 379), and
  * `users.created_by` keeps who made the account. The role the
@@ -65,6 +67,17 @@ class AccountController extends Controller
         $role = AccountRoles::canonical($validated['role']);
         $creatorId = (int) Auth::id();
         $company = $this->companyOfNewUser($choices, $validated['company'] ?? null);
+        // Spec 385: an Owner (the only one offered the role) makes an Owner only in its own company, and only while the
+        // company has no active Owner (in practice: never while the Owner making it is active).
+        $newCo = $company ?? Company::current();
+        if ($role === AccountRoles::OWNER) {
+            if (!Company::single() && $newCo !== Company::ofUser(Auth::user())) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['role' => CompanyOwners::OTHER_COMPANY_MESSAGE]);
+            }
+            if (CompanyOwners::taken($newCo)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['role' => CompanyOwners::TAKEN_MESSAGE]);
+            }
+        }
 
         // One transaction: an account is never left without its role, password copy, creator or company.
         $user = DB::transaction(function () use ($validated, $role, $creatorId, $company) {

@@ -42,6 +42,13 @@ class User extends Authenticatable
     {
         return $this->hasOne(\App\Models\EmployeeProfile::class, 'user_id');
     }
+
+    /** Spec 385: a CEO or the Owner (the Owner passes every CEO check). AccountRoles::isCeoOrOwner on the profile role. */
+    public function isCeoOrOwner(): bool
+    {
+        return \App\Support\AccountRoles::isCeoOrOwner($this->employeeProfile?->role);
+    }
+
     protected static function booted()
 {
     static::created(function ($user) {

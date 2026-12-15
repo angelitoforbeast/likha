@@ -22,7 +22,7 @@
         @endif
 
         {{-- Add form (only for allowed creators) --}}
-        @php $role = auth()->user()->employeeProfile?->role; $createAllowed = in_array($role, ['CEO','Data Encoder - OIC','Marketing - OIC']); @endphp
+        @php $role = auth()->user()->employeeProfile?->role; $createAllowed = \App\Support\AccountRoles::isCeoOrOwner($role) || in_array($role, ['Data Encoder - OIC','Marketing - OIC']); @endphp
         @if($createAllowed)
         <div class="bg-white rounded-xl shadow p-4 border">
             <div class="font-semibold mb-3">Add IP</div>
@@ -86,7 +86,7 @@
                                 <td class="px-4 py-3 text-gray-600">{{ $ip->id }}</td>
                                 <td class="px-4 py-3">
                                     @php $role = auth()->user()->employeeProfile?->role; @endphp
-                                    @if($role === 'CEO')
+                                    @if(\App\Support\AccountRoles::isCeoOrOwner($role))
                                         <form method="POST" action="{{ route('allowed_ips.update', $ip->id) }}" class="flex gap-2 items-center">
                                             @csrf
                                             @method('PUT')
@@ -127,7 +127,7 @@
                                 </td>
 
                                 <td class="px-4 py-3">
-                                    @if($role === 'CEO')
+                                    @if(\App\Support\AccountRoles::isCeoOrOwner($role))
                                     <form method="POST" action="{{ route('allowed_ips.destroy', $ip->id) }}"
                                           onsubmit="return confirm('Delete this IP? Baka ma-lockout ka kapag tinanggal mo current IP mo.');">
                                         @csrf

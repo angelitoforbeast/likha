@@ -33,7 +33,7 @@ class OrderEncodeFinalController extends Controller
 
     private function checkAccess(): void
     {
-        if (!in_array($this->getNormalizedRole(), ['CEO', 'Marketing - OIC', 'Marketing'], true)) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()) && !in_array($this->getNormalizedRole(), ['Marketing - OIC', 'Marketing'], true)) abort(404);
     }
 
     private function date(mixed $v, Carbon $default): Carbon
@@ -134,7 +134,7 @@ class OrderEncodeFinalController extends Controller
             'import' => [
                 'on' => $shadow->on(), 'cap' => $shadow->cap(), 'skip_pages' => $shadow->skipPagesText(), 'encoded_today' => $shadow->encodedToday(),
                 'skipped_cap' => $shadow->skippedToday()['cap'], 'skipped_pages' => $shadow->skippedToday()['pages'], 'cost' => $t['cost'],
-                'can_edit' => $this->getNormalizedRole() === 'CEO', 'rules' => app(Settings::class)->rules(), 'duplicate_hold' => app(Settings::class)->duplicateHold(),
+                'can_edit' => \App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole()), 'rules' => app(Settings::class)->rules(), 'duplicate_hold' => app(Settings::class)->duplicateHold(),
                 'spot_astra' => app(Settings::class)->spotAstra(), 'address_sequence' => app(Settings::class)->addressSequence(), 'order_channels' => \App\Services\OrderEncode\OrderChannels::text(),
                 'sequences' => \Illuminate\Support\Facades\Schema::hasTable('chatbot_sequences') ? \App\Models\ChatbotSequence::orderBy('name')->get(['id', 'name', 'active']) : collect(),
             ],
@@ -147,7 +147,7 @@ class OrderEncodeFinalController extends Controller
     /** Ang tatlong setting ng import shadow: CEO lang. */
     public function save(Request $request)
     {
-        if ($this->getNormalizedRole() !== 'CEO') abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole())) abort(404);
         $data = $request->validate([
             'switch' => ['required', 'in:on,off'],
             'cap' => ['required', 'integer', 'min:0', 'max:100000'],

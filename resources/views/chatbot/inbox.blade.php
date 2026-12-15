@@ -143,11 +143,11 @@
     <div id="ib-roles" class="fixed inset-0 z-50 hidden overflow-y-auto bg-slate-900/30 p-4 sm:p-8" role="dialog" aria-modal="true" aria-labelledby="ib-roles-title">
         <form class="mx-auto w-full max-w-md rounded-xl bg-white p-5 text-sm shadow-lg">
             <div id="ib-roles-title" class="mb-1 font-semibold">{{ $botPause ? 'Who can reply and pause the bot' : 'Who can reply' }}</div>
-            <p class="mb-3 text-xs text-slate-500">The CEO always can. Others also need access to Chatblast.</p>
+            <p class="mb-3 text-xs text-slate-500">The Owner and the CEO always can. Others also need access to Chatblast.</p>
             <div class="max-h-72 space-y-1 overflow-y-auto">
-                <label class="flex items-center gap-2 text-slate-500"><input type="checkbox" checked disabled> CEO</label>
+                <label class="flex items-center gap-2 text-slate-500"><input type="checkbox" checked disabled> Owner and CEO</label>
                 @foreach($allRoles as $r)
-                    @continue($r === 'CEO')
+                    @continue(\App\Support\AccountRoles::isCeoOrOwner($r))
                     <label class="flex items-center gap-2"><input type="checkbox" name="roles[]" value="{{ $r }}" @checked(in_array($r, $replyRoles, true))> {{ $r }}</label>
                 @endforeach
             </div>

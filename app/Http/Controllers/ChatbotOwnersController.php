@@ -40,7 +40,7 @@ class ChatbotOwnersController extends Controller
     /** Kung nabubuksan ng role ang Owners (ang screen at ang link nito sa nav). */
     public static function opens(?string $role): bool
     {
-        return in_array(self::role($role), ['CEO', ...self::MARKETING], true);
+        return \App\Support\AccountRoles::isCeoOrOwner($role) || in_array(self::role($role), self::MARKETING, true);
     }
 
     /** CEO: true; marketing: false; ang iba: 403. */
@@ -49,7 +49,7 @@ class ChatbotOwnersController extends Controller
         $role = Auth::user()?->employeeProfile?->role ?? Auth::user()?->role;
         if (!self::opens($role)) abort(403);
 
-        return self::role($role) === 'CEO';
+        return \App\Support\AccountRoles::isCeoOrOwner(self::role($role));
     }
 
     public function index(Request $request)

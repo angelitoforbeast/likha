@@ -23,7 +23,7 @@ class AllowedIpController extends Controller
     {
         $role = auth()->user()->employeeProfile?->role;
 
-        if ($role === 'CEO') {
+        if (\App\Support\AccountRoles::isCeoOrOwner($role)) {
             // CEO sees all (of their company; the owner every company's)
             $ips = self::ofViewer(AllowedIp::with('creator'))->orderBy('id', 'desc')->get();
         } else {

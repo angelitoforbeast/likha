@@ -20,7 +20,10 @@ use Illuminate\Validation\Rule;
  */
 class NavSettingsController extends Controller
 {
-    /** Roles supported in the matrix. Matches employee_profiles.role values. */
+    /**
+     * Roles supported in the matrix. Matches employee_profiles.role values. Spec 385: no Owner column: the Owner reads the
+     * CEO's column (AccountRoles::rowRole), so it always sees what a CEO sees.
+     */
     public const ROLES = [
         'CEO',
         'Admin', // spec 379
@@ -54,7 +57,7 @@ class NavSettingsController extends Controller
     private function checkAccess(bool $ownerOnly = true): void
     {
         $role = Auth::user()?->employeeProfile?->role ?? null;
-        if ($role !== 'CEO') {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) {
             abort(403, 'Nav Settings is CEO-only.');
         }
         // Spec 368d (D12, reviewer's ruling): the nav is the server's; only the owner changes it. Another company's
@@ -210,7 +213,7 @@ class NavSettingsController extends Controller
             NavLinkRoleVisibility::create([
                 'nav_link_id' => $link->id,
                 'role'        => $role,
-                'is_visible'  => $role === 'CEO',
+                'is_visible'  => \App\Support\AccountRoles::isCeoOrOwner($role),
             ]);
         }
 
@@ -285,7 +288,7 @@ class NavSettingsController extends Controller
     {
         $this->checkAccess(false);
         $role = (string) $request->input('role', '');
-        if ($role === '' || $role === 'CEO') {
+        if ($role === '' || \App\Support\AccountRoles::isCeoOrOwner($role)) {
             // Clear → revert to actual role view.
             session()->forget('nav_view_as_role');
         } elseif (in_array($role, self::roles(), true)) {

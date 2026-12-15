@@ -112,7 +112,7 @@ class MacroExportController extends Controller
     {
         $roleRaw  = Auth::user()?->employeeProfile?->role ?? '';
         $roleNorm = preg_replace('/\s+/u', ' ', trim((string) $roleRaw));
-        $isCEO    = preg_match('/^ceo$/iu', $roleNorm) === 1;
+        $isCEO    = \App\Support\AccountRoles::isCeoOrOwner($roleNorm);
         if (!$isCEO) abort(404);
     }
 

@@ -29,7 +29,7 @@ class SystemMonitorController extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        if (preg_match('/^ceo$/iu', $norm) !== 1) abort(404);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($norm)) abort(404);
     }
 
     public function index()

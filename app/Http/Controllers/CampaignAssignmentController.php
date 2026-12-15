@@ -27,8 +27,8 @@ class CampaignAssignmentController extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        $allowed = ['ceo', 'marketing\s*[-–—]\s*oic', 'marketing'];
-        $ok = false;
+        $allowed = ['marketing\s*[-–—]\s*oic', 'marketing'];
+        $ok = \App\Support\AccountRoles::isCeoOrOwner($norm);
         foreach ($allowed as $pat) {
             if (preg_match('/^' . $pat . '$/iu', $norm) === 1) { $ok = true; break; }
         }
@@ -40,7 +40,7 @@ class CampaignAssignmentController extends Controller
     {
         $raw  = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim((string) $raw));
-        $isCEO  = preg_match('/^ceo$/iu', $norm) === 1;
+        $isCEO  = \App\Support\AccountRoles::isCeoOrOwner($norm);
         $isMOIC = preg_match('/^marketing\s*[-–—]\s*oic$/iu', $norm) === 1;
         if (!($isCEO || $isMOIC)) abort(403, 'Only CEO + Marketing-OIC can manage assignments.');
     }
@@ -140,7 +140,7 @@ class CampaignAssignmentController extends Controller
             }
             // Soft enforcement of role filter (matches dropdown logic)
             $roleNorm = preg_replace('/\s+/u', ' ', trim((string) $ep->role));
-            $isAllowedRole = preg_match('/^(ceo|marketing\s*[-–—]\s*oic|marketing)$/iu', $roleNorm) === 1;
+            $isAllowedRole = \App\Support\AccountRoles::isCeoOrOwner($roleNorm) || preg_match('/^(marketing\s*[-–—]\s*oic|marketing)$/iu', $roleNorm) === 1;
             if (!$isAllowedRole) {
                 return response()->json(['ok' => false, 'message' => 'Employee role not allowed for campaign assignment'], 422);
             }
@@ -327,7 +327,7 @@ class CampaignAssignmentController extends Controller
             if (Schema::hasTable('employee_profiles')) {
                 // Spec 368c (#9): the company's employees (one company: no clause).
                 $allEmployees = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')
-                    ->whereRaw("LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP '^(ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing)$'")
+                    ->whereRaw("LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP '^(owner|ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing)$'")
                     ->orderBy('name')
                     ->get(['id', 'name', 'role']);
             }
@@ -374,11 +374,11 @@ class CampaignAssignmentController extends Controller
         $rows = \App\Support\UserCompanies::scope(DB::table('employee_profiles'), 'user_id')
             ->whereRaw("
                 LOWER(TRIM(REGEXP_REPLACE(role, '\\\\s+', ' '))) REGEXP
-                '^(ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing)$'
+                '^(owner|ceo|marketing\\\\s*[-–—]\\\\s*oic|marketing)$'
             ")
             ->orderByRaw("
                 CASE
-                    WHEN LOWER(role) LIKE 'ceo%' THEN 1
+                    WHEN LOWER(role) LIKE 'owner%' OR LOWER(role) LIKE 'ceo%' THEN 1
                     WHEN LOWER(role) LIKE 'marketing%oic%' THEN 2
                     ELSE 3
                 END,

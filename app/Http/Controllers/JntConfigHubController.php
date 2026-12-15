@@ -15,7 +15,7 @@ class JntConfigHubController extends Controller
     public function index()
     {
         $role = Auth::user()?->employeeProfile?->role ?? null;
-        if ($role !== 'CEO') {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($role)) {
             abort(403, 'JNT Config Hub is CEO-only.');
         }
 

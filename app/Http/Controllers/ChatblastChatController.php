@@ -121,7 +121,7 @@ class ChatblastChatController extends Controller
         if ($fields !== null) ksort($fields);
 
         return view('chatblast.chats-customer', ['chats' => $chats, 'psid' => $psid, 'pageId' => $pageId, 'max' => self::CUSTOMER_MAX,
-            'chatsRoute' => $this->chatsRoute(), 'fields' => $fields, 'canEditFields' => $this->getNormalizedRole() === 'CEO']);
+            'chatsRoute' => $this->chatsRoute(), 'fields' => $fields, 'canEditFields' => \App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole())]);
     }
 
     /**

@@ -77,7 +77,7 @@
               @php
                 $role = trim((string)($u->role ?? ''));
                 $roleClass = match(true) {
-                    preg_match('/^ceo$/iu', $role) === 1                       => 'role-ceo',
+                    \App\Support\AccountRoles::isCeoOrOwner($role)              => 'role-ceo',
                     preg_match('/oic/iu', $role) === 1                         => 'role-moic',
                     preg_match('/marketing/iu', $role) === 1                   => 'role-marketing',
                     preg_match('/encoder|checker/iu', $role) === 1             => 'role-encoder',
@@ -110,7 +110,7 @@
                     </button>
                     <span class="pw-empty" id="pw-{{ $u->id }}"></span>
                   @else
-                    <span class="pw-empty">— only a CEO resets this account —</span>
+                    <span class="pw-empty">{{ \App\Support\AccountRoles::isOwner($u->role) ? '— only the Owner resets this account —' : '— only a CEO resets this account —' }}</span>
                   @endif
                 </td>
                 <td style="font-family:ui-monospace,monospace;font-size:11.5px;color:#64748b;">

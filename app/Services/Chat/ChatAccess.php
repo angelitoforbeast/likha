@@ -28,7 +28,7 @@ class ChatAccess
 
     public static function isCeo(?User $user): bool
     {
-        return self::role($user) === 'CEO';
+        return \App\Support\AccountRoles::isCeoOrOwner(self::role($user));
     }
 
     public static function isOic(?User $user): bool

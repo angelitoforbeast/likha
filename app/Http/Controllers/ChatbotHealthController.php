@@ -37,14 +37,14 @@ class ChatbotHealthController extends Controller
         $pages = BotcakeChat::pickerPages(); // spec 368c (#22): the company's pages only, sorted
         $fb = app(\App\Services\Chatbot\ForbeastSendHealth::class);
 
-        return view('chatbot.health', $out + ['forbeast' => $fb->panel(), 'sendLagAlarm' => $fb->activeAlarm(), 'pages' => $pages, 'isCeo' => $this->role() === 'CEO', 'metaLights' => BotHealth::LIGHTS, 'pageLights' => BotHealth::PAGE_LIGHTS, 'problems' => $this->health->problems(), 'echoes' => app(\App\Services\Chatbot\ChatEchoes::class)->health(), 'bots' => \App\Services\Chatbot\ChatbotConnections::bots(),
+        return view('chatbot.health', $out + ['forbeast' => $fb->panel(), 'sendLagAlarm' => $fb->activeAlarm(), 'pages' => $pages, 'isCeo' => \App\Support\AccountRoles::isCeoOrOwner($this->role()), 'metaLights' => BotHealth::LIGHTS, 'pageLights' => BotHealth::PAGE_LIGHTS, 'problems' => $this->health->problems(), 'echoes' => app(\App\Services\Chatbot\ChatEchoes::class)->health(), 'bots' => \App\Services\Chatbot\ChatbotConnections::bots(),
             'attachments' => \App\Services\Chatbot\ChatAttachments::ignoring() ? \App\Services\Chatbot\ChatAttachments::IGNORE : \App\Services\Chatbot\ChatAttachments::REPLY]);
     }
 
     /** I-save ang thresholds (buong hugis, kasama ang default ng hindi pinalitan). */
     public function saveThresholds(Request $request)
     {
-        if ($this->role() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role())) abort(403);
 
         $keys = array_merge(array_keys(BotHealth::LIGHTS), array_keys(BotHealth::PAGE_LIGHTS));
         $v = Validator::make($request->all(), [
@@ -81,7 +81,7 @@ class ChatbotHealthController extends Controller
     /** Ang mensaheng attachment lang (chatbot_attachments): ignore (ang default) o reply (gaya ng dati). CEO lang. */
     public function saveAttachments(Request $request)
     {
-        if ($this->role() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->role())) abort(403);
         $data = $request->validate(['mode' => ['required', 'string', \Illuminate\Validation\Rule::in(\App\Services\Chatbot\ChatAttachments::MODES)]]);
         AppSetting::set(\App\Services\Chatbot\ChatAttachments::SETTING, $data['mode']);
 

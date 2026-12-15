@@ -1335,7 +1335,7 @@ class MacroOutputController extends Controller
         // ✅ Whitelist access: CEO, Marketing, Marketing OIC
         $canAccessWhitelist = false;
         $userRole = preg_replace('/\s+/u', ' ', trim((string)(Auth::user()?->employeeProfile?->role ?? '')));
-        if (preg_match('/^(ceo|marketing|marketing\s*[-–—]\s*oic)$/iu', $userRole)) {
+        if (\App\Support\AccountRoles::isCeoOrOwner($userRole) || preg_match('/^(marketing|marketing\s*[-–—]\s*oic)$/iu', $userRole)) {
             $canAccessWhitelist = true;
         }
 
@@ -1347,7 +1347,7 @@ class MacroOutputController extends Controller
         // (session('nav_view_as_role')) so kapag CEO is previewing as Data
         // Encoder, AI Checker UI also hides. Same pattern as layout.blade.php.
         $actualRoleRaw = Auth::user()?->employeeProfile?->role ?? null;
-        $viewAsRole    = ($actualRoleRaw === 'CEO') ? session('nav_view_as_role') : null;
+        $viewAsRole    = (\App\Support\AccountRoles::isCeoOrOwner($actualRoleRaw)) ? session('nav_view_as_role') : null;
         $effectiveRole = preg_replace('/\s+/u', ' ', trim((string) ($viewAsRole ?: $actualRoleRaw)));
 
         // Role-based (CEO/Marketing/MOIC) O nasa extra allowlist (per-user, set sa

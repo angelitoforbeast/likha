@@ -20,7 +20,7 @@ class FinanceController extends Controller
     {
         $role = Auth::user()?->employeeProfile?->role ?? '';
         $norm = preg_replace('/\s+/u', ' ', trim($role));
-        if (! preg_match('/^ceo$/iu', $norm)) {
+        if (!\App\Support\AccountRoles::isCeoOrOwner($norm)) {
             abort(403);
         }
     }

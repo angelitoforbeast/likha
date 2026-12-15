@@ -26,7 +26,14 @@ class MetaAdsController extends Controller
 {
     public const NAV_URL = '/ads_manager/report';
     /** Ang mga role na pumipili ng ad account (ang write mode ay CEO lang). */
-    public const ACCOUNT_ROLES = ['CEO', 'Marketing', 'Marketing - OIC'];
+    /** Besides a CEO and the Owner (AccountRoles::isCeoOrOwner, mayChooseAccounts). */
+    public const ACCOUNT_ROLES = ['Marketing', 'Marketing - OIC'];
+
+    /** Spec 385: a CEO, the Owner or an ACCOUNT_ROLES role chooses the ad accounts that Sync and Compare read. */
+    private static function mayChooseAccounts(string $role): bool
+    {
+        return \App\Support\AccountRoles::isCeoOrOwner($role) || in_array($role, self::ACCOUNT_ROLES, true);
+    }
 
     public function __construct(private Connections $connections)
     {
@@ -86,7 +93,7 @@ class MetaAdsController extends Controller
             $accounts[] = $a + ['selected' => isset($selected[(string) $id]), 'compare' => $numbers[(string) $id] ?? null];
         }
 
-        $isCeo = (new self($connections))->getNormalizedRole() === 'CEO';
+        $isCeo = \App\Support\AccountRoles::isCeoOrOwner((new self($connections))->getNormalizedRole());
 
         return [
             'set_up'     => $connections->appId() !== null,
@@ -110,7 +117,7 @@ class MetaAdsController extends Controller
                 'app_domain'   => $connections->appDomain(),
                 'connections'  => count($all),
             ] : null,
-            'can_choose_accounts' => in_array((new self($connections))->getNormalizedRole(), self::ACCOUNT_ROLES, true),
+            'can_choose_accounts' => self::mayChooseAccounts((new self($connections))->getNormalizedRole()),
             'range'      => Sync::range(null, null),
             'accounts'   => $accounts,
             'logs'       => $logs,
@@ -315,7 +322,7 @@ class MetaAdsController extends Controller
     public function writeMode(Request $request)
     {
         $this->checkAccess();
-        if ($this->getNormalizedRole() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole())) abort(403);
         // Spec 323: the interval is typed on the page, so it is taken only as whole minutes, 0 (off) or 15 to 1440. A
         // refused value refuses the whole form: nothing is saved and the old values stay.
         $intervalError = 'Interval: whole minutes from ' . Sync::INTERVAL_MIN . ' to ' . Sync::INTERVAL_MAX . ' (empty or 0 = use the schedule times).';
@@ -343,7 +350,7 @@ class MetaAdsController extends Controller
     public function accounts(Request $request, Sync $sync)
     {
         $this->checkAccess();
-        if (!in_array($this->getNormalizedRole(), self::ACCOUNT_ROLES, true)) abort(403);
+        if (!self::mayChooseAccounts($this->getNormalizedRole())) abort(403);
         $data = $request->validate(['accounts' => 'nullable|array|max:500', 'accounts.*' => 'string|max:50']);
 
         $unknown = $sync->chooseAccounts($data['accounts'] ?? [], Auth::id());
@@ -360,7 +367,7 @@ class MetaAdsController extends Controller
     public function saveApp(Request $request)
     {
         $this->checkAccess();
-        if ($this->getNormalizedRole() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole())) abort(403);
 
         $v = Validator::make($request->only(['app_id', 'app_secret', 'config_id']), [
             'app_id'     => ['required', 'string', 'max:32', 'regex:/^\d+$/'],
@@ -404,7 +411,7 @@ class MetaAdsController extends Controller
     public function testApp(Graph $graph)
     {
         $this->checkAccess();
-        if ($this->getNormalizedRole() !== 'CEO') abort(403);
+        if (!\App\Support\AccountRoles::isCeoOrOwner($this->getNormalizedRole())) abort(403);
 
         $id     = AppConfig::appId();
         $secret = AppConfig::appSecret();

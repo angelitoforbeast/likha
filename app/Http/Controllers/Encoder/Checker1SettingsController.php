@@ -63,7 +63,7 @@ class Checker1SettingsController extends Controller
     private static function isCeo(): bool
     {
         $role = preg_replace('/\s+/u', ' ', trim((string) (Auth::user()?->employeeProfile?->role ?? '')));
-        return preg_match('/^ceo$/iu', $role) === 1;
+        return \App\Support\AccountRoles::isCeoOrOwner($role);
     }
 
     public function update(Request $request)

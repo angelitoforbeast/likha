@@ -37,7 +37,7 @@ class AccessRule
 
     public static function isCeo(?string $role): bool
     {
-        return strtoupper(trim((string) $role)) === 'CEO';
+        return AccountRoles::isCeoOrOwner($role);
     }
 
     /** `record` (default) or `enforce`, from app_settings `access.mode`. */

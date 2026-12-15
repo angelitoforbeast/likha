@@ -148,7 +148,7 @@ class AdsManagerCampaignsController extends Controller
         // Computed here para hindi mag-complex inline PHP sa Blade view.
         $roleRaw  = \Illuminate\Support\Facades\Auth::user()?->employeeProfile?->role ?? '';
         $roleNorm = preg_replace('/\s+/u', ' ', trim((string) $roleRaw));
-        $canWriteAssignment = (preg_match('/^ceo$/iu', $roleNorm) === 1)
+        $canWriteAssignment = (\App\Support\AccountRoles::isCeoOrOwner($roleNorm))
                            || (preg_match('/^marketing\s*[-–—]\s*oic$/iu', $roleNorm) === 1);
 
         return view('ads_manager.campaigns_history', compact('pages', 'canWriteAssignment'));
