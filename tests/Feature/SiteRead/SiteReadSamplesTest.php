@@ -175,6 +175,8 @@ class SiteReadSamplesTest extends SiteReadTestCase
 
         // Spec 368d B7: a read that names a company not active on this site (here: no such company).
         $this->keep('error-404-company', 'GET', 'nav', 'company=nobody', $this->assertCode($this->read('nav', 'company=nobody'), 'company'));
+        // Spec 393: a page read whose key is not in config/site_page_reads.php.
+        $this->keep('error-404-not-found', 'GET', 'page/no-such-page', 'site_user=1', $this->assertCode($this->read('page/no-such-page', 'site_user=1'), 'not_found'));
 
         $this->actors(null);
         $this->keep('error-404-not-enabled', 'GET', 'nav', '', $this->assertCode($this->read('nav'), 'not_enabled'));

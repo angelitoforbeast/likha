@@ -198,6 +198,17 @@
         "cache_control": "no-store, private"
     },
     {
+        "file": "error-404-not-found.json",
+        "request": {
+            "method": "GET",
+            "path": "/api/gateway/site/reads/page/no-such-page",
+            "query": "site_user=1"
+        },
+        "status": 404,
+        "content_type": "application/json",
+        "cache_control": "no-store, private"
+    },
+    {
         "file": "error-404-not-enabled.json",
         "request": {
             "method": "GET",
