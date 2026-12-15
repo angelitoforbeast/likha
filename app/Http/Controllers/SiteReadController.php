@@ -30,11 +30,14 @@ class SiteReadController extends Controller
     {
         $ctx = $request->attributes->get('site_read');
         $p = $ctx['params'];
-        if (array_diff(array_keys($p), ['date', 'status', 'cursor', 'pages']) !== [] || !self::pastDate($p['date'] ?? null)) return SiteReadResponse::error('filters');
+        if (array_diff(array_keys($p), ['date', 'status', 'cursor', 'pages', 'site_user']) !== [] || !self::pastDate($p['date'] ?? null)) return SiteReadResponse::error('filters');
         $status = $p['status'] ?? null;
         if ($status !== null && !in_array($status, ['sent', 'failed', 'skipped'], true)) return SiteReadResponse::error('filters');
         [$ok, $pages] = self::pages($ctx, $p);
         if (!$ok) return SiteReadResponse::error('filters');
+        // Spec 389: a signed site user in a team reads only their team's Pages.
+        [$refusal, $pages] = self::teamScope($p, $pages);
+        if ($refusal !== null) return SiteReadResponse::error($refusal);
         // The cursor is bound to the list too (spec 360): one from another list, or from none, is refused.
         $scope = ['site' => $ctx['site'], 'gateway' => $ctx['gateway'], 'actor' => $ctx['actor'], 'date' => $p['date'], 'status' => $status ?? '',
             'pages' => $pages === null ? '' : PageList::hash($pages)];
@@ -70,7 +73,7 @@ class SiteReadController extends Controller
     {
         $ctx = $request->attributes->get('site_read');
         $p = $ctx['params'];
-        if (array_diff(array_keys($p), ['from', 'to', 'pages']) !== [] || isset($p['from']) !== isset($p['to'])) return SiteReadResponse::error('filters');
+        if (array_diff(array_keys($p), ['from', 'to', 'pages', 'site_user']) !== [] || isset($p['from']) !== isset($p['to'])) return SiteReadResponse::error('filters');
         $in = [];
         if (isset($p['from'])) {
             // ChatbotResults::filters() clamps and swaps dates, so every refusal is decided here, before it is called.
@@ -81,6 +84,9 @@ class SiteReadController extends Controller
         }
         [$ok, $pages] = self::pages($ctx, $p);
         if (!$ok) return SiteReadResponse::error('filters');
+        // Spec 389: a signed site user in a team reads only their team's Pages.
+        [$refusal, $pages] = self::teamScope($p, $pages);
+        if ($refusal !== null) return SiteReadResponse::error($refusal);
         // Spec 360: the list is part of the filter set, so a scoped read has its own key and never sees the whole-site copy.
         if ($pages !== null) $in['page_ids'] = implode(',', $pages);
 
@@ -168,6 +174,33 @@ class SiteReadController extends Controller
         $ids = PageList::parse($p['pages']);
 
         return [$ids !== null, $ids];
+    }
+
+    /**
+     * Spec 389: the optional signed `site_user`, the site user id of the person reading (the actor is the bot's own user
+     * id, so it can't say who that is). Absent: the read as before. Present: digits only (else 422 `filters`), an active
+     * person of the read's company (else 403 `actor`); their team pages (TeamPages, the one helper) narrow the read: the
+     * listed Pages that are theirs, or all of theirs when no list was sent (more than PageList::MAX: 422 `filters`, send
+     * a list). None left: 403 `actor`. A person who sees every page reads as before. It only ever narrows.
+     *
+     * @param  array<int, string>|null  $pages
+     * @return array{0: ?string, 1: array<int, string>|null} a refusal code, or the list to read (null: no list)
+     */
+    private static function teamScope(array $p, ?array $pages): array
+    {
+        if (!array_key_exists('site_user', $p)) return [null, $pages];
+        $raw = $p['site_user'];
+        if (!is_string($raw) || !preg_match('/^[1-9][0-9]{0,18}$/D', $raw)) return ['filters', null];
+        $co = \App\Support\Company::current();
+        $person = \App\Services\SiteIdentity\People::find($co, $raw);
+        if ($person === null || \App\Services\SiteIdentity\People::inactive($person['profile']?->status)) return ['actor', null];
+        $theirs = \App\Support\OrgChart\TeamPages::visibleIds((int) $raw, $co);
+        if ($theirs === null) return [null, $pages];
+        $list = $pages === null ? $theirs : array_values(array_intersect($pages, $theirs));
+        if ($list === []) return ['actor', null];
+        if (count($list) > PageList::MAX) return ['filters', null];
+
+        return [null, $list];
     }
 
     /** A real Y-m-d date, not after today in Manila. */
