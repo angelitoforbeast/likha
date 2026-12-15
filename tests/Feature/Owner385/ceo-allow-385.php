@@ -35,6 +35,10 @@ return [
     'app/Models/NavLink.php' => [
         "'visible'=>[" => "the factory nav rows per role (the CEO column included); the Owner reads the CEO's rows (AccountRoles::rowRole)",
     ],
+    'app/Support/OrgChart/OrgChart.php' => [
+        "['id' => 'ceo', 'name' => 'CEO']" => 'spec 389: the default name of the top org-chart level (display, editable)',
+        "public const DEFAULT_ROLES = ['CEO' => 'ceo'" => "spec 389: the default role-to-level map; who sees every page is decided first by isCeoOrOwner (TeamPages), and the Owner is above every level",
+    ],
     'resources/views/components/layout.blade.php' => [
         "canonical(\$actualRole) ?? 'CEO'" => 'display: the "(actual)" label of the view-as menu (only a CEO or the Owner sees the menu)',
     ],
