@@ -811,6 +811,43 @@ final class Company
     }
 
     /**
+     * Spec 391: the request's host (lower case) when it is one of this app's: APP_URL's, a company's address or a first
+     * address of config company.list, with or without `www.`; else null. Google sign-in only sends its round trip back to
+     * such a host.
+     */
+    public static function ownRequestHost(\Illuminate\Http\Request $request): ?string
+    {
+        $host = mb_strtolower(trim((string) $request->getHost()));
+        if ($host === '') return null;
+        $bare = str_starts_with($host, 'www.') ? substr($host, 4) : $host;
+        $hosts = [self::bareHost((string) config('app.url'))];
+        try {
+            array_push($hosts, ...self::siteHosts());
+            foreach (self::active() as $co) $hosts[] = self::bareHost(self::url($co));
+        } catch (\Throwable) {
+            // no company rows on this database: APP_URL's host only
+        }
+
+        return in_array($bare, array_filter($hosts), true) ? $host : null;
+    }
+
+    /**
+     * Spec 391: the companies whose people may sign in with Google at the request's host: the active companies whose
+     * address is that host (both, when two are served at one address), else the server's own company. The host only
+     * narrows who is looked up: it grants nothing.
+     *
+     * @return list<string>
+     */
+    public static function signInCompanies(\Illuminate\Http\Request $request): array
+    {
+        $host = mb_strtolower(trim((string) $request->getHost()));
+        if (str_starts_with($host, 'www.')) $host = substr($host, 4);
+        $found = $host === '' ? [] : array_values(array_filter(self::active(), fn (string $co) => self::bareHost(self::url($co)) === $host));
+
+        return $found !== [] ? $found : [self::default()];
+    }
+
+    /**
      * Spec 378: the address the callbacks of $co's pages go to (the gateway events webhook, the Botcake chat block): APP_URL
      * for the server's default company, exactly as before; else the company's `url` row, APP_URL when it has none.
      */

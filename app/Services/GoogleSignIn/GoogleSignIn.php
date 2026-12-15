@@ -43,38 +43,21 @@ final class GoogleSignIn
             && trim((string) config('services.google_signin.client_secret')) !== '';
     }
 
-    /** The request's host when it is one of the app's own, lower case; else null. */
+    /** The request's host when it is one of the app's own, lower case; else null (Company::ownRequestHost). */
     public static function ownHost(Request $request): ?string
     {
-        $host = mb_strtolower(trim((string) $request->getHost()));
-        if ($host === '') return null;
-        $bare = self::bare($host);
-        $hosts = [self::bare((string) parse_url((string) config('app.url'), PHP_URL_HOST))];
-        try {
-            foreach (Company::siteHosts() as $h) $hosts[] = self::bare($h);
-            foreach (Company::active() as $co) $hosts[] = self::bare((string) parse_url(Company::url($co), PHP_URL_HOST));
-        } catch (Throwable) {
-            // no company rows on this database: APP_URL's host only
-        }
-
-        return in_array($bare, array_filter($hosts), true) ? $host : null;
+        return Company::ownRequestHost($request);
     }
 
     /**
-     * The companies whose sign-ins this host takes: the active companies whose address is the request's host, else (no
-     * address matches, or one company) the server's own company. The host only narrows: it never lets anyone in.
+     * The companies whose sign-ins this host takes (Company::signInCompanies): the active companies whose address is the
+     * request's host, else the server's own company. The host only narrows: it never lets anyone in.
      *
      * @return list<string>
      */
     public static function hostCompanies(Request $request): array
     {
-        $host = self::bare((string) $request->getHost());
-        $found = [];
-        foreach (Company::active() as $co) {
-            if ($host !== '' && self::bare((string) parse_url(Company::url($co), PHP_URL_HOST)) === $host) $found[] = $co;
-        }
-
-        return $found !== [] ? $found : [Company::default()];
+        return Company::signInCompanies($request);
     }
 
     public static function redirectUri(string $host): string
@@ -191,12 +174,5 @@ final class GoogleSignIn
     private static function note(string $reason): void
     {
         Log::warning('GOOGLE_SIGNIN_FAILED', ['reason' => $reason]);
-    }
-
-    private static function bare(string $host): string
-    {
-        $host = mb_strtolower(trim($host));
-
-        return str_starts_with($host, 'www.') ? substr($host, 4) : $host;
     }
 }
