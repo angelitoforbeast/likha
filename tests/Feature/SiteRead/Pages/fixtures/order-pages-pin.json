@@ -1,0 +1,688 @@
+{
+    "order summary": {
+        "summary": {
+            "2026-12-10": {
+                "Shop L": {
+                    "PROCEED": 2,
+                    "CANNOT PROCEED": 1,
+                    "ODZ": 0,
+                    "BLANK": 1,
+                    "TOTAL": 4,
+                    "WAYBILLS": [
+                        "WB-1",
+                        "WB-2"
+                    ],
+                    "downloaded_by": "Encoder B",
+                    "downloaded_at": "2026-12-11 09:45:00",
+                    "SCANNED_WAYBILLS": 1,
+                    "MATCHED_WAYBILLS": 2
+                },
+                "Shop M": {
+                    "PROCEED": 0,
+                    "CANNOT PROCEED": 0,
+                    "ODZ": 1,
+                    "BLANK": 0,
+                    "TOTAL": 1,
+                    "WAYBILLS": [],
+                    "downloaded_by": null,
+                    "downloaded_at": null,
+                    "SCANNED_WAYBILLS": 0,
+                    "MATCHED_WAYBILLS": 0
+                }
+            },
+            "2026-12-11": {
+                "Shop L": {
+                    "PROCEED": 1,
+                    "CANNOT PROCEED": 0,
+                    "ODZ": 0,
+                    "BLANK": 0,
+                    "TOTAL": 1,
+                    "WAYBILLS": [],
+                    "downloaded_by": null,
+                    "downloaded_at": null,
+                    "SCANNED_WAYBILLS": 0,
+                    "MATCHED_WAYBILLS": 0
+                },
+                "Shop M": {
+                    "PROCEED": 0,
+                    "CANNOT PROCEED": 0,
+                    "ODZ": 0,
+                    "BLANK": 0,
+                    "TOTAL": 3,
+                    "WAYBILLS": [],
+                    "downloaded_by": null,
+                    "downloaded_at": null,
+                    "SCANNED_WAYBILLS": 0,
+                    "MATCHED_WAYBILLS": 0,
+                    "Proceed": 2,
+                    "Cannot Proceed": 1
+                }
+            }
+        },
+        "totalCounts": {
+            "PROCEED": 3,
+            "CANNOT PROCEED": 1,
+            "ODZ": 1,
+            "BLANK": 1,
+            "TOTAL": 9,
+            "MATCHED_WAYBILLS": 2,
+            "SCANNED_WAYBILLS": 1,
+            "Proceed": 2,
+            "Cannot Proceed": 1
+        },
+        "start": "2026-12-10",
+        "end": "2026-12-11"
+    },
+    "order summary, one page": {
+        "summary": {
+            "2026-12-10": {
+                "Shop M": {
+                    "PROCEED": 0,
+                    "CANNOT PROCEED": 0,
+                    "ODZ": 1,
+                    "BLANK": 0,
+                    "TOTAL": 1,
+                    "WAYBILLS": [],
+                    "downloaded_by": null,
+                    "downloaded_at": null,
+                    "SCANNED_WAYBILLS": 0,
+                    "MATCHED_WAYBILLS": 0
+                }
+            },
+            "2026-12-11": {
+                "Shop M": {
+                    "PROCEED": 0,
+                    "CANNOT PROCEED": 0,
+                    "ODZ": 0,
+                    "BLANK": 0,
+                    "TOTAL": 3,
+                    "WAYBILLS": [],
+                    "downloaded_by": null,
+                    "downloaded_at": null,
+                    "SCANNED_WAYBILLS": 0,
+                    "MATCHED_WAYBILLS": 0,
+                    "Proceed": 2,
+                    "Cannot Proceed": 1
+                }
+            }
+        },
+        "totalCounts": {
+            "PROCEED": 0,
+            "CANNOT PROCEED": 0,
+            "ODZ": 1,
+            "BLANK": 0,
+            "TOTAL": 4,
+            "MATCHED_WAYBILLS": 0,
+            "SCANNED_WAYBILLS": 0,
+            "Proceed": 2,
+            "Cannot Proceed": 1
+        }
+    },
+    "order summary, default today": {
+        "summary": [],
+        "totalCounts": {
+            "PROCEED": 0,
+            "CANNOT PROCEED": 0,
+            "ODZ": 0,
+            "BLANK": 0,
+            "TOTAL": 0,
+            "MATCHED_WAYBILLS": 0,
+            "SCANNED_WAYBILLS": 0
+        },
+        "start": "2026-12-12",
+        "end": "2026-12-12"
+    },
+    "pending rate": {
+        "data": [
+            {
+                "ts_date": "2026-12-10",
+                "proceed": 0,
+                "cannot_proceed": 0,
+                "odz": 1,
+                "blank": 1,
+                "total": 5,
+                "pending_rate": 0,
+                "total_pending_rate": 20
+            },
+            {
+                "ts_date": "2026-12-11",
+                "proceed": 2,
+                "cannot_proceed": 1,
+                "odz": 0,
+                "blank": 0,
+                "total": 4,
+                "pending_rate": 25,
+                "total_pending_rate": 25
+            }
+        ],
+        "start_date": "2026-12-09",
+        "end_date": "2026-12-11"
+    },
+    "pending rate, default": {
+        "data": [
+            {
+                "ts_date": "2026-12-10",
+                "proceed": 0,
+                "cannot_proceed": 0,
+                "odz": 1,
+                "blank": 1,
+                "total": 5,
+                "pending_rate": 0,
+                "total_pending_rate": 20
+            },
+            {
+                "ts_date": "2026-12-11",
+                "proceed": 2,
+                "cannot_proceed": 1,
+                "odz": 0,
+                "blank": 0,
+                "total": 4,
+                "pending_rate": 25,
+                "total_pending_rate": 25
+            }
+        ],
+        "start_date": "2026-12-06",
+        "end_date": "2026-12-12"
+    },
+    "timetable": {
+        "rows": [
+            {
+                "date": "2026-12-11",
+                "encoding": null,
+                "no_record": false,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-10",
+                "encoding": {
+                    "start": "2026-12-11 07:10:00",
+                    "finish": "2026-12-11 08:05:00",
+                    "orders": 3,
+                    "finisher": "Encoder A",
+                    "pages": {
+                        "Shop L": {
+                            "start": "2026-12-11 07:10:00",
+                            "finish": "2026-12-11 08:05:00",
+                            "orders": 3
+                        }
+                    }
+                },
+                "no_record": false,
+                "jnt": {
+                    "finish": "2026-12-11 08:50:00",
+                    "runs": 1,
+                    "done": 1,
+                    "failed": 0,
+                    "pages": {
+                        "Shop L": {
+                            "finish": "2026-12-11 08:50:00",
+                            "runs": 1,
+                            "done": 1,
+                            "failed": 0
+                        }
+                    }
+                },
+                "waybill": null,
+                "excel": {
+                    "at": "2026-12-11 09:45:00",
+                    "by": "Encoder B",
+                    "page": "Shop L"
+                },
+                "gap_enc_jnt": 45,
+                "gap_jnt_waybill": null,
+                "pages": [
+                    {
+                        "page": "Shop L",
+                        "encoding": {
+                            "start": "2026-12-11 07:10:00",
+                            "finish": "2026-12-11 08:05:00",
+                            "orders": 3
+                        },
+                        "jnt": {
+                            "finish": "2026-12-11 08:50:00",
+                            "runs": 1,
+                            "done": 1,
+                            "failed": 0
+                        },
+                        "latest": "2026-12-11 08:50:00"
+                    }
+                ],
+                "late": {
+                    "encoding": false,
+                    "jnt": false
+                }
+            },
+            {
+                "date": "2026-12-09",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            }
+        ],
+        "summary": {
+            "encoding": {
+                "label": "Encoding",
+                "days": 1,
+                "avg": 485,
+                "worst": 485,
+                "worst_date": "2026-12-10",
+                "worst_at": "2026-12-11 08:05:00"
+            },
+            "jnt": {
+                "label": "J&T upload",
+                "days": 1,
+                "avg": 530,
+                "worst": 530,
+                "worst_date": "2026-12-10",
+                "worst_at": "2026-12-11 08:50:00"
+            },
+            "waybill": {
+                "label": "Waybill",
+                "days": 0,
+                "avg": null,
+                "worst": null,
+                "worst_date": null,
+                "worst_at": null
+            }
+        },
+        "from": "2026-12-09",
+        "to": "2026-12-11",
+        "error": null,
+        "oldestDay": "2026-12-11"
+    },
+    "timetable, default": {
+        "rows": [
+            {
+                "date": "2026-12-11",
+                "encoding": null,
+                "no_record": false,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-10",
+                "encoding": {
+                    "start": "2026-12-11 07:10:00",
+                    "finish": "2026-12-11 08:05:00",
+                    "orders": 3,
+                    "finisher": "Encoder A",
+                    "pages": {
+                        "Shop L": {
+                            "start": "2026-12-11 07:10:00",
+                            "finish": "2026-12-11 08:05:00",
+                            "orders": 3
+                        }
+                    }
+                },
+                "no_record": false,
+                "jnt": {
+                    "finish": "2026-12-11 08:50:00",
+                    "runs": 1,
+                    "done": 1,
+                    "failed": 0,
+                    "pages": {
+                        "Shop L": {
+                            "finish": "2026-12-11 08:50:00",
+                            "runs": 1,
+                            "done": 1,
+                            "failed": 0
+                        }
+                    }
+                },
+                "waybill": null,
+                "excel": {
+                    "at": "2026-12-11 09:45:00",
+                    "by": "Encoder B",
+                    "page": "Shop L"
+                },
+                "gap_enc_jnt": 45,
+                "gap_jnt_waybill": null,
+                "pages": [
+                    {
+                        "page": "Shop L",
+                        "encoding": {
+                            "start": "2026-12-11 07:10:00",
+                            "finish": "2026-12-11 08:05:00",
+                            "orders": 3
+                        },
+                        "jnt": {
+                            "finish": "2026-12-11 08:50:00",
+                            "runs": 1,
+                            "done": 1,
+                            "failed": 0
+                        },
+                        "latest": "2026-12-11 08:50:00"
+                    }
+                ],
+                "late": {
+                    "encoding": false,
+                    "jnt": false
+                }
+            },
+            {
+                "date": "2026-12-09",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-08",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-07",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-06",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-05",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-04",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-03",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-02",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-12-01",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-11-30",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-11-29",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            },
+            {
+                "date": "2026-11-28",
+                "encoding": null,
+                "no_record": true,
+                "jnt": null,
+                "waybill": null,
+                "excel": null,
+                "gap_enc_jnt": null,
+                "gap_jnt_waybill": null,
+                "pages": []
+            }
+        ],
+        "summary": {
+            "encoding": {
+                "label": "Encoding",
+                "days": 1,
+                "avg": 485,
+                "worst": 485,
+                "worst_date": "2026-12-10",
+                "worst_at": "2026-12-11 08:05:00"
+            },
+            "jnt": {
+                "label": "J&T upload",
+                "days": 1,
+                "avg": 530,
+                "worst": 530,
+                "worst_date": "2026-12-10",
+                "worst_at": "2026-12-11 08:50:00"
+            },
+            "waybill": {
+                "label": "Waybill",
+                "days": 0,
+                "avg": null,
+                "worst": null,
+                "worst_date": null,
+                "worst_at": null
+            }
+        },
+        "from": "2026-11-28",
+        "to": "2026-12-11",
+        "error": null
+    },
+    "address search": {
+        "results": [
+            {
+                "label": "ABRA ABRA-DOLORES BAYAAN",
+                "prov": "ABRA",
+                "city": "ABRA-DOLORES",
+                "brgy": "BAYAAN"
+            },
+            {
+                "label": "ABRA ABRA-DOLORES CABAROAN",
+                "prov": "ABRA",
+                "city": "ABRA-DOLORES",
+                "brgy": "CABAROAN"
+            },
+            {
+                "label": "ABRA ABRA-DOLORES CALUMBAYA",
+                "prov": "ABRA",
+                "city": "ABRA-DOLORES",
+                "brgy": "CALUMBAYA"
+            },
+            {
+                "label": "ABRA ABRA-DOLORES CARDONA",
+                "prov": "ABRA",
+                "city": "ABRA-DOLORES",
+                "brgy": "CARDONA"
+            },
+            {
+                "label": "ABRA ABRA-DOLORES ISIT",
+                "prov": "ABRA",
+                "city": "ABRA-DOLORES",
+                "brgy": "ISIT"
+            }
+        ]
+    },
+    "address search, short": {
+        "results": []
+    },
+    "purchases": {
+        "rows": [
+            {
+                "page": "Shop L",
+                "purchases": 5,
+                "orders": 5
+            },
+            {
+                "page": "Shop M",
+                "purchases": 0,
+                "orders": 4
+            }
+        ],
+        "totals": {
+            "purchases": 5,
+            "orders": 9
+        },
+        "from": "2026-12-10",
+        "to": "2026-12-11"
+    },
+    "macro orders": {
+        "pivotRows": [
+            {
+                "label": "LAMP",
+                "dates": {
+                    "2026-12-09": 0,
+                    "2026-12-10": 1,
+                    "2026-12-11": 3
+                },
+                "total": 4,
+                "avg": 2,
+                "active_days": 2
+            },
+            {
+                "label": "FAN",
+                "dates": {
+                    "2026-12-09": 0,
+                    "2026-12-10": 2,
+                    "2026-12-11": 1
+                },
+                "total": 3,
+                "avg": 1.5,
+                "active_days": 2
+            },
+            {
+                "label": "GLOW SERUM",
+                "dates": {
+                    "2026-12-09": 0,
+                    "2026-12-10": 2,
+                    "2026-12-11": 0
+                },
+                "total": 2,
+                "avg": 2,
+                "active_days": 1
+            }
+        ],
+        "dateKeys": [
+            "2026-12-09",
+            "2026-12-10",
+            "2026-12-11"
+        ],
+        "colTotals": {
+            "2026-12-09": 0,
+            "2026-12-10": 5,
+            "2026-12-11": 4
+        },
+        "grandTotal": 9,
+        "grandAvg": 4.5,
+        "monthGroups": {
+            "2026-12": {
+                "label": "December 2026",
+                "count": 3
+            }
+        },
+        "dayLabels": {
+            "2026-12-09": 9,
+            "2026-12-10": 10,
+            "2026-12-11": 11
+        },
+        "numDays": 3,
+        "by": "name"
+    },
+    "macro orders, full names, search": {
+        "pivotRows": [
+            {
+                "label": "1 x LAMP",
+                "dates": {
+                    "2026-12-10": 1,
+                    "2026-12-11": 2
+                },
+                "total": 3,
+                "avg": 1.5,
+                "active_days": 2
+            },
+            {
+                "label": "2 x LAMP",
+                "dates": {
+                    "2026-12-10": 0,
+                    "2026-12-11": 1
+                },
+                "total": 1,
+                "avg": 1,
+                "active_days": 1
+            }
+        ],
+        "colTotals": {
+            "2026-12-10": 1,
+            "2026-12-11": 3
+        },
+        "grandTotal": 4,
+        "grandAvg": 2
+    }
+}
