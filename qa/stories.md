@@ -7212,3 +7212,27 @@ Spec `docs/specs/390-results-warm-timeout.md`. Result `docs/specs/390-results-wa
 | S-390.2 | negative | Every lookup statement is `where "page_id" = ? and "psid" in (…)`, with no OR and page_id named once in the where, at most 1000 psids. Likha reads only 1001, 1002 and the empty page id; Incepxion reads only 2001 and 2002. The page guard keeps, for every page id, exactly the rows `Company::scope(…, 'id')` keeps. Another company's page, or the unmapped page while two companies are active, reads nothing; with one company the unmapped page is read and the inactive company's page is not | `test_S_390_2_each_statement_is_one_page_and_its_psids_never_an_or_on_page_id`, `test_S_390_2_another_company_page_reads_nothing` | 2026-12-16 pass |
 | S-390.3 | happy | `ChatbotResults::warm()` on the chunked fixture builds "default" and "incepxion default", fails nothing, and each stored copy has unsubscribed counts | `test_S_390_3_the_warm_builds_both_company_copies_on_chunked_fixtures` | 2026-12-16 pass |
 | S-390.4 | happy | The existing Results, results-warm, Company and site-read Results tests pass unchanged (20 files, plus `CompanyScanTest`) | see the result | 2026-12-16 pass |
+
+## Slice 397 – The RTS, Hold and Supply pages read by the bot
+
+Spec `docs/specs/397-shipping-reads.md`. Result `docs/specs/397-shipping-reads.result.md`. Tests in `tests/Feature/SiteReads/Shipping397/` (`test_S_397_*`) and `tests/Feature/SiteRead/SiteReadSamplesTest.php`. Fixture: Shop L and Shop L2 (likha, senders Sender L and Sender L2), Shop I (incepxion) in the company tests; "now" 2026-12-10 12:00 Manila. "Last run" is the developer run on this branch.
+
+### S-397.1 Each key answers the site page's rows, for the people the page is for
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-397.1a | happy | The four pages and the Hold export answer as before the move into services (pinned view data and file) | `ShippingPagePinTest::test_S_397_1_the_page_answers_as_before`, `…test_S_397_2_the_hold_export_file_is_as_before` | 2026-12-16 pass |
+| S-397.1b | happy | `rts`, `hold` (four views), `hold-download` and `supply` return the page's rows, totals, charts and order for the same filters; Hold's and RTS's defaults are the page's | `ShippingReadTest::test_S_397_1_rts_…`, `…hold_answers_…`, `…hold_defaults_…`, `…hold_download_…`, `…supply_answers_…`, `…supply_sends_the_saved_layout_checked` | 2026-12-16 pass |
+| S-397.1c | security | A role whose menu hides the page, an inactive or unknown person, a `*` actor, an unknown key or parameter: refused before any shipping table is read | `ShippingReadTest::test_S_397_1_refusals_before_anything_is_read` | 2026-12-16 pass |
+| S-397.1d | security | Read as likha never shows incepxion's rows; as incepxion only its own; a person of the other company is refused | `ShippingCompanyTest::*` | 2026-12-16 pass |
+| S-397.1e | security | A team (389) reads only its pages' rows on every key and the export (RTS by its pages' senders; Supply's profit only its pages' slices and ads); a team with no page is refused | `ShippingReadTest::test_S_397_1_a_team_reads_only_its_pages_rows_and_a_team_with_none_is_refused` | 2026-12-16 pass |
+| S-397.1f | edge | The row cap cuts rows and says so (`meta.capped`), totals stay the whole range's; over the time limit `too_slow` | `ShippingReadTest::test_S_397_1_the_row_cap_cuts_rows_and_says_so`, `…the_time_limit_refuses_too_slow` | 2026-12-16 pass |
+| S-397.1g | perf | Timing on 2 M orders: RTS meets its limit; Hold, Hold orders and Supply's default do not (table and proposal in the result) | manual, `t397-time.php` | 2026-12-16 measured |
+
+### S-397.2 The Hold export
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-397.2a | happy | The export is the page's file byte for byte for the same filters; nothing found is 409 `empty`; an unknown export key 404; a bad page number 422 | `ShippingReadTest::test_S_397_2_the_export_is_the_pages_file_byte_for_byte` | 2026-12-16 pass |
+| S-397.2b | edge | Over 20,000 rows the export is refused `too_large` | `ShippingReadTest::test_S_397_2_the_export_refuses_over_its_row_cap` | 2026-12-16 pass |
+| S-397.2c | happy | The error samples include `not_found` and `empty` | `SiteReadSamplesTest::test_357_samples_from_the_running_code_match_the_committed_files` | 2026-12-16 pass |
