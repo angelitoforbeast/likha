@@ -6,6 +6,8 @@
  * added (global by design, or a read by row). The LEAK rows of the triage are not here: they were fixed.
  */
 return [
+    // ---- spec 382 ----
+    'app/Services/PancakeIdAutoMapper.php::allCompaniesCatalogNames@ad_catalog' => 'global by design: the page id => page name facts of the ads catalog, read for every company to map Pancake page ids (pancake_id has no company key) and to find the company of an unmapped id (companyOf); never listed as rows (382)',
     // ---- spec 381 ----
     'app/Services/Chatbot/ChatbotPage.php::allCompaniesUsingFlow@PageSetting' => 'global by design: a shared flow\'s rename keeps every company\'s page on the flow name, and a flow in use anywhere can\'t be deleted; never shown (381 L1)',
     'app/Services/Chatbot/ForbeastSendHealth.php::allCompaniesForbeastPages@PageSetting' => 'global by design: the alarm and pending checks watch the one Forbeast service for the whole server; never shown (381 L7)',

@@ -40,6 +40,9 @@ class ProcessPancakeConversationsUpload implements ShouldQueue
 
     private ?bool $hasPsidColumn = null;
 
+    /** @var array<string, true> spec 382: the Pancake page ids of this upload's file(s) */
+    private array $filePageIds = [];
+
     private const ROW_CHUNK_SIZE = 4000;
 
     public function __construct(
@@ -108,7 +111,9 @@ class ProcessPancakeConversationsUpload implements ShouldQueue
                 $this->touchProgress($log);
             }
 
-            Log::info('[Pancake Import] done', ['with_psid' => $this->withPsid, 'inserted' => $this->inserted, 'updated' => $this->updated, 'skipped' => $this->skipped]);
+            $this->autoMapPageIds();
+
+            Log::info('[Pancake Import] done',['with_psid' => $this->withPsid, 'inserted' => $this->inserted, 'updated' => $this->updated, 'skipped' => $this->skipped]);
 
             if ($log) {
                 $log->update([
@@ -209,6 +214,8 @@ class ProcessPancakeConversationsUpload implements ShouldQueue
 
                     $name = $this->normalizeName($name);
 
+                    if ($pageId !== '') $this->filePageIds[$pageId] = true; // spec 382: auto-mapped after the upload
+
                     if ($pageId === '' || $name === '') {
                         $this->skipped++;
                         continue;
@@ -256,6 +263,21 @@ class ProcessPancakeConversationsUpload implements ShouldQueue
             }
         } finally {
             try { $reader->close(); } catch (\Throwable $e) {}
+        }
+    }
+
+    /**
+     * Spec 382: maps this file's unmapped Pancake page ids from the ads catalog (PancakeIdAutoMapper). A failure here is
+     * logged and never fails the upload: the conversations are already saved.
+     */
+    private function autoMapPageIds(): void
+    {
+        if ($this->filePageIds === []) return;
+        try {
+            $run = app(\App\Services\PancakeIdAutoMapper::class)->map(array_keys($this->filePageIds));
+            if ($run['candidates'] !== []) Log::info('[Pancake Import] auto-map', $run['counts']);
+        } catch (\Throwable $e) {
+            Log::warning('[Pancake Import] auto-map failed: ' . $e->getMessage());
         }
     }
 
