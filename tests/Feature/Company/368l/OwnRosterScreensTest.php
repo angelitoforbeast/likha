@@ -70,7 +70,7 @@ class OwnRosterScreensTest extends SliceCTestCase
 
     public function test_l_ii1_the_ads_daily_output_main_item_is_the_viewer_s_own(): void
     {
-        $main = fn () => $this->invokePrivate(\App\Http\Controllers\AdsDailyOutputController::class, 'primaryItems', ['2026-11-20', '2026-12-03', ['tele 1']]);
+        $main = fn () => $this->invokePrivate(\App\Services\AdsManager\DailyOutputReport::class, 'primaryItems', ['2026-11-20', '2026-12-03', ['tele 1']]);
         $this->actAs('incepxion');
         $this->assertSame(['2026-12-03' => 'Item B', '2026-12-02' => 'Item B', '2026-12-01' => 'Item B'], $main()['tele 1'] ?? null);
         $this->actAs('likha');
