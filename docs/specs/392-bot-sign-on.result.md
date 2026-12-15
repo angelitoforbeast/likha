@@ -1,18 +1,36 @@
 # Spec 392 result: bot sign-on and the site menu for incepxionbot
 
-Branch `feat/392-bot-sign-on`, base `aad91c4c` (live). The bot half is spec 095 in the Forbeast repo
+Branch `feat/392-bot-sign-on`, rebased onto `473ff2ca` (spec 391, Google sign-in, live; first built on `aad91c4c`).
+The bot half is spec 095 in the Forbeast repo
 (`docs/specs/095-site-menu-sign-on.result.md`).
 
 ## What changed
 
 | Commit | What |
 |--------|------|
-| `bdd35be8` | The spec, verbatim. |
-| `9434d921` | The plan (`docs/plans/392-bot-sign-on.md`). |
-| `4b9c44d7` | `GET /api/gateway/site/identity/menu`: one person's sidebar, behind `bot_sign_on.enabled`; the switch command. |
-| `e0ac292d` | `POST sign-on` (ticket), `POST sign-on/match` (account by email) and the browser's `GET /auth/bot-sign-on`. |
-| `67de9337` | Review fixes: another person's remember cookie is dropped on sign-on; `sign-on/match` limited per company. |
-| (this commit) | Result and qa slice. |
+| `25aae5be` | The spec, verbatim. |
+| `b2220653` | The plan (`docs/plans/392-bot-sign-on.md`). |
+| `6c4d034f` | `GET /api/gateway/site/identity/menu`: one person's sidebar, behind `bot_sign_on.enabled`; the switch command. |
+| `39ef0c5f` | `POST sign-on` (ticket), `POST sign-on/match` (account by email) and the browser's `GET /auth/bot-sign-on`. |
+| `530e159f` | Review fixes: another person's remember cookie is dropped on sign-on; `sign-on/match` limited per company. |
+| `cb9dee50` | Result and qa slice (slice 392 after slice 391). |
+| `ce325bc3` | Test: a page asked for before does not steer the bot sign-on (the merged `LoginController::finish`). |
+| (this commit) | Result updated after the rebase onto 391. |
+
+### The rebase onto 391
+
+Spec 391 moved the end of a password sign-in into `LoginController::finish($request)`, so Google sign-in could share it.
+Spec 392 had pulled the CEO remember out into `LoginController::rememberCeo()`. They are now one design:
+- `finish($request, ?string $to = null)` calls `rememberCeo()`, regenerates the session id, then redirects. It goes to
+  the page asked for before, or to `$to` when the caller already made it a safe path on this host. With `$to`, the page
+  asked for before is dropped.
+- The password login, the Google callback and the bot sign-on all end with `finish()`.
+- `SiteIdentityController` keeps 391's `gmail()` helper beside 392's `menu`, `signOn`, `signOnMatch` and `botSignOn`.
+- `qa/stories.md` keeps both slices.
+
+The `530e159f` fix ends another person's sign-in, including their remember cookies, before signing someone in. It has
+no Google counterpart to add: the Google callback never signs in over anyone. With a session, or a remember cookie the
+middleware has already used, `Auth::check()` is true and the callback goes home without signing in.
 
 No migration. `staff_events.source` already exists (2026-10-16); nothing new is stored in the database.
 
@@ -47,8 +65,9 @@ All three API routes sit in the 379 identity group: signed with the existing sit
    - the company is active on this server;
    - the profile is not deactivated;
    - this browser's IP is allowed for the role (CEO and Owner exempt).
-4. Another person's sign-in in this browser (a session or a remember cookie) is ended. Then `Auth::login`, the CEO's
-   30-day remember (the same code as `/login`, now `LoginController::rememberCeo()`), and a new session id.
+4. Another person's sign-in in this browser (a session or a remember cookie) is ended. Then `Auth::login` and
+   `LoginController::finish($request, $to)`, the same ending as the password and Google sign-ins: the CEO's 30-day
+   remember, a new session id, and the redirect.
 5. The login row in `staff_events` gets `source = 'incepxionbot'`; `last_login_at` is set as for any login. The log line
    "bot sign-on" carries the user id and company.
 6. Redirect to `to`, with `Cache-Control: no-store, private` and `Referrer-Policy: no-referrer`.
@@ -84,22 +103,38 @@ All three API routes sit in the 379 identity group: signed with the existing sit
 
 - **New tests, all pass:**
   - `tests/Feature/SiteIdentity/SiteMenuTest.php`: 7 tests.
-  - `tests/Feature/SiteIdentity/BotSignOnTest.php`: 20 tests.
+  - `tests/Feature/SiteIdentity/BotSignOnTest.php`: 21 tests.
   - `tests/Feature/SiteIdentity/IdentityContractTest.php`: 14 tests, with the 3 new routes pinned.
 - **Folders:** `tests/Feature/SiteIdentity` + `tests/Feature/Nav` gave 266 OK before the review fixes.
   `tests/Feature/SiteIdentity` gave 167 OK after them.
-- **Full suite** (`likha-prun.sh`, 406 units):
+- **After the rebase onto 391** (head `ce325bc3`):
+  - `tests/Feature/Google391`: 49 OK.
+  - `tests/Feature/SiteIdentity`: 168 OK.
+  - `tests/Feature/Auth`: 58 OK.
+  - `SiteMenuTest`: 7 OK; `BotSignOnTest`: 21 OK.
+- **Full suite** (`likha-prun.sh`, 406 units), before the rebase:
   - On `e0ac292d`: 10,783 tests. 4 failing tests, all known:
     - known failures: `ExampleTest`, `ItemTableFitScriptTest`;
     - parallel-only: `SequencePoolThroughputTest` BP_2_H, `AstraReplayCommandTest`.
-  - On the head (`67de9337`), run while another full suite shared the machine: 10,785 tests (+2 new). Failing units:
+  - On `67de9337` (now `530e159f`), run while another full suite shared the machine: 10,785 tests (+2 new). Failing units:
     - known failures: `ExampleTest`, `ItemTableFitScriptTest`;
     - known parallel-only: `SequencePoolThroughputTest`, `GatewaySendStallsTest`, `AstraReplayCommandTest`,
       Company/368c `AdPagesUploadTest`, `MetaAds`;
     - Company/368f and `Item/QuotePhotoTest` pass alone (17 and 5 OK);
     - `Chatblast/BigBroadcastTest` S_167_1 ("all 5,000 handed to the pool at once") fails alone too, with a different
       count each run (2,758, 3,670, 3,196). Other sessions had 16 PHP processes running. It passed in the first run, and
-      `67de9337` touches only `BotSignOn` and its controller. Re-run it on a quiet machine before release.
+      that commit touches only `BotSignOn` and its controller. Re-run it on a quiet machine before release.
+- **Full suite after the rebase onto 391** (head `ce325bc3`, 407 units, other workers running): 10,835 tests.
+  Failing tests:
+  - known failures: `ExampleTest`, `ItemTableFitScriptTest`;
+  - known parallel-only: `SequencePoolThroughputTest` BP_2_H, `GatewaySendStallsTest` S_383_A_4;
+  - `ChatbotInboxListFastTest` IL_1 and `ChatbotLiveRulesTest` S_200_5 pass alone (7 and 12 OK);
+  - `NightRun/AstraAddressRulesTest` S_26_18 fails alone on its time limit ("25.54 is less than 25.0"). It is a
+    timing budget, with 24 PHP processes of other sessions running;
+  - `Chatblast/BigBroadcastTest` S_167_1, alone twice: 3,868 and 3,755 of 5,000 (before the full run: 3,180). This is
+    the same wall-clock count as above.
+  - Nothing under `NightRun` or `Chatblast` is touched by 392: the diff from `473ff2ca` is the sign-on, menu and login
+    files only. Re-run both on a quiet machine before release.
 
 ## Production
 
@@ -161,12 +196,12 @@ Nothing in Meta or Google Cloud. Say yes to each release and to the two switch s
 
 An independent reviewer read both diffs (given the code, not this summary). On the site it found:
 
-1. **Minor, fixed in `67de9337`.** Signing on over someone else's remembered CEO login kept the CEO's remember cookie.
+1. **Minor, fixed in `530e159f`.** Signing on over someone else's remembered CEO login kept the CEO's remember cookie.
    The browser could fall back to the CEO when the new session ended. That cookie and the since cookie are now dropped
    with the session.
    - The site's own web middleware (`RecordStaffActivity`) still reads a remembered CEO on any page first. This gives
      the CEO the same "remembered visit" login row as on every page today; it is not new here.
-2. **Minor, fixed in `67de9337`.** `sign-on/match` (actor 0) had no rate limit, because actor 0 skips the actor
+2. **Minor, fixed in `530e159f`.** `sign-on/match` (actor 0) had no rate limit, because actor 0 skips the actor
    bucket. It is now 30 per signing company per minute.
 3. **Minor, kept.** When the host names no company (one company active, both on one address, or the bare IP), the
    ticket's company is not checked against the host. It still must be the person's company, and tickets live in each
