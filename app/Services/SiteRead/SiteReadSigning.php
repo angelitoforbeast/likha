@@ -16,6 +16,14 @@ final class SiteReadSigning
     public const CURSOR_CONTEXT = 'cursor-v1';
     public const PATHS = ['replies' => '/api/gateway/site/reads/replies', 'results' => '/api/gateway/site/reads/results', 'nav' => '/api/gateway/site/reads/nav',
         'cpp' => '/api/gateway/site/reads/cpp'];
+    /** Shared contract: a page read's key, the last part of its path (/api/gateway/site/reads/page/{key}). */
+    public const PAGE_KEY = '[a-z0-9][a-z0-9-]{0,63}';
+
+    /** The signed path of a page read, or null for a key that can't be one. */
+    public static function pagePath(string $key): ?string
+    {
+        return preg_match('/^' . self::PAGE_KEY . '$/D', $key) ? '/api/gateway/site/reads/page/' . $key : null;
+    }
 
     /** K: 32 raw bytes. */
     public static function key(string $rootSecret): string

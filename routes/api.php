@@ -43,6 +43,12 @@ Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGu
     // Spec 388: the CPP table of the signing company, view only.
     Route::any('/cpp', 'cpp')->name('site-read.cpp');
 });
+// Shared contract (specs 393/395): one site page's data for the bot's own screens, by key (config/site_page_reads.php),
+// behind the same guard; the signed site_user is required. An unknown key is 404 from the controller, after the guard.
+Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGuard::class)->group(function () {
+    Route::any('/page/{key}', [\App\Http\Controllers\SitePageReadController::class, 'show'])
+        ->where('key', \App\Services\SiteRead\SiteReadSigning::PAGE_KEY)->name('site-read.page');
+});
 
 // Read-only feed ng kusang lipat ng provider ng chatbot, para sa assistant ng owner (header X-CHATBOT-EVENTS-KEY, sariling key).
 Route::get('/chatbot/provider-events', [\App\Http\Controllers\ChatbotProviderEventsController::class, 'index'])->middleware('throttle:30,1,chatbot-provider-events');
