@@ -7160,7 +7160,7 @@ Spec `docs/specs/388-site-read-cpp.md`. Result `docs/specs/388-site-read-cpp.res
 
 ## Slice 389 – Teams in the org chart: levels, one team per Team Leader, pages tied to the team
 
-Spec `docs/specs/389-org-teams-pages.md`. Result `docs/specs/389-org-teams-pages.result.md`. Tests in `tests/Feature/Org389/` (`test_S_389_*`) and `tests/Feature/SiteRead/SiteReadTeamScopeTest.php`. Default levels CEO > Manager > Team Leader > Marketing Staff; "Last run" is the developer run of 2026-12-16 on this branch.
+Spec `docs/specs/389-org-teams-pages.md`. Result `docs/specs/389-org-teams-pages.result.md`. Tests in `tests/Feature/Org389/` (`test_S_389_*`), `tests/Feature/SiteRead/SiteReadTeamScopeTest.php` and `SiteReadCppTeamScopeTest.php`. Default levels CEO > Manager > Team Leader > Marketing Staff; "Last run" is the developer run of 2026-12-16 on this branch.
 
 ### S-389.A Levels and the role map
 
@@ -7190,7 +7190,7 @@ Spec `docs/specs/389-org-teams-pages.md`. Result `docs/specs/389-org-teams-pages
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-389.D.1 | happy | A person not in the chart, a role on no level, a box with no level or no team, the identity switch off: every page, as today | `TeamPagesTest::test_S_389_D_1_…` | 2026-12-16 pass |
-| S-389.D.2 | happy | Replies and Results with `site_user` of team A's staff: only team A's pages (with or without a list; a list of none of theirs: 403 `actor`); the CEO, someone not placed, no `site_user`, switch off: as before; an unknown or deactivated person 403, a malformed id 422. Results read the team's copy, never the whole-site one. CPP not covered (388 not on main) | `SiteReadTeamScopeTest::test_S_389_D_2_…` (2, both sites) | 2026-12-16 pass |
+| S-389.D.2 | happy | Replies, Results and CPP with `site_user` of team A's staff: only team A's pages (with or without a list; a list of none of theirs: 403 `actor`); the CEO, someone not placed, no `site_user`, switch off: as before; an unknown or deactivated person 403, a malformed id 422. Results read the team's copy, never the whole-site one; CPP's rows, Performance by Date and TOTAL cover only the team's pages (default range too); before any team exists everyone reads CPP as today | `SiteReadTeamScopeTest::test_S_389_D_2_…` (2), `SiteReadCppTeamScopeTest::test_S_389_D_2_…` (2), each on both sites | 2026-12-16 pass |
 | S-389.D.3 | happy | `GET chart?org=1` gives levels, the role map, box levels, team pages and the actor's pages; `GET chart` and every 379 write answer exactly as before (chart keys v/version/boxes, box keys id/title/parent_id/user_id); the bot's import keeps an edited role map. 379 contract tests unchanged | `ChartApiOrgTest::test_S_389_D_3_…` (2), `tests/Feature/SiteIdentity` | 2026-12-16 pass |
 
 ### S-389.E The seed and the page

@@ -1,19 +1,24 @@
 # 389 result: teams in the org chart, levels, pages tied to the team
 
-Branch `feat/389-org-teams-pages`, from `c98e832a` (what is live). Not pushed, merged or deployed. No migration, no new
-table, no `.env` change. Plan: `docs/plans/389-org-teams-pages.md`.
+Branch `feat/389-org-teams-pages`, first built on `c98e832a`, then rebased onto `9a844d5a` (main with 388, what is live)
+for the CPP read. Not pushed, merged or deployed. No migration, no new table, no `.env` change. Plan:
+`docs/plans/389-org-teams-pages.md`.
 
-Commits, oldest first:
-- `0584bde4` docs(specs): the spec;
-- `11ac4f09` docs(plans): the plan;
-- `c9111541` feat(org-chart): levels, role map and teams in the chart, who edits what, the page visibility helper;
-- `f1ba0cb8` test(org-chart): stories A, B, C, D.1, D.3;
-- `2f41d9f6` feat(site-read): an optional signed `site_user` narrows Replies and Results to the person's team pages (D.2);
-- `d674e87e` feat(console): `org:seed-one-team` (E.1);
-- `716a9515` feat(org-chart): the /org-chart page (E.2);
-- `460f3755` fix(org-chart): the bot's import onto an empty chart keeps the levels and role map edited before it;
-- `178a79bb` test(owner): the 385 CEO allow list names the two new lines;
-- this result file, slice 389 in `qa/stories.md` and the screenshots.
+Commits after the rebase, oldest first:
+- `748b45ae` docs(specs): the spec;
+- `e938819d` docs(plans): the plan;
+- `5f2b3c94` feat(org-chart): levels, role map and teams in the chart, who edits what, the page visibility helper;
+- `45e69272` test(org-chart): stories A, B, C, D.1, D.3;
+- `49b3265c` feat(site-read): an optional signed `site_user` narrows Replies and Results to the person's team pages (D.2);
+- `617e8da0` feat(console): `org:seed-one-team` (E.1);
+- `77a4f454` feat(org-chart): the /org-chart page (E.2);
+- `665c72f9` fix(org-chart): the bot's import onto an empty chart keeps the levels and role map edited before it;
+- `bc8e5976` test(owner): the 385 CEO allow list names the two new lines;
+- `70dd3616` docs(specs): this result file, slice 389 in `qa/stories.md` and the screenshots;
+- `f65e718f` feat(site-read): the signed `site_user` narrows the CPP read (388) too (D.2);
+- this update of the result file and slice 389.
+
+The rebase had one conflict, `qa/stories.md` (slices 388 and 389 both appended at the end): both kept, no line dropped.
 
 ## Data shape
 
@@ -123,11 +128,13 @@ sibling key `org`.
 
 ### Site read (spec 360/357): `site_user`
 
-Replies and Results accept one more signed parameter, `site_user=<site user id>`. Absent: exactly as before. Present:
+Replies, Results and CPP (spec 388) accept one more signed parameter, `site_user=<site user id>`. Absent: exactly as
+before. Present:
 digits only (else 422 `filters`); an active person of the read's company (else 403 `actor`); their pages by the rule
 narrow the read: the listed pages that are theirs, or all of theirs when no list was sent (more than the 360 list cap:
 422 `filters`); none left: 403 `actor`. A person who sees every page reads as before. It only ever narrows; the cursor
-and the Results copy key are bound to the effective list, as in 360. Nav takes no parameter, so `site_user` there is
+and the Results copy key are bound to the effective list, as in 360; CPP reads the effective list as a 388 page list
+(its rows, Performance by Date and TOTAL cover only those pages). Nav takes no parameter, so `site_user` there is
 422 as before.
 
 ## Who edits (`App\Support\OrgChart\ChartEditor`)
@@ -147,9 +154,8 @@ Owner, CEO, Admin (as 379) and Managers; it 404s for everyone else, as before.
 1. **The bot's actor is not a person (spec contradiction, D.2).** The spec says the read scope uses the helper "for the
    signed actor". The actor of a site read is the bot's own user id (`X-Site-Read-Actor`), not a site user id, so it
    can't say who is reading. I added the signed `site_user` parameter instead. It is inert until the bot sends it (a bot
-   spec), and it is its own commit (`2f41d9f6`) so it can be dropped if another way is chosen. **CPP (spec 388) is not
-   merged on main**, so CPP is not covered: when 388 merges, its `cpp()` needs the same three lines after
-   `self::pages(...)` (`[$refusal, $pages] = self::teamScope($p, $pages); if ($refusal !== null) return …`).
+   spec). **Ruled: accepted** (kept, now `49b3265c`). After 388 went live the branch was rebased onto it and the CPP
+   read got the same narrowing (`f65e718f`).
 2. **No new identity route**: 379's contract test pins the route list; levels and roles go through `PUT chart` modes,
    reads through `?org=1`.
 3. **`org` is a sibling of `chart`**, never inside it (the bot's strict parser). `GET chart` without `org=1` is unchanged.
@@ -171,28 +177,37 @@ New, all passing (2026-12-16):
 - `tests/Feature/Org389/LevelsTest.php` (A.1, A.2), `TeamPagesTest.php` (B.1, B.2, B.3, D.1),
   `ManagerEditTest.php` (C.1 x2, C.2, C.3), `ChartApiOrgTest.php` (D.3 x2), `SeedOneTeamTest.php` (E.1 x2),
   `OrgChartPageTeamsTest.php` (E.2 x2): 16 tests, 485 assertions;
-- `tests/Feature/SiteRead/SiteReadTeamScopeTest.php` (D.2 x2, each on both sites): 4 tests.
+- `tests/Feature/SiteRead/SiteReadTeamScopeTest.php` (D.2 Replies and Results, x2, each on both sites): 4 tests;
+- `tests/Feature/SiteRead/SiteReadCppTeamScopeTest.php` (D.2 CPP, x2, each on both sites): a team A actor gets only
+  team A's rows and totals, with and without a list and on the default range; no `site_user`, the CEO, someone not
+  placed: as today; a list of none of theirs 403; unknown, deactivated and malformed ids; switch off; before any team
+  exists everyone reads as today: 4 tests, 238 assertions.
 
-Existing tests unchanged and passing: `tests/Feature/SiteIdentity` (379, 140 tests), `tests/Feature/SiteRead` (360/357,
-172 tests incl. the new 4; `SiteReadLimitsTest::test_357_12` failed once in that run and passed alone: it is timing
-based), `tests/Feature/Owner385` (28 tests; its CEO allow list gained two entries, see Full suite). 388 is not on main, so
-its tests are not in this branch.
+After the rebase onto `9a844d5a`, each folder alone (2026-12-16): `tests/Feature/SiteRead` (360/357/388 and the new 8)
+215 tests OK, 9,532 assertions; `tests/Feature/Org389` 16 OK; `tests/Feature/SiteIdentity` (379) 140 OK;
+`tests/Feature/Owner385` 28 OK (its CEO allow list gained two entries, see Full suite); `tests/Feature/CPP` 146 OK. The
+388 tests are unchanged. (Before the rebase, `SiteReadLimitsTest::test_357_12` failed once in a folder run and passed
+alone: it is timing based.)
 
 ## Full suite
 
-Parallel run (`likha-prun.sh`, 405 units, 10,701 tests) on `716a9515` plus the import fix, 2026-12-16. Five units had a
-failure:
+**Final run, after the rebase onto `9a844d5a` and the CPP commit** (`f65e718f`; `likha-prun.sh`, 405 units, 10,746
+tests, 2026-12-16). Six units had a failure, none caused by 389:
 - `ExampleTest`, `ItemTableFitScriptTest`: known, fail on main too;
 - `AstraReplayCommandTest` (NightRun): known parallel-only;
-- `SequencePoolThroughputTest::test_BP_2_H` ("7.96 steps/s", wants 8.0): timing under parallel load; passed alone
-  (18 tests, 19,254 assertions);
-- `Owner385\CeoComparisonGrepTest` (new, caused by 389): two lines of `OrgChart.php` name "CEO" (the default name of the
-  top level and the default role map). Fixed in `178a79bb` the way that test asks: both lines listed in
-  `tests/Feature/Owner385/ceo-allow-385.php` with their reason (who sees every page is decided by `isCeoOrOwner` first).
-  Owner385 then 28 tests OK. This is the one change to an existing 379/360/357/388/385 test file.
+- `SequencePoolThroughputTest::test_BP_2_H`: timing under parallel load (also in the first run, "7.96 steps/s" against
+  8.0); passes alone (18 tests OK);
+- `Company/368c` `AdPagesUploadTest` (3) and `MetaAds` `AdsDataRefusalTest`, `AdsReportPageVideoColumnsTest`,
+  `AdsUploadLongHeadlineTest` (4): two processes writing the same test upload file
+  (`storage/framework/testing/disks/local/uploads/ads_manager_reports/t.xlsx`: "Permission denied"), the same kind as
+  the known parallel-only `AdsDataHealthAfterUploadTest`. Both folders pass alone: `Company/368c` 121 OK, `MetaAds`
+  372 OK.
 
-No other failure. After the fixes: `tests/Feature/SiteIdentity` 140 OK, `tests/Feature/Org389` 16 OK,
-`tests/Feature/Owner385` 28 OK.
+**First run, before the rebase** (on `716a9515` plus the import fix, 10,701 tests): the same known failures and the
+timing test, plus `Owner385\CeoComparisonGrepTest`, caused by 389: two lines of `OrgChart.php` name "CEO" (the
+default name of the top level and the default role map). Fixed in `bc8e5976` the way that test asks: both lines listed
+in `tests/Feature/Owner385/ceo-allow-385.php` with their reason (who sees every page is decided by `isCeoOrOwner`
+first). This is the one change to an existing 379/360/357/388/385 test file.
 
 ## Screenshots (made-up data)
 
@@ -221,10 +236,10 @@ the answer was a stand-in with the app's `pages_held` shape, as no database serv
 
 ## Spec review notes
 
-- Every story has a test named after it; D.2 covers Replies and Results, not CPP (388 not on main; see decision 1).
+- Every story has a test named after it; D.2 covers Replies, Results and CPP.
 - The site's own pages are not filtered (out of scope). Nothing changes for people not placed.
-- Deviations: the `site_user` parameter instead of the signed actor; Admin's narrower rights; the lenient cases in
-  decision 8. Each needs the owner's ruling.
+- Deviations: the `site_user` parameter instead of the signed actor (ruled: accepted); Admin's narrower rights; the
+  lenient cases in decision 8.
 
 ## Correctness review notes
 
@@ -236,7 +251,7 @@ the answer was a stand-in with the app's `pages_held` shape, as no database serv
 - Every new query is bounded: page lists come from `AdPages::pageList` (company scoped), people by id list, the seed's
   people `limit 2000`; no query selects by id >= 1e9.
 - The 379 `chart` shape is pinned by `ChartApiOrgTest` (keys of the chart and of each box, the stored keys).
-- Found in review and fixed (`460f3755`): the bot's import (only allowed onto an empty chart) built a fresh chart and
+- Found in review and fixed (`665c72f9`): the bot's import (only allowed onto an empty chart) built a fresh chart and
   dropped levels and a role map edited while the chart was empty; it now keeps them (tested in `ChartApiOrgTest`).
 - Risk left: the site's own pages don't use the rule yet, so a person in a team still sees every page on the site;
   only the bot's reads (once it sends `site_user`) are narrowed. That is the spec's scope, but it should be said to
