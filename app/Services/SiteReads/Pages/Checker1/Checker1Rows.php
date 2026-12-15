@@ -2,14 +2,12 @@
 
 namespace App\Services\SiteReads\Pages\Checker1;
 
-use App\Models\MacroOutput;
 use App\Models\User;
 use App\Services\OrderEncode\OrderPages;
 use App\Services\SiteReads\Pages\PageRefused;
 use App\Services\SiteReads\Pages\SiteUser;
 use App\Support\Company;
 use Closure;
-use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -26,7 +24,8 @@ final class Checker1Rows
     public const NOT_FOUND = 'This row is not on your Checker 1.';
     public const BUSY = 'Someone is saving this row — try again.';
     public const LOCK_SECONDS = 30;
-    public const WAIT_SECONDS = 5;
+    /** How long a write waits for all its row locks together (the bot gives up on the call after 10 s). */
+    public const WAIT_SECONDS = 4;
 
     /**
      * The rows $ids of $user's company and team, by id (id, PAGE, the raw updated_at). Refuses `not_found` unless every
@@ -72,12 +71,12 @@ final class Checker1Rows
         sort($ids);
         $held = [];
         try {
+            $deadline = microtime(true) + self::WAIT_SECONDS;
             foreach ($ids as $id) {
                 $lock = Cache::lock('site-write:checker1-row:' . Company::current() . ':' . $id, self::LOCK_SECONDS);
-                try {
-                    $lock->block(self::WAIT_SECONDS);
-                } catch (LockTimeoutException) {
-                    throw new PageRefused('in_progress', self::BUSY);
+                while (!$lock->get()) {
+                    if (microtime(true) >= $deadline) throw new PageRefused('in_progress', self::BUSY);
+                    usleep(100000);
                 }
                 $held[] = $lock;
             }
@@ -92,7 +91,7 @@ final class Checker1Rows
     public static function tokens(array $ids): array
     {
         $out = [];
-        foreach (MacroOutput::query()->toBase()->whereIn('id', $ids)->get(['id', 'updated_at']) as $r) {
+        foreach (OrderPages::scope(DB::table('macro_output')->whereIn('id', $ids), 'PAGE')->get(['id', 'updated_at']) as $r) {
             $out[(string) $r->id] = $r->updated_at === null ? null : (string) $r->updated_at;
         }
 

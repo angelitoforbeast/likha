@@ -124,9 +124,10 @@ final class Checker1Edits
     /**
      * The bulk save: [id => [field => value]] written as given, one staff event per changed order, the recount. Every id
      * must be a row of the user's company (with two or more companies; else 404), and no row may move to another
-     * company's page. $stamp (spec 394, the gateway only): updated_at is set too, so the next write's row check sees it.
+     * company's page. The query builder's update sets updated_at too (MacroOutput keeps timestamps), which the gateway's
+     * row check (spec 394) relies on.
      */
-    public static function bulkUpdate(array $records, bool $stamp = false): void
+    public static function bulkUpdate(array $records): void
     {
         $countsChanged = false;
         $dates = [];
@@ -145,7 +146,7 @@ final class Checker1Edits
             $touchesCounts = is_array($fields) && array_intersect(array_keys($fields), self::ORDER_COUNT_FIELDS);
             if ($touchesCounts) $dates[] = MacroOutput::where('id', $id)->value('ts_date');
             $kind = self::bulkChangeKind($id, $fields);
-            MacroOutput::where('id', $id)->update($stamp && is_array($fields) ? $fields + ['updated_at' => now()] : $fields);
+            MacroOutput::where('id', $id)->update($fields);
             if ($kind !== null) $changed[$kind][] = $id;
             if ($touchesCounts) {
                 $countsChanged = true;

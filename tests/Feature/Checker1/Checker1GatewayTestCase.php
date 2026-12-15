@@ -15,7 +15,7 @@ use Illuminate\Testing\TestResponse;
  */
 abstract class Checker1GatewayTestCase extends Checker1TestCase
 {
-    protected const WRITE_KEY = 'test-write-key-394';
+    protected const WRITE_KEY = 'test-write-key-394-0123456789abcdef';
     protected const READ_SECRET = 'test-root-secret';
     protected const HOST = 'https://likhaaitech.com';
 

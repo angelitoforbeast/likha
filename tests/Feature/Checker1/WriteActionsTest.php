@@ -155,4 +155,34 @@ class WriteActionsTest extends Checker1GatewayTestCase
         $this->assertSame('2026-12-11 09:00:00', $this->token($id));
         $this->assertWriteError($this->write('checker1-update-field', ['id' => $id, 'field' => 'CITY', 'value' => 'Y', 'updated_at' => null], $user), 409, 'conflict');
     }
+
+    public function test_S_394_2_validate_hands_back_the_new_row_tokens_so_the_next_edit_is_not_stale(): void
+    {
+        $user = $this->userOf('likha');
+        $id = $this->order(self::L, ['updated_at' => '2026-12-10 08:00:00']);
+
+        $r = $this->write('checker1-validate', ['ids' => [$id]], $user);
+
+        $r->assertOk();
+        $this->assertSame([(string) $id => $this->token($id)], $r->json('data.updated_at'));
+        $this->assertNotSame('2026-12-10 08:00:00', $this->token($id), 'validate_2 moved updated_at');
+        $this->write('checker1-update-field', ['id' => $id, 'field' => 'CITY', 'value' => 'X', 'updated_at' => $r->json('data.updated_at.' . $id)], $user)->assertOk();
+    }
+
+    public function test_S_394_2_a_busy_row_writes_nothing_and_the_same_key_may_be_sent_again(): void
+    {
+        $user = $this->userOf('likha');
+        $id = $this->order(self::L, ['updated_at' => '2026-12-10 08:00:00']);
+        $edit = ['id' => $id, 'field' => 'CITY', 'value' => 'TALISAY', 'updated_at' => '2026-12-10 08:00:00'];
+        $lock = \Illuminate\Support\Facades\Cache::lock('site-write:checker1-row:likha:' . $id, 30);
+        $this->assertTrue($lock->get());
+
+        $busy = $this->write('checker1-update-field', $edit, $user, ['idem' => 'busy-key-000000000001']);
+        $this->assertWriteError($busy, 409, 'in_progress');
+        $this->assertSame('CEBU CITY', $this->row($id)->CITY);
+
+        $lock->release();
+        $this->write('checker1-update-field', $edit, $user, ['idem' => 'busy-key-000000000001'])->assertOk()->assertHeaderMissing('Idempotent-Replayed');
+        $this->assertSame('TALISAY', $this->row($id)->CITY);
+    }
 }

@@ -22,7 +22,8 @@ use Throwable;
  * `in_progress`), the site menu for the person's role (403 `actor`), their team (none 403 `actor`), the action's rules
  * (422 `invalid` with the field messages), then write() as that person in their company.
  *
- * An answer of the action (2xx, 4xx) is kept for the key; a failure (5xx) is not, so the same key may be tried again.
+ * An answer of the action (2xx, 4xx) is kept for the key; a failure (5xx) and a row that was busy (409 `in_progress`,
+ * nothing written) are not, so the same key may be tried again.
  */
 class SiteWriteController extends Controller
 {
@@ -60,7 +61,7 @@ class SiteWriteController extends Controller
         }
 
         try {
-            if ($response->getStatusCode() >= 500) {
+            if ($response->getStatusCode() >= 500 || self::busy($response)) {
                 Cache::forget($key);
             } else {
                 Cache::put($key, ['state' => 'done', 'fp' => $fingerprint, 'status' => $response->getStatusCode(), 'body' => (string) $response->getContent()],
@@ -71,6 +72,12 @@ class SiteWriteController extends Controller
         }
 
         return $response;
+    }
+
+    /** A row lock that was not free: nothing was written, so the same change may be sent again with its key. */
+    private static function busy(Response $response): bool
+    {
+        return $response->getStatusCode() === 409 && (json_decode((string) $response->getContent(), true)['error'] ?? null) === 'in_progress';
     }
 
     /** The registered action, or null. */

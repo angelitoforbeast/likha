@@ -21,9 +21,12 @@ final class SiteWriteSigning
     public const IDEMPOTENCY_KEY = '/^[A-Za-z0-9_-]{16,64}$/D';
 
     /** K: 32 raw bytes; null when no write key is set (writes are off). */
+    public const MIN_KEY = 32;
+
     public static function key(#[\SensitiveParameter] mixed $writeKey): ?string
     {
-        return is_string($writeKey) && $writeKey !== '' ? hash_hmac('sha256', self::CONTEXT, $writeKey, true) : null;
+        // At least MIN_KEY characters (the bot refuses a shorter one too): a short key is no key.
+        return is_string($writeKey) && strlen($writeKey) >= self::MIN_KEY ? hash_hmac('sha256', self::CONTEXT, $writeKey, true) : null;
     }
 
     public static function text(string $path, string $timestamp, string $nonce, string $actor, string $idempotencyKey, string $body): string

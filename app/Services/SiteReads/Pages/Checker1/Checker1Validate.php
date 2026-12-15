@@ -38,6 +38,9 @@ final class Checker1Validate implements PageWrite
         $ids = array_values(array_map('intval', $input['ids']));
         Checker1Rows::mine($ids, $siteUser);
 
-        return ['results' => Checker1Edits::validate($ids)];
+        $results = Checker1Edits::validate($ids);
+
+        // Validate writes validate_2, which moves the rows' updated_at: the screen's next edit needs the new values.
+        return ['results' => $results, 'updated_at' => Checker1Rows::tokens($ids)];
     }
 }

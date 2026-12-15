@@ -6,13 +6,14 @@ use App\Models\User;
 use App\Services\Checker1\Checker1Edits;
 use App\Services\SiteReads\Pages\PageRefused;
 use App\Services\SiteReads\Pages\PageWrite;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Spec 394 action `checker1-bulk-update`: the bulk save (MacroOutputController::bulkUpdate) for up to MAX rows: each
  * {id, updated_at, fields}, fields only the grid's columns the person's role sees, STATUS one of the page's choices, an
  * empty value written as NULL (as the web form's empty field). Every row must be theirs and unchanged since their read,
  * else nothing is written. Then Checker1Edits::bulkUpdate, the web page's own save (values, staff events, recount, no
- * log line, as the web save), which here also stamps updated_at so the next write's check sees the change.
+ * log line, as the web save); its update moves updated_at, so the next write's check sees the change.
  */
 final class Checker1BulkUpdate implements PageWrite
 {
@@ -62,7 +63,8 @@ final class Checker1BulkUpdate implements PageWrite
 
         return Checker1Rows::locked($ids, function () use ($ids, $map, $sent, $siteUser) {
             Checker1Rows::unchanged(Checker1Rows::mine($ids, $siteUser), $sent);
-            Checker1Edits::bulkUpdate($map, true);
+            // One transaction: a failure part way writes none of the rows (the web save has none; its rows are its own form's).
+            DB::transaction(fn () => Checker1Edits::bulkUpdate($map));
 
             return ['ids' => $ids, 'updated_at' => Checker1Rows::tokens($ids)];
         });
