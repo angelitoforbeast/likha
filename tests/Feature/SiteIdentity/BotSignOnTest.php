@@ -325,6 +325,19 @@ class BotSignOnTest extends SiteIdentityTestCase
         $r->assertRedirect('https://likhaaitech.com');
     }
 
+    public function test_S_392_2_a_page_asked_for_before_does_not_steer_the_bot_sign_on_and_is_dropped(): void
+    {
+        $mkt = $this->person('likha', 'Marketing');
+        $this->allowIp('likha', self::PERSON_IP);
+        $ticket = $this->ticketFor($mkt);
+        $this->withSession(['url.intended' => 'https://likhaaitech.com/finance']);
+
+        $this->browser('ticket=' . $ticket . '&to=/ads_manager/cpp')->assertRedirect('https://likhaaitech.com/ads_manager/cpp');
+
+        $this->assertAuthenticatedAs($mkt);
+        $this->assertNull(session('url.intended'));
+    }
+
     public function test_S_392_2_the_switch_off_is_404_and_signs_no_one_in(): void
     {
         $mkt = $this->person('likha', 'Marketing');
