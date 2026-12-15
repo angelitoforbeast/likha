@@ -41,7 +41,8 @@ class OrgChartPageController extends Controller
             'unreadable' => $chart === null,
             'chart' => $chart === null ? null : OrgChartStore::view($chart, $version),
             'org' => $chart === null ? null : OrgChartStore::orgView($chart, $co),
-            'me' => $chart === null ? null : ['top' => $editor->isTop(), 'boxes' => $editor->managesBoxes(), 'box' => $editor->managerBox($chart)],
+            'me' => $chart === null ? null : ['top' => $editor->isTop(), 'boxes' => $editor->managesBoxes(), 'box' => $editor->managerBox($chart),
+                'level' => $chart->roleLevel($editor->role)],
             'people' => $this->people($co),
         ]);
     }
