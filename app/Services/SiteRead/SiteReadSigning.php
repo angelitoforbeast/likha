@@ -14,7 +14,8 @@ final class SiteReadSigning
     public const VERSION = '1';
     public const CONTEXT = 'forbeast-site-read-v1';
     public const CURSOR_CONTEXT = 'cursor-v1';
-    public const PATHS = ['replies' => '/api/gateway/site/reads/replies', 'results' => '/api/gateway/site/reads/results', 'nav' => '/api/gateway/site/reads/nav'];
+    public const PATHS = ['replies' => '/api/gateway/site/reads/replies', 'results' => '/api/gateway/site/reads/results', 'nav' => '/api/gateway/site/reads/nav',
+        'cpp' => '/api/gateway/site/reads/cpp'];
 
     /** K: 32 raw bytes. */
     public static function key(string $rootSecret): string

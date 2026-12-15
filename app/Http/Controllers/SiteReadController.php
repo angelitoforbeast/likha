@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Http\Middleware\SiteReadGuard;
+use App\Services\SiteRead\CppRead;
+use App\Services\SiteRead\CppReadRefused;
 use App\Services\SiteRead\NavRead;
 use App\Services\SiteRead\PageList;
 use App\Services\SiteRead\ReplyCursor;
@@ -18,7 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 /**
- * Spec 357: the three signed reads (GET /api/gateway/site/reads/{replies,results,nav}). SiteReadGuard has already
+ * Spec 357: the signed reads (GET /api/gateway/site/reads/{replies,results,nav}; spec 388 adds cpp). SiteReadGuard has already
  * checked the method, limits, on switch, body, headers, signature, nonce and actor. Here: the parameters (only from the
  * canonical query, never Laravel's parsed one), then the read. Invalid input answers 422 before anything is read.
  */
@@ -93,6 +95,50 @@ class SiteReadController extends Controller
         }
 
         return SiteReadResponse::ok($ctx['site'], $data, $status);
+    }
+
+    /**
+     * Spec 388: the CPP table (/ads_manager/cpp) of this company, view only. `from` and `to` both or neither (default:
+     * the page's last 7 days, today included), 1 to 31 days ending today or earlier; `item`, the page's item filter (an
+     * exact item name, 1 to 200 characters, no control characters or surrounding spaces); `pages` as Replies (spec 360).
+     * Anything else is 422 before anything is read.
+     */
+    public function cpp(Request $request, CppRead $cpp): Response
+    {
+        $ctx = $request->attributes->get('site_read');
+        $p = $ctx['params'];
+        if (array_diff(array_keys($p), ['from', 'to', 'pages', 'item']) !== [] || isset($p['from']) !== isset($p['to'])) return SiteReadResponse::error('filters');
+        if (isset($p['from'])) {
+            if (!self::pastDate($p['from']) || !self::pastDate($p['to']) || $p['from'] > $p['to']) return SiteReadResponse::error('filters');
+            $days = (int) round(Carbon::parse($p['from'])->diffInDays(Carbon::parse($p['to']))) + 1;
+            if ($days < 1 || $days > CppRead::MAX_DAYS) return SiteReadResponse::error('filters');
+            [$from, $to] = [$p['from'], $p['to']];
+        } else {
+            // The page's own default: the 7 days ending today.
+            $to = now('Asia/Manila')->toDateString();
+            $from = now('Asia/Manila')->subDays(6)->toDateString();
+        }
+        $item = null;
+        if (array_key_exists('item', $p)) {
+            $item = $p['item'];
+            if (!is_string($item) || $item === '' || mb_strlen($item) > 200 || preg_match('/\p{Cc}/u', $item) || preg_match('/^\s|\s$/u', $item)) {
+                return SiteReadResponse::error('filters');
+            }
+        }
+        [$ok, $pages] = self::pages($ctx, $p);
+        if (!$ok) return SiteReadResponse::error('filters');
+
+        try {
+            $data = $cpp->read($from, $to, $pages, $item);
+        } catch (CppReadRefused $e) {
+            return SiteReadResponse::error($e->reason);
+        } catch (Throwable $e) {
+            SiteReadGuard::logException('site read failed', $e, 'cpp');
+
+            return SiteReadResponse::error('unavailable');
+        }
+
+        return SiteReadResponse::ok($ctx['site'], ['from' => $from, 'to' => $to, 'item' => $item] + $data);
     }
 
     public function nav(Request $request, NavRead $nav): Response
