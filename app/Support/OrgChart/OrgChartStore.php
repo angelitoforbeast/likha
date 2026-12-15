@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\DB;
  *
  * A person may sit in a box only while they are an active person of the company (People::find, so never another
  * company's). A box whose person was deactivated shows "vacant (left)" and takes a new person.
+ *
+ * Spec 389: the levels, the role map, box levels and teams live in the same row (the chart's `org` part), so the same
+ * lock and the same 409 cover them. Every change takes a ChartEditor whose checks run inside the lock.
  */
 final class OrgChartStore
 {
@@ -57,67 +60,218 @@ final class OrgChartStore
         return self::view($chart, $version);
     }
 
-    // ---- the changes (each one write) ----
+    /**
+     * Spec 389: the org part as the answers give it: the levels, the role map (every role but the Owner, null = no
+     * level), each box's level and team by box id, and the company's pages with their Facebook page ids and the team box
+     * that holds each. `actor_pages` (only when asked): the page names the actor sees, null for every page.
+     */
+    public static function orgView(OrgChart $chart, string $co, bool $withActor = false, ?array $actorPages = null): array
+    {
+        $org = $chart->org();
+        $roles = [];
+        foreach (OrgChart::mappableRoles() as $role) $roles[$role] = $org['roles'][$role] ?? null;
+        $boxes = [];
+        foreach ($chart->boxes() as $b) {
+            $m = $chart->meta($b['id']);
+            if ($m['level'] !== null || $m['team'] !== null) $boxes[$b['id']] = $m;
+        }
+        $pages = TeamPages::companyPages($co);
+        $ids = TeamPages::companyPageIds($co);
+        $holders = $chart->holders($pages);
+        $list = [];
+        foreach ($pages as $key => $name) {
+            $list[] = ['name' => $name, 'page_ids' => $ids[(string) $key] ?? [], 'team_box_id' => $holders[(string) $key] ?? null];
+        }
+        $out = ['edited' => $chart->hasOrg(), 'levels' => $org['levels'], 'team_level' => $org['team_level'], 'roles' => $roles,
+            'boxes' => (object) $boxes, 'pages' => $list];
+        if ($withActor) $out['actor_pages'] = $actorPages;
 
-    public static function add(string $co, array $body): array
+        return $out;
+    }
+
+    // ---- the changes (each one write). Each returns [the chart, its version]; the editor's checks run in the lock ----
+
+    /** @return array{0: OrgChart, 1: int} */
+    public static function add(string $co, array $body, ChartEditor $editor): array
     {
         $parent = self::parentId($body['parent_id'] ?? null);
 
-        return self::write($co, $body, fn (OrgChart $c) => $c->addBox($body['title'] ?? null, $parent, $body['add_key'] ?? null));
+        return self::change($co, $body, function (OrgChart $c) use ($body, $parent, $editor) {
+            $editor->parent($c, $parent);
+
+            return $c->addBox($body['title'] ?? null, $parent, $body['add_key'] ?? null);
+        });
     }
 
-    /** PATCH a box: exactly one of title (rename), parent_id (move under), user_id (fill; null empties it). */
-    public static function patch(string $co, string $box, array $body): array
+    /** The keys of a PATCH of a box; exactly one per call. */
+    public const PATCH_KEYS = ['title', 'parent_id', 'user_id', 'level', 'team'];
+
+    /**
+     * PATCH a box: exactly one of title (rename), parent_id (move under), user_id (fill; null empties it), and since
+     * spec 389 level (the box's level; null: none) or team ({name, pages: "all" | [page names]}; null removes it, with
+     * `confirm_move: true` to take pages from another team).
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
+    public static function patch(string $co, string $box, array $body, ChartEditor $editor): array
     {
         $box = self::boxId($box);
-        $given = array_values(array_filter(['title', 'parent_id', 'user_id'], fn ($k) => array_key_exists($k, $body)));
-        if (count($given) !== 1) throw IdentityError::invalid('Send exactly one of title, parent_id or user_id.');
+        $given = array_values(array_filter(self::PATCH_KEYS, fn ($k) => array_key_exists($k, $body)));
+        if (count($given) !== 1) throw IdentityError::invalid('Send exactly one of title, parent_id, user_id, level or team.');
 
         return match ($given[0]) {
-            'title' => self::write($co, $body, fn (OrgChart $c) => $c->rename($box, $body['title'])),
-            'parent_id' => self::write($co, $body, fn (OrgChart $c) => $c->reparent($box, self::parentId($body['parent_id']))),
+            'title' => self::change($co, $body, function (OrgChart $c) use ($box, $body, $editor) {
+                $editor->box($c, $box);
+
+                return $c->rename($box, $body['title']);
+            }),
+            'parent_id' => self::reparent($co, $box, $body, $editor),
             'user_id' => $body['user_id'] === null
-                ? self::write($co, $body, fn (OrgChart $c) => $c->takeOut($box))
-                : self::write($co, $body, function (OrgChart $c) use ($co, $box, $body) {
+                ? self::change($co, $body, function (OrgChart $c) use ($box, $editor) {
+                    $editor->box($c, $box);
+
+                    return $c->takeOut($box);
+                })
+                : self::change($co, $body, function (OrgChart $c) use ($co, $box, $body, $editor) {
+                    $editor->box($c, $box);
                     [$id, $name] = self::eligible($co, $body['user_id']);
 
                     return self::clearLeft($c, $co, $box)->put($box, $id, $name);
                 }),
+            'level' => self::change($co, $body, function (OrgChart $c) use ($box, $body, $editor) {
+                $editor->organize($c, $box);
+                $editor->level($c, $body['level']);
+
+                return $c->setBoxLevel($box, $body['level']);
+            }),
+            'team' => self::team($co, $box, $body, $editor),
         };
     }
 
-    public static function remove(string $co, string $box, array $body): array
+    /** @return array{0: OrgChart, 1: int} */
+    private static function reparent(string $co, string $box, array $body, ChartEditor $editor): array
+    {
+        $parent = self::parentId($body['parent_id']);
+
+        return self::change($co, $body, function (OrgChart $c) use ($box, $parent, $editor) {
+            $editor->box($c, $box);
+            $editor->parent($c, $parent);
+
+            return $c->reparent($box, $parent);
+        });
+    }
+
+    /**
+     * Spec 389: a box's team. Pages another team holds are refused with 422 `pages_held` (which page, which team) unless
+     * the call says `confirm_move: true`; then they move.
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
+    private static function team(string $co, string $box, array $body, ChartEditor $editor): array
+    {
+        $pages = TeamPages::companyPages($co);
+        $confirm = ($body['confirm_move'] ?? false) === true;
+
+        return self::change($co, $body, function (OrgChart $c) use ($box, $body, $editor, $pages, $confirm) {
+            $editor->organize($c, $box);
+            if ($c->box($box) === null) throw new BoxMissing();
+            $team = OrgChart::team($body['team'], $pages);
+            $holders = $c->holders($pages);
+            $editor->pages($c, $team, $holders, $box);
+            if ($team !== null && $team['pages'] !== OrgChart::ALL_PAGES) {
+                $moves = [];
+                foreach ($team['pages'] as $name) {
+                    $holder = $holders[\App\Support\Company::pageKey($name)] ?? null;
+                    if ($holder !== null && $holder !== $box) $moves[] = ['page' => $name, 'box_id' => $holder, 'team' => $c->meta($holder)['team']['name'] ?? ''];
+                }
+                if ($moves !== [] && !$confirm) throw self::pagesHeld($moves);
+            }
+
+            return $c->setTeam($box, $team, $pages);
+        });
+    }
+
+    /** @param list<array{page: string, box_id: string, team: string}> $moves */
+    private static function pagesHeld(array $moves): IdentityError
+    {
+        $teams = array_values(array_unique(array_column($moves, 'team')));
+        $message = count($moves) === 1
+            ? '"' . $moves[0]['page'] . '" is in the team "' . $moves[0]['team'] . '". Move it to this team?'
+            : count($moves) . ' pages are in other teams (' . implode(', ', array_map(fn ($t) => '"' . $t . '"', $teams)) . '). Move them to this team?';
+
+        return new IdentityError('pages_held', $message, ['held' => $moves]);
+    }
+
+    /** @return array{0: OrgChart, 1: int} */
+    public static function remove(string $co, string $box, array $body, ChartEditor $editor): array
     {
         $box = self::boxId($box);
 
-        return self::write($co, $body, function (OrgChart $c) use ($co, $box) {
+        return self::change($co, $body, function (OrgChart $c) use ($box, $editor) {
             // Unlike the bot's chart (a box already gone is no change), a box not in this company's chart is 404: the
             // version check has already refused a stale double submit.
             if ($c->box($box) === null) throw new BoxMissing();
+            $editor->box($c, $box);
             $occupant = $c->box($box)['user_id'];
 
             return $c->remove($box, $occupant === null ? null : self::nameOf($occupant));
         });
     }
 
-    /** POST moves: a person from their box to another vacant box. */
-    public static function move(string $co, array $body): array
+    /**
+     * POST moves: a person from their box to another vacant box.
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
+    public static function move(string $co, array $body, ChartEditor $editor): array
     {
         $to = self::boxId($body['box_id'] ?? null);
 
-        return self::write($co, $body, function (OrgChart $c) use ($co, $to, $body) {
+        return self::change($co, $body, function (OrgChart $c) use ($co, $to, $body, $editor) {
             [$id] = self::eligible($co, $body['user_id'] ?? null);
+            $from = $c->boxOf($id);
+            if ($from !== null) $editor->box($c, (string) $from['id']);
+            $editor->box($c, $to);
 
             return self::clearLeft($c, $co, $to)->move($id, $to);
         });
     }
 
-    /** PUT chart, mode import: a whole chart into an empty one (the bot's one-time migration). */
+    /**
+     * Spec 389: the levels ({levels: [{id?, name, team?}]}) or the role map ({roles: {role: level id | null}}), Owner
+     * and CEO only.
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
+    public static function levels(string $co, array $body, ChartEditor $editor): array
+    {
+        return self::change($co, $body, function (OrgChart $c) use ($body, $editor) {
+            $editor->levels();
+
+            return $c->setLevels($body['levels'] ?? null);
+        });
+    }
+
+    /** @return array{0: OrgChart, 1: int} */
+    public static function roles(string $co, array $body, ChartEditor $editor): array
+    {
+        return self::change($co, $body, function (OrgChart $c) use ($body, $editor) {
+            $editor->levels();
+
+            return $c->setRoles($body['roles'] ?? null);
+        });
+    }
+
+    /**
+     * PUT chart, mode import: a whole chart into an empty one (the bot's one-time migration).
+     *
+     * @return array{0: OrgChart, 1: int}
+     */
     public static function import(string $co, array $body): array
     {
         if (($body['mode'] ?? null) !== 'import') throw IdentityError::invalid('Send mode "import".');
 
-        return self::write($co, $body, function (OrgChart $c) use ($co, $body) {
+        return self::change($co, $body, function (OrgChart $c) use ($co, $body) {
             if ($c->boxes() !== []) throw new ChartRefused(self::IMPORT_EMPTY);
             $given = is_array($body['chart'] ?? null) ? $body['chart'] : [];
             $new = OrgChart::parse(['v' => $given['v'] ?? null, 'boxes' => $given['boxes'] ?? null])->withoutAdds();
@@ -130,11 +284,13 @@ final class OrgChartStore
     }
 
     /**
-     * One change under the lock. $change gets the current chart and returns the next one.
+     * One change under the lock. $change gets the current chart and returns the next one. Public for the spec 389 seed
+     * command, which makes its whole change in one call.
      *
      * @param  Closure(OrgChart): OrgChart  $change
+     * @return array{0: OrgChart, 1: int} the chart after the change and its version
      */
-    private static function write(string $co, array $body, Closure $change): array
+    public static function change(string $co, array $body, Closure $change): array
     {
         $expected = $body['version'] ?? null;
         if (is_string($expected) && ctype_digit($expected)) $expected = (int) $expected;
@@ -150,14 +306,14 @@ final class OrgChartStore
                 if ($version !== $expected) throw new IdentityError('stale_chart', null, ['chart' => self::view($chart, $version)]);
 
                 $next = $change($chart);
-                if ($next->toArray() === $chart->toArray()) return self::view($chart, $version);
+                if ($next->toArray() === $chart->toArray()) return [$chart, $version];
 
                 $version++;
                 DB::table('app_settings')->updateOrInsert(['key' => self::chartKey($co)],
                     ['value' => OrgChart::encode($next->toArray()), 'updated_at' => now()]);
                 DB::table('app_settings')->where('key', self::versionKey($co))->update(['value' => (string) $version, 'updated_at' => now()]);
 
-                return self::view($next, $version);
+                return [$next, $version];
             });
         } catch (ChartTooLarge $e) {
             throw new IdentityError('chart_too_large', $e->getMessage());

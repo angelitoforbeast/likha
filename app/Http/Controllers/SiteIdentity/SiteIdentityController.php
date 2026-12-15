@@ -10,7 +10,10 @@ use App\Services\SiteIdentity\IdentityResponse;
 use App\Services\SiteIdentity\People;
 use App\Services\SiteIdentity\SignInCheck;
 use App\Support\AccountRoles;
+use App\Support\OrgChart\ChartEditor;
+use App\Support\OrgChart\OrgChart;
 use App\Support\OrgChart\OrgChartStore;
+use App\Support\OrgChart\TeamPages;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -95,48 +98,89 @@ class SiteIdentityController extends Controller
         return $this->run($request, fn (array $body, Actor $actor) => ['user' => People::unlinkGoogle($actor, $id)]);
     }
 
+    /**
+     * GET chart: {chart} exactly as spec 379 (the bot's parser takes exactly v, version and boxes). Spec 389: with
+     * `?org=1` the answer also has `org` (levels, role map, each box's level and team, the company's pages and who holds
+     * each, and `actor_pages`: the page names the actor sees, null for every page).
+     */
     public function chart(Request $request): Response
     {
-        return $this->run($request, fn (array $body, Actor $actor) => ['chart' => OrgChartStore::current($actor->company)], tagged: true);
+        $withOrg = $request->query('org') === '1';
+
+        return $this->run($request, function (array $body, Actor $actor) use ($withOrg) {
+            if (!$withOrg) return ['chart' => OrgChartStore::current($actor->company)];
+            [$chart, $version] = OrgChartStore::read($actor->company);
+            if ($chart === null) throw new IdentityError('chart_unreadable');
+
+            return ['chart' => OrgChartStore::view($chart, $version),
+                'org' => OrgChartStore::orgView($chart, $actor->company, true, TeamPages::visibleTo($actor->id, $actor->company))];
+        }, tagged: true);
     }
 
+    /**
+     * PUT chart, Owner and CEO only: `mode: "import"` (spec 379, answer {chart}); spec 389 adds `mode: "levels"` with
+     * `levels` and `mode: "roles"` with `roles` (answer {chart, org}).
+     */
     public function importChart(Request $request): Response
     {
         return $this->run($request, function (array $body, Actor $actor) {
             if (!AccountRoles::isCeoOrOwner($actor->role)) throw new IdentityError('forbidden');
+            $mode = $body['mode'] ?? null;
+            if ($mode === 'levels' || $mode === 'roles') {
+                $editor = ChartEditor::of($actor->id, $actor->role);
+                [$chart, $version] = $mode === 'levels' ? OrgChartStore::levels($actor->company, $body, $editor) : OrgChartStore::roles($actor->company, $body, $editor);
 
-            return ['chart' => OrgChartStore::import($actor->company, $body)];
+                return self::withOrg($chart, $version, $actor);
+            }
+            [$chart, $version] = OrgChartStore::import($actor->company, $body);
+
+            return ['chart' => OrgChartStore::view($chart, $version)];
         });
     }
 
     public function addBox(Request $request): Response
     {
-        return $this->chartWrite($request, fn (array $body, Actor $actor) => OrgChartStore::add($actor->company, $body));
+        return $this->chartWrite($request, fn (array $body, Actor $actor, ChartEditor $editor) => OrgChartStore::add($actor->company, $body, $editor));
     }
 
     public function patchBox(Request $request, string $box): Response
     {
-        return $this->chartWrite($request, fn (array $body, Actor $actor) => OrgChartStore::patch($actor->company, $box, $body));
+        return $this->chartWrite($request, fn (array $body, Actor $actor, ChartEditor $editor) => OrgChartStore::patch($actor->company, $box, $body, $editor));
     }
 
     public function removeBox(Request $request, string $box): Response
     {
-        return $this->chartWrite($request, fn (array $body, Actor $actor) => OrgChartStore::remove($actor->company, $box, $body));
+        return $this->chartWrite($request, fn (array $body, Actor $actor, ChartEditor $editor) => OrgChartStore::remove($actor->company, $box, $body, $editor));
     }
 
     public function move(Request $request): Response
     {
-        return $this->chartWrite($request, fn (array $body, Actor $actor) => OrgChartStore::move($actor->company, $body));
+        return $this->chartWrite($request, fn (array $body, Actor $actor, ChartEditor $editor) => OrgChartStore::move($actor->company, $body, $editor));
     }
 
-    /** A chart change: CEO or Admin of the company only. */
+    /**
+     * A chart change: Owner, CEO and Admin of the company (spec 379), and since spec 389 a Manager in their part of the
+     * chart (ChartEditor, checked again inside the store's lock). The answer is {chart} as in 379; a change of a box's
+     * level or team also gives {org}.
+     */
     private function chartWrite(Request $request, Closure $write): Response
     {
         return $this->run($request, function (array $body, Actor $actor) use ($write) {
-            if (!AccountRoles::managesChart($actor->role)) throw new IdentityError('forbidden');
+            $editor = ChartEditor::of($actor->id, $actor->role);
+            if (!$editor->managesBoxes()) {
+                [$current] = OrgChartStore::read($actor->company);
+                if ($current === null || !$editor->mayEdit($current)) throw new IdentityError('forbidden');
+            }
+            [$chart, $version] = $write($body, $actor, $editor);
+            if (array_key_exists('level', $body) || array_key_exists('team', $body)) return self::withOrg($chart, $version, $actor);
 
-            return ['chart' => $write($body, $actor)];
+            return ['chart' => OrgChartStore::view($chart, $version)];
         });
+    }
+
+    private static function withOrg(OrgChart $chart, int $version, Actor $actor): array
+    {
+        return ['chart' => OrgChartStore::view($chart, $version), 'org' => OrgChartStore::orgView($chart, $actor->company)];
     }
 
     /**

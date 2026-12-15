@@ -1,0 +1,131 @@
+<?php
+
+namespace App\Support\OrgChart;
+
+use App\Services\SiteIdentity\IdentityError;
+use App\Support\AccountRoles;
+
+/**
+ * Spec 389: who may change what in a company's org chart. Every check is made inside the store's lock against the chart
+ * about to change, so a chart changed in between can't widen anyone's reach. A refusal is 403 `forbidden`.
+ *
+ * - Owner, CEO: everything in their company (boxes, people, box levels, teams and their pages, levels, the role map).
+ * - Admin (spec 379, while the identity switch is on): the boxes and the people in them, as in 379; not levels, roles,
+ *   box levels or teams.
+ * - Manager: a person whose role maps to a manager level (between the top level and the team level) and who sits in a
+ *   box. Only boxes strictly below their own box: add under their box or below it, rename, move within it, fill,
+ *   empty, remove, move people within it; the level of those boxes (only levels below their own), their teams and team
+ *   pages (never "all pages", never a page held by a team outside their part of the chart).
+ * - Anyone else: nothing.
+ * Which company's chart is changed is decided by the caller (the actor's own company), never here.
+ */
+final class ChartEditor
+{
+    private function __construct(
+        public readonly int $userId,
+        public readonly ?string $role,
+        private readonly bool $top,
+        private readonly bool $admin,
+    ) {}
+
+    public static function of(int $userId, ?string $role): self
+    {
+        $canonical = AccountRoles::canonical($role);
+
+        return new self($userId, $canonical ?? $role, AccountRoles::isCeoOrOwner($role), $canonical === AccountRoles::ADMIN && AccountRoles::adminLive());
+    }
+
+    /** Owner or CEO. */
+    public function isTop(): bool
+    {
+        return $this->top;
+    }
+
+    /** The 379 chart managers (Owner, CEO, Admin): every box and person. */
+    public function managesBoxes(): bool
+    {
+        return $this->top || $this->admin;
+    }
+
+    /** The box a Manager edits under, or null (not a Manager of this chart). */
+    public function managerBox(OrgChart $chart): ?string
+    {
+        if ($this->managesBoxes() || !$chart->isManagerLevel($chart->roleLevel($this->role))) return null;
+        $box = $chart->boxOf($this->userId);
+
+        return $box === null ? null : (string) $box['id'];
+    }
+
+    /** May change anything at all in this chart (the page's and the API's first check). */
+    public function mayEdit(OrgChart $chart): bool
+    {
+        return $this->managesBoxes() || $this->managerBox($chart) !== null;
+    }
+
+    /** A 379 change of this box (rename, move, fill, empty, remove, a person moved out of or into it). */
+    public function box(OrgChart $chart, string $box): void
+    {
+        if ($this->managesBoxes() || $chart->box($box) === null) return; // a missing box: the store's 404
+        if (!$this->below($chart, $box)) throw new IdentityError('forbidden');
+    }
+
+    /** A box added or moved under $parent (null: the top of the chart). */
+    public function parent(OrgChart $chart, ?string $parent): void
+    {
+        if ($this->managesBoxes()) return;
+        $mine = $this->managerBox($chart);
+        if ($mine === null || $parent === null) throw new IdentityError('forbidden');
+        if ($chart->box($parent) === null) return; // the chart's own refusal
+        if ($parent !== $mine && !$this->below($chart, $parent)) throw new IdentityError('forbidden');
+    }
+
+    /** The level or the team of this box. */
+    public function organize(OrgChart $chart, string $box): void
+    {
+        if ($this->top) return;
+        if ($this->managerBox($chart) === null) throw new IdentityError('forbidden');
+        if ($chart->box($box) === null) return;
+        if (!$this->below($chart, $box)) throw new IdentityError('forbidden');
+    }
+
+    /** A Manager gives only levels below their own. */
+    public function level(OrgChart $chart, mixed $level): void
+    {
+        if ($this->top || $level === null || !is_string($level)) return;
+        $given = $chart->levelIndex($level);
+        if ($given === null) return; // an unknown level: the chart's own refusal
+        $own = $chart->levelIndex($chart->roleLevel($this->role));
+        if ($own === null || $given <= $own) throw new IdentityError('forbidden');
+    }
+
+    /**
+     * A team's pages: never "all pages", and never a page held by a team outside the Manager's part of the chart.
+     *
+     * @param  array<string, string>  $holders  page key => team box id
+     */
+    public function pages(OrgChart $chart, ?array $team, array $holders, string $box): void
+    {
+        if ($this->top || $team === null) return;
+        if ($team['pages'] === OrgChart::ALL_PAGES) throw new IdentityError('forbidden');
+        $mine = $this->managerBox($chart);
+        foreach ($team['pages'] as $name) {
+            $holder = $holders[\App\Support\Company::pageKey($name)] ?? null;
+            if ($holder === null || $holder === $box || $holder === $mine) continue;
+            if (!$this->below($chart, $holder)) throw new IdentityError('forbidden');
+        }
+    }
+
+    /** Levels and the role map. */
+    public function levels(): void
+    {
+        if (!$this->top) throw new IdentityError('forbidden');
+    }
+
+    /** True when $box is strictly below the Manager's own box. */
+    private function below(OrgChart $chart, string $box): bool
+    {
+        $mine = $this->managerBox($chart);
+
+        return $mine !== null && in_array($mine, $chart->above($box), true);
+    }
+}

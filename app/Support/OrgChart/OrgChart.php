@@ -14,6 +14,19 @@ namespace App\Support\OrgChart;
  * - `adds` keeps the last 200 add keys, so the same add twice makes one box.
  * Not ported: the bot's `leavers` (its Pages re-assign list). Pure: no database; whether a person may sit in a box is
  * the store's check. Every change returns a new chart validated whole; a broken rule is a ChartRefused and nothing changes.
+ *
+ * Spec 389: an optional `org` part beside the boxes (never inside a box: the bot reads a box as exactly four keys):
+ *
+ *     "org": {"levels":[{"id","name"}], "team_level":"<level id>", "roles":{"<role>":"<level id>"},
+ *             "boxes":{"<box id>":{"level":"<level id>"|null, "team":{"name","pages":"all"|[page names]}|null}},
+ *             "held":{"<page key>":"<box id>"}}
+ *
+ * - Levels are ordered, highest first. The first level sees every page; a level between it and the team level is a
+ *   manager level; the team level's boxes hold teams; the team level and those below see their team.
+ * - A team sits only on a box of the team level; teams don't nest; a page (by Company::pageKey) is in one team at most;
+ *   at most one team holds "all" (every company page no other team lists).
+ * - `held`: the team box that last held a page now in no team (for "Managers above where it was last held").
+ * Written only once someone edits levels, roles, a box's level or a team: a chart without it is exactly as in 379.
  */
 final class OrgChart
 {
@@ -42,7 +55,7 @@ final class OrgChart
      * @param  array<string, array{id: string, title: string, parent_id: ?string, user_id: ?int}>  $boxes  by id, in order
      * @param  list<string>  $adds
      */
-    private function __construct(private array $boxes, private array $adds, private ?string $lastAdded = null) {}
+    private function __construct(private array $boxes, private array $adds, private ?string $lastAdded = null, private ?array $org = null) {}
 
     public static function empty(): self
     {
@@ -61,10 +74,13 @@ final class OrgChart
         }
     }
 
-    /** @return array{v: int, boxes: list<array{id: string, title: string, parent_id: ?string, user_id: ?int}>, adds: list<string>} */
+    /** @return array{v: int, boxes: list<array{id: string, title: string, parent_id: ?string, user_id: ?int}>, adds: list<string>} (+ org, spec 389) */
     public function toArray(): array
     {
-        return ['v' => self::VERSION, 'boxes' => array_values($this->boxes), 'adds' => $this->adds];
+        $out = ['v' => self::VERSION, 'boxes' => array_values($this->boxes), 'adds' => $this->adds];
+        if ($this->org !== null) $out['org'] = $this->org;
+
+        return $out;
     }
 
     /** @return list<array{id: string, title: string, parent_id: ?string, user_id: ?int}> */
@@ -115,7 +131,7 @@ final class OrgChart
     {
         if (!is_string($key) || preg_match(self::KEY, $key) !== 1) throw new ChartRefused(self::BAD_KEY);
         $title = self::title($title);
-        if (in_array($key, $this->adds, true)) return new self($this->boxes, $this->adds); // a double submit
+        if (in_array($key, $this->adds, true)) return new self($this->boxes, $this->adds, null, $this->org); // a double submit
         if ($parentId !== null && !isset($this->boxes[$parentId])) throw new ChartRefused(self::NO_PARENT);
         if (count($this->boxes) >= self::MAX_BOXES) throw new ChartRefused(self::FULL);
         do {
@@ -123,7 +139,7 @@ final class OrgChart
         } while (isset($this->boxes[$id]));
         $boxes = $this->boxes + [$id => ['id' => $id, 'title' => $title, 'parent_id' => $parentId, 'user_id' => null]];
 
-        return (new self($boxes, array_slice([...$this->adds, $key], -self::MAX_ADDS), $id))->checked();
+        return (new self($boxes, array_slice([...$this->adds, $key], -self::MAX_ADDS), $id, $this->org))->checked();
     }
 
     public function rename(string $id, mixed $title): self
@@ -131,7 +147,7 @@ final class OrgChart
         $boxes = $this->boxes;
         $boxes[$this->existing($id)]['title'] = self::title($title);
 
-        return (new self($boxes, $this->adds))->checked();
+        return (new self($boxes, $this->adds, null, $this->org))->checked();
     }
 
     /** Moves a box (and everything under it) under another box, or under the company with null. */
@@ -144,7 +160,7 @@ final class OrgChart
         $boxes = $this->boxes;
         $boxes[$id]['parent_id'] = $parentId;
 
-        return (new self($boxes, $this->adds))->checked();
+        return (new self($boxes, $this->adds, null, $this->org))->checked();
     }
 
     /** Puts a person in a vacant box. The same person in the same box again changes nothing. */
@@ -158,7 +174,7 @@ final class OrgChart
         $boxes = $this->boxes;
         $boxes[$id]['user_id'] = $userId;
 
-        return (new self($boxes, $this->adds))->checked();
+        return (new self($boxes, $this->adds, null, $this->org))->checked();
     }
 
     /** Moves a person from their box to a vacant box in one step. */
@@ -173,7 +189,7 @@ final class OrgChart
         $boxes[$from['id']]['user_id'] = null;
         $boxes[$toId]['user_id'] = $userId;
 
-        return (new self($boxes, $this->adds))->checked();
+        return (new self($boxes, $this->adds, null, $this->org))->checked();
     }
 
     /** Takes the person out of the box; the box stays, vacant. */
@@ -184,7 +200,7 @@ final class OrgChart
         $boxes = $this->boxes;
         $boxes[$id]['user_id'] = null;
 
-        return (new self($boxes, $this->adds))->checked();
+        return (new self($boxes, $this->adds, null, $this->org))->checked();
     }
 
     /** Removes a box with no boxes under it and no one in it. A box already gone changes nothing. */
@@ -193,16 +209,29 @@ final class OrgChart
         if (!isset($this->boxes[$id])) return $this;
         if ($this->below($id) !== []) throw new ChartRefused(self::HAS_CHILDREN);
         if ($this->boxes[$id]['user_id'] !== null) throw new ChartRefused('Take ' . ($occupantName ?? 'the person') . ' out of this box first.');
+        $org = $this->org;
+        if ($org !== null) {
+            // Spec 389: a team goes first (its pages would silently lose their team); the box's level goes with it, and
+            // the pages it last held are now last held by the box above it (none at the top).
+            if (($org['boxes'][$id]['team'] ?? null) !== null) throw new ChartRefused(self::TEAM_FIRST);
+            unset($org['boxes'][$id]);
+            $parent = $this->boxes[$id]['parent_id'];
+            foreach ($org['held'] as $key => $box) {
+                if ($box !== $id) continue;
+                if ($parent === null) unset($org['held'][$key]);
+                else $org['held'][$key] = $parent;
+            }
+        }
         $boxes = $this->boxes;
         unset($boxes[$id]);
 
-        return (new self($boxes, $this->adds))->checked();
+        return (new self($boxes, $this->adds, null, $org))->checked();
     }
 
     /** The same boxes with no add keys (an import starts its own list). */
     public function withoutAdds(): self
     {
-        return (new self($this->boxes, []))->checked();
+        return (new self($this->boxes, [], null, $this->org))->checked();
     }
 
     private function existing(string $id): string
@@ -272,7 +301,467 @@ final class OrgChart
         foreach ($adds as $key) {
             if (!is_string($key) || preg_match(self::KEY, $key) !== 1) throw $broken;
         }
+        $org = array_key_exists('org', $raw) && $raw['org'] !== null ? self::parseOrg($raw['org'], $boxes) : null;
 
-        return new self($boxes, $adds);
+        return new self($boxes, $adds, null, $org);
+    }
+
+    // ---- Spec 389: levels, roles, teams ----
+
+    public const DEFAULT_LEVELS = [
+        ['id' => 'ceo', 'name' => 'CEO'],
+        ['id' => 'manager', 'name' => 'Manager'],
+        ['id' => 'team-leader', 'name' => 'Team Leader'],
+        ['id' => 'staff', 'name' => 'Marketing Staff'],
+    ];
+    public const DEFAULT_TEAM_LEVEL = 'team-leader';
+    public const DEFAULT_ROLES = ['CEO' => 'ceo', 'Marketing - OIC' => 'team-leader', 'Marketing' => 'staff'];
+    public const ALL_PAGES = 'all';
+
+    public const MIN_LEVELS = 2;
+    public const MAX_LEVELS = 12;
+    public const MAX_LEVEL_NAME = 40;
+    public const MAX_TEAM_PAGES = 2000;
+    public const LEVEL_ID = '/\A[a-z0-9][a-z0-9-]{0,31}\z/';
+
+    public const LEVELS_COUNT = 'Keep 2 to 12 levels.';
+    public const LEVEL_NAME = 'Write a level name of 1 to 40 characters, with no line breaks or control characters.';
+    public const LEVEL_TWICE = "Two levels can't have the same name.";
+    public const ONE_TEAM_LEVEL = 'Choose one level whose boxes hold the teams.';
+    public const TEAM_LEVEL_TOP = "The team level can't be the top level.";
+    public const NO_LEVEL = 'Choose a level that is still in the list.';
+    public const NO_ROLE = 'Choose roles from the role list. The Owner sits above every level.';
+    public const TEAM_NAME = 'Write a team name of 1 to 80 characters, with no line breaks or control characters.';
+    public const TEAM_NESTED = "A team can't be inside another team.";
+    public const ONE_ALL = 'Only one team can hold all pages.';
+    public const PAGE_TWICE = 'A page can be in one team only.';
+    public const UNKNOWN_PAGE = 'Choose pages of your company.';
+    public const TOO_MANY_PAGES = 'A team can hold at most 2000 pages.';
+    public const TEAM_FIRST = 'Remove the team from this box first.';
+
+    /** The roles a level can be given to: every role but the Owner, which sits above all levels. */
+    public static function mappableRoles(): array
+    {
+        return array_values(array_diff(\App\Support\AccountRoles::CONTRACT_ORDER, [\App\Support\AccountRoles::OWNER]));
+    }
+
+    public static function defaultOrg(): array
+    {
+        return ['levels' => self::DEFAULT_LEVELS, 'team_level' => self::DEFAULT_TEAM_LEVEL, 'roles' => self::DEFAULT_ROLES, 'boxes' => [], 'held' => []];
+    }
+
+    /** True once levels, roles, a box's level or a team were edited (the stored `org` part exists). */
+    public function hasOrg(): bool
+    {
+        return $this->org !== null;
+    }
+
+    /** The org part: the stored one, or the defaults. */
+    public function org(): array
+    {
+        return $this->org ?? self::defaultOrg();
+    }
+
+    /** @return array{level: ?string, team: ?array{name: string, pages: string|list<string>}} */
+    public function meta(string $box): array
+    {
+        $m = $this->org['boxes'][$box] ?? null;
+
+        return ['level' => $m['level'] ?? null, 'team' => $m['team'] ?? null];
+    }
+
+    /** The position of a level (0 = top), null for none or an unknown id. */
+    public function levelIndex(?string $level): ?int
+    {
+        if ($level === null) return null;
+        foreach ($this->org()['levels'] as $i => $l) {
+            if ($l['id'] === $level) return $i;
+        }
+
+        return null;
+    }
+
+    public function teamLevelIndex(): int
+    {
+        return (int) $this->levelIndex($this->org()['team_level']);
+    }
+
+    /** The level id a role maps to (any spelling of the role), or null. */
+    public function roleLevel(?string $role): ?string
+    {
+        $canonical = \App\Support\AccountRoles::canonical($role);
+
+        return $canonical === null ? null : ($this->org()['roles'][$canonical] ?? null);
+    }
+
+    /** A level strictly between the top and the team level. */
+    public function isManagerLevel(?string $level): bool
+    {
+        $i = $this->levelIndex($level);
+
+        return $i !== null && $i > 0 && $i < $this->teamLevelIndex();
+    }
+
+    /** @return list<string> the ids of the boxes above this one, nearest first */
+    public function above(string $id): array
+    {
+        $out = [];
+        for ($at = $this->boxes[$id]['parent_id'] ?? null; $at !== null && isset($this->boxes[$at]) && count($out) <= count($this->boxes); $at = $this->boxes[$at]['parent_id']) {
+            $out[] = (string) $at;
+        }
+
+        return $out;
+    }
+
+    /** @return list<string> ids of the boxes that hold a team, in chart order */
+    public function teamBoxes(): array
+    {
+        $out = [];
+        foreach ($this->boxes as $id => $box) {
+            if (($this->org['boxes'][(string) $id]['team'] ?? null) !== null) $out[] = (string) $id;
+        }
+
+        return $out;
+    }
+
+    /** The team box at or above this box, or null. */
+    public function teamBoxOf(string $id): ?string
+    {
+        foreach ([$id, ...$this->above($id)] as $at) {
+            if (($this->org['boxes'][$at]['team'] ?? null) !== null) return $at;
+        }
+
+        return null;
+    }
+
+    /**
+     * The pages each team holds, by page key: an explicit list as listed (when the page is a company page), an "all"
+     * team every company page no other team lists.
+     *
+     * @param  array<string, string>  $companyPages  page key => name
+     * @return array<string, array<string, string>> team box id => (page key => name)
+     */
+    public function teamPages(array $companyPages): array
+    {
+        $out = [];
+        $listed = [];
+        $all = null;
+        foreach ($this->teamBoxes() as $box) {
+            $pages = $this->org['boxes'][$box]['team']['pages'];
+            if ($pages === self::ALL_PAGES) {
+                $all = $box;
+                $out[$box] = [];
+                continue;
+            }
+            $out[$box] = [];
+            foreach ($pages as $name) {
+                $key = \App\Support\Company::pageKey($name);
+                if (!isset($companyPages[$key])) continue;
+                $out[$box][$key] = $companyPages[$key];
+                $listed[$key] = true;
+            }
+        }
+        if ($all !== null) {
+            foreach ($companyPages as $key => $name) {
+                if (!isset($listed[(string) $key])) $out[$all][(string) $key] = $name;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Who holds each page now: page key => team box id (a listed page, or a page of the "all" team).
+     *
+     * @param  array<string, string>  $companyPages  page key => name
+     * @return array<string, string>
+     */
+    public function holders(array $companyPages): array
+    {
+        $out = [];
+        foreach ($this->teamPages($companyPages) as $box => $pages) {
+            foreach (array_keys($pages) as $key) $out[(string) $key] = $box;
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, string> page key => the box that last held it (pages in no team) */
+    public function held(): array
+    {
+        $out = [];
+        foreach ($this->org['held'] ?? [] as $key => $box) $out[(string) $key] = $box;
+
+        return $out;
+    }
+
+    /** The whole org part replaced: the stored org, validated with the boxes. */
+    private function withOrgPart(array $org): self
+    {
+        return (new self($this->boxes, $this->adds, null, $org))->checked();
+    }
+
+    /**
+     * Levels as given, highest first: [{id?, name, team?}]. A known id keeps its level (rename, reorder); no id adds a
+     * level; a missing id removes it, which is refused while a box or a role uses it. `team: true` on one entry moves the
+     * team level there; none keeps the current one.
+     */
+    public function setLevels(mixed $levels): self
+    {
+        if (!is_array($levels) || !array_is_list($levels) || count($levels) < self::MIN_LEVELS || count($levels) > self::MAX_LEVELS) {
+            throw new ChartRefused(self::LEVELS_COUNT);
+        }
+        $org = $this->org();
+        $known = array_column($org['levels'], 'name', 'id');
+        $new = [];
+        $team = null;
+        foreach ($levels as $l) {
+            if (!is_array($l)) throw new ChartRefused(self::LEVEL_NAME);
+            $id = $l['id'] ?? null;
+            if ($id !== null && (!is_string($id) || !array_key_exists($id, $known))) throw new ChartRefused(self::NO_LEVEL);
+            if ($id === null) {
+                do {
+                    $id = bin2hex(random_bytes(6));
+                } while (array_key_exists($id, $known));
+            }
+            if (isset($new[$id])) throw new ChartRefused(self::LEVEL_TWICE);
+            $new[$id] = ['id' => $id, 'name' => self::levelName($l['name'] ?? null)];
+            if (($l['team'] ?? false) === true) {
+                if ($team !== null) throw new ChartRefused(self::ONE_TEAM_LEVEL);
+                $team = $id;
+            }
+        }
+        foreach (array_diff(array_keys($known), array_keys($new)) as $gone) {
+            $gone = (string) $gone;
+            $boxes = count(array_filter($org['boxes'], fn ($m) => ($m['level'] ?? null) === $gone));
+            if ($boxes > 0) {
+                throw new ChartRefused('"' . $known[$gone] . '" is the level of ' . $boxes . ($boxes === 1 ? ' box' : ' boxes') . '. Give ' . ($boxes === 1 ? 'it' : 'them') . ' another level first.');
+            }
+            $role = array_search($gone, $org['roles'], true);
+            if ($role !== false) throw new ChartRefused('"' . $known[$gone] . '" is the level of the role "' . $role . '". Change the role\'s level first.');
+        }
+        $org['levels'] = array_values($new);
+        $org['team_level'] = $team ?? $org['team_level'];
+        if (!isset($new[$org['team_level']])) throw new ChartRefused(self::ONE_TEAM_LEVEL);
+
+        return $this->withOrgPart($org);
+    }
+
+    /** The whole role map: {role: level id | null}. Roles left out have no level (no team rule). */
+    public function setRoles(mixed $roles): self
+    {
+        if (!is_array($roles) || ($roles !== [] && array_is_list($roles))) throw new ChartRefused(self::NO_ROLE);
+        $org = $this->org();
+        $ids = array_column($org['levels'], 'id');
+        $map = [];
+        foreach ($roles as $role => $level) {
+            $canonical = \App\Support\AccountRoles::canonical((string) $role);
+            if ($canonical === null || !in_array($canonical, self::mappableRoles(), true) || array_key_exists($canonical, $map)) throw new ChartRefused(self::NO_ROLE);
+            if ($level === null) continue;
+            if (!is_string($level) || !in_array($level, $ids, true)) throw new ChartRefused(self::NO_LEVEL);
+            $map[$canonical] = $level;
+        }
+        $org['roles'] = $map;
+
+        return $this->withOrgPart($org);
+    }
+
+    /** A box's level (null: none). A box with a team keeps the team level until the team is removed. */
+    public function setBoxLevel(string $id, mixed $level): self
+    {
+        $this->existing($id);
+        $org = $this->org();
+        if ($level !== null && (!is_string($level) || !in_array($level, array_column($org['levels'], 'id'), true))) throw new ChartRefused(self::NO_LEVEL);
+        $meta = $org['boxes'][$id] ?? ['level' => null, 'team' => null];
+        if ($meta['team'] !== null && $level !== $org['team_level']) throw new ChartRefused(self::TEAM_FIRST);
+        if ($meta['level'] === $level) return $this;
+        $meta['level'] = $level;
+        if ($meta['level'] === null && $meta['team'] === null) unset($org['boxes'][$id]);
+        else $org['boxes'][$id] = $meta;
+
+        return $this->withOrgPart($org);
+    }
+
+    /**
+     * A team checked against the company's pages: {name, pages: "all" | [page names]} with the company's spelling,
+     * sorted, each page once; null for null (no team).
+     *
+     * @param  array<string, string>  $companyPages  page key => name
+     */
+    public static function team(mixed $team, array $companyPages): ?array
+    {
+        if ($team === null) return null;
+        if (!is_array($team) || array_is_list($team)) throw new ChartRefused(self::TEAM_NAME);
+        $name = $team['name'] ?? null;
+        try {
+            $name = self::title($name);
+        } catch (ChartRefused) {
+            throw new ChartRefused(self::TEAM_NAME);
+        }
+        $pages = $team['pages'] ?? [];
+        if ($pages === self::ALL_PAGES) return ['name' => $name, 'pages' => self::ALL_PAGES];
+        if (!is_array($pages) || !array_is_list($pages)) throw new ChartRefused(self::UNKNOWN_PAGE);
+        if (count($pages) > self::MAX_TEAM_PAGES) throw new ChartRefused(self::TOO_MANY_PAGES);
+        $out = [];
+        foreach ($pages as $page) {
+            if (!is_string($page) || mb_strlen($page) > 255 || !mb_check_encoding($page, 'UTF-8')) throw new ChartRefused(self::UNKNOWN_PAGE);
+            $key = \App\Support\Company::pageKey($page);
+            if (!isset($companyPages[$key])) throw new ChartRefused(self::UNKNOWN_PAGE);
+            $out[$key] = $companyPages[$key];
+        }
+        $out = array_values($out);
+        sort($out, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return ['name' => $name, 'pages' => $out];
+    }
+
+    /**
+     * Puts a team (from team()) on a box, or takes it off with null. Pages another team lists move here (the caller has
+     * asked for the confirmation); a page that leaves this team without joining another is "last held" by this box. A box
+     * with no level takes the team level.
+     *
+     * @param  array<string, string>  $companyPages  page key => name
+     */
+    public function setTeam(string $id, ?array $team, array $companyPages): self
+    {
+        $this->existing($id);
+        $org = $this->org();
+        $meta = $org['boxes'][$id] ?? ['level' => null, 'team' => null];
+        if ($team === null && $meta['team'] === null) return $this;
+        $before = $this->teamPages($companyPages)[$id] ?? [];
+        $newKeys = [];
+        if ($team !== null && $team['pages'] !== self::ALL_PAGES) {
+            foreach ($team['pages'] as $name) $newKeys[\App\Support\Company::pageKey($name)] = true;
+            // The moves: other teams no longer list these pages.
+            foreach ($org['boxes'] as $box => $m) {
+                $box = (string) $box;
+                if ($box === $id || ($m['team'] ?? null) === null || $m['team']['pages'] === self::ALL_PAGES) continue;
+                $org['boxes'][$box]['team']['pages'] = array_values(array_filter($m['team']['pages'], fn ($n) => !isset($newKeys[\App\Support\Company::pageKey($n)])));
+            }
+        }
+        if ($team !== null && $team['pages'] === self::ALL_PAGES) {
+            $org['held'] = []; // every page is in a team now
+        } else {
+            foreach (array_keys($before) as $key) {
+                if (!isset($newKeys[(string) $key])) $org['held'][(string) $key] = $id;
+            }
+            foreach (array_keys($newKeys) as $key) unset($org['held'][(string) $key]);
+        }
+        $meta['team'] = $team;
+        if ($team !== null && $meta['level'] === null) $meta['level'] = $org['team_level'];
+        if ($meta['level'] === null && $meta['team'] === null) unset($org['boxes'][$id]);
+        else $org['boxes'][$id] = $meta;
+
+        return $this->withOrgPart($org);
+    }
+
+    private static function levelName(mixed $name): string
+    {
+        if (!is_string($name) || !mb_check_encoding($name, 'UTF-8')) throw new ChartRefused(self::LEVEL_NAME);
+        $name = \Illuminate\Support\Str::trim($name);
+        $length = mb_strlen($name);
+        if ($length < 1 || $length > self::MAX_LEVEL_NAME || preg_match('/[\x{0000}-\x{001F}\x{007F}-\x{009F}]/u', $name) !== 0) {
+            throw new ChartRefused(self::LEVEL_NAME);
+        }
+
+        return $name;
+    }
+
+    /**
+     * Every rule of the org part over the given boxes. Shape problems make the chart unreadable; broken rules give their
+     * sentence (they come from a change, since a stored chart was checked when it was saved).
+     *
+     * @param  array<string, array>  $boxes
+     */
+    private static function parseOrg(mixed $raw, array $boxes): array
+    {
+        $broken = new ChartRefused(self::UNREADABLE);
+        if (!is_array($raw) || array_is_list($raw) && $raw !== []) throw $broken;
+        $levels = $raw['levels'] ?? null;
+        if (!is_array($levels) || !array_is_list($levels)) throw $broken;
+        if (count($levels) < self::MIN_LEVELS || count($levels) > self::MAX_LEVELS) throw new ChartRefused(self::LEVELS_COUNT);
+        $ids = [];
+        $names = [];
+        $outLevels = [];
+        foreach ($levels as $l) {
+            if (!is_array($l) || !is_string($l['id'] ?? null) || preg_match(self::LEVEL_ID, $l['id']) !== 1 || isset($ids[$l['id']])) throw $broken;
+            $name = self::levelName($l['name'] ?? null);
+            $key = mb_strtolower($name);
+            if (isset($names[$key])) throw new ChartRefused(self::LEVEL_TWICE);
+            $ids[$l['id']] = true;
+            $names[$key] = true;
+            $outLevels[] = ['id' => $l['id'], 'name' => $name];
+        }
+        $teamLevel = $raw['team_level'] ?? null;
+        if (!is_string($teamLevel) || !isset($ids[$teamLevel])) throw new ChartRefused(self::ONE_TEAM_LEVEL);
+        if ($outLevels[0]['id'] === $teamLevel) throw new ChartRefused(self::TEAM_LEVEL_TOP);
+
+        $roles = $raw['roles'] ?? [];
+        if (!is_array($roles) || ($roles !== [] && array_is_list($roles))) throw $broken;
+        $outRoles = [];
+        foreach ($roles as $role => $level) {
+            if (!in_array($role, self::mappableRoles(), true) || !is_string($level) || !isset($ids[$level])) throw $broken;
+            $outRoles[$role] = $level;
+        }
+
+        $metas = $raw['boxes'] ?? [];
+        if (!is_array($metas) || ($metas !== [] && array_is_list($metas))) throw $broken;
+        $outBoxes = [];
+        $pageTeam = [];
+        $all = 0;
+        foreach ($metas as $id => $m) {
+            $id = (string) $id;
+            if (!isset($boxes[$id]) || !is_array($m) || !array_key_exists('level', $m) || !array_key_exists('team', $m)) throw $broken;
+            $level = $m['level'];
+            if ($level !== null && (!is_string($level) || !isset($ids[$level]))) throw $broken;
+            $team = $m['team'];
+            if ($team !== null) {
+                if (!is_array($team) || !array_key_exists('name', $team) || !array_key_exists('pages', $team)) throw $broken;
+                try {
+                    $teamName = self::title($team['name']);
+                } catch (ChartRefused) {
+                    throw new ChartRefused(self::TEAM_NAME);
+                }
+                if ($level !== $teamLevel) {
+                    $label = $outLevels[array_search($teamLevel, array_column($outLevels, 'id'), true)]['name'];
+                    throw new ChartRefused('A team can only be on a box of the level "' . $label . '".');
+                }
+                $pages = $team['pages'];
+                if ($pages === self::ALL_PAGES) {
+                    if (++$all > 1) throw new ChartRefused(self::ONE_ALL);
+                } else {
+                    if (!is_array($pages) || !array_is_list($pages) || count($pages) > self::MAX_TEAM_PAGES) throw $broken;
+                    foreach ($pages as $page) {
+                        if (!is_string($page) || $page === '' || mb_strlen($page) > 255) throw $broken;
+                        $key = \App\Support\Company::pageKey($page);
+                        if (isset($pageTeam[$key])) throw new ChartRefused(self::PAGE_TWICE);
+                        $pageTeam[$key] = $id;
+                    }
+                }
+                $team = ['name' => $teamName, 'pages' => $pages];
+            }
+            if ($level === null && $team === null) continue;
+            $outBoxes[$id] = ['level' => $level, 'team' => $team];
+        }
+        // Teams don't nest: no team box has a team box above it.
+        foreach ($outBoxes as $id => $m) {
+            if ($m['team'] === null) continue;
+            $steps = 0;
+            for ($at = $boxes[$id]['parent_id']; $at !== null && ++$steps <= count($boxes); $at = $boxes[$at]['parent_id']) {
+                if (($outBoxes[$at]['team'] ?? null) !== null) throw new ChartRefused(self::TEAM_NESTED);
+            }
+        }
+
+        // Any array: a page key like "0" decodes as a list index.
+        $held = $raw['held'] ?? [];
+        if (!is_array($held)) throw $broken;
+        $outHeld = [];
+        foreach ($held as $key => $box) {
+            if (!is_string($box) || !isset($boxes[$box])) throw $broken;
+            if (isset($pageTeam[(string) $key])) continue; // in a team again
+            $outHeld[(string) $key] = $box;
+        }
+
+        return ['levels' => $outLevels, 'team_level' => $teamLevel, 'roles' => $outRoles, 'boxes' => $outBoxes, 'held' => $outHeld];
     }
 }

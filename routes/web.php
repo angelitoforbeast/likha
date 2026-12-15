@@ -873,7 +873,7 @@ Route::delete('/owner/private/snapshots/{id}', [\App\Http\Controllers\OwnerPriva
 Route::get('/owner/private/daily', [OwnerPrivateController::class, 'daily'])->name('owner.private.daily');
 Route::get('/owner/private/daily/data', [OwnerPrivateController::class, 'dailyData'])->name('owner.private.daily.data');
 
-// Spec 379: the company's org chart (CEO and Admin of the company; 404 for anyone else), the same data the bot edits.
+// Spec 379: the company's org chart (CEO and Admin of the company; spec 389: and a Manager of it; 404 for anyone else), the same data the bot edits.
 Route::middleware(['auth', 'allowed_ip'])->prefix('org-chart')->controller(\App\Http\Controllers\OrgChartPageController::class)
     ->name('org-chart')->group(function () {
         Route::get('/', 'index');
@@ -881,6 +881,9 @@ Route::middleware(['auth', 'allowed_ip'])->prefix('org-chart')->controller(\App\
         Route::patch('/boxes/{box}', 'patch')->name('.boxes.update');
         Route::delete('/boxes/{box}', 'remove')->name('.boxes.destroy');
         Route::post('/moves', 'move')->name('.moves');
+        // Spec 389: the levels and the role map (Owner and CEO).
+        Route::put('/levels', 'levels')->name('.levels');
+        Route::put('/roles', 'roles')->name('.roles');
     });
 
 // Users list (CEO and Admin of the company; spec 379: no password is shown) + password reset

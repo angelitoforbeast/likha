@@ -4,8 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Services\SiteIdentity\IdentityError;
 use App\Services\SiteIdentity\People;
-use App\Support\AccountRoles;
 use App\Support\Company;
+use App\Support\OrgChart\ChartEditor;
+use App\Support\OrgChart\OrgChart;
 use App\Support\OrgChart\OrgChartStore;
 use App\Support\UserCompanies;
 use Closure;
@@ -20,6 +21,10 @@ use Throwable;
  * company's chart (anyone else: 404). Every change goes through OrgChartStore, the same writes as the bot's API, with
  * the version the page loaded: a stale save answers 409 and the page says "Someone else changed the chart. Reload."
  * without clearing what was typed.
+ *
+ * Spec 389: also a Manager (role on a manager level, sitting in a box), who edits only below their own box; levels,
+ * the role map, box levels and teams with their pages (ChartEditor decides who changes what, inside the store's lock).
+ * Every answer carries the chart and its org part.
  */
 class OrgChartPageController extends Controller
 {
@@ -28,52 +33,80 @@ class OrgChartPageController extends Controller
 
     public function index()
     {
-        $co = $this->company();
+        [$co, $editor] = $this->company();
         [$chart, $version] = OrgChartStore::read($co);
 
         return view('org-chart.index', [
             'company' => Company::name($co),
             'unreadable' => $chart === null,
             'chart' => $chart === null ? null : OrgChartStore::view($chart, $version),
+            'org' => $chart === null ? null : OrgChartStore::orgView($chart, $co),
+            'me' => $chart === null ? null : ['top' => $editor->isTop(), 'boxes' => $editor->managesBoxes(), 'box' => $editor->managerBox($chart)],
             'people' => $this->people($co),
         ]);
     }
 
     public function add(Request $request): JsonResponse
     {
-        return $this->write(fn (string $co, array $body) => OrgChartStore::add($co, $body), $request);
+        return $this->write(fn (string $co, array $body, ChartEditor $e) => OrgChartStore::add($co, $body, $e), $request);
     }
 
     public function patch(Request $request, string $box): JsonResponse
     {
-        return $this->write(fn (string $co, array $body) => OrgChartStore::patch($co, $box, $body), $request);
+        return $this->write(fn (string $co, array $body, ChartEditor $e) => OrgChartStore::patch($co, $box, $body, $e), $request);
     }
 
     public function remove(Request $request, string $box): JsonResponse
     {
-        return $this->write(fn (string $co, array $body) => OrgChartStore::remove($co, $box, $body), $request);
+        return $this->write(fn (string $co, array $body, ChartEditor $e) => OrgChartStore::remove($co, $box, $body, $e), $request);
     }
 
     public function move(Request $request): JsonResponse
     {
-        return $this->write(fn (string $co, array $body) => OrgChartStore::move($co, $body), $request);
+        return $this->write(fn (string $co, array $body, ChartEditor $e) => OrgChartStore::move($co, $body, $e), $request);
     }
 
-    /** The signed-in user's company, when they are a CEO or Admin; else 404. */
-    private function company(): string
+    /** Spec 389: the levels (Owner and CEO). */
+    public function levels(Request $request): JsonResponse
+    {
+        return $this->write(fn (string $co, array $body, ChartEditor $e) => OrgChartStore::levels($co, $body, $e), $request);
+    }
+
+    /** Spec 389: the role map (Owner and CEO). */
+    public function roles(Request $request): JsonResponse
+    {
+        return $this->write(fn (string $co, array $body, ChartEditor $e) => OrgChartStore::roles($co, $body, $e), $request);
+    }
+
+    /**
+     * The signed-in user's company and editor, when they may edit its chart (CEO, Owner, Admin, or a Manager of it);
+     * else 404.
+     *
+     * @return array{0: string, 1: ChartEditor}
+     */
+    private function company(): array
     {
         $user = Auth::user();
         if (!\App\Services\SiteIdentity\IdentitySwitch::enabled()) abort(404); // off: the site as before 379
-        if (!AccountRoles::managesChart($user?->employeeProfile?->role) || People::inactive($user?->employeeProfile?->status)) abort(404);
+        if ($user === null || People::inactive($user->employeeProfile?->status)) abort(404);
+        $co = Company::ofUser($user);
+        $editor = ChartEditor::of((int) $user->id, $user->employeeProfile?->role);
+        if (!$editor->managesBoxes()) {
+            [$chart] = OrgChartStore::read($co);
+            if ($chart === null || !$editor->mayEdit($chart)) abort(404);
+        }
 
-        return Company::ofUser($user);
+        return [$co, $editor];
     }
 
     private function write(Closure $change, Request $request): JsonResponse
     {
-        $co = $this->company();
+        [$co, $editor] = $this->company();
         try {
-            return response()->json(['chart' => $change($co, (array) $request->json()->all())]);
+            /** @var OrgChart $chart */
+            [$chart, $version] = $change($co, (array) $request->json()->all(), $editor);
+
+            return response()->json(['chart' => OrgChartStore::view($chart, $version), 'org' => OrgChartStore::orgView($chart, $co)]);
         } catch (IdentityError $e) {
             return $e->render();
         } catch (Throwable $e) {
