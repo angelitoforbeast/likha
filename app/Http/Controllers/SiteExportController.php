@@ -52,7 +52,8 @@ class SiteExportController extends Controller
         };
 
         try {
-            return Company::several() ? Company::runAs((string) $rec['company'], $run) : $run();
+            // As SiteReadGuard: the record's company whenever the server has more than one.
+            return Company::single() ? $run() : Company::runAs((string) $rec['company'], $run);
         } catch (PageReadRefused $e) {
             return self::answer(['error' => $e->reason], 503);
         } catch (Throwable $e) {

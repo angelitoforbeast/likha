@@ -77,6 +77,23 @@ class OwnRosterScreensTest extends SliceCTestCase
         $this->assertSame(['2026-12-03' => 'Item A', '2026-12-02' => 'Item A', '2026-12-01' => 'Item A', '2026-11-30' => 'Item A'], $main()['tele 1'] ?? null);
     }
 
+    /**
+     * Spec 396 (review): a signed page read has no signed-in user; the report is told whose it is, so the main item is
+     * the read person's company's, never the server's default company's (here Incepxion's "Item B").
+     */
+    public function test_396_a_signed_read_takes_the_main_item_of_the_read_person_s_company(): void
+    {
+        $likha = $this->signIn('likha');
+        \Illuminate\Support\Facades\Auth::logout();
+        Company::flush();
+        Cache::flush();
+
+        $report = app(\App\Services\AdsManager\DailyOutputReport::class)->as($likha);
+        $main = (new \ReflectionMethod($report, 'primaryItems'))->invoke($report, '2026-11-20', '2026-12-03', ['tele 1']);
+
+        $this->assertSame(['2026-12-03' => 'Item A', '2026-12-02' => 'Item A', '2026-12-01' => 'Item A', '2026-11-30' => 'Item A'], $main['tele 1'] ?? null);
+    }
+
     public function test_l_ii2_cpp_days_running_is_the_viewer_s_own_streak_read_in_chunks(): void
     {
         $running = fn () => $this->invokePrivate(\App\Http\Controllers\CPPController::class, 'daysRunning', [['TELE 1', 'Page 1'], '2026-12-03']);

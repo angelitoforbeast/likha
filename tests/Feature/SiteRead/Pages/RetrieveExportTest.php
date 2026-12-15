@@ -84,6 +84,22 @@ class RetrieveExportTest extends MarketingPagesTestCase
         $this->assertStringNotContainsString('Lia', $r->getContent());
     }
 
+    public function test_S_396_2_an_export_query_over_its_time_limit_answers_too_slow_and_nothing_else(): void
+    {
+        $url = $this->link()['url'];
+        DB::connection()->beforeExecuting(function (string $sql) {
+            if (str_contains($sql, 'from "pancake_conversations"')) {
+                $pdo = new \PDOException('Query execution was interrupted');
+                $pdo->errorInfo = ['HY000', 3024, 'Query execution was interrupted'];
+                throw new \Illuminate\Database\QueryException('sqlite', $sql, [], $pdo);
+            }
+        });
+
+        $r = $this->download($url);
+        $r->assertStatus(503);
+        $this->assertSame(['error' => 'too_slow'], $r->json());
+    }
+
     public function test_S_396_2_a_role_whose_menu_hides_retrieve_gets_no_link(): void
     {
         $this->assertError($this->pageRead('retrieve_export', '', self::ENCODER), 403, 'actor');

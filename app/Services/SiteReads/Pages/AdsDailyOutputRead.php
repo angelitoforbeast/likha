@@ -38,7 +38,7 @@ final class AdsDailyOutputRead implements PageRead
     public function read(array $params, User $siteUser): array
     {
         $day = isset($params['day']) ? Carbon::createFromFormat('!Y-m-d', $params['day']) : null;
-        $r = $this->report->report($day);
+        $r = $this->report->as($siteUser)->report($day);
 
         $rows = 0;
         $lists = [];

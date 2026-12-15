@@ -53,6 +53,9 @@ final class DailyOutputReport
 
     private const ORDERS_AD_INDEX = 'macro_output_botcake_ad_id_idx';
 
+    /** Spec 396: whose report this is (null: the signed-in user, as the page). */
+    private mixed $viewer = null;
+
     public const KINDS = [
         'new' => 'New',
         'off' => 'Turned off',
@@ -60,6 +63,18 @@ final class DailyOutputReport
         'budget_up' => 'Budget up',
         'budget_down' => 'Budget down',
     ];
+
+    /**
+     * Spec 396: this report for $viewer, for a signed read that has no signed-in user (the main items are then the
+     * viewer's company's roster, as the page shows them to that person).
+     */
+    public function as(mixed $viewer): self
+    {
+        $copy = clone $this;
+        $copy->viewer = $viewer;
+
+        return $copy;
+    }
 
     /**
      * The page's view data for the day $day (null: today).
@@ -443,7 +458,9 @@ final class DailyOutputReport
 
         // Spec 368l (ii): with two or more companies the viewer's own roster (its orders by order id), not the stored
         // table (every order on the page name). One company: the stored table, as before.
-        $roster = \App\Services\OwnerPrivate\OwnRoster::forViewer();
+        $roster = $this->viewer !== null && ! Company::single()
+            ? \App\Services\OwnerPrivate\OwnRoster::of(\App\Support\CompanyView::of($this->viewer))
+            : \App\Services\OwnerPrivate\OwnRoster::forViewer();
         $rows = $roster !== null
             ? $roster->rows($from, $d)->filter(fn ($r) => in_array((string) $r->page_key, $pages, true))->sortByDesc('ts_date')->values()
             : DB::table('daily_page_primary_item')
