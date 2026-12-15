@@ -298,6 +298,7 @@ class ReplyPoolAutoScaleTest extends ChatblastTestCase
         }
         $this->assertNotNull($adopted, 'every share took generation 1');
         $this->assertLessThanOrEqual(10.0, $adopted - $changedAt, 'the pause of the hand-over');
+        if (getenv('SPEC387_PRINT')) fwrite(STDERR, sprintf("C1 every share on generation 1 %.1f s after the change\n", $adopted - $changedAt));
         $this->assertSame([], $shared, 'no page held by two processes at once');
         ksort($held);
         $this->assertSame(array_map(fn ($i) => 'Page ' . $i, range(1017, 1024)), array_keys($held), 'the pages with calls out past DRAIN_SECONDS were held by their old share');
