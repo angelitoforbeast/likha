@@ -142,6 +142,18 @@ final class ReplyPoolScale
         return true;
     }
 
+    /**
+     * Has botcake:send-pool taken no reply since $since (its beat's quiet_at, a second after it at least; its held pages are in
+     * the same beat)? It takes the replies of a dead share's pages, so a share that starts, or moves to a new generation, waits
+     * for it. No live send pool, or one that does not scale (no "auto" in its beat): nothing to wait for.
+     */
+    public static function sendPoolQuiet(float $since): bool
+    {
+        $send = self::beats()['send'];
+
+        return $send === null || empty($send['auto']) || (int) ($send['quiet_at'] ?? 0) > (int) floor($since);
+    }
+
     /** The pages other processes still hold replies of from an older layout (or, botcake:send-pool, of a dead share): never claimed meanwhile. */
     public static function heldElsewhere(int $shard): array
     {

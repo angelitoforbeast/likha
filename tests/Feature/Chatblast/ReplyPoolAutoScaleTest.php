@@ -195,10 +195,17 @@ class ReplyPoolAutoScaleTest extends ChatblastTestCase
         $shards = $this->autoShards(16);
         foreach (self::PAGES as $id) foreach (range(1, 3) as $i) $this->ticket((int) $id * 10 + $i, $id);
 
-        // Right after the start nobody claims (a new share takes the generation SETTLE_SECONDS after its start).
+        // Right after the start nobody claims (a new share takes the generation SETTLE_SECONDS after its start), nor
+        // before botcake:send-pool has said it takes no reply since (it may hold a dead share's pages).
         foreach ($shards as $s) $s->tick();
         $this->assertSame(24, $this->pending());
         $this->rounds($shards, 8);
+        $this->assertSame(24, $this->pending(), 'the send pool has not been quiet yet');
+        foreach ($shards as $s) $this->assertNull($s->generation());
+        $send->tick(); // it sees the shares handing over: no reply, and its beat says so (quiet_at)
+        $this->assertSame([], $this->claimedPages($send->owner));
+        $this->assertSame(now()->getTimestamp(), Cache::get(BotcakeSendPool::BEAT)['quiet_at']);
+        $this->rounds($shards, 2);
 
         $this->assertSame(0, $this->pending(), 'every reply claimed');
         foreach ($shards as $k => $s) {
@@ -374,7 +381,8 @@ class ReplyPoolAutoScaleTest extends ChatblastTestCase
         $this->auto(8, 16);
         $send = $this->sendPool();
         $shards = $this->autoShards(16);
-        $this->rounds($shards, 8);
+        $this->rounds(array_merge($shards, [$send]), 8);
+        foreach ($shards as $sh) $this->assertSame(0, $sh->generation());
         $beatAll = fn (array $except = []) => array_map(fn ($s) => in_array($s->shard, $except, true) ? null : $s->beat(), $shards);
 
         // A standby share (12) and a live one die: only the one below N (3: page 1003) is the send pool's.

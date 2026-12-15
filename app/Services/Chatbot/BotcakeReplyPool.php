@@ -26,8 +26,9 @@ use Illuminate\Support\Facades\Log;
  *  1. it stops claiming at once, and gives back every reply it holds that was not called yet (pending again, never sent);
  *  2. when it holds nothing more, or after DRAIN_SECONDS, it beats "ready" for the new generation; the replies still out
  *     (called, waiting for their answer) stay its own, and their pages are in its beat as "held";
- *  3. it takes the new N only when every other live share runs the new generation or is ready for it, and no sooner than
- *     SETTLE_SECONDS after the change (botcake:send-pool reads the beats once a second and writes its own every 2 s);
+ *  3. it takes the new N only when every other live share runs the new generation or is ready for it, botcake:send-pool has
+ *     said in its beat that it takes no reply since the change (it takes no reply during a hand-over; its beat lists the
+ *     pages of the replies it still holds), and no sooner than SETTLE_SECONDS after the change;
  *  4. it then claims the pages of the new layout, never a page another process lists as held.
  * So a page is claimed by one process at a time: before step 3 no share claims at all, after it every share claims under
  * the same N, and the replies still out from the old layout keep their page off every other share until they are answered.
@@ -39,7 +40,7 @@ class BotcakeReplyPool extends BotcakeSendPool
     public const MAX_POOLS = 32;
     /** Spec 387: how long a share waits for its called replies to be answered before it is ready anyway (they stay held). */
     public const DRAIN_SECONDS = 5;
-    /** Spec 387: a share takes a generation no sooner than this after the change, or after its own start. */
+    /** Spec 387: a share takes a generation no sooner than this after the change, or after its own start (the same wait for botcake:send-pool). */
     public const SETTLE_SECONDS = 3;
 
     /** This process's share (0..pools-1): fixed for the life of the process. */
@@ -276,8 +277,8 @@ class BotcakeReplyPool extends BotcakeSendPool
             foreach ($this->heldIds() as $id) $this->carried[$id] = true;
             $this->beat();
         }
-        $settled = max($this->startedAt, (float) ($this->targetAt ?? 0)) + self::SETTLE_SECONDS;
-        if ($now < $settled || !ReplyPoolScale::othersReady($this->shard, $this->target)) {
+        $since = max($this->startedAt, (float) ($this->targetAt ?? 0));
+        if ($now < $since + self::SETTLE_SECONDS || !ReplyPoolScale::othersReady($this->shard, $this->target) || !ReplyPoolScale::sendPoolQuiet($since)) {
             if (!$this->slowWarned && $now - $this->drainFrom > 10) {
                 $this->slowWarned = true;
                 Log::warning('botcake:reply-pool: share ' . $this->shard . ' still waits for the other shares to take generation ' . $this->target . ' after 10 s');

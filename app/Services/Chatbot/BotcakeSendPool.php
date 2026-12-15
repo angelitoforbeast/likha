@@ -129,6 +129,8 @@ class BotcakeSendPool extends TicketPool
         $started = 0;
         $this->handled = 0;
         $t0 = microtime(true);
+        // Spec 387: botcake:send-pool with the auto scale on says when it takes no reply at all (a hand-over, or stopping).
+        if (!$this->onlyReplies() && ReplyPoolScale::auto()) $this->quiet(!$claim || ReplyPoolScale::handingOver());
         // Spec 383: after each claimed row the in-flight transfers are driven (TicketPool::drive), never an answer handled.
         $take = function (object $row) {
             $this->take($row);
@@ -835,13 +837,29 @@ class BotcakeSendPool extends TicketPool
         $n = max(1, $t['ticks']);
         $this->timing = ['ticks' => 0, 'claim' => 0.0, 'claim_max' => 0.0, 'lanes' => 0.0, 'lanes_max' => 0.0, 'pump' => 0.0, 'pump_max' => 0.0];
 
-        // Spec 387: with the auto scale on, the pages of the bot replies botcake:send-pool holds (a dead share's): no share claims them meanwhile.
-        $held = !$this->onlyReplies() && ReplyPoolScale::auto() ? $this->heldReplyPages() : [];
+        // Spec 387, auto scale on: the pages of the bot replies botcake:send-pool holds (a dead share's; no share claims them
+        // meanwhile), and when it last took no reply at all (quiet_at; a share takes a generation only after it).
+        $auto = !$this->onlyReplies() && ReplyPoolScale::auto();
+        $held = $auto ? $this->heldReplyPages() : [];
 
         return ['excludes_sequence' => 1, 'jobs' => count($this->jobs), 'ticks' => $t['ticks'],
             'ms' => ['claim' => round($t['claim'] / $n, 1), 'claim_max' => round($t['claim_max']), 'lanes' => round($t['lanes'] / $n, 1),
                 'lanes_max' => round($t['lanes_max']), 'pump' => round($t['pump'] / $n, 1), 'pump_max' => round($t['pump_max'])]]
-            + ($held ? ['held' => $held] : []);
+            + ($auto ? ['auto' => 1] : []) + ($held ? ['held' => $held] : []) + ($auto && $this->quietAt !== null ? ['quiet_at' => $this->quietAt] : []);
+    }
+
+    /** Spec 387: when botcake:send-pool last took no reply at all (null: it takes them now). */
+    private ?int $quietAt = null;
+
+    /**
+     * Spec 387: no reply taken in this tick ($quiet). While quiet it beats at most once a second (not only every 2 s), with
+     * the pages it still holds, so a share waiting for it (ReplyPoolScale::sendPoolQuiet) sees it at once.
+     */
+    private function quiet(bool $quiet): void
+    {
+        $was = $this->quietAt;
+        $this->quietAt = $quiet ? now()->getTimestamp() : null;
+        if ($quiet && $this->quietAt !== $was) $this->beat();
     }
 
     /** Patay ang pool, o buhay at iniiwan ang sequence ticket: ligtas ipasa ang sequence step sa chatbot:sequence-pool. */
