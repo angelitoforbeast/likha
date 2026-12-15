@@ -29,7 +29,7 @@ final class GmailLinks
     /** The 391 columns exist (the 379 tests run without the 391 migration: then everything is as in 379). */
     public static function ready(): bool
     {
-        return Schema::hasColumn('users', 'google_email') && Schema::hasColumn('users', 'google_pending_email');
+        return array_diff(['google_email', 'google_pending_email'], Schema::getColumnListing('users')) === [];
     }
 
     /** A Gmail as stored and compared: trimmed, lower case, a valid address of at most 255 characters; else null. */
@@ -76,9 +76,8 @@ final class GmailLinks
     {
         $ids = array_values(array_unique(array_map('intval', $ids)));
         if ($ids === []) return [];
-        $cols = ['id'];
-        if (Schema::hasColumn('users', 'google_subject')) $cols[] = 'google_subject';
-        if (self::ready()) array_push($cols, 'google_email', 'google_pending_email');
+        // One read of the table's columns (the 379 tests run without the 391 migration, some without 379's).
+        $cols = array_values(array_intersect(['id', 'google_subject', 'google_email', 'google_pending_email'], Schema::getColumnListing('users')));
         $out = [];
         foreach (DB::table('users')->whereIn('id', $ids)->get($cols) as $row) $out[(int) $row->id] = self::stateOfRow($row);
 

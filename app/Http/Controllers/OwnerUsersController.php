@@ -92,31 +92,36 @@ class OwnerUsersController extends Controller
         $ownCo = Company::ofUser(Auth::user());
         $gmail = GmailLinks::statesOf($rows->pluck('id')->all());
         $org = OrgPlaces::of($ownCo, $rows->pluck('id')->all());
+        $givable = self::givable($viewerRole);
         foreach ($rows as $row) {
             $id = (int) $row->id;
             $row->gmail = $gmail[$id] ?? ['state' => GmailLinks::NONE, 'address' => null];
             $row->company = Company::ofUser($id);
             $row->org = $org['places'][$id] ?? null;
             $row->can_edit = $row->company === $ownCo && AccountRoles::mayActOn($viewerRole, $row->role) === null;
-            $row->roles = $row->can_edit ? self::rolesFor($viewerRole, $row->role) : [];
+            $row->roles = $row->can_edit ? self::rolesFor($givable, $row->role) : [];
         }
 
         return view('owner.users', [
             'users' => $rows,
             'showCompany' => false,
             'orgChartOn' => $org['on'],
-            'gmailReady' => GmailLinks::ready(),
             'showIntegrations' => AccountRoles::isCeoOrOwner($viewerRole),
         ]);
     }
 
-    /** Spec 391: the roles offered when editing a person: the ones the viewer may give, and the person's own. */
-    private static function rolesFor(?string $viewerRole, ?string $current): array
+    /** Spec 391: the roles the viewer may give in an edit (as People::update checks them), read once for the page. */
+    private static function givable(?string $viewerRole): array
     {
-        $out = [];
-        foreach (AccountRoles::ALL as $role) {
-            if (AccountRoles::giveRefusal($viewerRole, $role) === null && AccountRoles::mayActOn($viewerRole, $role) === null) $out[] = $role;
-        }
+        $creatable = AccountRoles::creatableBy($viewerRole);
+
+        return array_values(array_filter(AccountRoles::ALL, fn ($role) => in_array($role, $creatable, true) && AccountRoles::mayActOn($viewerRole, $role) === null));
+    }
+
+    /** Spec 391: the roles offered when editing a person: the ones the viewer may give, and the person's own. */
+    private static function rolesFor(array $givable, ?string $current): array
+    {
+        $out = $givable;
         $current = AccountRoles::canonical($current) ?? $current;
         if ($current !== null && $current !== '' && !in_array($current, $out, true)) array_unshift($out, $current);
 

@@ -32,6 +32,24 @@
                     []
                 ],
                 [
+                    "select \"id\", \"google_subject\", \"google_email\", \"google_pending_email\" from \"users\" where \"id\" in (?)",
+                    [
+                        1
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "site_identity.enabled"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "site_identity.enabled"
+                    ]
+                ],
+                [
                     "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",
                     [
                         "pending",
@@ -43,6 +61,13 @@
                     [
                         "in_progress",
                         1
+                    ]
+                ],
+                [
+                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
+                    [
+                        "company.%",
+                        "company.user.%"
                     ]
                 ],
                 [
@@ -99,6 +124,7 @@
             "cache": [
                 "access_rule:state:v1",
                 "checklist_badge:1",
+                "company:rows:v1",
                 "staff_last_seen:1",
                 "storage_warning_disk"
             ]
@@ -787,13 +813,6 @@
                     ]
                 ],
                 [
-                    "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
-                    [
-                        "company.%",
-                        "company.user.%"
-                    ]
-                ],
-                [
                     "select * from \"fee_settings\" where \"setting_key\" = ? and \"host_scope\" = ? and \"effective_date\" <= ? order by \"effective_date\" desc limit 1",
                     [
                         "cod_fee_rate",
@@ -832,9 +851,7 @@
                     ]
                 ]
             ],
-            "cache": [
-                "company:rows:v1"
-            ]
+            "cache": []
         },
         "daily_output": {
             "sql": [
@@ -1184,6 +1201,25 @@
                 [
                     "select \"u\".\"id\", \"u\".\"email\", \"u\".\"created_at\", \"ep\".\"name\" as \"employee_name\", \"ep\".\"role\", \"ep\".\"employment_type\", \"ep\".\"status\" as \"employment_status\", \"cu\".\"email\" as \"created_by_email\", (select \"name\" from \"employee_profiles\" where \"user_id\" = \"u\".\"created_by\" limit 1) as \"created_by_name\" from \"users\" as \"u\" left join \"employee_profiles\" as \"ep\" on \"ep\".\"user_id\" = \"u\".\"id\" left join \"users\" as \"cu\" on \"cu\".\"id\" = \"u\".\"created_by\" order by \"ep\".\"role\" asc, \"ep\".\"name\" asc, \"u\".\"email\" asc",
                     []
+                ],
+                [
+                    "select \"id\", \"google_subject\", \"google_email\", \"google_pending_email\" from \"users\" where \"id\" in (?, ?)",
+                    [
+                        1,
+                        2
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "site_identity.enabled"
+                    ]
+                ],
+                [
+                    "select \"value\" from \"app_settings\" where \"key\" = ? limit 1",
+                    [
+                        "site_identity.enabled"
+                    ]
                 ],
                 [
                     "select count(*) as aggregate from \"tasks\" where \"status\" = ? and \"user_id\" = ?",

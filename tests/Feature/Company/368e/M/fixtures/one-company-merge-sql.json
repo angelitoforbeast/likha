@@ -56,7 +56,6 @@
             "select count(*) as aggregate from \"checklist_tasks\" where \"follows_date\" = ? and \"review_status\" in (?, ?) and exists (select * from \"users\" inner join \"checklist_task_users\" on \"users\".\"id\" = \"checklist_task_users\".\"user_id\" where \"checklist_tasks\".\"id\" = \"checklist_task_users\".\"checklist_task_id\" and \"users\".\"id\" = ?) and \"checklist_tasks\".\"origin\" = ?",
             "select sum(\"ai_cost_usd\") as aggregate from \"checklist_tasks\" where \"created_at\" >= ? and \"created_at\" < ? and \"checklist_tasks\".\"origin\" = ?",
             "select * from \"checklist_tasks\" where \"checklist_tasks\".\"id\" = ? and (\"checklist_tasks\".\"origin\" is null or \"checklist_tasks\".\"origin\" != ?) limit 1",
-            "select \"key\", \"value\" from \"app_settings\" where \"key\" like ? and \"key\" not like ? order by \"id\" asc",
             "select * from \"users\" where \"users\".\"id\" = ? limit 1",
             "select * from \"employee_profiles\" where \"employee_profiles\".\"user_id\" in (1)",
             "select * from \"checklist_tasks\" where \"review_status\" in (?, ?) and \"reviewed_at\" is not null and \"reviewed_by\" is not null and \"checklist_tasks\".\"origin\" = ? order by \"reviewed_at\" desc, \"id\" desc limit 20",
