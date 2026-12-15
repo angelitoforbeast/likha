@@ -31,10 +31,12 @@ class MarketingSummaryReadTest extends SummaryDaysTestCase
     private const SECRET = 'test-root-secret';
     private const HOST = 'https://likhaaitech.com';
     private const R30 = ['start_date' => self::START, 'end_date' => self::END];
+    private const R14 = ['start_date' => '2026-11-15', 'end_date' => self::END];
+    private const R7 = ['start_date' => '2026-11-22', 'end_date' => self::END];
 
     private int $nonce = 0;
     /** @var array<string, User> */
-    private array $people = [];
+    protected array $people = [];
 
     protected function setUp(): void
     {
@@ -71,7 +73,7 @@ class MarketingSummaryReadTest extends SummaryDaysTestCase
 
     // ---- the signed read ----
 
-    private function pageRead(string $key, array $query, ?User $as = null, array $o = []): TestResponse
+    protected function pageRead(string $key, array $query, ?User $as = null, array $o = []): TestResponse
     {
         if ($as !== null && !array_key_exists('site_user', $query)) $query['site_user'] = (string) $as->id;
         $raw = http_build_query($query, '', '&', PHP_QUERY_RFC3986);
@@ -181,7 +183,7 @@ class MarketingSummaryReadTest extends SummaryDaysTestCase
 
     public function test_S_395_1_breakdown_is_the_matrix_views_data(): void
     {
-        foreach ([['CEO', self::R30], ['Marketing', ['start_date' => '2026-11-22', 'end_date' => self::END, 'item' => '1 x Zorblat Lamp']]] as [$role, $q]) {
+        foreach ([['CEO', self::R14], ['Marketing', ['start_date' => '2026-11-22', 'end_date' => self::END, 'item' => '1 x Zorblat Lamp']]] as [$role, $q]) {
             $who = $this->people[$role];
             $webQ = $q;
             if (isset($webQ['item'])) {
@@ -219,15 +221,18 @@ class MarketingSummaryReadTest extends SummaryDaysTestCase
     }
 
     /**
-     * data and daily/data stop on sqlite (MySQL temporary tables), so here the key runs the page's own statements: the
-     * same SQL and bindings as the page, and it answers `unavailable` where the page fails (daily/data's error text, with
-     * the SQL in it, is never passed on). Their whole answers are compared on MySQL in the result.
+     * daily/data stops on sqlite (MySQL temporary tables), so here the key runs the page's own statements: the same SQL
+     * and bindings as the page, and it answers `unavailable` where the page fails (daily/data's error text, with the SQL
+     * in it, is never passed on). Its whole answer is compared on MySQL in the result; its success path is below.
      */
-    public function test_S_395_1_data_and_daily_run_the_pages_statements_and_never_pass_its_error_on(): void
+    public function test_S_395_1_daily_runs_the_pages_statements_and_never_passes_its_error_on(): void
     {
         $ceo = $this->people['CEO'];
         $q = ['start_date' => '2026-11-22', 'end_date' => self::END];
-        foreach ([['marketing-summary-data', '/owner/private/data', $q + ['page_name' => 'all']], ['marketing-summary-daily', '/owner/private/daily/data', $q]] as [$key, $path, $query]) {
+        // /owner/private/data is not a key: the page's script never calls it, and it builds a temporary table from a
+        // SELECT over the live order tables that no time limit can stop (see the result).
+        $this->refused($this->pageRead('marketing-summary-data', $q, $ceo), 404, 'not_enabled');
+        foreach ([['marketing-summary-daily', '/owner/private/daily/data', $q]] as [$key, $path, $query]) {
             $sql = function (\Closure $run) {
                 \Illuminate\Support\Facades\Cache::flush();
                 DB::flushQueryLog();
@@ -248,20 +253,48 @@ class MarketingSummaryReadTest extends SummaryDaysTestCase
         }
     }
 
+    public function test_S_395_1_daily_passes_the_pages_answer_on_with_its_row_cap(): void
+    {
+        $answer = ['rows' => [['date' => '2026-11-27', 'orders' => 10], ['date' => '2026-11-28', 'orders' => 12]], 'totals' => ['orders' => 22]];
+        $this->app->instance(OwnerPrivateRead::class, new class($answer) extends OwnerPrivateRead
+        {
+            public function __construct(private array $answer) {}
+
+            public function dailyData(\Illuminate\Http\Request $request)
+            {
+                $this->checkCEOAccess();
+
+                return response()->json($this->answer + ['asked' => $request->query()]);
+            }
+        });
+        $data = $this->ok($this->pageRead('marketing-summary-daily', ['start_date' => '2026-11-27', 'end_date' => self::END], $this->people['CEO']), 'marketing-summary-daily');
+        $this->assertSame($answer['rows'], $data['data']['rows']);
+        $this->assertSame($answer['totals'], $data['data']['totals']);
+        $this->assertSame(['start_date' => '2026-11-27', 'end_date' => self::END], $data['data']['asked']);
+        $this->assertSame(['rows' => 2, 'capped' => false], $data['meta']);
+        $this->refused($this->pageRead('marketing-summary-daily', self::R7, $this->people['Marketing']), 403, 'actor');
+    }
+
+    public function test_S_395_3_the_breakdown_reads_up_to_14_days(): void
+    {
+        $this->ok($this->pageRead('marketing-summary-breakdown', self::R14, $this->people['CEO']), 'marketing-summary-breakdown');
+        $this->refused($this->pageRead('marketing-summary-breakdown', ['start_date' => '2026-11-14', 'end_date' => self::END], $this->people['CEO']), 422, 'filters');
+    }
+
     // ---- S-395.2 ----
 
     public function test_S_395_2_only_the_roles_the_menu_shows_and_the_page_serves_read(): void
     {
         $keys = ['marketing-summary' => self::R30, 'marketing-summary-columns' => [], 'marketing-summary-page' => self::R30 + ['page_key' => 'pahina alpha'],
-            'marketing-summary-breakdown' => self::R30, 'marketing-summary-edit-logs' => [], 'marketing-summary-daily' => self::R30, 'marketing-summary-data' => self::R30];
+            'marketing-summary-breakdown' => self::R14, 'marketing-summary-edit-logs' => [], 'marketing-summary-daily' => self::R7];
         foreach ($keys as $key => $q) {
             // A role the menu doesn't show the page to.
             $this->refused($this->pageRead($key, $q, $this->people['Sales']), 403, 'actor');
         }
         // The menu shows it to Marketing, but the page itself serves Daily to the CEO only, and the edit logs to the CEO and
         // Marketing - OIC: the read never shows a role more than the page does.
-        $this->refused($this->pageRead('marketing-summary-daily', self::R30, $this->people['Marketing']), 403, 'actor');
-        $this->refused($this->pageRead('marketing-summary-daily', self::R30, $this->people['Marketing - OIC']), 403, 'actor');
+        $this->refused($this->pageRead('marketing-summary-daily', self::R7, $this->people['Marketing']), 403, 'actor');
+        $this->refused($this->pageRead('marketing-summary-daily', self::R7, $this->people['Marketing - OIC']), 403, 'actor');
         $this->refused($this->pageRead('marketing-summary-edit-logs', [], $this->people['Marketing']), 403, 'actor');
         $this->ok($this->pageRead('marketing-summary-edit-logs', [], $this->people['Marketing - OIC']), 'marketing-summary-edit-logs');
 
@@ -325,9 +358,31 @@ class MarketingSummaryReadTest extends SummaryDaysTestCase
 
         $this->ok($this->pageRead('marketing-summary-page', self::R30 + ['page_key' => 'pahina beta'], $staff), 'marketing-summary-page');
         $this->refused($this->pageRead('marketing-summary-page', self::R30 + ['page_key' => 'pahina gamma'], $staff), 403, 'actor');
-        $pages = $this->ok($this->pageRead('marketing-summary-breakdown', self::R30, $lead), 'marketing-summary-breakdown')['data']['pages'];
-        $this->assertSame(['pahina alpha', 'pahina beta'], array_column($pages, 'page_key'));
-        // The page filter list keeps the ad rows' own spellings (as the page's), only the team's.
+        $matrix = $this->ok($this->pageRead('marketing-summary-breakdown', self::R14, $lead), 'marketing-summary-breakdown')['data'];
+        $this->assertSame(['pahina alpha', 'pahina beta'], array_column($matrix['pages'], 'page_key'));
+        // The item list is the team's pages' items only (Gamma's bottle is not theirs); the CEO's has it.
+        $this->assertSame(['1 x Zorblat Lamp', '2 x Quillex Fan'], $matrix['allItems']);
+        $this->assertContains('1 x Mirro Bottle', $this->ok($this->pageRead('marketing-summary-breakdown', self::R14, $this->people['CEO']), 'marketing-summary-breakdown')['data']['allItems']);
+
+        // The edit logs of the team's pages only, before paging: rows, total, users and pages. A team member's filter on
+        // another team's page reads nothing.
+        $this->saveRts();
+        $this->saveCogs();
+        Auth::forgetGuards();
+        DB::table('page_item_settings_log')->insert(['user_email' => 'other@example.test', 'action' => 'rts', 'page_name' => 'Pahina Gamma',
+            'item_name' => '1 x Mirro Bottle', 'effective_date' => '2026-11-20', 'old_rts_pct' => 18, 'new_rts_pct' => 19, 'created_at' => now(), 'updated_at' => now()]);
+        $ceoLogs = $this->ok($this->pageRead('marketing-summary-edit-logs', [], $this->people['CEO']), 'marketing-summary-edit-logs')['data'];
+        $teamLogs = $this->ok($this->pageRead('marketing-summary-edit-logs', [], $lead), 'marketing-summary-edit-logs')['data'];
+        $this->assertContains('Pahina Gamma', array_column($ceoLogs['rows'], 'page_name'));
+        $this->assertSame($ceoLogs['total'] - 1, $teamLogs['total']);
+        $this->assertNotContains('Pahina Gamma', array_column($teamLogs['rows'], 'page_name'));
+        $this->assertNotContains('Pahina Gamma', $teamLogs['all_pages']);
+        $this->assertNotContains('other@example.test', $teamLogs['all_users']);
+        $this->assertContains('other@example.test', $ceoLogs['all_users']);
+        $this->assertSame(0, $this->ok($this->pageRead('marketing-summary-edit-logs', ['page' => 'Pahina Gamma'], $lead), 'marketing-summary-edit-logs')['data']['total']);
+
+        // The Daily Summary is the company's: never for someone the teams narrow (the page serves the CEO only anyway).
+        $this->refused($this->pageRead('marketing-summary-daily', self::R7, $staff), 403, 'actor');        // The page filter list keeps the ad rows' own spellings (as the page's), only the team's.
         $this->assertSame(['Pahina Alpha', 'Pahina Beta', 'pahina alpha'], $this->ok($this->pageRead('marketing-summary-columns', [], $staff), 'marketing-summary-columns')['data']['pages']);
     }
 

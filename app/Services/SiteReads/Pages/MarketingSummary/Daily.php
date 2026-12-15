@@ -13,7 +13,9 @@ use App\Services\SiteReads\Pages\PageReadRefused;
  */
 final class Daily extends MarketingSummaryRead
 {
-    public const LIMIT_MS = 15000;
+    /** Measured on live-sized data: 7 days 2.3-4.7 s; 31 days 16-20 s (over 15 s: see the result's pre-aggregation proposal). */
+    public const LIMIT_MS = 12000;
+    public const MAX_DAYS = 7;
     public const ROW_CAP = 400;
     public const ROWS = 'rows';
 
@@ -30,7 +32,9 @@ final class Daily extends MarketingSummaryRead
     public function read(array $params, User $siteUser): array
     {
         self::checkRange($params);
-        $query = ['start_date' => $params['start_date'], 'end_date' => $params['end_date']];
+        // The Daily Summary is the whole company's, per day: someone the 389 teams narrow never reads it (the page serves
+        // the CEO only, who is never narrowed; this is the second guard).
+        if ($params['_team_pages'] !== null) throw new PageReadRefused('actor');        $query = ['start_date' => $params['start_date'], 'end_date' => $params['end_date']];
         [, $data] = AsSiteUser::json(self::asPage($siteUser, '/owner/private/daily/data', $query, fn ($p, $r) => $p->dailyData($r)));
         if (array_key_exists('error', $data)) throw new PageReadRefused('unavailable');
 

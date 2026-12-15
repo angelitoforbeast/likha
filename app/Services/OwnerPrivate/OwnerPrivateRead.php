@@ -3100,8 +3100,18 @@ class OwnerPrivateRead
     }
 
     /** Spec 395: what /owner/private/edit-logs shows (the view's data), for the page and the bot's page read. */
-    public function editLogsData(Request $request): array
+    /**
+     * Spec 395: $onlyPageKeys (Company::pageKey values; null = every page, the web page) keeps the rows, users and page
+     * list to those pages before paging; $pageNumber is the page of 50 (null = the request's own `page`, as the web page).
+     */
+    public function editLogsData(Request $request, ?array $onlyPageKeys = null, ?int $pageNumber = null): array
     {
+        $onlyPages = function ($q, string $column) use ($onlyPageKeys) {
+            if ($onlyPageKeys === null) return $q;
+            if ($onlyPageKeys === []) return $q->whereRaw('1 = 0');
+
+            return $q->whereRaw('LOWER(TRIM(' . $column . ')) IN (' . implode(',', array_fill(0, count($onlyPageKeys), '?')) . ')', array_values($onlyPageKeys));
+        };
         $userFilter  = trim((string) $request->query('user', ''));
         $pageFilter  = trim((string) $request->query('page', ''));
         $itemFilter  = trim((string) $request->query('item', ''));
@@ -3164,11 +3174,12 @@ class OwnerPrivateRead
             });
         }
 
-        $rows = $query->paginate(50)->appends($request->query());
+        $onlyPages($query, 'l.page_name');
+        $rows = ($pageNumber === null ? $query->paginate(50) : $query->paginate(50, ['*'], 'page', $pageNumber))->appends($request->query());
 
-        $allUsers = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co)
+        $allUsers = $onlyPages(\App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co), 'page_name')
             ->whereNotNull('user_email')->distinct()->orderBy('user_email')->pluck('user_email');
-        $allPages = \App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co)
+        $allPages = $onlyPages(\App\Services\ItemSettingsLog::scope(DB::table('page_item_settings_log'), 'page_name', $co), 'page_name')
             ->whereNotNull('page_name')->where('page_name', '<>', '')
             ->when($co !== \App\Support\Company::default(), fn ($q) => $q->where('page_name', '<>', \App\Services\ItemSettingsLog::noPage($co)))
             ->distinct()->orderBy('page_name')->pluck('page_name');

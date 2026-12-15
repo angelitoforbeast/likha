@@ -14,6 +14,8 @@ final class Breakdown extends MarketingSummaryRead
     public const LIMIT_MS = 10000;
     public const ROW_CAP = 1000;
     public const ROWS = 'pages';
+    /** Every page x every day of the range: 7 days of 100 pages is ~380 KB, so 14 days stays under the 1 MiB answer. */
+    public const MAX_DAYS = 14;
 
     public function key(): string
     {
@@ -35,8 +37,19 @@ final class Breakdown extends MarketingSummaryRead
 
             return $page->breakdownMatrixFor($r);
         });
-        $data['pages'] = self::teamRows($params['_team_pages'], $data['pages'] ?? [], 'page_key');
-
+        $team = $params['_team_pages'];
+        $data['pages'] = self::teamRows($team, $data['pages'] ?? [], 'page_key');
+        if ($team !== null) {
+            // The item filter's list: only items of the team's pages (each day's item and the page's anchor item).
+            $seen = [];
+            foreach ($data['pages'] as $p) {
+                if (isset($p['anchor_item'])) $seen[(string) $p['anchor_item']] = true;
+                foreach (($p['cells'] ?? []) as $cell) {
+                    if (is_array($cell) && isset($cell['item_name'])) $seen[(string) $cell['item_name']] = true;
+                }
+            }
+            $data['allItems'] = array_values(array_filter((array) ($data['allItems'] ?? []), fn ($i) => isset($seen[(string) $i])));
+        }
         return $data;
     }
 }

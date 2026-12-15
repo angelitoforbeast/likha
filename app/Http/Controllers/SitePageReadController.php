@@ -31,9 +31,11 @@ use Throwable;
  *   4. the parameters are exactly the key's (rules()), else 422 `filters`;
  *   5. the 389 team scope: a person whose teams give them no page reads nothing (403 `actor`); otherwise their page
  *      keys (or null for every page) go to the read as `_team_pages`, and the read keeps only those pages' rows.
- * Then the read runs under the key's time limit (LIMIT_MS: every SELECT of the session is stopped at that limit, and a
- * read that took longer in all is refused `too_slow`, never sent) and row cap (ROW_CAP on the list in data[ROWS]:
- * more rows are cut to the cap and meta.capped says so).
+ * Then the read runs under the key's time limit (LIMIT_MS: every plain SELECT of the session is stopped at that limit
+ * by MySQL, and a read that took longer in all is refused `too_slow`, never sent) and row cap (ROW_CAP on the list in
+ * data[ROWS]: more rows are cut to the cap and meta.capped says so). MySQL's limit does not stop a statement that
+ * writes, such as a CREATE TEMPORARY TABLE ... AS SELECT: a key whose page builds one (the Daily Summary) is bounded by
+ * its own short range (MAX_DAYS) instead, and its answer is still refused when late.
  */
 class SitePageReadController extends Controller
 {

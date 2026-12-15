@@ -7,8 +7,8 @@ use App\Models\User;
 /**
  * Spec 395 key `marketing-summary-edit-logs`: the RTS / COGS / promo edit log (/owner/private/edit-logs), 50 a page,
  * newest first, with the page's filters. CEO and Marketing - OIC, as on the site (the page's own check). The CEO value
- * columns stay the CEO's (isCeoView, as the view hides them). With a team scope the rows and the page list keep only
- * the team's pages (the totals stay the page's).
+ * columns stay the CEO's (isCeoView, as the view hides them). With a team scope the rows, totals, users and page list
+ * are only the team's pages.
  */
 final class EditLogs extends MarketingSummaryRead
 {
@@ -39,15 +39,16 @@ final class EditLogs extends MarketingSummaryRead
     {
         $team = $params['_team_pages'];
         unset($params['_team_pages']);
-        // The page's `page` is its page-name filter and also the paginator's page number (Laravel's default name):
-        // the number comes as `p` here and is passed on as the page does.
+        // On the page `page` is both its page-name filter and the paginator's page number (Laravel's default name). Here
+        // `page` is only the filter; the number is `p`, given to the paginator itself. The team's pages are kept before
+        // paging, so the totals, the page count and the user and page lists are the team's too.
         $query = $params;
         unset($query['p']);
-        if (isset($params['p'])) $query['page'] = $params['p'];
-        $d = self::asPage($siteUser, '/owner/private/edit-logs', $query, function ($page, $r) {
+        $number = isset($params['p']) ? (int) $params['p'] : 1;
+        $d = self::asPage($siteUser, '/owner/private/edit-logs', $query, function ($page, $r) use ($team, $number) {
             $page->checkLogsAccess();
 
-            return $page->editLogsData($r);
+            return $page->editLogsData($r, $team, $number);
         });
         $paged = $d['rows'];
         $rows = array_map(fn ($r) => (array) $r, $paged->items());
@@ -57,7 +58,7 @@ final class EditLogs extends MarketingSummaryRead
         unset($d['rows']);
 
         return [
-            'rows' => self::teamRows($team, $rows, 'page_name'),
+            'rows' => self::teamRows($team, $rows, 'page_name'),   // already the team's; kept as a second guard
             'page' => $paged->currentPage(),
             'last_page' => $paged->lastPage(),
             'total' => $paged->total(),
