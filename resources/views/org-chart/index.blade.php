@@ -116,7 +116,7 @@
 
       <template x-for="b in ordered()" :key="b.id">
         <div>
-          <div class="oc-row" :style="'padding-left:' + (14 + b.depth * 24) + 'px'" :data-box="b.id">
+          <div class="oc-row" :style="'padding-left:' + (14 + b.depth * 24) + 'px' + (focusBox === b.id ? ';background:#eef2ff' : '')" :data-box="b.id" :id="'box-' + b.id">
             <span class="oc-box" x-text="b.title"></span>
             <template x-if="levelOf(b.id)"><span class="oc-tag" x-text="levelName(levelOf(b.id))"></span></template>
             <template x-if="teamOf(b.id)"><span class="oc-tag team" x-text="'Team ' + teamOf(b.id).name + ' · ' + (teamOf(b.id).pages === 'all' ? 'all pages' : teamOf(b.id).pages.length + ' pages')"></span></template>
@@ -244,7 +244,10 @@
         forms: {}, teamForms: {},
         levelsForm: [], rolesForm: {}, newLevel: '',
 
-        init() { this.syncForms(); this.syncOrgForms(); if (!me.boxes && me.box) this.addForm.parent_id = me.box; },
+        // Spec 391: /org-chart#box-<id> (from the accounts screen) marks that box and scrolls to it.
+        focusBox: (location.hash.match(/^#box-([0-9a-f]{12})$/) || [])[1] || null,
+        init() { this.syncForms(); this.syncOrgForms(); if (!me.boxes && me.box) this.addForm.parent_id = me.box;
+          if (this.focusBox) this.$nextTick(() => document.getElementById('box-' + this.focusBox)?.scrollIntoView({ block: 'center' })); },
 
         syncForms() {
           for (const b of this.chart.boxes) {

@@ -2,10 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\GoogleSignIn\GmailLinks;
+use App\Services\GoogleSignIn\GmailRefused;
+use App\Services\SiteIdentity\Actor;
+use App\Services\SiteIdentity\IdentityError;
 use App\Services\SiteIdentity\People;
 use App\Support\AccountRoles;
 use App\Support\Company;
 use App\Support\CompanyNoOwner;
+use App\Support\OrgChart\OrgPlaces;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -83,10 +88,82 @@ class OwnerUsersController extends Controller
                 && !(AccountRoles::isOwner($row->role) && $viewerCo !== null && Company::ofUser((int) $row->id) !== $viewerCo);
         }
 
+        // Spec 391: each person's Gmail, company (read-only) and place in the org chart, and what the viewer may edit.
+        $ownCo = Company::ofUser(Auth::user());
+        $gmail = GmailLinks::statesOf($rows->pluck('id')->all());
+        $org = OrgPlaces::of($ownCo, $rows->pluck('id')->all());
+        foreach ($rows as $row) {
+            $id = (int) $row->id;
+            $row->gmail = $gmail[$id] ?? ['state' => GmailLinks::NONE, 'address' => null];
+            $row->company = Company::ofUser($id);
+            $row->org = $org['places'][$id] ?? null;
+            $row->can_edit = $row->company === $ownCo && AccountRoles::mayActOn($viewerRole, $row->role) === null;
+            $row->roles = $row->can_edit ? self::rolesFor($viewerRole, $row->role) : [];
+        }
+
         return view('owner.users', [
             'users' => $rows,
             'showCompany' => false,
+            'orgChartOn' => $org['on'],
+            'gmailReady' => GmailLinks::ready(),
+            'showIntegrations' => AccountRoles::isCeoOrOwner($viewerRole),
         ]);
+    }
+
+    /** Spec 391: the roles offered when editing a person: the ones the viewer may give, and the person's own. */
+    private static function rolesFor(?string $viewerRole, ?string $current): array
+    {
+        $out = [];
+        foreach (AccountRoles::ALL as $role) {
+            if (AccountRoles::giveRefusal($viewerRole, $role) === null && AccountRoles::mayActOn($viewerRole, $role) === null) $out[] = $role;
+        }
+        $current = AccountRoles::canonical($current) ?? $current;
+        if ($current !== null && $current !== '' && !in_array($current, $out, true)) array_unshift($out, $current);
+
+        return $out;
+    }
+
+    /**
+     * PATCH /owner/users/{id} (spec 391): name, email and role of a person of the viewer's own company, with the identity
+     * API's rules and answers (People::update: mayActOn, the roles the viewer may give, one Owner, the last CEO, a free
+     * email). Another company's person is 404 for everyone. A `company` (or any other field) sent is ignored: the company
+     * is not changed here.
+     */
+    public function update(Request $request, int $id)
+    {
+        $this->checkAccess();
+        try {
+            $body = array_intersect_key((array) $request->json()->all(), array_flip(['name', 'email', 'role']));
+            $user = People::update(Actor::of((int) Auth::id()), $id, $body);
+
+            return response()->json(['ok' => true, 'user' => $user]);
+        } catch (IdentityError $e) {
+            if ($e->errorCode === 'not_found') abort(404);
+
+            return response()->json(['ok' => false, 'error' => $e->errorCode, 'message' => $e->getMessage()], $e->status());
+        }
+    }
+
+    /**
+     * POST /owner/users/{id}/gmail (spec 391): set (`gmail`: an address) or clear (`gmail`: null or empty) a person's
+     * Gmail. A set Gmail waits as pending until that person signs in with Google using it. Own company only (404), and
+     * only on someone the viewer may act on (mayActOn). Logged in GmailLinks.
+     */
+    public function gmail(Request $request, int $id)
+    {
+        $this->checkAccess();
+        $row = People::find(Company::ofUser(Auth::user()), $id) ?? abort(404);
+        $deny = AccountRoles::mayActOn(Auth::user()?->employeeProfile?->role, $row['profile']?->role);
+        if ($deny !== null) {
+            return response()->json(['ok' => false, 'error' => $deny, 'message' => AccountRoles::MESSAGES[$deny] ?? AccountRoles::MESSAGES[AccountRoles::FORBIDDEN]], 403);
+        }
+        try {
+            GmailLinks::setByManager($id, $request->json('gmail'), (int) Auth::id());
+        } catch (GmailRefused $e) {
+            return response()->json(['ok' => false, 'error' => $e->reason, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['ok' => true, 'gmail' => GmailLinks::stateOf($id)]);
     }
 
     /** POST /owner/users/{id}/password — set new password */

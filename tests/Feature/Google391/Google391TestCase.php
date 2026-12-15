@@ -102,6 +102,29 @@ abstract class Google391TestCase extends SiteIdentityTestCase
         return $this->get(($o['host_back'] ?? $host) . '/auth/google/callback?' . http_build_query(['state' => $o['state'] ?? $state, 'code' => 'code-391']));
     }
 
+
+    // ---- The org chart through the identity API (as the spec 389 tests build it) ----
+
+    protected function chartVersion(string $co): int
+    {
+        return (int) \Illuminate\Support\Facades\DB::table('app_settings')->where('key', "company.{$co}.org_chart_version")->value('value');
+    }
+
+    protected function chartWrite(User $actor, string $method, string $path, array $body): TestResponse
+    {
+        return $this->api($method, $path, $body + ['version' => $this->chartVersion(\App\Support\Company::ofUser($actor))], $actor);
+    }
+
+    /** A new box (title, parent) holding $person; returns its id. */
+    protected function seat(User $ceo, string $title, ?User $person, ?string $parent = null): string
+    {
+        $this->chartWrite($ceo, 'POST', 'chart/boxes', ['title' => $title, 'parent_id' => $parent, 'add_key' => bin2hex(random_bytes(16))])->assertOk();
+        $boxes = json_decode((string) \Illuminate\Support\Facades\DB::table('app_settings')->where('key', 'company.' . \App\Support\Company::ofUser($ceo) . '.org_chart')->value('value'), true)['boxes'];
+        $id = end($boxes)['id'];
+        if ($person) $this->chartWrite($ceo, 'PATCH', "chart/boxes/{$id}", ['user_id' => $person->id])->assertOk();
+
+        return $id;
+    }
     protected function signOut(): void
     {
         Auth::logout();
