@@ -121,10 +121,13 @@ class CreateAccountTest extends AccountsTestCase
         $this->assertSame($role, DB::table('employee_profiles')->where('user_id', $id)->value('role'));
     }
 
-    /** Spec 379: with the identity switch off (as here) a CEO is offered the roles of before 379, without Admin. */
+    /**
+     * Spec 379: with the identity switch off (as here) a CEO is offered the roles of before 379, without Admin. Spec 385:
+     * nor Owner (only an Owner gives it).
+     */
     public static function offOffered(): array
     {
-        return array_values(array_diff(AccountRoles::ALL, [AccountRoles::ADMIN]));
+        return array_values(array_diff(AccountRoles::ALL, [AccountRoles::ADMIN, AccountRoles::OWNER]));
     }
 
     public static function everyRole(): array

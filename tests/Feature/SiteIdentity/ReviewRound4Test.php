@@ -160,7 +160,8 @@ class ReviewRound4Test extends SiteIdentityTestCase
         $base = DB::transactionLevel();
         $levels = [];
         DB::listen(function ($q) use (&$levels, $base) {
-            if (str_contains(strtolower($q->sql), "lower(trim(ep.role)) = 'ceo'")) $levels[] = DB::transactionLevel() - $base;
+            // Spec 385: the read counts the CEOs and the Owner (bound: IN (?, ?) with 'owner', 'ceo').
+            if (str_contains(strtolower($q->sql), 'lower(trim(ep.role)) in (?, ?)') && in_array('ceo', $q->bindings, true)) $levels[] = DB::transactionLevel() - $base;
         });
         $call();
 

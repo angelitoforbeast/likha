@@ -188,9 +188,10 @@ class IdentityContractTest extends SiteIdentityTestCase
 
     public function test_the_roles_answer(): void
     {
-        $expect = ['CEO', 'Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'];
+        // Spec 385: Owner first in the list; a CEO is not offered it (only an Owner is: OwnerSiteApiTest).
+        $expect = ['Owner', 'CEO', 'Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'];
         foreach ([
-            'CEO' => $expect,
+            'CEO' => array_slice($expect, 1),
             'Admin' => ['Admin', 'Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'],
             'Marketing - OIC' => ['Marketing - OIC', 'Marketing', 'Data Encoder - OIC', 'Data Encoder'],
             'Marketing' => [],

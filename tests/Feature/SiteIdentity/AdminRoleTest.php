@@ -27,7 +27,8 @@ class AdminRoleTest extends SiteIdentityTestCase
 
     public function test_F_1_admin_is_a_sixth_role_in_the_list_the_picker_the_nav_matrix_and_spatie(): void
     {
-        $this->assertSame(['CEO', 'Admin', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], AccountRoles::ALL);
+        // Spec 385: the Owner above the CEO.
+        $this->assertSame(['Owner', 'CEO', 'Admin', 'Marketing - OIC', 'Data Encoder - OIC', 'Marketing', 'Data Encoder'], AccountRoles::ALL);
         $this->assertSame('Admin', AccountRoles::canonical('  admin '));
         $this->assertContains('Admin', NavSettingsController::ROLES);
         $this->assertTrue(DB::table('roles')->where('name', 'Admin')->where('guard_name', 'web')->exists());
