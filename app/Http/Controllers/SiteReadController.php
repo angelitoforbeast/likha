@@ -106,14 +106,15 @@ class SiteReadController extends Controller
     /**
      * Spec 388: the CPP table (/ads_manager/cpp) of this company, view only. `from` and `to` both or neither (default:
      * the page's last 7 days, today included), 1 to 31 days ending today or earlier; `item`, the page's item filter (an
-     * exact item name, 1 to 200 characters, no control characters or surrounding spaces); `pages` as Replies (spec 360).
+     * exact item name, 1 to 200 characters, no control characters or surrounding spaces); `pages` and `site_user` (spec
+     * 389) as Replies.
      * Anything else is 422 before anything is read.
      */
     public function cpp(Request $request, CppRead $cpp): Response
     {
         $ctx = $request->attributes->get('site_read');
         $p = $ctx['params'];
-        if (array_diff(array_keys($p), ['from', 'to', 'pages', 'item']) !== [] || isset($p['from']) !== isset($p['to'])) return SiteReadResponse::error('filters');
+        if (array_diff(array_keys($p), ['from', 'to', 'pages', 'item', 'site_user']) !== [] || isset($p['from']) !== isset($p['to'])) return SiteReadResponse::error('filters');
         if (isset($p['from'])) {
             if (!self::pastDate($p['from']) || !self::pastDate($p['to']) || $p['from'] > $p['to']) return SiteReadResponse::error('filters');
             $days = (int) round(Carbon::parse($p['from'])->diffInDays(Carbon::parse($p['to']))) + 1;
@@ -133,6 +134,9 @@ class SiteReadController extends Controller
         }
         [$ok, $pages] = self::pages($ctx, $p);
         if (!$ok) return SiteReadResponse::error('filters');
+        // Spec 389: a signed site user in a team reads only their team's Pages.
+        [$refusal, $pages] = self::teamScope($p, $pages);
+        if ($refusal !== null) return SiteReadResponse::error($refusal);
 
         try {
             $data = $cpp->read($from, $to, $pages, $item);
