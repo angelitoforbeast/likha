@@ -852,7 +852,8 @@ class ChatbotResults
         $own = in_array($id, Company::pageIds($co), true);
         $keeps = match (true) {
             Company::isDefault($co) && !Company::hidesUnowned() => !$foreign, // scope(): NOT IN the other companies' ids
-            Company::isDefault($co) => $own || $id === '',                    // scope(): own ids, or the empty page id
+            // scope(): own ids, or the empty page id (MySQL compares the integer column with '' as 0, so there page id 0 too)
+            Company::isDefault($co) => $own || $id === '' || ($id === '0' && DB::connection()->getDriverName() === 'mysql'),
             default => $own,                                                   // scope(): own ids only
         };
         if (!$keeps) return $q->whereRaw('1 = 0');
