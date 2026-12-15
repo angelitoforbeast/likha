@@ -142,10 +142,12 @@ New, in `tests/Feature/SiteRead/Pages/`:
 - `PageReadLimitsTest`: row cap with totals kept, source caps, time budget (the next statement never sent), 1 MiB, unavailable,
   per-person and wide buckets, refusals before the signature, today's limits unchanged, empty parameters (9).
 
-Runs (developer, 2026-12-16): `tests/Feature/SiteRead` and the related order-page suites pass (counts in the qa slice). Full suite
-(parallel runner, 10 workers): see the report; failures outside the known list were timing tests under load
-(`BigBroadcastTest` S_167_1, `AstraAddressRulesTest` S_26_18, `Org389/LevelsTest` S_389_A_2 in parallel only: passes alone),
-in code this branch does not touch.
+Runs (developer, 2026-12-16, after the review fixes): `tests/Feature/SiteRead` 252 tests pass (Pages: 37); `CompanyScanTest`,
+`EncoderTimetable`, `368c/S3/OrdersCompanyTest`, `NightRun/OrderSummaryByDateTest`, `381/L23StaffListsTest` pass. Full suite
+(parallel runner, 10 workers): 10,795 tests, 3 failures, all on the known list (`ExampleTest`, `ItemTableFitScriptTest`,
+`AstraReplayCommandTest` parallel-only). An earlier full run under heavy load on this PC also had timing failures in code this
+branch does not touch (`BigBroadcastTest` S_167_1, `AstraAddressRulesTest` S_26_18, `Org389/LevelsTest` S_389_A_2, which
+passes alone); they did not recur.
 
 ## Screenshots
 
