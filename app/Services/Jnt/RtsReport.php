@@ -211,7 +211,7 @@ private function rtsRange(Carbon $fromDt, Carbon $toDt, bool $cover, string $co)
     // Spec 397: a bot reader's team (389) keeps the senders mapped to its pages, compared as the company scope does.
     $senders = [];
     if (\Illuminate\Support\Facades\Schema::hasTable('page_sender_mappings')) {
-        foreach (DB::table('page_sender_mappings')->get(['PAGE', 'SENDER_NAME']) as $m) {
+        foreach (Company::scope(DB::table('page_sender_mappings'), 'PAGE', $co)->get(['PAGE', 'SENDER_NAME']) as $m) {
             if (\App\Services\SiteReads\Pages\TeamFilter::keeps($this->teamPages, $m->PAGE)) $senders[] = Company::sqlKey($m->SENDER_NAME);
         }
     }
