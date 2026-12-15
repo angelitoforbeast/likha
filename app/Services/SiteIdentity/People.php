@@ -9,7 +9,6 @@ use App\Support\AccountRoles;
 use App\Support\Company;
 use App\Support\CompanyOwners;
 use App\Support\UserCompanies;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -250,9 +249,10 @@ final class People
         if (!is_string($subject) || !preg_match(self::SUBJECT, $subject)) throw IdentityError::invalid('Send the google_subject of the Google account.');
         if (array_key_exists('google_email', $body) && $body['google_email'] !== null) self::email($body['google_email']);
         if (DB::table('users')->where('google_subject', $subject)->where('id', '<>', $uid)->exists()) throw new IdentityError('google_taken');
+        // Spec 391: the sent Gmail is kept (for showing, masked), a pending Gmail is cleared, and the change is logged.
         try {
-            DB::table('users')->where('id', $uid)->update(['google_subject' => $subject, 'updated_at' => now()]);
-        } catch (QueryException) {
+            \App\Services\GoogleSignIn\GmailLinks::link($uid, $subject, $body['google_email'] ?? null, $actor->id, 'api_link');
+        } catch (\App\Services\GoogleSignIn\GmailRefused) {
             throw new IdentityError('google_taken'); // the unique index: another link won the race
         }
 
@@ -269,7 +269,7 @@ final class People
             $deny = AccountRoles::mayActOn($actor->role, $row['profile']?->role);
             if ($deny !== null) throw new IdentityError($deny);
         }
-        DB::table('users')->where('id', $uid)->update(['google_subject' => null, 'updated_at' => now()]);
+        \App\Services\GoogleSignIn\GmailLinks::unlink($uid, $actor->id, 'api_unlink'); // spec 391: logged; a pending Gmail stays
 
         return self::shape(self::find($actor->company, $uid));
     }

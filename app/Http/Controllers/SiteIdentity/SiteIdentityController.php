@@ -4,6 +4,7 @@ namespace App\Http\Controllers\SiteIdentity;
 
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\SiteIdentityGuard;
+use App\Services\GoogleSignIn\GmailLinks;
 use App\Services\SiteIdentity\Actor;
 use App\Services\SiteIdentity\IdentityError;
 use App\Services\SiteIdentity\IdentityResponse;
@@ -31,12 +32,12 @@ class SiteIdentityController extends Controller
 {
     public function signIn(Request $request): Response
     {
-        return $this->run($request, fn (array $body) => ['user' => SignInCheck::password($body)], signIn: true);
+        return $this->run($request, fn (array $body) => self::gmail($request, ['user' => SignInCheck::password($body)]), signIn: true);
     }
 
     public function signInGoogle(Request $request): Response
     {
-        return $this->run($request, fn (array $body) => ['user' => SignInCheck::google($body)], signIn: true);
+        return $this->run($request, fn (array $body) => self::gmail($request, ['user' => SignInCheck::google($body)]), signIn: true);
     }
 
     public function roles(Request $request): Response
@@ -51,22 +52,22 @@ class SiteIdentityController extends Controller
 
     public function users(Request $request): Response
     {
-        return $this->run($request, fn (array $body, Actor $actor) => People::page($actor, $request->query('page', '1')), tagged: true);
+        return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, People::page($actor, $request->query('page', '1'))), tagged: true);
     }
 
     public function showUser(Request $request, string $id): Response
     {
-        return $this->run($request, fn (array $body, Actor $actor) => ['user' => People::show($actor, $id)]);
+        return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, ['user' => People::show($actor, $id)]));
     }
 
     public function createUser(Request $request): Response
     {
-        return $this->run($request, fn (array $body, Actor $actor) => ['user' => People::create($actor, $body)]);
+        return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, ['user' => People::create($actor, $body)]));
     }
 
     public function updateUser(Request $request, string $id): Response
     {
-        return $this->run($request, fn (array $body, Actor $actor) => ['user' => People::update($actor, $id, $body)]);
+        return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, ['user' => People::update($actor, $id, $body)]));
     }
 
     public function password(Request $request, string $id): Response
@@ -80,22 +81,22 @@ class SiteIdentityController extends Controller
 
     public function deactivate(Request $request, string $id): Response
     {
-        return $this->run($request, fn (array $body, Actor $actor) => ['user' => People::setActive($actor, $id, false)]);
+        return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, ['user' => People::setActive($actor, $id, false)]));
     }
 
     public function reactivate(Request $request, string $id): Response
     {
-        return $this->run($request, fn (array $body, Actor $actor) => ['user' => People::setActive($actor, $id, true)]);
+        return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, ['user' => People::setActive($actor, $id, true)]));
     }
 
     public function linkGoogle(Request $request, string $id): Response
     {
-        return $this->run($request, fn (array $body, Actor $actor) => ['user' => People::linkGoogle($actor, $id, $body)]);
+        return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, ['user' => People::linkGoogle($actor, $id, $body)]));
     }
 
     public function unlinkGoogle(Request $request, string $id): Response
     {
-        return $this->run($request, fn (array $body, Actor $actor) => ['user' => People::unlinkGoogle($actor, $id)]);
+        return $this->run($request, fn (array $body, Actor $actor) => self::gmail($request, ['user' => People::unlinkGoogle($actor, $id)]));
     }
 
     /**
@@ -176,6 +177,26 @@ class SiteIdentityController extends Controller
 
             return ['chart' => OrgChartStore::view($chart, $version)];
         });
+    }
+
+    /**
+     * Spec 391: with `?gmail=1` (signed like every query) an answer that carries `user` or `users` also has `gmail`: the
+     * person's Gmail state `{state: linked|pending|none, address: masked or null}`, or for `users` one per id. Without it
+     * the answer is exactly as in 379 (the bot reads `user` as exactly eight fields, so the state is never put inside it).
+     */
+    private static function gmail(Request $request, array $data): array
+    {
+        if ($request->query('gmail') !== '1') return $data;
+        if (isset($data['user']['id'])) return $data + ['gmail' => GmailLinks::stateOf((int) $data['user']['id'])];
+        if (isset($data['users'])) {
+            $states = GmailLinks::statesOf(array_map(fn ($u) => (int) $u['id'], $data['users']));
+            $out = [];
+            foreach ($states as $id => $state) $out[(string) $id] = $state;
+
+            return $data + ['gmail' => (object) $out];
+        }
+
+        return $data;
     }
 
     private static function withOrg(OrgChart $chart, int $version, Actor $actor): array
