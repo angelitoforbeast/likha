@@ -3,7 +3,7 @@
 namespace Tests\Feature\OwnerPrivate;
 
 use App\Http\Controllers\OwnerColumnSettingsController;
-use App\Http\Controllers\OwnerPrivateController;
+use App\Services\OwnerPrivate\OwnerPrivateRead;
 use App\Services\ItemAliasResolver;
 use App\Support\OwnerPrivateColumns;
 use Illuminate\Database\Schema\Blueprint;
@@ -151,7 +151,7 @@ class DaysRunningColumnTest extends OwnerPrivateTestCase
         $payload = $res->json();
         $payload['rows'][0]['anchor_first_date'] = null;
         unset($payload['rows'][0]['days_running']);
-        $out = (fn () => $this->withDaysRunning($payload))->call(new OwnerPrivateController());
+        $out = (fn () => $this->withDaysRunning($payload))->call(new OwnerPrivateRead());
 
         $this->assertArrayHasKey('days_running', $out['rows'][0]);
         $this->assertNull($out['rows'][0]['days_running']);

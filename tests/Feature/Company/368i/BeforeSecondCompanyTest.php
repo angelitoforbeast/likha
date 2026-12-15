@@ -400,7 +400,7 @@ class BeforeSecondCompanyTest extends SliceCTestCase
     {
         // data() stops on sqlite before its COGS read (MySQL temporary tables), so the read is checked in the source:
         // the same Company::table() as itemSummary and daily (one company: DB::table() as before).
-        $m = new \ReflectionMethod(\App\Http\Controllers\OwnerPrivateController::class, 'data');
+        $m = new \ReflectionMethod(\App\Services\OwnerPrivate\OwnerPrivateRead::class, 'data');
         $src = implode('', array_slice(file($m->getFileName()), $m->getStartLine() - 1, $m->getEndLine() - $m->getStartLine() + 1));
         $this->assertSame(1, preg_match('/\$cogsAll\s*=\s*([^;]+)->get\(\)/s', $src, $read), 'the COGS read of data()');
         $this->assertStringContainsString('Company::table($cogsTable)', $read[1]);

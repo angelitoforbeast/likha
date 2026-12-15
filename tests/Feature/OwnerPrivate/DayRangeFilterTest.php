@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\OwnerPrivate;
 
-use App\Http\Controllers\OwnerPrivateController;
+use App\Services\OwnerPrivate\OwnerPrivateRead;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -27,7 +27,7 @@ class DayRangeFilterTest extends OwnerPrivateTestCase
             DB::table('day_range_probe')->insert(['d' => $d, 't' => $t]);
         }
 
-        $m = new \ReflectionMethod(OwnerPrivateController::class, 'whereDayIn');
+        $m = new \ReflectionMethod(OwnerPrivateRead::class, 'whereDayIn');
         foreach (['d', 't'] as $col) {
             $old = DB::table('day_range_probe')->whereRaw("DATE($col) BETWEEN ? AND ?", ['2026-10-01', '2026-10-09'])->orderBy('id')->pluck('id')->all();
             $new = $m->invoke(null, DB::table('day_range_probe'), $col, "DATE($col)", '2026-10-01', '2026-10-09')->orderBy('id')->pluck('id')->all();
