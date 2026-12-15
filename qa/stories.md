@@ -7270,3 +7270,34 @@ Spec `docs/specs/391-site-google-sign-in.md` (+ amendment 391-1, local: Integrat
 | S-391.E.1 | security | The other company's Owner sees only their own Pages | `…_the_other_companys_owner_…` | 2026-12-16 pass |
 | S-391.E.1 | edge | "Connect or reconnect Facebook" only with an https FORBEAST_CONNECT_URL, opening it in a new tab (`noopener`) | `…_the_connect_button_…` | 2026-12-16 pass |
 | S-391.E.1 | negative | Admin, OICs and staff: 404; guests to /login. The link on `/owner/users` shows for the Owner and CEO only | `…_only_the_owner_and_the_ceo_open_it` | 2026-12-16 pass |
+
+## Slice 392 – Bot sign-on and the site menu for incepxionbot
+
+Spec `docs/specs/392-bot-sign-on.md`. Result `docs/specs/392-bot-sign-on.result.md`. Tests in `tests/Feature/SiteIdentity/SiteMenuTest.php` and `tests/Feature/SiteIdentity/BotSignOnTest.php`. Fixture: made-up people of likha and incepxion, signed with the test site rows; the bot half is Forbeast spec 095. "Last run" is the developer run on this branch.
+
+### S-392.1 The menu endpoint
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-392.1.1 | happy | A signed `GET menu` for a CEO gives the same sections, links and order as the sidebar rendered for that CEO; for a Marketing user only their visible links | `SiteMenuTest::test_S_392_1_the_CEO_gets_…`, `…a_Marketing_user_gets_only_…` | 2026-12-16 pass |
+| S-392.1.2 | edge | A link hidden for the role or turned off is not in the menu; a link that is not a path on the site (full URL) is left out | `SiteMenuTest::test_S_392_1_a_link_hidden_…`, `…not_a_path_…` | 2026-12-16 pass |
+| S-392.1.3 | negative | Unsigned 401, bad signature 401, another company 401; unknown, inactive and actor 0 → 403; either switch off → 404 | `SiteMenuTest::test_S_392_1_refused_…`, `…either_switch_off_is_404` | 2026-12-16 pass |
+| S-392.1.4 | happy | `site-identity:bot-sign-on on/off` writes and removes `bot_sign_on.enabled`, warns when the identity API is off, refuses another word | `SiteMenuTest::test_the_switch_command_…` | 2026-12-16 pass |
+
+### S-392.2 The ticket and the browser sign-on
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-392.2.1 | happy | `POST sign-on` gives 64 hex characters, `expires_in` 60, stored only as its hash, never in a log line; only for an account the identity API serves, only with the switch on | `BotSignOnTest::test_S_392_2_a_ticket_is_64_hex_…`, `…only_for_an_account_…` | 2026-12-16 pass |
+| S-392.2.2 | happy | The ticket signs the person in and goes to the safe path; the login row has `source = incepxionbot`; `no-store` and `no-referrer`; no ticket in the session, its previous URL or the logs | `BotSignOnTest::test_S_392_2_the_ticket_signs_…` | 2026-12-16 pass |
+| S-392.2.3 | edge | A new session id; another person's session data is dropped; another person's remember cookies are forgotten; a CEO gets the 30-day remember with one login row | `BotSignOnTest::test_S_392_2_the_session_is_regenerated_…`, `…a_remembered_ceo_…`, `…a_ceo_gets_…` | 2026-12-16 pass |
+| S-392.2.4 | negative | Used ticket, 61 s (60 s passes), wrong or missing ticket, the other company's host, a person moved company or deactivated, the company off on this server, an IP not allowed for the role (loopback too; CEO exempt) → `/login` with one plain message, nobody signed in | `BotSignOnTest::test_S_392_2_a_used_ticket_…` and the 8 refusal tests | 2026-12-16 pass |
+| S-392.2.5 | negative | `to` = `//evil.com`, `https://evil.com`, `javascript:alert(1)`, `/\evil.com`, a tab, `evil.com`, empty, a newline, a NUL, 2,002 characters or an array → `/` | `BotSignOnTest::test_S_392_2_an_unsafe_to_…` | 2026-12-16 pass |
+| S-392.2.6 | negative | Switch off: 404 and nobody signed in; `/login` unchanged (no source, POST) | `BotSignOnTest::test_S_392_2_the_switch_off_…`, `…the_password_login_is_unchanged` | 2026-12-16 pass |
+
+### S-095.4 (site half) Account match for the Owner and the platform admin
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-095.4.s1 | happy | `POST sign-on/match` (actor 0) gives the one active account of the signing company with that email (case and spaces ignored); another company's person, an unknown, an inactive one → 404 `no_account` | `BotSignOnTest::test_S_095_4_match_gives_…` | 2026-12-16 pass |
+| S-095.4.s2 | negative | A bad body 422, a person as actor 403, switch off 404; 30 lookups a minute per signing company, then 429 (the other company counts on its own) | `BotSignOnTest::test_S_095_4_match_refuses_…`, `…match_is_limited_…` | 2026-12-16 pass |
