@@ -74,7 +74,7 @@ return [
         '/^select "u"\."id", "u"\."email", "u"\."created_at", "ep"\."name" as "employee_name", .* from "users" as "u" left join "employee_profiles" as "ep" on "ep"\."user_id" = "u"\."id" left join "users" as "cu" on "cu"\."id" = "u"\."created_by" where \(\("u"\."id" is not null and "u"\."id" not in \(/'
             => 'owner/users (spec 379): harness limit, UserCompanies::scope keeps the default company\'s people by NOT IN the other companies\' user ids; no password column is read (proof: Company/368d/A UsersAccessTest, SiteIdentity/AdminRoleTest)',
         '/^select "pc"\."pancake_page_id", COUNT\(\*\) as conversations_count from "pancake_conversations" as "pc" left join "pancake_id" as "pi" on "pi"\."pancake_page_id" = "pc"\."pancake_page_id" where "pi"\."pancake_page_id" is null/'
-            => 'by design: the unmapped Pancake page ids (no pancake_id row, so no page and no company) belong to the default company, as Company::scope keeps rows with no page; listed only for it (proof: L28PancakeTest)',
+            => 'by design: the unmapped Pancake page ids (no pancake_id row, so no page name to scope on); spec 382 keeps each company to its own in PHP (PancakeIdAutoMapper::companyOf), an id of no company to the default company only (proof: L28PancakeTest, 382 UnmappedPerCompanyTest)',
         '/^\s?CREATE TEMPORARY TABLE _jnt_agg AS SELECT/'
             => 'safe: _jnt_agg takes its waybills from the already scoped temp table of summary/overall/data',
         // Boardroom: no company key (known, follow-up). br_agents is a mapped table (matched by handle across companies).

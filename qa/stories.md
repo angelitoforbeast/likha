@@ -6960,3 +6960,30 @@ Spec `docs/specs/381-company-leaks-sweep.md` (with Amendment 381-1: custom field
 | H1 | happy | Amendment 381-1: `/chatbot/data` shows the other company's field name as a column but none of their customers' values | `H1ChatbotDataFieldsTest` | 2026-12-15 pass |
 | — | happy | The `(usage_status, usage_gateway, page_id)` index on `chatbot_ai_requests` builds online (INPLACE, LOCK=NONE), reruns safely and is not in the plain migrate folder | `L38AiUsageIndexMigrationTest` (2 tests) | 2026-12-15 pass |
 | S-381.7 | negative | Review round: an AI checker access save keeps the other company's allowed ids; an id already on a record (task assignee, direct chat, group member) is kept and never refused, only a new one of another company; `/chatbot/ai-keys` counts per company only once the usage page index is built (else today's count and a log line), the default company keeping unnamed page ids; no Likha run without a sheet | `L23AiCheckerAccessSaveTest`, `L39ExistingPicksTest`, `L38AiUsageCountsTest`, `L21LikhaImportRunsCompanyTest` | 2026-12-15 pass |
+
+## Slice 382 – Pancake page id auto-map and the Unmapped list per company
+
+Spec `docs/specs/382-pancake-id-auto-map.md`. Result `docs/specs/382-pancake-id-auto-map.result.md`. Tests in `tests/Feature/Company/382/` (`test_S_382_*`). "Last run" is the developer run of 2026-12-15 on this branch.
+
+### S-382.A Auto-map
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-382.A.1 | happy | An unmapped page id with one catalog name (any case or spaces) gets its `pancake_id` row after a Pancake conversations upload; only the file's ids; the newest catalog spelling, trimmed | `AutoMapTest::test_S_382_A_1_…` (2 tests) | 2026-12-15 pass |
+| S-382.A.2 | negative | An id with two catalog names stays unmapped, counted "several names" | `AutoMapTest::test_S_382_A_2_…` | 2026-12-15 pass |
+| S-382.A.3 | negative | An id whose catalog name is already mapped to another id stays unmapped; the existing row is untouched | `AutoMapTest::test_S_382_A_3_…` | 2026-12-15 pass |
+| S-382.A.4 | negative | An id not in the catalog stays unmapped, counted "not in catalog" | `AutoMapTest::test_S_382_A_4_…` | 2026-12-15 pass |
+| S-382.A.5 | happy | `pancake:auto-map --dry-run` writes nothing and prints the counts per reason and the would-be rows (id and name) | `AutoMapTest::test_S_382_A_5_…` | 2026-12-15 pass |
+| S-382.A.6 | edge | Running the command twice: the second run maps nothing and changes no row | `AutoMapTest::test_S_382_A_6_…` | 2026-12-15 pass |
+| S-382.A.7 | negative | Existing mappings (a hand name that differs from the catalog, an id with two catalog names) are never changed by an upload or the command | `AutoMapTest::test_S_382_A_7_…` | 2026-12-15 pass |
+| — | edge | Every read is bounded (`LIMIT` pages, no CREATE TABLE); catalog rows with ids from 1e9 are read; two unmapped ids with the same single name both stay unmapped; a failing auto-map never fails the upload | `AutoMapTest` (3 tests) | 2026-12-15 pass |
+
+### S-382.B Unmapped list per company
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-382.B.1 | negative | A Likha user sees Likha's unmapped ids (by the catalog name's company, else the page id's) and not Incepxion's | `UnmappedPerCompanyTest::test_S_382_B_1_…` | 2026-12-15 pass |
+| S-382.B.2 | negative | An Incepxion user sees Incepxion's (a moved row with id from 1e9 included) and not Likha's | `UnmappedPerCompanyTest::test_S_382_B_2_…` | 2026-12-15 pass |
+| S-382.B.3 | edge | An id of unknown company shows to the default company only | `UnmappedPerCompanyTest::test_S_382_B_3_…` | 2026-12-15 pass |
+| S-382.B.4 | negative | Store, update and delete of another company's page are still 404; its own page still saves | `UnmappedPerCompanyTest::test_S_382_B_4_…` | 2026-12-15 pass |
+| S-382.B.5 | happy | One company: the list is every unmapped id, as before, with no catalog read | `UnmappedPerCompanyTest::test_S_382_B_5_…` | 2026-12-15 pass |

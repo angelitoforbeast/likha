@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PancakeId;
+use App\Services\PancakeIdAutoMapper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -21,11 +22,14 @@ class PancakePageIdMappingController extends Controller
         // Distinct page_name list from ads_manager_reports.page_name (the same query as getPageNames: one company filter)
         $pageNames = $this->getPageNames();
 
-        // Unmapped pancake_page_id list from pancake_conversations (IDs not in pancake_id table)
-        // An unmapped Pancake page id has no page, so it is the server's default company's (spec 368b).
+        // Unmapped pancake_page_id list from pancake_conversations (IDs not in pancake_id table).
+        // Spec 382: each company sees its own unmapped ids (PancakeIdAutoMapper::companyOf); an id of no known company is
+        // the default company's only. With one company on the server the list is as before: the default company's, all.
         $unmapped = collect();
+        $co = \App\Support\Company::current();
+        $single = \App\Support\Company::single();
         if (
-            \App\Support\Company::isDefault() &&
+            (!$single || \App\Support\Company::isDefault($co)) &&
             Schema::hasTable('pancake_conversations') &&
             Schema::hasColumn('pancake_conversations', 'pancake_page_id')
         ) {
@@ -42,6 +46,15 @@ class PancakePageIdMappingController extends Controller
                 ->orderByDesc('conversations_count')
                 ->orderBy('pc.pancake_page_id')
                 ->get();
+
+            if (!$single && $unmapped->isNotEmpty()) {
+                $names = app(PancakeIdAutoMapper::class)->allCompaniesCatalogNames($unmapped->pluck('pancake_page_id')->all());
+                $unmapped = $unmapped->filter(function ($u) use ($names, $co) {
+                    $id = trim((string) $u->pancake_page_id);
+
+                    return PancakeIdAutoMapper::listedFor(PancakeIdAutoMapper::companyOf($id, $names[$id] ?? []), $co);
+                })->values();
+            }
         }
 
         return view('pancake.page-page-id-mapping', [
