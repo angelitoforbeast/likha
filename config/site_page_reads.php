@@ -19,4 +19,11 @@ return [
     'checker1' => Pages\Checker1\Checker1Read::class,
     'checker1-idle-summary' => Pages\Checker1\Checker1IdleSummaryRead::class,
     'checker1-ai-logs' => Pages\Checker1\Checker1AiLogsRead::class,
+    // Spec 395: Marketing Summary (/owner/private).
+    'marketing-summary' => Pages\MarketingSummary\Items::class,
+    'marketing-summary-columns' => Pages\MarketingSummary\Columns::class,
+    'marketing-summary-page' => Pages\MarketingSummary\PageBreakdown::class,
+    'marketing-summary-breakdown' => Pages\MarketingSummary\Breakdown::class,
+    'marketing-summary-daily' => Pages\MarketingSummary\Daily::class,
+    'marketing-summary-edit-logs' => Pages\MarketingSummary\EditLogs::class,
 ];

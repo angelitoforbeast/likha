@@ -87,13 +87,20 @@ class SitePageReadController extends Controller
             return SiteReadResponse::error('unavailable');
         }
 
-        return self::answer($key, $data, $maxRows);
+        return self::answer($key, $data, $maxRows, defined($read::class . '::ROWS') ? constant($read::class . '::ROWS') : false);
     }
 
-    /** The envelope; the table is data.rows (address search: data.results), cut at $maxRows. */
-    public static function answer(string $key, array $data, int $maxRows): Response
+    /**
+     * The envelope; the table is data.rows (address search: data.results), cut at $maxRows. Spec 398: a read that names
+     * its table with a ROWS class constant (spec 395: a data key, or null for none) is counted on that key; a read whose
+     * data._status is 202 (spec 395: the page is still calculating days) is answered 202.
+     */
+    public static function answer(string $key, array $data, int $maxRows, string|false|null $rowsKey = false): Response
     {
-        $list = array_key_exists('rows', $data) ? 'rows' : (array_key_exists('results', $data) ? 'results' : null);
+        $status = ($data['_status'] ?? null) === 202 ? 202 : 200;
+        unset($data['_status']);
+        $list = $rowsKey !== false ? ($rowsKey !== null && array_key_exists($rowsKey, $data) ? $rowsKey : null)
+            : (array_key_exists('rows', $data) ? 'rows' : (array_key_exists('results', $data) ? 'results' : null));
         $capped = false;
         if ($list !== null && is_array($data[$list]) && count($data[$list]) > $maxRows) {
             $data[$list] = array_slice($data[$list], 0, $maxRows);
@@ -110,6 +117,6 @@ class SitePageReadController extends Controller
         }
         if (strlen($json) > SiteReadResponse::MAX_BYTES) return SiteReadResponse::error('too_large');
 
-        return new HttpResponse($json, 200, ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store']);
+        return new HttpResponse($json, $status, ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store']);
     }
 }

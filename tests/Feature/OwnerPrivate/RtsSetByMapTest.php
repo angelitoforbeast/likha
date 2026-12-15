@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\OwnerPrivate;
 
-use App\Http\Controllers\OwnerPrivateController;
+use App\Services\OwnerPrivate\OwnerPrivateRead;
 use App\Services\ItemAliasResolver;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -23,10 +23,10 @@ class RtsSetByMapTest extends OwnerPrivateTestCase
 
     private function map(string $date = '2026-10-05'): array
     {
-        $m = new ReflectionMethod(OwnerPrivateController::class, 'rtsSetByMap');
+        $m = new ReflectionMethod(OwnerPrivateRead::class, 'rtsSetByMap');
         $m->setAccessible(true);
 
-        return $m->invoke(app(OwnerPrivateController::class), $date, new ItemAliasResolver());
+        return $m->invoke(app(OwnerPrivateRead::class), $date, new ItemAliasResolver());
     }
 
     private function log(string $who, string $effective, ?float $old, float $new, array $over = []): void

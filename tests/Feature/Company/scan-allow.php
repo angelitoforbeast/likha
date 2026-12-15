@@ -67,7 +67,7 @@ return [
     'app/Http/Controllers/OrderEncodeController.php::macroLink' => 'no read: builds a link to macro_output.index from a row already read through Company::scope',
     'app/Http/Controllers/OrderEncodeFinalController.php::inIdOrder' => 'by row: loads, by id, the rows of a query its caller (index) already kept to the company with Company::scope',
     'app/Http/Controllers/OwnerPrivateController.php::mirrorCogsSql' => 'the INSERT text only; its SELECT is Company::table(cogs) and host_scope from mirrorMissingCogsToCogsCeo',
-    'app/Http/Controllers/OwnerPrivateController.php::resolveAnchorStreakStart' => 'by row: the page key comes from the caller, which has the company rows (itemSummary) or a checked page (breakdownPage)',
+    'app/Services/OwnerPrivate/OwnerPrivateRead.php::resolveAnchorStreakStart' => 'by row: the page key comes from the caller, which has the company rows (itemSummary) or a checked page (breakdownPage)',
     'app/Http/Controllers/PancakeRetrieve2Controller.php::nameNotYetAnOrderSql' => 'by row: NOT EXISTS of the orders of the conversation\'s own page and name (the list is filtered in retrieveQuery)',
     'app/Http/Controllers/PancakeRetrieve2Controller.php::notYetAnOrder' => 'by row: NOT EXISTS of the orders of the conversation\'s own page and PSID (the list is filtered in retrieveQuery)',
     'app/Http/Controllers/PhoneWhitelistController.php::index' => 'no read: macro_output is the view name; the data comes from the JSON endpoints',
@@ -338,7 +338,7 @@ return [
     'app/Services/Chatbot/BotcakeSendPool.php::takeNow' => 'by row: one message by id, run as the ticket\'s page company (TicketPool::asTicket); no list across companies',
     // Spec 368c-5: orders kept to the company by OrderPages::scope (macro_output_pages row, else Company::scope on PAGE).
     // Spec 368l (i): item settings and their log are read by their company column (host_scope), not by page name.
-    'app/Http/Controllers/OwnerPrivateController.php::rtsSetByMap' => 'company column: ItemSettingsLog::scope (host_scope of the log, spec 368c #12, 368l)',
+    'app/Services/OwnerPrivate/OwnerPrivateRead.php::rtsSetByMap' => 'company column: ItemSettingsLog::scope (host_scope of the log, spec 368c #12, 368l)',
     'app/Services/AnalystRts.php::save' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',
     'app/Services/RtsProjection.php::lastSetBy' => 'company column: ItemSettingsLog::scope (host_scope of the log, spec 368c #12, 368l)',
     'app/Services/RtsProjection.php::setRts' => 'company column: PageItemSetting::table() (page_item_settings.host_scope, spec 368l)',

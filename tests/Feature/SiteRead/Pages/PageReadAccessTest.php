@@ -70,7 +70,8 @@ class PageReadAccessTest extends PageReadTestCase
     public function test_S_393_1_a_role_whose_site_menu_hides_the_page_is_refused(): void
     {
         $encoder = $this->userOf('likha', 'Tester Role');
-        foreach (array_keys(config('site_page_reads')) as $key) {
+        // Spec 398: the registry also holds the other sections' keys, some with required parameters (422 first); these are 393's.
+        foreach (['order-summary', 'pending-rate', 'encoding-timetable', 'address-search', 'purchases', 'macro-orders'] as $key) {
             $this->assertPageError($this->pageRead($key, '', ['user' => $encoder->id]), 403, 'actor');
         }
         // Checked for the role in nav settings: the page opens; the others stay refused.
