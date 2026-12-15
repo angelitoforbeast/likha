@@ -7107,3 +7107,38 @@ Spec `docs/specs/385-owner-role.md`. Result `docs/specs/385-owner-role.result.md
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
 | S-385.E.1 | happy | The identity API (sign-in, `users/{id}`, `users`) returns `Owner` for an Owner (any spelling), not CEO; `GET roles` lists Owner first and offers it only to an Owner | `OwnerSiteApiTest` (3 tests) | 2026-12-15 pass |
+
+## Slice 387 – The reply pools scale by themselves
+
+Spec `docs/specs/387-reply-pool-autoscale.md`. Result `docs/specs/387-reply-pool-autoscale.result.md`. Tests in `tests/Feature/Chatblast/ReplyPoolAutoScaleTest.php` (`test_S_387_*`), spec 384's harness (`ReplyPoolHarness`: gateway pages, one fake handler per process, one shared call log). Floor 8, ceiling 16 unless a case says otherwise. "Last run" is the developer run of 2026-12-15 on this branch.
+
+### S-387.A The flag
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-387.A.1 | happy | `BOTCAKE_REPLY_POOLS_AUTO` unset (off): 4 reply shares and the send pool claim, answer, fall back for a stale share, a share restarts (recover), the sweep runs and the command refuses a share outside the pools; then the same with 1 pool: every query and every cache read, write and forget equal the fixtures recorded on af861555 before any 387 code. `ReplyPoolShardsTest` and `GatewaySendStallsTest` pass unchanged | `ReplyPoolAutoScaleTest::test_S_387_A_1_…`, `ReplyPoolShardsTest`, `GatewaySendStallsTest`, `BotcakeAsyncSendTest`, `BotPoolsCompanyTest` | 2026-12-15 pass |
+| S-387.A.2 | happy | On, nothing stored: N = 8 (generation 0); 16 shares start; none claims in the first 3 s, nor before `botcake:send-pool` beats that it takes no reply (`quiet_at`); then shares 0..7 claim their pages (`page_id % 8`, 13 each = ceil(100/8)), shares 8..15 beat `standby` and claim nothing; the send pool sees no dead share and takes no reply | `ReplyPoolAutoScaleTest::test_S_387_A_2_…` | 2026-12-15 pass |
+
+### S-387.B The controller
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-387.B.1 | happy | p90 created→claimed 3 s: first run "no change (replies wait (1 of 2 runs in a row))"; second run 8 → 12, generation 1, one info line `reply pools: 8 -> 12 (p90 3.0 s, waiting 0, db 85 ms/reply)`, no warning. 51 replies unclaimed for over 5 s twice: 8 → 12 too | `ReplyPoolAutoScaleTest::test_S_387_B_1_…` | 2026-12-15 pass |
+| S-387.B.2 | negative | At 16 (the ceiling), replies waiting: "replies wait, but 16 is the ceiling", nothing written. A change to 12, replies waiting every minute: "changed m min ago; at most one change per 10 min" for minutes 1..9, then 12 → 16 | `ReplyPoolAutoScaleTest::test_S_387_B_2_…` | 2026-12-15 pass |
+| S-387.B.3 | happy | At 12, every reply claimed in its second and none waiting: 30 runs (0..29 min) no change ("quiet for 29 of 30 min"), at 30 min 12 → 8 and one info line; another hour quiet: stays 8 (the floor). A run with p90 1 s ends the quiet window | `ReplyPoolAutoScaleTest::test_S_387_B_3_…` | 2026-12-15 pass |
+| S-387.B.4 | negative | 8 → 12 at 85 ms per reply; replies wait as before and the shares' time per reply rises to 120 ms: 10 minutes after the increase 12 → 8 with one warning ("the increase did not help (…; at the increase …); no increase until HH:MM"), no info line; replies still waiting: no increase for 60 minutes ("increases are held until"), then 8 → 12. An increase after which p90 fell is kept | `ReplyPoolAutoScaleTest::test_S_387_B_4_…` | 2026-12-15 pass |
+
+### S-387.C The hand-over
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-387.C.1 | happy | 16 shares at 8, gateway pages 1001..1008 and 1017..1024 (each of the latter moves to another share at 12; its calls are not answered for 8 s), Botcake pages 2001..2004 (2 calls a second, most replies waiting in the lane): 8 → 12 while replies are out and new ones arrive. After every tick no page has "sending" replies of two processes; the slow pages are listed as held by their old share; un-called Botcake replies are handed back and claimed by their new share; every share takes generation 1 within 10 s (6.0 s here); each page's customers in ticket order; every reply called once and done once; afterwards each page is sent by `page_id % 12`, shares 12..15 never sent, limits ceil(total/12). Mutations checked: no held-page exclusion, no barrier, no hand-back each fail | `ReplyPoolAutoScaleTest::test_S_387_C_1_…` | 2026-12-15 pass |
+| S-387.C.2 | negative | A fixed-layout share (flag off) runs: an auto share refuses; the command says "trying again every 5 s", retries inside the process, and with `--max-time=30` leaves after 6 waits with exit 0 ("did not start (still refused); supervisor starts it again"), never having beaten. The old one gone: it starts. Another ceiling: refused; the fixed layout beside the auto scale: refused. `--shard=16`: "outside the ceiling of the reply pools, 16", 10 s, exit 1 | `ReplyPoolAutoScaleTest::test_S_387_C_2_…` | 2026-12-15 pass |
+| S-387.C.3 | negative | At 8, standby share 12 and live share 3 stale: the send pool takes page 1003 only (share 3), lists it as held in its beat until answered. 8 → 12: while the shares hand over it takes nothing; after it, share 9 stale: page 1005 only; shares 12..15 never claimed | `ReplyPoolAutoScaleTest::test_S_387_C_3_…` | 2026-12-15 pass |
+
+### S-387.D The command
+
+| Case | Type | Given / When / Then | Test | Last run |
+|------|------|---------------------|------|----------|
+| S-387.D.1 | happy | `--dry-run` after a hot run prints the signals, "now 8 (floor 8, ceiling 16, generation 0)" and "decision: 8 -> 12 (replies wait) [dry run: nothing written]" and writes no cache key; the real run after it changes. `--status`: "reply pools: auto scale on, now 12 (floor 8, ceiling 16), generation 1, last change … (replies wait (…)); shards live 12, standby 4" (and "N still handing over" when beats lag); flag off: "auto scale off, 8 (BOTCAKE_REPLY_POOLS)", and a run does nothing | `ReplyPoolAutoScaleTest::test_S_387_D_1_…` | 2026-12-15 pass |
+| S-387.D.2 | edge | The three reads: the window on `created_at` (>= and <=) newest first `limit 20000`; the floor id on `created_at` `limit 1`; the waiting count on `status`, `priority`, `id >= floor` `limit 1001`. Compiled for MySQL: `/*+ MAX_EXECUTION_TIME(≤15000) */`, `use index (created_at / status_priority_id)`. EXPLAIN ANALYZE on 2,000,000 rows (MySQL 8.0.42) in the result: 5.7 ms, 0.2 ms, 0.3 ms | `ReplyPoolAutoScaleTest::test_S_387_D_2_…` | 2026-12-15 pass |
