@@ -15,7 +15,13 @@ final class SiteReadSigning
     public const CONTEXT = 'forbeast-site-read-v1';
     public const CURSOR_CONTEXT = 'cursor-v1';
     public const PATHS = ['replies' => '/api/gateway/site/reads/replies', 'results' => '/api/gateway/site/reads/results', 'nav' => '/api/gateway/site/reads/nav',
-        'cpp' => '/api/gateway/site/reads/cpp'];
+        'cpp' => '/api/gateway/site/reads/cpp', 'page' => '/api/gateway/site/reads/page'];
+
+    /** Spec 393: the signed path of a page read: the prefix and its key (one path segment, as routed). */
+    public static function pagePath(string $key): ?string
+    {
+        return $key === '' || str_contains($key, '/') ? null : self::PATHS['page'] . '/' . $key;
+    }
 
     /** K: 32 raw bytes. */
     public static function key(string $rootSecret): string
