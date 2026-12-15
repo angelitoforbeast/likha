@@ -1,0 +1,57 @@
+<?php
+
+namespace App\Services\SiteReads\Pages;
+
+use App\Models\User;
+use App\Services\Pancake\Retrieve2Report;
+use App\Support\Company;
+use Illuminate\Support\Facades\Cache;
+
+/**
+ * Spec 396 S-396.2: the Retrieve export (Copy All) for the bot. The export is every row of the range with its chat text
+ * (several MB for a month), so it can't pass the shared read's 1 MiB answer; this read answers a short-lived one-time
+ * URL on the site instead (SiteExportController). The URL's only key is a random 256-bit token kept in the cache for
+ * TTL seconds with the company, the person and the settled filters; the bot hands it to its browser, which fetches the
+ * site's JSON directly, so the bot never holds the rows.
+ */
+final class RetrieveExportRead implements PageRead
+{
+    public const TTL = 120;
+
+    public const CACHE_PREFIX = 'site-export:v1:';
+
+    public function __construct(private readonly Retrieve2Report $report)
+    {
+    }
+
+    public function key(): string
+    {
+        return 'retrieve_export';
+    }
+
+    public function navPath(): string
+    {
+        return '/pancake/retrieve2';
+    }
+
+    public function rules(): array
+    {
+        return RetrieveFilters::rules();
+    }
+
+    public function read(array $params, User $siteUser): array
+    {
+        $f = RetrieveFilters::settle($this->report, $params);
+        $token = bin2hex(random_bytes(32));
+        $expires = now()->addSeconds(self::TTL);
+        Cache::put(self::CACHE_PREFIX . $token, ['company' => Company::current(), 'user' => (int) $siteUser->getKey(), 'nav' => $this->navPath(),
+            'filters' => $f], $expires);
+
+        return ['rows' => 0, 'data' => [
+            'url' => rtrim(Company::url(Company::current()) ?: (string) config('app.url'), '/') . '/api/gateway/site/exports/' . $token,
+            'expires_at' => $expires->copy()->setTimezone('Asia/Manila')->format('Y-m-d\TH:i:sP'),
+            'date_from' => $f['from'], 'date_to' => $f['to'],
+        ]];
+    }
+
+}

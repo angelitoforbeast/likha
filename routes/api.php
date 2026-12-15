@@ -42,7 +42,14 @@ Route::prefix('/gateway/site/reads')->middleware(\App\Http\Middleware\SiteReadGu
     Route::any('/nav', 'nav')->name('site-read.nav');
     // Spec 388: the CPP table of the signing company, view only.
     Route::any('/cpp', 'cpp')->name('site-read.cpp');
+    // The shared contract's page reads (spec 396 and the rebuild): one key per site page, config/site_page_reads.php.
+    Route::any('/page/{key}', 'page')->where('key', '[a-z0-9_]{1,64}')->name('site-read.page');
 });
+
+// Spec 396: the one-time download of a Retrieve export, made by the signed `retrieve_export` page read. The 64-hex token
+// is the only key (120 s, once); CORS for the bot's own origin only, no cookies.
+Route::get('/gateway/site/exports/{token}', [\App\Http\Controllers\SiteExportController::class, 'show'])
+    ->where('token', '[0-9a-f]{64}')->middleware('throttle:30,1,site-exports')->name('site-export.show');
 
 // Read-only feed ng kusang lipat ng provider ng chatbot, para sa assistant ng owner (header X-CHATBOT-EVENTS-KEY, sariling key).
 Route::get('/chatbot/provider-events', [\App\Http\Controllers\ChatbotProviderEventsController::class, 'index'])->middleware('throttle:30,1,chatbot-provider-events');

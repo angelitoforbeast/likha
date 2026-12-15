@@ -16,6 +16,16 @@ final class SiteReadSigning
     public const CURSOR_CONTEXT = 'cursor-v1';
     public const PATHS = ['replies' => '/api/gateway/site/reads/replies', 'results' => '/api/gateway/site/reads/results', 'nav' => '/api/gateway/site/reads/nav',
         'cpp' => '/api/gateway/site/reads/cpp'];
+    /** The shared contract's page reads: this prefix and the key (route site-read.page). */
+    public const PAGE_PREFIX = '/api/gateway/site/reads/page/';
+
+    /** The signed path of a route: the fixed path, or the page read's prefix and its key ([a-z0-9_], so raw = decoded). */
+    public static function pathOf(string $route, ?string $key): ?string
+    {
+        if ($route === 'page') return is_string($key) && preg_match('/^[a-z0-9_]{1,64}$/D', $key) ? self::PAGE_PREFIX . $key : null;
+
+        return self::PATHS[$route] ?? null;
+    }
 
     /** K: 32 raw bytes. */
     public static function key(string $rootSecret): string

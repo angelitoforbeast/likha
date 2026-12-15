@@ -14,6 +14,9 @@ use App\Services\SiteRead\ResultsRead;
 use App\Services\SiteRead\ResultsUnavailable;
 use App\Services\SiteRead\SiteReadResponse;
 use App\Services\SiteRead\SiteReadSigning;
+use App\Services\SiteReads\Pages\PageRead;
+use App\Services\SiteReads\Pages\PageReadRefused;
+use App\Services\SiteReads\Pages\QueryBudget;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -149,6 +152,80 @@ class SiteReadController extends Controller
         }
 
         return SiteReadResponse::ok($ctx['site'], ['from' => $from, 'to' => $to, 'item' => $item] + $data);
+    }
+
+    /**
+     * The shared contract's page read: GET /api/gateway/site/reads/page/{key}, one site page's data for one person.
+     * In this order, all before anything is read: a listed key (else 404 not_found); an exact actor pair (a "*" actor
+     * reads only Page lists: 403 actor); the signed `site_user` (required, digits) and only the key's own parameters
+     * (422 filters); an active person of the read's company whose role's menu shows the page (NavAccess) and who has
+     * pages (389 TeamPages; none: 403 actor); the parameters valid by the key's rules (422 filters). Then the read, in
+     * its time budget (QueryBudget): too_slow or too_large, never a partial answer.
+     */
+    public function page(Request $request, string $key): Response
+    {
+        $ctx = $request->attributes->get('site_read');
+        $class = config('site_page_reads.' . $key);
+        if (!is_string($class) || !is_subclass_of($class, PageRead::class)) return SiteReadResponse::error('not_found');
+        if ($ctx['scope'] !== SiteReadGuard::SCOPE_SITE) return SiteReadResponse::error('actor');
+
+        /** @var PageRead $read */
+        $read = app($class);
+        $p = $ctx['params'];
+        $rules = $read->rules();
+        $raw = $p['site_user'] ?? null;
+        unset($p['site_user']);
+        if (!is_string($raw) || !preg_match('/^[1-9][0-9]{0,18}$/D', $raw) || array_diff(array_keys($p), array_keys($rules)) !== []) {
+            return SiteReadResponse::error('filters');
+        }
+
+        try {
+            $person = self::pagePerson($raw, $read->navPath());
+        } catch (Throwable $e) {
+            SiteReadGuard::logException('site read failed', $e, 'page');
+
+            return SiteReadResponse::error('unavailable');
+        }
+        if ($person === null) return SiteReadResponse::error('actor');
+
+        $validator = \Illuminate\Support\Facades\Validator::make($p, $rules);
+        if ($validator->fails()) return SiteReadResponse::error('filters');
+
+        try {
+            $limit = defined($class . '::LIMIT_MS') ? (int) constant($class . '::LIMIT_MS') : QueryBudget::DEFAULT_MS;
+            $out = QueryBudget::run($limit, fn () => $read->read($validator->validated(), $person));
+        } catch (PageReadRefused $e) {
+            return SiteReadResponse::error($e->reason);
+        } catch (Throwable $e) {
+            SiteReadGuard::logException('site read failed', $e, 'page');
+
+            return SiteReadResponse::error('unavailable');
+        }
+
+        return SiteReadResponse::ok($ctx['site'], [
+            'key' => $key,
+            'built_at' => now('Asia/Manila')->format('Y-m-d\TH:i:sP'),
+            'data' => $out['data'],
+            'meta' => ['rows' => (int) $out['rows'], 'capped' => (bool) ($out['capped'] ?? false)],
+        ]);
+    }
+
+    /**
+     * The signed site user of a page read when they may read it: an active person of the read's company, whose role's
+     * menu shows $navPath, with pages (spec 389: someone in a team with no pages sees none). Null: refused.
+     */
+    public static function pagePerson(string $raw, string $navPath): ?\App\Models\User
+    {
+        $co = \App\Support\Company::current();
+        $person = \App\Services\SiteIdentity\People::find($co, $raw);
+        if ($person === null || \App\Services\SiteIdentity\People::inactive($person['profile']?->status)) return null;
+        $user = \App\Models\User::with('employeeProfile')->find((int) $raw);
+        if ($user === null) return null;
+        $role = preg_replace('/\s+/u', ' ', trim((string) ($user->employeeProfile?->role ?? $user->role ?? '')));
+        if (!\App\Support\NavAccess::allows($role, $navPath)) return null;
+        if (\App\Support\OrgChart\TeamPages::visibleIds((int) $raw, $co) === []) return null;
+
+        return $user;
     }
 
     public function nav(Request $request, NavRead $nav): Response
