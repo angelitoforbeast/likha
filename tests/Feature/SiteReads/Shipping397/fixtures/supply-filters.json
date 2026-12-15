@@ -1,0 +1,542 @@
+{
+    "asOfDate": "2026-12-09",
+    "classBadgeMap": {
+        "Y": {
+            "label": "Y · New Item",
+            "badge": "bg-orange-400 text-white"
+        },
+        "A": {
+            "label": "A · Hero",
+            "badge": "bg-purple-600 text-white"
+        },
+        "B": {
+            "label": "B · Solid",
+            "badge": "bg-blue-500 text-white"
+        },
+        "C": {
+            "label": "C · Active",
+            "badge": "bg-yellow-400 text-gray-900"
+        },
+        "E": {
+            "label": "E · Low-Vel Running",
+            "badge": "bg-amber-600 text-white"
+        },
+        "F": {
+            "label": "F · Fading",
+            "badge": "bg-rose-700 text-white"
+        },
+        "X": {
+            "label": "X · Review",
+            "badge": "bg-gray-500 text-white"
+        }
+    },
+    "classFilter": "",
+    "classPalette": {
+        "bg-purple-600 text-white": "Purple",
+        "bg-indigo-600 text-white": "Indigo",
+        "bg-blue-500 text-white": "Blue",
+        "bg-cyan-600 text-white": "Cyan",
+        "bg-teal-600 text-white": "Teal",
+        "bg-green-600 text-white": "Green",
+        "bg-lime-500 text-gray-900": "Lime",
+        "bg-yellow-400 text-gray-900": "Yellow",
+        "bg-amber-600 text-white": "Amber",
+        "bg-orange-400 text-white": "Orange",
+        "bg-red-600 text-white": "Red",
+        "bg-rose-700 text-white": "Rose",
+        "bg-pink-500 text-white": "Pink",
+        "bg-slate-700 text-white": "Slate",
+        "bg-gray-500 text-white": "Gray"
+    },
+    "classRules": [
+        {
+            "id": 1,
+            "class_key": "Y",
+            "label": "Y · New Item",
+            "badge_tailwind": "bg-orange-400 text-white",
+            "sort_order": 1,
+            "rule_type": "age_lt",
+            "min_velocity": null,
+            "window_days": 30,
+            "alive_min": null,
+            "alive_window": null,
+            "age_threshold": 7,
+            "is_fixed": true,
+            "is_active": true,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 2,
+            "class_key": "A",
+            "label": "A · Hero",
+            "badge_tailwind": "bg-purple-600 text-white",
+            "sort_order": 10,
+            "rule_type": "velocity_tier",
+            "min_velocity": 200.0,
+            "window_days": 30,
+            "alive_min": 10.0,
+            "alive_window": 7,
+            "age_threshold": null,
+            "is_fixed": false,
+            "is_active": true,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 3,
+            "class_key": "B",
+            "label": "B · Solid",
+            "badge_tailwind": "bg-blue-500 text-white",
+            "sort_order": 20,
+            "rule_type": "velocity_tier",
+            "min_velocity": 100.0,
+            "window_days": 15,
+            "alive_min": 10.0,
+            "alive_window": 7,
+            "age_threshold": null,
+            "is_fixed": false,
+            "is_active": true,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 4,
+            "class_key": "C",
+            "label": "C · Active",
+            "badge_tailwind": "bg-yellow-400 text-gray-900",
+            "sort_order": 30,
+            "rule_type": "velocity_tier",
+            "min_velocity": 50.0,
+            "window_days": 7,
+            "alive_min": 10.0,
+            "alive_window": 7,
+            "age_threshold": null,
+            "is_fixed": false,
+            "is_active": true,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 5,
+            "class_key": "E",
+            "label": "E · Low-Vel Running",
+            "badge_tailwind": "bg-amber-600 text-white",
+            "sort_order": 40,
+            "rule_type": "velocity_tier",
+            "min_velocity": 1.0,
+            "window_days": 14,
+            "alive_min": 5.0,
+            "alive_window": 14,
+            "age_threshold": null,
+            "is_fixed": false,
+            "is_active": true,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 6,
+            "class_key": "F",
+            "label": "F · Fading",
+            "badge_tailwind": "bg-rose-700 text-white",
+            "sort_order": 50,
+            "rule_type": "velocity_tier",
+            "min_velocity": 0.1,
+            "window_days": 30,
+            "alive_min": 1.0,
+            "alive_window": 30,
+            "age_threshold": null,
+            "is_fixed": false,
+            "is_active": true,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 7,
+            "class_key": "X",
+            "label": "X · Review",
+            "badge_tailwind": "bg-gray-500 text-white",
+            "sort_order": 999,
+            "rule_type": "catch_all",
+            "min_velocity": null,
+            "window_days": 30,
+            "alive_min": null,
+            "alive_window": null,
+            "age_threshold": null,
+            "is_fixed": true,
+            "is_active": true,
+            "host_scope": null,
+            "host_key": ""
+        }
+    ],
+    "declineThreshold": 0.5,
+    "defaultLeadTime": 7,
+    "defaultSafetyDays": 3,
+    "dloColorRules": [
+        {
+            "op": ">=",
+            "value": 30,
+            "color": "#fecaca",
+            "label": "Cold (≥30d)",
+            "bold": true
+        },
+        {
+            "op": ">=",
+            "value": 7,
+            "color": "#fed7aa",
+            "label": "Slowing (≥7d)",
+            "bold": false
+        },
+        {
+            "op": ">=",
+            "value": 2,
+            "color": "#fef3c7",
+            "label": "Normal (≥2d)",
+            "bold": false
+        },
+        {
+            "op": "<",
+            "value": 2,
+            "color": "#bbf7d0",
+            "label": "Fresh (<2d)",
+            "bold": true
+        }
+    ],
+    "inProgressTaskCount": 0,
+    "isCeo": true,
+    "items": [],
+    "itemsWithHolds": 0,
+    "lifecycleFilter": "",
+    "longRunningDays": 90,
+    "newItemDays": 30,
+    "pendingTaskCount": 0,
+    "profitFilter": null,
+    "q": "soap",
+    "recentDays": 7,
+    "runningThreshold": 0.2,
+    "scaleThreshold": 1.5,
+    "supplySettingsAll": [
+        {
+            "id": 11,
+            "key": "class_a_min_velocity",
+            "value": "200",
+            "label": "Class A — Min velocity (u/day)",
+            "group": "class_a",
+            "data_type": "float",
+            "sort_order": 10,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 12,
+            "key": "class_a_window_days",
+            "value": "30",
+            "label": "Class A — Required window (days)",
+            "group": "class_a",
+            "data_type": "int",
+            "sort_order": 11,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 19,
+            "key": "class_a_alive_window",
+            "value": "7",
+            "label": "Class A — Alive-check window (days)",
+            "group": "class_a",
+            "data_type": "int",
+            "sort_order": 12,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 20,
+            "key": "class_a_alive_min",
+            "value": "10",
+            "label": "Class A — Alive-check min vel (u/day)",
+            "group": "class_a",
+            "data_type": "float",
+            "sort_order": 13,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 13,
+            "key": "class_b_min_velocity",
+            "value": "100",
+            "label": "Class B — Min velocity (u/day)",
+            "group": "class_b",
+            "data_type": "float",
+            "sort_order": 20,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 14,
+            "key": "class_b_window_days",
+            "value": "15",
+            "label": "Class B — Required window (days)",
+            "group": "class_b",
+            "data_type": "int",
+            "sort_order": 21,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 21,
+            "key": "class_b_alive_window",
+            "value": "7",
+            "label": "Class B — Alive-check window (days)",
+            "group": "class_b",
+            "data_type": "int",
+            "sort_order": 22,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 22,
+            "key": "class_b_alive_min",
+            "value": "10",
+            "label": "Class B — Alive-check min vel (u/day)",
+            "group": "class_b",
+            "data_type": "float",
+            "sort_order": 23,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 15,
+            "key": "class_c_min_velocity",
+            "value": "50",
+            "label": "Class C — Min velocity (u/day)",
+            "group": "class_c",
+            "data_type": "float",
+            "sort_order": 30,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 16,
+            "key": "class_c_window_days",
+            "value": "7",
+            "label": "Class C — Required window (days)",
+            "group": "class_c",
+            "data_type": "int",
+            "sort_order": 31,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 23,
+            "key": "class_c_alive_window",
+            "value": "7",
+            "label": "Class C — Alive-check window (days)",
+            "group": "class_c",
+            "data_type": "int",
+            "sort_order": 32,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 24,
+            "key": "class_c_alive_min",
+            "value": "10",
+            "label": "Class C — Alive-check min vel (u/day)",
+            "group": "class_c",
+            "data_type": "float",
+            "sort_order": 33,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 1,
+            "key": "new_item_days",
+            "value": "7",
+            "label": "Class D — New item days (age threshold)",
+            "group": "class_d",
+            "data_type": "int",
+            "sort_order": 1,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 25,
+            "key": "class_e_alive_window",
+            "value": "14",
+            "label": "Class E — Alive window (days)",
+            "group": "class_e",
+            "data_type": "int",
+            "sort_order": 50,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 26,
+            "key": "class_e_alive_min",
+            "value": "5",
+            "label": "Class E — Alive min vel (u/day)",
+            "group": "class_e",
+            "data_type": "float",
+            "sort_order": 51,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 27,
+            "key": "class_f_alive_window",
+            "value": "30",
+            "label": "Class F — Alive window (days)",
+            "group": "class_f",
+            "data_type": "int",
+            "sort_order": 60,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 28,
+            "key": "class_f_alive_min",
+            "value": "1",
+            "label": "Class F — Dead threshold (u/day, below=F)",
+            "group": "class_f",
+            "data_type": "float",
+            "sort_order": 61,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 29,
+            "key": "palugit_new",
+            "value": "3",
+            "label": "Palugit (araw) — New item",
+            "group": "item_palugit",
+            "data_type": "int",
+            "sort_order": 60,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 30,
+            "key": "palugit_scaling",
+            "value": "14",
+            "label": "Palugit (araw) — Scaling",
+            "group": "item_palugit",
+            "data_type": "int",
+            "sort_order": 61,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 31,
+            "key": "palugit_consistent",
+            "value": "10",
+            "label": "Palugit (araw) — Consistent",
+            "group": "item_palugit",
+            "data_type": "int",
+            "sort_order": 62,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 32,
+            "key": "palugit_active",
+            "value": "7",
+            "label": "Palugit (araw) — Active",
+            "group": "item_palugit",
+            "data_type": "int",
+            "sort_order": 63,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 33,
+            "key": "palugit_declining",
+            "value": "0",
+            "label": "Palugit (araw) — Declining",
+            "group": "item_palugit",
+            "data_type": "int",
+            "sort_order": 64,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 34,
+            "key": "palugit_lugi",
+            "value": "3",
+            "label": "Palugit (araw) — Scaling/Consistent na lugi",
+            "group": "item_palugit",
+            "data_type": "int",
+            "sort_order": 65,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 5,
+            "key": "lifecycle_window_days",
+            "value": "14",
+            "label": "Lifecycle comparison window (days)",
+            "group": "lifecycle",
+            "data_type": "int",
+            "sort_order": 30,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 6,
+            "key": "scaling_ratio",
+            "value": "1.5",
+            "label": "Scaling ratio (recent ÷ prev)",
+            "group": "lifecycle",
+            "data_type": "float",
+            "sort_order": 31,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 7,
+            "key": "declining_ratio",
+            "value": "0.5",
+            "label": "Declining ratio (recent ÷ prev)",
+            "group": "lifecycle",
+            "data_type": "float",
+            "sort_order": 32,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 8,
+            "key": "consistent_days",
+            "value": "90",
+            "label": "Consistent qualification days",
+            "group": "lifecycle",
+            "data_type": "int",
+            "sort_order": 33,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 9,
+            "key": "velocity_period_days",
+            "value": "30",
+            "label": "Velocity period (default days)",
+            "group": "velocity",
+            "data_type": "int",
+            "sort_order": 40,
+            "host_scope": null,
+            "host_key": ""
+        },
+        {
+            "id": 10,
+            "key": "running_threshold",
+            "value": "1",
+            "label": "Running threshold (u/day)",
+            "group": "velocity",
+            "data_type": "float",
+            "sort_order": 41,
+            "host_scope": null,
+            "host_key": ""
+        }
+    ],
+    "totalHoldUnits": 0,
+    "totalRecommended": 0,
+    "velocityDays": 14
+}

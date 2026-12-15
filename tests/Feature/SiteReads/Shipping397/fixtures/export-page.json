@@ -1,0 +1,17 @@
+{
+    "disposition": "attachment; filename=HOLD_Shop_L_2026-11-01_12-00-00.csv",
+    "type": "text/csv; charset=UTF-8",
+    "body": [
+        ",,,,,,,,,,,,,",
+        ",,,,,,,,,,,,,",
+        ",,\"PH GLOBAL JET EXPRESS INC.\",,,,,,,,,,,",
+        ",,,,,,,,,,,,,",
+        ",,,,,,,,,,,,,",
+        "V20200721,,,,\"ORDER LIST\",,,,,,,,,",
+        "\"(*) Information that must be filled out\",,,,,,,,,,,,,",
+        "Receiver(*),\"Receiver Telephone (*)\",\"Receiver Address (*)\",\"Receiver Province (*)\",\"Receiver City (*)\",\"Receiver Region (*)\",\"Express Type (*)\",\"Parcel Name (*)\",\"Weight (kg)  (*)\",\"Total parcels(*)\",\"Parcel Value (Insurance Fee) (*)\",\"COD (PHP) (*)\",Remarks,",
+        "\"BUYER 9 LIKHA\",09170000009,\"9 RIZAL ST\",LAGUNA,CALAMBA,REAL,EZ,\"3X SOAP\",0.5,3X,549,390,\"3X SOAP\",FB9",
+        "\"BUYER 2 LIKHA\",09170000002,\"2 RIZAL ST\",LAGUNA,CALAMBA,REAL,EZ,SOAP,0.5,SOAP,549,320,SOAP,FB2",
+        ""
+    ]
+}
