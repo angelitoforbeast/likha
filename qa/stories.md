@@ -6996,7 +6996,7 @@ Spec `docs/specs/383-gateway-send-stalls.md`. Result `docs/specs/383-gateway-sen
 
 | Case | Type | Given / When / Then | Test | Last run |
 |------|------|---------------------|------|----------|
-| S-383.A.1 | happy | A gateway call is in flight; the next tick claims 100 rows, each 10 ms slower (a claim of over 1 s): the call is driven at least every ~50 ms (gaps measured), its handshake never times out and its 202 is handled after the claim | `GatewaySendStallsTest::test_S_383_A_1_…` | 2026-12-15 pass |
+| S-383.A.1 | happy | A gateway call is in flight; the next tick claims 100 rows, each 10 ms slower (a claim of over 1 s): the call is driven at least every ~50 ms (gaps measured), its handshake never times out and its 202 is handled after the claim | `GatewaySendStallsTest::test_S_383_A_1_…` (2 tests; the second with real curl on a local socket that never answers: driven, its 200 ms timeout fires at ~0.2 s; undriven for 0.6 s it fires at 0.6 s) | 2026-12-15 pass |
 | S-383.A.2 | negative | Answers that come in during the claim (one through Guzzle's own task queue run) are never handled inside the claim or the lanes; one claim per tick, no lane inside it | `GatewaySendStallsTest::test_S_383_A_2_…` | 2026-12-15 pass |
 | S-383.A.3 | happy | 30 answers over 3 pages, arriving interleaved: each finishes its ticket once, in arrival order; each page's calls went out in its lane order; one pump handles 20 | `GatewaySendStallsTest::test_S_383_A_3_…` | 2026-12-15 pass |
 

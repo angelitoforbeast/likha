@@ -218,6 +218,41 @@ class GatewaySendStallsTest extends ChatblastTestCase
         $this->assertSame(['sent', 202], [$reply->status, $reply->http]);
     }
 
+    public function test_S_383_A_1_the_light_driver_moves_a_real_curl_transfer_on_and_resolves_nothing(): void
+    {
+        // A local server that takes the connection and never answers: curl's 200 ms timeout fires only when curl is driven.
+        $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
+        $this->assertNotFalse($server, $error);
+        $port = (int) substr(strrchr(stream_socket_get_name($server, false), ':'), 1);
+        $handler = new \GuzzleHttp\Handler\CurlMultiHandler(['select_timeout' => 0.01]);
+        $drive = new \ReflectionMethod(\App\Services\Chatbot\TicketPool::class, 'driveCurl');
+        $drive->invoke(null, $handler); // no transfer yet: nothing to drive, and no multi handle is made
+        $client = new \GuzzleHttp\Client(['handler' => \GuzzleHttp\HandlerStack::create($handler), 'http_errors' => false]);
+        $context = null;
+        $p = $client->requestAsync('GET', 'http://127.0.0.1:' . $port . '/', ['timeout' => 0.2, 'connect_timeout' => 0.2])
+            ->then(fn () => 'answered', function ($e) use (&$context) {
+                $context = $e->getHandlerContext();
+
+                return 'failed';
+            });
+        $handler->tick(); // the pump of the tick that issued it: the connect starts
+
+        $t0 = microtime(true);
+        while (microtime(true) - $t0 < 0.6) {
+            $drive->invoke(null, $handler); // the light driver, as between claimed rows
+            usleep(5000);
+        }
+        $this->assertSame('pending', $p->getState(), 'the light driver resolved nothing');
+        $handler->tick();
+        \GuzzleHttp\Promise\Utils::queue()->run();
+
+        $this->assertSame('fulfilled', $p->getState(), 'one tick after the busy loop: settled (its failure handled)');
+        $this->assertSame('failed', $p->wait());
+        // The timeout fired at ~200 ms, while the loop was busy: curl was driven. Undriven, it would read ~600 ms.
+        $this->assertLessThan(0.45, (float) $context['total_time'], 'curl timed out at ' . $context['total_time'] . ' s');
+        fclose($server);
+    }
+
     public function test_S_383_A_2_the_light_driver_never_runs_a_claim_a_lane_or_an_answer_handler_inside_the_claim(): void
     {
         $pool = $this->pool();
